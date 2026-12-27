@@ -66,7 +66,7 @@ func TestApplyIPRulesSendsAMarkedLookupToTheSelectedTable(t *testing.T) {
 	enterNamespace(t)
 	linkIndex := buildDummyLink(t)
 
-	mark := installPolicy(t, PolicyAction{Type: ActionTable, Table: operatorTable})
+	mark := installPolicy(t, PolicyAction{Type: ActionTable, Disposition: DispositionAccept, Table: operatorTable})
 	addProbeRoute(t, linkIndex, operatorTable)
 
 	marked := routeLookup(t, mark)
@@ -101,7 +101,7 @@ func TestApplyAutoRoutesResolvesTheNextHopInsideItsAutoTable(t *testing.T) {
 	enterNamespace(t)
 	buildDummyLink(t)
 
-	mark := installPolicy(t, PolicyAction{Type: ActionNextHop, NextHop: nextHop})
+	mark := installPolicy(t, PolicyAction{Type: ActionNextHop, Disposition: DispositionAccept, NextHop: nextHop})
 
 	marked := routeLookup(t, mark)
 	if len(marked) != 1 {
@@ -224,7 +224,7 @@ func translateNextHops(t *testing.T, hops ...string) *translationResult {
 		policy.Rules = append(policy.Rules, PolicyRule{
 			Name:   "to-" + hop,
 			Match:  PolicyMatch{DestinationPort: "80", Protocol: "tcp"},
-			Action: PolicyAction{Type: ActionNextHop, NextHop: netip.MustParseAddr(hop)},
+			Action: PolicyAction{Type: ActionNextHop, Disposition: DispositionAccept, NextHop: netip.MustParseAddr(hop)},
 		})
 	}
 	result, err := newAllocator().translate([]PolicyRoute{policy})

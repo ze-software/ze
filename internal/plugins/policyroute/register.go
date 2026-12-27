@@ -408,27 +408,43 @@ func formatPolicies(policies []PolicyRoute) any {
 		}
 		for i := range p.Rules {
 			r := &p.Rules[i]
-			action := "unknown"
-			switch r.Action.Type {
-			case 0:
-				// A rule without a terminal action retains the existing display.
-			case ActionAccept:
-				action = "accept"
-			case ActionDrop:
-				action = "drop"
-			case ActionTable:
-				var bAct textbuf.Buffer
-				action = bAct.Reset().Str("table ").Int(int64(r.Action.Table)).String()
-			case ActionNextHop:
-				action = "next-hop " + r.Action.NextHop.String()
-			default:
-				panic("BUG: invalid policy route action")
-			}
-			sp.Rules = append(sp.Rules, showRule{Name: r.Name, Action: action})
+			sp.Rules = append(sp.Rules, showRule{Name: r.Name, Action: formatRuleAction(&r.Action)})
 		}
 		out = append(out, sp)
 	}
 	return out
+}
+
+func formatRuleAction(act *PolicyAction) string {
+	var b textbuf.Buffer
+	switch act.Type {
+	case ActionNone:
+		if act.TCPMSS > 0 {
+			b.Str("tcp-mss ").Int(int64(act.TCPMSS)).Byte(' ')
+		}
+	case ActionTable:
+		b.Str("table ").Int(int64(act.Table)).Byte(' ')
+	case ActionNextHop:
+		b.Str("next-hop ").Addr(act.NextHop).Byte(' ')
+	default:
+		panic("BUG: invalid policy route action")
+	}
+	switch act.Disposition {
+	case DispositionAccept:
+		b.Str("accept")
+	case DispositionDrop:
+		b.Str("drop")
+	case DispositionContinue:
+		b.Str("continue")
+	case DispositionUnspecified:
+		if b.Len() == 0 {
+			return "unknown"
+		}
+		return b.String()[:b.Len()-1]
+	default:
+		panic("BUG: invalid policy route disposition")
+	}
+	return b.String()
 }
 
 // commandDecls names the commands this plugin serves and states what each

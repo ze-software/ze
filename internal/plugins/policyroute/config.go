@@ -165,13 +165,15 @@ func parsePolicyRule(name string, m map[string]any) (PolicyRule, error) {
 		rule.Match = match
 	}
 
-	if thenMap, ok := m["then"].(map[string]any); ok {
-		action, err := parsePolicyAction(thenMap)
-		if err != nil {
-			return PolicyRule{}, fmt.Errorf("then: %w", err)
-		}
-		rule.Action = action
+	thenMap, ok := m["then"].(map[string]any)
+	if !ok {
+		return PolicyRule{}, fmt.Errorf("then: missing rule disposition (must specify accept, drop, or continue)")
 	}
+	action, err := parsePolicyAction(thenMap)
+	if err != nil {
+		return PolicyRule{}, fmt.Errorf("then: %w", err)
+	}
+	rule.Action = action
 
 	return rule, nil
 }
@@ -249,23 +251,49 @@ func parsePolicyAction(m map[string]any) (PolicyAction, error) {
 		action.TCPMSS = uint16(mss)
 	}
 
-	var terminals []string
-
-	if _, ok := m["table"]; ok {
-		terminals = append(terminals, "table")
-	}
-	if _, ok := m["next-hop"]; ok {
-		terminals = append(terminals, "next-hop")
-	}
+	var dispositions []string
 	if _, ok := m["accept"]; ok {
-		terminals = append(terminals, "accept")
+		dispositions = append(dispositions, "accept")
+		action.Disposition = DispositionAccept
 	}
 	if _, ok := m["drop"]; ok {
-		terminals = append(terminals, "drop")
+		dispositions = append(dispositions, "drop")
+		action.Disposition = DispositionDrop
+	}
+	if _, ok := m["continue"]; ok {
+		dispositions = append(dispositions, "continue")
+		action.Disposition = DispositionContinue
 	}
 
-	if len(terminals) > 1 {
-		return PolicyAction{}, fmt.Errorf("conflicting actions: %s (only one terminal action allowed per rule)", textbuf.Join(terminals, ", "))
+	if len(dispositions) == 0 {
+		return PolicyAction{}, errors.New("missing disposition (must specify accept, drop, or continue)")
+	}
+	if len(dispositions) > 1 {
+		return PolicyAction{}, fmt.Errorf("conflicting actions: %s (only one disposition allowed per rule)", textbuf.Join(dispositions, ", "))
+	}
+
+	var targets []string
+	if _, ok := m["table"]; ok {
+		targets = append(targets, "table")
+	}
+	if _, ok := m["next-hop"]; ok {
+		targets = append(targets, "next-hop")
+	}
+	if len(targets) > 1 {
+		return PolicyAction{}, fmt.Errorf("conflicting actions: %s (only one routing target allowed per rule)", textbuf.Join(targets, ", "))
+	}
+
+	if action.Disposition == DispositionDrop {
+		var invalid []string
+		invalid = append(invalid, "drop")
+		invalid = append(invalid, targets...)
+		if action.TCPMSS > 0 {
+			invalid = append(invalid, "tcp-mss")
+		}
+		if len(invalid) > 1 {
+			return PolicyAction{}, fmt.Errorf("conflicting actions: %s (drop cannot combine with table, next-hop, or tcp-mss)", textbuf.Join(invalid, ", "))
+		}
+		return action, nil
 	}
 
 	if v, ok := m["table"].(string); ok {
@@ -291,16 +319,6 @@ func parsePolicyAction(m map[string]any) (PolicyAction, error) {
 		}
 		action.Type = ActionNextHop
 		action.NextHop = addr
-		return action, nil
-	}
-
-	if _, ok := m["accept"]; ok {
-		action.Type = ActionAccept
-		return action, nil
-	}
-
-	if _, ok := m["drop"]; ok {
-		action.Type = ActionDrop
 		return action, nil
 	}
 

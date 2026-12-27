@@ -19,7 +19,7 @@
 # (internal/plugins/firewall/nft/lower_linux.go) -> the kernel's two-byte
 # exthdr write, which skips a value already at or below 1400.
 #
-# The rule has no terminal action, so it sets no fwmark and the SYN keeps the
+# The rule uses `continue`, so it sets no fwmark and the SYN keeps the
 # main table, where the lab's host route forwards it out of zemssout.
 #
 # In a QEMU guest this test runs in the guest's root namespace, which keeps
@@ -64,6 +64,7 @@ policy {
 			}
 			then {
 				tcp-mss 1400;
+				continue;
 			}
 		}
 	}

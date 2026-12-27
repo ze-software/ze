@@ -302,7 +302,9 @@ func limitPolicy(interfaceName string, count int, then func(i int) string) strin
 
 // hopsFrom answers different next hops of 10.<net>.0.0/16.
 func hopsFrom(net int) func(i int) string {
-	return func(i int) string { return fmt.Sprintf(`"next-hop":"10.%d.%d.%d"`, net, (i+1)>>8, (i+1)&255) }
+	return func(i int) string {
+		return fmt.Sprintf(`"next-hop":"10.%d.%d.%d","accept":""`, net, (i+1)>>8, (i+1)&255)
+	}
 }
 
 // startFrom runs what a start runs over k: it reads the sections and installs.
@@ -326,7 +328,7 @@ func startFrom(s *policyState, k *fakeKernel, sections []sdk.ConfigSection) erro
 // With no free table the commit fails and the running policy stays.
 // PREVENTS: a count that takes the same address in two instances for one table.
 func TestPolicyNextHopLimitWithInstance(t *testing.T) {
-	tables := func(i int) string { return fmt.Sprintf(`"table":"%d"`, 20000+i) }
+	tables := func(i int) string { return fmt.Sprintf(`"table":"%d","accept":""`, 20000+i) }
 	const hopsRefused = "policy routing needs %d different next hops, and the limit is 500"
 	for _, test := range []struct {
 		name            string

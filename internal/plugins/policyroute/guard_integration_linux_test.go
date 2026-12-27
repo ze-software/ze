@@ -39,7 +39,7 @@ const (
 // everyPacketTo answers the rules that send each packet to table: one for each address
 // family, because a policy refuses a written list with both. Each has a mark of its own.
 func everyPacketTo(table uint32) []PolicyRule {
-	action := PolicyAction{Type: ActionTable, Table: table}
+	action := PolicyAction{Type: ActionTable, Disposition: DispositionContinue, Table: table}
 	return []PolicyRule{
 		{Name: "steer4", Match: PolicyMatch{DestinationAddresses: []string{"0.0.0.0/0"}}, Action: action},
 		{Name: "steer6", Order: 1, Match: PolicyMatch{DestinationAddresses: []string{"::/0"}}, Action: action},
@@ -297,7 +297,7 @@ func TestPolicyGuardNetNS(t *testing.T) {
 				Name:   "later",
 				Order:  2,
 				Match:  PolicyMatch{Protocol: "udp", DestinationPort: "7002"},
-				Action: PolicyAction{Type: ActionDrop},
+				Action: PolicyAction{Disposition: DispositionDrop},
 			})}
 			s := &policyState{openKernel: policyRouting.openKernel, register: policyRouting.register, reconcile: policyRouting.reconcile}
 			if err := s.install([]PolicyRoute{policy}, nil); err != nil {

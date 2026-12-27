@@ -83,7 +83,7 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 			Root: configRoot,
 			Data: `{"policy":{"route":{"pbr":{` +
 				`"interface":["eth0","eth1"],` +
-				`"rule":{"r1":{"when":{"source-address":"@noc"},"then":{"table":"100"}}}` +
+				`"rule":{"r1":{"when":{"source-address":"@noc"},"then":{"table":"100","accept":""}}}` +
 				`}}}}`,
 		}
 
@@ -347,7 +347,7 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 		// IPv6-only source beside IPv4 next-hop is refused.
 		v6NextHop := sdk.ConfigSection{
 			Root: configRoot,
-			Data: `{"policy":{"route":{"pbr":{"rule":{"r1":{"when":{"source-address":"@v6only"},"then":{"next-hop":"10.0.0.1"}}}}}}}`,
+			Data: `{"policy":{"route":{"pbr":{"rule":{"r1":{"when":{"source-address":"@v6only"},"then":{"next-hop":"10.0.0.1","accept":""}}}}}}}`,
 		}
 		if err := verifyPolicyConfig([]sdk.ConfigSection{v6NextHop, groups}); err == nil {
 			t.Fatal("verify accepted v6-only source with IPv4 next-hop")
@@ -358,7 +358,7 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 		// Dual-family group beside IPv4 next-hop narrows to IPv4 only.
 		dualNextHop := sdk.ConfigSection{
 			Root: configRoot,
-			Data: `{"policy":{"route":{"pbr":{"rule":{"r1":{"when":{"source-address":"@dual"},"then":{"next-hop":"10.0.0.1"}}}}}}}`,
+			Data: `{"policy":{"route":{"pbr":{"rule":{"r1":{"when":{"source-address":"@dual"},"then":{"next-hop":"10.0.0.1","accept":""}}}}}}}`,
 		}
 		res := translatePolicyResult(t, dualNextHop, groups)
 		if len(res.Tables[0].Sets) != 1 || res.Tables[0].Sets[0].Name != "pg4_dual" {
@@ -479,7 +479,7 @@ func TestPolicyOnlyDeliveryHasNoPolicies(t *testing.T) {
 func TestTranslateRefusesUnresolvedGroupReference(t *testing.T) {
 	policy := PolicyRoute{
 		Name:  "steer",
-		Rules: []PolicyRule{{Name: "bypass", Match: PolicyMatch{DestinationAddresses: []string{"@bypass"}}, Action: PolicyAction{Type: ActionAccept}}},
+		Rules: []PolicyRule{{Name: "bypass", Match: PolicyMatch{DestinationAddresses: []string{"@bypass"}}, Action: PolicyAction{Disposition: DispositionAccept}}},
 	}
 	_, err := newAllocator().translate([]PolicyRoute{policy})
 	if err == nil {

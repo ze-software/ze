@@ -135,7 +135,7 @@ func TestPolicyLeavesOutAMemberWhoseCardComesLater(t *testing.T) {
 // PREVENTS: an install that knows no member, and refuses and leaves out nothing.
 // MUTATION: configWith without members turns this red.
 func TestConfigKnowsItsMembers(t *testing.T) {
-	config, err := configWith(nil, delivery(testInstances, testAddresses, `"eth0"`, `"table":"100"`))
+	config, err := configWith(nil, delivery(testInstances, testAddresses, `"eth0"`, `"table":"100","accept":""`))
 	mustDo(t, err)
 	if config.members["eth1"] != "red" || config.members["eth4"] != "blue" || len(config.members) != 4 {
 		t.Errorf("got members %v", config.members)

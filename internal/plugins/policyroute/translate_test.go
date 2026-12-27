@@ -15,17 +15,17 @@ func TestPolicyToFirewallTable(t *testing.T) {
 			{
 				Name:   "bypass-dst",
 				Match:  PolicyMatch{DestinationPort: "80,443", Protocol: "tcp"},
-				Action: PolicyAction{Type: ActionAccept},
+				Action: PolicyAction{Disposition: DispositionAccept},
 			},
 			{
 				Name:   "block-quic",
 				Match:  PolicyMatch{DestinationPort: "80,443", Protocol: "udp"},
-				Action: PolicyAction{Type: ActionDrop},
+				Action: PolicyAction{Disposition: DispositionDrop},
 			},
 			{
 				Name:   "redirect",
 				Match:  PolicyMatch{DestinationPort: "80,443", Protocol: "tcp"},
-				Action: PolicyAction{Type: ActionTable, Table: 100, TCPMSS: 1436},
+				Action: PolicyAction{Type: ActionTable, Disposition: DispositionAccept, Table: 100, TCPMSS: 1436},
 			},
 		},
 	}
@@ -95,19 +95,22 @@ func TestPolicyToFirewallTable(t *testing.T) {
 		t.Error("term 0 should have Accept action")
 	}
 
-	// Third term: table 100 with TCP MSS
+	// Third term: table 100 with TCP MSS and accept
 	term2 := chain.Terms[2]
 	hasMark := false
 	hasMSS := false
+	hasTermAccept := false
 	for _, a := range term2.Actions {
-		if _, ok := a.(firewall.SetMark); ok {
+		switch a := a.(type) {
+		case firewall.SetMark:
 			hasMark = true
-		}
-		if mss, ok := a.(firewall.SetTCPMSS); ok {
+		case firewall.SetTCPMSS:
 			hasMSS = true
-			if mss.Size != 1436 {
-				t.Errorf("tcp-mss = %d, want 1436", mss.Size)
+			if a.Size != 1436 {
+				t.Errorf("tcp-mss = %d, want 1436", a.Size)
 			}
+		case firewall.Accept:
+			hasTermAccept = true
 		}
 	}
 	if !hasMark {
@@ -115,6 +118,9 @@ func TestPolicyToFirewallTable(t *testing.T) {
 	}
 	if !hasMSS {
 		t.Error("term 2 should have SetTCPMSS action")
+	}
+	if !hasTermAccept {
+		t.Error("term 2 should have Accept action")
 	}
 
 	if len(result.IPRules) != 1 {
@@ -135,7 +141,7 @@ func TestTCPMSSOnlyPolicyTranslation(t *testing.T) {
 					"rule": {
 						"clamp": {
 							"when": { "protocol": "tcp" },
-							"then": { "tcp-mss": "1436" }
+							"then": { "tcp-mss": "1436", "continue": "" }
 						}
 					}
 				}
@@ -176,6 +182,34 @@ func TestTCPMSSOnlyPolicyTranslation(t *testing.T) {
 	if len(result.AutoRoutes) != 0 {
 		t.Errorf("MSS-only rule added routes: %+v", result.AutoRoutes)
 	}
+
+	t.Run("accept stops chain after SetTCPMSS", func(t *testing.T) {
+		acc, err := parsePolicyConfig(`{
+			"policy": {
+				"route": {
+					"mss": {
+						"rule": {
+							"clamp": {
+								"when": { "protocol": "tcp" },
+								"then": { "tcp-mss": "1436", "accept": "" }
+							}
+						}
+					}
+				}
+			}
+		}`)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		res, err := newAllocator().translate(acc)
+		if err != nil {
+			t.Fatalf("translate: %v", err)
+		}
+		got := res.Tables[0].Chains[0].Terms[0].Actions
+		if len(got) != 2 || got[0] != (firewall.SetTCPMSS{Size: 1436}) || got[1] != (firewall.Accept{}) {
+			t.Fatalf("actions = %+v, want [SetTCPMSS(1436), Accept{}]", got)
+		}
+	})
 }
 
 func TestMultiplePoliciesMergedIntoOneTable(t *testing.T) {
@@ -183,14 +217,14 @@ func TestMultiplePoliciesMergedIntoOneTable(t *testing.T) {
 		Name:       "alpha",
 		Interfaces: []InterfaceSpec{{Name: "eth0"}},
 		Rules: []PolicyRule{
-			{Name: "r1", Match: PolicyMatch{Protocol: "tcp"}, Action: PolicyAction{Type: ActionAccept}},
+			{Name: "r1", Match: PolicyMatch{Protocol: "tcp"}, Action: PolicyAction{Disposition: DispositionAccept}},
 		},
 	}
 	policyB := PolicyRoute{
 		Name:       "beta",
 		Interfaces: []InterfaceSpec{{Name: "eth1"}},
 		Rules: []PolicyRule{
-			{Name: "r1", Match: PolicyMatch{Protocol: "udp"}, Action: PolicyAction{Type: ActionDrop}},
+			{Name: "r1", Match: PolicyMatch{Protocol: "udp"}, Action: PolicyAction{Disposition: DispositionDrop}},
 		},
 	}
 
@@ -235,7 +269,7 @@ func TestPolicyNextHopToFirewallTable(t *testing.T) {
 			{
 				Name:   "web",
 				Match:  PolicyMatch{DestinationPort: "80,443", Protocol: "tcp"},
-				Action: PolicyAction{Type: ActionNextHop, NextHop: nh},
+				Action: PolicyAction{Type: ActionNextHop, Disposition: DispositionAccept, NextHop: nh},
 			},
 		},
 	}
@@ -275,12 +309,12 @@ func TestPolicyNextHopDedup(t *testing.T) {
 			{
 				Name:   "r1",
 				Match:  PolicyMatch{Protocol: "tcp"},
-				Action: PolicyAction{Type: ActionNextHop, NextHop: nh},
+				Action: PolicyAction{Type: ActionNextHop, Disposition: DispositionAccept, NextHop: nh},
 			},
 			{
 				Name:   "r2",
 				Match:  PolicyMatch{Protocol: "udp"},
-				Action: PolicyAction{Type: ActionNextHop, NextHop: nh},
+				Action: PolicyAction{Type: ActionNextHop, Disposition: DispositionAccept, NextHop: nh},
 			},
 		},
 	}
@@ -306,10 +340,30 @@ func TestPolicyNextHopDedup(t *testing.T) {
 		t.Fatalf("expected 2 terms, got %d", len(terms))
 	}
 	for _, term := range terms {
-		if len(term.Actions) != 1 || term.Actions[0] != want {
-			t.Errorf("term %s has actions %+v, want the shared mark %+v", term.Name, term.Actions, want)
+		if len(term.Actions) != 2 || term.Actions[0] != want || term.Actions[1] != (firewall.Accept{}) {
+			t.Errorf("term %s has actions %+v, want [%+v, Accept{}]", term.Name, term.Actions, want)
 		}
 	}
+	t.Run("continue emits SetMark without Accept", func(t *testing.T) {
+		contPolicy := PolicyRoute{
+			Name:       "test",
+			Interfaces: []InterfaceSpec{{Name: "eth0"}},
+			Rules: []PolicyRule{
+				{Name: "r1", Match: PolicyMatch{Protocol: "tcp"}, Action: PolicyAction{Type: ActionNextHop, Disposition: DispositionContinue, NextHop: nh}},
+				{Name: "r2", Match: PolicyMatch{Protocol: "udp"}, Action: PolicyAction{Type: ActionNextHop, Disposition: DispositionContinue, NextHop: nh}},
+			},
+		}
+		res, err := newAllocator().translate([]PolicyRoute{contPolicy})
+		if err != nil {
+			t.Fatalf("translate: %v", err)
+		}
+		mark := firewall.SetMark{Value: res.IPRules[0].Mark, Mask: 0xFFFFFFFF}
+		for _, term := range policyTerms(t, res.Tables[0]) {
+			if len(term.Actions) != 1 || term.Actions[0] != mark {
+				t.Errorf("term %s has actions %+v, want [%+v]", term.Name, term.Actions, mark)
+			}
+		}
+	})
 }
 
 // interfaceMatches returns every input-interface match a term carries, so a
@@ -336,7 +390,7 @@ func TestPolicyInterfaceListOneTermPerInterface(t *testing.T) {
 			{
 				Name:   "mark",
 				Match:  PolicyMatch{Protocol: "tcp"},
-				Action: PolicyAction{Type: ActionTable, Table: 100},
+				Action: PolicyAction{Type: ActionTable, Disposition: DispositionAccept, Table: 100},
 			},
 		},
 	}
@@ -411,7 +465,7 @@ func TestPolicyWithoutInterfaceMatchesEveryIngress(t *testing.T) {
 	policy := PolicyRoute{
 		Name: "any",
 		Rules: []PolicyRule{
-			{Name: "drop-udp", Match: PolicyMatch{Protocol: "udp"}, Action: PolicyAction{Type: ActionDrop}},
+			{Name: "drop-udp", Match: PolicyMatch{Protocol: "udp"}, Action: PolicyAction{Disposition: DispositionDrop}},
 		},
 	}
 

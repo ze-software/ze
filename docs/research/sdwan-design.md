@@ -76,11 +76,11 @@ sdwan {
 ### Explicit rule disposition (`accept`, `drop`, `continue`) and catch-all `drop;`
 
 Every `policy route` rule must state explicitly whether evaluation stops
-(`accept;` or `drop;`) or keeps going (`continue;`). Today
-`internal/plugins/policyroute/translate.go` (`buildActions`) emits only
-`meta mark set` for `table` and `next-hop` rules with no `accept` verdict, so
-they silently fall through to later rules. Requiring explicit `accept;`,
-`drop;`, or `continue;` removes that silent-fallthrough bug:
+(`accept;` or `drop;`) or keeps going (`continue;`).
+`internal/plugins/policyroute/translate.go` (`buildActions`) enforces this by
+emitting `firewall.Accept{}` after `SetMark` when `accept` is configured,
+emitting `firewall.Drop{}` for `drop`, and falling through to later rules only
+when `continue` is specified:
 
 - `then { sdwan web; accept; }` sets the mark for profile `web` and stops
   `ze_pr` evaluation immediately (first match wins).

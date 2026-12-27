@@ -39,6 +39,7 @@ policy {
 			}
 			then {
 				next-hop 10.1.0.2;
+				accept;
 			}
 		}
 	}

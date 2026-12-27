@@ -29,7 +29,7 @@ import (
 func TestPolicyOperationsKnowTheDevice(t *testing.T) {
 	const (
 		noPolicy = `{}`
-		table    = `"table":"100"`
+		table    = `"table":"100","accept":""`
 	)
 	red := func(member string) string {
 		return `{"network":{"instance":{"red":{"table":"1001","interface":["` + member + `"]}}}}`
@@ -135,7 +135,7 @@ func TestPolicyOnTheDeviceOfAMemberRefused(t *testing.T) {
 	const (
 		instances = `{"network":{"instance":{"red":{"table":"1001","interface":["wan","wan.100"]}}}}`
 		addresses = `{"interface":{"ethernet":{"wan":{"os-name":"eth0","unit":{"0":{"ipv4":{"address":["10.0.0.1/24"]}}}}}}}`
-		table     = `"table":"100"`
+		table     = `"table":"100","accept":""`
 	)
 	for _, test := range []struct{ name, interfaces, then, problem, fix string }{
 		{
@@ -143,7 +143,7 @@ func TestPolicyOnTheDeviceOfAMemberRefused(t *testing.T) {
 			"delete policy route cust interface eth*, then set policy route cust interface wan",
 		},
 		{
-			"a pattern and a next hop", `"eth*"`, `"next-hop":"10.0.0.9"`, "eth0, the device of interface wan",
+			"a pattern and a next hop", `"eth*"`, `"next-hop":"10.0.0.9","accept":""`, "eth0, the device of interface wan",
 			"delete policy route cust interface eth*, then set policy route cust interface wan",
 		},
 		{

@@ -7,9 +7,10 @@ Config shape: `policy { route <name> { interface; rule { when; then; } } }`. The
 `when` block carries ordered source and destination address leaf-lists
 (prefixes, bare hosts, `@address-group` references, or `none`), scalar source
 and destination ports (or `@port-group` references), protocol, and TCP flags.
-The `then` block carries at most one terminal action: accept, drop, `table N`,
-or a next-hop IP. `tcp-mss N` may accompany a terminal action or stand alone;
-alone it adjusts MSS without adding a terminal action.
+The `then` block requires one explicit disposition (`accept`, `drop`, or
+`continue`) and accepts at most one routing target (`table N` or a next-hop IP,
+valid with `accept` or `continue` only). `tcp-mss N` may accompany `accept` or
+`continue` (with or without a routing target).
 The firewall module supplies both the `transport-match` grouping (ports,
 protocol and TCP flags) and the `tcp-mss-action` grouping. The firewall
 uses them inside its `when-block` and `then-block` groupings. Policy routing
@@ -18,6 +19,7 @@ can read sourced and packet sets.
 <!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- grouping transport-match, tcp-mss-action, when-block, then-block -->
 <!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- list route, list rule, container when, container then -->
 <!-- source: internal/plugins/policyroute/config.go -- parsePolicyMatch, parsePolicyAction -->
+<!-- source: test/policy -- functional tests for policy-routing rules, actions, and interface lists -->
 
 ## Decisions
 
@@ -763,12 +765,21 @@ go on to the main table, and any other default route of the table wins over it.
 <!-- source: internal/core/nldump/nldump_linux.go -- Complete -->
 <!-- test: internal/core/iprule/instance_linux_test.go TestL3mdevRuleRoundTrip, TestL3mdevRuleInTheKernel, TestLocalRuleMovesInTheKernel -->
 
-### One terminal action per rule
+### Explicit disposition and routing target per rule
 
-Only one of accept, drop, table or next-hop is allowed. The conflict is detected
-at parse time with an error listing the conflicting actions. A TCP-MSS-only rule
-keeps its unspecified terminal action through translation, so it adds neither a
-verdict nor a routing-table selection.
+Every rule MUST state one explicit disposition (`accept`, `drop`, or `continue`):
+
+- `accept`: ends `ze_pr` chain evaluation for matching packets (`firewall.Accept{}`). Alone, the packet takes no fwmark and routes via `main`; paired with `table` or `next-hop`, Ze sets the fwmark and ends `ze_pr` evaluation (`[SetTCPMSS?, SetMark, Accept]`, first-match-wins). On a member-guarded or member-excluding rule (`guardChain` / `memberChain`), `tail` (`[SetMark, Accept]`) moves into the guard chain so packets returning unmarked (router-destined or member traffic) still reach later `ze_pr` rules while marked packets terminate `ze_pr`.
+- `drop`: emits `firewall.Drop{}` and cannot combine with `table`, `next-hop`, or `tcp-mss`.
+- `continue`: applies any `tcp-mss` or `table`/`next-hop` fwmark and falls through to later rules in `ze_pr`.
+
+Conflicting dispositions, conflicting routing targets (`table` + `next-hop`), `drop` paired with a target or `tcp-mss`, and missing dispositions are refused at parse time (`parsePolicyAction` in `internal/plugins/policyroute/config.go`).
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Every `policy route` rule must declare an explicit disposition (`accept`, `drop`, or `continue`), separating rule termination (`accept`, `continue`) from optional routing targets (`table`, `next-hop`) and fixing `buildActions` so `accept` emits `firewall.Accept{}` after marking. | Leaving rule disposition implicit after `table`, `next-hop`, or `tcp-mss`, or silently continuing after a steering rule that did not ask for `continue`. | plan/post-release/features/spec-sdwan-0-umbrella.md | 2026-12-27 |
 
 ## The registry pattern this reinforces
 

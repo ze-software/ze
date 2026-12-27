@@ -88,16 +88,18 @@ func (g *guardList) behind(instance string, members []string, term string, actio
 		return actions
 	}
 	for i, action := range actions {
-		mark, marks := action.(firewall.SetMark)
-		if !marks {
+		if _, marks := action.(firewall.SetMark); !marks {
 			continue
 		}
+		// Move the mark and any trailing verdict (e.g. accept) into the guard chain so
+		// packets returning unmarked from the guard still reach later rules in ze_pr.
+		tail := slices.Clone(actions[i:])
 		// A number and not the name of the term, which can be longer than a chain name.
 		name := guardChainPrefix + strconv.Itoa(len(g.chains)+1)
 		if instance == "" {
-			g.chains = append(g.chains, memberChain(name, members, term, mark))
+			g.chains = append(g.chains, memberChain(name, members, term, tail))
 		} else {
-			g.chains = append(g.chains, guardChain(name, instance, term, mark))
+			g.chains = append(g.chains, guardChain(name, instance, term, tail))
 			if !slices.Contains(g.instances, instance) {
 				g.instances = append(g.instances, instance)
 			}
@@ -109,7 +111,7 @@ func (g *guardList) behind(instance string, members []string, term string, actio
 
 // memberChain is the guard of a term of the default instance whose match takes the devices of
 // members too. Their packets belong to the policies that name the member.
-func memberChain(name string, devices []string, term string, mark firewall.SetMark) firewall.Chain {
+func memberChain(name string, devices []string, term string, tail []firewall.Action) firewall.Chain {
 	chain := firewall.Chain{Name: name}
 	for i, device := range devices {
 		chain.Terms = append(chain.Terms, firewall.Term{
@@ -118,11 +120,11 @@ func memberChain(name string, devices []string, term string, mark firewall.SetMa
 			Actions: []firewall.Action{firewall.Return{}},
 		})
 	}
-	chain.Terms = append(chain.Terms, firewall.Term{Name: term + markSuffix, Actions: []firewall.Action{mark}})
+	chain.Terms = append(chain.Terms, firewall.Term{Name: term + markSuffix, Actions: tail})
 	return chain
 }
 
-func guardChain(name, instance, term string, mark firewall.SetMark) firewall.Chain {
+func guardChain(name, instance, term string, tail []firewall.Action) firewall.Chain {
 	toRouter := func(suffix string, match firewall.Match) firewall.Term {
 		return firewall.Term{
 			Name:    name + suffix,
@@ -138,7 +140,7 @@ func guardChain(name, instance, term string, mark firewall.SetMark) firewall.Cha
 			SetName: guardSetIPv6Prefix + instance, MatchField: firewall.SetFieldDestAddr, ProvidedType: firewall.SetTypeIPv6,
 		}),
 		toRouter("-multicast-ipv6", firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{allMulticastIPv6}}),
-		{Name: term + markSuffix, Actions: []firewall.Action{mark}},
+		{Name: term + markSuffix, Actions: tail},
 	}}
 }
 

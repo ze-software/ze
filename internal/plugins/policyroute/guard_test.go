@@ -104,9 +104,9 @@ func TestPolicyArrivalRule(t *testing.T) {
 	}
 
 	quiet := steering("p", 100, 200, 300)
-	quiet.Rules[0].Action = PolicyAction{Type: ActionAccept}
-	quiet.Rules[1].Action = PolicyAction{Type: ActionDrop}
-	quiet.Rules[2].Action = PolicyAction{TCPMSS: 1436}
+	quiet.Rules[0].Action = PolicyAction{Disposition: DispositionAccept}
+	quiet.Rules[1].Action = PolicyAction{Disposition: DispositionDrop}
+	quiet.Rules[2].Action = PolicyAction{Disposition: DispositionContinue, TCPMSS: 1436}
 	table := mustTranslate(t, on(quiet, "eth0", "eth1@red")).Tables[0]
 	if len(table.Chains) != 1 || len(table.Chains[0].Terms) != 6 || len(table.Sets) != 0 {
 		t.Errorf("a policy that marks nothing gives %+v, want its six rules alone", table)
@@ -125,7 +125,7 @@ func TestPolicyTableUnchangedWithoutInstance(t *testing.T) {
 	want := []firewall.Term{{
 		Name:    "p-r0",
 		Matches: []firewall.Match{firewall.MatchInputInterface{Name: "eth0"}, firewall.MatchProtocol{Protocol: "tcp"}},
-		Actions: []firewall.Action{firewall.SetMark{Value: fwmarkBase, Mask: 0xFFFFFFFF}},
+		Actions: []firewall.Action{firewall.SetMark{Value: fwmarkBase, Mask: 0xFFFFFFFF}, firewall.Accept{}},
 	}}
 	if got := policyTerms(t, table); !reflect.DeepEqual(got, want) {
 		t.Errorf("rules = %+v, want %+v", got, want)
@@ -143,7 +143,7 @@ func TestPolicyTableUnchangedWithoutInstance(t *testing.T) {
 func TestPolicyGuardKeepsLaterTerms(t *testing.T) {
 	policy := on(steering("p", 100, 200), "eth1@red")
 	policy.Rules[0].Action.TCPMSS = 1400
-	policy.Rules[1].Action = PolicyAction{Type: ActionDrop}
+	policy.Rules[1].Action = PolicyAction{Disposition: DispositionDrop}
 	result := mustTranslate(t, policy)
 	table := result.Tables[0]
 
@@ -173,9 +173,21 @@ func TestPolicyGuardKeepsLaterTerms(t *testing.T) {
 		}
 	}
 	last := guard.Terms[len(matches)]
-	if want := []firewall.Action{firewall.SetMark{Value: result.IPRules[0].Mark, Mask: 0xFFFFFFFF}}; len(last.Matches) != 0 || !reflect.DeepEqual(last.Actions, want) {
+	if want := []firewall.Action{firewall.SetMark{Value: result.IPRules[0].Mark, Mask: 0xFFFFFFFF}, firewall.Accept{}}; len(last.Matches) != 0 || !reflect.DeepEqual(last.Actions, want) {
 		t.Errorf("the guard ends with %+v, want %+v", last, want)
 	}
+	t.Run("continue leaves Accept off the guard", func(t *testing.T) {
+		cont := on(steering("p", 100, 200), "eth1@red")
+		cont.Rules[0].Action.Disposition = DispositionContinue
+		cont.Rules[0].Action.TCPMSS = 1400
+		cont.Rules[1].Action = PolicyAction{Disposition: DispositionDrop}
+		res := mustTranslate(t, cont)
+		guard := res.Tables[0].Chains[2]
+		last := guard.Terms[len(matches)]
+		if want := []firewall.Action{firewall.SetMark{Value: res.IPRules[0].Mark, Mask: 0xFFFFFFFF}}; len(last.Matches) != 0 || !reflect.DeepEqual(last.Actions, want) {
+			t.Errorf("the continue guard ends with %+v, want %+v", last, want)
+		}
+	})
 }
 
 // VALIDATES: only the rule of a member has a guard and a priority of 100 to 999. When its

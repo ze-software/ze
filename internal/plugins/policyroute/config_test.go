@@ -57,11 +57,17 @@ func TestPacketRuleConditionPaths(t *testing.T) {
 }
 
 func TestPolicyRuleConditions(t *testing.T) {
-	for _, fields := range []map[string]any{{}, {"when": map[string]any{}}} {
+	for _, fields := range []map[string]any{
+		{"then": map[string]any{"accept": ""}},
+		{"when": map[string]any{}, "then": map[string]any{"accept": ""}},
+	} {
 		rule, err := parsePolicyRule("all", fields)
 		if err != nil || rule.Match.Protocol != "" || rule.Match.DestinationPort != "" {
 			t.Errorf("expected unrestricted rule for %v, got %+v, %v", fields, rule, err)
 		}
+	}
+	if _, err := parsePolicyRule("all", map[string]any{}); err == nil {
+		t.Errorf("expected missing-then rule refusal, got nil")
 	}
 	for _, raw := range []string{`"from":{}`, `"from":null,"when":{}`, `"when":"tcp"`, `"when":null`} {
 		input := `{"policy":{"route":{"edge":{"rule":{"web":{` + raw + `,"then":{"accept":""}}}}}}}`
@@ -108,8 +114,11 @@ func TestParsePolicyConfig(t *testing.T) {
 	if len(p.Rules) != 1 {
 		t.Fatalf("expected 1 rule, got %d", len(p.Rules))
 	}
-	if p.Rules[0].Action.Type != ActionAccept {
-		t.Errorf("action type = %d, want ActionAccept", p.Rules[0].Action.Type)
+	if p.Rules[0].Action.Type != ActionNone {
+		t.Errorf("action type = %d, want ActionNone", p.Rules[0].Action.Type)
+	}
+	if p.Rules[0].Action.Disposition != DispositionAccept {
+		t.Errorf("disposition = %d, want DispositionAccept", p.Rules[0].Action.Disposition)
 	}
 }
 
@@ -122,7 +131,7 @@ func TestParsePolicyConfigTable(t *testing.T) {
 					"rule": {
 						"r1": {
 							"when": { "protocol": "tcp" },
-							"then": { "table": "100" }
+							"then": { "table": "100", "accept": "" }
 						}
 					}
 				}
@@ -138,8 +147,18 @@ func TestParsePolicyConfigTable(t *testing.T) {
 	if rule.Action.Type != ActionTable {
 		t.Errorf("action type = %d, want ActionTable", rule.Action.Type)
 	}
+	if rule.Action.Disposition != DispositionAccept {
+		t.Errorf("disposition = %d, want DispositionAccept", rule.Action.Disposition)
+	}
 	if rule.Action.Table != 100 {
 		t.Errorf("table = %d, want 100", rule.Action.Table)
+	}
+	if _, err := parsePolicyConfig(`{
+		"policy": { "route": { "test": { "interface": "eth0", "rule": {
+			"r1": { "when": { "protocol": "tcp" }, "then": { "table": "100" } }
+		} } } }
+	}`); err == nil {
+		t.Fatal("bare table 100 without disposition must be refused")
 	}
 }
 
@@ -152,7 +171,7 @@ func TestParsePolicyConfigTCPMSS(t *testing.T) {
 					"rule": {
 						"r1": {
 							"when": { "protocol": "tcp" },
-							"then": { "table": "100", "tcp-mss": "1436" }
+							"then": { "table": "100", "tcp-mss": "1436", "continue": "" }
 						}
 					}
 				}
@@ -165,8 +184,21 @@ func TestParsePolicyConfigTCPMSS(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	rule := policies[0].Rules[0]
+	if rule.Action.Type != ActionTable {
+		t.Errorf("action type = %d, want ActionTable", rule.Action.Type)
+	}
+	if rule.Action.Disposition != DispositionContinue {
+		t.Errorf("disposition = %d, want DispositionContinue", rule.Action.Disposition)
+	}
 	if rule.Action.TCPMSS != 1436 {
 		t.Errorf("tcp-mss = %d, want 1436", rule.Action.TCPMSS)
+	}
+	if _, err := parsePolicyConfig(`{
+		"policy": { "route": { "test": { "interface": "eth0", "rule": {
+			"r1": { "when": { "protocol": "tcp" }, "then": { "tcp-mss": "1436" } }
+		} } } }
+	}`); err == nil {
+		t.Fatal("bare tcp-mss without disposition must be refused")
 	}
 }
 
@@ -179,7 +211,7 @@ func TestParsePolicyConfigNextHop(t *testing.T) {
 					"rule": {
 						"r1": {
 							"when": { "protocol": "tcp" },
-							"then": { "next-hop": "10.0.0.1" }
+							"then": { "next-hop": "10.0.0.1", "accept": "" }
 						}
 					}
 				}
@@ -195,9 +227,19 @@ func TestParsePolicyConfigNextHop(t *testing.T) {
 	if rule.Action.Type != ActionNextHop {
 		t.Errorf("action type = %d, want ActionNextHop", rule.Action.Type)
 	}
+	if rule.Action.Disposition != DispositionAccept {
+		t.Errorf("disposition = %d, want DispositionAccept", rule.Action.Disposition)
+	}
 	want := netip.MustParseAddr("10.0.0.1")
 	if rule.Action.NextHop != want {
 		t.Errorf("next-hop = %s, want %s", rule.Action.NextHop, want)
+	}
+	if _, err := parsePolicyConfig(`{
+		"policy": { "route": { "test": { "interface": "eth0", "rule": {
+			"r1": { "when": { "protocol": "tcp" }, "then": { "next-hop": "10.0.0.1" } }
+		} } } }
+	}`); err == nil {
+		t.Fatal("bare next-hop without disposition must be refused")
 	}
 }
 
@@ -211,7 +253,7 @@ func TestParsePolicyConfigRejectReservedTable(t *testing.T) {
 						"rule": {
 							"r1": {
 								"when": { "protocol": "tcp" },
-								"then": { "table": "` + tbl + `" }
+								"then": { "table": "` + tbl + `", "accept": "" }
 							}
 						}
 					}
@@ -236,7 +278,7 @@ func TestParsePolicyConfigRejectKernelTable(t *testing.T) {
 						"rule": {
 							"r1": {
 								"when": { "protocol": "tcp" },
-								"then": { "table": "` + tbl + `" }
+								"then": { "table": "` + tbl + `", "accept": "" }
 							}
 						}
 					}
@@ -256,11 +298,15 @@ func TestParsePolicyConfigConflictingActions(t *testing.T) {
 		name string
 		then string
 	}{
-		{"table+accept", `"table": "100", "accept": ""`},
-		{"table+drop", `"table": "100", "drop": ""`},
-		{"table+next-hop", `"table": "100", "next-hop": "10.0.0.1"`},
+		{"table+next-hop", `"table": "100", "next-hop": "10.0.0.1", "accept": ""`},
 		{"accept+drop", `"accept": "", "drop": ""`},
-		{"next-hop+accept", `"next-hop": "10.0.0.1", "accept": ""`},
+		{"accept+continue", `"accept": "", "continue": ""`},
+		{"drop+continue", `"drop": "", "continue": ""`},
+		{"drop+table", `"table": "100", "drop": ""`},
+		{"drop+next-hop", `"next-hop": "10.0.0.1", "drop": ""`},
+		{"drop+tcp-mss", `"tcp-mss": "1436", "drop": ""`},
+		{"no-disposition-table", `"table": "100"`},
+		{"no-disposition-tcp-mss", `"tcp-mss": "1436"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -282,10 +328,53 @@ func TestParsePolicyConfigConflictingActions(t *testing.T) {
 
 			_, err := parsePolicyConfig(input)
 			if err == nil {
-				t.Errorf("expected conflict error for %s, got nil", tt.name)
+				t.Errorf("expected error for %s, got nil", tt.name)
 			}
-			if err != nil && !strings.Contains(err.Error(), "conflicting") {
-				t.Errorf("expected 'conflicting' in error, got: %v", err)
+		})
+	}
+}
+
+func TestParsePolicyConfigValidCombinations(t *testing.T) {
+	tests := []struct {
+		name            string
+		then            string
+		wantType        PolicyActionType
+		wantDisposition PolicyDisposition
+		wantTCPMSS      uint16
+	}{
+		{"table+accept", `"table": "100", "accept": ""`, ActionTable, DispositionAccept, 0},
+		{"table+continue", `"table": "100", "continue": ""`, ActionTable, DispositionContinue, 0},
+		{"next-hop+accept", `"next-hop": "10.0.0.1", "accept": ""`, ActionNextHop, DispositionAccept, 0},
+		{"next-hop+continue", `"next-hop": "10.0.0.1", "continue": ""`, ActionNextHop, DispositionContinue, 0},
+		{"tcp-mss+continue", `"tcp-mss": "1436", "continue": ""`, ActionNone, DispositionContinue, 1436},
+		{"tcp-mss+accept", `"tcp-mss": "1436", "accept": ""`, ActionNone, DispositionAccept, 1436},
+		{"continue-only", `"continue": ""`, ActionNone, DispositionContinue, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := `{
+				"policy": {
+					"route": {
+						"test": {
+							"interface": "eth0",
+							"rule": {
+								"r1": {
+									"when": { "protocol": "tcp" },
+									"then": { ` + tt.then + ` }
+								}
+							}
+						}
+					}
+				}
+			}`
+			policies, err := parsePolicyConfig(input)
+			if err != nil {
+				t.Fatalf("parse %s: %v", tt.name, err)
+			}
+			got := policies[0].Rules[0].Action
+			if got.Type != tt.wantType || got.Disposition != tt.wantDisposition || got.TCPMSS != tt.wantTCPMSS {
+				t.Fatalf("%s: got %+v, want type=%d disposition=%d tcpmss=%d",
+					tt.name, got, tt.wantType, tt.wantDisposition, tt.wantTCPMSS)
 			}
 		})
 	}
@@ -422,7 +511,7 @@ func TestParsePolicyConfigTableBoundMatchesBuild(t *testing.T) {
 						"rule": {
 							"r1": {
 								"when": { "protocol": "tcp" },
-								"then": { "table": "` + strconv.FormatUint(tbl, 10) + `" }
+								"then": { "table": "` + strconv.FormatUint(tbl, 10) + `", "accept": "" }
 							}
 						}
 					}
@@ -448,7 +537,7 @@ func TestParsePolicyConfigAllowNonReservedTable(t *testing.T) {
 						"rule": {
 							"r1": {
 								"when": { "protocol": "tcp" },
-								"then": { "table": "` + tbl + `" }
+								"then": { "table": "` + tbl + `", "accept": "" }
 							}
 						}
 					}
@@ -472,7 +561,7 @@ func policyConfigWithProtocol(proto string) string {
 					"rule": {
 						"r1": {
 							"when": { "protocol": "` + proto + `" },
-							"then": { "table": "100" }
+							"then": { "table": "100", "accept": "" }
 						}
 					}
 				}
@@ -535,7 +624,7 @@ func TestPolicyRouteEmptyProtocolStaysOptional(t *testing.T) {
 					"rule": {
 						"r1": {
 							"when": { "destination-port": "80" },
-							"then": { "table": "100" }
+							"then": { "table": "100", "accept": "" }
 						}
 					}
 				}

@@ -157,19 +157,21 @@ func destinationsOf(policies []PolicyRoute) ([]destination, error) {
 }
 
 // destinationOf answers where a rule sends its packets, and false for a rule that sends
-// them nowhere: one that accepts, drops or only sets the TCP MSS.
+// them nowhere: one with no routing target (accept, drop, or continue without table/next-hop).
 func destinationOf(rule *PolicyRule, band ruleBand) (destination, bool) {
-	// A verdict and a bare TCP-MSS rule leave the routing alone.
-	//exhaustive:ignore
+	// Rules without a routing target leave the routing alone.
 	switch rule.Action.Type {
+	case ActionNone:
+		return destination{}, false
 	case ActionTable:
 		v4, v6 := ruleIPRuleFamilies(&rule.Match.Resolved)
 		return destination{Table: rule.Action.Table, IPv4: v4, IPv6: v6, Band: band}, true
 	case ActionNextHop:
 		v6 := rule.Action.NextHop.Is6()
 		return destination{NextHop: rule.Action.NextHop, Member: rule.Action.Member, IPv4: !v6, IPv6: v6, Band: band}, true
+	default:
+		panic("BUG: policyroute: invalid action type")
 	}
-	return destination{}, false
 }
 
 // policyBands lists the bands a policy needs a mark in. A policy that names no interface
@@ -478,12 +480,7 @@ func buildActions(rule *PolicyRule, band ruleBand, marks map[destination]uint32)
 	}
 
 	switch rule.Action.Type {
-	case 0:
-		// A rule without a terminal action retains any TCP-MSS adjustment.
-	case ActionAccept:
-		actions = append(actions, firewall.Accept{})
-	case ActionDrop:
-		actions = append(actions, firewall.Drop{})
+	case ActionNone:
 	case ActionTable, ActionNextHop:
 		d, _ := destinationOf(rule, band) // both actions have a destination
 		mark, ok := marks[d]
@@ -493,6 +490,19 @@ func buildActions(rule *PolicyRule, band ruleBand, marks map[destination]uint32)
 		actions = append(actions, firewall.SetMark{Value: mark, Mask: 0xFFFFFFFF})
 	default:
 		panic("BUG: policyroute: invalid action type")
+	}
+
+	switch rule.Action.Disposition {
+	case DispositionAccept:
+		actions = append(actions, firewall.Accept{})
+	case DispositionDrop:
+		actions = append(actions, firewall.Drop{})
+	case DispositionContinue:
+		// Continue leaves ze_pr chain evaluation running to the next rule.
+	case DispositionUnspecified:
+		panic("BUG: policyroute: unspecified rule disposition")
+	default:
+		panic("BUG: policyroute: invalid rule disposition")
 	}
 	return actions
 }

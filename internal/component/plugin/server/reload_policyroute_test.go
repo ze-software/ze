@@ -46,7 +46,7 @@ func policyRouteMove() (running, candidate map[string]any) {
 			"policy": map[string]any{"route": map[string]any{"p": map[string]any{
 				"interface": []any{"dum0"},
 				"rule": map[string]any{"r": map[string]any{
-					"when": map[string]any{"protocol": "tcp"}, "then": map[string]any{"table": "100"},
+					"when": map[string]any{"protocol": "tcp"}, "then": map[string]any{"table": "100", "accept": ""},
 				}},
 			}}},
 			policyRouteNetworkRoot: map[string]any{"instance": map[string]any{

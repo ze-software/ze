@@ -75,6 +75,8 @@ func (k *fakeKernel) path(device string) string {
 				action = last.Actions[0]
 			}
 			switch action := action.(type) {
+			case firewall.Accept:
+				return ordinary
 			case firewall.Drop:
 				return dropped
 			case firewall.SetMark:
@@ -571,7 +573,7 @@ func TestHoldIsForOneInterface(t *testing.T) {
 	}
 	t.Run("accept", func(t *testing.T) {
 		accept := on(steering("p", 100), "eth5")
-		accept.Rules[0].Action = PolicyAction{Type: ActionAccept}
+		accept.Rules[0].Action = PolicyAction{Disposition: DispositionAccept}
 		k := movingKernel(place{})
 		s := newFakeState(k)
 		mustDo(t, s.apply(policyConfig{policies: []PolicyRoute{accept, on(steering("q", 300), "eth6")}}))
@@ -583,7 +585,7 @@ func TestHoldIsForOneInterface(t *testing.T) {
 	})
 	t.Run("accept beside a table", func(t *testing.T) {
 		policy := on(steering("p", 200, 100), "eth5")
-		policy.Rules[0].Action = PolicyAction{Type: ActionAccept}
+		policy.Rules[0].Action = PolicyAction{Disposition: DispositionAccept}
 		k := movingKernel(place{})
 		s := newFakeState(k)
 		mustDo(t, s.apply(policyConfig{policies: []PolicyRoute{policy}}))

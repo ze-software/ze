@@ -38,8 +38,8 @@ func routePolicy(interfaces, then string) string {
 }
 
 var (
-	policyOnDum0 = routePolicy(`["dum0"]`, `"table":"100"`)
-	policyOnDum1 = routePolicy(`["dum1"]`, `"table":"100"`)
+	policyOnDum0 = routePolicy(`["dum0"]`, `"table":"100","accept":""`)
+	policyOnDum1 = routePolicy(`["dum1"]`, `"table":"100","accept":""`)
 )
 
 // request is what the planner asks the decomposer of root.
@@ -151,7 +151,7 @@ func TestPolicyOperationsOnlyForAMove(t *testing.T) {
 		return configSide{
 			`{"network":{"instance":{"red":{"table":"1001","interface":["` + member + `"]}}}}`,
 			`{"interface":{"backend":"test","ethernet":{"wan":{"os-name":"` + device + `"}}}}`,
-			routePolicy(`["`+member+`"]`, `"table":"100"`),
+			routePolicy(`["`+member+`"]`, `"table":"100","accept":""`),
 		}
 	}
 	for _, test := range []struct {
@@ -163,19 +163,19 @@ func TestPolicyOperationsOnlyForAMove(t *testing.T) {
 		{"removed", configSide{noInstance, dummies, policyOnDum0}, configSide{onlyRed, dummies, noPolicy}, []string{"dum0"}},
 		{
 			"by a pattern", configSide{onlyRed, dummies, noPolicy},
-			configSide{noInstance, dummies, routePolicy(`["dum*"]`, `"table":"100"`)}, []string{"dum0"},
+			configSide{noInstance, dummies, routePolicy(`["dum*"]`, `"table":"100","accept":""`)}, []string{"dum0"},
 		},
 		{
 			"by every interface", configSide{onlyRed, dummies, noPolicy},
-			configSide{noInstance, dummies, routePolicy(`[]`, `"table":"100"`)}, []string{"dum0"},
+			configSide{noInstance, dummies, routePolicy(`[]`, `"table":"100","accept":""`)}, []string{"dum0"},
 		},
 		{
-			"by a next hop", configSide{bothInRed, dummies, routePolicy(`["dum1"]`, `"next-hop":"10.5.0.9"`)},
+			"by a next hop", configSide{bothInRed, dummies, routePolicy(`["dum1"]`, `"next-hop":"10.5.0.9","accept":""`)},
 			configSide{
 				`{"network":{"instance":{"red":{"table":"1001","interface":["dum1"]}}}}`, dummies, policyOnDum1,
 			}, []string{"dum0"},
 		},
-		{"two", configSide{bothInRed, dummies, routePolicy(`["dum0","dum1"]`, `"table":"100"`)}, configSide{bothInBlue, dummies, policyOnDum0}, []string{"dum0", "dum1"}},
+		{"two", configSide{bothInRed, dummies, routePolicy(`["dum0","dum1"]`, `"table":"100","accept":""`)}, configSide{bothInBlue, dummies, policyOnDum0}, []string{"dum0", "dum1"}},
 		{"another device", wan("eth0", "wan"), wan("eth1", "wan"), []string{"wan"}},
 		{"a VLAN of it", wan("eth0", "wan.100"), wan("eth1", "wan.100"), []string{"wan.100"}},
 
@@ -280,7 +280,7 @@ func (g *planGateway) EmitConfigEvent(_ string, payload []byte) (int, error) {
 // movePlan is the plan of a commit that puts eth5 in red, with a last step of bgp.
 func movePlan(t *testing.T) []tx.ConfigOperation {
 	t.Helper()
-	policy := routePolicy(`["eth5"]`, `"table":"100"`)
+	policy := routePolicy(`["eth5"]`, `"table":"100","accept":""`)
 	ops := policyOperationsOf(t, configSide{noInstance, noInstance, policy},
 		configSide{`{"network":{"instance":{"red":{"table":"1001","interface":["eth5"]}}}}`, noInstance, policy})
 	ops = append(ops,
@@ -480,7 +480,7 @@ func TestPolicyRuleNameLimit(t *testing.T) {
 	verify := func(rule int, interfaces, network string) ([]PolicyRoute, error) {
 		return verifyPolicySections([]sdk.ConfigSection{
 			{Root: configRoot, Data: `{"policy":{"route":{"` + strings.Repeat("p", 100) + `":{"interface":` + interfaces +
-				`,"rule":{"` + strings.Repeat("r", rule) + `":{"when":{"source-address":["@both"]},"then":{"table":"100"}}}}}}}`},
+				`,"rule":{"` + strings.Repeat("r", rule) + `":{"when":{"source-address":["@both"]},"then":{"table":"100","accept":""}}}}}}}`},
 			policyGroupsSection(`"address-group":{"both":{"cidr":["192.0.2.0/24","2001:db8::/32"]}}`),
 			{Root: "network", Data: network},
 		})

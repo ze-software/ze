@@ -145,6 +145,7 @@ policy {
             then {
                 table 100;
                 tcp-mss 1436;
+                accept;
             }
         }
         rule surfprotect-tcp {
@@ -156,6 +157,7 @@ policy {
             }
             then {
                 table 100;
+                accept;
             }
         }
     }
@@ -228,7 +230,10 @@ policy {
                 protocol tcp;
                 destination-port 80,443;
             }
-            then { table 100; }
+            then {
+                table 100;
+                accept;
+            }
         }
     }
 }
@@ -382,17 +387,20 @@ and ignores the other flags. `syn/syn,rst` also requires RST to be clear.
 
 ## Actions (then block)
 
-| Keyword | Description |
-|---------|-------------|
-| `accept` | Skip this policy, packet routes normally |
-| `drop` | Drop the packet |
-| `table N` | Route via kernel table N (user must populate the table) |
-| `next-hop IP` | Route via the specified next-hop (table auto-managed) |
-| `tcp-mss N` | Clamp TCP MSS to at most N bytes (combinable with `table` or `next-hop`) |
+| Keyword | Role | Description |
+|---------|------|-------------|
+| `accept` | disposition | Stop evaluating later `policy route` rules after applying any `table`, `next-hop`, or `tcp-mss` (or route normally via `main` if used alone) |
+| `drop` | disposition | Drop matching packets at prerouting (cannot combine with `table`, `next-hop`, or `tcp-mss`) |
+| `continue` | disposition | Apply any `table`, `next-hop`, or `tcp-mss` and keep evaluating later rules in `ze_pr` |
+| `table N` | target | Route via kernel table N (user must populate the table; pair with `accept` or `continue`) |
+| `next-hop IP` | target | Route via the specified next-hop (table auto-managed; pair with `accept` or `continue`) |
+| `tcp-mss N` | modifier | Clamp TCP MSS to at most N bytes (combine with `accept` or `continue`, with or without `table`/`next-hop`) |
 
-Only one terminal action (`accept`, `drop`, `table`, or `next-hop`) is
-allowed per rule. `tcp-mss` is a modifier and can be combined with a
-terminal action.
+Every rule MUST end with exactly one disposition (`accept`, `drop`, or
+`continue`). At most one routing target (`table` or `next-hop`) may accompany
+`accept` or `continue`. Missing dispositions, conflicting dispositions or
+targets, and `drop` paired with `table`, `next-hop`, or `tcp-mss` are refused
+at commit.
 
 `tcp-mss N` is an upper bound, never a value written over the one a host
 offered. A SYN that offers a larger MSS leaves with N, one that offers N or less
@@ -406,14 +414,15 @@ above, 1436, fits a 1476-byte GRE tunnel.
 
 ### table action
 
-`then { table 100; }` internally allocates an fwmark from the reserved
-range 0x50000-0x5FFFF, adds a SetMark action to the nftables rule, and
-creates a kernel ip rule mapping that fwmark to table 100. The user
-must populate table 100 (e.g., via static routes).
+`then { table 100; accept; }` internally allocates an fwmark from the reserved
+range 0x50000-0x5FFFF, adds a `SetMark` action plus `accept` to the nftables
+rule (use `continue;` instead of `accept;` to evaluate later rules after
+marking), and creates a kernel ip rule mapping that fwmark to table 100. The
+user must populate table 100 (e.g., via static routes).
 
 ### next-hop action
 
-`then { next-hop 10.0.0.1; }` works like `table` but also auto-manages
+`then { next-hop 10.0.0.1; accept; }` works like `table` but also auto-manages
 the kernel routing table. Ze allocates a table from range 2000-2999,
 adds a default route via the specified next-hop, and creates the fwmark
 and ip rule. Multiple rules targeting the same next-hop share a single
@@ -424,7 +433,7 @@ reload or shutdown. The next hop is an IPv4 address: Ze refuses an IPv6 one.
 A configuration can name at most 500 different next hops, because a commit needs
 the tables of the old and the new policies at once. Ze refuses the commit above
 that. Use fewer next hops, or send some rules to a table with
-`then { table 100; }`.
+`then { table 100; accept; }`.
 <!-- source: internal/plugins/policyroute/marks.go -- nextHopsMax, checkLimits -->
 
 A next hop can be behind an interface that is down, missing or without its
@@ -481,7 +490,10 @@ policy {
         rule second {
             order 20;
             when { destination-address 192.0.2.0/24; }
-            then { table 100; }
+            then {
+                table 100;
+                accept;
+            }
         }
         rule third {
             order 30;

@@ -277,9 +277,9 @@ func steering(name string, destinations ...any) PolicyRoute {
 		rule := PolicyRule{Name: fmt.Sprintf("r%d", i), Order: uint32(i), Match: PolicyMatch{Protocol: "tcp"}}
 		switch d := d.(type) {
 		case int:
-			rule.Action = PolicyAction{Type: ActionTable, Table: uint32(d)}
+			rule.Action = PolicyAction{Type: ActionTable, Disposition: DispositionAccept, Table: uint32(d)}
 		case string:
-			rule.Action = PolicyAction{Type: ActionNextHop, NextHop: netip.MustParseAddr(d)}
+			rule.Action = PolicyAction{Type: ActionNextHop, Disposition: DispositionAccept, NextHop: netip.MustParseAddr(d)}
 		}
 		policy.Rules = append(policy.Rules, rule)
 	}
@@ -692,12 +692,12 @@ func TestPolicyNextHopLimit(t *testing.T) {
 
 	const refusal = "policy routing needs 501 different next hops, and the limit is 500"
 	_, err := newAllocator().translate([]PolicyRoute{manyHops(1, 501)})
-	requireRefusal(t, err, refusal, "then { table 100; }")
+	requireRefusal(t, err, refusal, "then { table 100; accept; }")
 
 	// The verify of a commit gives the same answer.
 	rules := make([]string, 501)
 	for i := range rules {
-		rules[i] = fmt.Sprintf(`"r%d":{"order":"%d","when":{"protocol":"tcp"},"then":{"next-hop":"10.1.%d.%d"}}`, i, i, i>>8, i&255)
+		rules[i] = fmt.Sprintf(`"r%d":{"order":"%d","when":{"protocol":"tcp"},"then":{"next-hop":"10.1.%d.%d","accept":""}}`, i, i, i>>8, i&255)
 	}
 	config := `{"policy":{"route":{"many":{"interface":"eth0","rule":{` + strings.Join(rules, ",") + `}}}}}`
 	err = verifyPolicyConfig([]sdk.ConfigSection{{Root: configRoot, Data: config}})

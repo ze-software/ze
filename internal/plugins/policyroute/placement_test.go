@@ -43,7 +43,7 @@ func delivery(instances, addresses, interfaces, then string) []sdk.ConfigSection
 func TestPolicyNextHopMember(t *testing.T) {
 	place := func(interfaces, hop, addresses string) []PolicyRoute {
 		t.Helper()
-		policies, err := verifyPolicySections(delivery(testInstances, addresses, interfaces, `"next-hop":"`+hop+`"`))
+		policies, err := verifyPolicySections(delivery(testInstances, addresses, interfaces, `"next-hop":"`+hop+`","accept":""`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,8 +108,8 @@ func TestPolicyNextHopMember(t *testing.T) {
 // PREVENTS: a commit that is accepted and steers a packet into another instance.
 func TestPolicyNextHopRefused(t *testing.T) {
 	const none = `{"network":{}}`
-	hop := func(address string) string { return `"next-hop":"` + address + `"` }
-	const table = `"table":"100"`
+	hop := func(address string) string { return `"next-hop":"` + address + `","accept":""` }
+	const table = `"table":"100","accept":""`
 	for _, test := range []struct {
 		name, interfaces, then string
 		refusal                []string // Empty when the policy is accepted.
@@ -128,7 +128,7 @@ func TestPolicyNextHopRefused(t *testing.T) {
 		{"two members of one instance", `["eth1","eth2"]`, hop("10.0.0.9"), nil},
 		{"two instances and a table", `["eth0","eth1","eth4"]`, table, nil},
 		{"no interface and a drop", `[]`, `"drop":""`, nil},
-		{"a pattern and an MSS", `"eth*"`, `"tcp-mss":"1400"`, nil},
+		{"a pattern and an MSS", `"eth*"`, `"tcp-mss":"1400","continue":""`, nil},
 		{"a pattern of no member", `"ppp*"`, table, nil},
 		{"the default instance", `"eth0"`, hop("192.0.2.9"), nil},
 		{"the default instance and no prefix", `"eth0"`, hop("203.0.113.1"), nil},
@@ -159,16 +159,16 @@ func TestPolicyNextHopRefused(t *testing.T) {
 // PREVENTS: a fix that leaves the refused pattern in the policy, one with a word to fill in,
 // and a policy on the device that takes the packets of every member.
 func TestPolicyInterfaceFixIsAccepted(t *testing.T) {
-	const table, hop = `"table":"100"`, `"next-hop":"10.0.0.9"`
+	const table, hop = `"table":"100","accept":""`, `"next-hop":"10.0.0.9","accept":""`
 	for _, test := range []struct {
 		name       string
 		interfaces []string
 		then, fix  string
 	}{
 		{"a pattern", []string{"eth*"}, table, "delete policy route cust interface eth*, then set policy route cust interface eth1"},
-		{"a pattern and a next hop", []string{"eth*"}, `"next-hop":"172.16.0.9"`, "delete policy route cust interface eth*, then set policy route cust interface eth2"},
+		{"a pattern and a next hop", []string{"eth*"}, `"next-hop":"172.16.0.9","accept":""`, "delete policy route cust interface eth*, then set policy route cust interface eth2"},
 		{"a pattern of a device", []string{"bl*"}, hop, "delete policy route cust interface bl*, then set policy route cust interface eth4"},
-		{"no interface", nil, `"next-hop":"192.0.2.9"`, "set policy route cust interface eth0"},
+		{"no interface", nil, `"next-hop":"192.0.2.9","accept":""`, "set policy route cust interface eth0"},
 		{"a device", []string{"eth1", "red"}, table, "delete policy route cust interface red"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -216,7 +216,7 @@ func TestPolicyInterfaceFixIsAccepted(t *testing.T) {
 // route with the name of the member.
 // PREVENTS: a commit that fails because the same prefix is up in another instance.
 func TestPolicyMemberNextHopIsOwed(t *testing.T) {
-	sections := delivery(testInstances, testAddresses, `"eth1"`, `"next-hop":"10.0.0.9"`)
+	sections := delivery(testInstances, testAddresses, `"eth1"`, `"next-hop":"10.0.0.9","accept":""`)
 	policies, err := parsePolicySections(sections)
 	if err != nil {
 		t.Fatal(err)

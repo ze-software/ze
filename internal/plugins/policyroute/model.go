@@ -102,21 +102,31 @@ type PolicyMatch struct {
 	Resolved                  ResolvedPolicyMatch
 }
 
-// PolicyActionType identifies the action to take for matching packets.
+// PolicyDisposition identifies how a policy rule ends evaluation in ze_pr.
+type PolicyDisposition uint8
+
+const (
+	DispositionUnspecified PolicyDisposition = iota
+	DispositionAccept
+	DispositionDrop
+	DispositionContinue
+)
+
+// PolicyActionType identifies the optional routing target selected by a rule.
 type PolicyActionType uint8
 
 const (
-	ActionAccept PolicyActionType = iota + 1
-	ActionDrop
+	ActionNone PolicyActionType = iota
 	ActionTable
 	ActionNextHop
 )
 
 // PolicyAction describes what to do with matching packets.
 type PolicyAction struct {
-	Type    PolicyActionType
-	Table   uint32
-	NextHop netip.Addr
+	Type        PolicyActionType
+	Disposition PolicyDisposition
+	Table       uint32
+	NextHop     netip.Addr
 	// Member is the interface that leads to NextHop in a named network instance, and empty
 	// in the default one (placePolicies).
 	Member string

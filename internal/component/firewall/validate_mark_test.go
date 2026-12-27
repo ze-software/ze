@@ -21,7 +21,7 @@ func markSetSections(backend, action string, policy bool) []sdk.ConfigSection {
 	if policy {
 		sections = append(sections, sdk.ConfigSection{
 			Root: configRootPolicy,
-			Data: `{"policy":{"route":{"office":{"rule":{"web":{"then":{"table":"100"}}}}}}}`,
+			Data: `{"policy":{"route":{"office":{"rule":{"web":{"then":{"table":"100","accept":""}}}}}}}`,
 		})
 	}
 	return sections

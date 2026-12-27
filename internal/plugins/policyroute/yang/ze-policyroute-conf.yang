@@ -13,6 +13,10 @@ module ze-policyroute-conf {
          based on L3/L4 match criteria. Implemented via nftables
          packet marking and ip rule table selection.";
 
+    revision 2026-12-27 {
+        description "Require explicit rule disposition (accept, drop, or continue) alongside optional routing targets (table, next-hop).";
+    }
+
     revision 2026-12-21 {
         description "Share transport matches and tcp-mss with the firewall and table IDs with named routing tables.";
     }
@@ -161,25 +165,26 @@ module ze-policyroute-conf {
                 }
 
                 container then {
-                    description "The block carries one terminal action: accept, drop,
-                                 table, or next-hop. Two terminal actions in one rule are
-                                 refused at commit, and the error names both. tcp-mss is
-                                 not terminal, so it combines with one of the four. A
-                                 then block with no terminal action sets no fwmark, so
-                                 the packet keeps the main table.";
+                    description "Each rule states one explicit disposition: accept, drop, or
+                                 continue. accept ends ze_pr chain evaluation after applying
+                                 any routing target or TCP MSS adjustment; continue applies
+                                 those actions and keeps evaluating later rules; drop discards
+                                 matching packets without routing targets or TCP MSS
+                                 clamping. At most one routing target (table or next-hop)
+                                 may accompany accept or continue. Missing or conflicting
+                                 dispositions and targets are refused at commit.";
                     ze:help
-                        "Action for matching packets.";
+                        "Action and explicit disposition for matching packets.";
 
                     leaf accept {
                         type empty;
-                        description "Ze emits the nftables accept verdict and sets no
-                                     fwmark, so the packet keeps the routing decision of
-                                     the main table. The verdict ends the ze_pr chain, so
-                                     no later rule of any policy reads that packet. Put
-                                     an accept rule in front of a table rule to carve an
-                                     exception out of it.";
+                        description "Ends ze_pr chain evaluation for matching packets. Alone,
+                                     the packet sets no fwmark and keeps the routing decision of
+                                     the main table. Combined with table or next-hop, Ze sets
+                                     the fwmark and stops ze_pr evaluation (first-match-wins)
+                                     so later rules cannot overwrite the mark.";
                         ze:help
-                            "Skip this policy (packet routes normally).";
+                            "Stop evaluating later policy rules after this rule.";
                     }
 
                     leaf drop {
@@ -188,15 +193,27 @@ module ze-policyroute-conf {
                                      chain, which runs at the prerouting hook with
                                      priority -150. The kernel discards the packet before
                                      it makes a routing decision, and it sends the source
-                                     no ICMP answer.";
+                                     no ICMP answer. Cannot combine with table, next-hop,
+                                     or tcp-mss.";
                         ze:help
                             "Drop matching packets.";
+                    }
+
+                    leaf continue {
+                        type empty;
+                        description "Keeps evaluating later rules in ze_pr after applying any
+                                     tcp-mss adjustment, table fwmark, or next-hop fwmark on
+                                     matching packets. When followed by another matching steering
+                                     rule, the later rule's fwmark replaces this rule's mark.";
+                        ze:help
+                            "Continue evaluating later policy rules after applying actions.";
                     }
 
                     leaf table {
                         type zt:operator-table-id;
                         description "Ze routes matching packets through this kernel routing table.
-                                     Select a table outside the kernel and Ze reserved ranges.";
+                                     Select a table outside the kernel and Ze reserved ranges,
+                                     and combine with accept or continue.";
                         ze:help
                             "Route matching packets through this kernel routing table.";
                     }
@@ -210,7 +227,8 @@ module ze-policyroute-conf {
                                      table internally. All policies together can use 500
                                      different next hops. On an interface of a network
                                      instance, the next-hop has to be inside an IPv4 prefix
-                                     of an interface of the same instance.";
+                                     of an interface of the same instance. Combine with accept
+                                     or continue.";
                         ze:help
                             "Redirect matching packets to this next-hop.";
 

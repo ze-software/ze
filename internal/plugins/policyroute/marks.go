@@ -230,7 +230,7 @@ func checkLimits(wanted []destination) error {
 	if len(hops) > nextHopsMax() {
 		return overLimit(len(hops), "different next hops", nextHopsMax(),
 			"each next hop has a routing table of its own, and a commit needs the tables of the old and the new configuration at once",
-			"use fewer next hops, or send some rules to a table with `then { table 100; }`")
+			"use fewer next hops, or send some rules to a table with `then { table 100; accept; }`")
 	}
 	for _, band := range slices.Sorted(maps.Keys(perBand)) {
 		if perBand[band] <= band.rulesMax() {

@@ -93,6 +93,7 @@ policy {
 			}
 			then {
 				next-hop 192.0.2.2;
+				accept;
 			}
 		}
 	}
@@ -105,6 +106,7 @@ policy {
 			}
 			then {
 				next-hop 10.2.0.2;
+				accept;
 			}
 		}
 	}

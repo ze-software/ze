@@ -35,6 +35,7 @@ policy {
             }
             then {
                 table 100
+                accept
             }
         }
     }

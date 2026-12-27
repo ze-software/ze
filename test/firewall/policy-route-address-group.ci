@@ -76,6 +76,7 @@ policy {
 			}
 			then {
 				table 100;
+				accept;
 			}
 		}
 	}
@@ -89,6 +90,7 @@ policy {
 			}
 			then {
 				table 100;
+				accept;
 			}
 		}
 	}

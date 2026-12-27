@@ -178,9 +178,14 @@ func appendPolicyDiffWarnings(
 
 func isSteeringOrDropAction(a *PolicyAction) bool {
 	switch a.Type {
-	case ActionDrop, ActionTable, ActionNextHop:
+	case ActionTable, ActionNextHop:
 		return true
-	case ActionAccept:
+	case ActionNone:
+	}
+	switch a.Disposition {
+	case DispositionDrop:
+		return true
+	case DispositionUnspecified, DispositionAccept, DispositionContinue:
 		return false
 	default:
 		return false
@@ -329,10 +334,17 @@ func prMessage(base string, act *PolicyAction) string {
 		if act.NextHop.IsValid() {
 			tb.Str(" (next-hop ").Addr(act.NextHop).Byte(')')
 		}
-	case ActionDrop:
-		tb.Str(" (action drop)")
-	case ActionAccept:
-		tb.Str(" (action accept)")
+	case ActionNone:
+		switch act.Disposition {
+		case DispositionDrop:
+			tb.Str(" (action drop)")
+		case DispositionAccept:
+			tb.Str(" (action accept)")
+		case DispositionContinue:
+			tb.Str(" (action continue)")
+		case DispositionUnspecified:
+		default:
+		}
 	default:
 	}
 	return tb.String()

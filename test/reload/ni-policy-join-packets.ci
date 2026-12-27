@@ -116,6 +116,7 @@ policy {
 			}
 			then {
 				next-hop 198.51.100.9;
+				accept;
 			}
 		}
 	}
@@ -198,6 +199,7 @@ policy {
 			}
 			then {
 				next-hop 192.0.2.9;
+				accept;
 			}
 		}
 	}
@@ -284,6 +286,7 @@ policy {
 			}
 			then {
 				next-hop 192.0.3.9;
+				accept;
 			}
 		}
 	}
@@ -370,6 +373,7 @@ policy {
 			}
 			then {
 				next-hop 192.0.3.9;
+				accept;
 			}
 		}
 	}
@@ -446,6 +450,7 @@ policy {
 			}
 			then {
 				next-hop 198.51.100.9;
+				accept;
 			}
 		}
 	}
