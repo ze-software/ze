@@ -106,6 +106,13 @@ Default discovery uses `ArtifactConfigNames` so a pointer-only configuration
 does not trigger empty-mirror creation. Direct versioned `Save` requires its
 owning `SetCommitWriter` and otherwise refuses before serialization or writes;
 the editor does not infer live reload versus offline promotion from a store.
+An absent configuration is a read error for every editor except
+`NewIsolatedCreatingEditor` (`editor_absent.go`), whose first commit creates the
+file with its version. Its commits refuse with `ErrConfigCreated` or
+`ErrConfigRemoved` when the file appeared or went away since, and with
+`ErrConfigMixed` when a resume joined changes made over both states. A reopen
+keeps this: the change file has a `new-config` or `mixed-config` line
+(`editor_baseline_record.go`).
 
 | File | Role |
 |------|------|

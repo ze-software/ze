@@ -41,6 +41,9 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if e.session == nil {
 		return nil, errNoSessionSet
 	}
+	if err := e.checkCommitBaseline(); err != nil {
+		return nil, err
+	}
 
 	// Check for live conflicts before saving (scanning change files).
 	overlaps, err := e.liveOverlaps()
@@ -72,9 +75,9 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 
 	// Read and parse config.conf (committed).
-	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	committedData, err := e.readCommittedForCommit(guard)
 	if err != nil {
-		return nil, fmt.Errorf("read config: %w", err)
+		return nil, err
 	}
 	committedContent := string(committedData)
 	committedTree, existingMeta, err := parseConfigWithFormat(committedContent, e.schema)
@@ -188,22 +191,31 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 		}
 	}
 
-	// Create backup before overwriting config.conf. It runs after the checks
-	// above so a refused commit leaves no backup of a config it did not change.
-	if err := e.createBackup(string(committedData), guard); err != nil {
-		return nil, fmt.Errorf("backup: %w", err)
-	}
-
-	// Write committed tree to config.conf.
 	now := time.Now()
 	commitMeta, err := buildCommitMeta(existingMeta, draftMeta, myEntries, myOps, e.session.User, now, e.schema)
 	if err != nil {
 		return nil, err
 	}
-	committedOutput := config.FormatSchemaStamp() + config.SerializeSetWithMeta(committedTree, commitMeta, e.schema)
+	committedText := config.SerializeSetWithMeta(committedTree, commitMeta, e.schema)
+	if err := e.refuseEmptyCreation(committedText); err != nil {
+		return nil, err
+	}
+
+	// Create backup before overwriting config.conf. It runs after the checks
+	// above so a refused commit leaves no backup of a config it did not change.
+	// A first commit has nothing to back up: its history starts with itself.
+	if e.baseline != baselineAbsent {
+		if err := e.createBackup(string(committedData), guard); err != nil {
+			return nil, fmt.Errorf("backup: %w", err)
+		}
+	}
+
+	// Write committed tree to config.conf.
+	committedOutput := config.FormatSchemaStamp() + committedText
 	if err := e.publishCommitted(guard, []byte(committedOutput)); err != nil {
 		return nil, fmt.Errorf("write config: %w", err)
 	}
+	e.markCommitted()
 
 	// Publication already happened: failed cleanup is a warning on that commit.
 	if err := e.cleanupSessionFiles(guard); err != nil {
@@ -235,13 +247,19 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 // is written with it. A config with no recorded version is the plain file
 // alone. Writing only the plain file of a versioned config left the next
 // session reading the version from before this commit, and its own commit
-// then dropped this one.
+// then dropped this one. A commit that creates the config records a version
+// too, so its history starts with it; the version is durable before the active
+// pointer names it, and the plain file follows the pointer.
 func (e *Editor) publishCommitted(guard storage.WriteGuard, committed []byte) error {
 	versioned, err := storage.HasActiveVersionWithGuard(e.store, guard, e.originalPath)
 	if err != nil {
 		return err
 	}
-	if versioned {
+	record := versioned
+	if e.baseline == baselineAbsent {
+		record = true
+	}
+	if record {
 		_, err := storage.CommitConfigWithGuard(e.store, guard, e.originalPath, committed)
 		return err
 	}
@@ -277,6 +295,9 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	// Each candidate commit decides its own overrides: a previous forced
 	// candidate whose reload failed must not discard anything later.
 	e.overridden = nil
+	if err := e.checkCommitBaseline(); err != nil {
+		return nil, "", err
+	}
 	overlaps, err := e.liveOverlaps()
 	if err != nil {
 		return nil, "", fmt.Errorf("commit conflict check: %w", err)
@@ -309,9 +330,9 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		}
 	}()
 
-	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	committedData, err := e.readCommittedForCommit(guard)
 	if err != nil {
-		return nil, "", fmt.Errorf("read config: %w", err)
+		return nil, "", err
 	}
 	committedContent := string(committedData)
 	committedTree, existingMeta, err := parseConfigWithFormat(committedContent, e.schema)
@@ -412,7 +433,11 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	if err != nil {
 		return nil, "", err
 	}
-	committedOutput := config.FormatSchemaStamp() + config.SerializeSetWithMeta(committedTree, commitMeta, e.schema)
+	committedText := config.SerializeSetWithMeta(committedTree, commitMeta, e.schema)
+	if err := e.refuseEmptyCreation(committedText); err != nil {
+		return nil, "", err
+	}
+	committedOutput := config.FormatSchemaStamp() + committedText
 	if _, err := storage.WriteCandidateVersionWithGuard(e.store, guard, e.originalPath, []byte(committedOutput), stamp); err != nil {
 		return nil, "", fmt.Errorf("write candidate: %w", err)
 	}
@@ -581,14 +606,15 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("discard remove change: %w", err)
 		}
-		return e.reloadSessionView(guard)
+		return e.acceptCommittedView(guard)
 	}
 
 	if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix, beforeOps); err != nil {
 		return fmt.Errorf("discard saved changes: %w", err)
 	}
 
-	if pathPrefix == "" {
+	startsOver := pathPrefix == ""
+	if startsOver {
 		if err := e.dropChangeFileSession(guard, e.session.ID, changePath, changeTree, changeMeta, beforeOps); err != nil {
 			return err
 		}
@@ -648,9 +674,26 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 			return fmt.Errorf("discard created entries: %w", err)
 		}
 
+		// The changes that are left keep their baseline. The discard of the
+		// last one ends it, as a discard of all does.
+		tracked := e.baseline != baselineRequired
+		if !tracked {
+			tracked = changeMeta.Baseline(e.session.ID) != config.ChangeBaselineExisting
+		}
+		if tracked {
+			pending, err := e.sessionPending(guard, changeMeta, changeOps)
+			if err != nil {
+				return fmt.Errorf("discard: %w", err)
+			}
+			if !pending {
+				changeMeta.DropBaseline(e.session.ID)
+				startsOver = true
+			}
+		}
+
 		// Check if any sessions have remaining entries (not just this session —
 		// ChangePath is per-user, so multiple sessions from the same user share a file).
-		if len(changeMeta.AllSessions()) == 0 && len(changeOps) == 0 {
+		if changeFileEmpty(changeMeta, changeOps) {
 			if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("discard remove change: %w", err)
 			}
@@ -662,6 +705,11 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		}
 	}
 
+	if startsOver {
+		// No change of this session is left, so it starts over from the
+		// configuration as it is now.
+		return e.acceptCommittedView(guard)
+	}
 	return e.reloadSessionView(guard)
 }
 
@@ -686,7 +734,7 @@ func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 			return fmt.Errorf("reload parse draft: %w", err)
 		}
 	} else {
-		committedData, readErr := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+		committedData, readErr := e.readCommitted(guard)
 		if readErr != nil {
 			return fmt.Errorf("reload read config: %w", readErr)
 		}
@@ -737,7 +785,7 @@ func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 	}
 
 	// Refresh originalContent from disk to capture external commits.
-	committedData, readErr := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	committedData, readErr := e.readCommitted(guard)
 	if readErr != nil {
 		return fmt.Errorf("reload read config: %w", readErr)
 	}
@@ -758,7 +806,12 @@ func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 	// Dirty while the change file still holds entries. Use the guard's Has,
 	// not e.store.Exists: the latter re-locks the store and deadlocks while
 	// this guard holds the write lock (same class as the CommitSession bug).
-	e.dirty.Store(guard.Has(changePath))
+	// A file that holds only new-config or mixed-config lines holds no entry.
+	dirty := guard.Has(changePath)
+	if len(changeMeta.BaselineSessions()) != 0 {
+		dirty = changeFileHoldsIntent(changeMeta, changeOps)
+	}
+	e.dirty.Store(dirty)
 	return nil
 }
 
@@ -1103,7 +1156,9 @@ func (e *Editor) DiscardOtherSession(sessionID string) error {
 		if !saved {
 			return errDiscardUnknownSession(sessionID)
 		}
-		return e.reloadSessionView(guard)
+		if changeMeta.Baseline(sessionID) == config.ChangeBaselineExisting {
+			return e.reloadSessionView(guard)
+		}
 	}
 	if err := e.dropChangeFileSession(guard, sessionID, changePath, changeTree, changeMeta, ops); err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)

@@ -167,7 +167,7 @@ func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, ow
 	if err := e.pruneDiscardedCreations(guard, changePath, before, ops, meta); err != nil {
 		return nil, fmt.Errorf("forced commit: prune created entries: %w", err)
 	}
-	if len(meta.AllSessions()) == 0 && len(ops) == 0 {
+	if changeFileEmpty(meta, ops) {
 		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("forced commit: remove %s: %w", changePath, err)
 		}
@@ -454,6 +454,11 @@ func (e *Editor) PendingDiscardNotice() (string, int64) {
 // in its working tree and meta, which show and show | changes read. It MUST be
 // called after PendingDiscardNotice, once the notice reached the user.
 //
+// When the forced commit left this session nothing pending, an editor that may
+// create also takes the configuration as it is now for its next changes
+// (acceptCommittedView). With a change left it keeps the baseline of that
+// change.
+//
 // The seen marker moves only once the lock is held: an ack that cannot lock
 // rebuilds nothing, so the notice is offered again at the next poll.
 func (e *Editor) AckDiscardNotice(through int64) error {
@@ -487,7 +492,21 @@ func (e *Editor) AckDiscardNotice(through int64) error {
 			draftLogger.Warn("discard notice shown but not marked", "path", noticePath, "error", err)
 		}
 	}
-	return e.reloadSessionView(guard)
+	if e.baseline == baselineRequired {
+		return e.reloadSessionView(guard)
+	}
+	_, meta, ops, err := e.readChangeFile(guard, ChangePath(e.originalPath, e.session.User))
+	if err != nil {
+		return err
+	}
+	pending, err := e.sessionPending(guard, meta, ops)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return e.reloadSessionView(guard)
+	}
+	return e.acceptCommittedView(guard)
 }
 
 // startDiscardNotice places a new session's seen marker before the first line

@@ -944,7 +944,7 @@ func (e *Editor) pruneCreationMaterializations(guard storage.WriteGuard, changeP
 	if len(oldPaths) == 0 {
 		return false, nil
 	}
-	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	committedData, err := e.readCommitted(guard)
 	if err != nil {
 		return false, err
 	}
@@ -1063,7 +1063,7 @@ func (e *Editor) structuralPreSaveConflicts() ([]Conflict, error) {
 		return nil, nil // No rename needs a committed source before materialization.
 	}
 	ops = filterStructuralOps(ops, e.session.ID)
-	data, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	data, err := e.readCommitted(guard)
 	if err != nil {
 		return nil, err
 	}

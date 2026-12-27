@@ -69,6 +69,10 @@ type MetaTree struct {
 	entries    map[string][]MetaEntry
 	containers map[string]*MetaTree
 	lists      map[string]*MetaTree
+	// baselines holds a change file's new-config and mixed-config lines, on
+	// the root only (SetBaseline). They are not entries: only their own
+	// methods, Clone and RemoveSession see them.
+	baselines []sessionBaseline
 }
 
 // NewMetaTree creates an empty metadata tree.
@@ -380,6 +384,7 @@ func (mt *MetaTree) Clone() *MetaTree {
 	defer mt.mu.RUnlock()
 
 	clone := NewMetaTree()
+	clone.baselines = slices.Clone(mt.baselines)
 	for name, entries := range mt.entries {
 		copied := make([]MetaEntry, len(entries))
 		copy(copied, entries)
@@ -493,8 +498,10 @@ func (mt *MetaTree) collectSessionEntry(provider ChildProvider, list *ListNode, 
 }
 
 // RemoveSession removes all entries matching the given session ID
-// from the entire tree. Preserves entries from other sessions.
+// from the entire tree, and the session's baseline (SetBaseline). Preserves
+// entries and baselines from other sessions.
 func (mt *MetaTree) RemoveSession(sessionID string) {
+	mt.DropBaseline(sessionID)
 	mt.mu.Lock()
 	for name, entries := range mt.entries {
 		var kept []MetaEntry

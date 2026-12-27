@@ -1576,6 +1576,9 @@ func (e *Editor) save(dropUnknown bool) ([]string, error) {
 	if e.session != nil {
 		return nil, errSaveNotAllowedWithActiveSession
 	}
+	if e.baseline != baselineRequired {
+		return nil, errCreationNeedsSession
+	}
 
 	// stdin-sourced editor ("-"): emit the working config to the stdout sink
 	// instead of writing a file. Emit even when unchanged so the command stays a
@@ -1656,6 +1659,9 @@ func (e *Editor) stageCandidate(stamp time.Time, dropUnknown bool) (string, stri
 	if e.session != nil {
 		return "", "", nil, errSaveNotAllowedWithActiveSession
 	}
+	if e.baseline != baselineRequired {
+		return "", "", nil, errCreationNeedsSession
+	}
 	content, warnings, err := e.commitContent(dropUnknown)
 	if err != nil {
 		return "", "", nil, err
@@ -1674,6 +1680,7 @@ func (e *Editor) stageCandidate(stamp time.Time, dropUnknown bool) (string, stri
 // MUST report it as a warning on the success, never as a failed commit.
 func (e *Editor) MarkCommittedContent(content string) error {
 	cleanupErr := e.cleanupCommittedSession()
+	e.markCommitted()
 	e.originalContent = content
 	e.workingContent = content
 	e.unknownLines = nil // The committed text was written from the tree.

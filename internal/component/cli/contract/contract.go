@@ -262,7 +262,12 @@ type Editor interface {
 	// web editor's `commit verify`.
 	VerifySession() error
 	// RefreshCommittedView rebuilds the session's view over the committed
-	// config, after the daemon's confirmed-commit window reverted it.
+	// config, after the daemon's confirmed-commit window reverted it. For an
+	// editor that may create its configuration it also accepts the file as it
+	// is now, for changes started over another state of it (created or removed
+	// since, or both). After such a refused commit the caller MUST have the
+	// operator accept the file first, and MUST draw the review from the
+	// accepted file, after this call.
 	RefreshCommittedView() error
 	// PendingDiscardNotice returns what this session has not yet shown of
 	// what other users' forced commits discarded from this user's changes,

@@ -93,16 +93,15 @@ func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree
 
 // writeChangeFileRemainder publishes an already-parsed residual under the
 // caller's config guard. Structural ops remain authoritative even with no
-// leaf metadata; a file is absent only when neither kind of intent remains.
+// leaf metadata; a file is absent only when neither kind of intent remains,
+// nor a new-config or mixed-config line.
 func (e *Editor) writeChangeFileRemainder(guard storage.WriteGuard, path string, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) error {
-	if len(meta.AllSessions()) == 0 {
-		if len(ops) == 0 {
-			err := guard.Remove(path)
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
+	if changeFileEmpty(meta, ops) {
+		err := guard.Remove(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
 		}
+		return err
 	}
 	content := config.SerializeChangeFile(tree, meta, ops, e.schema)
 	return guard.WriteFile(path, []byte(content), 0o600)
@@ -160,7 +159,11 @@ func (e *Editor) cleanupSessionChanges(guard storage.WriteGuard) error {
 	kept := slices.DeleteFunc(slices.Clone(ops), func(op config.StructuralOp) bool {
 		return op.SessionKey() == e.session.ID
 	})
-	if !meta.HasSession(e.session.ID) {
+	held := meta.HasSession(e.session.ID)
+	if meta.Baseline(e.session.ID) != config.ChangeBaselineExisting {
+		held = true
+	}
+	if !held {
 		if len(kept) == len(ops) {
 			return nil
 		}

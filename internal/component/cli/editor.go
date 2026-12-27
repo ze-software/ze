@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/yang-config-design.md — config editor
 // Detail: editor_draft.go — write-through draft protocol (sub-hub for commit/walk)
 // Detail: editor_delta.go — in-memory delta tracking and commit for API config sessions
+// Detail: editor_absent.go — an editor that may create its configuration
 // Detail: editor_session.go — session identity for concurrent editing
 // Detail: editor_annotated.go — annotated view and show column preferences
 //
@@ -56,10 +57,11 @@ type Editor struct {
 	runningPasswordSource func() map[string]any
 
 	originalPath       string
-	store              storage.Storage // Shared store, or history-only for a loose-file editor.
-	looseFile          bool            // Explicit file authority; store, if present, holds history only.
-	viewScope          editorViewScope // Immutable construction choice: shared draft or own candidate.
-	ownsStore          bool            // Close releases an offline editor's lifetime ownership.
+	store              storage.Storage   // Shared store, or history-only for a loose-file editor.
+	looseFile          bool              // Explicit file authority; store, if present, holds history only.
+	viewScope          editorViewScope   // Immutable construction choice: shared draft or own candidate.
+	baseline           committedBaseline // Whether the config existed when this editor last took it to commit over.
+	ownsStore          bool              // Close releases an offline editor's lifetime ownership.
 	originalContent    string
 	workingContent     string         // Fallback when tree can't parse
 	tree               *config.Tree   // Parsed config tree (canonical when treeValid)
@@ -606,6 +608,9 @@ func (e *Editor) liveCommittedContent() (string, error) {
 	if e.store != nil && !e.looseFile {
 		data, err := storage.ReadActiveConfig(e.store, e.originalPath)
 		if err != nil {
+			if e.baseline != baselineRequired && configAbsent(err) {
+				return "", nil // An editor that may create reads no config as empty.
+			}
 			return "", fmt.Errorf("read committed configuration: %w", err)
 		}
 		return string(data), nil
@@ -1681,6 +1686,9 @@ func (e *Editor) rollback(backupPath string) error {
 			return fmt.Errorf("cannot load saved configuration: %w", err)
 		}
 		return e.LoadReplace(nil, loaded)
+	}
+	if e.baseline != baselineRequired {
+		return errCreationNeedsSession
 	}
 
 	// Read current committed config from storage (not cache) for accurate backup.

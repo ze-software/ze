@@ -2,6 +2,7 @@
 // Related: meta.go -- leaf-level metadata (MetaTree)
 // Related: serialize_set.go -- set-format serialization (tree + meta)
 // Related: setparser.go -- set-format parser
+// Detail: change_file_new_config.go -- the lines that say what pending changes were made over
 
 package config
 
@@ -429,6 +430,7 @@ func ParseChangeFile(content string, parser *SetParser) (*Tree, *MetaTree, []Str
 		ops         []StructuralOp
 		configLines []string
 	)
+	var baselines []sessionBaseline // Kept until the body is parsed into meta.
 
 	lineNum := 0
 	for line := range strings.SplitSeq(content, "\n") {
@@ -440,6 +442,13 @@ func ParseChangeFile(content string, parser *SetParser) (*Tree, *MetaTree, []Str
 		}
 
 		entry, cmdLine := extractMeta(trimmed)
+		if baseline, matched, err := parseBaselineLine(lineNum, entry, cmdLine); matched {
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			baselines = append(baselines, baseline)
+			continue
+		}
 		if op, err, matched := parseStructuralOp(lineNum, entry, cmdLine); matched {
 			if err != nil {
 				return nil, nil, nil, err
@@ -457,6 +466,9 @@ func ParseChangeFile(content string, parser *SetParser) (*Tree, *MetaTree, []Str
 	}
 	if err := materializeMetaPaths(tree, meta, parser.schema); err != nil {
 		return nil, nil, nil, err
+	}
+	for i := range baselines {
+		meta.SetBaseline(baselines[i].owner, baselines[i].baseline)
 	}
 	return tree, meta, ops, nil
 }
@@ -557,9 +569,11 @@ func metaHoldsEntry(meta *MetaTree) bool {
 }
 
 // SerializeChangeFile renders tree, meta, and structural ops into a per-user
-// change file. Structural op lines are emitted before the set/delete body.
+// change file. New-config, mixed-config and structural op lines are emitted
+// before the set/delete body.
 func SerializeChangeFile(tree *Tree, meta *MetaTree, ops []StructuralOp, schema *Schema) string {
 	var b textbuf.Buffer
+	writeBaselineLines(&b, meta)
 	for i := range ops {
 		b.Str(formatStructuralLine(ops[i]))
 		b.Byte('\n')

@@ -1,5 +1,6 @@
 // Design: docs/architecture/web-interface.md -- reopening an isolated candidate.
 // Related: editor_commit.go -- materialized replay and committed-session merge.
+// Related: editor_baseline_record.go -- the baseline the reopened changes were made over.
 // Related: editor_draft.go -- durable pending intent and structural replay.
 
 package cli
@@ -56,7 +57,7 @@ func resumeSessionFailure(err error) error {
 // replay steps. The constructor chooses the visible view: CLI keeps the shared
 // materialization, while an isolated editor projects only the resumed session.
 func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, error) {
-	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	committedData, present, err := e.readCommittedState(guard)
 	if err != nil {
 		return nil, 0, fmt.Errorf("read config %s: %w", e.originalPath, err)
 	}
@@ -73,6 +74,7 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 		return nil, 0, err
 	}
 	sessions := append(draftMeta.AllSessions(), changeMeta.AllSessions()...)
+	sessions = append(sessions, changeMeta.BaselineSessions()...)
 	for i := range changeOps {
 		sessions = append(sessions, changeOps[i].SessionKey())
 	}
@@ -82,6 +84,13 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 	sessions = append(sessions, e.session.ID)
 	slices.Sort(sessions)
 	sessions = slices.Compact(sessions)
+	guard.SetModifier(e.session.ID)
+	joined, err := e.recordJoinedBaseline(guard, changePath, sessions, draftMeta, changeTree, changeMeta, changeOps)
+	if err != nil {
+		return nil, 0, fmt.Errorf("resume write change file %s: %w", changePath, err)
+	}
+	// Rebinding the entries below removes the baseline lines of these sessions.
+	marked := slices.ContainsFunc(changeMeta.BaselineSessions(), func(session string) bool { return slices.Contains(sessions, session) })
 	draftEntries := e.resumeSessionMetadata(draftMeta, draftTree, sessions)
 	changeEntries := e.resumeSessionMetadata(changeMeta, changeTree, sessions)
 	for i := range changeOps {
@@ -93,17 +102,26 @@ func (e *Editor) resumeSession(guard storage.WriteGuard) (*config.Tree, int, err
 		changeOps[i].Time = e.session.StartTime
 	}
 	myOps := filterStructuralOps(changeOps, e.session.ID)
-	guard.SetModifier(e.session.ID)
+	changeMeta.SetBaseline(e.sessionOwner(), joined)
 	if draftEntries > 0 {
 		output := config.SerializeSetWithMeta(draftTree, draftMeta, e.schema)
 		if err := guard.WriteFile(DraftPath(e.originalPath), []byte(output), 0o600); err != nil {
 			return nil, 0, fmt.Errorf("resume write draft: %w", err)
 		}
 	}
-	if changeEntries+len(myOps) > 0 {
-		output := config.SerializeChangeFile(changeTree, changeMeta, changeOps, e.schema)
-		if err := guard.WriteFile(changePath, []byte(output), 0o600); err != nil {
+	if changeEntries+len(myOps) > 0 || marked {
+		if err := e.writeChangeFileRemainder(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 			return nil, 0, fmt.Errorf("resume write change file %s: %w", changePath, err)
+		}
+	}
+	// The reopened changes keep the baseline they were made over, so a commit
+	// is refused when the configuration was created or removed meanwhile, or
+	// when they do not share one, even as the first request. With nothing
+	// pending the file is taken as it is.
+	if e.baseline != baselineRequired {
+		e.baseline = baselineOf(present)
+		if draftEntries+changeEntries+len(myOps) > 0 {
+			e.baseline = baselineRecorded(joined)
 		}
 	}
 	// Guarded ownership now agrees across the two files. Reuse the saved

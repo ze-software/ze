@@ -66,7 +66,7 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, pr
 	if len(affected) == 0 && !reshapes {
 		return false, nil
 	}
-	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	committedData, err := e.readCommitted(guard)
 	if err != nil {
 		return false, discardSavedFailure(err)
 	}

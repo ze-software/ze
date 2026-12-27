@@ -580,6 +580,7 @@ func (e *Editor) openChangeFile(guard storage.WriteGuard, changePath string) (*c
 // edited. During a load it records the edit in the stage instead, and the load
 // writes the file once (loadStage.flush).
 func (e *Editor) writeChangeFile(guard storage.WriteGuard, changePath string, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) error {
+	e.markBaseline(meta)
 	if e.loadStage != nil {
 		return e.loadStage.record(changePath, tree, meta, ops)
 	}
@@ -1563,9 +1564,10 @@ func (e *Editor) readCommittedTree(guard storage.WriteGuard) (*config.Tree, erro
 // an open session editor always has a committed config (NewEditorWithStorage
 // refuses one that does not read or parse), so no caller may take its absence
 // as a config that holds nothing. Doing so would record a wrong Previous
-// value, or judge a committed member absent.
+// value, or judge a committed member absent. The one exception asked for it:
+// NewIsolatedCreatingEditor reads a config that does not exist as empty.
 func (e *Editor) readCommittedTreeFrom(guard storage.WriteGuard) (*config.Tree, error) {
-	data, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	data, err := e.readCommitted(guard)
 	if err != nil {
 		return nil, fmt.Errorf("read committed config %s: %w", e.originalPath, err)
 	}
@@ -1611,6 +1613,15 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 	unsavedEntries := changeMeta.SessionEntriesOrdered(e.schema, oldSessionID, changeTree)
 	if len(oldEntries) == 0 && len(oldOps) == 0 && len(unsavedEntries) == 0 {
 		return nil // Nothing to resume.
+	}
+	joined, err := e.recordJoinedBaseline(guard, changePath, []string{e.session.ID, oldSessionID}, meta, changeTree, changeMeta, changeOps)
+	if err != nil {
+		return fmt.Errorf("write change file: %w", err)
+	}
+	// Set before the writes below: one that fails can leave the resumed changes
+	// with this session, and the editor stays open.
+	if e.baseline != baselineRequired {
+		e.baseline = baselineRecorded(joined)
 	}
 
 	// The unsaved assignments move whole, in their recorded order. Only the
@@ -1661,6 +1672,8 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 		rewroteOps = true
 	}
 	changeOps = config.CoalesceRenameOps(changeOps)
+	changeMeta.DropBaseline(oldSessionID)
+	changeMeta.SetBaseline(e.sessionOwner(), joined)
 
 	// Serialize and write updated draft. A session that saved nothing changed
 	// no saved ownership, so no draft is written for it, or created.

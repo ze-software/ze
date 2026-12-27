@@ -68,7 +68,7 @@ func pendingRecordFailure(cause error) error {
 // Previous is replaced on presentation copies only; commit retains its original
 // conflict baseline in both the metadata tree and the durable change file.
 func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) ([]contract.PendingChange, error) {
-	data, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
+	data, err := e.readCommitted(guard)
 	if err != nil {
 		return nil, fmt.Errorf("read committed configuration: %w", err)
 	}

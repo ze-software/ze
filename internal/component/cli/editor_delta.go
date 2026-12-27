@@ -101,6 +101,9 @@ func (e *Editor) StageDeltaCandidate(
 	if !e.deltaTracking {
 		return "", "", nil, errDeltaTrackingNotEnabled
 	}
+	if e.baseline != baselineRequired {
+		return "", "", nil, errCreationNeedsSession
+	}
 	if e.store != nil && !e.looseFile {
 		return e.stageDeltaCandidateStored(stamp, origin, validate)
 	}
@@ -169,6 +172,9 @@ func (e *Editor) CommitDelta(
 	}
 	if !e.deltaTracking {
 		return nil, errDeltaTrackingNotEnabled
+	}
+	if e.baseline != baselineRequired {
+		return nil, errCreationNeedsSession
 	}
 	now := e.now()
 	if e.store != nil && !e.looseFile {

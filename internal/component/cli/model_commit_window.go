@@ -87,6 +87,14 @@ func (e *Editor) daemonWindow() *confirm.Window {
 // RefreshCommittedView rebuilds the session view over the committed config,
 // after the daemon's window reverted it: the user's pending changes replay
 // over the restored config.
+//
+// For an editor that may create its configuration it also accepts a file that
+// was created or removed since (ErrConfigCreated, ErrConfigRemoved), and ends
+// a mix of changes started over both states (ErrConfigMixed): the next commit
+// is made over the file as it is at this call. After such a refusal a
+// caller MUST call it only once the operator accepted the file, and MUST draw
+// the PendingReview it asks the operator to confirm after this call, so the
+// review compares with the file that was accepted.
 func (e *Editor) RefreshCommittedView() error {
 	guard, err := e.store.AcquireLock(e.originalPath)
 	if err != nil {
@@ -94,7 +102,7 @@ func (e *Editor) RefreshCommittedView() error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock
 
-	return e.reloadSessionView(guard)
+	return e.acceptCommittedView(guard)
 }
 
 // windowCommit is this session's commit through the daemon's window.

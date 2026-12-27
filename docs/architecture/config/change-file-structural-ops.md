@@ -159,6 +159,115 @@ for replay and conflict checks; a view choice never changes what a commit owns.
 <!-- source: internal/component/cli/editor.go -- NewEditorWithStorage, NewIsolatedEditorWithStorage -->
 <!-- source: internal/component/cli/editor_view.go -- workingViewMetadata, projectSessionTree -->
 
+An editor refuses to open a configuration that does not exist, except one
+constructor: `NewIsolatedCreatingEditor` opens an isolated editor with an empty
+baseline. No caller outside the package uses it yet. Opening and editing write
+only the change file and the draft, whose names come from the configuration's
+name alone. The first commit creates the file, its active version and its one
+history entry. Changes that leave nothing, such as a leaf set and then deleted,
+do not create an empty file: the commit is refused.
+
+Such an editor remembers its baseline: whether the configuration existed when
+the operator last took it as the one to commit over. The commit checks this
+first, before it saves the draft, and again under the lock it writes with. If
+the file was created or removed since, the commit is refused with
+`ErrConfigCreated` or `ErrConfigRemoved`, even with force, and the candidate is
+kept. A session with nothing pending is not refused: it takes the file as it is,
+and its commit applies nothing. A staged commit is checked when it is staged and
+not again when it is promoted.
+
+A discard of all changes takes the file as the new baseline, and so does a path
+discard that removes the last change. `RefreshCommittedView` does the same: its
+caller has the operator accept the file first, and draws the review from the
+accepted file after the call. The next commit is then made over that file, with
+the usual stale conflicts. The notice of another operator's forced commit takes
+the file too, when that commit left the session nothing pending. A path discard
+or a notice that leaves a change keeps the baseline.
+
+The check compares only whether the configuration exists. A file that was removed
+and created again is not refused by it: only the stale check of each changed leaf
+sees the difference.
+
+The baseline is kept with the pending changes, because an idle editor is closed
+and a daemon restarts while the changes stay in the store. The change file says
+it with at most one line for each session:
+
+| Line of the session | Its pending changes were made over |
+|---------------------|------------------------------------|
+| none | an existing configuration |
+| `#user @source %time new-config` | no configuration |
+| `#user @source %time mixed-config` | some over none, some over an existing one |
+
+The line speaks only for a session that has pending changes, in the change file
+or in the draft. It is no pending change itself: no count, review, conflict
+check or commit reads it as one. It stays when a save moves the changes to the
+draft. Accepting the absence of a file with changes pending writes `new-config`.
+The line of a session goes when:
+
+- the session commits, or discards its last change;
+- the session accepts an existing file, or a notice that left it nothing pending;
+- a later session of the account resumes it, and takes the joined baseline;
+- another session drops its changes with `discard session`;
+- an unreadable change file is removed, by the recovery at `/config/recover` or by
+  `discard all`. Every line in the file goes with it.
+
+Two limits follow:
+
+- The removal of an unreadable change file drops the lines, while the draft may
+  still hold saved changes: all of them after the recovery, and those of the
+  account's other sessions after `discard all`. When such changes are resumed
+  later, they read as made over an existing configuration.
+- A path discard rebuilds the view over the file as it is now, but the changes
+  that are left keep the older baseline. An edit made after that takes the older
+  baseline too, although the operator saw the new file.
+
+A resume can join the pending changes of several sessions of one account. The
+baseline of the joined changes follows this rule:
+
+- A session with nothing pending takes no part, whatever its line says.
+- When all the other sessions have the same baseline, the joined changes have it.
+- When two of them differ, the joined changes are `mixed-config`. A session that
+  is already `mixed-config` therefore makes any join `mixed-config`.
+- With nothing pending in any session, no line is written, and the editor takes
+  the file as it is.
+
+Changes that are `mixed-config` match no state of the file. An editor that may
+create refuses every commit of them with `ErrConfigMixed`, plain, forced or
+staged, whether the configuration exists or not, and keeps the candidate. The
+line keeps the refusal over any number of reopens. `RefreshCommittedView` ends
+it, and so does the discard of the last change, by the operator or by a forced
+commit whose notice was shown.
+
+`ResumeSession` joins every earlier session of the account and origin, and
+`ResumeSessionChanges` joins one named session with the current one. Both write
+the draft before the change file. When another session has saved changes, and the
+line of the current session does not say the joined baseline yet, the resume
+writes that line first. A failure between the draft and the change file then
+leaves the saved changes with their line. `ResumeSessionChanges` runs in an open
+editor, so it also gives that editor the joined baseline before the draft write:
+a commit there after such a failure is refused as after a reopen.
+
+An editor that did not ask to create checks no baseline, and its commits work as
+they always did. It keeps the lines it finds, and a resume by it joins them by
+the same rule. It writes a line of its own in one case: it edits beside resumed
+`new-config` changes, over the existing file, so they become `mixed-config`.
+<!-- source: internal/component/config/change_file_new_config.go -- SetBaseline, Baseline, parseBaselineLine, writeBaselineLines -->
+<!-- source: internal/component/cli/editor_baseline_record.go -- markBaseline, takeBaseline, joinedBaseline, recordJoinedBaseline -->
+<!-- source: internal/component/cli/editor_resume.go -- resumeSession -->
+<!-- source: internal/component/cli/editor_draft.go -- ResumeSessionChanges -->
+<!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath, DiscardOtherSession -->
+<!-- source: internal/component/cli/editor_commit_force.go -- AckDiscardNotice -->
+<!-- source: internal/component/cli/editor_change_recovery.go -- CorruptChangeFile.Discard -->
+<!-- test: internal/component/cli/editor_baseline_mixed_test.go TestNoticeThatLeavesNothingPendingAcceptsTheFile, TestCommitAfterAFailedResumeInTheSameEditor, TestMixedBaselineIsRefused, TestDiscardEndsTheMixedBaseline, TestSessionWithNothingPendingTakesNoPart, TestResumeSessionChangesJoinsTheBaseline, TestEditorThatDidNotAskKeepsTheBaselineLine, TestFailedResumeKeepsTheBaseline -->
+
+An active pointer that names a missing version is damage, not absence, and still
+refuses to open. `Save`, `StageCandidate`, `CommitDelta`, `StageDeltaCandidate`
+and a `Rollback` with no session refuse on this editor, because they do not make
+the check.
+<!-- source: internal/component/cli/editor_absent.go -- NewIsolatedCreatingEditor, readCommittedForCommit, refuseEmptyCreation, acceptCommittedView -->
+<!-- test: internal/component/cli/editor_absent_test.go TestEditorOpensAbsentFile, TestEditorRefusesConfigCreatedMeanwhile, TestEditorRefusesConfigRemovedMeanwhile, TestCreatingEditorNeedsASessionToWrite -->
+<!-- test: internal/component/cli/editor_baseline_record_test.go TestReopenedEditorRefusesConfigCreatedMeanwhile, TestReopenedEditorRefusesConfigRemovedMeanwhile, TestReopenedEditorCommitsOverUnchangedBaseline, TestRebuildsThatAcceptNothing -->
+
 Browser recovery first rebinds the account's eligible web metadata and
 operations, preserving every other owner. It privately runs the same shared
 materialized replay to resolve saved addresses and list positions, then builds
