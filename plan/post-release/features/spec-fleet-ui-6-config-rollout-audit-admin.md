@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | web, fleet |
 | Priority | P3 |
 | Subsystem | fleet |
@@ -592,8 +592,8 @@ AC-9 writes the command with the spelling of its day. Today it is
 - [ ] `internal/component/web/webroute.go` - `RouteDeps` carries the renderer, the dispatcher, the one editor manager, the audit recorder and the authorizer
 - [ ] `internal/component/web/handler_config.go`, `internal/component/web/rbac.go` - each step asks for a bare permission such as `config set`, with no file name
 - [ ] `internal/component/cli/editor.go`, `internal/component/cli/editor_commit.go` - an absent file is a read error; `publishCommitted` records a version only for a file that has one
-- [ ] `internal/component/managed/cmd_divergence_show.go` - `handleDivergenceShow` drops its context, so no caller is checked; `heldClientNames` feeds the refusal
-- [ ] `internal/component/managed/cmd_divergence.go` - `handleDivergenceRevert` takes both hashes and records the account; `adoptArgs` and `adoptHeldLocked` take and check the held hash only; neither handler checks the caller's devices
+- [ ] `internal/component/managed/cmd_divergence_show.go` - `handleDivergenceList` and `handleDivergenceShow` work out the caller's devices with `ResolveFleetDeviceScope` (package 1a). `heldClientNames` keeps the visible names, and feeds the list and the refusal
+- [ ] `internal/component/managed/cmd_divergence.go` - `handleDivergenceRevert` takes both hashes and records the account; `adoptArgs` and `adoptHeldLocked` take and check the held hash only; both handlers judge the device through `DivergenceTarget.servesVisible`, so a hidden one is refused as undeclared (package 1a)
 - [ ] `internal/component/web/editor_commit_window.go` - `runCommitFrom` and `verifyCommitFrom` always build `RemoteCommitOrigin`; a manager with no confirm window refuses the window actions
 - [ ] `internal/component/web/component_graphical_actions.templ`, `internal/component/web/component_graphical_import.templ`, `internal/component/web/component_graphical_values.templ`, `internal/component/web/component_graphical_supplied.templ`, `internal/component/web/component_config_recovery.templ` - each editor page draws them, and their forms post to fixed hub addresses
 - [ ] `internal/component/web/render.go` - `renderComponent`, `writeComponent` and the two review functions render with an empty context
@@ -942,6 +942,12 @@ not open or the rename would not be saved. The other reads keep the prefix:
 - The reads of `/cli` and of the page's query belong to the command line and the
   terminal, which no device page has.
 
+**What package 1a changed.** "What the hub answers", "Dependencies and readiness"
+and "What changes" describe the divergence commands before commit 137609edeb.
+Since that commit the list, the show, `revert` and `adopt` act in the daemon only on
+the devices the caller may read, and the list has its own daemon handler,
+`handleDivergenceList`. `adopt` still checks the held hash only, until package 1d.
+
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
@@ -1246,7 +1252,7 @@ first. "Waits for" names a package of this spec, or of another one.
 
 | Package | Content | Criteria | Tests | Waits for |
 |---------|---------|----------|-------|-----------|
-| 1a | The caller's devices in the four divergence commands | AC-11 (divergence) | `TestDivergenceCommandsHideOtherDevices`, `fleet-divergence-scope.ci` | nothing |
+| 1a | Landed on 2026-12-27 in commit 137609edeb. The caller's devices in the four divergence commands | AC-11 (divergence) | `TestDivergenceCommandsHideOtherDevices`, `fleet-divergence-scope.ci` | nothing |
 | 1b | `actor`, `outcome`, `cursor`, `first` and the bound of `show fleet audit` | AC-6 and AC-15 (command) | `TestAuditQueryActorOutcomeCursor`, `TestAuditCommandBounds`, `fleet-audit-pages.ci` | nothing. It edits the same function as `fleet-ui-9` package 4c, so the two never run together |
 | 1c | `show fleet device versions`, the audit entry at the commit entry point with the type its caller gives, and the record of an adoption moved there | AC-1, AC-2, AC-11, AC-14, AC-16 (command) | `TestDeviceVersionsJoinsStoreAndAudit`, `TestDeviceVersionsMasksEverySecret`, `TestCommitRecordsAccount`, `TestVersionActorFromEveryWriter`, `TestAdoptRecordsOneEntry`, `fleet-device-versions.ci` | 1a, which edits `cmd_divergence.go` too, `fleet-ui-9` package 3a, `fleet-2` packages 5 and 6 |
 | 1d | `hub-version` of `adopt`: the command, its fix lines, every caller, test, fixture and page, those of `fleet-2` included | AC-23 (command) | `TestAdoptRefusesStaleHubVersion`, `fleet-divergence-adopt.ci`, and of `fleet-2` `fleet-template-adopt.ci`, `fleet-template-wait.ci` and the three template test files | 1a and 1c, which edit the same file, `fleet-2` package 8 (the served version from the resolver) |
@@ -1275,9 +1281,35 @@ first. "Waits for" names a package of this spec, or of another one.
 | 7b | The Templates page, and its text in "Administration" of the guide page. Its Change control asks the question of 6a | AC-18, AC-7 (templates); AC-9 of the umbrella | `fleet-template-preview.wb`, `TestAdminPagesHideChangesWithoutRight` | 7a, 6a, `fleet-2` packages 11, 12 and 16, `fleet-5` package 1 |
 | 8 | The registry walk of `fleet-ui-2` over every page of this spec, the feature entry, the fleet management interface in `docs/comparison.md`, the fleet row of `docs/guide/status.md`, and a check that the pages agree with the code. The pages of this spec in the shared browser check, whose open list goes | AC-10, AC-14, AC-16 over the whole | `TestEveryAbsentPartRendersNotAvailable` and `TestFleetPagesNarrowAndKeyboard` of `fleet-ui-2` | 3d, 4b, 4c, 5, 6b, 7b, `fleet-ui-2` packages 2m and 10a, and the last packages of `fleet-ui-3`, `fleet-ui-4` and `fleet-ui-9` that add pages to that check |
 
-Packages 1a, 1b, 2a, 2c, 2d, 2e, 2f, 2g and 2h wait for no other spec. 1a, 1b, 2a
-and 2c may start at once. 2e and 2g edit `editor.go` and `graphical_actions.go`
+Package 1a has landed. Packages 1b, 2a, 2c, 2d, 2e, 2f, 2g and 2h wait for no other
+spec. 1b, 2a and 2c may start at once. 2e and 2g edit `editor.go` and `graphical_actions.go`
 both, so they never run together.
+
+### Critical Review Checklist
+
+Each package checks the rows its criteria name. Package 8 checks them all.
+
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Every AC of the package has an implementation at file and symbol, and its test in "Unit Tests" or "Wiring Test" was seen red before the change |
+| No unmasked secret leaves a command or page (AC-14) | Follow each text from the store to its answer: `show fleet device versions` and its `changes`, the divergence part, the template preview, the audit panel and export, the Add device answer. Each passes `config.MaskSecrets` or the masked rows of `divergenceChanges` on the hub. A text that does not parse answers `unavailable` and no text. No refusal quotes a parser error. No part type still has a raw text field (`HubText`, `DeviceText`) |
+| A hidden device is refused exactly like an absent one (AC-11) | Every command and page action that takes a device name asks `ResolveFleetDeviceScope` before it reads or writes anything of the device. The two refusals differ in the name typed and in nothing else. No list, count or batch answer names a hidden device. A refused action leaves no write, notice, task or audit entry. A missing caller sees no device |
+| The editor-name check fails closed (AC-21) | In `editor_routes.go`, a wrong name, two names that differ, and no name on a change or on `/config/add-form/` are each refused before the handler reads or writes. The check never reads the address of the page. It removes the name before the handler runs. `RequireSameOrigin` is still in front, unchanged |
+| The check is absent with one editor (AC-10) | With one mount registered, or a `ze_fleet_ui` build whose hub declares no device, no page or address carries a name, no route asks for one, and `/fleet/edit/` answers 404. The question is asked at each request, through the one function of `fleet-ui-2` package 3b, so a reload that declares the first device turns the check on |
+| No route joins the editor table without the check | The table wraps each route itself, so a row cannot opt out. Search `cmd/ze/hub/service_web.go` and `internal/component/web` for an editor route registered beside the table: there is none. `TestEditorRouteTableIsComplete` compares with the routes the hub registers, and not with a second list |
+| No address leaves a mount (AC-21) | Every template attribute, redirect, `HX-` header, fix line and `cli.js` address goes through the mount. A render with no mount fails, and never falls back to the hub's address. The one link out is the device's Config tab |
+| The web package names no fleet word | Search the non-test files of `internal/component/web`, outside `fleetui`, for `fleet`, `device` and `client-`: the mount, the table, `RouteDeps` and the commit scope add none. Only `cmd/ze/hub/register_fleet_ui_manage.go` joins the parts and the device editor to the hub |
+| One commit, one entry, one account (AC-25) | The entry point writes the entry, with the type its caller gives. The direct `RecordAudit` call of `handleDivergenceAdopt` is gone, so an adoption leaves one `divergence.adopt` and no `config.commit`. The mark is cleared on every path out, a refused commit and an error included. The account comes from the request, and is never a default when there is one |
+| Rights are asked again on the server | For each control left out of a page for an account without the right, the handler of its post asks for the same permission. Both sides use one function, so they cannot differ. The editor of a device asks for the right, the visibility, the declaration and the freeze again at commit (AC-17). The typed name and each confirmation are checked on the server |
+| Nothing is replaced unseen | `adopt` and `follow-template` compare the versions the operator saw under the writer lock, and not before it. `hub-version none` is accepted only when the hub serves no version. Restore exists only in the answer that shows the difference. A first commit checks under the storage guard that the file is still absent |
+| Bounds of every list, cache and manager | Each has its limit in one named constant, and a test at the limit and one past it: 4 devices of one account, 64 devices of the hub, the idle hour, 100 versions, 1 MiB of text, 1,000 rows of a difference, 1,000 audit entries of a page and of an export, 10,000 entries of a walk, 2 seconds and 4,096 devices of a preview count. An answer that was cut says so. A manager is closed only after its request in progress ends, and its pending changes stay in the store |
+| A value the hub does not hold is said in words (AC-16) | No count, actor, result or part that is absent becomes zero, an empty cell or "no changes". A count that stopped early says how many devices it checked |
+| The general editor is unchanged (AC-10) | Its pages, addresses, permissions and golden files are those of before package 2a: the diff changes no golden file and no expectation of a web test of the general editor. The confirm window, the lock-out check and the raw download still serve the hub's own configuration |
+| No automatic rollback on a device (AC-22) | `confirmed`, `accept` and `abort` are refused on a mount by the server. The device commit takes the local origin, and the general editor still takes the remote one |
+| Data flow | No page computes a batch, a mask or a scope: each comes from the hub's answer. A page reaches the hub through the viewer's dispatcher, or through the viewer's candidate |
+| Naming | The new JSON keys are plain words in lower case with hyphens (`stored-at`, `answered-at`, `has-more`). Each new `limit` key declares its type, so a wrong `outcome` is refused and not answered with no rows |
+| Operator errors | Every new refusal is an `opererr` error with its fix on the last line, and a fix that names an editor address names the mount's |
+| Pages | Each page "Documentation" gives to the package was corrected in the same diff, every `adopt` line included |
 
 ### Files of `fleet-2` changed here
 
