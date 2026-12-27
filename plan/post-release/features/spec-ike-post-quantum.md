@@ -37,9 +37,10 @@ authentication.
 This is a tracking spec for future PQ readiness. Ze's native IKEv2 requires its own
 implementation.
 
-`plan/post-release/features/spec-ipsec-12-esn.md` is the implementation owner for ESN configuration,
-ESP Child SA negotiation, extended counters and both dataplanes. The ESN work
-previously listed here is accounted for there; it is not a second PQ deliverable.
+The closed `spec-ipsec-12-esn` implemented ESN configuration, ESP Child SA negotiation,
+64-bit counters, and both XFRM and VPP dataplanes (see `docs/guide/ipsec.md`,
+`docs/architecture/ike/ipsec-7-ikev2-engine.md`, and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`).
+The ESN work previously listed here is complete there; it is not a second PQ deliverable.
 No dependency between ESN and ML-KEM/hybrid exchange has been established.
 
 ## Required Reading
@@ -130,7 +131,7 @@ No dependency between ESN and ML-KEM/hybrid exchange has been established.
 |-------|-------------------|-------------------|
 | AC-1 | ML-KEM group configured | IKE SA uses ML-KEM key exchange |
 | AC-2 | Hybrid PQ configured (RFC 9370) | IKE SA uses hybrid classical+PQ exchange |
-| AC-3 | Ownership reference, retained ID | ESN configuration, ESP negotiation and dataplane acceptance are owned by `plan/post-release/features/spec-ipsec-12-esn.md`; no independent implementation or closure claim is made here |
+| AC-3 | Ownership reference, retained ID | ESN configuration, ESP negotiation and dataplane acceptance were delivered by closed `spec-ipsec-12-esn` (`docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`); no independent implementation or closure claim is made here |
 | AC-4 | PQ not configured | Existing classical DH groups used (backward compatible) |
 
 ## End-to-End User Stories (MANDATORY for new features)
@@ -189,7 +190,7 @@ No dependency between ESN and ML-KEM/hybrid exchange has been established.
 ## Known Limitations
 - Large scope: requires cryptographic implementation work
 - PQ algorithm landscape still evolving (NIST ML-KEM finalized, but IKEv2 integration drafts in progress)
-- ESN remains a separate deliverable under `plan/post-release/features/spec-ipsec-12-esn.md`.
+- ESN was delivered separately by closed `spec-ipsec-12-esn` (`docs/guide/ipsec.md`, `docs/architecture/ike/ipsec-7-ikev2-engine.md`).
 
 ## Review Gate
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ipsec |
@@ -452,7 +452,7 @@ The `esn` leaf on `ike-group/proposal` is accepted for configuration symmetry an
 |---|----------|----------|---------------|
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/ipsec-data-model.md`, `features/ikev2-engine.md`, `features/ipsec-cli-and-diagnostics.md`, `features/ipsec-interop-testing.md` |
 | 2 | Config syntax changed? | Yes | `docs/guide/ipsec.md` (`esp-group/proposal/esn`, `ike-group/proposal/esn` inert note); `docs/guide/configuration.md` checked (IPsec details live in `docs/guide/ipsec.md`) |
-| 3 | CLI command added/changed? | Yes | `docs/architecture/ike/ipsec-10-cli-diag.md` (`show vpn ipsec` `esn`), `docs/architecture/ike/ipsec-dataplane-inspection.md` (`show vpn ipsec dataplane sa` `esn`); no new command verb in `docs/guide/command-reference.md` |
+| 3 | CLI command added/changed? | Yes | `docs/architecture/ike/ipsec-10-cli-diag.md` (`show vpn ipsec` `esn`), `docs/architecture/ike/ipsec-dataplane-inspection.md` (`show vpn ipsec dataplane sa` `esn`), and `docs/guide/command-reference.md` (`show vpn ipsec` `child-sa.esn` and `show vpn ipsec dataplane sa` `esn` field list; repaired in closure) |
 | 4 | API/RPC added/changed? | No | Additive `esn` field on existing `show` DTOs (`PeerInfo`, `SAInfo`); no new RPC or endpoint in `docs/architecture/api/commands.md` |
 | 5 | Plugin added/changed? | No | IPsec lives in `internal/component/ike/`, not `internal/plugins/`; `docs/guide/plugins.md` unaffected |
 | 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md` (document `esn` modes, inert IKE proposal leaf, fail-closed SAr2 verification, and `show` output) |
@@ -472,10 +472,10 @@ The `esn` leaf on `ike-group/proposal` is accepted for configuration symmetry an
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
 | Feature declaration (`features/`) | `features/ipsec-data-model.md`, `features/ikev2-engine.md`, `features/ipsec-cli-and-diagnostics.md`, `features/ipsec-interop-testing.md` | Missing ESN proposal leaf, ESN negotiation (`optional`/`required`), `show` ESN field, and new strongSwan ESN interop scenarios | Phase 5 |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, `docs/features/rfc-status.md` | Missing `esn` proposal syntax (`disabled`/`optional`/`required`), inert `ike-group` note, `show` output field, and updated RFC evidence status | Phase 5 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -in "ipsec|ikev2|\besn\b" website/use-cases/ website/faq/ website/labs/ website/guides/` (IPsec pages `website/use-cases/site-to-site-vpn/index.md` and `website/labs/ipsec-interop/index.html` cover generic site-to-site/interop without ESN claims) | None; no website page makes a claim contradicted by adding opt-in ESN | N/A |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -in "ipsec|ikev2|\besn\b" docs/comparison.md website/compare/` (zero ESN mentions; `website/compare/nos/security.md` states generic IKEv2 IPsec support) | None; no comparison page lists ESN | N/A |
-| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `none: ../wiki outside sandbox (operation not permitted); verify via /ze-doc-update in main session for pages mirroring docs/guide/ipsec.md` | Mirror any `docs/guide/ipsec.md` ESN config updates during wiki sync | wiki sync |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, `docs/guide/command-reference.md`, `docs/architecture/testing/interop.md` | Missing `esn` proposal syntax (`disabled`/`optional`/`required`), inert `ike-group` note, `show` `esn` fields, and strongSwan ESN interop scenarios (`docs/guide/ipsec.md` and `interop.md` updated in `3058e612cc`; `command-reference.md` repaired in closure; `docs/features/rfc-status.md` unchanged after `./le rfc update`) | Phase 5 + closure |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -in "ipsec|ikev2|\besn\b" website/use-cases/ website/faq/ website/labs/ website/guides/` (`website/use-cases/site-to-site-vpn/index.md` and `website/labs/ipsec-interop/index.html` read in full and verified accurate under `checked:`) | None; no website page makes a claim contradicted by adding opt-in ESN | checked |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -in "ipsec|ikev2|\besn\b" docs/comparison.md website/compare/` (`website/compare/nos/security.md` read in full and verified accurate under `checked:`) | None; no comparison page lists ESN | checked |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `ipsec.md` (follows `docs/guide/ipsec.md`, reported by `./le doc pages list spec ipsec-12-esn`) | Left behind until the next `/ze-doc-update` wiki sync (not edited in this repo) | wiki sync |
 
 ## Design presentation
 
@@ -598,7 +598,203 @@ Add above enforcing code:
 - [ ] Minimal coupling
 
 ### TDD
-- [ ] Tests written (red -> green)
-- [ ] Boundary tests for enum and ESN transform values
-- [ ] Linux netns XFRM integration test and live VPP proof
-- [ ] strongSwan 6.1.0 interop scenarios (all 5 ESN scenarios green)
+- [x] Tests written (red -> green)
+- [x] Boundary tests for enum and ESN transform values
+- [x] Linux netns XFRM integration test and live VPP proof
+- [x] strongSwan 6.1.0 interop scenarios (all 5 ESN scenarios green)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`e0f57bb6cc`) — Config model & change detection (`internal/component/ike/ipsec`, `test/parse/ipsec-esn-config.ci`):** Added shared `typedef esn-mode` (`disabled`, `optional`, `required`) and `leaf esn` (default `"disabled"`) with distinct descriptions on both `esp-group/proposal` and `ike-group/proposal` (`ze-ipsec-conf.yang`). Added `ESNMode` (`ESNDisabled = 0`, `ESNOptional`, `ESNRequired`), `esnModeNames`, `ESNMode.String`, `ParseESNMode`, `ESPProposal.ESN`, `IKEProposal.ESN`, and resolved-group comparison (`espGroupChanged`, `ikeGroupChanged`) in `IPsecConfig.Changed` (`types.go`, `config.go`). Registered both leaves in `TestVocabularyMatchesModel` (`yang_vocabulary_test.go`) and added `TestParseESNMode`, `TestConfigChangedESN`, `TestParseESPProposalESN`, `TestParseIKEProposalESN`, and `test/parse/ipsec-esn-config.ci`.
+- **Phase 2 (`2b540551a2`) — IKEv2 wire emission & negotiation (`internal/component/ike/engine`):** Added `espESNExtended` (`1`) beside `espESNNotExtended` (`0`) in `initiator.go`. Updated `espProposalWire` to emit `[0]` (`ESNDisabled`), `[1]` (`ESNRequired`), or `[0, 1]` (`ESNOptional`) and refuse unrecognized modes, keeping `wireIKEOffer` ESN-free per RFC 7296 Section 3.3.2. Updated `espAnswerWire` (`esp_answer.go`) to pin Transform Type 5 to the single negotiated value (`0` or `1`). Added pure `esnNegotiate`, `matchOfferedESPWithESN`, and `espProposalMatchESN` (`responder.go`) preferring ESN when both sides permit `[0, 1]`. Updated `verifyAcceptedOffer`, `parseAcceptedESPESN`, `esnModeAllows`, `acceptedESPESNConsistent`, and `espConfigForAccepted` (`initiator.go`) to refuse missing, duplicate, unknown, or unoffered ESN selections before install across initial IKE_AUTH, new Child SA, and Child SA rekey. Plumbed `SA.ChildESN` -> `ChildSA.ESN` -> inbound and outbound `dataplane.SAParams.ESN` across `fsm.go`, `responder.go`, `responder_eap.go`, `create_child.go`, `rekey.go`, `child.go`, and `PeerInfo.ChildESN` (`reconcile.go`). Added `esn_negotiation_test.go`.
+- **Phase 3 (`f56d05c11b`) — XFRM & VPP dataplane parity + vendorpatch (`internal/component/ike/dataplane`, `internal/le/vendorpatch`, `vendor/github.com/vishvananda/netlink`):** Added `SAParams.ESN` and `SAInfo.ESN` (`dataplane.go`). Wired `state.ESN = p.ESN` in `xfrmStateFromParams` and `ESN: s.ESN` in `saInfoFromState` (`xfrm_linux.go`). Landed and pinned `netlink-xfrm-11-state-esn-outbound-zero-window.patch` (`xfrmStateApplyESN` in `vendor/github.com/vishvananda/netlink/xfrm_state_linux.go`, `netlink_xfrm_patch_test.go`) permitting `XFRM_STATE_ESN` with `ReplayWindow == 0` on `XFRM_SA_DIR_OUT` per Linux v7.3 `verify_replay`/`xfrm_init_replay`. Wired `ipsec_types.IPSEC_API_SAD_FLAG_USE_ESN` in `vppSAFlags` (`vpp.go`) and readback decode in `saInfoFromVPP` (`vpp_readback.go`). Added `TestXFRMESNInstallAndReadback` (`xfrm_esn_integration_linux_test.go`), `TestXFRMStateFromParamsESN`, `TestSAInfoFromStateESN`, `TestVPPSAEntryESNFlag`, `TestVPPSAReadbackESNFlag`, `realVPPESNInstallAndReadback` (`vpp_real_integration_test.go`), and `TestXfrmStateESNOutboundZeroWindow`.
+- **Phase 4 (`a8e0d89a7f`) — Operational `show` surface (`internal/component/ike/cmd`):** Added `jsonKeyESN = "esn"` to `saToMap` (`show_ipsec.go`, under `child-sa`) and `saInfoRow` / `cmdShowVPNIPsecDataplaneSA` column order after `replay-window` (`show_dataplane.go`), with unit tests `TestShowIPsecESN` and `TestShowDataplaneSARendersESN`.
+- **Phase 5a (`e653d1443c`) — strongSwan 6.1.0 interop (`internal/le/interoplab/ipsec`, `test/interop-ipsec/scenarios/`):** Added `esn-required-strongswan`, `esn-optional-fallback`, and `esn-optional-prefer-strongswan` scenarios and checkers (`esn.go`, `esn_test.go`, `checkers.go`, `helpers.go`) proving bidirectional `ip xfrm state` `flag esn`, strongSwan `swanctl --list-sas` `ESN` token, encrypted traffic, and live Ze `show vpn ipsec | json` + `show vpn ipsec dataplane sa | json` `esn` readback while preserving `esn-extended-only-refused` and `esn-both-offered`.
+- **Phase 5b & RFC re-audits (`3058e612cc`, `757ba11733`, Commit A):** Updated `docs/guide/ipsec.md`, `docs/guide/command-reference.md` (closure), `docs/architecture/ike/ipsec-{3,7,8,10,13,14,dataplane-inspection}.md`, `docs/architecture/testing/interop.md`, and 4 `features/ipsec-*.md` declarations; recorded live Linux/VPP/strongSwan proofs in `ipsec-8-ikev2-child-xfrm.md` `## Facts`; re-audited all 11 func-scoped RFC audit verdicts; updated `standards/rfc/short/rfc4302.md` (`RFC4302-2.5.1-1` gap prose) and cleared all tracked citers to this spec; added news fragment `website/changes/fragments/ipsec-12-esn.md`.
+
+### Bugs Found/Fixed
+- `IPsecConfig.Changed` (`internal/component/ike/ipsec/types.go`) previously compared only group names on `SiteToSitePeer` and `RemoteAccessConfig`, missing edits inside a referenced `ESPGroup` or `IKEGroup` (such as a proposal's `esn` mode). Fixed with `espGroupChanged`/`ikeGroupChanged` and covered by `TestConfigChangedESN` (`types_test.go`).
+- `vishvananda/netlink` `xfrmStateAddOrUpdate` previously rejected `ESN == true` whenever `ReplayWindow == 0`, blocking Linux 6.10+ outbound `XFRM_SA_DIR_OUT` ESN SAs. Fixed at root cause via `netlink-xfrm-11-state-esn-outbound-zero-window.patch` (`xfrmStateApplyESN`) and covered by `TestXfrmStateESNOutboundZeroWindow` + live Linux `7.3.0-ze` `TestXFRMESNInstallAndReadback`.
+
+### Documentation Updates
+- Updated in `3058e612cc` and `757ba11733`: `docs/guide/ipsec.md` (`<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- typedef esn-mode, esp-group proposal esn -->`, `parseESPProposal`, `wireIKEOffer`, `espProposalWire`, `verifyAcceptedOffer`, `acceptedESPESNConsistent`, `installChildDataplane`, `saToMap`, `saInfoRow`), `docs/architecture/ike/ipsec-3-data-model.md`, `ipsec-7-ikev2-engine.md`, `ipsec-8-ikev2-child-xfrm.md` (including live proof `## Facts`), `ipsec-10-cli-diag.md`, `ipsec-13-rekey-wire.md`, `ipsec-14-responder.md`, `ipsec-dataplane-inspection.md`, `docs/architecture/testing/interop.md`, and `features/{ikev2-engine,ipsec-data-model,ipsec-cli-and-diagnostics,ipsec-interop-testing}.md` (all `Doc review` renewed `2026-12-27`).
+- Updated in Commit A: `docs/guide/command-reference.md` (added `child-sa.esn` and `dataplane sa` `esn` with `<!-- source: internal/component/ike/cmd/show_ipsec.go -- virtualIPText, saToMap -->`), `standards/rfc/short/rfc4302.md` (`RFC4302-2.5.1-1` gap text updated + `./le rfc update` run with zero diff on `docs/features/rfc-status.md`), `website/changes/fragments/ipsec-12-esn.md`, and repointed citers `spec-ike-post-quantum.md` and `spec-ike-responder-refuses-esn-in-ike-sa-proposal.md`.
+- `./le doc check all`: 0 failures in any file touched by `spec-ipsec-12-esn` (the only failures in the shared checkout are an unrelated dirty anchor in `docs/guide/configuration.md` pointing to `listen_override.go` and two pre-existing journal `CAPTURE UNRESOLVED` lines). `./le doc ste check file` passed on all 13 Phase 5b files and `docs/guide/command-reference.md`.
+- Public pages (`website/changes/fragments/ipsec-12-esn.md`): `feature: ikev2-engine`; `pages: docs/guide/ipsec.md, docs/guide/command-reference.md, docs/architecture/testing/interop.md`; `compare: none: no comparison page lists ESN`; `checked: website/compare/nos/security.md, website/labs/ipsec-interop/index.html, website/use-cases/site-to-site-vpn/index.md` (plus `docs/guide/configuration.md`, `docs/guide/policy-routing.md`, and the 9 `policy-address-group` guides checked against the change with zero stale claims).
+- Wiki pages left behind until the next `/ze-doc-update` wiki sync: `ipsec.md` (follows `docs/guide/ipsec.md`, per `./le doc pages list spec ipsec-12-esn`).
+
+### Deviations from Plan
+- **Test naming in TDD Plan:** Initiator ESN mode tests were added in `TestInitiatorParseAgreedESNModes` (`esn_negotiation_test.go`) alongside the preserved RFC-tagged `TestInitiatorParseAgreedESN` (`rfc7296_esn_test.go`, untouched so zero RFC proof records staled). Responder and Child SA rekey ESN coverage live in `TestResponderNegotiatesESN` (covering IKE_AUTH, EAP stashing, new Child SA, and Child SA rekey) and `TestInstallChildSAESNFlag` (covering initial Child SA + full initiator->responder->initiator Child SA rekey). Dataplane `show` tests were split cleanly into `TestShowIPsecESN` (`show_ipsec_test.go`) and `TestShowDataplaneSARendersESN` (`show_dataplane_test.go`). Vendor patch pinning extends `TestNetlinkXFRMPatchApplied` (the actual test name in `netlink_xfrm_patch_test.go`).
+- **Live `show` ESN end-to-end assertions:** Existing `test/ipsec/ipsec-sa-show.ci` and `test/ipsec/ipsec-show-dataplane-kernel.ci` remained green untouched; live daemon `show vpn ipsec | json` (`child-sa.esn`) and `show vpn ipsec dataplane sa | json` (`esn`) assertions for both `true` and `false` run inside all three strongSwan ESN interop checkers (`requireZeChildESN` and `requireZeDataplaneESN` in `internal/le/interoplab/ipsec/esn.go`) as well as unit tests `TestShowIPsecESN` and `TestShowDataplaneSARendersESN`.
+- **Row 16 unchanged pages:** `docs/config-reference.md`, `docs/contributing/patching-the-standard-library.md`, `docs/architecture/linux-limitations.md`, `docs/guide/vpp.md`, and `docs/guide/production-diagnostics.md` were checked against source and needed no edits (none enumerated `netlink-xfrm-01..10` or made any ESN-contradicting claim; `linux-limitations.md` delegates the netlink patch list to `ipsec-8-ikev2-child-xfrm.md`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 5b updated `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-dataplane-inspection.md` for `esn` readback but left `docs/guide/command-reference.md` listing `show vpn ipsec dataplane sa` fields without `esn` | `docs/guide/command-reference.md` is an owed published page whose `show vpn ipsec dataplane sa` paragraph enumerates the SA columns (`replay window, byte and packet counters`) | `/ze-close` Step 4 public-pages audit of `docs/guide/command-reference.md` | Repaired `docs/guide/command-reference.md` in Commit A (`child-sa.esn` and `esn` column) and listed it under `pages:` in `website/changes/fragments/ipsec-12-esn.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Config surface (`typedef esn-mode`, `leaf esn` on ESP & IKE proposals, `IPsecConfig.Changed`, vocabulary parity) | Done | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`, `types.go`, `config.go`, `yang_vocabulary_test.go` | Shared typedef, distinct leaf descriptions, resolved-group diff |
+| 2. Wire negotiation (initial IKE_AUTH, EAP, new Child SA, Child SA rekey, fail-closed SAr2, IKE ESN-free) | Done | `internal/component/ike/engine/{initiator,esp_answer,responder,fsm,sa,child,create_child,rekey}.go` | Default `[0]` byte-identical; `optional` prefers `1` |
+| 3. Dataplane XFRM + VPP parity + `netlink-xfrm-11` | Done | `internal/component/ike/dataplane/{dataplane,xfrm_linux,vpp,vpp_readback}.go`, `vendor/github.com/vishvananda/netlink/xfrm_state_linux.go`, `internal/le/vendorpatch/` | Proven live on Linux `7.3.0-ze` netns and patched VPP v26.06 |
+| 4. Operational readback (`show vpn ipsec`, `show vpn ipsec dataplane sa`) | Done | `internal/component/ike/engine/reconcile.go`, `internal/component/ike/cmd/{show_ipsec,show_dataplane}.go` | Additive `child-sa.esn` and `esn` column/JSON key |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestParseESNMode`, `TestParseESPProposalESN`, `TestVocabularyMatchesModel`, `test/parse/ipsec-esn-config.ci` | `disabled`/`optional`/`required`, zero=`ESNDisabled`, invalid refused |
+| AC-2 | Done | `TestParseIKEProposalESN`, `TestVocabularyMatchesModel`, `test/parse/ipsec-esn-config.ci` | Stored on `IKEProposal.ESN`, inert on wire |
+| AC-3 | Done | `TestBuildWireESPProposalsESN` (`disabled`), existing `rfc7296_esn_test.go`, `esn-both-offered` | Emits single ESN transform ID `0` |
+| AC-4 | Done | `TestBuildWireESPProposalsESN` (`required`), `esn-required-strongswan` | Emits single ESN transform ID `1` |
+| AC-5 | Done | `TestBuildWireESPProposalsESN` (`optional`), `esn-optional-fallback`, `esn-optional-prefer-strongswan` | Emits `[0, 1]` in one proposal |
+| AC-6 | Done | `TestInitiatorParseAgreedESNModes`, `TestInstallChildSAESNFlag` | Initial IKE_AUTH, new Child SA, and Child SA rekey plumb `SAParams.ESN` in+out |
+| AC-6b | Done | `TestInitiatorParseAgreedESN`, `TestInitiatorParseAgreedESNModes` (incl. `create-child` and `child-rekey` refusal subtests) | Missing/duplicate/unknown/unoffered/cross-mixed ESN refused with `errAcceptedOfferESN`, 0 SAs installed |
+| AC-7 | Done | `TestESNNegotiate`, `TestESPAnswerWireESN`, `TestResponderNegotiatesESN` (IKE_AUTH, EAP, new-child, rekey), `esn-optional-prefer-strongswan` | Prefers `1` over `[0, 1]`, echoes single transform |
+| AC-7b | Done | `TestESNNegotiate`, `TestResponderNegotiatesESN`, `esn-extended-only-refused`, `esn-both-offered` | Disjoint ESN modes return `ErrNoProposalChosen`, 0 Child SAs installed |
+| AC-8 | Done | `TestXFRMStateFromParamsESN`, `TestSAInfoFromStateESN`, `TestXfrmStateESNOutboundZeroWindow`, `TestNetlinkXFRMPatchApplied`, live `TestXFRMESNInstallAndReadback` | Inbound (`ReplayWin: 64`) and outbound (`ReplayWin: 0`) `flag esn` installed and read back |
+| AC-8b | Done | `TestVPPSAEntryESNFlag`, `TestVPPSAReadbackESNFlag`, live VPP v26.06 `realVPPESNInstallAndReadback` | `IPSEC_API_SAD_FLAG_USE_ESN` installed and read back on both directions |
+| AC-9 | Done | `TestBuildWireIKEProposalsNoESN` (`disabled`, `optional`, `required`) | `wireIKEOffer` emits zero Transform Type 5 entries |
+| AC-10 | Done | `TestConfigChangedESN` (`ipsec/types_test.go`), `peerConfigChanged` (`engine/reconcile.go`) | Proposal `esn` edits mark affected peers changed; unaffected peers untouched |
+| AC-11 | Done | Live strongSwan 6.1.0 interop: `esn-required-strongswan`, `esn-optional-fallback`, `esn-optional-prefer-strongswan`, `esn-extended-only-refused`, `esn-both-offered` | All 5 scenarios PASS with bidirectional ESP traffic and CLI/XFRM readback |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseESNMode` | Done | `internal/component/ike/ipsec/types_test.go` | PASS |
+| `TestParseESPProposalESN` | Done | `internal/component/ike/ipsec/config_test.go` | PASS |
+| `TestParseIKEProposalESN` | Done | `internal/component/ike/ipsec/config_test.go` | PASS |
+| `TestVocabularyMatchesModel` | Done | `internal/component/ike/ipsec/yang_vocabulary_test.go` | Extended for both `esn` leaves; PASS |
+| `TestConfigChangedESN` | Done | `internal/component/ike/ipsec/types_test.go` | PASS |
+| `TestBuildWireESPProposalsESN` | Done | `internal/component/ike/engine/esn_negotiation_test.go` | PASS |
+| `TestBuildWireIKEProposalsNoESN` | Done | `internal/component/ike/engine/esn_negotiation_test.go` | PASS |
+| `TestESPAnswerWireESN` | Done | `internal/component/ike/engine/esn_negotiation_test.go` | PASS |
+| `TestESNNegotiate` + `TestResponderNegotiatesESN` | Done | `internal/component/ike/engine/esn_negotiation_test.go` | Covers pure matrix + IKE_AUTH/EAP/new-child/rekey; PASS |
+| `TestInitiatorParseAgreedESN` + `TestInitiatorParseAgreedESNModes` | Done | `internal/component/ike/engine/rfc7296_esn_test.go`, `esn_negotiation_test.go` | Preserved RFC test + added full mode/rekey/new-child tests; PASS |
+| `TestInstallChildSAESNFlag` (incl. rekey) | Done | `internal/component/ike/engine/esn_negotiation_test.go` | Covers initial + rekey ESN + `PeerSession.Info().ChildESN`; PASS |
+| `TestVPPSAEntryESNFlag` & `TestVPPSAReadbackESNFlag` | Done | `internal/component/ike/dataplane/vpp_sa_flags_test.go`, `vpp_readback_test.go` | PASS |
+| `TestNetlinkXFRMPatchApplied` (plan: `TestNetlinkXFRMPatchesApplyCleanly`) | Done | `internal/le/vendorpatch/netlink_xfrm_patch_test.go` | Extended `netlinkXFRMSeries` with `netlink-xfrm-11`; PASS |
+| `TestShowIPsecESN` & `TestShowDataplaneSARendersESN` | Done | `internal/component/ike/cmd/show_ipsec_test.go`, `show_dataplane_test.go` | PASS |
+| `TestXFRMESNInstallAndReadback` | Done | `internal/component/ike/dataplane/xfrm_esn_integration_linux_test.go` | PASS on Linux `7.3.0-ze` netns (87.0s) |
+| `ipsec-esn-config` | Done | `test/parse/ipsec-esn-config.ci` | 5/5 PASS under `stress-repro` |
+| Live VPP deployment proof (`realVPPESNInstallAndReadback`) | Done | `internal/component/ike/dataplane/vpp_real_integration_test.go` | PASS on live VPP v26.06 (`readback-ok sas=5 policies=22`) |
+| 5 strongSwan 6.1.0 ESN interop scenarios | Done | `test/interop-ipsec/scenarios/esn-*/`, `internal/le/interoplab/ipsec/esn.go` | 5/5 PASS live on `Rex Claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/ipsec/{yang/ze-ipsec-conf.yang,types.go,config.go,*_test.go}` | Done | Landed in `e0f57bb6cc` |
+| `internal/component/ike/engine/{initiator,esp_answer,responder,fsm,sa,child,create_child,rekey,reconcile}.go`, `esn_negotiation_test.go` | Done | Landed in `2b540551a2` (marker cleanup `757ba11733`) |
+| `internal/component/ike/dataplane/{dataplane,xfrm_linux,vpp,vpp_readback}.go`, `*_test.go` | Done | Landed in `f56d05c11b` |
+| `internal/le/vendorpatch/{netlink_xfrm_patch_test.go,patches/netlink-xfrm-11-state-esn-outbound-zero-window.patch}` & `vendor/github.com/vishvananda/netlink/xfrm_state_*` | Done | Landed in `f56d05c11b` |
+| `internal/component/ike/cmd/{show_ipsec,show_dataplane}*.go` | Done | Landed in `a8e0d89a7f` |
+| `internal/le/interoplab/ipsec/{checkers,helpers,esn,esn_test}.go` & `test/interop-ipsec/scenarios/esn-*/` | Done | Landed in `e653d1443c` |
+| `test/parse/ipsec-esn-config.ci` | Done | Landed in `e0f57bb6cc` |
+| Docs, features, RFC re-audits, news fragment | Done | Landed in `3058e612cc`, `757ba11733`, and Commit A |
+
+### Audit Summary
+- **Total items:** 36 (4 task requirements, 14 ACs, 18 test deliverables)
+- **Done:** 36
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 naming/location adjustments recorded in Deviations from Plan (zero scope loss)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Config surface (`esn` on ESP & IKE proposals, YANG enum, `IPsecConfig.Changed`) | functional `.ci` + unit | `test/parse/ipsec-esn-config.ci` (5/5 PASS under `stress-repro`), `./le doc yang-contract help-shape` PASS, `internal/component/ike/ipsec` (`TestParseESNMode`, `TestParseESPProposalESN`, `TestParseIKEProposalESN`, `TestVocabularyMatchesModel`, `TestConfigChangedESN`) PASS (14.1s) |
+| 2. IKEv2 ESN negotiation across initial IKE_AUTH, EAP, new Child SA, and Child SA rekey (fail-closed SAr2, IKE ESN-free) | unit (`-race`) + strongSwan interop | `internal/component/ike/engine` full suite `-race` PASS (130.7s: `TestBuildWireESPProposalsESN`, `TestBuildWireIKEProposalsNoESN`, `TestESPAnswerWireESN`, `TestESNNegotiate`, `TestInitiatorParseAgreedESN`, `TestInitiatorParseAgreedESNModes`, `TestResponderNegotiatesESN`, `TestInstallChildSAESNFlag`) + 5/5 strongSwan 6.1.0 interop scenarios PASS |
+| 3. XFRM & VPP dataplane ESN parity + outbound zero-window Linux 6.10+ install | Linux netns integration + live VPP v26.06 deployment + vendorpatch | Linux `7.3.0-ze` netns `TestXFRMESNInstallAndReadback` PASS (87.0s, inbound `ReplayWin=64` + outbound `ReplayWin=0` `ESN=true` readback); `./le test unit pkg vendor-patches` PASS (47.0s); live VPP v26.06 `./le test deployment vpp scenario ipsec` (`realVPPESNInstallAndReadback`) PASS (`readback-ok sas=5 policies=22 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`) |
+| 4. Operational readback (`show vpn ipsec`, `show vpn ipsec dataplane sa`) & strongSwan interop | unit + live strongSwan interop CLI checks | `internal/component/ike/cmd` (`TestShowIPsecESN`, `TestShowDataplaneSARendersESN`) PASS (10.3s); live strongSwan 6.1.0 `esn-required-strongswan` (41s), `esn-optional-fallback` (49s), `esn-optional-prefer-strongswan` (1m12s), `esn-extended-only-refused` (17s), `esn-both-offered` (29s) all PASS with `requireZeChildESN` and `requireZeDataplaneESN` verifying live `child-sa.esn` and `dataplane sa` `esn` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items completed | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-12-esn-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (38 code files, clean, hashes match tmp/review/ipsec-12-esn-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | 3 independent inline lenses in fresh closer context: (1) Logic + Wiring + RFC 7296/4303/4301 compliance, (2) Security + Edge Cases + Ze Go Style 7-question pass, (3) Spec Completeness + 97 Design-Documents verdicts + Public Pages audit |
+
+### Run 1 (independent `/ze-close` reviewer)
+- Automated pre-checks: `./le spec design check` (`ready to present`, RC=0); `./le test weakened check base 4ecb261411~1` (clean over 34 changed test files, RC=0); `./le repo check` (0 issues in any `spec-ipsec-12-esn` file); `./le doc check all` (0 issues in any `spec-ipsec-12-esn` file).
+- Style pass (`docs/contributing/ze-go-style.md` 7 questions): ran across all changed Go files — 0 peer-reachable `panic()`, all loops bounded, concept-named identifiers, no new goroutines/lifecycles, zero-value `ESNDisabled` matches YANG default with explicit refusing `default:` in every `ESNMode` switch, minimal return types.
+- Code/RFC/Security findings: **0 BLOCKER, 0 ISSUE, 0 NOTE**.
+- Documentation gap found & repaired inline (Mistake Log row 1): `docs/guide/command-reference.md` omitted `esn` in the `show vpn ipsec dataplane sa` field list and `child-sa.esn` note; repaired in Commit A (`./le doc ste check file` PASS).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE (doc) | `show vpn ipsec dataplane sa` field list omitted `esn` on owed page | `docs/guide/command-reference.md` | Updated `show vpn ipsec` and `show vpn ipsec dataplane sa` descriptions in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/parse/ipsec-esn-config.ci` | Yes | `-rw-r--r--@ 3677 27 Dec 13:33 test/parse/ipsec-esn-config.ci` |
+| `internal/component/ike/engine/esn_negotiation_test.go` | Yes | `-rw-r--r--@ 24757 27 Dec 14:38 internal/component/ike/engine/esn_negotiation_test.go` |
+| `internal/component/ike/dataplane/xfrm_esn_integration_linux_test.go` | Yes | `-rw-r--r--@ 4082 27 Dec 13:35 internal/component/ike/dataplane/xfrm_esn_integration_linux_test.go` |
+| `internal/le/vendorpatch/patches/netlink-xfrm-11-state-esn-outbound-zero-window.patch` | Yes | `-rw-r--r--@ 7839 27 Dec 13:32 internal/le/vendorpatch/patches/netlink-xfrm-11-state-esn-outbound-zero-window.patch` |
+| `vendor/github.com/vishvananda/netlink/xfrm_state_esn_outbound_linux_test.go` | Yes | `-rw-r--r--@ 3731 27 Dec 13:32 vendor/github.com/vishvananda/netlink/xfrm_state_esn_outbound_linux_test.go` |
+| `internal/le/interoplab/ipsec/esn.go` & `esn_test.go` | Yes | `-rw-r--r--@ 9815 esn.go`, `-rw-r--r--@ 14792 esn_test.go` |
+| `test/interop-ipsec/scenarios/esn-{required-strongswan,optional-fallback,optional-prefer-strongswan}/{ze.conf,swanctl.conf}` | Yes | All 6 scenario files present (`644..1253` bytes, verified via `ls -la`) |
+| `website/changes/fragments/ipsec-12-esn.md` | Yes | `-rw-r--r--@ 1892 27 Dec 14:53 website/changes/fragments/ipsec-12-esn.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `esp-group/proposal/esn` parses `disabled`/`optional`/`required`, absent -> `ESNDisabled`, invalid refused | Source verified: `ze-ipsec-conf.yang` `typedef esn-mode`, `ipsec/config.go` `parseESPProposal`, `ipsec/types.go` `ParseESNMode`; `internal/component/ike/ipsec` PASS (14.1s), `test/parse/ipsec-esn-config.ci` 5/5 PASS |
+| AC-2 | `ike-group/proposal/esn` parses and stores on `IKEProposal.ESN` | Source verified: `ipsec/config.go` `parseIKEProposal`, `ipsec/types.go` `IKEProposal.ESN`; `TestParseIKEProposalESN` & `test/parse/ipsec-esn-config.ci` PASS |
+| AC-3 | `disabled` emits `[0]` byte-identical | Source verified: `engine/initiator.go` `espProposalWire` `case ipsec.ESNDisabled`; `TestBuildWireESPProposalsESN` & `esn-both-offered` PASS |
+| AC-4 | `required` emits `[1]` | Source verified: `engine/initiator.go` `espProposalWire` `case ipsec.ESNRequired`; `TestBuildWireESPProposalsESN` & `esn-required-strongswan` PASS |
+| AC-5 | `optional` emits `[0, 1]` | Source verified: `engine/initiator.go` `espProposalWire` `case ipsec.ESNOptional`; `TestBuildWireESPProposalsESN` & `esn-optional-fallback` PASS |
+| AC-6 | Accepted `1` propagates to `SA.ChildESN`, `ChildSA.ESN`, and inbound+outbound `SAParams.ESN` | Source verified: `fsm.go` `handleAuthResponse`, `create_child.go` `applyChildCreateResponse`, `rekey.go` `applyChildRekeyResponse`, `child.go` `installChildDataplane`; `TestInstallChildSAESNFlag` PASS |
+| AC-6b | Missing/duplicate/unknown/unoffered ESN in SAr2 refused before install | Source verified: `engine/initiator.go` `parseAcceptedESPESN`, `acceptedESPESNConsistent`, `espConfigForAccepted`, `verifyAcceptedOffer` + `answeredESPSPI` enforcing 1 proposal; `TestInitiatorParseAgreedESN` & `TestInitiatorParseAgreedESNModes` PASS |
+| AC-7 | Responder `optional` prefers `1` on `[0, 1]` across IKE_AUTH, EAP, new child, rekey | Source verified: `engine/responder.go` `esnNegotiate`, `selectResponderESP`, `responder_eap.go` `startResponderEAP`, `create_child.go` `selectNewChildESP`, `rekey.go` `respondChildRekey`, `esp_answer.go` `espAnswerWire`; `TestESNNegotiate`, `TestResponderNegotiatesESN`, `esn-optional-prefer-strongswan` PASS |
+| AC-7b | Disjoint ESN modes refused with `ErrNoProposalChosen` | Source verified: `engine/responder.go` `esnNegotiate`, `espProposalMatchESN`; `TestResponderNegotiatesESN`, `esn-extended-only-refused` (17s), `esn-both-offered` (29s) PASS |
+| AC-8 | XFRM installs and reads back inbound (`ReplayWin: 64`) & outbound (`ReplayWin: 0`) `ESN: true` | Source verified: `dataplane/xfrm_linux.go` `xfrmStateFromParams` & `saInfoFromState`, `vendor/github.com/vishvananda/netlink/xfrm_state_linux.go` `xfrmStateApplyESN`; Linux `7.3.0-ze` netns `TestXFRMESNInstallAndReadback` PASS (87.0s) |
+| AC-8b | VPP sets `IPSEC_API_SAD_FLAG_USE_ESN` and reads back `SAInfo.ESN` | Source verified: `dataplane/vpp.go` `vppSAFlags`, `dataplane/vpp_readback.go` `saInfoFromVPP`; `TestVPPSAEntryESNFlag`, `TestVPPSAReadbackESNFlag`, live VPP v26.06 `realVPPESNInstallAndReadback` PASS |
+| AC-9 | IKE proposals carry zero ESN transforms for every `ESNMode` | Source verified: `engine/initiator.go` `wireIKEOffer`; `TestBuildWireIKEProposalsNoESN` PASS |
+| AC-10 | Proposal `esn` change marks affected peers changed | Source verified: `ipsec/types.go` `IPsecConfig.Changed` (`espGroupChanged`, `ikeGroupChanged`), `engine/reconcile.go` `peerConfigChanged`; `TestConfigChangedESN` PASS |
+| AC-11 | strongSwan 6.1.0 ESN interop passes end-to-end with traffic | Source verified: `internal/le/interoplab/ipsec/esn.go` & `test/interop-ipsec/scenarios/esn-*/`; all 5 scenarios PASS live on `Rex Claude` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` with `esp-group`/`ike-group` `proposal esn` (`disabled`/`optional`/`required` + invalid enum refusal) | `test/parse/ipsec-esn-config.ci` | Read in full: seq=1 accepts all 3 modes on both proposal lists, seq=2/3 refuse `yes`/`enable` with `config-yang-enum`; 5/5 PASS under `stress-repro` |
+| `show vpn ipsec` & `show vpn ipsec dataplane sa` reachability | `test/ipsec/ipsec-sa-show.ci`, `test/ipsec/ipsec-show-dataplane-kernel.ci` | Read in full; unprivileged `test/ipsec/*-show.ci` 4/4 PASS (1.2s), live `esn` readback verified end-to-end in `esn-required-strongswan`, `esn-optional-fallback`, and `esn-optional-prefer-strongswan` (`requireZeChildESN` + `requireZeDataplaneESN`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live Linux `7.3.0-ze` netns `TestXFRMESNInstallAndReadback` PASS (87.0s) and strongSwan `esn-required-strongswan` PASS (41s) prove Linux `7.3.0-ze` accepts outbound `XFRM_SA_DIR_OUT` with `XFRM_STATE_ESN` + `XFRMA_REPLAY_ESN_VAL(BmpLen=0, ReplayWindow=0)` via `netlink-xfrm-11` (`xfrmStateApplyESN`) |
+| A-2 | confirmed | Live VPP v26.06 `./le test deployment vpp scenario ipsec` (`realVPPESNInstallAndReadback`) PASS (`readback-ok sas=5 policies=22 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`) confirms `IPSEC_API_SAD_FLAG_USE_ESN` installs and reads back on outbound SAs without `USE_ANTI_REPLAY` |
+| A-3 | confirmed | Multi-proposal ESP negotiation verified active on `main` (`wireESPOffer`, `matchOfferedESPWithESN`, `verifyAcceptedOffer`) |
+| A-4 | confirmed | All 5 strongSwan 6.1.0 ESN interop scenarios PASS live on `Rex Claude` (`esn-extended-only-refused`, `esn-both-offered`, `esn-required-strongswan`, `esn-optional-fallback`, `esn-optional-prefer-strongswan`) |
+| A-5 | confirmed | `TestBuildWireESPProposalsESN` (`optional` -> `[0, 1]`) plus live `esn-optional-fallback` (49s) and `esn-optional-prefer-strongswan` (1m12s) prove strongSwan 6.1.0 accepts two ESN transforms in one proposal |
+| A-6 | confirmed | Fixed `IPsecConfig.Changed` (`ipsec/types.go` `espGroupChanged`, `ikeGroupChanged`) alongside existing `peerConfigChanged` (`engine/reconcile.go`); verified by `TestConfigChangedESN` PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations (`features/ipsec-{data-model,cli-and-diagnostics,interop-testing}.md`, `features/ikev2-engine.md`) | Read all 4 in full; `Doc review` renewed `2026-12-27`, anchors match producing symbols (`3058e612cc`) | Yes |
+| User guide (`docs/guide/ipsec.md`, `docs/guide/command-reference.md`) | Verified `esn` syntax, inert IKE note, fail-closed SAr2, `child-sa.esn`, and `dataplane sa` `esn` against `ze-ipsec-conf.yang`, `initiator.go`, `show_ipsec.go`, `show_dataplane.go`; STE check PASS | Yes |
+| Architecture & interop docs (`docs/architecture/ike/ipsec-{3,7,8,10,13,14,dataplane-inspection}.md`, `docs/architecture/testing/interop.md`) | Verified against Phase 1-5a code diffs and live `## Facts` (`3058e612cc`, `757ba11733`); STE check PASS | Yes |
+| RFC summaries (`standards/rfc/short/rfc4302.md`, `rfc4303.md`, `rfc7296.md`, 11 re-audits) | Updated `RFC4302-2.5.1-1` gap prose and cleared spec path; ran `./le rfc update` (clean); 11 func-scoped re-audits landed in `757ba11733` | Yes |
+| Owed unchanged public pages (`website/compare/nos/security.md`, `website/labs/ipsec-interop/index.html`, `website/use-cases/site-to-site-vpn/index.md`, plus `docs/guide/configuration.md`, `docs/guide/policy-routing.md`) | Read each against the change; zero stale or contradicted claims; owed website/comparison pages listed under `checked:` in `website/changes/fragments/ipsec-12-esn.md`; wiki follower `ipsec.md` reported | Yes |
+| No comparison/SDK/plugin/metrics/API updates required | Grepped `docs/comparison.md`, `website/compare/`, `pkg/`, `internal/plugins/`; zero ESN rows or cross-package surfaces touched | Yes |

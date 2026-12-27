@@ -3730,12 +3730,14 @@ flush, or a policy a rekey stranded becomes visible.
 
 `show vpn ipsec` lists, under `virtual-ip`, the inner addresses an IKE SA
 leased its peer from a `remote-access` pool (RFC 7296 Section 2.19), and an
-empty list for a peer bound to no `virtual-ip-pool`.
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- virtualIPText -->
+empty list for a peer bound to no `virtual-ip-pool`. Under `child-sa`, it also
+reports whether 64-bit Extended Sequence Numbers were negotiated (`esn`).
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- virtualIPText, saToMap -->
 
 `sa` lists each installed ESP SA with its SPI, addresses, if_id, mode, reqid,
-encryption and integrity algorithm names, replay window, byte and packet
-counters, and the add and use timestamps. It never renders key material.
+encryption and integrity algorithm names, replay window, Extended Sequence
+Numbers (`esn`), byte and packet counters, and the add and use timestamps. It
+never renders key material.
 `policy` lists each policy with its selector prefixes and ports, direction,
 priority, upper-layer protocol, if_id, tunnel endpoints, and the peer that
 installed it. A port reads `any` under a zero mask, a decimal number under mask

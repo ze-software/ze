@@ -74,9 +74,9 @@ spec leaves design.
 The initiator side is CONFIRMED correct: `wireIKEOffer` builds ENCR, PRF, INTEG
 (omitted for AEAD) and D-H transforms and never emits Type 5.
 
-Overlap: `plan/post-release/features/spec-ipsec-12-esn.md` (Status ready) covers ESN for ESP Child SAs
+Overlap: closed `spec-ipsec-12-esn` (`docs/architecture/ike/ipsec-7-ikev2-engine.md`) covers ESN for ESP Child SAs
 and requires IKE SA proposals to carry no ESN; it does not cover a responder
-receiving one. Its anchor saying `wireProposalsToIKE` "parses then discards ESN
+receiving one. Its old note saying `wireProposalsToIKE` "parses then discards ESN
 for IKE" no longer matches the code, which refuses the proposal.
 
 ## Required Reading
