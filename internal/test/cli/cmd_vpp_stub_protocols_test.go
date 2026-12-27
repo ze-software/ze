@@ -350,6 +350,19 @@ func TestVPPStubTunnelsWireguardTrafficNAT44Protocols(t *testing.T) {
 	if protoFrames[2].name != "sw_bond_interface_details" || protoFrames[10].name != "bridge_domain_details" || protoFrames[22].name != "ipsec_sa_v5_details" {
 		t.Fatalf("unexpected protocol dump frames: %+v", protoFrames[:24])
 	}
+	qosDeleteFrames, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{message: &qos.QosEgressMapDelete{ID: 999}, context: 114},
+	)
+	if err != nil {
+		t.Fatalf("absent qos_egress_map_delete: %v", err)
+	}
+	var qosDelReply qos.QosEgressMapDeleteReply
+	if err := qosDelReply.Unmarshal(qosDeleteFrames[0].body); err != nil {
+		t.Fatal(err)
+	}
+	if qosDelReply.Retval != 0 {
+		t.Fatalf("QosEgressMapDelete(absent) retval = %d, want 0", qosDelReply.Retval)
+	}
 
 	// Verify want_vrrp_vr_events over a connection.
 	client, server := net.Pipe()

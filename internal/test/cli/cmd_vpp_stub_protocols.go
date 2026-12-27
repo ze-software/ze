@@ -491,11 +491,7 @@ func (table *vppStubProtocolTable) qosMapDelete(body []byte) (map[string]any, []
 	reply := qos.QosEgressMapDeleteReply{}
 
 	table.mu.Lock()
-	if _, exists := table.qosMaps[request.ID]; exists {
-		delete(table.qosMaps, request.ID)
-	} else {
-		reply.Retval = int32(api.NO_SUCH_ENTRY)
-	}
+	delete(table.qosMaps, request.ID)
 	table.mu.Unlock()
 
 	encoded, err := reply.Marshal(nil)

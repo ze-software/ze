@@ -183,7 +183,24 @@ func (s *Server) noteWaiting(endpoint vrfnet.Endpoint, cause error) {
 // answers Addresses. When listeners is empty, every listener is closed while the server
 // stays alive for a later Reconfigure. The caller MUST hold s.mu.
 func (s *Server) setServed(endpoints []vrfnet.Endpoint, listeners []net.Listener) {
-	s.endpoints = endpoints
+	recorded := slices.Clone(endpoints)
+	for i, endpoint := range recorded {
+		if i >= len(listeners) {
+			break
+		}
+		if listeners[i] == nil {
+			continue
+		}
+		if s.waiting.has(endpoint) {
+			continue
+		}
+		if _, port, err := net.SplitHostPort(endpoint.Address()); err == nil && port == "0" {
+			if bound, err := vrfnet.NewEndpoint(endpoint.Scope(), listeners[i].Addr().String()); err == nil {
+				recorded[i] = bound
+			}
+		}
+	}
+	s.endpoints = recorded
 	if len(listeners) == 0 {
 		s.listener = nil
 		s.extraListeners = nil
@@ -191,7 +208,7 @@ func (s *Server) setServed(endpoints []vrfnet.Endpoint, listeners []net.Listener
 		s.listener = listeners[0]
 		s.extraListeners = slices.Clone(listeners[1:])
 	}
-	s.warnIfNoDefaultListener(endpoints)
+	s.warnIfNoDefaultListener(recorded)
 }
 
 // ListeningOn answers the address of the first listener that has a socket, with its network

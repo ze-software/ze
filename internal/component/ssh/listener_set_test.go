@@ -232,3 +232,29 @@ func TestReconfigureMovesListener(t *testing.T) {
 	requireZeBanner(t, moved)
 	requireRefused(t, old)
 }
+
+// TestStartEphemeralPortReportsBoundAddress proves an ephemeral ":0" SSH
+// listener records the kernel-assigned port in Addresses() so subsequent
+// reload diffs do not re-bind the same socket.
+func TestStartEphemeralPortReportsBoundAddress(t *testing.T) {
+	srv := startListenerServer(t, "127.0.0.1:0")
+	bound := srv.Address()
+	_, port, err := net.SplitHostPort(bound)
+	if err != nil {
+		t.Fatalf("split bound address %q: %v", bound, err)
+	}
+	if port == "0" || port == "" {
+		t.Fatalf("bound port = %q, want non-zero ephemeral port", port)
+	}
+	addrs := srv.Addresses()
+	if len(addrs) != 1 {
+		t.Fatalf("len(Addresses()) = %d, want 1 (%v)", len(addrs), addrs)
+	}
+	if addrs[0].Address() != bound {
+		t.Fatalf("Addresses()[0] = %q, want %q", addrs[0].Address(), bound)
+	}
+	if err := srv.Reconfigure(t.Context(), addrs); err != nil {
+		t.Fatalf("Reconfigure(unchanged ephemeral): %v", err)
+	}
+	requireZeBanner(t, bound)
+}
