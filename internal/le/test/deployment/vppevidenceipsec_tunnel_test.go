@@ -626,3 +626,32 @@ func TestParsePingReceivedCount(t *testing.T) {
 		}
 	}
 }
+
+// TestOutboundSPDFault validates that outboundSPDFault requires the two IKE
+// UDP 500/4500 bypasses plus the outbound ESP encap bypass leading the probe's
+// bypass and protect entries.
+//
+// PREVENTS: missing outbound ESP encap bypass or wrong priority ordering on
+// real VPP ip4-outbound chains.
+func TestOutboundSPDFault(t *testing.T) {
+	valid := `spd 1
+ ip4-outbound:
+   [3] priority 2147483647 action bypass type ip4-outbound protocol IPSEC_ESP
+     local addr range 192.0.2.1 - 192.0.2.1 port range 0 - 65535
+   [1] priority 2147483647 action bypass type ip4-outbound protocol UDP
+     local addr range 192.0.2.1 - 192.0.2.1 port range 4500 - 4500
+   [9] priority 2147483647 action bypass type ip4-outbound protocol UDP
+     local addr range 192.0.2.1 - 192.0.2.1 port range 500 - 500
+   [6] priority -100 action bypass type ip4-outbound protocol UDP
+     local addr range 203.0.113.0 - 203.0.113.255 port range 0 - 65535
+   [8] priority -2000 action protect type ip4-outbound protocol any sa 1
+     local addr range 192.0.2.0 - 192.0.2.255 port range 0 - 65535
+`
+	if fault := outboundSPDFault(outboundSPDEntries(valid)); fault != "" {
+		t.Fatalf("outboundSPDFault rejected valid 5-entry outbound chain: %s", fault)
+	}
+	missingEncap := strings.Replace(valid, "protocol IPSEC_ESP", "protocol TCP", 1)
+	if fault := outboundSPDFault(outboundSPDEntries(missingEncap)); fault == "" {
+		t.Fatal("outboundSPDFault accepted outbound chain missing ESP encap bypass")
+	}
+}

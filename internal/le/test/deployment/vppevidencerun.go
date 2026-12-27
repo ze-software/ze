@@ -174,7 +174,7 @@ type vppSPDEntry struct {
 // VPP stores and searches them.
 func outboundSPDEntries(all string) []vppSPDEntry {
 	lines := strings.Split(all, "\n")
-	entries := make([]vppSPDEntry, 0, 4)
+	entries := make([]vppSPDEntry, 0, 5)
 	for i, line := range lines {
 		if !strings.Contains(line, "type ip4-outbound") {
 			continue
@@ -189,24 +189,34 @@ func outboundSPDEntries(all string) []vppSPDEntry {
 }
 
 // outboundSPDFault answers what the probe's outbound chain lacks, or "" when it is as
-// owed: the two IKE BYPASS entries the backend installs with the PROTECT policy (UDP
-// from the local tunnel endpoint, port 500 and port 4500) searched first, then the
+// owed: the two IKE BYPASS entries (UDP from the local tunnel endpoint, port 500 and
+// port 4500) and the outbound tunnel ESP encap BYPASS entry searched first, then the
 // probe's own bypass at Ze priority 100, then the PROTECT entry for every protocol.
 //
 // RFC 4301 Section 5.2: "(This implies that IKE traffic MUST have an explicit BYPASS entry in
 // the SPD.)"
 //
-// A PROTECT entry listed ahead of an IKE bypass is the fault this exists for: VPP takes
-// the first match, so that entry would hand Ze's own IKE to ESP.
+// A PROTECT entry listed ahead of an IKE or ESP encap bypass is the fault this exists
+// for: VPP takes the first match, so that entry would hand Ze's own IKE to ESP or drop
+// already-encrypted ESP with "IPSec policy (no match)".
 func outboundSPDFault(entries []vppSPDEntry) string {
-	if len(entries) != 4 {
+	if len(entries) != 5 {
 		return tbDetail("the outbound chain holds ", strconv.Itoa(len(entries)),
-			" entries, want 4: two IKE bypass entries, the probe's bypass and its protect entry")
+			" entries, want 5: two IKE bypass entries, one outbound ESP encap bypass, the probe's bypass and its protect entry")
 	}
 	ports := make(map[string]bool, 2)
-	for _, entry := range entries[:2] {
+	sawEncap := false
+	for _, entry := range entries[:3] {
 		if !strings.Contains(entry.head, vppIKEBypassHead) {
-			return tbDetail("the first two outbound entries must be the IKE bypass entries, and one reads ", entry.head)
+			return tbDetail("the first three outbound entries must be IKE/encap bypass entries, and one reads ", entry.head)
+		}
+		if strings.Contains(entry.head, "protocol IPSEC_ESP") {
+			owedEncap := tbDetail("local addr range ", vppIPsecLocalEndpoint, " - ", vppIPsecLocalEndpoint,
+				" port range 0 - 65535")
+			if entry.local == owedEncap {
+				sawEncap = true
+			}
+			continue
 		}
 		if !strings.Contains(entry.head, "protocol UDP") {
 			return tbDetail("an IKE bypass entry must match UDP alone, and it reads ", entry.head)
@@ -225,14 +235,17 @@ func outboundSPDFault(entries []vppSPDEntry) string {
 	if !ports["4500"] {
 		return tbDetail("no IKE bypass entry for UDP port 4500 at ", vppIPsecLocalEndpoint, " leads the outbound chain")
 	}
-	if !strings.Contains(entries[2].head, "priority -100 action bypass") {
-		return tbDetail("the third outbound entry must be the probe's bypass at VPP priority -100, and it reads ", entries[2].head)
+	if !sawEncap {
+		return tbDetail("no outbound ESP encap bypass entry at ", vppIPsecLocalEndpoint, " leads the outbound chain")
 	}
-	if !strings.Contains(entries[3].head, "priority -2000 action protect") {
-		return tbDetail("the last outbound entry must be the protect entry at VPP priority -2000, and it reads ", entries[3].head)
+	if !strings.Contains(entries[3].head, "priority -100 action bypass") {
+		return tbDetail("the fourth outbound entry must be the probe's bypass at VPP priority -100, and it reads ", entries[3].head)
 	}
-	if !strings.Contains(entries[3].head, "protocol any") {
-		return tbDetail("the protect entry must match every protocol, and it reads ", entries[3].head)
+	if !strings.Contains(entries[4].head, "priority -2000 action protect") {
+		return tbDetail("the last outbound entry must be the protect entry at VPP priority -2000, and it reads ", entries[4].head)
+	}
+	if !strings.Contains(entries[4].head, "protocol any") {
+		return tbDetail("the protect entry must match every protocol, and it reads ", entries[4].head)
 	}
 	return ""
 }
