@@ -226,10 +226,10 @@ reachable through these devices too, as through a Linux port. Restrict them with
 their logins and source lists.
 
 Control-plane protocols that bind Linux sockets directly -- OSPFv2, OSPFv3,
-IS-IS, LDP, and IPv6 Router Advertisement -- resolve their configured interfaces
-through `iface.ResolveLinuxControl`. On VPP, that binds the settled `placeOwn`
-LCP TAP device in Ze's network namespace; when no LCP pair exists in Ze's
-namespace, the protocol refuses cleanly with a fix naming
+IS-IS, LDP, IPv6 Router Advertisement, and DHCPv6 -- resolve their configured
+interfaces through `iface.ResolveLinuxControl`. On VPP, that binds the settled
+`placeOwn` LCP TAP device in Ze's network namespace; when no LCP pair exists in
+Ze's namespace, the protocol refuses cleanly with a fix naming
 `set vpp lcp enabled true` and `ze show doctor` rather than binding an unrelated
 Linux device.
 <!-- source: internal/component/iface/resolve_kernel.go -- ResolveLinuxControl -->
@@ -238,6 +238,7 @@ Linux device.
 <!-- source: internal/plugins/isis/transport/backend_linux.go -- resolveInterface -->
 <!-- source: internal/plugins/ldp/register.go -- resolveDiscoveryInterface -->
 <!-- source: internal/plugins/iface/ra/sender_linux.go -- resolveRAInterface -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- v6Worker.openOnce -->
 
 Kernel-only dataplane features -- including `traffic usage`, which registers
 kernel-only `DataPlaneFeatures` -- are refused at commit, reload, and
@@ -322,6 +323,34 @@ Linux takes no address and no route from an IPv6 router advertisement on these
 interfaces. VPP v26.06 keeps the advertisements that a port receives. Ze also turns
 off `accept_ra` and `autoconf` on each device that it asked for, in case one arrives.
 <!-- source: internal/component/iface/host_side_settings.go -- hostSideSettings.write -->
+
+### IPv6 Duplicate Address Detection and DHCPv6
+
+When the VPP interface monitor starts (`StartMonitor`), Ze enables VPP v26.06's
+built-in core IPv6 Duplicate Address Detection API (`ip6_dad` v1.0.0, requiring
+no additional VPP plugin) with RFC 4862 defaults (1 transmit, 1.0 s retransmit
+delay) and subscribes to `ip6_dad_event` notifications. Newly installed unicast
+IPv6 addresses are pre-marked tentative until VPP reports `PREFERRED` or
+`DUPLICATE`. On conflict, Ze marks the address `DADFailed`, logs an error, and
+removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
+monitor worker so VPP does not leave a conflicting address configured. While DAD
+monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` remains
+false so the DHCPv6 client never treats unverified addresses as unique.
+
+DHCPv6 (`ipv6 { dhcpv6 { enabled true; } }`) is accepted on VPP-capable
+interface kinds (`ethernet`, `bond`, `dummy`, `wireguard`, `vxlan`, and VLAN
+units) while kernel-only interface kinds (`pppoe-client`, `veth`, `bridge`,
+`cross-connect`, `xfrm`, `sit`/`ip6tnl` tunnels) and IPv4 DHCP remain kernel-only.
+The DHCPv6 client binds its UDP socket on the settled LCP TAP returned by
+`iface.ResolveLinuxControl`, registers live leases with `iface.RegisterLeasedAddresses`
+so commits spare zero-lifetime VPP leases, refreshes existing leases idempotently
+on VPP, and sends an RFC 9915 Decline when VPP reports a duplicate address.
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
+<!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- AddAddress, ReplaceAddressWithLifetime, RemoveAddress -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- v6Worker.openOnce -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- container dhcpv6 -->
 
 **Before an upgrade,** run two checks on the router:
 

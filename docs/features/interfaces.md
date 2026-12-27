@@ -757,10 +757,18 @@ device the kernel reports down deleted the address with the link, so nothing is
 declined, and the next up counts as a move. When the backend reports a link state
 that is neither up nor down, the client declines nothing, logs one Warn for each such
 state naming it and the interface, and reads again at the next DAD poll. A read that
-fails declines nothing either. The VPP backend reports interface addresses but not
-their DAD outcome, because VPP's address dump carries no DAD state. On it the client
-cannot read a DAD outcome, so it does not take an unflagged address as unique: it
-declines nothing and logs one Warn saying so. When the bound device goes down and comes back up, the client may
+fails declines nothing either. The VPP backend enables VPP v26.06 core IPv6 DAD (`ip6_dad` v1.0.0) with RFC 4862
+defaults (1 transmit, 1.0 s retransmit delay) and subscribes to `ip6_dad_event`
+notifications when its monitor starts (`StartMonitor`). Newly added unicast IPv6
+addresses are pre-marked tentative until VPP reports `PREFERRED` or `DUPLICATE`.
+On conflict, the VPP backend marks the address `DADFailed`, logs an error, and
+removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
+monitor worker so VPP does not leave it configured, while the DHCPv6 client binds
+its socket on the interface's settled LCP TAP via `iface.ResolveLinuxControl` and
+declines the conflicting address (RFC 9915 Section 18.2.10.1 & 18.2.8). While DAD
+monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` stays
+false and the client declines nothing, logging one Warn rather than taking an
+unflagged address as unique. When the bound device goes down and comes back up, the client may
 have moved to a new link: with a delegated prefix held it sends a Rebind for every
 lease, on the Confirm timers (RFC 9915 Section 18.2.12), at most once every 30 s,
 and it installs every leased address again with what is left of its lifetimes,
@@ -773,7 +781,11 @@ listen window says NotOnLink, the client removes every leased address, publishes
 one `dhcp-expired` for each, and solicits again.
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go -- v6Worker.checkDAD, v6Worker.goneDuplicates, v6Worker.goneWhileUp, v6Worker.warnLinkState, v6Worker.dadUnreported, v6Worker.decline, v6Worker.noteMove, v6Worker.startMoveExchange, v6Worker.rebindAfterMove, v6Worker.confirmAfterMove, v6Worker.dropAddresses -->
 <!-- source: internal/component/iface/resolve.go -- ReadAddressState -->
-<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- runV6, v6Worker.maintain, v6Worker.extend, v6Worker.shutdown, v6Worker.identify -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- runV6, v6Worker.openOnce, v6Worker.maintain, v6Worker.extend, v6Worker.shutdown, v6Worker.identify -->
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
+<!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- AddAddress, ReplaceAddressWithLifetime, RemoveAddress -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- leaf duid pattern -->
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go -- v6Worker.runExchange, v6Worker.admitTransmission, v6AdvertiseCollector, v6ConfirmCollector, v6Worker.buildConfirm, v6Worker.setConfirmIAs, v6Worker.emptyIAPD -->
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_lease_linux.go -- v6Lease.apply, v6Lease.renewTimes -->
@@ -2082,9 +2094,9 @@ caveat.
 | | `CreateXFRM` | real (rtnetlink) | err (XFRM is Linux kernel only) | err |
 | | `GetXFRMInfo` | real (rtnetlink+xfrm) | err (XFRM is Linux kernel only) | err |
 | | `DeleteInterface` | real | real (DeleteLoopback/DeleteSubif) | err |
-| **Address** | `AddAddress` | real | real (SwInterfaceAddDelAddress) | err |
-| | `RemoveAddress` | real | real (SwInterfaceAddDelAddress) | err |
-| | `ReplaceAddressWithLifetime` | real | partial [2] | err |
+| **Address** | `AddAddress` | real | real (SwInterfaceAddDelAddress; pre-marks unicast IPv6 tentative when DAD active) | err |
+| | `RemoveAddress` | real | real (SwInterfaceAddDelAddress; wraps ADDRESS_NOT_FOUND_FOR_INTERFACE as `os.ErrNotExist`) | err |
+| | `ReplaceAddressWithLifetime` | real | real (idempotent refresh on exact existing prefix) [2] | err |
 | | `AddAddressP2P` | real | err (PPP NCP not supported yet) | err |
 | | `RemoveAddressP2P` | exact installed pair | err (PPP NCP not supported yet) | err |
 | **Route** | `AddRoute` | real | err (use fib-vpp plugin) | err |
@@ -2101,8 +2113,8 @@ caveat.
 | | `GetMACAddress` | real | real (via SwInterfaceDump) | err |
 | | `GetStats` | real | real (VPP stats segment) | err |
 | | `ResetCounters` | real [4] | real (SwInterfaceClearStats) | err |
-| **Query** | `ListInterfaces` | real | real (SwInterfaceDump, IPAddressDump per family; no DAD state) | real (net.Interfaces) |
-| | `GetInterface` | real | real (SwInterfaceDump, IPAddressDump per family; no DAD state) | real (net.InterfaceByName) |
+| **Query** | `ListInterfaces` | real | real (SwInterfaceDump, IPAddressDump per family; live `ip6_dad` state while monitor active) | real (net.Interfaces) |
+| | `GetInterface` | real | real (SwInterfaceDump, IPAddressDump per family; live `ip6_dad` state while monitor active) | real (net.InterfaceByName) |
 | | `GetLink` | real (no address dump; ENODEV is not-found) | real (SwInterfaceDump, no address dump) | real (net.Interfaces) |
 | | `ListNeighbors` | real | real (neighbor dump) | err |
 | **Bridge** | `BridgeAddPort` | real | real (SwInterfaceSetL2Bridge) | err |
@@ -2111,7 +2123,7 @@ caveat.
 | **Mirror** | `SetupMirror` | real (tc mirred) | real (device SPAN) | err |
 | | `RemoveMirror` | real | real (device SPAN) | err |
 | | `ListMirrors` | real (tc filter dump) | real (SwInterfaceSpanDump) | err |
-| **Monitor** | `StartMonitor` | real (netlink multicast) | real (WantInterfaceEvents) | err |
+| **Monitor** | `StartMonitor` | real (netlink multicast) | real (WantInterfaceEvents, WantIP6DadEvents, IP6DadEnableDisable) | err |
 | | `StopMonitor` | real | real | no-op |
 | | `Close` | real | real | no-op |
 | **Network instances** | `InstanceBackend` (optional) | real (VRF devices, rules and routes; needs `CONFIG_NET_VRF`) | absent | absent |
@@ -2123,11 +2135,13 @@ caveat.
 <k>`. Valid kinds are gre, gretap, ip6gre, ip6gretap, ipip, sit, ip6tnl,
 ipip6, vxlan.
 
-[2] VPP has no kernel-style address lifetimes. The VPP backend ignores
-the `validLft`/`preferredLft` arguments and installs the address without
-an expiry, matching the exact-or-reject rule only when the operator does
-not actually need DHCP lease-aware behaviour on VPP. DHCP runs against
-the kernel backend today.
+[2] VPP has no kernel-style address lifetimes: `ip_address_details` carries no
+expiry and VPP runs no SLAAC. The VPP backend ignores `validLft`/`preferredLft`
+and treats an exact already-present prefix on the same interface as an idempotent
+refresh, while DHCPv6 leases on VPP are registered with
+`iface.RegisterLeasedAddresses` (with `OsName -> Name` projection for Ze-created
+interfaces) so commits spare them and the DHCPv6 client manages lease expiry.
+IPv4 DHCP remains kernel-only.
 
 [3] The VPP backend implements bridge domains, but no configuration reaches them:
 the `interface bridge` list is accepted for the kernel backend alone.

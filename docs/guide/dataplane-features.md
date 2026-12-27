@@ -128,7 +128,6 @@ annotation are not restricted by this walk.
 | `/interface/bond/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/bond/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/bond/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/bond/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/bond/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/bond/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/bond/unit/ipv6/vrrp` | `interface backend` | `kernel` |
@@ -140,7 +139,6 @@ annotation are not restricted by this walk.
 | `/interface/bridge/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/bridge/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/bridge/unit/ipv6/vrrp` | `interface backend` | `kernel` |
@@ -150,7 +148,6 @@ annotation are not restricted by this walk.
 | `/interface/cross-connect/port/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/cross-connect/port/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/cross-connect/port/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/cross-connect/port/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/cross-connect/port/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/cross-connect/port/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/cross-connect/port/unit/mirror` | `interface backend` | `kernel`, `vpp` |
@@ -159,7 +156,6 @@ annotation are not restricted by this walk.
 | `/interface/dummy/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/dummy/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/dummy/unit/ipv6/vrrp` | `interface backend` | `kernel` |
@@ -169,7 +165,6 @@ annotation are not restricted by this walk.
 | `/interface/ethernet/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/ethernet/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/ethernet/unit/ipv6/vrrp` | `interface backend` | `kernel` |
@@ -178,14 +173,12 @@ annotation are not restricted by this walk.
 | `/interface/loopback/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/loopback/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/loopback/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/pppoe-client` | `interface backend` | `kernel` |
 | `/interface/pppoe-client/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/pppoe-client/ipv6/autoconf` | `interface backend` | `kernel` |
-| `/interface/pppoe-client/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/tunnel` | `interface backend` | `kernel` |
 | `/interface/tunnel/encapsulation/gre` | `interface backend` | `kernel`, `vpp` |
 | `/interface/tunnel/encapsulation/gre/ttl` | `interface backend` | `kernel` |
@@ -198,7 +191,6 @@ annotation are not restricted by this walk.
 | `/interface/tunnel/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/tunnel/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/tunnel/unit/mirror` | `interface backend` | `kernel`, `vpp` |
@@ -208,7 +200,6 @@ annotation are not restricted by this walk.
 | `/interface/veth/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/veth/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/veth/unit/ipv6/vrrp` | `interface backend` | `kernel` |
@@ -219,7 +210,6 @@ annotation are not restricted by this walk.
 | `/interface/wireguard/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/wireguard/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/mirror` | `interface backend` | `kernel`, `vpp` |
@@ -228,7 +218,6 @@ annotation are not restricted by this walk.
 | `/interface/xfrm/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/ipv6/autoconf` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/ipv6/delegated-prefix` | `interface backend` | `kernel` |
-| `/interface/xfrm/unit/ipv6/dhcpv6` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/ipv6/router-advertisement` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/ipv6/rpf-check` | `interface backend` | `kernel` |
 | `/interface/xfrm/unit/mirror` | `interface backend` | `kernel`, `vpp` |

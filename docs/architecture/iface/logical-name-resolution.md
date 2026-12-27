@@ -61,7 +61,8 @@ binding with a separate active-backend observation.
 
 Untyped `ResolveIndex` is deleted; existence-only checks call
 `CheckResolvable(name)`. Callers that bind Linux control-plane sockets (OSPFv2,
-OSPFv3, IS-IS, LDP, and Router Advertisement) call `ResolveLinuxControl(name)`,
+OSPFv3, IS-IS, LDP, Router Advertisement, and DHCPv6) call
+`ResolveLinuxControl(name)`,
 which returns `LinuxControlDevice{Name, Index}` in Ze's network namespace: on
 `"kernel"` it validates `Binding.KernelIndex()` (`> 0`) and non-empty `OsName`;
 on non-kernel backends it queries `LinuxControlBackend.LinuxControlDevice(index)`
@@ -527,12 +528,16 @@ that does not read addresses answers `iface.ErrAddressesNotReported`.
 The DAD outcome is a separate fact. `AddressState.DADReported` (from
 `InterfaceInfo.DADReported`) is true only when the backend reports each IPv6
 address's DAD state in `Tentative` and `DADFailed`. The kernel backend does,
-from `IFA_F_TENTATIVE` and `IFA_F_DADFAILED`. The VPP backend reads the
-addresses with one `ip_address_dump` per family, and that reply carries no DAD
-state, so it answers `DADReported` false. There, an address with neither flag
-says nothing about DAD, and no consumer may read it as unique.
+from `IFA_F_TENTATIVE` and `IFA_F_DADFAILED`. The VPP backend reads addresses
+with `ip_address_dump` per family and overlays live VPP v26.06 `ip6_dad_event`
+state tracked by `dadTracker` while `StartMonitor` has enabled `ip6_dad`,
+setting `DADReported` true only while DAD monitoring is active; whenever DAD
+monitoring is inactive or VPP refused `ip6_dad` setup, it answers `DADReported`
+false. Where `DADReported` is false, an address with neither flag says nothing
+about DAD, and no consumer may read it as unique.
 <!-- source: internal/plugins/iface/netlink/show_linux.go -- GetInterface, addrList -->
 <!-- source: internal/plugins/iface/vpp/query.go -- GetInterface, GetLink, fillAddresses, addrInfoOf -->
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent -->
 
 
 ## Native access custody

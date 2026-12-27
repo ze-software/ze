@@ -768,11 +768,15 @@ JSON and the address event stream with no new surface.
 <!-- source: internal/component/iface/iface.go -- AddrInfo -->
 
 `InterfaceInfo.DADReported` says whether a flagless IPv6 address completed
-DAD: it is true from the kernel backend, and false from a backend that reads
-addresses but no DAD outcome (VPP) and wherever `AddressesRead` is false. A
-reader MUST NOT take a flagless address as unique where it is false. A nil
-`Stats` means the counters were not read, never zero counters.
+DAD: it is true from the kernel backend and from the VPP backend while its
+monitor has enabled VPP core `ip6_dad` (`dadTracker.active()`), and false
+whenever VPP DAD monitoring is inactive or `ip6_dad` setup failed, on any
+backend that reads addresses without DAD state, and wherever `AddressesRead` is
+false. A reader MUST NOT take a flagless address as unique where it is false. A
+nil `Stats` means the counters were not read, never zero counters.
 <!-- source: internal/component/iface/iface.go -- InterfaceInfo -->
+<!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker -->
 
 A manually added IPv6 address with a finite valid and preferred lifetime has
 `IFA_F_PERMANENT` clear, so it is flag-equivalent to a SLAAC address. An
