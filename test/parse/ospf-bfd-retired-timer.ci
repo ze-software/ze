@@ -1,0 +1,93 @@
+# Test: retired inline BFD timers on an OSPF interface are refused at parse
+#
+# VALIDATES: spec-yang-feature-opt-in-missing-build-refusal AC-19 -- OSPF
+#            interface `bfd { min-tx 100; }` and OSPFv3 `bfd { multiplier 3; }`
+#            are refused at parse as unknown fields, while `bfd { profile fast; }`
+#            validates cleanly.
+# PREVENTS: retired inline OSPF BFD timer leaves surviving beside `profile`.
+
+stdin=retired:terminator=EOF_RETIRED
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			bfd {
+				min-tx 100
+			}
+		}
+	}
+}
+EOF_RETIRED
+
+stdin=retired-v6:terminator=EOF_RETIRED_V6
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	address-family ipv6 {
+		areas {
+			area 0.0.0.0 {
+				area-type normal
+			}
+		}
+		interfaces {
+			interface eth0 {
+				area 0.0.0.0
+				bfd {
+					multiplier 3
+				}
+			}
+		}
+	}
+}
+EOF_RETIRED_V6
+
+stdin=valid:terminator=EOF_VALID
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			bfd {
+				profile fast
+			}
+		}
+	}
+}
+EOF_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=retired
+expect=exit:code=1
+expect=stdout:contains=unknown field in bfd
+expect=stdout:contains=min-tx
+cmd=foreground:seq=2:exec=ze config validate -:stdin=retired-v6
+expect=exit:code=1
+expect=stdout:contains=unknown field in bfd
+expect=stdout:contains=multiplier
+cmd=foreground:seq=3:exec=ze config validate -:stdin=valid
+expect=exit:code=0
+expect=stdout:contains=configuration valid

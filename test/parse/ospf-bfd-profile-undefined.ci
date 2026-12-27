@@ -1,0 +1,99 @@
+# Test: an OSPF interface naming an undefined or passive BFD profile is refused
+#
+# VALIDATES: spec-yang-feature-opt-in-missing-build-refusal AC-16 -- the OSPF
+#            interface `bfd { profile ... }` leaf declares `ze:reference "bfd-profile"`
+#            (ze-bfd-ospf-conf.yang), so `ze config validate` refuses an undefined
+#            profile naming the configured profiles, refuses a passive profile for
+#            single-hop OSPF (RFC 5881 Section 3), and accepts a defined active profile.
+# PREVENTS: a typo or passive profile passing validation and failing only when an
+#           adjacency reaches Full.
+
+stdin=missing:terminator=EOF_MISSING
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+	profile slow {
+		detect-multiplier 5
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			bfd {
+				profile missing
+			}
+		}
+	}
+}
+EOF_MISSING
+
+stdin=passive:terminator=EOF_PASSIVE
+bfd {
+	profile passive-only {
+		passive true
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			bfd {
+				profile passive-only
+			}
+		}
+	}
+}
+EOF_PASSIVE
+
+stdin=present:terminator=EOF_PRESENT
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+	profile slow {
+		detect-multiplier 5
+	}
+}
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			bfd {
+				profile fast
+			}
+		}
+	}
+}
+EOF_PRESENT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
+expect=exit:code=1
+expect=stdout:contains=no profile "missing" is configured
+expect=stdout:contains=name one of "fast slow"
+expect=stdout:contains=interface[eth0]/bfd/profile
+cmd=foreground:seq=2:exec=ze config validate -:stdin=passive
+expect=exit:code=1
+expect=stdout:contains=sets passive
+cmd=foreground:seq=3:exec=ze config validate -:stdin=present
+expect=exit:code=0
+expect=stdout:contains=configuration valid

@@ -1,0 +1,56 @@
+# Test: retired static next-hop `bfd-profile` leaf is refused at parse
+#
+# VALIDATES: spec-yang-feature-opt-in-missing-build-refusal AC-19 -- static
+#            `next hop <addr> { bfd-profile <name>; }` is refused at parse as an
+#            unknown field listing `bfd` among valid keys, while the unified
+#            `bfd { profile <name>; }` block validates cleanly.
+# PREVENTS: the retired `bfd-profile` leaf surviving beside the `bfd` container.
+
+stdin=retired:terminator=EOF_RETIRED
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
+static {
+	table default {
+		route 192.0.2.0/24 {
+			next {
+				hop 10.0.0.1 {
+					bfd-profile fast
+				}
+			}
+		}
+	}
+}
+EOF_RETIRED
+
+stdin=valid:terminator=EOF_VALID
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
+static {
+	table default {
+		route 192.0.2.0/24 {
+			next {
+				hop 10.0.0.1 {
+					bfd {
+						profile fast
+					}
+				}
+			}
+		}
+	}
+}
+EOF_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=retired
+expect=exit:code=1
+expect=stdout:contains=unknown field in hop
+expect=stdout:contains=bfd-profile
+expect=stdout:contains=bfd
+cmd=foreground:seq=2:exec=ze config validate -:stdin=valid
+expect=exit:code=0
+expect=stdout:contains=configuration valid
