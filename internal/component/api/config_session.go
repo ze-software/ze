@@ -448,11 +448,11 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 // ConfigConflictError on stale overlap, preserves validation and operator
 // refusals without duplicate prefixes, and wraps other storage errors.
 func mapCommitDeltaError(err error, validationFailed bool, prefix string) error {
-	if ce, ok := errors.AsType[*contract.ConflictError](err); ok {
-		return &ConfigConflictError{Conflicts: ce.Conflicts}
-	}
 	if validationFailed {
 		return err
+	}
+	if ce, ok := errors.AsType[*contract.ConflictError](err); ok {
+		return &ConfigConflictError{Conflicts: slices.Clone(ce.Conflicts)}
 	}
 	if _, ok := errors.AsType[*opererr.Error](err); ok {
 		return err

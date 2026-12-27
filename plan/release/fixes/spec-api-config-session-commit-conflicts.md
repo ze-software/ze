@@ -9,7 +9,7 @@
 | Release reason | REST, gRPC, and gNMI config sessions are shipped configuration surfaces. Today an API config session stages and commits its full candidate snapshot without checking whether another CLI or API session committed after it opened, allowing a stale session to silently overwrite concurrent operator changes. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 2/4 |
+| Phase | 3/4 |
 | Handoff | - |
 | Updated | 2026-12-27 |
 
