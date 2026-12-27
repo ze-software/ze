@@ -216,7 +216,7 @@ relocation too (`specstatus.ExemptRowAdded`).
 | `writeSpecWIP` and every check that judges the path or the caller | Judge the write as before. |
 
 Any other changed line, a `Status` change included, makes the write an edit
-that every gate judges, except the move to ready below. A base git cannot
+that every gate judges, except the two writes below. A base git cannot
 read is no base.
 
 <!-- source: internal/le/hookruntime/specrelocation.go -- relocated, writeRelocation, landedRelocation, committedSpec -->
@@ -243,10 +243,25 @@ the text on disk, an admission recorded while he was away excluded.
 Any other changed line, the `Updated` row included, a text whose digest the
 approval does not hold, a spec with no approval, a record or history that
 cannot be read, and a subagent's write make the write an edit that every gate
-judges.
+judges, except the edit below.
 
 <!-- source: internal/le/hookruntime/specapprovedready.go -- approvedReady, writeApprovedReady -->
 <!-- source: internal/le/spec/status/statusmove.go -- MovesOnlyToReady -->
+
+### Edit that keeps an approved design (`internal/le/hookruntime/specdesignkept.go`)
+
+`designKept` judges once per hook call whether a write leaves the `Status`, the
+design digest and the declared paths of an approved or judged spec as they
+were. `docs/contributing/spec-workflow.md`, "Spec status vocabulary", holds the
+conditions.
+
+| Gate | On such an edit |
+|---|---|
+| `writeSpecDoorsRead`, `writeDocsRead` (`checkPlanDocsRead`) | Stand aside. |
+| `writeDesignEvidence` | Asks for the producers the changed blocks name, and for no other. |
+| Every other check | Judges the write as before. |
+
+<!-- source: internal/le/hookruntime/specdesignkept.go -- designKept, writeDesignKept, changedBlocks -->
 
 
 ### Spec door gate (`internal/le/hookruntime/specdoors.go`)

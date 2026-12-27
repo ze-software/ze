@@ -131,6 +131,12 @@ type callState struct {
 	// and read by every later one of the same call. nil until the first
 	// gate asks.
 	approvedReady *bool
+	// designKept holds the one judgment of whether a write call edits a spec
+	// around its approved design and leaves that design as it was
+	// (ctx.designKept, specdesignkept.go), made by the first read gate that
+	// asks and read by every later one of the same call. nil until the first
+	// gate asks.
+	designKept *bool
 	// antigravity reports that this hook call arrived in Antigravity's
 	// protojson hook envelope. bashAgentIdentity and commandIdentityPrefix read
 	// it: Antigravity natively exports ANTIGRAVITY_CONVERSATION_ID and

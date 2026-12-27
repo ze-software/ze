@@ -45,7 +45,8 @@ const specDoorReason = "a spec's design is written against\n" +
 // (ctx.relocated) owes no read: the doors bind a design being written, and
 // such a write writes none. Nor does the main session's move to ready of a
 // design Thomas approved (ctx.approvedReady), which changes its Status row
-// alone.
+// alone, nor an edit that keeps the approved design and declares no new path
+// (ctx.designKept).
 func writeSpecDoorsRead(ctx context) *verdict {
 	if !oneOf(ctx.tool, toolWrite, "Edit", "MultiEdit") {
 		return nil
@@ -61,6 +62,9 @@ func writeSpecDoorsRead(ctx context) *verdict {
 		return nil
 	}
 	if ctx.approvedReady() {
+		return nil
+	}
+	if ctx.designKept() {
 		return nil
 	}
 	current, err := os.ReadFile(absolutePath(ctx))

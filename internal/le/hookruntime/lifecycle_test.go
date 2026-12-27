@@ -657,6 +657,14 @@ func TestSessionStartPrintsItsNoticeWhenAStepOverruns(t *testing.T) {
 	}
 }
 
+// outsideEveryRepository stops git from searching above root, for a fixture
+// that means "no repository". The test temporary directory lies in the user's
+// cache, which may itself be inside a repository (a home kept in git).
+func outsideEveryRepository(t *testing.T, root string) {
+	t.Helper()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
+}
+
 // TestSessionStartReportsTheTree drives the tree report through the hook over
 // a clean repository and over a directory git cannot read.
 //
@@ -690,6 +698,8 @@ func TestSessionStartReportsTheTree(t *testing.T) {
 			writeHookFixture(t, root, ".gitignore", "tmp\n")
 			if test.git {
 				commitHookFixture(t, root)
+			} else {
+				outsideEveryRepository(t, root)
 			}
 			printed, noted := runSessionStartStreams(t, root)
 			if strings.Contains(printed, "Clean tree") != test.clean {

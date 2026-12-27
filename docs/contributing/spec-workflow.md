@@ -130,6 +130,31 @@ was away is not one. The same write with any other line changed, the
 spec with no approval, and a subagent's write are judged by every gate as
 before, and `writeSpecReady` still refuses a subagent's move to ready. Every
 other gate judges the move as before.
+
+An edit that keeps an approved design owes only the sources of what it says.
+A large spec names dozens of files and pages, and the judge read them for the
+design, so a note or a checklist added later does not ask for them again. The
+door and page gates (`writeSpecDoorsRead`, `writeDocsRead`) stand aside, and
+`writeDesignEvidence` asks only for the producers the changed blocks name: a
+block is a list item with the lines and nested items under it, a paragraph, a
+table row or a heading. Current Behavior lies outside the approval, so a
+changed claim about the code still owes a read of the file it names. Every
+citation of the spec is still resolved.
+
+`writeDesignKept` judges the write once per hook call. All of these hold:
+
+- the `Status` row is as it was;
+- the design digest is the same before and after ("Design admission" below);
+- no path is declared, under `## Subsystems changed`, `## Files to Modify` or
+  `## Files to Create`, that the spec did not declare before;
+- the lookup finds an approval or the judge's `approve` for the text on disk
+  (`specdesign.ApprovedOrJudged`), an admission recorded while Thomas was away
+  excluded.
+
+Every other write is judged by every gate as before. A subagent's write is
+judged like the main session's.
+<!-- source: internal/le/hookruntime/specdesignkept.go -- designKept, writeDesignKept, changedBlocks, markdownBlocks -->
+<!-- source: internal/le/hookruntime/designevidence.go -- designSubjects, designEvidenceProblem -->
 <!-- source: internal/le/hookruntime/specapprovedready.go -- approvedReady, writeApprovedReady -->
 <!-- source: internal/le/spec/status/statusmove.go -- MovesOnlyToReady -->
 <!-- source: internal/le/spec/design/approval.go -- Approved -->

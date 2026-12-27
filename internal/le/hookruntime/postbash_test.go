@@ -99,6 +99,7 @@ func TestPostBashGofmtLeavesGeneratedSourceAlone(t *testing.T) {
 
 func TestPostBashGofmtSaysWhenItCouldNotListTheTree(t *testing.T) {
 	root := t.TempDir() // no repository: git status fails
+	outsideEveryRepository(t, root)
 	writeHookFixture(t, root, "pkg/bad.go", unformattedGo)
 
 	code, message := probeBash(t, root)
@@ -115,6 +116,7 @@ func TestPostBashGofmtSaysWhenItCouldNotListTheTree(t *testing.T) {
 // checkout outrunning postBashBudget for a command that could change nothing.
 func TestPostBashGofmtRunsNoStatusAfterARead(t *testing.T) {
 	root := t.TempDir() // no repository: a git status here fails
+	outsideEveryRepository(t, root)
 	writeHookFixture(t, root, "pkg/bad.go", unformattedGo)
 
 	for _, command := range []string{

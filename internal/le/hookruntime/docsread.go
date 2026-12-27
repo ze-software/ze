@@ -222,12 +222,16 @@ func checkCodeDocsRead(ctx context, checkout documentCheckout, rel string) *verd
 // of the resulting spec text are checked; `## Current Behavior` and prose owe
 // nothing (matching writeSpecDoorsRead). Non-spec plan files scan newly added
 // edit text. Plain spec relocations are skipped, and so is the main session's
-// move to ready of a design Thomas approved (ctx.approvedReady).
+// move to ready of a design Thomas approved (ctx.approvedReady), and an edit
+// that keeps the approved design and declares no new path (ctx.designKept).
 func checkPlanDocsRead(ctx context, checkout documentCheckout, rel string) *verdict {
 	if _, only := ctx.relocated(); only {
 		return nil
 	}
 	if ctx.approvedReady() {
+		return nil
+	}
+	if ctx.designKept() {
 		return nil
 	}
 	paths, refusal := planCheckedRepoPaths(ctx, checkout, rel)

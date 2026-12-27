@@ -188,7 +188,7 @@ func TestFilesToCreatePathIsNewWhereverTheSpecCitesIt(t *testing.T) {
 	const created = "## Files to Create\n\n- `internal/core/ndp/rs.go` - shared validator\n" // <!-- doc-links: ignore (a file the fixture spec declares it creates) -->
 	spec := strings.Replace(subsystemSpec, "## Current Behavior\n\nnothing\n",
 		"## Current Behavior\n\nPromote the validator to `internal/core/ndp/rs.go`.\n", 1) + "\n" + created // <!-- doc-links: ignore (a file the fixture spec declares it creates) -->
-	subjects, err := designSubjects(context{root: root}, repository, spec, spec)
+	subjects, err := designSubjects(context{root: root}, repository, spec, spec, false)
 	if err != nil {
 		t.Fatalf("a path the spec declares it creates was owed as an existing producer: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestFilesToCreatePathIsNewWhereverTheSpecCitesIt(t *testing.T) {
 	}
 
 	undeclared := strings.Replace(spec, created, "", 1)
-	if _, err := designSubjects(context{root: root}, repository, undeclared, undeclared); err == nil || !strings.Contains(err.Error(), "git history never deleted it") {
+	if _, err := designSubjects(context{root: root}, repository, undeclared, undeclared, false); err == nil || !strings.Contains(err.Error(), "git history never deleted it") {
 		t.Fatalf("an absent Current Behavior path the spec does not create = %v, want the never-deleted refusal", err)
 	}
 }
