@@ -11,10 +11,13 @@
 //   - ListPolicies() enumerates Ze's bound WAN SPD (including live Ze
 //     Operator and owned Child-SA metadata round-trip plus inbound PROTECT
 //     tunnel enrichment) alongside a foreign unbound SPD holding a non-CIDR
-//     IPv4 range, a non-exact TCP port range, and an absent-SA PROTECT entry
+//     IPv4 range, a non-exact TCP port range, an outbound RESOLVE entry, and a
+//     foreign PROTECT entry linked to the foreign SA (VPP v26.06 enforces
+//     ipsec_sa_find_and_lock at PROTECT add time; transient absent-SA PROTECT
+//     resilience is unit-tested in TestVPPListPoliciesMapsAllSPDsAndForeignRanges)
 // PREVENTS: GoVPP CRC drift, unverified /net/ipsec/sa counter reads, key
 // material leakage past VPP dump replies, dropped foreign/unbound SPDs,
-// widened selectors, or absent-SA PROTECT entries disappearing on real VPP.
+// widened selectors, or lost RESOLVE actions on real VPP.
 
 //go:build ze_vpp && integration
 
@@ -57,7 +60,6 @@ const (
 	realVPPReadbackForeignSPI       = uint32(0x0badf001)
 	realVPPReadbackForeignSalt      = uint32(0xbaadf00d)
 	realVPPReadbackForeignSPDID     = uint32(999)
-	realVPPReadbackAbsentSaID       = uint32(777777)
 	realVPPReadbackDefaultReplayWin = uint32(64)
 
 	realVPPReadbackOwner            = "readback-probe"
@@ -71,8 +73,10 @@ const (
 	realVPPReadbackForeignSrcRange  = "10.0.0.1-10.0.0.5"
 	realVPPReadbackForeignDstCIDR   = "10.0.9.0/24"
 	realVPPReadbackForeignPortRange = "1000-2000"
-	realVPPReadbackAbsentSrcCIDR    = "10.0.1.0/24"
-	realVPPReadbackAbsentDstCIDR    = "10.0.2.0/24"
+	realVPPReadbackResolveSrcCIDR   = "10.0.1.0/24"
+	realVPPReadbackResolveDstCIDR   = "10.0.2.0/24"
+	realVPPReadbackForeignProtSrc   = "10.0.3.0/24"
+	realVPPReadbackForeignProtDst   = "10.0.4.0/24"
 	realVPPReadbackAESGCM256        = "aes-gcm-256"
 )
 
@@ -328,12 +332,11 @@ func installReadbackForeignSPD(t *testing.T, ch api.Channel) {
 	}
 	addReadbackForeignSPDEntry(t, ch, "non-CIDR bypass", nonCIDREntry)
 
-	absentSAEntry := ipsec_types.IpsecSpdEntryV2{
+	resolveEntry := ipsec_types.IpsecSpdEntryV2{
 		SpdID:              realVPPReadbackForeignSPDID,
 		Priority:           20,
 		IsOutbound:         true,
-		SaID:               realVPPReadbackAbsentSaID,
-		Policy:             ipsec_types.IPSEC_API_SPD_ACTION_PROTECT,
+		Policy:             ipsec_types.IPSEC_API_SPD_ACTION_RESOLVE,
 		Protocol:           vppAnyProtocol,
 		LocalAddressStart:  ip_types.NewAddress(net.ParseIP("10.0.1.0").To4()),
 		LocalAddressStop:   ip_types.NewAddress(net.ParseIP("10.0.1.255").To4()),
@@ -344,7 +347,25 @@ func installReadbackForeignSPD(t *testing.T, ch api.Channel) {
 		RemotePortStart:    0,
 		RemotePortStop:     math.MaxUint16,
 	}
-	addReadbackForeignSPDEntry(t, ch, "absent-SA protect", absentSAEntry)
+	addReadbackForeignSPDEntry(t, ch, "resolve", resolveEntry)
+
+	foreignProtectEntry := ipsec_types.IpsecSpdEntryV2{
+		SpdID:              realVPPReadbackForeignSPDID,
+		Priority:           30,
+		IsOutbound:         true,
+		SaID:               realVPPReadbackForeignSadID,
+		Policy:             ipsec_types.IPSEC_API_SPD_ACTION_PROTECT,
+		Protocol:           vppAnyProtocol,
+		LocalAddressStart:  ip_types.NewAddress(net.ParseIP("10.0.3.0").To4()),
+		LocalAddressStop:   ip_types.NewAddress(net.ParseIP("10.0.3.255").To4()),
+		RemoteAddressStart: ip_types.NewAddress(net.ParseIP("10.0.4.0").To4()),
+		RemoteAddressStop:  ip_types.NewAddress(net.ParseIP("10.0.4.255").To4()),
+		LocalPortStart:     0,
+		LocalPortStop:      math.MaxUint16,
+		RemotePortStart:    0,
+		RemotePortStop:     math.MaxUint16,
+	}
+	addReadbackForeignSPDEntry(t, ch, "foreign protect", foreignProtectEntry)
 }
 
 func addReadbackForeignSPDEntry(t *testing.T, ch api.Channel, label string, entry ipsec_types.IpsecSpdEntryV2) {
@@ -487,9 +508,11 @@ func assertReadbackNoKeyLeak(t *testing.T, sas []SAInfo, foreignKey []byte) {
 func assertReadbackPolicies(t *testing.T, pols []PolicyInfo, ifaceName string, swIfIndex uint32) {
 	t.Helper()
 
-	var sawOpBypass, sawOwnedBypass, sawProtect, sawForeignRange, sawAbsentProtect bool
+	var sawOpBypass, sawOwnedBypass, sawProtect, sawForeignRange, sawForeignResolve, sawForeignProtect bool
 	wantTunSrc := net.ParseIP(vppcleartext.TunnelRemote)
 	wantTunDst := net.ParseIP(vppcleartext.Host)
+	wantForeignTunSrc := net.ParseIP(realVPPReadbackForeignTunSrc)
+	wantForeignTunDst := net.ParseIP(realVPPReadbackForeignTunDst)
 
 	for i := range pols {
 		p := pols[i]
@@ -552,27 +575,40 @@ func assertReadbackPolicies(t *testing.T, pols []PolicyInfo, ifaceName string, s
 				t.Errorf("foreign range dst port = (%+v, %q), want (exact 443, \"\")", p.DstPort, p.DstPortRange)
 			}
 
-		case p.SPDName() == realVPPReadbackForeignSPDName && p.Action == SPActionProtect:
-			sawAbsentProtect = true
+		case p.SPDName() == realVPPReadbackForeignSPDName && p.Action == SPActionResolve:
+			sawForeignResolve = true
 			if p.IfIndex != 0 || p.OwnerKnown || p.Role != PolicyRoleUnspecified {
-				t.Errorf("absent-SA protect metadata = ifIndex:%d ownerKnown:%v role:%v", p.IfIndex, p.OwnerKnown, p.Role)
+				t.Errorf("foreign resolve metadata = ifIndex:%d ownerKnown:%v role:%v", p.IfIndex, p.OwnerKnown, p.Role)
 			}
 			if p.Dir != SADirOut {
-				t.Errorf("absent-SA protect dir = %v, want SADirOut", p.Dir)
+				t.Errorf("foreign resolve dir = %v, want SADirOut", p.Dir)
 			}
-			if p.Src == nil || p.Src.String() != realVPPReadbackAbsentSrcCIDR || p.Dst == nil || p.Dst.String() != realVPPReadbackAbsentDstCIDR {
-				t.Errorf("absent-SA protect selector = %v -> %v, want %s -> %s",
-					p.Src, p.Dst, realVPPReadbackAbsentSrcCIDR, realVPPReadbackAbsentDstCIDR)
+			if p.Src == nil || p.Src.String() != realVPPReadbackResolveSrcCIDR || p.Dst == nil || p.Dst.String() != realVPPReadbackResolveDstCIDR {
+				t.Errorf("foreign resolve selector = %v -> %v, want %s -> %s",
+					p.Src, p.Dst, realVPPReadbackResolveSrcCIDR, realVPPReadbackResolveDstCIDR)
 			}
-			if p.Mode != 0 || p.TunnelSrc != nil || p.TunnelDst != nil {
-				t.Errorf("absent-SA protect tunnel = mode:%d %v -> %v, want mode:0 nil -> nil",
-					p.Mode, p.TunnelSrc, p.TunnelDst)
+
+		case p.SPDName() == realVPPReadbackForeignSPDName && p.Action == SPActionProtect:
+			sawForeignProtect = true
+			if p.IfIndex != 0 || p.OwnerKnown || p.Role != PolicyRoleUnspecified {
+				t.Errorf("foreign protect metadata = ifIndex:%d ownerKnown:%v role:%v", p.IfIndex, p.OwnerKnown, p.Role)
+			}
+			if p.Dir != SADirOut {
+				t.Errorf("foreign protect dir = %v, want SADirOut", p.Dir)
+			}
+			if p.Src == nil || p.Src.String() != realVPPReadbackForeignProtSrc || p.Dst == nil || p.Dst.String() != realVPPReadbackForeignProtDst {
+				t.Errorf("foreign protect selector = %v -> %v, want %s -> %s",
+					p.Src, p.Dst, realVPPReadbackForeignProtSrc, realVPPReadbackForeignProtDst)
+			}
+			if p.Mode != ModeTunnel || !p.TunnelSrc.Equal(wantForeignTunSrc) || !p.TunnelDst.Equal(wantForeignTunDst) {
+				t.Errorf("foreign protect tunnel = mode:%d %v -> %v, want ModeTunnel %s -> %s",
+					p.Mode, p.TunnelSrc, p.TunnelDst, realVPPReadbackForeignTunSrc, realVPPReadbackForeignTunDst)
 			}
 		}
 	}
 
-	if !sawOpBypass || !sawOwnedBypass || !sawProtect || !sawForeignRange || !sawAbsentProtect {
-		t.Fatalf("ListPolicies missing expected entries: opBypass=%v ownedBypass=%v protect=%v foreignRange=%v absentProtect=%v (total=%d)",
-			sawOpBypass, sawOwnedBypass, sawProtect, sawForeignRange, sawAbsentProtect, len(pols))
+	if !sawOpBypass || !sawOwnedBypass || !sawProtect || !sawForeignRange || !sawForeignResolve || !sawForeignProtect {
+		t.Fatalf("ListPolicies missing expected entries: opBypass=%v ownedBypass=%v protect=%v foreignRange=%v foreignResolve=%v foreignProtect=%v (total=%d)",
+			sawOpBypass, sawOwnedBypass, sawProtect, sawForeignRange, sawForeignResolve, sawForeignProtect, len(pols))
 	}
 }
