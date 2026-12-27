@@ -30,7 +30,7 @@ section; these are the other rows. The buffer and pool rules are in "Performance
 
 | Standard Go | Ze | Rule | Why |
 |---|---|---|---|
-| A config version field | No version numbers and no migration of Ze's own syntax | `ai/META-DECISIONS.md` | Pre-release: a syntax change converts the repository's configs in the same change |
+| A field in the configuration file for the edition of its syntax, such as `version 3;` | No such field, and no converter for one format change before a stable release | `ai/META-DECISIONS.md` | Pre-release: a syntax change converts the repository's configs in the same change |
 | Silent defaults for missing fields | Fail on an unknown key and suggest the closest valid one | `ai/rules/config.md` | Explicit beats implicit |
 | `interface{}` for flexible config | `map[string]any` through one canonical pipeline | `ai/rules/repo-maintenance.md` | File to Tree to `ResolveBGPTree` to `map[string]any` to `PeersFromTree` |
 

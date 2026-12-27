@@ -126,6 +126,71 @@ func TestWriteFilePatternsBlocksGolangciV2Exclusions(t *testing.T) {
 	}
 }
 
+// TestWriteFilePatternsRefusesAnAddedConfigVersion drives the ban on a number
+// for the edition of the configuration syntax.
+//
+// VALIDATES: an edit, a new file or a rewritten file that adds such a number
+// is refused. One that only moves a name its old text held passes, and so does
+// a name for the configurations a router ran before.
+// PREVENTS: the split of an interface being refused for the method it moves,
+// and a version field slipping in beside or in place of such a name.
+func TestWriteFilePatternsRefusesAnAddedConfigVersion(t *testing.T) {
+	t.Parallel()
+	const (
+		source  = "source_config.go"
+		router  = "router.conf"
+		history = "\tConfigVersions(ctx context.Context) error\n"
+		field   = "\tConfigVersion int\n"
+		plain   = "type T struct {\n}\n"
+		holding = "type T struct {\n" + field + "}\n"
+		renamed = "type U struct {\n" + field + "}\n"
+	)
+	cases := []struct {
+		name, tool, file, replaced, proposed string
+		code                                 int
+	}{
+		{"moved name", "Edit", source, holding, renamed, 0},
+		{"added name for the history", "Edit", source, "", history, 0},
+		{"added field", "Edit", source, plain, holding, 2},
+		{"added beside the history", "Edit", source, history, history + field, 2},
+		{"in place of the history", "Edit", source, history, field, 2},
+		{"schema field", "Edit", source, "", "\tSchemaVersion int\n", 2},
+		{"raised number", "Edit", router, "version = 1\n", "version = 12\n", 2},
+		{"raised JSON number", "Edit", "config.json", `"version": 1`, `"version": 2`, 2},
+		{"raised named number", "Edit", router, "config-version 1;\n", "config-version 2;\n", 2},
+		{"new file", "Write", router, "", "version 3;\n", 2},
+		{"protocol setting", "Write", router, "", "vrrp {\n\tversion 3;\n}\n", 0},
+		{"rewritten file that keeps its name", "Write", source, holding, renamed, 0},
+		{"rewritten file that adds one", "Write", source, plain, holding, 2},
+		{"file that holds no configuration", "Edit", "peer.go", "", field, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			path := filepath.Join(root, tc.file)
+			input := map[string]any{"file_path": path}
+			if tc.tool == "Write" {
+				input["content"] = tc.proposed
+				if tc.replaced != "" {
+					if err := os.WriteFile(path, []byte(tc.replaced), 0o600); err != nil {
+						t.Fatalf("write the file to replace: %v", err)
+					}
+				}
+			} else {
+				input["old_string"], input["new_string"] = tc.replaced, tc.proposed
+			}
+			code, message, found := Probe("writeFilePatterns", Payload{ToolName: tc.tool, ToolInput: input}, root)
+			if !found || code != tc.code {
+				t.Fatalf("writeFilePatterns = (%d, %q, found=%v), want exit %d", code, message, found, tc.code)
+			}
+			if tc.code == 2 && !strings.Contains(message, "Version in config") {
+				t.Fatalf("refusal = %q, want the version refusal", message)
+			}
+		})
+	}
+}
+
 // TestExitOneWarningsSayWarnNotBlocked proves that non-blocking exit-1 hooks
 // in writeGoPatterns and writeFilePatterns print WARN rather than BLOCKED.
 func TestExitOneWarningsSayWarnNotBlocked(t *testing.T) {

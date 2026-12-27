@@ -281,7 +281,7 @@ packages (`ai/patterns/registration.md`).
 | Standard Go | Ze | Rule | Why |
 |---|---|---|---|
 | Struct tags plus `json.Unmarshal` | YANG schema as the sole source of truth | `ai/rules/config.md` | Schema-driven validation, migration, completion and diff |
-| A config version field | No version numbers; machine-transformable migration | `ai/rules/config.md` | YANG evolution handles schema change |
+| A field in the configuration file for the edition of its syntax, such as `version 3;` | No such field. The version of the Ze binary and the history of configurations are other things, and may be shown | `ai/rationale/config-design.md` | Code that branches on a format number accumulates forever |
 | Silent defaults for missing fields | Fail on an unknown key and suggest the closest valid one | `ai/rules/config.md` | Explicit beats implicit |
 | `interface{}` for flexible config | `map[string]any` through one canonical pipeline | `ai/rules/repo-maintenance.md` | File to Tree to `ResolveBGPTree` to `map[string]any` to `PeersFromTree` |
 

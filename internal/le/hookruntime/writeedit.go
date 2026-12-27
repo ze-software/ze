@@ -588,10 +588,60 @@ func writeFilePatterns(ctx context) *verdict {
 	if oneOf(ctx.tool, toolWrite, "Edit") && (strings.HasSuffix(base, "golangci.yml") || strings.HasSuffix(base, "golangci.yaml")) && regexp.MustCompile(`(?m)^\s*(?:exclusions:|exclude-rules:|issues-exclude:|skip-files:|skip-dirs:)`).MatchString(ctx.content) {
 		return &verdict{2, red + bold + "❌ BLOCKED: Adding linter exclusions" + reset}
 	}
-	if oneOf(ctx.tool, toolWrite, "Edit") && (strings.Contains(path, "/config/") || strings.HasSuffix(path, ".conf") || strings.Contains(base, "config")) && regexp.MustCompile(`(?i)(config.?version|schema.?version|"version"[ \t]*:|version[ \t]*[=:][ \t]*[0-9])`).MatchString(ctx.content) {
-		return &verdict{2, red + bold + "❌ BLOCKED: Version in config" + reset}
+	if oneOf(ctx.tool, toolWrite, "Edit") && (strings.Contains(path, "/config/") || strings.HasSuffix(path, ".conf") || strings.Contains(base, "config")) {
+		replaced := stringInput(ctx.input, "old_string")
+		if ctx.tool == toolWrite {
+			current, err := os.ReadFile(absolutePath(ctx))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return &verdict{2, red + bold + "❌ BLOCKED: Version in config" + reset +
+					"\n  The file this Write replaces cannot be read: " + err.Error() +
+					"\n  Why: the check compares the new text with the old one, to tell what the Write adds." +
+					"\n  Fix: make the file readable, then write again."}
+			}
+			replaced = string(current)
+		}
+		if added := addedConfigVersion(replaced, ctx.content); added != "" {
+			return &verdict{2, red + bold + "❌ BLOCKED: Version in config" + reset +
+				"\n  This edit adds " + strconv.Quote(added) + " to a configuration file or to code that handles configuration." +
+				"\n  Why: a Ze configuration file never says which edition of the syntax it is written in (ai/rationale/config-design.md)." +
+				"\n  Fix: remove that line, field or number. A name for the configurations a router ran before is allowed:" +
+				"\n  write it in the plural, such as ConfigVersions. The version of the Ze binary is allowed too: name it zeVersion."}
+		}
 	}
 	return nil
+}
+
+// configVersionPattern matches a number for the edition of the configuration
+// syntax, or the name of one, as a configuration file and the code that reads
+// it would write it. A match takes in the whole name and the number after it,
+// so a raised number differs from the one it replaces. A bare `version 3`
+// counts at the start of a line only: indented, it is a protocol setting.
+var configVersionPattern = regexp.MustCompile(`(?im)(?:(?:config|schema).?version\w*(?:["']?[ \t]*[=:]?[ \t]*["']?[0-9]+)?|"version"[ \t]*:(?:[ \t]*"?[0-9]+)?|version[ \t]*[=:][ \t]*[0-9]+|^version[ \t]+[0-9]+)`)
+
+// configHistoryPattern matches a name for several configurations, such as
+// ConfigVersions: the ones a router ran before. That is never the edition of
+// the syntax, which is one number.
+var configHistoryPattern = regexp.MustCompile(`(?i)^config.?versions$`)
+
+// addedConfigVersion answers the first version that proposed holds more often
+// than replaced does, or "" when the edit adds none. An edit that moves a
+// name its old text already held is no new version. replaced is empty for a
+// new file, so every version in it is added.
+func addedConfigVersion(replaced, proposed string) string {
+	held := make(map[string]int)
+	for _, match := range configVersionPattern.FindAllString(replaced, -1) {
+		held[match]++
+	}
+	for _, match := range configVersionPattern.FindAllString(proposed, -1) {
+		if configHistoryPattern.MatchString(match) {
+			continue
+		}
+		if held[match] == 0 {
+			return match
+		}
+		held[match]--
+	}
+	return ""
 }
 
 // ze point: testing/rfc-tagged-tests-blocking/never-edit-an-rfc-tagged-test-to-match-the-code
