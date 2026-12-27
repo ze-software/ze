@@ -29,6 +29,7 @@ import (
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/mpls"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/pcap"
@@ -316,12 +317,23 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	assert.Contains(t, pop6Trace, "mpls-lookup")
 	assert.Contains(t, pop6Trace, vppL3VPNVRFPG+"-tx")
 
-	// Live packet proof 3: Multi-label [16001, 80000] VRF push in table 1000 -> next-hop in table 0 -> pg0.
+	// Live packet proof 3: Multi-label [16001, 80000] VRF push in table 1000 -> pg0.
+	// sysrib resolves VRF L3VPN routes through table 254 all the way to the
+	// connected egress interface, so c.Interface names pg0 and toFibPath sets
+	// SwIfIndex to coreIdx rather than noInterface (~0).
+	require.NoError(t, registerTableIface())
+	require.NoError(t, iface.LoadBackend("vpp"))
+	testVPPIfaceIndices.Store(vppL3VPNCorePG, int(coreIdx))
+	t.Cleanup(func() {
+		testVPPIfaceIndices.Delete(vppL3VPNCorePG)
+		_ = iface.CloseBackend()
+	})
 	pushPrefix := netip.MustParsePrefix("10.20.20.0/24")
 	pushNextHop := netip.MustParseAddr("192.0.2.2")
 	require.NoError(t, mplsB.addMPLSRoute(mplsPush{
 		prefix:         pushPrefix,
 		nextHop:        pushNextHop,
+		device:         vppL3VPNCorePG,
 		labels:         []uint32{vppL3VPNTransport, vppL3VPNLabelV4},
 		tableID:        vppL3VPNTableID,
 		nextHopTableID: 0,

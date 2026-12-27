@@ -460,9 +460,18 @@ const (
 	testDeviceIndex = 42
 )
 
+// testVPPIfaceIndices lets other tests in package fibvpp register temporary VPP
+// interface indices without colliding with registerTableIface.
+var testVPPIfaceIndices sync.Map
+
 func (tableIfaceBackend) Close() error { return nil }
 
 func (tableIfaceBackend) GetLink(name string) (*iface.InterfaceInfo, error) {
+	if idx, ok := testVPPIfaceIndices.Load(name); ok {
+		if vppIdx, ok := idx.(int); ok {
+			return &iface.InterfaceInfo{Name: name, OsName: name, Index: vppIdx}, nil
+		}
+	}
 	if name != testDevice {
 		return nil, errors.New("no such interface")
 	}
