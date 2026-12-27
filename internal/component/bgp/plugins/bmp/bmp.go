@@ -29,13 +29,16 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -388,6 +391,16 @@ type bmpPlugin struct {
 	receiverInjectWarned map[string]time.Time
 	malformedWarned      map[malformedWarnKey]time.Time
 	senderDeliveryWarned map[senderWarnKey]time.Time
+
+	// VRF device follower state for named-instance sender collectors.
+	vrfMu           sync.Mutex
+	vrfTellMu       sync.Mutex
+	vrfFollower     *vrffollow.Follower
+	vrfStopFollower func()
+	vrfEntries      map[string]*bmpVRFFollowEntry
+	links           func() (map[string]int, error)
+	clock           clock.Clock
+	vrfDialFn       func(context.Context, *network.RealDialer, string) (net.Conn, error)
 }
 
 // dedupStream names the Route Monitoring stream an UPDATE body traveled in. A

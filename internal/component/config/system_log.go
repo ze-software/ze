@@ -289,6 +289,9 @@ func extractSyslogOutput(syslogNode *Tree, dst *slogutil.SyslogOutputConfig) {
 				if fac, ok := entry.Value.Get("facility"); ok {
 					h.Facility = fac
 				}
+				if ni, ok := entry.Value.Get("network-instance"); ok {
+					h.NetworkInstance = slogutil.NormalizeSyslogNetworkInstance(ni)
+				}
 			}
 			dst.Hosts = append(dst.Hosts, h)
 		}

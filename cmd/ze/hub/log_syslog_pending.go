@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -18,49 +19,67 @@ const (
 	defaultDNSServerFix       = "set system name-server 192.0.2.53 source-address auto"
 )
 
+type syslogPendingKey struct {
+	instance string
+	target   string
+}
+
 var (
 	syslogPendingReportMu      sync.Mutex
-	syslogPendingActiveTargets = make(map[string]struct{})
+	syslogPendingActiveTargets = make(map[syslogPendingKey]struct{})
 )
 
 // syncSyslogPendingReports reconciles the report bus against the live set of
 // pending syslog collectors reported by slogutil. Safe for concurrent use.
 // MUST NOT emit slogutil log records synchronously (runs inside dispatcher hooks).
 func syncSyslogPendingReports(statuses []slogutil.SyslogTargetPendingStatus) {
-	current := make(map[string]slogutil.SyslogTargetPendingStatus, len(statuses))
+	current := make(map[syslogPendingKey]slogutil.SyslogTargetPendingStatus, len(statuses))
 	for _, st := range statuses {
-		current[st.Target] = st
+		key := syslogPendingKey{
+			instance: slogutil.NormalizeSyslogNetworkInstance(st.NetworkInstance),
+			target:   st.Target,
+		}
+		current[key] = st
 	}
 
 	syslogPendingReportMu.Lock()
-	var toClear []string
-	for target := range syslogPendingActiveTargets {
-		if _, stillPending := current[target]; !stillPending {
-			toClear = append(toClear, target)
-			delete(syslogPendingActiveTargets, target)
+	var toClear []syslogPendingKey
+	for key := range syslogPendingActiveTargets {
+		if _, stillPending := current[key]; !stillPending {
+			toClear = append(toClear, key)
+			delete(syslogPendingActiveTargets, key)
 		}
 	}
-	for target := range current {
-		syslogPendingActiveTargets[target] = struct{}{}
+	for key := range current {
+		syslogPendingActiveTargets[key] = struct{}{}
 	}
 	syslogPendingReportMu.Unlock()
 
-	for _, target := range toClear {
-		report.ClearWarning(syslogPendingReportSource, codeDoctorLogSyslogPending, target)
+	for _, key := range toClear {
+		report.ClearWarningInInstance(key.instance, syslogPendingReportSource, codeDoctorLogSyslogPending, key.target)
 	}
 	for _, st := range statuses {
+		instance := slogutil.NormalizeSyslogNetworkInstance(st.NetworkInstance)
 		msg, fix := formatSyslogPendingDiagnostic(st)
 		stateName := "connection"
-		if st.State == slogutil.SyslogPendingDNS {
+		switch st.State {
+		case slogutil.SyslogPendingDNS:
 			stateName = "dns"
+		case slogutil.SyslogPendingDevice:
+			stateName = "device"
+		case slogutil.SyslogPendingConnect, slogutil.SyslogPendingUnspecified:
 		}
-		report.RaiseWarningFix(syslogPendingReportSource, codeDoctorLogSyslogPending, st.Target, msg, fix, map[string]any{
+		detail := map[string]any{
 			"host":          st.Host,
 			"target":        st.Target,
 			"waiting-for":   stateName,
 			"pending-count": st.PendingCount,
 			"dropped-count": st.DroppedCount,
-		})
+		}
+		if instance != "" {
+			detail["network-instance"] = instance
+		}
+		report.RaiseWarningFixInInstance(instance, syslogPendingReportSource, codeDoctorLogSyslogPending, st.Target, msg, fix, detail)
 	}
 }
 
@@ -92,6 +111,12 @@ func formatSyslogPendingDiagnostic(st slogutil.SyslogTargetPendingStatus) (msg, 
 		tb.Str(" is awaiting DNS resolution")
 	case slogutil.SyslogPendingConnect:
 		tb.Str(" is awaiting connection")
+	case slogutil.SyslogPendingDevice:
+		instance := slogutil.NormalizeSyslogNetworkInstance(st.NetworkInstance)
+		if instance == "" {
+			instance = networkinstance.DefaultName
+		}
+		tb.Str(" is awaiting network-instance ").Str(instance).Str(" device")
 	case slogutil.SyslogPendingUnspecified:
 		tb.Str(" is pending delivery")
 	}
@@ -102,6 +127,12 @@ func formatSyslogPendingDiagnostic(st slogutil.SyslogTargetPendingStatus) (msg, 
 	tb.Byte(')')
 	msg = tb.String()
 
+	if st.State == slogutil.SyslogPendingDevice {
+		if st.Fix != "" {
+			return msg, st.Fix
+		}
+		return msg, networkinstance.MissingDeviceFix()
+	}
 	if st.State == slogutil.SyslogPendingDNS && st.NoDNSServer {
 		if st.Fix != "" {
 			return msg, st.Fix

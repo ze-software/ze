@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/configorder"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
@@ -24,12 +25,13 @@ var errRpkiInvalidBgpConfigJson = errors.New("rpki: invalid BGP config JSON")
 
 // cacheServerConfig holds parsed config for a single RTR cache server.
 type cacheServerConfig struct {
-	Address        string
-	Port           uint16
-	Preference     uint8
-	SourceAddress  string
-	TrustedNetwork bool
-	TLS            *rtrTLSSettings
+	Address         string
+	Port            uint16
+	Preference      uint8
+	SourceAddress   string
+	NetworkInstance string
+	TrustedNetwork  bool
+	TLS             *rtrTLSSettings
 }
 
 // ASPA policy actions.
@@ -256,9 +258,10 @@ func parseRPKIConfigWithGroups(jsonStr string, groups policygroup.Lookup) (*rpki
 		addr, serverMap := server.Key, server.Map
 
 		cs := cacheServerConfig{
-			Address:    addr,
-			Port:       323, // RTR default port
-			Preference: 100, // YANG default
+			Address:         addr,
+			Port:            323, // RTR default port
+			Preference:      100, // YANG default
+			NetworkInstance: ni.DefaultName,
 		}
 		switch trusted := serverMap["trusted-network"].(type) {
 		case string:
@@ -318,6 +321,16 @@ func parseRPKIConfigWithGroups(jsonStr string, groups policygroup.Lookup) (*rpki
 
 		if sa, ok := serverMap["source-address"].(string); ok && sa != "" {
 			cs.SourceAddress = sa
+		}
+
+		if rawNI, present := serverMap["network-instance"]; present {
+			inst, ok := rawNI.(string)
+			if !ok {
+				return nil, fmt.Errorf("rpki: cache %q network-instance must be a string", addr)
+			}
+			if inst != "" {
+				cs.NetworkInstance = inst
+			}
 		}
 
 		cfg.CacheServers = append(cfg.CacheServers, cs)

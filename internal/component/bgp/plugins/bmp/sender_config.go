@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // statisticsTimeoutOff is the YANG default of the statistics-timeout leaf: no
@@ -50,9 +52,10 @@ type senderConfig struct {
 }
 
 type collectorConfig struct {
-	Address       string `json:"address"`
-	Port          string `json:"port"`
-	SourceAddress string `json:"source-address"`
+	Address         string `json:"address"`
+	Port            string `json:"port"`
+	SourceAddress   string `json:"source-address"`
+	NetworkInstance string `json:"network-instance"`
 }
 
 // parseSenderConfig extracts BMP sender config from the bgp section JSON.
@@ -88,6 +91,12 @@ func parseSenderConfig(data string) (*senderConfig, error) {
 	}
 	if cfg.StatisticsTimeout == "" {
 		cfg.StatisticsTimeout = statisticsTimeoutOff
+	}
+	for name, col := range cfg.Collectors {
+		if col.NetworkInstance == "" {
+			col.NetworkInstance = ni.DefaultName
+			cfg.Collectors[name] = col
+		}
 	}
 	return cfg, nil
 }
@@ -320,6 +329,8 @@ func (bp *bmpPlugin) applySenderConfig(previous, current *senderConfig) {
 // because stop() can wait on a collector's socket and no other plugin path
 // should have to wait behind it.
 func (bp *bmpPlugin) syncSenders(cfg *senderConfig) []*senderSession {
+	bp.reconcileVRFFollower(cfg)
+
 	bp.mu.Lock()
 
 	kept := make([]*senderSession, 0, len(cfg.Collectors))
@@ -342,6 +353,10 @@ func (bp *bmpPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 			continue
 		}
 		ss := newSenderSession(name, col)
+		ss.dialFn = bp.vrfDialFn
+		if ss.networkInstance != "" && bp.isVRFAbsent(ss.networkInstance) {
+			ss.vrfAbsent.Store(true)
+		}
 		ss.identity = bp.readSystemIdentity
 		ss.primingMu = &bp.eventMu
 		// Every connection this session makes is a NEW BMP session and starts
@@ -358,6 +373,7 @@ func (bp *bmpPlugin) syncSenders(cfg *senderConfig) []*senderSession {
 		// else prints before an overflow: the production bound, or the lower
 		// one the test infrastructure asked for (txQueueLimit).
 		logger().Info("bmp: sender started", "collector", name, "address", col.Address, "port", col.Port,
+			"network-instance", metricInstanceLabel(col.NetworkInstance),
 			"transmit-queue-bytes", ss.txLimit)
 	}
 	bp.senders = live
@@ -405,5 +421,6 @@ func (bp *bmpPlugin) stopSenders() {
 	for _, ss := range senders {
 		ss.stop()
 	}
+	bp.stopVRFFollower()
 	bp.clearSenderDeliveryWarn()
 }

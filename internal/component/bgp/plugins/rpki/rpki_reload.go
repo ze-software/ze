@@ -63,6 +63,9 @@ func sameRTRTransport(a, b *rpkiConfig) bool {
 		if x.SourceAddress != y.SourceAddress {
 			return false
 		}
+		if normalizeNetworkInstance(x.NetworkInstance) != normalizeNetworkInstance(y.NetworkInstance) {
+			return false
+		}
 		if x.TrustedNetwork != y.TrustedNetwork {
 			return false
 		}

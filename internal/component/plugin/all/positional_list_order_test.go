@@ -217,6 +217,23 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"holds no value of its own; a line of four values or fewer, or one whose " +
 			"bracket goes to reject, reads the same",
 	},
+	"environment/ntp/server": {
+		slots: "address network-instance last:source-address -> address source-address last:network-instance",
+		reason: "network-instance was appended after uses zt:source-address on environment ntp server; " +
+			"the old rule ordered grouped leaves behind direct children, whereas definition order " +
+			"keeps source-address before network-instance so existing positional entries do not shift",
+	},
+	"system/authentication/tacacs/server": {
+		slots: "port key network-instance last:source-address -> port key source-address last:network-instance",
+		reason: "network-instance was appended after uses zt:source-address on tacacs server; " +
+			"the old rule ordered grouped leaves behind direct children, whereas definition order " +
+			"keeps source-address before network-instance so existing positional entries do not shift",
+	},
+	"system/log/syslog/host": {
+		slots: "port facility network-instance last:source-address -> port source-address facility last:network-instance",
+		reason: "uses zt:source-address stands between port and facility and network-instance was appended " +
+			"after facility; definition order preserves port, source-address, and facility ahead of network-instance",
+	},
 }
 
 // sharedListSlots pins, for each list that takes some of its children from a
@@ -229,14 +246,14 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 var sharedListSlots = map[string]string{
 	"bfd/multi-hop-session":                                              "peer local network-instance min-ttl profile last:shutdown",
 	"bfd/single-hop-session":                                             "peer local interface network-instance profile last:shutdown",
-	"bgp/bmp/sender/collector":                                           "address port last:source-address",
+	"bgp/bmp/sender/collector":                                           "address port source-address last:network-instance",
 	"bgp/group/bus/send/message":                                         "to",
 	"bgp/group/peer/bus/send/message":                                    "to",
 	"bgp/group/peer/session/capability/add-path/family":                  addPathSlots,
 	"bgp/group/session/capability/add-path/family":                       addPathSlots,
 	"bgp/peer/bus/send/message":                                          "to",
 	"bgp/peer/session/capability/add-path/family":                        addPathSlots,
-	"bgp/rpki/cache-server":                                              "port preference source-address trusted-network last:tls",
+	"bgp/rpki/cache-server":                                              "port preference source-address trusted-network tls last:network-instance",
 	"bgp/route-server/bus/send/message":                                  "to",
 	"bus/endpoint":                                                       "internal process external network-instance encoding delivery-queue-max rib receive last:send",
 	"bus/endpoint/send/message":                                          "to",
@@ -306,7 +323,7 @@ var sharedListSlots = map[string]string{
 	"redistribute/destination/import":                                    "filters last:final",
 	"routing/table/static/route/next/hop":                                staticHopSlots,
 	"static/table/route/next/hop":                                        staticHopSlots,
-	"system/authentication/radius/server":                                "port key last:require-message-authenticator",
+	"system/authentication/radius/server":                                "port key require-message-authenticator source-address last:network-instance",
 }
 
 const (

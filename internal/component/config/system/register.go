@@ -133,12 +133,13 @@ func init() {
 		panic("BUG: system rir delegation-source url validator registration refused: " + err.Error())
 	}
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "syslog-source-address",
-		Path:    "system/log/syslog/host[*]",
-		Service: "syslog",
-		Feature: "syslog",
-		Effect:  "Ze sends no log lines to that syslog collector until source-address is set",
-		Target:  func(_ *config.Tree, key string) string { return key },
+		Name:                    "syslog-source-address",
+		Path:                    "system/log/syslog/host[*]",
+		Service:                 "syslog",
+		Feature:                 "syslog",
+		Effect:                  "Ze sends no log lines to that syslog collector until source-address is set",
+		Target:                  func(_ *config.Tree, key string) string { return key },
+		SupportsNetworkInstance: true,
 	}); err != nil {
 		panic("BUG: system syslog host source-address registration refused: " + err.Error())
 	}

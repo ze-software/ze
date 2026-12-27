@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
@@ -43,8 +44,68 @@ func startListenerFollower(bus ze.EventBus) (follower *vrffollow.Follower, stop 
 				"code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		},
 	})
-	stop = follower.Start()
+	stopFollower := follower.Start()
+	cfg := slogutil.ActiveSystemLogConfig()
+	stopSyslog := registerSyslogVRFFollower(follower, &cfg)
+	stop = func() {
+		stopSyslog()
+		stopFollower()
+	}
 	return follower, stop
+}
+
+// syslogWatchedInstances returns the sorted set of unique non-default network
+// instances configured on active remote syslog collectors.
+func syslogWatchedInstances(cfg *slogutil.SystemLogConfig) []string {
+	if cfg == nil {
+		return nil
+	}
+	if !cfg.Syslog.Enabled {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(cfg.Syslog.Hosts))
+	for _, h := range cfg.Syslog.Hosts {
+		inst := slogutil.NormalizeSyslogNetworkInstance(h.NetworkInstance)
+		if inst == "" {
+			continue
+		}
+		seen[inst] = struct{}{}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for inst := range seen {
+		out = append(out, inst)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// registerSyslogVRFFollower registers each named network instance used by
+// configured syslog collectors with follower so device arrival or recreation
+// wakes the syslog dispatcher immediately.
+func registerSyslogVRFFollower(follower *vrffollow.Follower, cfg *slogutil.SystemLogConfig) (stop func()) {
+	if follower == nil {
+		return func() {}
+	}
+	instances := syslogWatchedInstances(cfg)
+	if len(instances) == 0 {
+		return func() {}
+	}
+	withdraws := make([]func(), 0, len(instances))
+	for _, inst := range instances {
+		withdraw := follower.Register(inst, func(_ int) error {
+			slogutil.WakePendingSyslogInstance(inst)
+			return nil
+		})
+		withdraws = append(withdraws, withdraw)
+	}
+	return func() {
+		for _, withdraw := range withdraws {
+			withdraw()
+		}
+	}
 }
 
 // readListenerLinks is vrffollow.LinkIndexes with an error that reportUnreadLinks knows.

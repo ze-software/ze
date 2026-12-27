@@ -81,13 +81,20 @@ const (
 // across the copy into the transmit queue keeps each BMP message contiguous in
 // the queue, and the single drain goroutine keeps it contiguous on the wire.
 type senderSession struct {
-	name          string
-	address       string
-	port          uint16
-	sourceAddress string
+	name            string
+	address         string
+	port            uint16
+	sourceAddress   string
+	networkInstance string
 	// identity is set before run starts and reads current system configuration
 	// on each connection. Nil uses the operating system's identity.
 	identity func() (systemIdentity, error)
+
+	dialFn        func(context.Context, *network.RealDialer, string) (net.Conn, error)
+	vrfAbsent     atomic.Bool
+	vrfWake       chan struct{}
+	vrfDialMu     sync.Mutex
+	vrfDialCancel context.CancelFunc
 
 	conn   net.Conn
 	connMu sync.Mutex
@@ -182,15 +189,17 @@ type senderSession struct {
 func newSenderSession(name string, cfg collectorConfig) *senderSession {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &senderSession{
-		name:          name,
-		address:       cfg.Address,
-		port:          parseUint16(cfg.Port, DefaultPort),
-		sourceAddress: cfg.SourceAddress,
-		stopCh:        make(chan struct{}),
-		stopCtx:       ctx,
-		cancel:        cancel,
-		txLimit:       txQueueLimit(),
-		retryWait:     reconnectMin,
+		name:            name,
+		address:         cfg.Address,
+		port:            parseUint16(cfg.Port, DefaultPort),
+		sourceAddress:   cfg.SourceAddress,
+		networkInstance: normalizeNetworkInstance(cfg.NetworkInstance),
+		vrfWake:         make(chan struct{}, 1),
+		stopCh:          make(chan struct{}),
+		stopCtx:         ctx,
+		cancel:          cancel,
+		txLimit:         txQueueLimit(),
+		retryWait:       reconnectMin,
 		// Keep one buffer per collector for the largest BGP PDU plus BMP
 		// framing; ordinary monitoring writes reuse it.
 		scratch: make([]byte, maxBMPMsgSize),
@@ -201,9 +210,10 @@ func newSenderSession(name string, cfg collectorConfig) *senderSession {
 // session that does keeps running across a config reload, so the collector on
 // the far end keeps its BMP session and everything it has learned on it.
 //
-// The three fields compared are the whole of what decides the connection: the
-// destination, the port, and the source address the dial binds. Everything else
-// in a collectorConfig is the map key, which the caller matches on first.
+// The four fields compared are the whole of what decides the connection: the
+// destination, the port, the source address, and the network instance the dial
+// binds. Everything else in a collectorConfig is the map key, which the caller
+// matches on first.
 func (ss *senderSession) targets(cfg collectorConfig) bool {
 	if ss.address != cfg.Address {
 		return false
@@ -211,7 +221,108 @@ func (ss *senderSession) targets(cfg collectorConfig) bool {
 	if ss.port != parseUint16(cfg.Port, DefaultPort) {
 		return false
 	}
-	return ss.sourceAddress == cfg.SourceAddress
+	if ss.sourceAddress != cfg.SourceAddress {
+		return false
+	}
+	return normalizeNetworkInstance(ss.networkInstance) == normalizeNetworkInstance(cfg.NetworkInstance)
+}
+
+func (ss *senderSession) beginVRFDialContext() (context.Context, context.CancelFunc) {
+	base := ss.stopCtx
+	if base == nil {
+		base = context.Background()
+	}
+	dialCtx, cancel := context.WithCancel(base)
+	ss.vrfDialMu.Lock()
+	ss.vrfDialCancel = cancel
+	absent := ss.vrfAbsent.Load()
+	ss.vrfDialMu.Unlock()
+	if absent {
+		cancel()
+	}
+	return dialCtx, func() {
+		ss.vrfDialMu.Lock()
+		ss.vrfDialCancel = nil
+		ss.vrfDialMu.Unlock()
+		cancel()
+	}
+}
+
+func (ss *senderSession) drainVRFWake() {
+	if ss.vrfWake == nil {
+		return
+	}
+	for {
+		select {
+		case <-ss.vrfWake:
+		default:
+			return
+		}
+	}
+}
+
+func (ss *senderSession) signalVRFWake() {
+	if ss.vrfWake == nil {
+		return
+	}
+	select {
+	case ss.vrfWake <- struct{}{}:
+	default:
+	}
+}
+
+func (ss *senderSession) waitForVRFOrStop() bool {
+	if ss.vrfWake == nil {
+		<-ss.stopCh
+		return true
+	}
+	select {
+	case <-ss.stopCh:
+		return true
+	case <-ss.vrfWake:
+		return false
+	}
+}
+
+func (ss *senderSession) onVRFDown(instance string) {
+	ss.vrfDialMu.Lock()
+	ss.vrfAbsent.Store(true)
+	cancel := ss.vrfDialCancel
+	ss.vrfDialMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	ss.recordDown("VRF device " + instance + " is absent")
+	ss.resetActiveForVRF("vrf-absent")
+}
+
+func (ss *senderSession) onVRFUp(recreated bool) {
+	if recreated {
+		ss.resetActiveForVRF("vrf-recreated")
+	}
+	ss.vrfDialMu.Lock()
+	ss.vrfAbsent.Store(false)
+	ss.vrfDialMu.Unlock()
+	ss.signalVRFWake()
+}
+
+func (ss *senderSession) resetActiveForVRF(why string) {
+	ss.writeMu.Lock()
+	q := ss.queue()
+	ss.connMu.Lock()
+	c := ss.conn
+	if c != nil {
+		ss.resetConn = c
+	}
+	ss.connMu.Unlock()
+	if c != nil {
+		ss.clearConnAndResetIf(c, q)
+	}
+	ss.writeMu.Unlock()
+	if c != nil {
+		closeLog(c, why)
+	}
+	ss.locRIBUpSent.Store(false)
 }
 
 // run is the long-lived goroutine for the sender session.
@@ -230,9 +341,21 @@ func (ss *senderSession) run() {
 		if ss.isStopping() {
 			return
 		}
+		if ss.vrfAbsent.Load() {
+			if ss.waitForVRFOrStop() {
+				return
+			}
+			reconnectWait = ss.retryBase()
+			continue
+		}
+		ss.drainVRFWake()
 
-		logger().Info("bmp: sender connecting", "collector", ss.name, "address", addr)
-		dialer := &network.RealDialer{Timeout: 10 * time.Second}
+		logger().Info("bmp: sender connecting", "collector", ss.name, "address", addr,
+			"network-instance", metricInstanceLabel(ss.networkInstance))
+		dialer := &network.RealDialer{
+			Timeout: 10 * time.Second,
+			Device:  network.NormalizeDevice(ss.networkInstance),
+		}
 		src, srcErr := network.ParseSourceAddress(ss.sourceAddress)
 		if srcErr == nil {
 			srcErr = network.CheckSourceFamily(src, addr)
@@ -255,10 +378,21 @@ func (ss *senderSession) run() {
 			reconnectWait = nextReconnectWait(reconnectWait)
 			continue
 		}
-		conn, err := dialer.DialContext(ss.stopCtx, "tcp", addr)
+		dialCtx, cancelDial := ss.beginVRFDialContext()
+		var conn net.Conn
+		var err error
+		if ss.dialFn != nil {
+			conn, err = ss.dialFn(dialCtx, dialer, addr)
+		} else {
+			conn, err = dialer.DialContext(dialCtx, "tcp", addr)
+		}
+		cancelDial()
 		if err != nil {
 			if ss.isStopping() {
 				return
+			}
+			if ss.vrfAbsent.Load() {
+				continue
 			}
 			ss.recordDown("connect failed: " + err.Error())
 			logger().Warn("bmp: sender connect failed",
@@ -269,10 +403,19 @@ func (ss *senderSession) run() {
 				"error", err,
 				"fix", fixShowBMPCollectors,
 			)
-			if ss.waitOrStop(reconnectWait) {
+			stopped, woken := ss.waitRetryOrStop(reconnectWait)
+			if stopped {
 				return
 			}
-			reconnectWait = nextReconnectWait(reconnectWait)
+			if woken {
+				reconnectWait = ss.retryBase()
+			} else {
+				reconnectWait = nextReconnectWait(reconnectWait)
+			}
+			continue
+		}
+		if ss.vrfAbsent.Load() {
+			closeLog(conn, "sender-vrf-absent")
 			continue
 		}
 
@@ -296,6 +439,10 @@ func (ss *senderSession) run() {
 		// Also note stop() cannot abort an in-flight Initiation: it closes
 		// ss.conn, which is still nil for this window.
 		if err := ss.sendInitiation(conn); err != nil {
+			closeLog(conn, "sender-init-fail")
+			if ss.vrfAbsent.Load() {
+				continue
+			}
 			ss.recordDown("initiation failed: " + err.Error())
 			logger().Warn("bmp: sender initiation failed",
 				"code", codeDoctorBMPCollectorDown,
@@ -303,15 +450,19 @@ func (ss *senderSession) run() {
 				"error", err,
 				"fix", fixShowBMPCollectors,
 			)
-			closeLog(conn, "sender-init-fail")
 			// Back off before redialing. Without this a collector that accepts the
 			// TCP connection and then rejects the Initiation produces a tight
 			// dial -> write -> close spin: reconnectWait was reset to reconnectMin
 			// above and this branch never waits.
-			if ss.waitOrStop(reconnectWait) {
+			stopped, woken := ss.waitRetryOrStop(reconnectWait)
+			if stopped {
 				return
 			}
-			reconnectWait = nextReconnectWait(reconnectWait)
+			if woken {
+				reconnectWait = ss.retryBase()
+			} else {
+				reconnectWait = nextReconnectWait(reconnectWait)
+			}
 			continue
 		}
 
@@ -361,6 +512,9 @@ func (ss *senderSession) run() {
 		// transmit-queue overflow, or a collector that accepts and immediately
 		// closes, produces a tight dial -> dump -> reset spin that hammers both
 		// ends. RFC 7854 Section 3.2 asks for a backoff rather than a busy retry.
+		if ss.vrfAbsent.Load() {
+			continue
+		}
 		if ss.waitOrStop(reconnectWait) {
 			return
 		}
@@ -757,11 +911,18 @@ func (ss *senderSession) isStopping() bool {
 
 // waitOrStop sleeps for d or returns true if stopCh fires first.
 func (ss *senderSession) waitOrStop(d time.Duration) bool {
+	stopped, _ := ss.waitRetryOrStop(d)
+	return stopped
+}
+
+func (ss *senderSession) waitRetryOrStop(d time.Duration) (stopped, vrfWoken bool) {
 	select {
 	case <-ss.stopCh:
-		return true
+		return true, false
+	case <-ss.vrfWake:
+		return false, true
 	case <-time.After(d):
-		return false
+		return false, false
 	}
 }
 

@@ -31,6 +31,8 @@ const (
 
 	// DefaultSyslogPort is the standard UDP syslog collector port.
 	DefaultSyslogPort uint16 = 514
+
+	defaultNetworkInstanceName = "default"
 )
 
 // StreamOutputConfig configures one console log output stream (`stderr` or `stdout`).
@@ -53,10 +55,25 @@ type BufferConfig struct {
 // SyslogHostConfig configures one remote UDP syslog collector under
 // `system { log { syslog { host <address> { ... } } } }`.
 type SyslogHostConfig struct {
-	Address       string
-	Port          uint16
-	SourceAddress string
-	Facility      string
+	Address         string
+	Port            uint16
+	SourceAddress   string
+	Facility        string
+	NetworkInstance string
+}
+
+// NormalizeSyslogNetworkInstance maps empty or "default" network-instance
+// values to "" so all syslog target equality, pending status, and VRF dialing
+// paths share one canonical default-instance representation.
+func NormalizeSyslogNetworkInstance(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if trimmed == defaultNetworkInstanceName {
+		return ""
+	}
+	return trimmed
 }
 
 // SyslogOutputConfig configures local, Unix-socket, and multi-host remote
@@ -397,12 +414,13 @@ func buildHostTargetSpec(hostCfg SyslogHostConfig, warnWriter io.Writer) (syslog
 		return syslogTargetSpec{}, false
 	}
 	spec := syslogTargetSpec{
-		id:      net.JoinHostPort(addr, strconv.Itoa(int(port))),
-		kind:    syslogTargetHost,
-		host:    addr,
-		port:    port,
-		src:     src,
-		hostKey: addr,
+		id:              net.JoinHostPort(addr, strconv.Itoa(int(port))),
+		kind:            syslogTargetHost,
+		host:            addr,
+		port:            port,
+		src:             src,
+		hostKey:         addr,
+		networkInstance: NormalizeSyslogNetworkInstance(hostCfg.NetworkInstance),
 	}
 	if hostCfg.Facility != "" {
 		if fac, ok := parseFacility(hostCfg.Facility); ok {

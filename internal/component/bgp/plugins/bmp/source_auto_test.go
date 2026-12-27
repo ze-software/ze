@@ -6,11 +6,29 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/network"
 )
+
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 // TestBMPSourceAutoBeforeConversion verifies BMP sender rejects empty,
 // unspecified, and unresolved listener source addresses without dialing and
@@ -55,7 +73,7 @@ func TestBMPSourceAutoBeforeConversion(t *testing.T) {
 	// AC-19: a non-local source address keeps the collector down and logs both
 	// collector name and source-address without dialing another address.
 	prev := logger()
-	var buf bytes.Buffer
+	var buf syncLogBuffer
 	setLogger(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	t.Cleanup(func() { setLogger(prev) })
 
@@ -73,7 +91,8 @@ func TestBMPSourceAutoBeforeConversion(t *testing.T) {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if bytes.Contains(buf.Bytes(), []byte("collector=noc")) && bytes.Contains(buf.Bytes(), []byte("source-address=192.0.2.99")) {
+		snap := buf.String()
+		if bytes.Contains([]byte(snap), []byte("collector=noc")) && bytes.Contains([]byte(snap), []byte("source-address=192.0.2.99")) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

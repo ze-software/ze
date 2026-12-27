@@ -113,10 +113,11 @@ func snapshotFromSystemLog(cfg slogutil.SystemLogConfig, bootstrapDest, bootstra
 					fac = ""
 				}
 				snap.syslogHosts = append(snap.syslogHosts, slogutil.SyslogHostConfig{
-					Address:       addr,
-					Port:          port,
-					SourceAddress: strings.TrimSpace(h.SourceAddress),
-					Facility:      fac,
+					Address:         addr,
+					Port:            port,
+					SourceAddress:   strings.TrimSpace(h.SourceAddress),
+					Facility:        fac,
+					NetworkInstance: slogutil.NormalizeSyslogNetworkInstance(h.NetworkInstance),
 				})
 			}
 			slices.SortFunc(snap.syslogHosts, compareSyslogHosts)
@@ -220,7 +221,13 @@ func compareSyslogHosts(a, b slogutil.SyslogHostConfig) int {
 	if a.SourceAddress != b.SourceAddress {
 		return strings.Compare(a.SourceAddress, b.SourceAddress)
 	}
-	return strings.Compare(a.Facility, b.Facility)
+	if a.Facility != b.Facility {
+		return strings.Compare(a.Facility, b.Facility)
+	}
+	return strings.Compare(
+		slogutil.NormalizeSyslogNetworkInstance(a.NetworkInstance),
+		slogutil.NormalizeSyslogNetworkInstance(b.NetworkInstance),
+	)
 }
 
 func (s *logOutputsSnapshot) hasActiveSyslog() bool {
@@ -504,6 +511,9 @@ func describeSyslogTargets(snap *logOutputsSnapshot, includeDetail bool) string 
 				}
 				if h.Facility != "" {
 					detail = append(detail, "facility "+h.Facility)
+				}
+				if ni := slogutil.NormalizeSyslogNetworkInstance(h.NetworkInstance); ni != "" {
+					detail = append(detail, "network-instance "+ni)
 				}
 				if len(detail) > 0 {
 					entry += " (" + strings.Join(detail, ", ") + ")"

@@ -335,9 +335,9 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"introduced under definition order (f51eb5f7fc), matching isis/key-chains/key: " +
 		"slots are algorithm secret where the old converter order ended at algorithm",
 	"system/log/syslog/host": "new list introduced under definition order; uses " +
-		"zt:source-address is declared between port and facility, so slots are " +
-		"port source-address last:facility (where the old rule would have placed " +
-		"facility before source-address). No prior configuration exists for this list",
+		"zt:source-address is declared between port and facility, and network-instance " +
+		"was added after facility, so slots are port source-address facility " +
+		"last:network-instance. No prior configuration exists for this list",
 }
 
 // These lists reuse declarations at their original positions. The old converter
@@ -353,7 +353,7 @@ var sharedListSlots = map[string]string{
 	"bgp/peer/session/capability/add-path/family":       addPathSlots,
 	"bgp/group/session/capability/add-path/family":      addPathSlots,
 	"bgp/group/peer/session/capability/add-path/family": addPathSlots,
-	"bgp/rpki/cache-server":                             "port preference source-address trusted-network last:tls",
+	"bgp/rpki/cache-server":                             "port preference source-address trusted-network tls last:network-instance",
 	"environment/api-server/grpc/server":                listenerSlots,
 	"environment/api-server/rest/server":                listenerSlots,
 	"environment/gnmi/server":                           listenerSlots,
@@ -387,7 +387,7 @@ var sharedListSlots = map[string]string{
 	"network/instance/bgp/peer/session/capability/add-path/family":       addPathSlots,
 	"network/instance/redistribute/destination/import":                   "filters last:final",
 	"redistribute/destination/import":                                    "filters last:final",
-	"system/authentication/radius/server":                                "port key require-message-authenticator last:source-address",
+	"system/authentication/radius/server":                                "port key require-message-authenticator source-address last:network-instance",
 }
 
 const (

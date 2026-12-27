@@ -20,6 +20,10 @@ module ze-rpki {
 
   description "RPKI origin and ASPA path validation configuration for ZeBGP.";
 
+  revision 2026-12-27 {
+    description "Add per-cache-server network-instance leaf.";
+  }
+
   revision 2026-12-26 {
     description "Augment /network-instance:network/network-instance:instance/bgp:bgp peer and group containers with grouping rpki-peer-policy while keeping RTR cache servers top-level only.";
   }
@@ -181,6 +185,14 @@ Defaults to the cache address when that address is a DNS name. Required for IP-a
 An IP address, wildcard reference, or certificate common name cannot supply this identity.";
             ze:help "Expected DNS name of the TLS cache.";
           }
+        }
+        leaf network-instance {
+          type zt:network-instance-name;
+          default "default";
+          description "The network instance whose VRF device sends RTR connections to
+this cache server. When omitted or set to default, Ze uses the default network
+instance.";
+          ze:help "Network instance used to reach this RTR cache server.";
         }
 
       }

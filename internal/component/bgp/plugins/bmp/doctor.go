@@ -43,17 +43,32 @@ const collectorDefaultPort = "11019"
 // shorten it.
 const collectorProbeTimeout = 3 * time.Second
 
-// bmpTCPReachable is the probe checkBMPCollectors runs. It is a variable so a
-// test can stand in an unreachable collector; nothing else assigns it.
+// bmpTCPReachable is the probe checkBMPCollectors runs for default-instance collectors.
+// It is a variable so a test can stand in an unreachable collector; nothing else assigns it.
 var bmpTCPReachable = bmpProbeTCP
 
 func bmpProbeTCP(addr, sourceAddress string, timeout time.Duration) bool {
+	return bmpProbeTCPDevice(addr, sourceAddress, "", timeout)
+}
+
+func bmpProbeTCPInInstance(addr, sourceAddress, networkInstance string, timeout time.Duration) bool {
+	dev := network.NormalizeDevice(networkInstance)
+	if dev == "" {
+		return bmpTCPReachable(addr, sourceAddress, timeout)
+	}
+	return bmpProbeTCPDevice(addr, sourceAddress, dev, timeout)
+}
+
+func bmpProbeTCPDevice(addr, sourceAddress, device string, timeout time.Duration) bool {
 	src, err := network.ParseSourceAddress(sourceAddress)
 	// refuse-by-default: guards checkBMPCollectors -- an unparseable or unstated source-address opens no probe socket.
 	if err != nil {
 		return false
 	}
-	dialer := &network.RealDialer{Timeout: timeout}
+	dialer := &network.RealDialer{
+		Timeout: timeout,
+		Device:  device,
+	}
 	// refuse-by-default: guards checkBMPCollectors -- a source-address rejected by the dialer opens no probe socket.
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return false
@@ -142,7 +157,8 @@ func checkBMPCollectors(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 		if !hasPort || port == "" {
 			port = collectorDefaultPort
 		}
-		if bmpTCPReachable(net.JoinHostPort(addr, port), sourceAddr, timeout) {
+		networkInst, _ := collector.Value.Get("network-instance")
+		if bmpProbeTCPInInstance(net.JoinHostPort(addr, port), sourceAddr, networkInst, timeout) {
 			reachable = true
 		}
 	}

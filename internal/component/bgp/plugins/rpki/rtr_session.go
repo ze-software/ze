@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -51,12 +53,15 @@ const (
 
 // RTRSession manages a single RTR connection to a cache server.
 type RTRSession struct {
-	address       string
-	port          uint16
-	preference    uint8
-	sourceAddress string
-	tlsSettings   *rtrTLSSettings
-	pkiConfig     *pki.PKIConfig
+	address         string
+	port            uint16
+	preference      uint8
+	sourceAddress   string
+	networkInstance string
+	vrf             *vrfSessionState
+	dialFn          func(context.Context, *network.RealDialer, string) (net.Conn, error)
+	tlsSettings     *rtrTLSSettings
+	pkiConfig       *pki.PKIConfig
 
 	conn      net.Conn
 	state     string
@@ -175,6 +180,10 @@ type cacheGroup struct {
 	// and probe asks a more-preferred cache again as soon as it does.
 	retryAt []time.Time
 
+	vrfWake    chan struct{}
+	vrfResetMu sync.Mutex
+	vrfReset   map[string]struct{}
+
 	stopCh <-chan struct{}
 }
 
@@ -190,7 +199,52 @@ func newCacheGroup(sessions []*RTRSession, stopCh <-chan struct{}) *cacheGroup {
 			session.mu.Unlock()
 		}
 	}
-	return &cacheGroup{sessions: sessions, retryAt: make([]time.Time, len(sessions)), stopCh: stopCh}
+	return &cacheGroup{
+		sessions: sessions,
+		retryAt:  make([]time.Time, len(sessions)),
+		vrfWake:  make(chan struct{}, 1),
+		vrfReset: make(map[string]struct{}),
+		stopCh:   stopCh,
+	}
+}
+
+func (g *cacheGroup) wakeVRF(instance string) {
+	inst := normalizeNetworkInstance(instance)
+	g.vrfResetMu.Lock()
+	if g.vrfReset == nil {
+		g.vrfReset = make(map[string]struct{})
+	}
+	g.vrfReset[inst] = struct{}{}
+	g.vrfResetMu.Unlock()
+	if g.vrfWake == nil {
+		return
+	}
+	select {
+	case g.vrfWake <- struct{}{}:
+	default:
+	}
+}
+
+func (g *cacheGroup) drainVRFReset() []string {
+	g.vrfResetMu.Lock()
+	defer g.vrfResetMu.Unlock()
+	if len(g.vrfReset) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(g.vrfReset))
+	for inst := range g.vrfReset {
+		out = append(out, inst)
+	}
+	clear(g.vrfReset)
+	return out
+}
+
+func (g *cacheGroup) resetVRFRetry(instances []string) {
+	for i, s := range g.sessions {
+		if slices.Contains(instances, normalizeNetworkInstance(s.networkInstance)) {
+			g.retryAt[i] = time.Time{}
+		}
+	}
 }
 
 // Run polls the caches until the stop channel closes.
@@ -221,6 +275,13 @@ func (g *cacheGroup) Run() {
 		select {
 		case <-g.stopCh:
 			return
+		case <-g.vrfWake:
+			instances := g.drainVRFReset()
+			if len(instances) == 0 {
+				continue
+			}
+			g.resetVRFRetry(instances)
+			probing = g.holder != nil && !slices.Contains(instances, normalizeNetworkInstance(g.holder.networkInstance))
 		case <-time.After(time.Until(wake)):
 		}
 
@@ -440,8 +501,20 @@ func (s *RTRSession) stopped() bool {
 
 // connectAndSync authenticates the selected transport and runs the RTR protocol.
 func (s *RTRSession) connectAndSync() error {
+	var vrfCtx context.Context
+	if s.vrf != nil {
+		var absent bool
+		vrfCtx, absent = s.vrf.context()
+		if absent {
+			return vrffollow.ErrNoDevice
+		}
+	}
+
 	addr := net.JoinHostPort(s.address, strconv.Itoa(int(s.port)))
-	dialer := &network.RealDialer{Timeout: 30 * time.Second}
+	dialer := &network.RealDialer{
+		Timeout: 30 * time.Second,
+		Device:  network.NormalizeDevice(s.networkInstance),
+	}
 	src, err := network.ParseSourceAddress(s.sourceAddress)
 	if err != nil {
 		return err
@@ -452,7 +525,11 @@ func (s *RTRSession) connectAndSync() error {
 
 	// The dial and TLS handshake share one bounded, cancellable attempt. A
 	// stopped session must not wait for an unauthenticated peer to finish TLS.
-	dialCtx, cancelDial := context.WithTimeout(context.Background(), 30*time.Second)
+	baseCtx := context.Background()
+	if vrfCtx != nil {
+		baseCtx = vrfCtx
+	}
+	dialCtx, cancelDial := context.WithTimeout(baseCtx, 30*time.Second)
 	defer cancelDial()
 	go func() {
 		select {
@@ -462,13 +539,23 @@ func (s *RTRSession) connectAndSync() error {
 		}
 	}()
 
-	conn, err := dialer.DialContext(dialCtx, "tcp", addr)
+	var conn net.Conn
+	if s.dialFn != nil {
+		conn, err = s.dialFn(dialCtx, dialer, addr)
+	} else {
+		conn, err = dialer.DialContext(dialCtx, "tcp", addr)
+	}
 	if err != nil {
 		return fmt.Errorf("connect %s: %w", addr, err)
 	}
 
 	s.mu.Lock()
 	if s.stopped() {
+		s.mu.Unlock()
+		_ = conn.Close()
+		return context.Canceled
+	}
+	if vrfCtx != nil && vrfCtx.Err() != nil {
 		s.mu.Unlock()
 		_ = conn.Close()
 		return context.Canceled

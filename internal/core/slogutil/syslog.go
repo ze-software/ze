@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
@@ -59,6 +60,11 @@ const (
 // buffered in LogRing until online.
 var ErrSyslogHostnameUnresolved = errors.New("syslog hostname unresolved; records buffered until Ze DNS resolves it")
 
+// ErrSyslogDeviceAbsent is returned when a syslog host targets a named network
+// instance whose VRF device does not currently exist, leaving log records
+// buffered in the shared ring without falling back to the default instance.
+var ErrSyslogDeviceAbsent = errors.New("syslog VRF device absent; records buffered until VRF device appears")
+
 // SyslogPendingState classifies why a configured syslog target currently has
 // buffered entries waiting to flush.
 type SyslogPendingState uint8
@@ -70,27 +76,31 @@ const (
 	SyslogPendingDNS
 	// SyslogPendingConnect means the collector socket or write failed and awaits reconnection.
 	SyslogPendingConnect
+	// SyslogPendingDevice means a named VRF device is absent and awaits creation through vrffollow.
+	SyslogPendingDevice
 )
 
 // SyslogTargetPendingStatus describes one syslog collector currently pending
-// DNS resolution or connection.
+// DNS resolution, VRF device creation, or connection.
 type SyslogTargetPendingStatus struct {
-	Target       string
-	Host         string
-	State        SyslogPendingState
-	NoDNSServer  bool
-	PendingCount int
-	DroppedCount uint64
-	LastError    string
-	Fix          string
+	Target          string
+	Host            string
+	NetworkInstance string
+	State           SyslogPendingState
+	NoDNSServer     bool
+	PendingCount    int
+	DroppedCount    uint64
+	LastError       string
+	Fix             string
 }
 
 type syslogPendingRecord struct {
-	host        string
-	state       SyslogPendingState
-	noDNSServer bool
-	lastError   string
-	fix         string
+	host            string
+	networkInstance string
+	state           SyslogPendingState
+	noDNSServer     bool
+	lastError       string
+	fix             string
 }
 
 var (
@@ -152,6 +162,24 @@ func WakePendingSyslogDNS() {
 		return
 	}
 	disp.wakeDNS()
+}
+
+// WakePendingSyslogInstance closes any stale sockets bound to an old ifindex,
+// resets retry backoff on syslog collectors targeting instance, and triggers
+// an immediate non-blocking flush pass once the VRF device arrives. Safe for
+// concurrent use.
+func WakePendingSyslogInstance(instance string) {
+	norm := NormalizeSyslogNetworkInstance(instance)
+	if norm == "" {
+		return
+	}
+	globalSyslogMu.Lock()
+	disp := globalSyslogDisp
+	globalSyslogMu.Unlock()
+	if disp == nil {
+		return
+	}
+	disp.wakeInstance(norm)
 }
 
 var (
@@ -444,7 +472,90 @@ func formatRFC3164Packet(pri syslog.Priority, ts time.Time, hostname, tag string
 	return []byte(tb.String())
 }
 
+type (
+	syslogHostDialerFn  func(addr string, src source.SourceAddress, instance string) (net.Conn, error)
+	syslogDeviceIndexFn func(device string) (int, error)
+)
+
+var (
+	syslogTestOpsMu     sync.RWMutex
+	syslogTestDialHost  syslogHostDialerFn
+	syslogTestDeviceIdx syslogDeviceIndexFn
+)
+
+func setSyslogTestOps(dial syslogHostDialerFn, idx syslogDeviceIndexFn) func() {
+	syslogTestOpsMu.Lock()
+	prevDial, prevIdx := syslogTestDialHost, syslogTestDeviceIdx
+	syslogTestDialHost = dial
+	syslogTestDeviceIdx = idx
+	syslogTestOpsMu.Unlock()
+	return func() {
+		syslogTestOpsMu.Lock()
+		syslogTestDialHost = prevDial
+		syslogTestDeviceIdx = prevIdx
+		syslogTestOpsMu.Unlock()
+	}
+}
+
+const defaultMissingSyslogDeviceFix = "ze request restart"
+
+type syslogVRFDialUDPFn func(ctx context.Context, device, nw string, laddr, raddr *net.UDPAddr) (*net.UDPConn, error)
+
+var (
+	syslogVRFHooksMu   sync.RWMutex
+	syslogVRFDialUDP   syslogVRFDialUDPFn
+	syslogVRFDeviceIdx syslogDeviceIndexFn
+	syslogVRFFix       string
+)
+
+// RegisterSyslogVRFSupport installs the vrfnet and networkinstance hooks used by
+// named-instance syslog targets without introducing a core package import cycle.
+func RegisterSyslogVRFSupport(
+	dialUDP func(ctx context.Context, device, nw string, laddr, raddr *net.UDPAddr) (*net.UDPConn, error),
+	deviceIndex func(device string) (int, error),
+	missingDeviceFix string,
+) {
+	syslogVRFHooksMu.Lock()
+	if dialUDP != nil {
+		syslogVRFDialUDP = dialUDP
+	}
+	if deviceIndex != nil {
+		syslogVRFDeviceIdx = deviceIndex
+	}
+	if missingDeviceFix != "" {
+		syslogVRFFix = missingDeviceFix
+	}
+	syslogVRFHooksMu.Unlock()
+}
+
+func defaultSyslogDeviceIndex(device string) (int, error) {
+	syslogVRFHooksMu.RLock()
+	fn := syslogVRFDeviceIdx
+	syslogVRFHooksMu.RUnlock()
+	if fn != nil {
+		return fn(device)
+	}
+	if NormalizeSyslogNetworkInstance(device) == "" {
+		return 0, nil
+	}
+	return 0, ErrSyslogDeviceAbsent
+}
+
+func missingDeviceFixText() string {
+	syslogVRFHooksMu.RLock()
+	fix := syslogVRFFix
+	syslogVRFHooksMu.RUnlock()
+	if fix != "" {
+		return fix
+	}
+	return defaultMissingSyslogDeviceFix
+}
+
 func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) {
+	return dialSyslogUDPConnInDeviceWith(addr, src, "", defaultSyslogDeviceIndex)
+}
+
+func dialSyslogUDPConnInDeviceWith(addr string, src source.SourceAddress, instance string, deviceIndex syslogDeviceIndexFn) (net.Conn, error) {
 	host, portText, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("syslog destination %q: %w", addr, err)
@@ -460,11 +571,24 @@ func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) 
 		return nil, fmt.Errorf("syslog destination %q: port %d out of range", addr, port)
 	}
 
+	normInstance := NormalizeSyslogNetworkInstance(instance)
+	if normInstance != "" {
+		if _, devErr := deviceIndex(normInstance); devErr != nil {
+			return nil, fmt.Errorf("syslog destination %q (instance %s): %w: %w", addr, normInstance, ErrSyslogDeviceAbsent, devErr)
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), syslogDialTimeout)
 	defer cancel()
 
-	if _, parseErr := netip.ParseAddr(host); parseErr == nil {
-		return source.DialUDPContext(ctx, "udp", src, addr)
+	if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
+		if normInstance == "" {
+			return source.DialUDPContext(ctx, "udp", src, addr)
+		}
+		if famErr := source.CheckSourceFamily(src, addr); famErr != nil {
+			return nil, fmt.Errorf("syslog destination %q: %w", addr, famErr)
+		}
+		return dialVRFUDPTarget(ctx, normInstance, ip.Unmap(), port, src)
 	}
 
 	addrs, err := source.LookupHost(ctx, host)
@@ -476,11 +600,52 @@ func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) 
 		return nil, fmt.Errorf("syslog destination %q: %w", addr, err)
 	}
 	target := candidates[0].Unmap()
-	dialNW := "udp6"
-	if target.Is4() {
-		dialNW = "udp4"
+	if normInstance == "" {
+		dialNW := "udp6"
+		if target.Is4() {
+			dialNW = "udp4"
+		}
+		return source.DialUDPContext(ctx, dialNW, src, net.JoinHostPort(target.String(), portText))
 	}
-	return source.DialUDPContext(ctx, dialNW, src, net.JoinHostPort(target.String(), portText))
+	if _, devErr := deviceIndex(normInstance); devErr != nil {
+		return nil, fmt.Errorf("syslog destination %q (instance %s): %w: %w", addr, normInstance, ErrSyslogDeviceAbsent, devErr)
+	}
+	return dialVRFUDPTarget(ctx, normInstance, target, port, src)
+}
+
+func dialVRFUDPTarget(ctx context.Context, device string, target netip.Addr, port int, src source.SourceAddress) (*net.UDPConn, error) {
+	laddr, err := resolveVRFUDPLocalAddr(target, src)
+	if err != nil {
+		return nil, err
+	}
+	nw := "udp6"
+	if target.Is4() {
+		nw = "udp4"
+	}
+	raddr := &net.UDPAddr{IP: target.AsSlice(), Port: port}
+	syslogVRFHooksMu.RLock()
+	dialUDP := syslogVRFDialUDP
+	syslogVRFHooksMu.RUnlock()
+	if dialUDP == nil {
+		return nil, fmt.Errorf("syslog device %s: %w: VRF socket hook unavailable", device, ErrSyslogDeviceAbsent)
+	}
+	return dialUDP(ctx, device, nw, laddr, raddr)
+}
+
+func resolveVRFUDPLocalAddr(target netip.Addr, src source.SourceAddress) (*net.UDPAddr, error) {
+	tcpAddr, err := src.LocalTCPAddr()
+	if err != nil {
+		return nil, err
+	}
+	if tcpAddr == nil {
+		return nil, nil //nolint:nilnil // SourceAuto lets the OS pick the local address inside the bound VRF.
+	}
+	srcIP := src.Addr().Unmap()
+	if srcIP.IsValid() && srcIP.Is4() != target.Is4() {
+		return nil, fmt.Errorf("%w: source-address %s and target %s have different address families",
+			source.ErrSourceFamilyMismatch, srcIP, target)
+	}
+	return &net.UDPAddr{IP: tcpAddr.IP}, nil
 }
 
 // syslogSeverityWriter is implemented by both *syslog.Writer and *SyslogUDPWriter.
@@ -615,25 +780,28 @@ type syslogTargetSpec struct {
 	hostKey             string
 	port                uint16
 	src                 source.SourceAddress
+	networkInstance     string
 	facilityOverride    syslog.Priority
 	hasFacilityOverride bool
 }
 
 type syslogTargetRuntime struct {
-	spec       syslogTargetSpec
-	udpConn    net.Conn
-	unixConn   net.Conn
-	localSock  *syslog.Writer
-	backoff    time.Duration
-	nextRetry  time.Time
-	lastPri    syslog.Priority
-	hasLastPri bool
+	spec             syslogTargetSpec
+	udpConn          net.Conn
+	boundDeviceIndex int
+	unixConn         net.Conn
+	localSock        *syslog.Writer
+	backoff          time.Duration
+	nextRetry        time.Time
+	lastPri          syslog.Priority
+	hasLastPri       bool
 }
 
 func (t *syslogTargetRuntime) closeConn() {
 	if t.udpConn != nil {
 		_ = t.udpConn.Close()
 		t.udpConn = nil
+		t.boundDeviceIndex = 0
 	}
 	if t.unixConn != nil {
 		_ = t.unixConn.Close()
@@ -654,20 +822,25 @@ func (t *syslogTargetRuntime) closeConn() {
 // shut down the worker and close sockets before discarding the dispatcher.
 // Safe for concurrent use.
 type syslogDispatcher struct {
-	ring      *LogRing
-	hostname  string
-	pid       int
-	retryInit time.Duration
-	retryMax  time.Duration
-	dialHost  func(addr string, src source.SourceAddress) (net.Conn, error)
-	targets   []*syslogTargetRuntime
-	notify    chan struct{}
-	dnsWake   chan struct{}
-	flushReq  chan chan struct{}
-	stop      chan struct{}
-	done      chan struct{}
-	stopOnce  sync.Once
-	started   atomic.Bool
+	ring         *LogRing
+	hostname     string
+	pid          int
+	retryInit    time.Duration
+	retryMax     time.Duration
+	dialHost     syslogHostDialerFn
+	deviceIndex  syslogDeviceIndexFn
+	targets      []*syslogTargetRuntime
+	notify       chan struct{}
+	dnsWake      chan struct{}
+	instanceWake chan struct{}
+	flushReq     chan chan struct{}
+	stop         chan struct{}
+	done         chan struct{}
+	stopOnce     sync.Once
+	started      atomic.Bool
+
+	wakeInstancesMu sync.Mutex
+	wakeInstances   map[string]struct{}
 
 	statusMu sync.Mutex
 	pending  map[string]syslogPendingRecord
@@ -678,6 +851,22 @@ func newSyslogDispatcher(ring *LogRing, specs []syslogTargetSpec) *syslogDispatc
 	if err != nil {
 		hostname = syslogDefaultHostname
 	}
+	syslogTestOpsMu.RLock()
+	testDial := syslogTestDialHost
+	testIdx := syslogTestDeviceIdx
+	syslogTestOpsMu.RUnlock()
+
+	devIdx := defaultSyslogDeviceIndex
+	if testIdx != nil {
+		devIdx = testIdx
+	}
+	dialFn := func(addr string, src source.SourceAddress, instance string) (net.Conn, error) {
+		return dialSyslogUDPConnInDeviceWith(addr, src, instance, devIdx)
+	}
+	if testDial != nil {
+		dialFn = testDial
+	}
+
 	targets := make([]*syslogTargetRuntime, 0, len(specs))
 	ids := make([]string, 0, len(specs))
 	for _, spec := range specs {
@@ -686,19 +875,22 @@ func newSyslogDispatcher(ring *LogRing, specs []syslogTargetSpec) *syslogDispatc
 	}
 	ring.syncSyslogTargets(ids)
 	return &syslogDispatcher{
-		ring:      ring,
-		hostname:  hostname,
-		pid:       os.Getpid(),
-		retryInit: syslogRetryBackoffInit,
-		retryMax:  syslogRetryBackoffMax,
-		dialHost:  dialSyslogUDPConn,
-		targets:   targets,
-		notify:    make(chan struct{}, 1),
-		dnsWake:   make(chan struct{}, 1),
-		flushReq:  make(chan chan struct{}, 1),
-		stop:      make(chan struct{}),
-		done:      make(chan struct{}),
-		pending:   make(map[string]syslogPendingRecord),
+		ring:          ring,
+		hostname:      hostname,
+		pid:           os.Getpid(),
+		retryInit:     syslogRetryBackoffInit,
+		retryMax:      syslogRetryBackoffMax,
+		dialHost:      dialFn,
+		deviceIndex:   devIdx,
+		targets:       targets,
+		notify:        make(chan struct{}, 1),
+		dnsWake:       make(chan struct{}, 1),
+		instanceWake:  make(chan struct{}, 1),
+		flushReq:      make(chan chan struct{}, 1),
+		stop:          make(chan struct{}),
+		done:          make(chan struct{}),
+		wakeInstances: make(map[string]struct{}),
+		pending:       make(map[string]syslogPendingRecord),
 	}
 }
 
@@ -728,6 +920,29 @@ func (d *syslogDispatcher) wakeDNS() {
 	}
 }
 
+// wakeInstance schedules immediate retry and stale-socket teardown for every
+// target belonging to the named VRF instance.
+func (d *syslogDispatcher) wakeInstance(instance string) {
+	d.wakeInstancesMu.Lock()
+	d.wakeInstances[instance] = struct{}{}
+	d.wakeInstancesMu.Unlock()
+	select {
+	case d.instanceWake <- struct{}{}:
+	default:
+	}
+}
+
+func (d *syslogDispatcher) drainWakeInstances() map[string]struct{} {
+	d.wakeInstancesMu.Lock()
+	defer d.wakeInstancesMu.Unlock()
+	if len(d.wakeInstances) == 0 {
+		return nil
+	}
+	out := d.wakeInstances
+	d.wakeInstances = make(map[string]struct{})
+	return out
+}
+
 func (d *syslogDispatcher) pendingSnapshot() []SyslogTargetPendingStatus {
 	d.statusMu.Lock()
 	if len(d.pending) == 0 {
@@ -743,14 +958,15 @@ func (d *syslogDispatcher) pendingSnapshot() []SyslogTargetPendingStatus {
 		rec := copied[id]
 		pendingCount, droppedCount, _ := d.ring.targetStats(id)
 		out = append(out, SyslogTargetPendingStatus{
-			Target:       id,
-			Host:         rec.host,
-			State:        rec.state,
-			NoDNSServer:  rec.noDNSServer,
-			PendingCount: pendingCount,
-			DroppedCount: droppedCount,
-			LastError:    rec.lastError,
-			Fix:          rec.fix,
+			Target:          id,
+			Host:            rec.host,
+			NetworkInstance: rec.networkInstance,
+			State:           rec.state,
+			NoDNSServer:     rec.noDNSServer,
+			PendingCount:    pendingCount,
+			DroppedCount:    droppedCount,
+			LastError:       rec.lastError,
+			Fix:             rec.fix,
 		})
 	}
 	return out
@@ -758,7 +974,9 @@ func (d *syslogDispatcher) pendingSnapshot() []SyslogTargetPendingStatus {
 
 func (d *syslogDispatcher) setTargetPending(target *syslogTargetRuntime, err error) {
 	state := SyslogPendingConnect
-	if errors.Is(err, ErrSyslogHostnameUnresolved) {
+	if errors.Is(err, ErrSyslogDeviceAbsent) {
+		state = SyslogPendingDevice
+	} else if errors.Is(err, ErrSyslogHostnameUnresolved) {
 		state = SyslogPendingDNS
 	}
 	noDNS := errors.Is(err, source.ErrNoDNSServer)
@@ -771,16 +989,20 @@ func (d *syslogDispatcher) setTargetPending(target *syslogTargetRuntime, err err
 			noDNS = true
 		}
 	}
+	if state == SyslogPendingDevice && fix == "" {
+		fix = missingDeviceFixText()
+	}
 	host := target.spec.hostKey
 	if host == "" {
 		host = target.spec.id
 	}
 	rec := syslogPendingRecord{
-		host:        host,
-		state:       state,
-		noDNSServer: noDNS,
-		lastError:   err.Error(),
-		fix:         fix,
+		host:            host,
+		networkInstance: target.spec.networkInstance,
+		state:           state,
+		noDNSServer:     noDNS,
+		lastError:       err.Error(),
+		fix:             fix,
 	}
 	d.statusMu.Lock()
 	d.pending[target.spec.id] = rec
@@ -812,6 +1034,19 @@ func (d *syslogDispatcher) resetDNSRetryTimers() {
 
 	for _, target := range d.targets {
 		if dnsTargets[target.spec.id] {
+			target.backoff = 0
+			target.nextRetry = time.Time{}
+		}
+	}
+}
+
+func (d *syslogDispatcher) resetInstanceRetryTimers(instances map[string]struct{}) {
+	if len(instances) == 0 {
+		return
+	}
+	for _, target := range d.targets {
+		if _, ok := instances[target.spec.networkInstance]; ok {
+			target.closeConn()
 			target.backoff = 0
 			target.nextRetry = time.Time{}
 		}
@@ -890,6 +1125,10 @@ func (d *syslogDispatcher) run() {
 			d.resetDNSRetryTimers()
 			wait := d.flushAll(false)
 			resetTimer(wait)
+		case <-d.instanceWake:
+			d.resetInstanceRetryTimers(d.drainWakeInstances())
+			wait := d.flushAll(false)
+			resetTimer(wait)
 		case <-timer.C:
 			wait := d.flushAll(false)
 			resetTimer(wait)
@@ -932,6 +1171,16 @@ func (d *syslogDispatcher) flushAll(forceRetry bool) time.Duration {
 }
 
 func (d *syslogDispatcher) flushTarget(target *syslogTargetRuntime, now time.Time) error {
+	if target.spec.kind == syslogTargetHost && target.spec.networkInstance != "" {
+		idx, err := d.checkHostDevice(target)
+		if err != nil {
+			target.closeConn()
+			d.recordTargetFailure(target, now)
+			d.setTargetPending(target, err)
+			return err
+		}
+		target.boundDeviceIndex = idx
+	}
 	for range syslogFlushPassesMax {
 		entries, ok := d.ring.PendingFor(target.spec.id, syslogFlushBatchSize)
 		if !ok {
@@ -1040,25 +1289,69 @@ func dialUnixSyslogSocket(path string) (net.Conn, error) {
 func (d *syslogDispatcher) sendHost(target *syslogTargetRuntime, pri syslog.Priority, ts time.Time, msg string) error {
 	packet := formatRFC3164Packet(pri, ts, d.hostname, "ze", d.pid, msg)
 	if target.udpConn == nil {
-		conn, err := d.dialHost(target.spec.id, target.spec.src)
+		conn, err := d.dialHost(target.spec.id, target.spec.src, target.spec.networkInstance)
 		if err != nil {
-			return err
+			return d.wrapHostError(target, err)
 		}
 		target.udpConn = conn
 	}
 	if _, err := target.udpConn.Write(packet); err != nil {
 		target.closeConn()
-		conn, dialErr := d.dialHost(target.spec.id, target.spec.src)
+		conn, dialErr := d.dialHost(target.spec.id, target.spec.src, target.spec.networkInstance)
 		if dialErr != nil {
-			return dialErr
+			return d.wrapHostError(target, dialErr)
 		}
 		target.udpConn = conn
 		if _, retryErr := target.udpConn.Write(packet); retryErr != nil {
 			target.closeConn()
-			return retryErr
+			return d.wrapHostError(target, retryErr)
 		}
 	}
 	return nil
+}
+
+func (d *syslogDispatcher) checkHostDevice(target *syslogTargetRuntime) (int, error) {
+	idx, err := d.deviceIndex(target.spec.networkInstance)
+	if err != nil {
+		return 0, fmt.Errorf("syslog target %s (instance %s): %w: %w",
+			target.spec.id, target.spec.networkInstance, ErrSyslogDeviceAbsent, err)
+	}
+	if target.udpConn != nil && target.boundDeviceIndex != 0 && target.boundDeviceIndex != idx {
+		// VRF device was recreated under a new ifindex; close stale socket so sendHost redials.
+		target.closeConn()
+	}
+	return idx, nil
+}
+
+func (d *syslogDispatcher) wrapHostError(target *syslogTargetRuntime, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrSyslogDeviceAbsent) {
+		return err
+	}
+	if target.spec.networkInstance == "" {
+		return err
+	}
+	if isSyslogDeviceMissingErr(err) {
+		return fmt.Errorf("syslog target %s (instance %s): %w: %w",
+			target.spec.id, target.spec.networkInstance, ErrSyslogDeviceAbsent, err)
+	}
+	if _, idxErr := d.deviceIndex(target.spec.networkInstance); idxErr != nil {
+		return fmt.Errorf("syslog target %s (instance %s): %w: %w",
+			target.spec.id, target.spec.networkInstance, ErrSyslogDeviceAbsent, err)
+	}
+	return err
+}
+
+func isSyslogDeviceMissingErr(err error) bool {
+	if errors.Is(err, syscall.ENODEV) {
+		return true
+	}
+	if errors.Is(err, syscall.ENETDOWN) {
+		return true
+	}
+	return errors.Is(err, syscall.ENXIO)
 }
 
 func writeSeverity(w syslogSeverityWriter, sev syslog.Priority, msg string) error {

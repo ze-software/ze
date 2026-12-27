@@ -48,17 +48,32 @@ const rtrDefaultPort = "323"
 // shorten it.
 const rpkiCacheProbeTimeout = 3 * time.Second
 
-// rpkiTCPReachable is the probe checkRPKICacheServers runs. It is a variable so
-// a test can stand in an unreachable cache; nothing else assigns it.
+// rpkiTCPReachable is the probe checkRPKICacheServers runs for default-instance caches.
+// It is a variable so a test can stand in an unreachable cache; nothing else assigns it.
 var rpkiTCPReachable = rpkiProbeTCP
 
 func rpkiProbeTCP(addr, sourceAddress string, timeout time.Duration) bool {
+	return rpkiProbeTCPDevice(addr, sourceAddress, "", timeout)
+}
+
+func rpkiProbeTCPInInstance(addr, sourceAddress, networkInstance string, timeout time.Duration) bool {
+	dev := network.NormalizeDevice(networkInstance)
+	if dev == "" {
+		return rpkiTCPReachable(addr, sourceAddress, timeout)
+	}
+	return rpkiProbeTCPDevice(addr, sourceAddress, dev, timeout)
+}
+
+func rpkiProbeTCPDevice(addr, sourceAddress, device string, timeout time.Duration) bool {
 	src, err := network.ParseSourceAddress(sourceAddress)
 	// refuse-by-default: guards checkRPKICacheServers -- an unparseable or unstated source-address opens no probe socket.
 	if err != nil {
 		return false
 	}
-	dialer := &network.RealDialer{Timeout: timeout}
+	dialer := &network.RealDialer{
+		Timeout: timeout,
+		Device:  device,
+	}
 	// refuse-by-default: guards checkRPKICacheServers -- a source-address rejected by the dialer opens no probe socket.
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return false
@@ -146,7 +161,8 @@ func checkRPKICacheServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 				port = "324"
 			}
 		}
-		if rpkiTCPReachable(net.JoinHostPort(server.Key, port), sourceAddr, timeout) {
+		networkInst, _ := server.Value.Get("network-instance")
+		if rpkiProbeTCPInInstance(net.JoinHostPort(server.Key, port), sourceAddr, networkInst, timeout) {
 			reachable = true
 		}
 	}

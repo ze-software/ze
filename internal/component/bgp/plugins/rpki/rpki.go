@@ -34,9 +34,11 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/network"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -188,7 +190,13 @@ type rPKIPlugin struct {
 	// generation is running. A config reload calls startSessions again, and two groups
 	// over one ROA cache would each replace the other's set at every poll, so
 	// stopSessions closes this channel and waits before the next generation starts.
-	groupStopCh chan struct{}
+	groupStopCh   chan struct{}
+	vrfFollowStop func()
+
+	// Optional overrides for deterministic VRF device follower and dial tests.
+	links     func() (map[string]int, error)
+	clock     clock.Clock
+	vrfDialFn func(context.Context, *network.RealDialer, string) (net.Conn, error)
 
 	// sessionWg tracks the cache group goroutine for clean shutdown.
 	sessionWg sync.WaitGroup
@@ -539,19 +547,22 @@ func (rp *rPKIPlugin) stopSessions() {
 	rp.mu.Lock()
 	stopCh := rp.groupStopCh
 	sessions := rp.sessions
+	stopFollow := rp.vrfFollowStop
 	rp.groupStopCh = nil
 	rp.sessions = nil
+	rp.vrfFollowStop = nil
 	rp.mu.Unlock()
 
-	if stopCh == nil {
-		return
+	if stopCh != nil {
+		close(stopCh)
+		for _, session := range sessions {
+			session.close()
+		}
+		rp.sessionWg.Wait()
 	}
-
-	close(stopCh)
-	for _, session := range sessions {
-		session.close()
+	if stopFollow != nil {
+		stopFollow()
 	}
-	rp.sessionWg.Wait()
 }
 
 // startSessions creates the RTR sessions of one config generation and starts the single
@@ -605,6 +616,8 @@ func (rp *rPKIPlugin) startSessions(cfg *rpkiConfig) {
 	sessions := make([]*RTRSession, 0, len(cfg.CacheServers))
 	for _, cs := range cfg.CacheServers {
 		session := newRTRSession(cs.Address, cs.Port, cs.Preference, cs.SourceAddress, rp.cache, rp.aspaCache, stopCh)
+		session.networkInstance = normalizeNetworkInstance(cs.NetworkInstance)
+		session.dialFn = rp.vrfDialFn
 		session.tlsSettings = cs.TLS
 		session.pkiConfig = cfg.pkiConfig
 		session.dataLease = rp.dataLease
@@ -613,18 +626,23 @@ func (rp *rPKIPlugin) startSessions(cfg *rpkiConfig) {
 		session.onROAChange = rp.handleROAChange
 		sessions = append(sessions, session)
 		logger().Info("rpki: configured RTR cache server",
-			"address", cs.Address, "port", cs.Port, "preference", cs.Preference)
+			"address", cs.Address, "port", cs.Port, "preference", cs.Preference,
+			"network-instance", metricInstanceLabel(cs.NetworkInstance))
 	}
+
+	group := newCacheGroup(sessions, stopCh)
+	stopFollow := rp.startVRFFollower(sessions, group, stopCh)
 
 	rp.mu.Lock()
 	rp.sessions = sessions
 	rp.groupStopCh = stopCh
+	rp.vrfFollowStop = stopFollow
 	rp.mu.Unlock()
 
 	// One goroutine for the whole list. Ze loads from one cache at a time, so a poller for
 	// each server would put every server's records in the one VRP set, which is the union
 	// the preference leaf exists to replace.
-	rp.sessionWg.Go(newCacheGroup(sessions, stopCh).Run)
+	rp.sessionWg.Go(group.Run)
 }
 
 // aspaModeForPeerInInstance uses the role/import leaf resolved with the peer's

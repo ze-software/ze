@@ -12,6 +12,10 @@ module ze-bmp-conf {
                  Receiver listener lives under environment (like web, ssh, lg).
                  Sender and protocol options live under bgp.";
 
+    revision 2026-12-27 {
+        description "Add per-collector network-instance leaf to BMP sender configuration.";
+    }
+
     revision 2026-12-14 {
         description "Add shared source access lists to the BMP receiver under environment bmp.";
     }
@@ -136,6 +140,15 @@ module ze-bmp-conf {
                     }
 
                     uses zt:source-address;
+
+                    leaf network-instance {
+                        type zt:network-instance-name;
+                        default "default";
+                        description "The network instance whose VRF device sends BMP connections to
+                            this collector. When omitted or set to default, Ze uses the default network
+                            instance.";
+                        ze:help "Network instance used to reach this BMP collector.";
+                    }
                 }
 
                 leaf route-monitoring-policy {

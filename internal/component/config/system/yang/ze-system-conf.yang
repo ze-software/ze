@@ -1383,7 +1383,7 @@ module ze-system-conf {
                     key "address";
                     description "Remote syslog collectors contacted over UDP. Multiple hosts are
                                  supported, each with its own port, mandatory outbound source-address,
-                                 and optional facility override.";
+                                 optional facility override, and optional network-instance.";
                     ze:help "Remote UDP syslog collector hosts.";
 
                     leaf address {
@@ -1417,6 +1417,15 @@ module ze-system-conf {
                         description "Optional syslog facility override for datagrams sent to this
                                      collector. When omitted, inherits system log syslog facility.";
                         ze:help "Optional per-host syslog facility override.";
+                    }
+
+                    leaf network-instance {
+                        type zt:network-instance-name;
+                        default "default";
+                        description "Network instance (VRF) from which UDP datagrams are sent to
+                                     this syslog collector. Records buffer in memory while the VRF
+                                     device is absent and flush in order once it appears.";
+                        ze:help "Network instance (VRF) used to reach this collector.";
                     }
                 }
             }

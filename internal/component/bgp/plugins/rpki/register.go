@@ -16,6 +16,7 @@ import (
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 const (
@@ -98,6 +99,9 @@ func init() {
 		ConfigureMetrics: func(reg metrics.Registry) {
 			SetMetricsRegistry(reg)
 		},
+		ConfigureEventBus: func(eb ze.EventBus) {
+			setEventBus(eb)
+		},
 	}
 	reg.CLIHandler = func(args []string) int {
 		cfg := cli.BaseConfig(&reg)
@@ -138,12 +142,13 @@ func init() {
 		panic("BUG: bgp-rpki: service block registration: " + err.Error())
 	}
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "bgp-rpki-cache-server-source-address",
-		Path:    "bgp/rpki/cache-server[*]",
-		Service: "RPKI cache server",
-		Feature: "RPKI",
-		Effect:  "cache server stays in the configuration and is not contacted; origin validation stays on",
-		Target:  func(_ *config.Tree, key string) string { return key },
+		Name:                    "bgp-rpki-cache-server-source-address",
+		Path:                    "bgp/rpki/cache-server[*]",
+		Service:                 "RPKI cache server",
+		Feature:                 "RPKI",
+		Effect:                  "cache server stays in the configuration and is not contacted; origin validation stays on",
+		SupportsNetworkInstance: true,
+		Target:                  func(_ *config.Tree, key string) string { return key },
 	}); err != nil {
 		panic("BUG: bgp-rpki: source-address registration: " + err.Error())
 	}
