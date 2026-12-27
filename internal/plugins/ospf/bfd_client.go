@@ -618,7 +618,8 @@ func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSe
 	if err := api.CheckOptIns(bfdData, optIns); err != nil {
 		return err
 	}
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if !ic.BFD.Enabled {
 			continue
 		}
@@ -631,7 +632,8 @@ func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSe
 	}
 	for i := range families {
 		family := &families[i]
-		for _, ic := range family.cfg.Interfaces {
+		for j := range family.cfg.Interfaces {
+			ic := &family.cfg.Interfaces[j]
 			if !ic.BFD.Enabled {
 				continue
 			}

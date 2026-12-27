@@ -89,7 +89,8 @@ func addedNodesOf(gates pluginimports.GateIndex, modules []*model.Module, resolv
 		if len(augmentTags) == 0 {
 			continue
 		}
-		for _, graft := range mod.Grafts {
+		for i := range mod.Grafts {
+			graft := &mod.Grafts[i]
 			targetPath, targetTags, isConfig, err := resolveConfigTarget(resolved, graft.Target, moduleReq)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", mod.Name, err)

@@ -1208,16 +1208,16 @@ func TestKeywordHintNamesTagOfAddedNode(t *testing.T) {
 
 	// 5. Unlisted typo at the exact same position keeps UnknownKeywordHint and
 	// names no build tag across every entry point.
-	wantTypo := UnknownKeywordHint("addres", ipv4)
-	assert.Equal(t, wantTypo, KeywordHint([]string{"interface", "ethernet", "unit", "ipv4"}, "addres", ipv4))
+	wantTypo := UnknownKeywordHint("addrss", ipv4)
+	assert.Equal(t, wantTypo, KeywordHint([]string{"interface", "ethernet", "unit", "ipv4"}, "addrss", ipv4))
 	assert.NotContains(t, wantTypo, "ze_")
 
-	_, braceTypo := NewParser(schema).Parse("interface { ethernet eth0 { unit 0 { ipv4 { addres 10.0.0.1; } } } }")
+	_, braceTypo := NewParser(schema).Parse("interface { ethernet eth0 { unit 0 { ipv4 { addrss 10.0.0.1; } } } }")
 	require.Error(t, braceTypo)
 	assert.Contains(t, braceTypo.Error(), "did you mean")
 	assert.NotContains(t, braceTypo.Error(), "ze_")
 
-	_, setTypo := NewSetParser(schema).Parse("set interface ethernet eth0 unit 0 ipv4 addres 10.0.0.1")
+	_, setTypo := NewSetParser(schema).Parse("set interface ethernet eth0 unit 0 ipv4 addrss 10.0.0.1")
 	require.Error(t, setTypo)
 	assert.Contains(t, setTypo.Error(), "did you mean")
 	assert.NotContains(t, setTypo.Error(), "ze_")
