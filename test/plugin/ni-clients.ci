@@ -1,0 +1,492 @@
+# Test: all outbound clients bind inside a named Linux VRF, survive VRF device
+# deletion and recreation with no commit, buffer syslog in order while absent,
+# and refuse cross-instance link-local zone names at validation time.
+#
+# QUESTION: When RADIUS, TACACS+, NTP, system name-server, LAN dns-resolver
+# forwarder, RPKI, BMP, and syslog all configure `network-instance mgmt`:
+# (1) Does every client send real wire traffic inside `mgmt` (source 192.0.2.1
+# to 192.0.2.2 in zenic$PORT) with zero packets leaking onto `default` (where
+# 192.0.2.2/32 sits behind 198.18.0.2 on eth1 in zedef$PORT)?
+# (2) When `ip link del dev mgmt` removes the VRF device externally, do
+# `doctor-listener-instance-device` and `doctor-log-syslog-pending` appear, do
+# failing lookups avoid leaking onto `default`, and do sequential syslog records
+# buffer in order while `default` syslog receives them immediately?
+# (3) When `mgmt` is recreated (`ip link add mgmt type vrf table 1000`, `up`,
+# `eth0 master mgmt`) with NO config commit, do waiting findings clear, do the
+# buffered syslog records flush in strict chronological order, and do RPKI, BMP,
+# NTP, DNS, dns-resolver, RADIUS, and TACACS+ resume sending inside `mgmt`?
+# (4) Does `ze config validate -` refuse cross-instance IPv6 link-local zones
+# (`fe80::1%eth0` in `default`, `fe80::1%eth1` in `mgmt`)?
+# WHY NOT A UNIT TEST: Unit tests stub VRF dialers and netlink events in process.
+# Only a real Linux kernel enforces SO_BINDTODEVICE routing table isolation
+# against a competing default-table /32 decoy route, destroys sockets on VRF
+# link deletion, assigns a new ifindex on VRF recreation, and delivers real
+# netlink absence/arrival events across all eight outbound subsystems together.
+#
+# VALIDATES: spec-vrf-4-protocols-and-services AC-3, AC-10(b), AC-17.
+# PREVENTS:  outbound clients dropping VRF isolation and hitting a default-table
+#            route, clients leaking traffic during VRF absence, VRF clients staying
+#            wedged until backoff/commit/restart after VRF recreation, syslog
+#            losing or reordering buffered entries, or cross-instance %zone slips.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-clients.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+# --- AC-17: link-local zone refusal checks before daemon start ---
+
+stdin=zone-default-refused:refused=config-network-instance:terminator=EOF_ZONE_DEF
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+	ethernet eth1 {
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+system {
+	log {
+		syslog {
+			enabled true;
+			host fe80::1%eth0 {
+				source-address auto;
+			}
+		}
+	}
+}
+EOF_ZONE_DEF
+
+stdin=zone-mgmt-refused:refused=config-network-instance:terminator=EOF_ZONE_MGMT
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+	ethernet eth1 {
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	rpki {
+		cache-server fe80::1%eth1 {
+			port 3323;
+			source-address auto;
+			network-instance mgmt;
+			trusted-network true;
+		}
+	}
+}
+EOF_ZONE_MGMT
+
+stdin=zone-mgmt-ok:terminator=EOF_ZONE_OK
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+	ethernet eth1 {
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+system {
+	log {
+		syslog {
+			enabled true;
+			host fe80::1%eth0 {
+				source-address auto;
+				network-instance mgmt;
+			}
+		}
+	}
+}
+EOF_ZONE_OK
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	dns {
+		resolv-conf-path "";
+	}
+	name-server 192.0.2.2 {
+		source-address auto;
+		network-instance mgmt;
+	}
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+			profile [ admin ];
+		}
+		user seq1 {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+		user seq2 {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+		user seq3 {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+		radius {
+			server 192.0.2.2 {
+				port 1812;
+				key "testing123";
+				source-address auto;
+				network-instance mgmt;
+			}
+			timeout 1;
+			retries 1;
+		}
+		tacacs {
+			server 192.0.2.2 {
+				port 49;
+				key "ze-mock-key";
+				source-address auto;
+				network-instance mgmt;
+			}
+			timeout 2;
+		}
+		tacacs-profile 15 {
+			profile [ admin ];
+		}
+	}
+	log {
+		level info;
+		buffer {
+			max-entries 256;
+			max-memory 262144;
+		}
+		stderr {
+			enabled true;
+			color false;
+		}
+		syslog {
+			enabled true;
+			facility daemon;
+			host 192.0.2.2 {
+				port 514;
+				source-address auto;
+				network-instance mgmt;
+			}
+			host 198.18.0.2 {
+				port $PORT3;
+				source-address auto;
+			}
+		}
+	}
+}
+service {
+	dns-resolver {
+		enabled true;
+		listener lan {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+		allow-from 127.0.0.0/8;
+		forward {
+			server 192.0.2.2 {
+				port 5353;
+				source-address auto;
+				network-instance mgmt;
+			}
+		}
+	}
+}
+environment {
+	bmp {
+		enabled true;
+	}
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	ntp {
+		enabled true;
+		interval 3600;
+		server mgmt-ntp {
+			address 192.0.2.2;
+			source-address auto;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.18.0.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+static {
+	table default {
+		route 192.0.2.2/32 {
+			next {
+				hop 198.18.0.2 { }
+			}
+		}
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	rpki {
+		cache-server 192.0.2.2 {
+			port 3323;
+			source-address auto;
+			network-instance mgmt;
+			trusted-network true;
+		}
+	}
+	bmp {
+		sender {
+			collector mgmt-collector {
+				address 192.0.2.2;
+				port 11019;
+				source-address auto;
+				network-instance mgmt;
+			}
+			route-monitoring-policy all;
+		}
+	}
+}
+EOF_CONF
+
+# --- Step 1: Validate AC-17 link-local zone refusals and acceptance ---
+cmd=foreground:seq=1:exec=ze config validate -:stdin=zone-default-refused:exit=1
+expect=stdout:contains=eth0
+expect=stdout:contains=mgmt
+cmd=foreground:seq=2:exec=ze config validate -:stdin=zone-mgmt-refused:exit=1
+expect=stdout:contains=eth1
+cmd=foreground:seq=3:exec=ze config validate -:stdin=zone-mgmt-ok:exit=0
+expect=stdout:contains=configuration valid
+
+# --- Step 2: Build zenic$PORT (mgmt peer 192.0.2.2) and zedef$PORT (default peer + decoy 192.0.2.2/32) ---
+cmd=foreground:seq=4:exec=ip netns add zenic$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev host0 netns zenic$PORT:exit=0
+cmd=foreground:seq=6:exec=ip -n zenic$PORT link set dev lo up:exit=0
+cmd=foreground:seq=7:exec=ip -n zenic$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zenic$PORT address add 192.0.2.2/24 dev host0:exit=0
+
+cmd=foreground:seq=9:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=10:exec=ip link set dev host1 netns zedef$PORT:exit=0
+cmd=foreground:seq=11:exec=ip -n zedef$PORT link set dev lo up:exit=0
+cmd=foreground:seq=12:exec=ip -n zedef$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=13:exec=ip -n zedef$PORT address add 198.18.0.2/24 dev host1:exit=0
+cmd=foreground:seq=14:exec=ip -n zedef$PORT address add 192.0.2.2/32 dev lo:exit=0
+cmd=foreground:seq=15:exec=ip -n zedef$PORT route add 192.0.2.1/32 via 198.18.0.1 dev host1:exit=0
+
+# --- Step 3: Start decoy watcher, default syslog, and all 8 mgmt servers ---
+cmd=background:seq=20:name=decoy:exec=ip netns exec zedef$PORT le test fixture client/vrf-decoy-watch --bind 192.0.2.2 --udp 53 --udp 123 --udp 514 --udp 1812 --udp 5353 --tcp 49 --tcp 3323 --tcp 11019 --log-file decoy.log:ready=READY
+cmd=background:seq=21:name=defsyslog:exec=ip netns exec zedef$PORT le test fixture dns/udp-sink --listen 198.18.0.2:$PORT3 --log-remote --log-file def-syslog.log:ready=READY
+cmd=background:seq=22:name=radius1:exec=ip netns exec zenic$PORT le mock radius --bind 192.0.2.2 --port 1812 --key testing123 --user raduser:radpass:admin --user admin:testpass:admin:ready=radius-mock: listening
+expect=stderr:pattern=from=192\.0\.2\.1
+cmd=background:seq=23:name=tacacs1:exec=ip netns exec zenic$PORT le mock tacacs --listen 192.0.2.2 --port 49 --key ze-mock-key --user tacuser:tacpass:15 --user admin:testpass:15:ready=le mock tacacs: listening on
+expect=stderr:pattern=tacacs-mock. connection #1 from 192\.0\.2\.1
+expect=stderr:pattern=tacacs-mock. connection #2 from 192\.0\.2\.1
+cmd=background:seq=24:name=ntp:exec=ip netns exec zenic$PORT le test fixture ntp/mock-server --bind 192.0.2.2 --port 123 --offset 0s --log ntp.log:ready=ntp-mock: listening on
+cmd=background:seq=25:name=dns:exec=ip netns exec zenic$PORT le test fixture dns/stub --listen 192.0.2.2:53 --record vrf.example.test=192.0.2.53 --record absent.example.test=192.0.2.64 --record vrf2.example.test=192.0.2.54 --log-file dns.log:ready=READY
+cmd=background:seq=26:name=fwd:exec=ip netns exec zenic$PORT le test fixture dns/stub --listen 192.0.2.2:5353 --record fwd.example.test=192.0.2.55 --record absent-fwd.example.test=192.0.2.66 --record fwd2.example.test=192.0.2.56 --log-file fwd.log:ready=READY
+cmd=background:seq=27:name=rtr:exec=ip netns exec zenic$PORT le mock rtr --address 192.0.2.2 --port 3323 --vrp 10.0.0.0/8,24,65001 --conn-log rtr-conn.log:ready=le mock rtr: listening on
+cmd=background:seq=28:name=bmp:exec=ip netns exec zenic$PORT le test fixture client/vrf-bmp-collector --listen 192.0.2.2:11019 --log-file bmp.log:ready=READY
+cmd=background:seq=29:name=mgmtsyslog:exec=ip netns exec zenic$PORT le test fixture dns/udp-sink --listen 192.0.2.2:514 --log-remote --log-file mgmt-syslog.log:ready=READY
+
+# --- Step 4: Initialize and start Ze daemon ---
+cmd=foreground:seq=30:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=31:name=daemon:exec=ze start ze-bgp.conf:ready=Ze running.
+expect=stderr:pattern=SSH auth success.*username=raduser.*source=radius
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=32:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master mgmt
+
+# --- Step 5: AC-3 live transmission inside mgmt + zero leakage onto default ---
+cmd=foreground:seq=40:exec=env ze.ssh.password=radpass ze cli --user raduser -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+
+# Stop radius1 momentarily so RADIUS gets ECONNREFUSED and SSH auth exercises TACACS+ in mgmt.
+cmd=stop:seq=41:name=radius1:signal=term
+cmd=foreground:seq=42:exec=env ze.ssh.password=tacpass ze cli --user tacuser -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+
+# Restart RADIUS mock so both AAA servers are present before delete/recreate.
+cmd=background:seq=43:name=radius2:exec=ip netns exec zenic$PORT le mock radius --bind 192.0.2.2 --port 1812 --key testing123 --user raduser:radpass:admin --user admin:testpass:admin:ready=radius-mock: listening
+expect=stderr:pattern=from=192\.0\.2\.1
+
+cmd=foreground:seq=44:exec=le test fixture dns/check-file --non-empty ntp.log --contains "192.0.2.1:" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=45:exec=ze cli --user admin -c "show dns lookup vrf.example.test type A | json":exit=0
+expect=stdout:contains=192.0.2.53
+cmd=foreground:seq=46:exec=le test fixture dns/check-file --non-empty dns.log --contains "QUERY vrf.example.test" --contains "A FROM 192.0.2.1" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=47:exec=le dns query --server 127.0.0.1:$PORT --name fwd.example.test --type A --rd --wait 15s:exit=0
+expect=stdout:contains=192.0.2.55
+cmd=foreground:seq=48:exec=le test fixture dns/check-file --non-empty fwd.log --contains "QUERY fwd.example.test" --contains "A FROM 192.0.2.1" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=49:exec=le test fixture dns/check-file --non-empty rtr-conn.log --contains "CONN FROM 192.0.2.1" --await 15:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=50:exec=le test fixture dns/check-file --non-empty bmp.log --contains "INITIATION FROM 192.0.2.1" --await 15:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=51:exec=le test fixture dns/check-file --non-empty mgmt-syslog.log --contains "FROM 192.0.2.1 " --contains "RADIUS admin auth accepted" --await 10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=52:exec=le test fixture dns/check-file --non-empty def-syslog.log --contains "FROM 198.18.0.1 " --contains "RADIUS admin auth accepted" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=53:exec=le test fixture dns/check-file --empty decoy.log:exit=0
+expect=stdout:contains=OK:
+
+# --- Step 6: AC-10(b) + AC-17 delete VRF device mgmt externally ---
+cmd=foreground:seq=60:exec=ip link del dev mgmt:exit=0
+
+# Wait until Ze's VRF followers report absence on the report bus.
+cmd=foreground:seq=61:exec=le test fixture daemon/await-answer-all "show doctor | json compact" doctor-listener-instance-device "ntp mgmt" "bgp-bmp mgmt" "bgp-rpki" "VRF device mgmt does not exist":exit=0
+expect=stdout:contains=OK:
+
+# Mark logs after VRF deletion to separate initial traffic from post-deletion / post-recreation traffic.
+cmd=foreground:seq=62:exec=le test fixture client/vrf-file-mark --marker AFTER_DELETE --file ntp.log --file dns.log --file fwd.log --file rtr-conn.log --file bmp.log --file mgmt-syslog.log:exit=0
+
+# Emit 3 chronological syslog entries while mgmt is absent (RADIUS/TACACS hit ENODEV and fall back to local authz denial log).
+cmd=foreground:seq=63:exec=ze cli --user seq1 -c "show version":exit=1
+cmd=foreground:seq=64:exec=ze cli --user seq2 -c "show version":exit=1
+cmd=foreground:seq=65:exec=ze cli --user seq3 -c "show version":exit=1
+
+cmd=foreground:seq=66:exec=le test fixture daemon/await-answer-all "show doctor | json compact" doctor-log-syslog-pending "192.0.2.2:514" "awaiting network-instance mgmt device":exit=0
+expect=stdout:contains=OK:
+
+# Default syslog receives seq1 -> seq2 -> seq3 immediately; mgmt syslog receives none yet.
+cmd=foreground:seq=67:exec=le test fixture dns/check-file --non-empty def-syslog.log --in-order --contains seq1 --contains seq2 --contains seq3 --await 10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=68:exec=le test fixture dns/check-file --non-empty mgmt-syslog.log --after AFTER_DELETE --not-contains seq1 --not-contains seq2 --not-contains seq3:exit=0
+expect=stdout:contains=OK:
+
+# Absent-VRF lookups fail cleanly without hitting mgmt stubs or default-table decoy.
+cmd=foreground:seq=69:exec=ze cli --user admin -c "show dns lookup absent.example.test type A | json compact":exit=0
+expect=stdout:contains="error"
+reject=stdout:contains=192.0.2.64
+cmd=foreground:seq=70:exec=le dns query --server 127.0.0.1:$PORT --name absent-fwd.example.test --type A --rd:exit=0
+expect=stdout:contains=rcode SERVFAIL
+reject=stdout:contains=192.0.2.66
+cmd=foreground:seq=71:exec=le test fixture dns/check-file --non-empty dns.log --after AFTER_DELETE --not-contains absent.example.test:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=72:exec=le test fixture dns/check-file --non-empty fwd.log --after AFTER_DELETE --not-contains absent-fwd.example.test:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=73:exec=le test fixture dns/check-file --empty decoy.log:exit=0
+expect=stdout:contains=OK:
+
+# --- Step 7: AC-10(b) + AC-17 recreate VRF device mgmt with NO commit ---
+cmd=foreground:seq=80:exec=ip link add mgmt type vrf table 1000:exit=0
+cmd=foreground:seq=81:exec=ip link set dev mgmt up:exit=0
+cmd=foreground:seq=82:exec=ip link set dev eth0 master mgmt:exit=0
+
+# Waiting doctor findings clear automatically with no commit.
+cmd=foreground:seq=83:exec=le test fixture daemon/await-absent doctor-listener-instance-device "show doctor | json compact":exit=0
+cmd=foreground:seq=84:exec=le test fixture daemon/await-absent doctor-log-syslog-pending "show doctor | json compact":exit=0
+
+# Buffered syslog records flush to 192.0.2.2:514 in strict chronological order seq1 -> seq2 -> seq3.
+cmd=foreground:seq=85:exec=le test fixture dns/check-file --non-empty mgmt-syslog.log --after AFTER_DELETE --in-order --contains seq1 --contains seq2 --contains seq3 --await 15:exit=0
+expect=stdout:contains=OK:
+
+# RPKI, BMP, and NTP resume sending inside mgmt without restart or commit.
+cmd=foreground:seq=86:exec=le test fixture dns/check-file --non-empty rtr-conn.log --after AFTER_DELETE --contains "CONN FROM 192.0.2.1" --await 15:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=87:exec=le test fixture dns/check-file --non-empty bmp.log --after AFTER_DELETE --contains "INITIATION FROM 192.0.2.1" --await 15:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=88:exec=le test fixture dns/check-file --non-empty ntp.log --after AFTER_DELETE --contains "192.0.2.1:" --await 15:exit=0
+expect=stdout:contains=OK:
+
+# System DNS, LAN dns-resolver forwarder, RADIUS, and TACACS+ resume sending inside mgmt.
+cmd=foreground:seq=89:exec=ze cli --user admin -c "show dns lookup vrf2.example.test type A | json":exit=0
+expect=stdout:contains=192.0.2.54
+cmd=foreground:seq=90:exec=le test fixture dns/check-file --non-empty dns.log --after AFTER_DELETE --contains "QUERY vrf2.example.test" --contains "A FROM 192.0.2.1" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=91:exec=le dns query --server 127.0.0.1:$PORT --name fwd2.example.test --type A --rd:exit=0
+expect=stdout:contains=192.0.2.56
+cmd=foreground:seq=92:exec=le test fixture dns/check-file --non-empty fwd.log --after AFTER_DELETE --contains "QUERY fwd2.example.test" --contains "A FROM 192.0.2.1" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=93:exec=le test fixture daemon/await-absent down "show aaa servers | json compact":exit=0
+cmd=foreground:seq=94:exec=env ze.ssh.password=radpass ze cli --user raduser -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+cmd=stop:seq=95:name=radius2:signal=term
+cmd=foreground:seq=96:exec=env ze.ssh.password=tacpass ze cli --user tacuser -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+
+# Final check: zero packets leaked onto the default-table decoy across the entire run.
+cmd=foreground:seq=97:exec=le test fixture dns/check-file --empty decoy.log:exit=0
+expect=stdout:contains=OK:
+
+# --- Step 8: Clean shutdown and namespace removal ---
+cmd=stop:seq=100:name=daemon:signal=term
+cmd=stop:seq=101:name=mgmtsyslog:signal=term
+cmd=stop:seq=102:name=bmp:signal=term
+cmd=stop:seq=103:name=rtr:signal=term
+cmd=stop:seq=104:name=fwd:signal=term
+cmd=stop:seq=105:name=dns:signal=term
+cmd=stop:seq=106:name=ntp:signal=term
+cmd=stop:seq=107:name=tacacs1:signal=term
+cmd=stop:seq=108:name=defsyslog:signal=term
+cmd=stop:seq=109:name=decoy:signal=term
+cmd=foreground:seq=110:exec=ip netns delete zenic$PORT:exit=0
+cmd=foreground:seq=111:exec=ip netns delete zedef$PORT:exit=0
