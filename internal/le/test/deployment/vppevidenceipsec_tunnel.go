@@ -648,8 +648,7 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 	// refuse-by-default: guards runIPsecVPPTunnel -- a non-zero ping exit is reported as a failed VPPCheck (VPPProofFail) rather than an operating error
 	if !pingOK {
 		diag := v.ipsecTunnelTrafficDiagnostics(container)
-		evidence := tbDetail(pingOut, "\n--- diagnostics ---\n", diag,
-			"\n--- ze-peer log tail ---\n", strings.Join(peerSeen.tailLines(), "\n"))
+		evidence := tbDetail(pingOut, "\n--- diagnostics ---\n", diag)
 		return failVPPCheck(ipsecTunnelCheckTraffic,
 			tbDetail("encrypted ping from ", ipsecTunnelLanHostIP, " to ", ipsecTunnelPeerDstIP, " failed"),
 			evidence, gwSeen), nil
@@ -750,20 +749,25 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 			}
 		}
 	}
-	if out, _ := v.vppctl(container, "show ip fib 10.151.2.2"); out != "" {
-		b.Str("== show ip fib 10.151.2.2 ==\n").Str(strings.TrimSpace(out)).Byte('\n')
+	if out, _ := v.vppctl(container, "show ip fib 192.0.2.2"); out != "" {
+		b.Str("== show ip fib 192.0.2.2 ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
-	if out, _ := v.containerText(container, "ip", "-n", ipsecTunnelNSPeer, "-s", ipsecTunnelXFRMWord, ipsecTunnelStateWord); out != "" {
-		b.Str("== peer xfrm state ==\n")
+	if out, _ := v.vppctl(container, "show ip neighbors"); out != "" {
+		b.Str("== show ip neighbors ==\n").Str(strings.TrimSpace(out)).Byte('\n')
+	}
+	if out, _ := v.vppctl(container, "show interface"); out != "" {
+		b.Str("== show interface ==\n").Str(strings.TrimSpace(out)).Byte('\n')
+	}
+	if out, _ := v.vppctl(container, "show trace max 2"); out != "" {
+		b.Str("== show trace ==\n").Str(strings.TrimSpace(out)).Byte('\n')
+	}
+	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "cat", "/proc/net/snmp"); out != "" {
+		b.Str("== peer snmp Ip ==\n")
 		for line := range strings.SplitSeq(out, "\n") {
-			t := strings.TrimSpace(line)
-			if keepPeerXFRMDiagLine(t) {
-				b.Str(t).Byte('\n')
+			if strings.HasPrefix(line, "Ip:") {
+				b.Str(line).Byte('\n')
 			}
 		}
-	}
-	if out, _ := v.containerText(container, "ip", "-n", ipsecTunnelNSPeer, "-s", ipLink, "show", ipsecTunnelWanHostIf); out != "" {
-		b.Str("== peer ipsec-wan0 ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
 	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "cat", "/proc/net/xfrm_stat"); out != "" {
 		b.Str("== peer xfrm_stat ==\n")
@@ -773,9 +777,6 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 				b.Str(fields[0]).Byte(' ').Str(fields[1]).Byte('\n')
 			}
 		}
-	}
-	if out, _ := v.vppctl(container, "show trace max 2"); out != "" {
-		b.Str("== show trace ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
 	return b.String()
 }
@@ -793,26 +794,13 @@ func keepIPsecSADiagLine(t string) bool {
 	if strings.Contains(t, "tx/rx:") {
 		return true
 	}
+	if strings.Contains(t, "table-ID:") {
+		return true
+	}
 	if strings.Contains(t, "tunnel ") {
 		return true
 	}
 	if strings.Contains(t, ":[packets:") && !strings.HasSuffix(t, ":[packets:0]") {
-		return true
-	}
-	return false
-}
-
-func keepPeerXFRMDiagLine(t string) bool {
-	if strings.HasPrefix(t, "src ") {
-		return true
-	}
-	if strings.HasPrefix(t, "proto ") {
-		return true
-	}
-	if strings.Contains(t, "(bytes)") {
-		return true
-	}
-	if strings.Contains(t, "replay") {
 		return true
 	}
 	return false
