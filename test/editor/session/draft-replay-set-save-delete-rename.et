@@ -1,0 +1,51 @@
+# Test: a saved setting follows its interface when the interface takes a deleted name
+# VALIDATES: set the mtu of sibling, save, delete target, rename sibling to
+#            target, then commit: target holds sibling's description and the new
+#            mtu, and sibling is gone
+# PREVENTS: a commit that reports success, publishes target with the old mtu,
+#           and adds a sibling that holds only the new one
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=set interface dummy sibling mtu 1310
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy sibling mtu 1310
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=rename interface dummy sibling to target
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1310
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+# The committed file keeps earlier values as history lines, so the absences are
+# proven by what a fresh editor reads back from it.
+restart=editor
+expect=content:contains=dummy target description untouched
+expect=content:contains=dummy target mtu 1310
+expect=content:not-contains=dummy sibling
+expect=content:not-contains=mtu 1300
+expect=content:not-contains=original

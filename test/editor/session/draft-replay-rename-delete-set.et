@@ -1,0 +1,47 @@
+# Test: a name used again after its interface was renamed away and deleted
+# VALIDATES: rename target to mid, delete mid, set the mtu of a new target,
+#            save, then commit: the new target is committed with that mtu alone
+# PREVENTS: the commit's own save moving the new target to mid and deleting it
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=rename interface dummy target to mid
+input=enter
+expect=error:none
+input=type:text=delete interface dummy mid
+input=enter
+expect=error:none
+input=type:text=set interface dummy target mtu 1500
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1500
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=set interface dummy target mtu 1500
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+restart=editor
+expect=content:contains=dummy sibling description untouched
+expect=content:contains=dummy target mtu 1500
+expect=content:not-contains=dummy mid
+expect=content:not-contains=original
+expect=content:not-contains=mtu 1400

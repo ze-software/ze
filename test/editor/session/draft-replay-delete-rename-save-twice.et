@@ -1,0 +1,57 @@
+# Test: saving again after a delete and a rename changes nothing
+# VALIDATES: delete target, rename sibling to target, save three times, then
+#            commit: every save succeeds and leaves target with sibling's
+#            content in the draft, and the commit publishes it
+# PREVENTS: a save that loses the renamed content, or fails
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=rename interface dummy sibling to target
+input=enter
+expect=error:none
+
+# The draft is read after every save: one wrong save can be hidden by the next.
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target description untouched
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy target mtu 1300
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+restart=editor
+expect=content:contains=dummy target description untouched
+expect=content:contains=dummy target mtu 1300
+expect=content:not-contains=dummy sibling
+expect=content:not-contains=original
