@@ -424,6 +424,8 @@ func saToMap(sa *engine.SA, now time.Time, peerInfos map[string]engine.PeerInfo,
 				jsonKeyMode:         ipsecModeName(info.ChildMode),
 				"udp-encapsulation": info.ChildUDPEncap,
 				"remote-address":    installedAddressText(info.ChildRemoteAddr),
+				// RFC 7296 Section 3.3.2: Transform Type 5 (ESN); value 0 = No ESN, value 1 = ESN.
+				jsonKeyESN: info.ChildESN,
 			}
 			// Info leaves ESPIntegrity unset when the installed proposal did not
 			// resolve, so an empty string there would read as a negotiated value.

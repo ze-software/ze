@@ -47,7 +47,7 @@ func init() {
 	command.RegisterColumns([]string{cmdShowVPNIPsecDataplaneSA}, command.ColumnOrder{
 		fieldSPI, fieldDirection, fieldSrc, fieldDst, "proto", jsonKeyMode, jsonKeyIfID, fieldReqID,
 		fieldEncryption, "encryption-keybits", fieldIntegrity, "integrity-keybits",
-		"replay-window", "bytes", "packets", "bytes-hard", "packets-hard",
+		"replay-window", jsonKeyESN, "bytes", "packets", "bytes-hard", "packets-hard",
 		jsonKeyOptionsKnown, jsonKeyDFBit, jsonKeyDSCPMap, jsonKeyICMPErrorCheck,
 		"added-at", "used-at",
 	})
@@ -260,6 +260,9 @@ const (
 	jsonKeyIfID = "if-id"
 	// jsonKeyMode is the encapsulation mode key every SA and policy row shares.
 	jsonKeyMode = "mode"
+	// jsonKeyESN is the Extended Sequence Numbers key an SA row and a Child SA
+	// object share (RFC 7296 Section 3.3.2, RFC 4303 Section 3.3.3).
+	jsonKeyESN = "esn"
 	// fieldDirection, fieldEncryption and fieldIntegrity are row keys the SA,
 	// policy and Child SA shapes share with their column orders.
 	fieldDirection  = "direction"
@@ -344,12 +347,14 @@ func saInfoRow(sa *dataplane.SAInfo) map[string]any {
 		fieldIntegrity:       sa.Integrity,
 		"integrity-keybits":  sa.IntegrityKeyBits,
 		"replay-window":      sa.ReplayWindow,
-		"bytes":              counterOrNil(sa.BytesCurrent, !sa.CountersUnknown),
-		"packets":            counterOrNil(sa.PacketsCurrent, !sa.CountersUnknown),
-		"bytes-hard":         counterOrNil(sa.BytesHard, !sa.LimitsUnknown),
-		"packets-hard":       counterOrNil(sa.PacketsHard, !sa.LimitsUnknown),
-		"added-at":           timeString(sa.AddedAt),
-		"used-at":            timeString(sa.UsedAt),
+		// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+		jsonKeyESN:     sa.ESN,
+		"bytes":        counterOrNil(sa.BytesCurrent, !sa.CountersUnknown),
+		"packets":      counterOrNil(sa.PacketsCurrent, !sa.CountersUnknown),
+		"bytes-hard":   counterOrNil(sa.BytesHard, !sa.LimitsUnknown),
+		"packets-hard": counterOrNil(sa.PacketsHard, !sa.LimitsUnknown),
+		"added-at":     timeString(sa.AddedAt),
+		"used-at":      timeString(sa.UsedAt),
 	}
 }
 

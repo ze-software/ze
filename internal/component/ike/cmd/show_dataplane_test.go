@@ -1082,3 +1082,121 @@ func TestDriftRejectsGenerationChangeDuringDump(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	require.Equal(t, uint32(100), rowsOf(t, resp, "sas")[0]["spi"])
 }
+
+// TestShowDataplaneSARendersESN pins `esn` readback on `show vpn ipsec dataplane sa`
+// across inbound and outbound ESN SAs and non-ESN SAs in raw maps, `| json`,
+// `| text`, `| table`, `| select`, and `| limit spi`.
+//
+// VALIDATES: spec-ipsec-12-esn User Story 3 — SAInfo.ESN renders as boolean `esn`
+// (true and false) in both structured JSON and text/table columns without breaking
+// the command payload contract or pipe selectors.
+// PREVENTS: dataplane ESN readback being dropped before reaching CLI output or
+// defaulting to false when SAInfo.ESN is true.
+func TestShowDataplaneSARendersESN(t *testing.T) {
+	useDataplane(t, &fakeDataplane{sas: []dataplane.SAInfo{
+		{
+			SPI:          100,
+			Src:          net.ParseIP("192.0.2.2"),
+			Dst:          net.ParseIP("192.0.2.1"),
+			Proto:        dataplane.ProtoESP,
+			Mode:         dataplane.ModeTunnel,
+			Dir:          dataplane.SADirIn,
+			Encryption:   "rfc4106(gcm(aes))",
+			ReplayWindow: 64,
+			ESN:          true,
+		},
+		{
+			SPI:          200,
+			Src:          net.ParseIP("192.0.2.1"),
+			Dst:          net.ParseIP("192.0.2.2"),
+			Proto:        dataplane.ProtoESP,
+			Mode:         dataplane.ModeTunnel,
+			Dir:          dataplane.SADirOut,
+			Encryption:   "rfc4106(gcm(aes))",
+			ReplayWindow: 0,
+			ESN:          true,
+		},
+		{
+			SPI:          300,
+			Src:          net.ParseIP("192.0.2.3"),
+			Dst:          net.ParseIP("192.0.2.1"),
+			Proto:        dataplane.ProtoESP,
+			Mode:         dataplane.ModeTunnel,
+			Dir:          dataplane.SADirIn,
+			Encryption:   "cbc(aes)",
+			Integrity:    "hmac(sha256)",
+			ReplayWindow: 64,
+			ESN:          false,
+		},
+	}})
+
+	resp, err := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status)
+
+	rows := rowsOf(t, resp, jsonKeySAs)
+	require.Len(t, rows, 3)
+	require.Equal(t, true, rows[0][jsonKeyESN], "inbound ESN SA must report esn=true")
+	require.Equal(t, true, rows[1][jsonKeyESN], "outbound ESN SA with replay-window 0 must report esn=true")
+	require.Equal(t, false, rows[2][jsonKeyESN], "non-ESN SA must report esn=false")
+
+	payload, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+	commandtest.AssertCommandPayloadContract(t, cmdShowVPNIPsecDataplaneSA, payload)
+
+	// Verify `| json` pipe output carries exact boolean esn values.
+	_, renderJSON, errMsg := command.ProcessPipesDefaultFormatChecked("show vpn ipsec dataplane sa | json", "")
+	require.Empty(t, errMsg)
+	var jsonRows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(renderJSON(string(payload))), &jsonRows))
+	require.Len(t, jsonRows, 3)
+	require.Equal(t, true, jsonRows[0][jsonKeyESN])
+	require.Equal(t, true, jsonRows[1][jsonKeyESN])
+	require.Equal(t, false, jsonRows[2][jsonKeyESN])
+
+	// Verify `| text` and `| table` render the declared esn column cleanly.
+	_, renderText, errMsg := command.ProcessPipesDefaultFormatChecked("show vpn ipsec dataplane sa | select spi esn | text", "")
+	require.Empty(t, errMsg)
+	textOut := renderText(string(payload))
+	require.Contains(t, textOut, jsonKeyESN)
+	require.Contains(t, textOut, "100")
+	require.Contains(t, textOut, "200")
+	require.Contains(t, textOut, "300")
+	for _, wantPair := range []struct {
+		spi string
+		esn string
+	}{
+		{"100", "true"},
+		{"200", "true"},
+		{"300", "false"},
+	} {
+		var matched bool
+		for line := range strings.SplitSeq(textOut, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[0] == wantPair.spi && fields[1] == wantPair.esn {
+				matched = true
+				break
+			}
+		}
+		require.True(t, matched, "expected %s %s row in text output:\n%s", wantPair.spi, wantPair.esn, textOut)
+	}
+
+	_, renderTable, errMsg := command.ProcessPipesDefaultFormatChecked("show vpn ipsec dataplane sa | table", "")
+	require.Empty(t, errMsg)
+	tableOut := renderTable(string(payload))
+	require.Contains(t, tableOut, jsonKeyESN)
+	require.Contains(t, tableOut, "true")
+	require.Contains(t, tableOut, "false")
+
+	// Verify `| limit spi` preserves esn=true and esn=false.
+	for spi, wantESN := range map[string]bool{"200": true, "300": false} {
+		filteredResp, filterErr := handleShowVPNIPsecDataplaneSA(nil, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeySPI, spi}},
+		}))
+		require.NoError(t, filterErr)
+		require.Equal(t, plugin.StatusDone, filteredResp.Status)
+		filteredRows := rowsOf(t, filteredResp, jsonKeySAs)
+		require.Len(t, filteredRows, 1)
+		require.Equal(t, wantESN, filteredRows[0][jsonKeyESN], "spi %s esn", spi)
+	}
+}

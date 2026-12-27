@@ -3,6 +3,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"net"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/ike/crypto"
+	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
@@ -368,4 +370,132 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	require.Len(t, sas, 2)
 	assert.Equal(t, "east", sas[0]["peer-name"])
 	assert.Equal(t, "west", sas[1]["peer-name"])
+}
+
+// TestShowIPsecESN drives negotiated Child SA ESN state through `show vpn ipsec`
+// (bare list, `| json`, `| recursive | text`, and `| limit peer`).
+//
+// VALIDATES: spec-ipsec-12-esn User Story 3 — `child-sa.esn` reports both true
+// and false cleanly across structured JSON, text pipe rendering, and per-peer
+// detail, while a childless IKE SA still omits `child-sa`.
+// PREVENTS: negotiated ESN remaining invisible on `show vpn ipsec` or breaking
+// payload-contract / pipe rendering.
+func TestShowIPsecESN(t *testing.T) {
+	const (
+		peerESNOn   = "peer-esn-on"
+		peerESNOff  = "peer-esn-off"
+		peerNoChild = "peer-no-child"
+		keyChildSA  = "child-sa"
+	)
+
+	table := engine.NewSATable()
+	for i, name := range []string{peerESNOn, peerESNOff, peerNoChild} {
+		sa := &engine.SA{
+			PeerName:      name,
+			State:         engine.StateEstablished,
+			IsInitiator:   true,
+			CreatedAt:     time.Now().Add(-2 * time.Minute),
+			EstablishedAt: time.Now().Add(-time.Minute),
+			Proposal: crypto.IKEProposal{
+				Encryption: crypto.EncryptionTransform{ID: crypto.ENCR_AES_CBC},
+				Integrity:  crypto.IntegrityTransform{ID: crypto.AUTH_HMAC_SHA2_256_128},
+				DHGroup:    crypto.DHGroupTransform{ID: crypto.DH_ECP_256},
+			},
+		}
+		sa.InitiatorSPI[0] = byte(i + 1)
+		require.True(t, table.Insert(sa))
+	}
+	engine.SetActiveTableForTest(table)
+	t.Cleanup(func() { engine.SetActiveTableForTest(nil) })
+
+	useDataplane(t, &fakeDataplane{})
+	usePeerInfo(t, map[string]engine.PeerInfo{
+		peerESNOn: {
+			PeerName:      peerESNOn,
+			HasChild:      true,
+			ChildInSPI:    101,
+			ChildOutSPI:   202,
+			ChildMode:     dataplane.ModeTunnel,
+			ChildESN:      true,
+			ESPEncryption: "aes256gcm",
+			ESPIntegrity:  "none",
+		},
+		peerESNOff: {
+			PeerName:      peerESNOff,
+			HasChild:      true,
+			ChildInSPI:    303,
+			ChildOutSPI:   404,
+			ChildMode:     dataplane.ModeTunnel,
+			ChildESN:      false,
+			ESPEncryption: "aes256",
+			ESPIntegrity:  "sha256",
+		},
+		peerNoChild: {
+			PeerName: peerNoChild,
+			HasChild: false,
+		},
+	})
+
+	resp, err := handleShowVPNIPsec(nil, commandtest.Args())
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status)
+
+	rows := rowsOf(t, resp, jsonKeySAs)
+	require.Len(t, rows, 3)
+
+	// Sorted alphabetically by peer-name: peer-esn-off, peer-esn-on, peer-no-child.
+	offChild, ok := rows[0][keyChildSA].(map[string]any)
+	require.True(t, ok, "peer-esn-off missing child-sa")
+	assert.Equal(t, false, offChild[jsonKeyESN])
+
+	onChild, ok := rows[1][keyChildSA].(map[string]any)
+	require.True(t, ok, "peer-esn-on missing child-sa")
+	assert.Equal(t, true, onChild[jsonKeyESN])
+
+	_, hasChild := rows[2][keyChildSA]
+	assert.False(t, hasChild, "childless IKE SA must omit child-sa")
+
+	payload, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+	commandtest.AssertCommandPayloadContract(t, cmdShowVPNIPsec, payload)
+
+	// Verify `| json` pipe output carries boolean esn values on child-sa.
+	_, renderJSON, errMsg := command.ProcessPipesDefaultFormatChecked("show vpn ipsec | json", "")
+	require.Empty(t, errMsg)
+	var jsonRows []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(renderJSON(string(payload))), &jsonRows))
+	require.Len(t, jsonRows, 3)
+	jsonOffChild, ok := jsonRows[0][keyChildSA].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, false, jsonOffChild[jsonKeyESN])
+	jsonOnChild, ok := jsonRows[1][keyChildSA].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, true, jsonOnChild[jsonKeyESN])
+	_, hasJSONChild := jsonRows[2][keyChildSA]
+	assert.False(t, hasJSONChild)
+
+	// Verify `| recursive | text` expands child-sa and renders esn true/false cleanly.
+	_, renderText, errMsg := command.ProcessPipesDefaultFormatChecked("show vpn ipsec | recursive | text", "")
+	require.Empty(t, errMsg)
+	textOut := renderText(string(payload))
+	assert.Contains(t, textOut, peerESNOn)
+	assert.Contains(t, textOut, peerESNOff)
+	assert.Contains(t, textOut, jsonKeyESN)
+	assert.Contains(t, textOut, "true")
+	assert.Contains(t, textOut, "false")
+
+	// Verify `| limit peer <name>` preserves child-sa.esn for both true and false.
+	for peer, wantESN := range map[string]bool{peerESNOn: true, peerESNOff: false} {
+		args := commandtest.Args().WithPipeOperations([]command.PipeOperation{
+			{Name: pipeOpLimit, Args: []string{limitKeyPeer, peer}},
+		})
+		detailResp, detailErr := handleShowVPNIPsec(nil, args)
+		require.NoError(t, detailErr)
+		require.Equal(t, plugin.StatusDone, detailResp.Status)
+		detailSAs := rowsOf(t, detailResp, jsonKeyIKESAs)
+		require.Len(t, detailSAs, 1)
+		detailChild, ok := detailSAs[0][keyChildSA].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, wantESN, detailChild[jsonKeyESN], "peer %s child-sa.esn", peer)
+	}
 }
