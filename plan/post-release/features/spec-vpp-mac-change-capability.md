@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | VPP MAC capability/preflight enhancement follows existing fail-closed apply behavior, not silent success. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3 |
 | Handoff | - |
 | Updated | 2026-12-27 |
 
@@ -340,9 +340,9 @@ No wire format, RPC payload, JSON event schema, YANG leaf, or binary API message
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | In VPP v26.06, `sw_interface_set_mac_address` succeeds on loopbacks and refuses interfaces without `hw_address` (all-zero `L2Address` in `SwInterfaceDetails`, such as `local0` and IPIP tunnels) with `VNET_API_ERROR_UNIMPLEMENTED` (`-9`) | `docs/research/vpp-deployment-reference.md` `## Facts` (read from VPP v26.06 `src/vnet/interface_api.c`, `src/vnet/interface.c`, and `src/vnet/ethernet/interface.c`) | `vppMACChangeUnsupportedReason` would either misclassify a zero-`L2Address` interface or fail to match live VPP behavior | Real-VPP deployment integration test `TestVPPMACChangeCapabilityDeployment` on `ze-vpp-deployment:latest` (`vpp v26.06-release`) | unvalidated |
-| A-2 | `commitView` embeds `*vppBackendImpl`, so implementing `VerifyMACChange` on `*vppBackendImpl` makes `commitView` satisfy `iface.MACChangeVerifier` and routes its VPP dump through `commitChannel` | `internal/plugins/iface/vpp/apply_view.go`, `commitView` | `b.(MACChangeVerifier)` inside `readHeldFrom` would fail type assertion on `commitView` or bypass timeout tracking | Compile-time assertion `var _ iface.MACChangeVerifier = (*commitView)(nil)` and unit test verifying timeout capture through `readHeld` | unvalidated |
-| A-3 | Skipping `VerifyMACChange` when `cfg.held[device].mac` already equals `e.MACAddress`, when `b` returns `ErrBackendNotReady`, or when `device` is not yet present (`ErrInterfaceNotFound`) prevents false refusals on unchanged configs, pre-connection startup, and newly-created interfaces | `internal/component/iface/adopted.go` `readHeldFrom`, `internal/component/iface/config_apply.go` `applyConfigPass` | An unchanged commit or freshly-created loopback/bond with a configured MAC would be falsely rejected | Unit tests covering unchanged MAC, `ErrBackendNotReady`, absent device, and newly-created dummy with MAC | unvalidated |
+| A-1 | In VPP v26.06, `sw_interface_set_mac_address` succeeds on loopbacks and refuses interfaces without `hw_address` (all-zero `L2Address` in `SwInterfaceDetails`, such as `local0` and IPIP tunnels) with `VNET_API_ERROR_UNIMPLEMENTED` (`-9`) | `docs/research/vpp-deployment-reference.md` `## Facts` (read from VPP v26.06 `src/vnet/interface_api.c`, `src/vnet/interface.c`, and `src/vnet/ethernet/interface.c`) | `vppMACChangeUnsupportedReason` would either misclassify a zero-`L2Address` interface or fail to match live VPP behavior | Real-VPP deployment integration test `TestVPPMACChangeCapabilityDeployment` on `ze-vpp-deployment:latest` (`vpp v26.06-release`) at commit `33a3429089` (PASS, 5.78s): loopback `dum0` accepted and persisted `02:aa:bb:cc:dd:ee`; `local0` (`(VPP local)`) and `ipip0` (`(VPP IPIP tunnel device)`) refused at verify and returned `VPPApiError: Unimplemented (-9)` on `SetMACAddress` | confirmed |
+| A-2 | `commitView` embeds `*vppBackendImpl`, so implementing `VerifyMACChange` on `*vppBackendImpl` makes `commitView` satisfy `iface.MACChangeVerifier` and routes its VPP dump through `commitChannel` | `internal/plugins/iface/vpp/apply_view.go`, `commitView` | `b.(MACChangeVerifier)` inside `readHeldFrom` would fail type assertion on `commitView` or bypass timeout tracking | Compile-time assertion `_ iface.MACChangeVerifier = (*commitView)(nil)` in `internal/plugins/iface/vpp/mac_capability.go` and `TestVerifyMACChangeThroughCommitView` (PASS, `-race`) proving timeout and disconnect capture in `commitView.MissingAnswer()` | confirmed |
+| A-3 | Skipping `VerifyMACChange` when `cfg.held[device].mac` already equals `e.MACAddress`, when `b` returns `ErrBackendNotReady`, or when `device` is not yet present (`ErrInterfaceNotFound`) prevents false refusals on unchanged configs, pre-connection startup, and newly-created interfaces | `internal/component/iface/adopted.go` `readHeldFrom`, `internal/component/iface/config_apply.go` `applyConfigPass` | An unchanged commit or freshly-created loopback/bond with a configured MAC would be falsely rejected | `TestReadHeldRefusesUnsupportedVPPMACChange` (skips unchanged MAC, disabled entry, absent device, newly-created dummy, bond member) and `TestVerifyMACChangeClasses` (returns `nil` on `ErrInterfaceNotFound` and `ErrBackendNotReady`), both PASS with `-race` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -391,13 +391,13 @@ No wire format, RPC payload, JSON event schema, YANG leaf, or binary API message
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestSetMACAddressRefusalIsStructuredOperErr` (`internal/plugins/iface/vpp/mac_capability_test.go`) | AC-3: `SetMACAddress` unwraps `api.VPPApiError` from both `ReceiveReply` error and non-zero `reply.Retval` (`UNIMPLEMENTED`, `INVALID_SW_IF_INDEX`, other error), returning `*opererr.Error` naming interface, VPP device class, MAC, named VPP error, and fix (no bare `retval=%d`) | |
-| `TestSetMACAddressPreservesTransportErrors` (`internal/plugins/iface/vpp/mac_capability_test.go`) | AC-3 / R-4: `ErrBackendTimeout` and `ErrBackendNotConnected` are preserved through `SetMACAddress` and captured by `commitView.MissingAnswer` | |
-| `TestVerifyMACChangeClasses` (`internal/plugins/iface/vpp/mac_capability_test.go`) | AC-1, AC-2: `VerifyMACChange` refuses interfaces with all-zero `L2Address` (`local0`, IPIP, WireGuard, L3 GRE) with `*opererr.Error` carrying `delete <configPath> mac address`, accepts interfaces with non-zero `L2Address` (`Loopback`, `dpdk`, `bond`, etc.), and returns `nil` on `ErrInterfaceNotFound` / `ErrBackendNotReady` | |
-| `TestVerifyMACChangeThroughCommitView` (`internal/plugins/iface/vpp/mac_capability_test.go`) | A-2 / R-4: `commitView` satisfies `iface.MACChangeVerifier` and captures unanswered timeouts in `MissingAnswer()` | |
-| `TestReadHeldRefusesUnsupportedVPPMACChange` (`internal/component/iface/mac_verify_test.go`) | AC-1, AC-4, AC-5: `readHeld` walks `registeredKinds` (including `ethernet` and L2 `tunnel` `gretap`/`ip6gretap`) to call `MACChangeVerifier.VerifyMACChange` with resolved device and config path, refuses unsupported devices before apply, skips unchanged MACs / absent devices / bond members, and is a no-op on backends without `MACChangeVerifier` | |
-| `TestApplyConfigMACRefusalRollsBackWithOperErr` (`internal/component/iface/mac_verify_test.go`) | AC-3, AC-4 / R-3: apply-time `SetMACAddress` `*opererr.Error` rolls back earlier journal steps, preserves `*opererr.Error` fields, and lets a corrected commit succeed immediately | |
-| `TestVPPMACChangeCapabilityDeployment` (`internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go`, `//go:build integration && linux && ze_vpp`) | AC-1, AC-2, AC-3 / A-1: real VPP v26.06 (`ze-vpp-deployment:latest`) proves `VerifyMACChange` + `SetMACAddress` succeed on `Loopback`, and proves `VerifyMACChange` refuses + real VPP `SetMACAddress` returns `UNIMPLEMENTED` (`*opererr.Error`) on zero-`L2Address` interfaces (`local0`, IPIP tunnel) | |
+| `TestSetMACAddressRefusalIsStructuredOperErr` (`internal/plugins/iface/vpp/mac_capability_test.go`) | AC-3: `SetMACAddress` unwraps `api.VPPApiError` from both `ReceiveReply` error and non-zero `reply.Retval` (`UNIMPLEMENTED`, `INVALID_SW_IF_INDEX`, other error), returning `*opererr.Error` naming interface, VPP device class, MAC, named VPP error, and fix (no bare `retval=%d`) | PASS (`-race`, 1.718s) |
+| `TestSetMACAddressPreservesTransportErrors` (`internal/plugins/iface/vpp/mac_capability_test.go`) | AC-3 / R-4: `ErrBackendTimeout` and `ErrBackendNotConnected` are preserved through `SetMACAddress` and captured by `commitView.MissingAnswer` | PASS (`-race`, 1.718s) |
+| `TestVerifyMACChangeClasses` (`internal/plugins/iface/vpp/mac_capability_test.go`) | AC-1, AC-2: `VerifyMACChange` refuses interfaces with all-zero `L2Address` (`local0`, IPIP, WireGuard, L3 GRE) with `*opererr.Error` carrying `delete <configPath> mac address`, accepts interfaces with non-zero `L2Address` (`Loopback`, `dpdk`, `bond`, etc.), and returns `nil` on `ErrInterfaceNotFound` / `ErrBackendNotReady` | PASS (`-race`, 1.718s) |
+| `TestVerifyMACChangeThroughCommitView` (`internal/plugins/iface/vpp/mac_capability_test.go`) | A-2 / R-4: `commitView` satisfies `iface.MACChangeVerifier` and captures unanswered timeouts in `MissingAnswer()` | PASS (`-race`, 1.718s) |
+| `TestReadHeldRefusesUnsupportedVPPMACChange` (`internal/component/iface/mac_verify_test.go`) | AC-1, AC-4, AC-5: `readHeld` walks `registeredKinds` (including `ethernet` and L2 `tunnel` `gretap`/`ip6gretap`) to call `MACChangeVerifier.VerifyMACChange` with resolved device and config path, refuses unsupported devices before apply, skips unchanged MACs / absent devices / bond members, and is a no-op on backends without `MACChangeVerifier` | PASS (`-race`, 2.017s) |
+| `TestApplyConfigMACRefusalRollsBackWithOperErr` (`internal/component/iface/mac_verify_test.go`) | AC-3, AC-4 / R-3: apply-time `SetMACAddress` `*opererr.Error` rolls back earlier journal steps, preserves `*opererr.Error` fields, and lets a corrected commit succeed immediately | PASS (`-race`, 2.017s) |
+| `TestVPPMACChangeCapabilityDeployment` (`internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go`, `//go:build integration && linux && ze_vpp`) | AC-1, AC-2, AC-3 / A-1: real VPP v26.06 (`ze-vpp-deployment:latest`) proves `VerifyMACChange` + `SetMACAddress` succeed on `Loopback`, and proves `VerifyMACChange` refuses + real VPP `SetMACAddress` returns `UNIMPLEMENTED` (`*opererr.Error`) on zero-`L2Address` interfaces (`local0`, IPIP tunnel) | PASS (`-race`, 5.78s on Linux `Rex Claude` at `33a3429089`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -407,12 +407,12 @@ No wire format, RPC payload, JSON event schema, YANG leaf, or binary API message
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `iface-vpp-accepts-ethernet.ci` (existing, preserved) | `test/parse/iface-vpp-accepts-ethernet.ci` | Offline config validation continues to accept `interface ethernet <name> mac address` under `backend vpp` (AC-5) | |
+| `iface-vpp-accepts-ethernet.ci` (existing, preserved) | `test/parse/iface-vpp-accepts-ethernet.ci` | Offline config validation continues to accept `interface ethernet <name> mac address` under `backend vpp` (AC-5) | PASS (`306/624 PASS iface-vpp-accepts-ethernet` in `./le test functional parse`) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| N-A | - | - | Scope is `plugin`; no routing/wire protocol changes. Real dataplane proof is `TestVPPMACChangeCapabilityDeployment` against `ze-vpp-deployment:latest` | |
+| N-A | - | - | Scope is `plugin`; no routing/wire protocol changes. Real dataplane proof is `TestVPPMACChangeCapabilityDeployment` against `ze-vpp-deployment:latest` | N-A (deployment test PASS, 5.78s) |
 
 ## Subsystems changed
 
@@ -460,11 +460,11 @@ No wire format, RPC payload, JSON event schema, YANG leaf, or binary API message
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | none: `./le doc pages list path internal/component/iface` and `internal/plugins/iface/vpp` checked `features/interfaces.md` — no feature scope or level change | - | - |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/features/interfaces.md` | Missing description of live VPP verify-time MAC-change refusal and structured apply-time MAC refusal error | Phase 3 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: `git grep -i "mac address\|SetMACAddress" website/` found no VPP MAC-change capability page | - | - |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: `git grep -i "mac address" website/compare/ docs/comparison.md` found no VPP MAC-change refusal comparison row | - | - |
-| Wiki (`grep -il "vpp" ../wiki/*.md`) | none: `./le doc pages list path internal/plugins/iface/vpp` reported 0 wiki pages tied to the changed symbols | - | wiki sync |
+| Feature declaration (`features/`) | `features/interfaces.md` (`Doc review` renewed; no feature scope or level change) | Renewed `Doc review` for edits to `docs/features/interfaces.md` (`Docs` page of `features/interfaces.md`) | Closure |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/research/vpp-deployment-reference.md` (`docs/guide/pppoe.md` checked and still accurate) | Missing description of live VPP verify-time MAC-change refusal and structured apply-time MAC refusal error | Phase 3 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: `git grep -in "mac address\|SetMACAddress" -- website/ ':!website/changes/' ':!website/blog/'` found no VPP MAC-change capability page | - | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: `website/compare/nos/interfaces.md` (source-linked to `internal/component/iface/backend.go`) read in full and confirmed accurate; `git grep -in "mac address\|SetMACAddress" -- website/ docs/comparison.md ':!website/changes/' ':!website/blog/'` found no VPP MAC-change refusal comparison row | - | - |
+| Wiki (`grep -il "vpp" ../wiki/*.md`) | none: wiki sync follows `docs/guide/vpp.md` and `docs/features/interfaces.md` (main thread confirms `./le doc pages list spec vpp-mac-change-capability` outside sandbox) | - | wiki sync |
 
 ## Design presentation
 
@@ -615,8 +615,157 @@ none
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vpp-mac-change-capability.md` only
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Added optional `MACChangeVerifier` capability interface (`VerifyMACChange(ifaceName, mac, configPath string) error`) in `internal/component/iface/backend.go` with read-only, skip, and fail-closed transport contracts.
+- Added `ifaceConfig.verifyMACChanges` and `ifaceConfig.macConfigPath` in `internal/component/iface/mac_verify.go`, invoked from `ifaceConfig.readHeldFrom` in `internal/component/iface/adopted.go` across `registeredKinds` (including `ethernet` direct/`os-name`/`mac match` bindings and L2 `tunnel` `gretap`/`ip6gretap` under `encapsulation`), skipping non-implementing backends, disabled entries, unbound selectors, absent devices, bond members, and unchanged MACs.
+- Implemented `(*vppBackendImpl).VerifyMACChange`, `vppMACChangeUnsupportedReason`, `parseEUI48MAC`, `macChangeRefusal`, `macChangeRefusalCause`, `writeMACSubject`, `macChangeFix`, and `showInterfaceFix` in `internal/plugins/iface/vpp/mac_capability.go`, with compile-time assertions for both `*vppBackendImpl` and `*commitView`.
+- Updated `(*vppBackendImpl).SetMACAddress` in `internal/plugins/iface/vpp/query.go` to keep `details` from `resolveVerifiedLocked`, validate 6-octet EUI-48 MAC input via `parseEUI48MAC`, unwrap `api.VPPApiError` from both `ReceiveReply` errors and non-zero `reply.Retval` into structured `*opererr.Error` refusals naming interface, VPP device class, requested MAC, named VPP error cause, and runnable inspection command, while preserving `ErrBackendTimeout` and `ErrBackendNotConnected`.
+- Added unit tests in `internal/component/iface/mac_verify_test.go` and `internal/plugins/iface/vpp/mac_capability_test.go`, plus the real VPP v26.06 deployment integration test `TestVPPMACChangeCapabilityDeployment` in `internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go`.
+
+### Bugs Found/Fixed
+- In commit `33a3429089`, tightened `TestVPPMACChangeCapabilityDeployment` (`internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go`) to assert exact `api.UNIMPLEMENTED.Error()` (`VPPApiError: Unimplemented (-9)`) and `(VPP local)` device class on `local0` after observing real VPP v26.06 output on `ze-vpp-deployment:latest`.
+
+### Documentation Updates
+- `docs/features/interfaces.md` (commit `269f9cfb02`): updated backend capability table (`SetMACAddress`, optional `MACChangeVerifier`) and added live VPP verify/apply MAC capability paragraph with source anchors `internal/component/iface/backend.go -- MACChangeVerifier`, `internal/component/iface/mac_verify.go -- verifyMACChanges`, and `internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal`.
+- `docs/guide/vpp.md` (commit `269f9cfb02`): updated `vpp-4` status row and source anchors (`internal/component/iface/mac_verify.go -- verifyMACChanges`, `internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal`).
+- `docs/research/vpp-deployment-reference.md` (Commit A): upgraded the `sw_interface_set_mac_address` row in `## Facts` with live VPP v26.06 measurement evidence from `TestVPPMACChangeCapabilityDeployment` at commit `33a3429089`.
+- `features/interfaces.md` (Commit A): renewed `Doc review` for the `docs/features/interfaces.md` additions and verified `docs/guide/pppoe.md`.
+- `website/changes/fragments/vpp-mac-change-capability.md` (Commit A): added operator-facing news fragment naming `feature: interfaces`, `pages: docs/features/interfaces.md, docs/guide/vpp.md, docs/research/vpp-deployment-reference.md`, and `checked: docs/guide/pppoe.md, website/compare/nos/interfaces.md`.
+- `./le doc check all`: zero source-anchor, hierarchy, coverage, or digest errors in any file touched by this spec (only unrelated pre-existing/sandbox issues on `../wiki`, `../gh-pages`, `listen_override.go`, and 2 unrelated journal capture lines).
+- Wiki pages behind until next wiki sync: any wiki pages synced from `docs/features/interfaces.md` and `docs/guide/vpp.md` (confirmed by main thread via `./le doc pages list spec vpp-mac-change-capability` outside sandbox).
+
+### Deviations from Plan
+- None. Every phase, interface, test name, and documentation update followed the approved rework design in `866184406e`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | First run of `TestVPPMACChangeCapabilityDeployment` asserted uppercase `"UNIMPLEMENTED"` and left `local0` device class unchecked | GoVPP `api.UNIMPLEMENTED.Error()` renders `VPPApiError: Unimplemented (-9)` and VPP v26.06 reports `InterfaceDevType="local"` (`(VPP local)`) on `local0` | Live run against `ze-vpp-deployment:latest` on Linux (`Rex Claude`) | Updated `assertMACApplyUnimplemented` to match `api.UNIMPLEMENTED.Error()` and asserted `(VPP local)` on `local0` in commit `33a3429089`, then re-ran to PASS (5.78s) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Refuse MAC changes at live commit verify on zero-`L2Address` VPP interfaces with structured `*opererr.Error` and `delete ... mac address` fix | Done | `internal/component/iface/backend.go` (`MACChangeVerifier`), `internal/component/iface/adopted.go` (`readHeldFrom`), `internal/component/iface/mac_verify.go` (`verifyMACChanges`, `macConfigPath`), `internal/plugins/iface/vpp/mac_capability.go` (`VerifyMACChange`, `vppMACChangeUnsupportedReason`) | Walks `registeredKinds`; strictly read-only via `commitView` |
+| Format apply-time VPP `SetMACAddress` refusals as structured `*opererr.Error` with named VPP API error, device class, MAC, cause, and fix | Done | `internal/plugins/iface/vpp/query.go` (`SetMACAddress`), `internal/plugins/iface/vpp/mac_capability.go` (`parseEUI48MAC`, `macChangeRefusal`, `macChangeRefusalCause`) | Handles both `ReceiveReply` errors and `reply.Retval != 0`; zero bare `retval=%d` messages remain |
+| Preserve capable VPP L2 interfaces, kernel backend, and offline `ze config validate` | Done | `internal/component/iface/mac_verify.go` (`verifyMACChanges`), `internal/plugins/iface/vpp/mac_capability.go` (`vppMACChangeUnsupportedReason`), `test/parse/iface-vpp-accepts-ethernet.ci` | Proven by unit, parse `.ci`, and real VPP v26.06 deployment tests |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestReadHeldRefusesUnsupportedVPPMACChange`, `TestVerifyMACChangeClasses`, `TestVPPMACChangeCapabilityDeployment` | Direct, `os-name`, `mac match`, L2 tunnel `gretap`, `local0`, `ipip0`, `wg0`, `gre0` verified |
+| AC-2 | Done | `TestVerifyMACChangeClasses`, `TestSetMACAddressRefusalIsStructuredOperErr/boundary_inputs/valid_6-byte_MAC`, `TestVPPMACChangeCapabilityDeployment` | Loopback `dum0` accepted and persisted `02:aa:bb:cc:dd:ee` on real VPP v26.06 |
+| AC-3 | Done | `TestSetMACAddressRefusalIsStructuredOperErr`, `TestSetMACAddressPreservesTransportErrors`, `TestVPPMACChangeCapabilityDeployment` | Covers `ReceiveReply` and `reply.Retval`, `UNIMPLEMENTED`, `INVALID_SW_IF_INDEX`, unknown class, EUI-48 boundaries, and transport sentinel preservation |
+| AC-4 | Done | `TestReadHeldRefusesUnsupportedVPPMACChange`, `TestApplyConfigMACRefusalRollsBackWithOperErr` | Zero `SetMACAddress` on verify refusal; full journal rollback and immediate corrected commit on apply refusal |
+| AC-5 | Done | `TestReadHeldRefusesUnsupportedVPPMACChange/no-op_on_backend_without_MACChangeVerifier`, `test/parse/iface-vpp-accepts-ethernet.ci` | Non-implementing backends skip verify; offline validation passes |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestSetMACAddressRefusalIsStructuredOperErr` | Done | `internal/plugins/iface/vpp/mac_capability_test.go` | PASS (`-race`) |
+| `TestSetMACAddressPreservesTransportErrors` | Done | `internal/plugins/iface/vpp/mac_capability_test.go` | PASS (`-race`) |
+| `TestVerifyMACChangeClasses` | Done | `internal/plugins/iface/vpp/mac_capability_test.go` | PASS (`-race`) |
+| `TestVerifyMACChangeThroughCommitView` | Done | `internal/plugins/iface/vpp/mac_capability_test.go` | PASS (`-race`) |
+| `TestReadHeldRefusesUnsupportedVPPMACChange` | Done | `internal/component/iface/mac_verify_test.go` | PASS (`-race`) |
+| `TestApplyConfigMACRefusalRollsBackWithOperErr` | Done | `internal/component/iface/mac_verify_test.go` | PASS (`-race`) |
+| `TestVPPMACChangeCapabilityDeployment` | Done | `internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go` | PASS (`-race`, 5.78s on Linux `Rex Claude` against `ze-vpp-deployment:latest`) |
+| `iface-vpp-accepts-ethernet.ci` | Done | `test/parse/iface-vpp-accepts-ethernet.ci` | PASS (`306/624 PASS iface-vpp-accepts-ethernet`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/iface/backend.go` | Done | Added optional `MACChangeVerifier` interface (`269f9cfb02`) |
+| `internal/component/iface/adopted.go` | Done | Wired `cfg.verifyMACChanges(infos, b)` in `readHeldFrom` (`269f9cfb02`) |
+| `internal/component/iface/mac_verify.go` | Done | Added `verifyMACChanges` and `macConfigPath` (`269f9cfb02`) |
+| `internal/component/iface/mac_verify_test.go` | Done | Added live verify and rollback unit tests (`269f9cfb02`) |
+| `internal/plugins/iface/vpp/query.go` | Done | Upgraded `SetMACAddress` refusal handling (`269f9cfb02`) |
+| `internal/plugins/iface/vpp/mac_capability.go` | Done | Added `VerifyMACChange` and refusal formatters (`269f9cfb02`) |
+| `internal/plugins/iface/vpp/mac_capability_test.go` | Done | Added VPP MAC verify/apply/transport unit tests (`269f9cfb02`) |
+| `internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go` | Done | Added real VPP v26.06 deployment test (`269f9cfb02`, `33a3429089`) |
+| `docs/features/interfaces.md` | Done | Updated backend table and VPP MAC capability docs (`269f9cfb02`) |
+| `docs/guide/vpp.md` | Done | Updated `vpp-4` status and source anchors (`269f9cfb02`) |
+| `docs/research/vpp-deployment-reference.md` | Done | Upgraded `sw_interface_set_mac_address` Facts row (Commit A) |
+| `features/interfaces.md` | Done | Renewed `Doc review` for `docs/features/interfaces.md` (Commit A) |
+| `website/changes/fragments/vpp-mac-change-capability.md` | Done | Operator news fragment with `checked` pages (Commit A) |
+
+### Audit Summary
+- **Total items:** 29 (3 Task requirements, 5 ACs, 8 tests, 13 files)
+- **Done:** 29
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Refuse MAC address changes at live commit verify on zero-`L2Address` VPP interfaces with interface, VPP device class, MAC, cause, and exact `delete ... mac address` fix before apply mutates any interface | Unit + real-VPP deployment integration test | `TestReadHeldRefusesUnsupportedVPPMACChange` (PASS, `-race`, 2.017s) proves zero `SetMACAddress` calls on verify refusal across `registeredKinds` and exact logical `delete <configPath> mac address` fix; `TestVPPMACChangeCapabilityDeployment` (PASS, `-race`, 5.78s on `ze-vpp-deployment:latest` v26.06-release at `33a3429089`) proves `VerifyMACChange` refuses `local0` (`(VPP local)`) and `ipip0` (`(VPP IPIP tunnel device)`) |
+| Format every apply-time VPP `SetMACAddress` refusal as structured `*opererr.Error` with interface, VPP device class, MAC, named VPP error cause, and runnable fix (never bare `retval`) while preserving rollback and capable L2 interfaces | Unit + real-VPP deployment integration test + parse `.ci` | `TestSetMACAddressRefusalIsStructuredOperErr`, `TestSetMACAddressPreservesTransportErrors`, `TestVerifyMACChangeClasses`, `TestVerifyMACChangeThroughCommitView` (PASS, `-race`, 1.718s); `TestApplyConfigMACRefusalRollsBackWithOperErr` (PASS, `-race`, 2.017s); `TestVPPMACChangeCapabilityDeployment` (PASS, 5.78s: `dum0` loopback persisted `02:aa:bb:cc:dd:ee`; `local0` and `ipip0` returned `VPPApiError: Unimplemented (-9)` wrapped in `*opererr.Error`); `./le test functional parse` (`306/624 PASS iface-vpp-accepts-ethernet`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — every in-scope requirement and test of this spec is implemented and verified | - | - |
+
 ## Review Gate
 
-### Run 1
-| Aspect | Reviewer | Findings | Status |
-|--------|----------|----------|--------|
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-mac-change-capability-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `review_gate: OK (8 code files, clean, hashes match tmp/review/vpp-mac-change-capability-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring+edge-cases, security+style+opererr (all 7 `ze-go-style.md` checks + `./le go style check` OK), spec-completeness+design-docs+docs (`./le spec design check` ready to present) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | Run 1 clean: 0 BLOCKER, 0 ISSUE, 0 NOTE across all 8 Go files (`269f9cfb02`, `33a3429089`), docs, feature declaration, news fragment, and spec | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/iface/mac_verify.go` | Yes | `-rw-r--r--@ 1 thomas staff 2539 27 Dec 09:10 internal/component/iface/mac_verify.go` |
+| `internal/component/iface/mac_verify_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 11787 27 Dec 09:12 internal/component/iface/mac_verify_test.go` |
+| `internal/plugins/iface/vpp/mac_capability.go` | Yes | `-rw-r--r--@ 1 thomas staff 5919 27 Dec 09:04 internal/plugins/iface/vpp/mac_capability.go` |
+| `internal/plugins/iface/vpp/mac_capability_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 22252 27 Dec 09:07 internal/plugins/iface/vpp/mac_capability_test.go` |
+| `internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 10790 27 Dec 09:35 internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go` |
+| `test/parse/iface-vpp-accepts-ethernet.ci` | Yes | `-rw-r--r--@ 1 thomas staff 642 2 Jun 2026 test/parse/iface-vpp-accepts-ethernet.ci` |
+| `docs/features/interfaces.md`, `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md`, `features/interfaces.md`, `website/changes/fragments/vpp-mac-change-capability.md` | Yes | `ls -l` verified all five pages present (181818, 91422, 132551, 20737, 1656 bytes) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Live verify refuses zero-`L2Address` VPP interfaces across `registeredKinds` with `*opererr.Error` and `delete <configPath> mac address` | `ifaceConfig.verifyMACChanges` (`internal/component/iface/mac_verify.go`), `vppBackendImpl.VerifyMACChange` (`internal/plugins/iface/vpp/mac_capability.go`); `TestReadHeldRefusesUnsupportedVPPMACChange`, `TestVerifyMACChangeClasses`, `TestVPPMACChangeCapabilityDeployment` PASS |
+| AC-2 | Capable VPP L2 interfaces pass verify and persist configured MAC | `vppMACChangeUnsupportedReason` (`internal/plugins/iface/vpp/mac_capability.go`) returns `""` on non-zero `L2Address`; `TestVerifyMACChangeClasses` and `TestVPPMACChangeCapabilityDeployment` (`dum0` -> `02:aa:bb:cc:dd:ee`) PASS |
+| AC-3 | Apply-time `SetMACAddress` refusals unwrap `api.VPPApiError` into `*opererr.Error` and preserve transport sentinels | `vppBackendImpl.SetMACAddress` (`internal/plugins/iface/vpp/query.go`) + `macChangeRefusal` (`internal/plugins/iface/vpp/mac_capability.go`); `TestSetMACAddressRefusalIsStructuredOperErr`, `TestSetMACAddressPreservesTransportErrors`, `TestVPPMACChangeCapabilityDeployment` PASS |
+| AC-4 | Verify refusal issues zero mutations; apply refusal rolls back journal and allows immediate corrected commit | `TestReadHeldRefusesUnsupportedVPPMACChange` (`assert.Empty(t, fb.macSet)`), `TestApplyConfigMACRefusalRollsBackWithOperErr` PASS |
+| AC-5 | Non-`MACChangeVerifier` backends and offline `ze config validate` unaffected | `TestReadHeldRefusesUnsupportedVPPMACChange/no-op_on_backend_without_MACChangeVerifier` PASS; `./le test functional parse` (`306/624 PASS iface-vpp-accepts-ethernet`); `./le arch tier check && ./le plugin boundary check` OK |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Offline `ze config validate` with `interface { backend vpp; ethernet eth0 { mac { address 02:00:00:00:00:02; } } }` | `test/parse/iface-vpp-accepts-ethernet.ci` | Read file in full (`cmd=foreground:seq=1:exec=ze config validate -:stdin=config`, `expect=exit:code=0`, `expect=stdout:contains=configuration valid`); verified PASS (`306/624`) |
+| Live commit verify (`readHeld` -> `verifyMACChanges` -> `commitView` -> `VerifyMACChange`) and real VPP v26.06 `SetMACAddress` | Go integration test `TestVPPMACChangeCapabilityDeployment` (`internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go`) + `TestReadHeldRefusesUnsupportedVPPMACChange` | Verified PASS (`5.78s` on `ze-vpp-deployment:latest` at `33a3429089`, `2.017s` unit `-race`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestVPPMACChangeCapabilityDeployment` PASS (5.78s) on `ze-vpp-deployment:latest` (`vpp v26.06-release`) at `33a3429089`: `dum0` loopback accepted and read back `02:aa:bb:cc:dd:ee`; `local0` (`(VPP local)`) and `ipip0` (`(VPP IPIP tunnel device)`) returned `VPPApiError: Unimplemented (-9)` |
+| A-2 | confirmed | Compile-time assertion `_ iface.MACChangeVerifier = (*commitView)(nil)` in `internal/plugins/iface/vpp/mac_capability.go` and `TestVerifyMACChangeThroughCommitView` PASS (`-race`) |
+| A-3 | confirmed | `TestReadHeldRefusesUnsupportedVPPMACChange` and `TestVerifyMACChangeClasses` PASS (`-race`) proving skips for unchanged MAC, disabled entry, bond member, absent device, and `ErrBackendNotReady` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/features/interfaces.md` backend table and VPP MAC capability paragraph | Verified against `internal/component/iface/backend.go` (`MACChangeVerifier`), `internal/component/iface/mac_verify.go` (`verifyMACChanges`), `internal/plugins/iface/vpp/mac_capability.go` (`VerifyMACChange`, `macChangeRefusal`), and `internal/plugins/iface/vpp/query.go` (`SetMACAddress`); zero source-anchor errors in `./le doc check all` | Yes |
+| `docs/guide/vpp.md` (`vpp-4` status row) and `docs/research/vpp-deployment-reference.md` (`## Facts` row) | Verified against `mac_capability.go`, `mac_verify.go`, and `TestVPPMACChangeCapabilityDeployment` PASS output at `33a3429089`; `./le spec design check` returned `ready to present` | Yes |
+| `features/interfaces.md`, `docs/guide/pppoe.md`, `website/compare/nos/interfaces.md`, `website/changes/fragments/vpp-mac-change-capability.md` | Renewed `Doc review` in `features/interfaces.md`; read `docs/guide/pppoe.md` and `website/compare/nos/interfaces.md` in full (zero contradictions); `git grep -in "mac address\|SetMACAddress" -- website/ docs/comparison.md ':!website/changes/' ':!website/blog/'` confirmed no other website/comparison page affected | Yes |
