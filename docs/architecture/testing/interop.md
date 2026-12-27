@@ -1936,12 +1936,19 @@ moves the Linux end of the TAP into the container at the other end. That needs
 | `bgp-over-tunnel` | BGP over GRE, IPIP, VXLAN and WireGuard, with a TTL of 1. VPP forwards to the WireGuard peer by the routes Ze keeps, for each form of `allowed-ips`, through commits and a restart of Ze, and with `lcp { enabled false; }` |
 | `bgp-far-neighbor` | Ze reports a neighbor that VPP has a route to and Linux has not, and the session comes up with `fib vpp` and `fib kernel` both set |
 | `bgp-srv6-change` | Ze configures `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live `show sr policies` and `show sr steering-policies` output so every policy and steering BSID satisfies `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and `bsid != sid`. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
+| `vpp-slaac-tap` | With `accept_ra=2`, `autoconf=1`, and `disable_ipv6=0` verified before and after on both parent `port0` and VLAN `port0.100`, FRR transmits IPv6 Router Advertisements and VPP counts them on both `tap2` and `tap2.100` while Linux `Icmp6InRouterAdvertisements` stays 0 and neither LCP tap learns a SLAAC address. In Phase B inside the same `l.ze` container, direct kernel control devices `ctl1` and `ctl1.100` learn global SLAAC addresses from the same FRR sender |
 <!-- source: internal/le/test/deployment/vppifacebgp.go -- bgpScenarios -->
 <!-- source: internal/le/test/deployment/vppifacebgpnetns.go -- proveSettingRefused, proveNamedNetns -->
 <!-- source: internal/le/test/deployment/vppifacebgptunnel.go -- proveOverTunnel, proveFarNeighbor -->
 <!-- source: internal/le/test/deployment/vppifacebgpsrv6.go -- proveSRv6Change, checkVPPSRv6CLIState, measureTable -->
 <!-- source: internal/le/test/deployment/vpp_srv6_cli_test.go -- TestCheckVPPSRv6CLIState -->
 <!-- source: internal/le/test/deployment/vppifacebgpproofs.go -- proveRouteWins, proveSession, provePortWithoutPair, provePairLate, proveBondMove, proveVPPElsewhere -->
+<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->
+
+The `vpp-slaac-tap` scenario runs in the same lab to verify IPv6 Router
+Advertisement delivery on parent and VLAN LCP taps beside a same-container
+kernel control.
+<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->
 
 The run stops at the first scenario that fails. To run only some, name them,
 separated by commas. The names of the shared table work too, and an unknown name

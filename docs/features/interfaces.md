@@ -1395,7 +1395,11 @@ The `autoconf` and `accept-ra` leaves of the per-unit `ipv6` container each carr
 Advertisements reach the device it owns. On the kernel backend that device is
 the NIC. On the vpp backend VPP owns the NIC and the kernel sees the Linux Control
 Plane tap. VPP v26.06 keeps the advertisements that a port receives, so the tap gets
-none and no address could appear.
+none and no address could appear. Real VPP v26.06 measurement (`vpp-slaac-tap`)
+confirmed that neither a parent port LCP tap nor its VLAN sub-interface LCP tap
+receives Router Advertisements or learns a SLAAC address even with `accept_ra=2`
+and `autoconf=1`, while a kernel-owned interface and VLAN in the same container
+learn SLAAC addresses on both.
 
 Ze also turns `net.ipv6.conf.<device>.autoconf` and
 `net.ipv6.conf.<device>.accept_ra` off on each tap it asked for. That is a guard: if an
@@ -1411,6 +1415,7 @@ names the unit. This matches the refusal the `dhcp`, `dhcpv6` and
 <!-- source: internal/component/config/backend_gate.go -- validateBackendFeatures, backendAnnotation -->
 <!-- source: internal/component/iface/config_sysctl.go -- applySysctl emits the two keys -->
 <!-- source: internal/component/iface/host_side_settings.go -- hostSideSettings.write, writeHostSideLeaf -->
+<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->
 
 ### Container leaves
 

@@ -8,9 +8,9 @@
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Measure whether the existing VPP SLAAC refusal premise is accurate before changing the gate. |
 | Scope | plugin |
 | Depends | none. `spec-fixit-vpp-slaac-no-dataplane-path` landed the gate and closed on 2026-08-29 |
-| Phase | 2/3 |
+| Phase | 3/3 |
 | Handoff | - |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -250,10 +250,10 @@ and AC-6 path.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Real VPP v26.06 (`ze-vpp-deployment:latest`) and FRR 10.7.1 run cleanly on `Rex Claude` via `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` | `bgpScenarios` already ran on `ze-vpp-deployment:latest` on 2026-12-24 (`docs/research/vpp-deployment-reference.md`) and `Rex Claude` is reachable with 4 free job slots | Measurement cannot execute on `Rex Claude` and spec stays open | Run `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` on `Rex Claude` | unvalidated |
-| A-2 | A negative result is trustworthy: no address appeared because RAs never reached the TAP, not because FRR was silent, VPP dropped them before `ip6-icmp-input`, or `accept_ra`/`autoconf` remained 0 | Phase A asserts FRR transmitted RAs on both `cable0` and `cable0.100`, VPP counted/traced RAs on both `tap2` and `tap2.100`, and both sysctl keys read back `2` and `1` before and after the observation window | A negative result proves nothing and the gate stays unevidenced | Independent assertions in `proveSLAACTap` (AC-2) | unvalidated |
-| A-3 | The container's kernel and `all.forwarding` state allow Linux SLAAC when RAs actually arrive at a device with `accept_ra=2` and `autoconf=1` | Linux `addrconf` accepts RAs while forwarding when `accept_ra=2` (`docs/architecture/iface/management.md`) | A negative result in Phase A would reflect container kernel configuration rather than VPP | Phase B kernel control (`ctl1` and `ctl1.100` in the exact same `l.ze` container) learns SLAAC addresses on both (AC-3) | unvalidated |
-| A-4 | The VLAN sub-interface (`port0.100`) may or may not behave identically to the parent port (`port0`) | `lcp-auto-subint` creates a Linux VLAN device on top of the parent TAP (`lcp_interface.c`) | Parent and VLAN could disagree and need separate verdicts | Phase A measures both `port0` (`2001:db8:a1::/64`) and `port0.100` (`2001:db8:a2::/64`) independently (AC-4) | unvalidated |
+| A-1 | Real VPP v26.06 (`ze-vpp-deployment:latest`) and FRR 10.7.1 run cleanly on `Rex Claude` via `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` | `bgpScenarios` already ran on `ze-vpp-deployment:latest` on 2026-12-24 (`docs/research/vpp-deployment-reference.md`) and `Rex Claude` is reachable with 4 free job slots | Measurement cannot execute on `Rex Claude` and spec stays open | Ran `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` on `Rex Claude` at commit `518d62a451` against `ze-vpp-deployment:latest` (`sha256:a0b1d0b9bf56ab1a5e54f2f20fb24aa65e390e90d60c93e98f2ad53a15bd3d57`): `interop: [1/1] vpp-slaac-tap: pass (27s)` | confirmed |
+| A-2 | A negative result is trustworthy: no address appeared because RAs never reached the TAP, not because FRR was silent, VPP dropped them before `ip6-icmp-input`, or `accept_ra`/`autoconf` remained 0 | Phase A asserts FRR transmitted RAs on both `cable0` and `cable0.100`, VPP counted/traced RAs on both `tap2` and `tap2.100`, and both sysctl keys read back `2` and `1` before and after the observation window | A negative result proves nothing and the gate stays unevidenced | Phase A on `Rex Claude` recorded `frr_out_ra=13->17` (with `vtysh show ipv6 nd ra-interfaces` active on `cable0` and `cable0.100`), `vpp_ra=1->5`, `tap2_100_rx=4->9`, `linux_in_ra=0->0`, and `accept_ra=2`, `autoconf=1`, `disable_ipv6=0` verified before and after the window on both `port0` and `port0.100` | confirmed |
+| A-3 | The container's kernel and `all.forwarding` state allow Linux SLAAC when RAs actually arrive at a device with `accept_ra=2` and `autoconf=1` | Linux `addrconf` accepts RAs while forwarding when `accept_ra=2` (`docs/architecture/iface/management.md`) | A negative result in Phase A would reflect container kernel configuration rather than VPP | Phase B in the exact same `l.ze` container (`all.forwarding=0`) recorded `linux_in_ra=0->7`, `ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64`, and `ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64` | confirmed |
+| A-4 | The VLAN sub-interface (`port0.100`) may or may not behave identically to the parent port (`port0`) | `lcp-auto-subint` creates a Linux VLAN device on top of the parent TAP (`lcp_interface.c`) | Parent and VLAN could disagree and need separate verdicts | Phase A and Phase B confirmed identical behavior on parent and VLAN: VPP received traffic on `tap2.100` (`tap2_100_rx=4->9`), yet neither `port0` nor `port0.100` learned any SLAAC address (retaining only static `2001:db8:77::1/64`, `2001:db8:79::1/64`, and link-local `fe80::fe:fcff:feea:6a84/64`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -301,10 +301,11 @@ and AC-6 path.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestParseVPPRACount` | Parses VPP `show errors` output for `"router advertisements received"`, rejecting missing or non-numeric lines | planned |
-| `TestParseSNMP6Counter` | Parses `/proc/net/snmp6` for `Icmp6InRouterAdvertisements`, rejecting malformed or absent lines | planned |
-| `TestLinuxLinkHasAddrInPrefix` | Detects a global IPv6 address inside an advertised `/64` prefix on a decoded `linuxLink` while ignoring static and link-local addresses | planned |
-| `TestVPPIfaceSelectionIncludesSLAACTap` | Confirms `selectVPPIfaceScenarios("vpp-slaac-tap")` selects only `vpp-slaac-tap` and `TestEveryBGPScenarioIsComplete` + `TestBGPLabContainers` pass for it | planned |
+| `TestParseVPPRACount` | Parses VPP `show errors` output for `"router advertisements received"`, rejecting missing or non-numeric lines | passed |
+| `TestParseSNMP6Counter` | Parses `/proc/net/snmp6` for `Icmp6InRouterAdvertisements`, rejecting malformed or absent lines | passed |
+| `TestParseVPPInterfaceRxPackets` | Parses VPP `show interface` `rx packets` counters for `tap2.100`, rejecting missing or non-numeric lines | passed |
+| `TestLinuxLinkAddrInPrefix` | Detects a global IPv6 address inside an advertised `/64` prefix on a decoded `linuxLink` while ignoring static and link-local addresses | passed |
+| `TestVPPIfaceSelectionIncludesSLAACTap` | Confirms `selectVPPIfaceScenarios("vpp-slaac-tap")` selects only `vpp-slaac-tap` and `TestEveryBGPScenarioIsComplete` + `TestBGPLabContainers` pass for it | passed |
 | `TestBackendGateIPv6Autoconf` | Existing unit test in `internal/component/config/backend_gate_test.go` pinning gate verdicts | exists |
 
 ### Boundary Tests (numeric inputs)
@@ -323,7 +324,7 @@ and AC-6 path.
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `vpp-slaac-tap` | `internal/le/test/deployment` (`./le test deployment vpp-iface`) | FRR 10.7.1 + real VPP v26.06 (`ze-vpp-deployment:latest`) | Whether VPP v26.06 delivers IPv6 Router Advertisements to parent and VLAN LCP taps with `accept_ra=2`, `autoconf=1`, beside a same-container kernel control | planned |
+| `vpp-slaac-tap` | `internal/le/test/deployment` (`./le test deployment vpp-iface`) | FRR 10.7.1 + real VPP v26.06 (`ze-vpp-deployment:latest`) | Whether VPP v26.06 delivers IPv6 Router Advertisements to parent and VLAN LCP taps with `accept_ra=2`, `autoconf=1`, beside a same-container kernel control | passed |
 
 ## Subsystems changed
 - `internal/le/test/deployment` - add the `vpp-slaac-tap` scenario (`bgpScenarios` entry, `proveSLAACTap` two-phase measurement for parent port TAP, VLAN 100 TAP, and same-container kernel control, plus pure parser and scenario-table unit tests). If the live measurement triggers AC-5, a follow-up design revision expands this list to `internal/component/iface/yang` and `internal/component/config` before editing the gate.
@@ -480,6 +481,27 @@ none
 
 ## Design Insights
 
+Live real-VPP v26.06 measurement on `Rex Claude` at commit `518d62a451` against
+image `ze-vpp-deployment:latest`
+(`sha256:a0b1d0b9bf56ab1a5e54f2f20fb24aa65e390e90d60c93e98f2ad53a15bd3d57`)
+confirmed AC-6: neither the parent port LCP tap (`port0`) nor its VLAN 100
+sub-interface LCP tap (`port0.100`) receives IPv6 Router Advertisements or
+learns a SLAAC address even with `accept_ra=2`, `autoconf=1`, and
+`disable_ipv6=0` verified before and after the observation window, while direct
+kernel interfaces (`ctl1`, `ctl1.100`) in the same `l.ze` container learn
+global SLAAC addresses on both from the same FRR sender. The existing
+`ze:backend "kernel"` gate on `autoconf` and `accept-ra` stands.
+
+| Item | Verbatim live measurement (`Rex Claude`, commit `518d62a451`) |
+|------|---------------------------------------------------------------|
+| Command | `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` |
+| Outcome | `interop: [1/1] vpp-slaac-tap: pass (27s)` |
+| Phase A baseline | `vpp-slaac-tap Phase A baseline: all.forwarding=0 frr_out_ra=13 vpp_ra=1 tap2_100_rx=4 linux_in_ra=0` |
+| Phase A FRR interfaces | `vpp-slaac-tap Phase A vtysh show ipv6 nd ra-interfaces:` (`cable0`, `cable0.100`) |
+| Phase A sysctls | `accept_ra=2`, `autoconf=1`, `disable_ipv6=0` verified before and after the observation window on both `port0` and `port0.100` |
+| Phase A measured | `vpp-slaac-tap: Phase A measured: all.forwarding=0 frr_out_ra=13->17 vpp_ra=1->5 tap2_100_rx=4->9 linux_in_ra=0->0 port0=[198.18.77.1/24(global), 2001:db8:77::1/64(global), fe80::fe:fcff:feea:6a84/64(link)] port0.100=[198.18.79.1/24(global), 2001:db8:79::1/64(global), fe80::fe:fcff:feea:6a84/64(link)]` |
+| Phase B kernel control (same `l.ze` container, `all.forwarding=0`) | `vpp-slaac-tap: Phase B kernel control measured: linux_in_ra=0->7 ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64 ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64 port0=[198.18.77.1/24(global), 2001:db8:77::1/64(global), fe80::fe:fcff:feea:6a84/64(link)] port0.100=[198.18.79.1/24(global), 2001:db8:79::1/64(global), fe80::fe:fcff:feea:6a84/64(link)]` |
+
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
@@ -553,3 +575,162 @@ the RFC 4862 requirement the host cannot meet without the packets.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vpp-slaac-tap-premise.md` only (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Registered the `vpp-slaac-tap` scenario in `bgpScenarios` (`internal/le/test/deployment/vppifacebgp.go`) in commit `518d62a451`, selectable via `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface`.
+- Implemented the two-phase real-VPP v26.06 IPv6 Router Advertisement measurement in `internal/le/test/deployment/vppifacebgpslaac.go` (`proveSLAACTap`, `setupSLAACControlPeer`, `runSLAACPhaseA`, `runSLAACPhaseB`, `bgpSLAACFRRConfig`, and fail-closed parsers `parseVPPRACount`, `parseSNMP6Counter`, `parseVPPInterfaceRxPackets`, `linuxLinkAddrInPrefix`):
+  - Phase A enables and verifies `accept_ra=2`, `autoconf=1`, `disable_ipv6=0` on both VPP parent LCP tap `port0` and VLAN 100 LCP tap `port0.100` before and after the observation window, requires FRR `Icmp6OutRouterAdvertisements` delta >= 4, VPP `ip6-icmp-input` `"router advertisements received"` delta >= 4, and `tap2.100` `rx packets` delta >= 2, captures `vtysh show ipv6 nd ra-interfaces` and `vppctl show trace`, and fails with `AC-5:` `&bgpUnmet` if Linux `Icmp6InRouterAdvertisements` rises or either LCP tap learns a SLAAC address.
+  - Phase B brings up direct kernel controls `ctl1` and `ctl1.100` in the exact same `l.ze` container with `accept_ra=2`, `autoconf=1`, `disable_ipv6=0`, verifies Linux `Icmp6InRouterAdvertisements` rises and both devices learn global SLAAC addresses in `2001:db8:a3::/64` and `2001:db8:a4::/64`, and re-verifies `port0` and `port0.100` still hold zero SLAAC addresses.
+- Added unit tests in `internal/le/test/deployment/vppifacebgpslaac_test.go` (`TestParseVPPRACount`, `TestParseSNMP6Counter`, `TestParseVPPInterfaceRxPackets`, `TestLinuxLinkAddrInPrefix`, `TestVPPIfaceSelectionIncludesSLAACTap`).
+- Executed the live real-VPP v26.06 measurement on `Rex Claude` at commit `518d62a451` (`ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` -> `interop: [1/1] vpp-slaac-tap: pass (27s)`), confirming AC-6 and keeping `ze:backend "kernel"` on `autoconf` and `accept-ra`.
+
+### Bugs Found/Fixed
+- None. Implementation and live real-VPP v26.06 measurement passed without product defects.
+
+### Documentation Updates
+- `docs/research/vpp-deployment-reference.md`: preserved the 2026-12-24 RA `## Facts` row verbatim and appended a verified 2026-12-27 `## Facts` row citing `internal/le/test/deployment/vppifacebgpslaac.go` `proveSLAACTap` with exact Phase A and Phase B live counts and addresses from `ze-vpp-deployment:latest` at commit `518d62a451`.
+- `docs/features/interfaces.md`: updated "Receiving advertisements needs the kernel backend" with the real-VPP v26.06 (`vpp-slaac-tap`) parent + VLAN + same-container kernel control proof and added `<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->` (committed via hunk patch `tmp/session/2026-12-26-184624/scratch/vpp-slaac-interfaces.patch` so a concurrent session's VRF BGP hunk stays untouched).
+- `docs/architecture/testing/interop.md`: added `vpp-slaac-tap` to the `vpp-iface` scenarios table with `<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->` while preserving the design-checked `"Eleven more \`vpp-iface\` scenarios..."` sentence verbatim and adding a follow-on sentence describing `vpp-slaac-tap`.
+- `./le doc check all`: 0 findings across all edited files (`Source anchors`: 8196 code paths, 1066 packages, 533 website links, 0 hits on our files; `Documentation hierarchy is complete`; `Documentation coverage baseline check passed`; `Digest anchors`: 3238/3238 resolve; sandbox-only failure on sibling `../wiki` and `../gh-pages` directories outside workspace is verified by the main thread outside sandbox).
+- Public pages: `features/` (`none`: VPP SLAAC gate unchanged under AC-6); `docs/features/interfaces.md` (updated in Commit A via `hunks`); `website/` (`none`: `grep -ril "autoconf\|accept-ra\|vpp-slaac" website/` returned only historical 2026-08-31 news posts, JSON maps, and `website/use-cases/fttp-cpe/index.md` which is kernel-only); comparison (`none`: `grep -i "slaac\|accept-ra\|autoconf" docs/comparison.md website/compare/nos.md website/compare/bgp.md` returned zero hits).
+- Wiki pages left behind: `docs/features/interfaces.md` follow-on if mirrored in `../wiki` (confirmed by the main thread's `./le commit create` `wiki=` line outside sandbox).
+
+### Deviations from Plan
+- `Implementation Steps` phase 1 drafted the test name `TestLinuxLinkHasAddrInPrefix`; the `## TDD Test Plan` table and implemented test in `internal/le/test/deployment/vppifacebgpslaac_test.go` use `TestLinuxLinkAddrInPrefix` to match `linuxLinkAddrInPrefix`.
+- `docs/architecture/testing/interop.md` kept the literal sentence `"Eleven more \`vpp-iface\` scenarios run after those, each with a VPP of its own."` intact so the quoted binding statement in `## Design documents` (digest `e8b6a9608122`) stays valid, and added the `vpp-slaac-tap` table row and follow-on sentence immediately below.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Measure real VPP v26.06 IPv6 RA delivery to parent LCP tap (`port0`) with `accept_ra=2` and `autoconf=1` | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`proveSLAACTap`, `runSLAACPhaseA`) | Measured live on `Rex Claude` at `518d62a451`: `vpp_ra=1->5`, `linux_in_ra=0->0`, zero SLAAC addresses on `port0` |
+| Measure real VPP v26.06 IPv6 RA delivery to VLAN 100 LCP tap (`port0.100`) with `accept_ra=2` and `autoconf=1` | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`runSLAACPhaseA`) | Measured live on `Rex Claude` at `518d62a451`: `tap2_100_rx=4->9`, `linux_in_ra=0->0`, zero SLAAC addresses on `port0.100` |
+| Verify same-container kernel control learns SLAAC addresses on parent and VLAN from the same FRR sender | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`setupSLAACControlPeer`, `runSLAACPhaseB`) | Measured live on `Rex Claude` at `518d62a451`: `linux_in_ra=0->7`, `ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64`, `ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64` |
+| Record AC-6 verdict and keep `ze:backend "kernel"` gate on `autoconf` and `accept-ra` | Done | `docs/research/vpp-deployment-reference.md`, `docs/features/interfaces.md`, `docs/architecture/testing/interop.md` | Gate intact (`internal/component/iface/yang/ze-iface-conf.yang` `leaf autoconf` / `leaf accept-ra`; `test/parse/iface-vpp-rejects-ipv6-*.ci`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`runSLAACPhaseA`); live `vpp-slaac-tap` pass (27s) | `vpp_ra=1->5`, `linux_in_ra=0->0`, `port0` kept only static `2001:db8:77::1/64` and link-local |
+| AC-2 | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`setSLAACSysctls`, `verifySLAACSysctls`, `waitSNMP6Delta`, `waitVPPRADelta`, `waitVPPInterfaceRxDelta`) | `frr_out_ra=13->17`, `vpp_ra=1->5`, `tap2_100_rx=4->9`, `accept_ra=2`, `autoconf=1`, `disable_ipv6=0` verified before and after window |
+| AC-3 | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`runSLAACPhaseB`); live `vpp-slaac-tap` pass (27s) | Same `l.ze` container (`all.forwarding=0`): `linux_in_ra=0->7`, `ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64`, `ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64` |
+| AC-4 | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`runSLAACPhaseA`); live `vpp-slaac-tap` pass (27s) | `tap2_100_rx=4->9`, `port0.100` kept only static `2001:db8:79::1/64` and link-local |
+| AC-5 | Done (N/A branch — not triggered) | `internal/le/test/deployment/vppifacebgpslaac.go` (`slaacAC5LearnedUnmet`) | Fails closed with `AC-5:` `&bgpUnmet` if any RA reaches Linux or SLAAC address appears; Phase A stayed negative |
+| AC-6 | Done | `docs/research/vpp-deployment-reference.md`, `docs/features/interfaces.md`, `docs/architecture/testing/interop.md` | Gate preserved; verbatim real-VPP v26.06 counts and addresses recorded |
+| AC-7 | Done | `internal/le/test/deployment/vppifacebgpslaac_test.go`; `./le test unit pkg path ./internal/le/test/deployment/` | Unit tests pass locally on macOS without Docker (`exit 0`, 23.1s); live scenario uses existing `vpp-iface` Docker/image preflight |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseVPPRACount` | Done | `internal/le/test/deployment/vppifacebgpslaac_test.go` | Passed on macOS |
+| `TestParseSNMP6Counter` | Done | `internal/le/test/deployment/vppifacebgpslaac_test.go` | Passed on macOS |
+| `TestParseVPPInterfaceRxPackets` | Done | `internal/le/test/deployment/vppifacebgpslaac_test.go` | Passed on macOS |
+| `TestLinuxLinkAddrInPrefix` | Done | `internal/le/test/deployment/vppifacebgpslaac_test.go` | Passed on macOS |
+| `TestVPPIfaceSelectionIncludesSLAACTap` | Done | `internal/le/test/deployment/vppifacebgpslaac_test.go` | Passed on macOS |
+| `TestBackendGateIPv6Autoconf` | Done | `internal/component/config/backend_gate_test.go` | Existing test retained untouched under AC-6 |
+| `vpp-slaac-tap` interop scenario | Done | `internal/le/test/deployment/vppifacebgpslaac.go` (`proveSLAACTap`) | Passed live on `Rex Claude` at `518d62a451` (27s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/test/deployment/vppifacebgp.go` | Done | Landed in `518d62a451`; registered `vpp-slaac-tap` in `bgpScenarios` |
+| `internal/le/test/deployment/vppifacebgpslaac.go` | Done | Landed in `518d62a451`; two-phase measurement and parsers |
+| `internal/le/test/deployment/vppifacebgpslaac_test.go` | Done | Landed in `518d62a451`; 5 unit tests |
+| `docs/research/vpp-deployment-reference.md` | Done | Added verified 2026-12-27 `## Facts` row |
+| `docs/architecture/testing/interop.md` | Done | Added `vpp-slaac-tap` table row and source anchor |
+| `docs/features/interfaces.md` | Done | Updated "Receiving advertisements needs the kernel backend" (committed via `hunks` patch) |
+
+### Audit Summary
+- **Total items:** 20 (4 task requirements, 7 ACs, 7 TDD tests/scenarios, 6 files — counted uniquely across sections)
+- **Done:** 20
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 minor documentation/naming deviations recorded in Deviations from Plan
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Measure whether VPP v26.06 delivers IPv6 RAs to parent (`port0`) and VLAN (`port0.100`) LCP taps with `accept_ra=2` and `autoconf=1` | Live real-VPP v26.06 deployment interop scenario | `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` on `Rex Claude` at `518d62a451` (`ze-vpp-deployment:latest`): `interop: [1/1] vpp-slaac-tap: pass (27s)`; Phase A `frr_out_ra=13->17`, `vpp_ra=1->5`, `tap2_100_rx=4->9`, `linux_in_ra=0->0`, `accept_ra=2`/`autoconf=1`/`disable_ipv6=0` verified before and after on `port0` and `port0.100`, zero SLAAC addresses learned |
+| Eliminate false negatives via a same-container kernel control (`ctl1`, `ctl1.100`) | Live real-VPP v26.06 deployment interop scenario | Same run Phase B in `l.ze` (`all.forwarding=0`): `linux_in_ra=0->7`, `ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64`, `ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64` while `port0` and `port0.100` still held zero SLAAC addresses |
+| Keep and document the proven `ze:backend "kernel"` refusal gate (AC-6) | Unit tests + `.ci` fixtures + docs | `internal/component/iface/yang/ze-iface-conf.yang` (`leaf autoconf`, `leaf accept-ra`), `TestBackendGateIPv6Autoconf`, `test/parse/iface-vpp-rejects-ipv6-{autoconf,accept-ra,autoconf-vlan}.ci`, `docs/research/vpp-deployment-reference.md`, `docs/features/interfaces.md`, `docs/architecture/testing/interop.md` |
+| Pure parsers and scenario wiring remain tested without Docker | Scoped unit test suite | `./le test unit pkg path ./internal/le/test/deployment/` (`exit 0, 1 package ok, ran 23.1s, test time 20.139s`) covering `TestParseVPPRACount`, `TestParseSNMP6Counter`, `TestParseVPPInterfaceRxPackets`, `TestLinuxLinkAddrInPrefix`, `TestVPPIfaceSelectionIncludesSLAACTap`, `TestEveryBGPScenarioIsComplete`, `TestBGPLabContainers` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | AC-6 completely resolved the VPP v26.06 SLAAC premise; future VPP multicast control-packet RX support is already tracked independently outside this spec's scope | `plan/post-release/features/spec-dataplane-seams-4-control-packet-rx.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-slaac-tap-premise-7ac6227b-0a8b-4039-926e-a224b10d7773.md` |
+| `./le spec review check` | `review_gate: OK (3 code files, clean, hashes match tmp/review/vpp-slaac-tap-premise-7ac6227b-0a8b-4039-926e-a224b10d7773.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, style+design-docs (all 7 `docs/contributing/ze-go-style.md` checks + 37 design rows), spec-completeness (`/ze-review-spec`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | CLEAN | 0 BLOCKER, 0 ISSUE across commit `518d62a451` and Phase 3 docs; 1 non-blocking NOTE (`Implementation Steps` phase 1 drafted `TestLinuxLinkHasAddrInPrefix` vs `TestLinuxLinkAddrInPrefix` in `## TDD Test Plan` and `vppifacebgpslaac_test.go`, recorded in Deviations) | `internal/le/test/deployment/vppifacebgp*.go`, `docs/research/vpp-deployment-reference.md`, `docs/architecture/testing/interop.md`, `docs/features/interfaces.md` | No code fix required |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/test/deployment/vppifacebgp.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 12124 26 Dec 23:57 internal/le/test/deployment/vppifacebgp.go` |
+| `internal/le/test/deployment/vppifacebgpslaac.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 21256 27 Dec 00:17 internal/le/test/deployment/vppifacebgpslaac.go` |
+| `internal/le/test/deployment/vppifacebgpslaac_test.go` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 9429 26 Dec 23:58 internal/le/test/deployment/vppifacebgpslaac_test.go` |
+| `docs/research/vpp-deployment-reference.md` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 132094 27 Dec 00:36 docs/research/vpp-deployment-reference.md` |
+| `docs/architecture/testing/interop.md` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 609187 27 Dec 00:36 docs/architecture/testing/interop.md` |
+| `docs/features/interfaces.md` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 180007 27 Dec 00:36 docs/features/interfaces.md` |
+| `test/parse/iface-vpp-rejects-ipv6-{autoconf,accept-ra,autoconf-vlan}.ci` | Yes | `ls -la`: all 3 files present (1247B, 1090B, 851B) and read directly |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Parent `port0` LCP tap RA counter and address verdict with `accept_ra=2`, `autoconf=1` | `vppifacebgpslaac.go` `runSLAACPhaseA`; live `Rex Claude` run at `518d62a451`: `vpp_ra=1->5`, `linux_in_ra=0->0`, `port0` holds only static `2001:db8:77::1/64` and link-local |
+| AC-2 | Independent FRR transmit, VPP receive on parent+VLAN, and before/after sysctl readback | `vppifacebgpslaac.go` `setSLAACSysctls`, `verifySLAACSysctls`, `waitSNMP6Delta`, `waitVPPRADelta`, `waitVPPInterfaceRxDelta`; live run: `frr_out_ra=13->17`, `vpp_ra=1->5`, `tap2_100_rx=4->9`, `accept_ra=2`/`autoconf=1`/`disable_ipv6=0` before & after |
+| AC-3 | Same-container kernel control learns SLAAC addresses on `ctl1` and `ctl1.100` | `vppifacebgpslaac.go` `runSLAACPhaseB`; live run: `linux_in_ra=0->7`, `ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64`, `ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64` |
+| AC-4 | VLAN `port0.100` LCP tap verdict beside parent | `vppifacebgpslaac.go` `runSLAACPhaseA`; live run: `tap2_100_rx=4->9`, `port0.100` holds only static `2001:db8:79::1/64` and link-local |
+| AC-5 | Positive-result reversal branch fails closed if RAs reach Linux | `vppifacebgpslaac.go` `slaacAC5LearnedUnmet` + `linuxRAAfter > linuxRABefore` check returns `AC-5:` `&bgpUnmet`; not triggered |
+| AC-6 | Negative-result documentation and preserved `ze:backend "kernel"` gate | `git diff` verified on `docs/research/vpp-deployment-reference.md`, `docs/architecture/testing/interop.md`, and hunk in `docs/features/interfaces.md`; `TestBackendGateIPv6Autoconf` in `internal/component/config/backend_gate_test.go` |
+| AC-7 | Unit tests pass without Docker; live scenario uses `vpp-iface` preflight | `./le test unit pkg path ./internal/le/test/deployment/` passed locally on macOS (`exit 0`, 23.1s); `./le go style check path` returned `go style: OK` on all 3 Go files |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` -> `selectVPPIfaceScenarios` -> `proveBGPScenario` -> `(*bgpLab).proveSLAACTap` | N/A (deployment interop scenario; unit selection tested by `TestVPPIfaceSelectionIncludesSLAACTap`, `TestEveryBGPScenarioIsComplete`, `TestBGPLabContainers`; live pass on `Rex Claude` in 27s) | Yes |
+| `ze config validate -` rejecting `ipv6 { autoconf true; }` on `backend vpp` | `test/parse/iface-vpp-rejects-ipv6-autoconf.ci` (read directly: asserts `exit=1` and `/interface/ethernet/eth0/unit/0/ipv6/autoconf`) | Yes |
+| `ze config validate -` rejecting `ipv6 { accept-ra 2; }` on `backend vpp` | `test/parse/iface-vpp-rejects-ipv6-accept-ra.ci` (read directly: asserts `exit=1` and `/interface/ethernet/eth0/unit/0/ipv6/accept-ra`) | Yes |
+| `ze config validate -` rejecting VLAN `unit 100` `ipv6 { autoconf true; }` on `backend vpp` | `test/parse/iface-vpp-rejects-ipv6-autoconf-vlan.ci` (read directly: asserts `exit=1` and `/interface/ethernet/eth0/unit/100/ipv6/autoconf`) | Yes |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface` ran on `Rex Claude` against `ze-vpp-deployment:latest` at `518d62a451` and passed (`27s`) |
+| A-2 | confirmed | Phase A verified `frr_out_ra=13->17`, `vpp_ra=1->5`, `tap2_100_rx=4->9`, `linux_in_ra=0->0`, and `accept_ra=2`/`autoconf=1`/`disable_ipv6=0` before and after on `port0` and `port0.100` |
+| A-3 | confirmed | Phase B in the same `l.ze` container (`all.forwarding=0`) verified `linux_in_ra=0->7`, `ctl1=2001:db8:a3:0:bcad:beff:fef2:70b6/64`, and `ctl1.100=2001:db8:a4:0:bcad:beff:fef2:70b6/64` |
+| A-4 | confirmed | Parent (`port0`) and VLAN 100 (`port0.100`) behaved identically: VPP received frames on `tap2.100` (`4->9`) while neither LCP tap learned a SLAAC address |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/research/vpp-deployment-reference.md` (`## Facts` 2026-12-27 row) | `internal/le/test/deployment/vppifacebgpslaac.go` `proveSLAACTap`; `./le doc check all` (0 anchor/facts issues on file) | Yes |
+| `docs/features/interfaces.md` ("Receiving advertisements needs the kernel backend") | `internal/le/test/deployment/vppifacebgpslaac.go` `proveSLAACTap`; `internal/component/iface/yang/ze-iface-conf.yang` `leaf autoconf`, `leaf accept-ra`; hunk patch at `tmp/session/2026-12-26-184624/scratch/vpp-slaac-interfaces.patch` | Yes |
+| `docs/architecture/testing/interop.md` (`vpp-slaac-tap` row + anchor) | `internal/le/test/deployment/vppifacebgp.go` `bgpScenarios`; `internal/le/test/deployment/vppifacebgpslaac.go` `proveSLAACTap`; `./le doc check all` (0 hits on file) | Yes |
+| Non-applicable categories (features, config syntax, CLI, API, plugins, wire format, comparison, website) | `grep -i "slaac\|accept-ra\|autoconf" docs/comparison.md website/compare/nos.md website/compare/bgp.md` (0 hits); `grep -ril "autoconf\|accept-ra\|vpp-slaac" website/` (kernel-only `fttp-cpe` + historical 2026-08-31 news); `git grep "vpp-slaac-tap-premise"` (self-only, 0 external citers) | Yes |
