@@ -6,9 +6,9 @@
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ipsec |
-| Release reason | RFC 4301 Section 4.4.1 asks every SPD for a final DISCARD entry. Ze installs one in each XFRM SPD the IKE engine owns, and in no other SPD: the VPP SPDs and the kernel SPD that holds the OSPFv3 RFC 4552 manual-key entries carry none. The requirement is a SHOULD of an RFC Ze implements, and the VPP IPsec backend is itself post-release (`plan/post-release/features/spec-ipsec-vpp-policy-interface.md`, by Thomas's ruling of 2026-11-20; no operator can select it before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands), so the work is owed after the first release. |
+| Release reason | RFC 4301 Section 4.4.1 asks every SPD for a final DISCARD entry. Ze installs one in each XFRM SPD the IKE engine owns, and in no other SPD: the VPP SPDs and the kernel SPD that holds the OSPFv3 RFC 4552 manual-key entries carry none. The requirement is a SHOULD of an RFC Ze implements, and the VPP IPsec backend is itself post-release (`spec-ipsec-vpp-policy-interface`, closed; by Thomas's ruling of 2026-11-20 no operator can select it before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands), so the work is owed after the first release. |
 | RFC gaps | RFC4301-4.4.1-3, RFC4301-5.2-1, RFC4301-5.2-9 |
-| Depends | spec-ipsec-spd-selection, closed (it built the XFRM node-wide and per-interface final entries this spec extends; their design is `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`); `plan/post-release/features/spec-ipsec-vpp-policy-interface.md` (owns the VPP interface an SPD binds to: the `vpn ipsec interface` leaf, by Thomas's ruling of 2026-11-20) |
+| Depends | spec-ipsec-spd-selection, closed (it built the XFRM node-wide and per-interface final entries this spec extends; their design is `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`); `spec-ipsec-vpp-policy-interface`, closed (bound Ze's VPP SPD to the `vpn ipsec interface` leaf, by Thomas's ruling of 2026-11-20) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-08 |
@@ -142,7 +142,7 @@ paths the `{gap}` on `RFC4301-5.2-1` and `RFC4301-5.2-9` names.
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|-----------------------|
 | R-1 | A node-wide DISCARD installed for OSPFv3 alone drops all cleartext traffic on the box | Any non-OSPF test traffic fails with OSPFv3 IPsec configured | The design scopes the OSPF final entry to what the OSPF SPD covers (interface plus protocol 89, or the `unmatched` disposition), and states the RFC reading |
-| R-2 | The OSPF installer's kernel ifindex reaches VPP as a `sw_if_index` (`SPParams.IfIndex` comment) | A VPP final entry on the wrong interface | Depends on `spec-ipsec-vpp-policy-interface.md`; until then the OSPF final entry is XFRM-only and VPP refuses as today |
+| R-2 | The OSPF installer's kernel ifindex reaches VPP as a `sw_if_index` (`SPParams.IfIndex` comment) | A VPP final entry on the wrong interface | Depends on `spec-ipsec-vpp-policy-interface` (closed, which now refuses non-zero `SPParams.IfIndex` upfront in `vppRefuseKernelIfIndex`); until OSPF supports VPP, the OSPF final entry is XFRM-only and VPP refuses as today |
 | R-3 | A final entry left behind after Close or release | XFRM or VPP readback lists a Ze catch-all with no other Ze entry | Install first, release last, as `interfaceSPDCatchAll` does; a release test |
 
 ## Blast Radius
@@ -151,7 +151,7 @@ paths the `{gap}` on `RFC4301-5.2-1` and `RFC4301-5.2-9` names.
 |----------|--------|
 | What breaks if this is wrong? | Cleartext traffic dropped on a VPP box or an OSPFv3-IPsec box, or traffic left unprotected |
 | How is it reverted? | Single commit revert |
-| Who else touches this path? | spec-ipsec-spd-selection, closed (XFRM SPDs), `spec-ipsec-vpp-policy-interface.md` (VPP interface index), the OSPF plugin |
+| Who else touches this path? | spec-ipsec-spd-selection, closed (XFRM SPDs), `spec-ipsec-vpp-policy-interface`, closed (VPP WAN SPD binding), the OSPF plugin |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

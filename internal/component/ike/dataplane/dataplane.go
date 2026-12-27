@@ -541,32 +541,28 @@ type SPParams struct {
 	UpperProto uint8
 	// IfIndex is the interface index of the policy selector IN THE FORWARDING PLANE
 	// THE BACKEND PROGRAMS. On Linux that is the kernel index (XFRM sel.ifindex, the
-	// outbound oif / inbound iif); the VPP backend reads the same field as a VPP
-	// sw_if_index (vppPolicyInterface, vpp_policy.go).
+	// outbound oif / inbound iif). The VPP backend NEVER reads IfIndex as a VPP
+	// sw_if_index: it binds its one SPD to the WAN interface named by
+	// SetPolicyInterface (`vpn ipsec interface`), routes IfIndex 0 there
+	// (vppPolicyInterface, vpp_policy.go), and refuses any non-zero IfIndex upfront
+	// (vppRefuseKernelIfIndex, vpp_policy.go) so a Linux kernel ifindex from
+	// buildIPsecPolicies (plugins/ospf/ipsec_install.go) or xfrmInterfaceExemptions
+	// (engine/unmatched_xfrm_interface.go) never reaches VPP.
 	//
-	// THE TWO READINGS DO MEET, and the hazard is on the PRODUCER side.
-	// defaultDataplaneSource (plugins/ospf/ipsec_install.go) returns whatever backend is
-	// already loaded and falls back to xfrm only when none is. So with the private
-	// ze.test.ike.dataplane=vpp override set, the OSPF installer hands its KERNEL
-	// ifindex (buildIPsecPolicies) to the VPP backend, which reads it as a sw_if_index
-	// and names a different interface.
-	//
-	// Four refusals keep that inert today, and NONE of them is about the index.
+	// Four additional VPP checks keep OSPF manual-key policies closed too:
 	// buildIPsecPolicies emits SADirOut, SADirIn and SADirFwd. spdEntry (vpp_policy.go)
 	// refuses the SADirFwd one on its direction, before the mode is read. vppProtectMode
 	// (vpp_policy.go) refuses the other two for their transport mode. vppUnsupportedSA
 	// (vpp.go) refuses the SA all three protect with for its unset Dir. Even after
 	// vppProtectMode, buildIPsecPolicies leaves SAID at 0 while SPActionProtect is the
 	// zero value of SPParams.Action, so spdEntry also refuses every OSPF policy on
-	// SAID 0. Widening those checks makes the mismatch reachable, and supplying a VPP
-	// interface is what plan/post-release/features/spec-ipsec-vpp-policy-interface.md is for.
+	// SAID 0.
 	//
 	// RFC 4552 §6 interface-based selectors: a non-zero value scopes the policy to a
 	// single interface so a plain non-IPsec OSPFv3 interface on the same node keeps
 	// passing OSPF unprotected. It is distinct from IfID (the XFRM if_id /
 	// XFRMA_IF_ID used by IKE to bind an SA to an xfrm interface device). IKE leaves
-	// IfIndex 0 (node-wide), byte-identical. A backend with no node-wide policy
-	// database MUST reject a zero rather than pick an interface for the caller.
+	// IfIndex 0 (node-wide on XFRM, bound WAN SPD on VPP), byte-identical on XFRM.
 	IfIndex int
 
 	// TunnelSrc and TunnelDst are the tunnel endpoints of the policy template. They

@@ -7,7 +7,7 @@
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Real-VPP dual-form evidence gates optional operator-selectable VPP, not shipped XFRM. Thomas brought this spec into the first release on 2026-11-20 (his decision 2) and reversed that the same day by ruling "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release": this spec depends on that one, so it returns to post-release with it. VPP IPsec is not a first-release feature; no operator can select VPP before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands, so the XFRM-only release stands. |
-| Depends | plan/post-release/features/spec-ipsec-vpp-policy-interface.md |
+| Depends | spec-ipsec-vpp-policy-interface (closed) |
 | Phase | 5/5 (inherited sequence, not completion) |
 | Updated | 2026-11-20 |
 
@@ -41,7 +41,7 @@ design.
 
 - [ ] `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md` - the parent: AC-5's origin, the 2026-09-05 "MEASURE IT" ruling
   → Constraint: a refusal does not replace the measurement
-- [ ] `plan/post-release/features/spec-ipsec-vpp-policy-interface.md` - the dependency: AC-1..AC-5, the WAN-interface ruling, ruling 3a found unworkable and C-4 decided "B" (the VPP patch 0106)
+- [ ] `spec-ipsec-vpp-policy-interface` (closed) - the prerequisite: AC-1..AC-10, the WAN-interface ruling, ruling 3a found unworkable and C-4 decided "B" (VPP patches 0106 and 0109)
   → Constraint: no IKE policy reaches VPP until that spec lands
 - [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - "Both ESP forms on one inbound state", "Decisions"
 - [ ] `docs/architecture/testing/interop.md` - the real VPP proof scenarios the evidence run carries

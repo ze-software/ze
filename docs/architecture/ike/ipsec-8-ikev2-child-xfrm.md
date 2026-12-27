@@ -981,9 +981,8 @@ a bypass when the kernel advertises capability bit 3.
 
 **An operator SPD entry on VPP binds to every interface Ze's SPD is attached
 to.** Thomas decided this on 2026-11-20. It is the same node-wide meaning the
-entry has on XFRM. The VPP backend installs no operator entries today, so this is
-owed work, not a description of the current backend. The next decision names the
-interface that SPD is attached to.
+entry has on XFRM. The next decision names the interface that SPD is attached
+to.
 
 **On VPP, Ze's one SPD is bound to the interface `vpn ipsec interface` names.**
 Thomas decided this on 2026-11-20, in his words "reuse the existing IPsec WAN
@@ -998,9 +997,14 @@ loopback. XFRM is unchanged: its SPD is node-wide and IKE leaves `SPParams.IfInd
 0 there, so the VPP interface does not travel in that field, which the XFRM backend
 reads as `sel.ifindex` and `childStateScope` copies into the SA state scope. The
 same day Thomas chose to build this interface model rather than refuse operator
-entries on VPP until it exists. None of this is built yet: `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`
-owns it, after the release (Thomas's ruling of the same day), and until it lands `vppPolicyInterface` refuses every policy IKE produces
-("SPD dispositions").
+entries on VPP until it exists. Implemented under `spec-ipsec-vpp-policy-interface`
+(`SetPolicyInterface`, `vppPolicyInterface`, `verifyPolicyInterface`,
+`applyPolicyInterface`, `reconcileSPDPolicies`, "SPD dispositions" below); VPP
+IPsec stays reachable only through `ze.test.ike.dataplane` until
+`plan/post-release/features/spec-ipsec-dataplane-selector.md` lands.
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- SetPolicyInterface, vppPolicyInterface -->
+<!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyPolicyInterface -->
+<!-- source: internal/component/ike/engine/apply.go -- applyPolicyInterface -->
 
 **On VPP, Ze itself discards inbound cleartext that matches an inbound PROTECT or
 DISCARD entry; the inbound ACL Thomas ruled for it is unworkable as stated.**
@@ -1010,8 +1014,8 @@ requires the discard ("If there is a match and the packet is to be discarded or
 bypassed, do so."), and VPP's SPD does not perform it: on a real VPP v26.06,
 cleartext matching an inbound PROTECT, DISCARD or BYPASS entry on a bound
 interface was forwarded unjudged, because `ipsec4-input-feature` examines only
-ESP, AH and IKE's UDP ports (measured, `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`,
-"Outcome of the first task"). The ruling derives the ACL from those inbound entries
+ESP, AH and IKE's UDP ports (measured in `spec-ipsec-vpp-policy-interface` on
+2026-11-20; see `## Facts` above and `docs/architecture/testing/interop.md`). The ruling derives the ACL from those inbound entries
 on the interface `vpn ipsec interface` names, the one its VPP SPD is bound to (the
 decision above), to share one owner with the VPP firewall backend
 (`internal/plugins/firewall/vpp`), which writes an interface's whole ACL vector with
@@ -1019,7 +1023,7 @@ decision above), to share one owner with the VPP firewall backend
 alternatives were set aside: keeping VPP IPsec unselectable until such enforcement
 exists, and VPP's route-based mode (an ipip tunnel with `tunnel protect`), which
 brings no RFC 4301 inbound policy either. **The mechanism was found unworkable as
-stated on 2026-11-20, and the alternatives are with Thomas:** in VPP's SPD mode the
+stated on 2026-11-20, and Thomas decided option B below instead:** in VPP's SPD mode the
 packet ESP decryption yields re-enters `ip4-unicast` on the WAN interface with its
 receive interface unchanged and no decrypted flag (`esp_decrypt.c`, v26.06), so an
 input ACL that denies a PROTECT selector also drops the tunnel traffic that entry
@@ -1028,13 +1032,13 @@ DISCARD entry is dropped, BYPASS passes, and ESP, IKE and decrypted tunnel traff
 are unaffected. Following the ruling, Thomas brought the real-VPP ESP dual-form
 proof and the operator dataplane selector into the first release, and he reversed
 that the same day: "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be
-done after the release". The policy-interface spec, the ESP dual-form proof
+done after the release". `spec-ipsec-vpp-policy-interface`, the ESP dual-form proof
 (`plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md`) and the selector
 (`plan/post-release/features/spec-ipsec-dataplane-selector.md`), which both depend
-on it, are post-release work. VPP IPsec is not a first-release feature: no operator
+on it, stayed post-release work. VPP IPsec is not a first-release feature: no operator
 can select the VPP backend before the selector lands, so the release ships XFRM
-only. The design rulings on this page stand.
-`plan/post-release/features/spec-ipsec-vpp-policy-interface.md` owns the outcome.
+only. The design rulings on this page stand; `spec-ipsec-vpp-policy-interface`
+implemented the outcome via VPP patches `0106` and `0109` below.
 
 **On VPP, the inbound cleartext verdict comes from a patch to VPP that Ze
 carries: decryption marks the packet, and IPsec input judges unmarked cleartext
@@ -1046,8 +1050,9 @@ cleartext against the SPD: drop on protect or discard, pass on bypass. This is
 RFC 4301's own model, done where VPP actually knows what was decrypted." The
 earlier rulings stand: one Ze SPD per VPP backend, bound to the `vpn ipsec
 interface` WAN interface, and the VPP firewall backend stays the only owner of
-interface ACLs, so IPsec writes no ACL. The patch is
+interface ACLs, so IPsec writes no ACL. The patches are
 `third_party/vpp-patches-v26.06/0106-ipsec-judge-unprotected-inbound-traffic.patch`
+and `third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch`
 (Apache-2.0, against VPP v26.06; `third_party/vpp-patches-v26.06/README.md`).
 The policy-mode `esp4/esp6/ah4/ah6-decrypt` nodes set a new buffer flag,
 `VNET_BUFFER_F_IPSEC_DECRYPTED`, on the packet they hand back to IP input on
@@ -1056,14 +1061,17 @@ and clear it on every packet, pass a marked one, and match an unmarked packet
 that is not ESP, AH or IKE over the BYPASS and DISCARD entries and the
 selectors of the PROTECT entries, highest priority first: BYPASS passes,
 DISCARD and PROTECT drop, each with its own counter, and no match passes as
-before, because Ze's catch-all discard is an entry of its own. The real-VPP
-deployment run boots VPP built with the patch (`./le build vpp deployment`,
-loaded from the image cache, never built by the run) and its cleartext proof
-(`docs/architecture/testing/interop.md`, "Real VPP cleartext proof") holds the
-three cleartext frames and a frame the SA decrypts to that verdict. Built and
-run on 2026-11-20 (`584dd88aa0`): green on the patched image, and red at the
-PROTECT cleartext frame on upstream VPP v26.06; the evidence is in the C-4 table
-of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
+before, because Ze's catch-all discard is an entry of its own. Patch `0109`
+further enforces L4 protocol and port matching on inbound BYPASS and DISCARD
+entries in priority order (DISCARD wins ties), classifies RFC 3948 UDP 4500
+packets (NAT-T keepalive and zero-marker IKE vs non-zero-SPI ESP-in-UDP), and
+excludes BYPASS and DISCARD from `ipsec4_in_spd_hash_tbl`. The real-VPP
+deployment run boots VPP built with the patches (`./le build vpp deployment`,
+loaded from the image cache, never built by the run) and its cleartext and AC-10
+proof (`docs/architecture/testing/interop.md`, "Real VPP IPsec, cleartext, and
+AC-10 inbound proof") verifies all 14 frames green on the patched image and red
+at the PROTECT cleartext frame on upstream VPP v26.06 (implemented under
+`spec-ipsec-vpp-policy-interface`).
 
 **A catch-all that fails to install at boot follows the start-up rule.** Thomas
 decided this on 2026-11-20: owner decision 3 of 2026-11-19 (install what it can,
@@ -1564,8 +1572,12 @@ as a missing-OS stub: constrained non-TCP/UDP/SCTP selectors
 (`ErrPolicyInterfaceUnresolvable`, `ErrPolicyInterfaceSPDConflict`), VPP API
 errors, and `ErrNotSupported` all fail reload (`reconcileSPDPolicies`) and
 follow the install-log-doctor start-up rule (`installSPDPoliciesAtStart`).
-Inbound BYPASS/DISCARD protocol and port matching on VPP remains tracked under
-AC-10 of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
+Inbound BYPASS/DISCARD protocol and port matching on VPP (including RFC 3948
+UDP 4500 classification, priority ordering with DISCARD winning ties, and
+exclusion from `ipsec4_in_spd_hash_tbl`) is enforced by VPP patch `0109`
+(`third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch`,
+`third_party/vpp-patches-v26.06/README.md`), proven live by
+`TestVPPRealCleartextProbe` (`docs/architecture/testing/interop.md`).
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface, SetPolicyInterface, ensureIKEBypass -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart, spdPlatformUnavailable -->
 <!-- source: internal/component/ike/engine/child.go -- isXFRMUnsupported -->
@@ -1632,10 +1644,11 @@ Error and `ze doctor` reports the catch-all not in force (the decision
 Only a start with no dataplane loaded is refused. The one bypass neither installed nor refused is on a backend whose
 `CatchAllSupported` answers `dataplane.ErrNoNodeWideSPD` (VPP), one of the two open gaps on
 RFC4301-5.2-1 and RFC4301-5.2-9. On upstream VPP no inbound entry judges cleartext
-at all, catch-all or not, because VPP's SPD never examines it. Ze owes that verdict
-itself, through the VPP patch it carries (Decisions, option B; built and proven
-on real VPP on 2026-11-20, not yet reachable by an operator), and
-`plan/post-release/features/spec-ipsec-vpp-policy-interface.md` owns it.
+at all, catch-all or not, because VPP's SPD never examines it. Ze provides that
+verdict through VPP patches `0106` and `0109` (Decisions, option B; built and
+proven on real VPP, `third_party/vpp-patches-v26.06/README.md`, implemented
+under `spec-ipsec-vpp-policy-interface`; VPP stays behind `ze.test.ike.dataplane`
+until `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands).
 
 The catch-all sits at if_id 0, and a `vti bind` peer's Child SA policies sit at
 its XFRM interface's if_id (`resolveIfID`). Linux keeps one database per if_id

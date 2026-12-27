@@ -9,7 +9,7 @@
 | Release reason | Thomas ruled on 2026-11-20, reversing that day's placement of this spec in the release: "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release". VPP IPsec is not a first-release feature. An operator SPD entry (`vpn ipsec policy`) on the VPP dataplane is still accepted and never installed (`vppPolicyInterface` refuses its interface index 0 and `reconcileSPDPolicies` reads that refusal as a platform with no dataplane), but no operator can select the VPP backend before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands: VPP is reachable only through the private test override `ze.test.ike.dataplane`. So the XFRM-only release stands, and this work is owed after it. The work done while the spec was in release scope stays done and is recorded below: the rulings (the WAN interface leaf, 3a found unworkable, B the VPP patch 0106), the first-task measurement, the inbound-reversal fix (AC-9, `50c7c86321`), and the patch with its real-VPP proof (`584dd88aa0`, evidence in the C-4 table, `755dfadb62`) |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 4/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -519,9 +519,9 @@ governing RFC 3948, RFC 4301, and RFC 7296 checklist requirements.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine to dataplane backend | The new backend-level call carrying the interface name; `InstallPolicy` with `IfIndex` 0 | No |
-| Dataplane to iface | `iface.ResolveVPPIndex` | No |
-| Dataplane to VPP | `ipsec_interface_add_del_spd`, `ipsec_spd_entry_add_del_v2` (GoVPP binary API) | No |
+| Engine to dataplane backend | `Dataplane.RequiresPolicyInterface` and `SetPolicyInterface(name)`; `InstallPolicy` with `IfIndex` 0 | Yes (`TestVPPChildSAPolicyLandsInTheWANSPD`, `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN`) |
+| Dataplane to iface | `iface.ResolveVPPIndex` and `iface.Addresses` (`vpp_policy.go`) | Yes (`TestVPPSPDBindsToTheIPsecWANInterface`, live real-VPP `TestVPPRealDataplaneInstalls` and `TestVPPRealCleartextProbe`) |
+| Dataplane to VPP | `ipsec_interface_add_del_spd`, `ipsec_spd_entry_add_del_v2`, `ipsec_spd_dump`, `ipsec_sa_v3_dump` (GoVPP binary API) | Yes (live real-VPP v26.06 `./le test deployment vpp scenario ipsec`, `E2=0` at `fdc5a7388f`) |
 
 ### Changed-Wire Census
 
@@ -558,8 +558,8 @@ governing RFC 3948, RFC 4301, and RFC 7296 checklist requirements.
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | VPP's inbound SPD judges cleartext arriving on a bound interface | RFC 4301 Section 5.2; contradicted by a read of `ipsec_input.c` | 5a cannot be met for inbound cleartext; back to Thomas | First task, a real-VPP measurement | broken (measured 2026-11-20; Thomas ruled 3a, found unworkable as stated, then decided C-4 option B: VPP patch `0106`, proven live at `584dd88aa0`; AC-10 extends it to inbound BYPASS/DISCARD L4 matching) |
-| A-2 | Ze is the only writer of an SPD on the WAN interface | the appliance runs Ze's VPP | a bind is refused | AC-7's test against a pre-bound interface | unvalidated |
-| A-3 | `iface.ResolveVPPIndex` answers in the IKE engine's process | `engine/register.go` declares `RunsInProcessOnly: true`; `fib/vpp` and `static` call `ResolveVPPIndex`; `resolveInterfaceAddr` calls `iface.Addresses` in the daemon | the backend must get the index another way | a unit test with the vpp iface backend loaded, and the real-VPP run | unvalidated |
+| A-2 | Ze is the only writer of an SPD on the WAN interface | the appliance runs Ze's VPP | a bind is refused | AC-7's test against a pre-bound interface | confirmed (`TestVPPSPDBindsToTheIPsecWANInterface` proves `VNET_API_ERROR_SYSCALL_ERROR_2` returns `opererr` wrapping `ErrPolicyInterfaceSPDConflict` naming the interface while preserving the prior binding; `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN` proves reload refuses and startup logs/reports `doctor-ipsec-spd-interface-conflict`) |
+| A-3 | `iface.ResolveVPPIndex` answers in the IKE engine's process | `engine/register.go` declares `RunsInProcessOnly: true`; `fib/vpp` and `static` call `ResolveVPPIndex`; `resolveInterfaceAddr` calls `iface.Addresses` in the daemon | the backend must get the index another way | a unit test with the vpp iface backend loaded, and the real-VPP run | confirmed (live on real VPP v26.06 at `fdc5a7388f`: `TestVPPRealDataplaneInstalls` resolved `loop0` -> `sw_if_index 1` and `loop1` via live `iface.ResolveVPPIndex` through `internal/plugins/iface/vpp`, and `TestVPPRealCleartextProbe` resolved `pg1` -> `sw_if_index 3`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -679,6 +679,16 @@ governing RFC 3948, RFC 4301, and RFC 7296 checklist requirements.
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived by `./le spec citation anchors spec plan/post-release/features/spec-ipsec-vpp-policy-interface.md` before implementation |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/ipsec.md` |
+
+### Public Pages
+
+| Surface | Pages | Action / Search |
+|---------|-------|-----------------|
+| `features/` | `features/ikev2-engine.md`, `features/ipsec-data-model.md` | Checked against diff: neither claims VPP IPsec is operator-selectable; VPP stays behind private test override `ze.test.ike.dataplane=vpp` until `spec-ipsec-dataplane-selector` lands |
+| `docs/guide/` | `docs/guide/ipsec.md` | Updated in `c9203176c1` (lines 1858-1875, 3248-3256) for VPP WAN SPD binding, operator SPD installation, and ICMP selector refusal |
+| `website/` | none | Grep `website/` for `ipsec`/`VPP` confirms no website page claims VPP IPsec behavior changed; `no-news` carried on Commit B |
+| `docs/comparison.md` | none | Grep `docs/comparison.md` confirms no VPP IPsec row contradicted |
+| `../wiki/` | `ipsec.md` | Left behind until next wiki sync (follows edited `docs/guide/ipsec.md`; confirmed by `./le doc pages list spec ipsec-vpp-policy-interface`) |
 
 ## Owed on the first touch of `dataplane.go`: the `SPParams.IfIndex` comment under-counts
 
@@ -911,3 +921,186 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-ipsec-vpp-policy-interface.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **VPP v26.06 patch `0109` (AC-10, `5ffe78c429`):** Added `third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch` and documented it in `third_party/vpp-patches-v26.06/README.md` so `ipsec_input_policy_match` and `ipsec6_input_policy_match` enforce `ipsec_input_policy_l4_match` on inbound BYPASS/DISCARD in priority order (DISCARD wins ties), classify RFC 3948 / RFC 7296 §2.23 UDP 4500 packets (len 9 `0xff` keepalive and zero 4-byte marker as IKE UDP 4500 with `ports_known = 1`; non-zero 4-byte SPI as `IP_PROTOCOL_IPSEC_ESP` with `ports_known = 0`; truncated/malformed dropped with bounds checks before every read), exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl`, and give IPv6 AH/counter parity.
+- **Wiring & WAN SPD bind/rebind (AC-1, AC-3, AC-6, AC-7, `c9cca22c24`):** Added mandatory `RequiresPolicyInterface() bool` and `SetPolicyInterface(name string) error` to `Dataplane` (`internal/component/ike/dataplane/dataplane.go`), `ErrPolicyInterfaceUnresolvable` / `ErrPolicyInterfaceSPDConflict` sentinels, `MarkPolicyInterfaceRequired` / `BackendRequiresPolicyInterface` registry metadata (`register_vpp.go`), XFRM/noop/recording documented no-ops, VPP WAN SPD bind/rebind (`b` bound before `a` unbound, preserving `a` on `VNET_API_ERROR_SYSCALL_ERROR_2` conflict) + pre-PROTECT WAN IKE UDP 500/4500 bypass (`SetPolicyInterface`, `addWANIKEBypass`, `syncWANIKEBypass`, `vpp_policy.go`), commit/validate refusal (`verifyPolicyInterface`, `verifyPolicyInterfaceNamed`, `config_verify_commit.go`, `config.go`), startup log+doctor / reload refusal (`applyPolicyInterface`, `retryPolicyInterface`, `apply.go`, `dynamic_wan.go`), and registered doctor codes `doctor-ipsec-spd-interface-unresolvable` and `doctor-ipsec-spd-interface-conflict` (`register_doctor_codes.go`, `doctor_spd_install.go`, `docs/architecture/doctor-and-health-checks.md`).
+- **Index-0 WAN routing & operator SPD enforcement (AC-1, AC-2, AC-3, AC-6, `c9203176c1`):** Switched `vppPolicyInterface` to route `SPParams.IfIndex == 0` to `b.policySwIfIndex` (with lazy resolution for a late WAN and `opererr` refusal naming `set vpn ipsec interface <name>` when unset) while `vppRefuseKernelIfIndex` refuses any non-zero kernel index upfront (`ErrNotSupported`); added `spdPlatformUnavailable` (`spd_policy.go`) and updated `isXFRMUnsupported` (`child.go`) so VPP operator SPD refusals fail reload and log/report via `ipsec-spd-install` at startup with `retryRefusedSPDPolicies` recovery (`apply.go`); updated `ze-ipsec-conf.yang` descriptions, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, and `docs/guide/ipsec.md`.
+- **AC-5 / C-3 (a) rekey upsert, verified `RemoveSA`, and 5 journal rows (`ba67b479b1`):** Implemented add-before-delete selector upsert in `installSPDEntry`/`installProtectEntry` (`supersededSPDEntries`, `deleteSupersededSPDEntries`) for outbound and template-free entries while keeping live inbound PROTECT entries coexistent per `(selector, SaID)` (`RFC7296-2.8.1-1`), updated `RemoveSA` (`vpp.go`) to delete referencing PROTECT entries before `deleteSADAndVerify` (`IpsecSaV3Dump` verification via `sadPresent`), rewrote `recordedEntry` + `spdOrigin` + `isLiveSADID` for duplicates/orphans/SA-identity reuse, added `removeRecordedSPDEntry` + `spdEntryPresent` (`IpsecSpdDump`) fallback on absent-entry deletes, added `vpp_rekey_test.go`, and aligned 7 pre-C-3-(a) non-RFC tests with independent `ze-test-judge` approvals (`ba67b479b1`, `3f7b49f18b`).
+- **Real-VPP deployment proofs & promoted `.ci` (AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, `deb831be16`, `3f7b49f18b`, `fdc5a7388f`):** Removed `ZE_VPP_IPSEC_SW_IF_INDEX` from `vppevidencerun.go`, `vppevidencecleartext.go`, `vpp_real_integration_test.go`, and `vpp_real_cleartext_integration_test.go` in favor of named WAN resolution via live `iface.ResolveVPPIndex` and `IfIndex: 0`; verified pre-PROTECT IKE bypass, operator BYPASS/DISCARD, `loop0 <-> loop1` WAN rebind, make-before-break Child SA rekey, zero-orphan `Close()`, and all 14 live AC-8/AC-9/AC-10 packet frames on patched `ze-vpp-deployment` (`E2=0`) with red discrimination on upstream `ligato/vpp-base:26.06-release` (`E3=1`); promoted `test/parse/ipsec-vpp-without-interface-refused.ci` after 80/80 stress-repro pass.
+
+### Bugs Found/Fixed
+- **Inbound SPD address reversal (AC-9, `50c7c86321`):** `vppSPDSelector` wrote `Src`/`SrcPort` to local for both directions; fixed inbound to write `Dst`/`DstPort` to local and `Src`/`SrcPort` to remote (`TestVPPInstallPolicyInboundSides`, `probe-esp-discard` / `probe-esp-discard-reversed`).
+- **VPP inbound cleartext unjudged (AC-8, `584dd88aa0`):** Upstream VPP v26.06 forwarded non-ESP/AH/IKE cleartext unjudged; fixed via patch `0106-ipsec-judge-unprotected-inbound-traffic.patch` (`TestVPPRealCleartextProbe`).
+- **VPP inbound BYPASS/DISCARD ignored L4 protocol/ports (AC-10, `5ffe78c429`):** Upstream VPP matched SA-less ESP/AH against IKE UDP 500/4500 bypass entries and favored BYPASS over DISCARD regardless of priority; fixed via patch `0109-ipsec-inbound-bypass-discard-l4-match.patch` (`TestVPPRealCleartextProbe` 8 AC-10 frames).
+- **VPP `ipsec_spd_interface_dump` emits 0-based pool `spd_index` (`3f7b49f18b`, `fdc5a7388f`):** `realVPPSPDIfaceBindings` and `realVPPAssertSPDBoundOnly` compared user `spd_id` against pool `spd_index` and merged unrelated SPDs; fixed to scope by bound `spd_index` alongside `realVPPHoldsSPD` and documented the fact in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`## Facts`).
+- **Six owned journal rows fixed:** `upsert-assumed-across-backends.md` (3 rows), `identifier-reused-after-its-owner-is-gone.md` (2026-10-26), `false-synchronization-claim.md` (2026-08-10), and `escape-hatch-scoped-wider-than-its-justification.md` (2026-11-20), all marked `fixed:` in Commit A.
+
+### Documentation Updates
+- `docs/architecture/doctor-and-health-checks.md` (`c9cca22c24`): added `doctor-ipsec-spd-interface-unresolvable` and `doctor-ipsec-spd-interface-conflict` (`<!-- source: internal/component/ike/engine/doctor_spd_install.go -- spdInstallCheckDecl, answerSPDInstall, recordSPDReconcile -->`).
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`c9203176c1`, `ba67b479b1`, `3f7b49f18b`, Commit A): added VPP v26.06 `## Facts` rows (including `ipsec_spd_interface_dump` `spd_index`), updated "Decisions", "SPD dispositions", `recordedEntry`/`RemoveSA`/upsert, and patch `0109` paragraphs with source anchors (`vppPolicyInterface`, `SetPolicyInterface`, `ensureIKEBypass`, `verifyPolicyInterface`, `applyPolicyInterface`, `reconcileSPDPolicies`, `installSPDPoliciesAtStart`, `spdPlatformUnavailable`, `isXFRMUnsupported`, `realVPPSPDIfaceBindings`) and cleared all 6 spec-path citations.
+- `docs/guide/ipsec.md` (`c9203176c1`): updated VPP operator SPD, ICMP selector refusal, and `vpn ipsec interface` WAN SPD binding paragraphs (`<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->`).
+- `docs/architecture/testing/interop.md` (`deb831be16`): updated "Real VPP IPsec, cleartext, and AC-10 inbound proof (`ipsec`)" with all 14 probe frames and source anchors (`runIPsec`, `prepareIPsecInterfaces`, `parseIPsecProbeExtended`, `TestVPPRealDataplaneInstalls`, `runCleartextProbe`, `vppAC10ProbeFrames`, `TestVPPRealCleartextProbe`).
+- `third_party/vpp-patches-v26.06/README.md` (`5ffe78c429`): documented patch `0109` and fast-path SPD exclusion.
+- `standards/rfc/short/rfc4301.md` (Commit A): updated stale `vppPolicyInterface` prose (`RFC4301-4.4.1-2`, `RFC4301-4.4.1-3`, `RFC4301-5.2-1`, `RFC4301-5.2-9`); ran `./le rfc update` (no generated delta).
+- `./le doc check all`: 0 failures in any file owned by this spec (YANG commands 589/589, Command Usage 0 errors, Command Help Shape 6087/6087, Source anchors 0 stale in `ike/`/`vpp/`/`deployment/`, Digest anchors 3238/3238; sandbox denied reading sibling `../wiki` and `../gh-pages`, and 2 unrelated foreign journal `CAPTURE UNRESOLVED` lines exist outside our files).
+- Public pages: `docs/guide/ipsec.md` updated in `c9203176c1`; `features/ikev2-engine.md` and `features/ipsec-data-model.md` verified unchanged (VPP stays behind `ze.test.ike.dataplane=vpp`); `website/` and `docs/comparison.md` grep found no contradicted claims; `no-news` on Commit B.
+- Wiki pages left behind until next wiki sync: `ipsec.md` (follows edited `docs/guide/ipsec.md`).
+
+### Deviations from Plan
+- **A-1 broken (2026-11-20):** Upstream VPP v26.06 forwarded inbound cleartext unjudged; Thomas ruled 3a (found unworkable because decrypted packets re-enter `ip4-unicast` unmarked), then decided C-4 option B (`0106-ipsec-judge-unprotected-inbound-traffic.patch`), extended by patch `0109` for AC-10 (chosen as separate `0109` rather than amending `0106` so `0106..0108` stay cleanly separated).
+- **Pre-C-3-(a) non-RFC unit test alignment:** Seven existing VPP dataplane unit tests (`ba67b479b1`: 6 tests; `3f7b49f18b`: `TestVPPInstallSASameSPIDifferentPeers`) explicitly asserted pre-C-3-(a) outbound duplicate coexistence or `RemoveSA` leaving PROTECT entries behind; each was reviewed and approved by an independent `ze-test-judge` agent (`Weakening-approved:` commit trailers).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-1 assumed VPP's inbound SPD judges cleartext arriving on a bound interface (RFC 4301 §5.2) | Upstream VPP v26.06 `ipsec4/6-input-feature` inspects only ESP, AH, and UDP 500/4500, forwarding other cleartext unjudged, and policy-mode `esp_decrypt.c` re-injects decrypted inner packets unmarked | First task live measurement on real VPP v26.06 (`aba3cec65b`) | Thomas decided C-4 option B: VPP patch `0106` (`584dd88aa0`) + patch `0109` (`5ffe78c429`, AC-10), proven live on `ze-vpp-deployment` and red on upstream VPP |
+| approach | First live run of Phase 5 assumed `ipsec_spd_interface_dump` emits user `spd_id` | VPP v26.06 `vl_api_ipsec_spd_interface_dump_t_handler` emits 0-based `im->spds` pool `spd_index` rather than `spd_id` | Live `./le test deployment vpp scenario ipsec` run on Rex Claude | Fixed `realVPPSPDIfaceBindings` and `realVPPAssertSPDBoundOnly` (`3f7b49f18b`, `fdc5a7388f`) and recorded the verified Fact row in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Give VPP SPD interface a source from `vpn ipsec interface` resolved via `iface.ResolveVPPIndex` | Done | `internal/component/ike/dataplane/vpp_policy.go:SetPolicyInterface`, `vppPolicyInterface`; `internal/component/ike/engine/apply.go:applyPolicyInterface` | Tested in unit + live real VPP (`loop0`, `loop1`, `pg1`) |
+| Install IKE Child SA policies (`IfIndex: 0`) in bound WAN SPD while refusing non-zero kernel indexes | Done | `internal/component/ike/dataplane/vpp_policy.go:vppRefuseKernelIfIndex`, `vppPolicyInterface`, `InstallPolicy` | `IfIndex != 0` refused with `ErrNotSupported`; `IfIndex == 0` routed to `b.policySwIfIndex` |
+| Install operator `vpn ipsec policy` entries in bound WAN SPD and fail apply on VPP refusals | Done | `internal/component/ike/engine/spd_policy.go:spdPlatformUnavailable`, `reconcileSPDPolicies`, `installSPDPoliciesAtStart`; `internal/component/ike/engine/child.go:isXFRMUnsupported` | Startup logs/reports via `ipsec-spd-install` and retries on late WAN (`retryRefusedSPDPolicies`) |
+| Preserve XFRM byte-identical policies and OSPF kernel `IfIndex` | Done | `internal/component/ike/dataplane/xfrm_linux.go:SetPolicyInterface`, `RequiresPolicyInterface`; `internal/component/ike/dataplane/dataplane_test.go:TestXFRMPoliciesKeepInterfaceIndexZero` | XFRM `SetPolicyInterface` is documented no-op |
+| Resolve AC-5 rekey/upsert and `RemoveSA` leak (C-3 (a)) | Done | `internal/component/ike/dataplane/vpp.go:RemoveSA`, `deleteSADAndVerify`, `sadPresent`; `internal/component/ike/dataplane/vpp_policy.go:supersededSPDEntries`, `recordedEntry`, `removeRecordedSPDEntry` | 6 unit tests in `vpp_rekey_test.go` + live real-VPP rekey proof |
+| Judge inbound cleartext (AC-8), inbound orientation (AC-9), and inbound BYPASS/DISCARD L4 match (AC-10) | Done | `third_party/vpp-patches-v26.06/0106-ipsec-judge-unprotected-inbound-traffic.patch`, `0109-ipsec-inbound-bypass-discard-l4-match.patch`; `internal/component/ike/dataplane/vpp_policy.go:vppSPDSelector` | All 14 live packet frames PASS on `ze-vpp-deployment`; red discrimination on upstream VPP |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestVPPSPDBindsToTheIPsecWANInterface`, `TestVPPChildSAPolicyLandsInTheWANSPD`, live `TestVPPRealDataplaneInstalls` (`fdc5a7388f`) | `SetPolicyInterface` + `vppPolicyInterface` resolve `vpn ipsec interface` via `iface.ResolveVPPIndex` and bind SPD |
+| AC-2 | Done | `TestXFRMPoliciesKeepInterfaceIndexZero` (`dataplane_test.go`), `TestXFRMPolicyFromParamsKeepsInterfaceIndexZero` (`xfrm_linux_test.go`), `TestVPPChildSAPolicyLandsInTheWANSPD` | XFRM IKE/operator policies keep `IfIndex: 0`; OSPF & `xfrmInterfaceExemptions` keep non-zero kernel indexes |
+| AC-3 | Done | `TestVPPWithoutIPsecInterfaceRefusedAtCommit`, `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN`, `TestVPPInstallPolicyWithoutInterfaceRefused`, `TestVPPSPDBindsToTheIPsecWANInterface`, `test/parse/ipsec-vpp-without-interface-refused.ci` | Commit/validate refuses unset leaf with `set vpn ipsec interface <name>`, accepts late WAN, install refuses absent/kernel mismatch naming `show interface`, startup logs + reports doctor |
+| AC-4 | Done | Live `./le test deployment vpp scenario ipsec` (`fdc5a7388f`, `E2=0`): `TestVPPRealDataplaneInstalls` (`loop0` -> `sw_if_index 1`) and `TestVPPRealCleartextProbe` (`pg1` -> `sw_if_index 3`) | `ZE_VPP_IPSEC_SW_IF_INDEX` completely removed from `vppevidencerun.go`, `vppevidencecleartext.go`, `vpp_real_integration_test.go`, `vpp_real_cleartext_integration_test.go` |
+| AC-5 | Done | `vpp_rekey_test.go` (6 tests) + live `TestVPPRealDataplaneInstalls` (`fdc5a7388f`) | Outbound/template-free upsert, inbound `RFC7296-2.8.1-1` coexistence, `RemoveSA` PROTECT cleanup + `IpsecSaV3Dump` verification, 0 leaks past `Close()` |
+| AC-6 | Done | `TestVPPOperatorEntryLandsInTheWANSPD`, `TestVPPOperatorSPDRefusalsFailApply`, live `TestVPPRealDataplaneInstalls` + `TestVPPRealCleartextProbe` (`fdc5a7388f`) | Pre-PROTECT 4 IKE UDP 500/4500 bypass + operator BYPASS/DISCARD in WAN SPD; constrained ICMP/UDP-Lite/MH refused with `ErrSAOptionRefused`; VPP refusals fail reload and log/doctor at startup |
+| AC-7 | Done | `TestVPPSPDBindsToTheIPsecWANInterface`, `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN`, live `TestVPPRealDataplaneInstalls` (`loop0 <-> loop1` rebind) | Rebinds `a` -> `b` in one apply; pre-bound `VNET_API_ERROR_SYSCALL_ERROR_2` fails naming `b` preserving `a`; startup reports `doctor-ipsec-spd-interface-conflict` |
+| AC-8 | Done | Live `TestVPPRealCleartextProbe` (`fdc5a7388f`, `E2=0`; upstream red discrimination `E3=1` at `probe-cleartext-protect`) | Patch `0106`: PROTECT/DISCARD cleartext dropped, BYPASS forwarded, `probe-esp-decrypted` forwarded (`IPSec decrypted packet` 1) |
+| AC-9 | Done | `TestVPPInstallPolicyInboundSides` (`50c7c86321`) + live `TestVPPRealCleartextProbe` (`probe-esp-discard` `'IPSec policy discard' 1`, `probe-esp-discard-reversed` `'IPSec policy not matched' 1`) | Inbound `vppSPDSelector` maps `Dst`/`DstPort` to local and `Src`/`SrcPort` to remote |
+| AC-10 | Done | `./le build vpp deployment` (`5ffe78c429`, `BUILD_0109_EXIT=0`) + live `TestVPPRealCleartextProbe` (`fdc5a7388f`, all 8 AC-10 frames PASS) | Patch `0109`: SA-less ESP, AH, and UDP 4500 non-zero-SPI ESP dropped (`bypass 0`); IKE UDP 500, UDP 4500 `0xff` keepalive, and UDP 4500 zero-marker IKE forwarded (`bypass 1`); transit ESP BYPASS forwarded and equal-priority DISCARD beats BYPASS |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVPPSPDBindsToTheIPsecWANInterface` | Done | `internal/component/ike/dataplane/vpp_policy_test.go` | PASS on Linux (`3f7b49f18b`) |
+| `TestVPPOperatorEntryLandsInTheWANSPD` | Done | `internal/component/ike/dataplane/vpp_policy_test.go` | PASS on Linux (`3f7b49f18b`) |
+| `TestVPPChildSAPolicyLandsInTheWANSPD` | Done | `internal/component/ike/engine/policy_interface_test.go` | PASS on Linux (`3f7b49f18b`) |
+| `TestVPPWithoutIPsecInterfaceRefusedAtCommit` | Done | `internal/component/ike/engine/policy_interface_test.go` | PASS on Linux (`3f7b49f18b`) |
+| `TestXFRMPoliciesKeepInterfaceIndexZero` | Done | `internal/component/ike/dataplane/dataplane_test.go` (+ Linux `TestXFRMPolicyFromParamsKeepsInterfaceIndexZero` in `xfrm_linux_test.go`) | PASS on Linux (`3f7b49f18b`) |
+| `TestVPPInstallPolicyInboundSides` | Done | `internal/component/ike/dataplane/rfc7296_vpp_message_test.go` | PASS on Linux (`3f7b49f18b`) |
+| Numeric boundary `sw_if_index` (`0`, `1..MaxUint32`, `MaxUint32`) | Done | `internal/component/ike/dataplane/vpp_policy_test.go` (`TestVPPSPDBindsToTheIPsecWANInterface`) | Refuses `0`, accepts `MaxUint32`, refuses numeric string parsing |
+| `ipsec-vpp-without-interface-refused` | Done | `test/parse/ipsec-vpp-without-interface-refused.ci` | 80/80 stress-repro PASS (64 burners, 16 parallel) + promoted `./le test functional parse` `364/620 PASS` (`fdc5a7388f`) |
+| Real-VPP IPsec evidence run (`ipsec` scenario) | Done | `internal/le/test/deployment/vppevidencerun.go`, `vppevidencecleartext.go`, `vpp_real_integration_test.go`, `vpp_real_cleartext_integration_test.go` | Live VPP v26.06 `E2=0` ALL GREEN + upstream red discrimination `E3=1` (`fdc5a7388f`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/dataplane/*` | Done | `dataplane.go`, `register_vpp.go`, `vpp.go`, `vpp_policy.go`, `xfrm_linux.go`, `xfrm_other.go`, `noop.go`, `recording_zetest.go`, tests (`vpp_policy_test.go`, `vpp_rekey_test.go`, `vpp_real_*_integration_test.go`, etc.) |
+| `internal/component/ike/engine/*` | Done | `apply.go`, `child.go`, `config.go`, `config_verify_commit.go`, `doctor_spd_install.go`, `dynamic_wan.go`, `register_doctor_codes.go`, `spd_policy.go`, `policy_interface_test.go`, mock updates |
+| `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` | Done | Description updates only (`interface`, `icmp-type`) |
+| `internal/le/test/deployment/vppevidencerun.go`, `vppevidencecleartext.go` | Done | Named WAN interface resolution + 8 AC-10 live packet probes |
+| `third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch`, `README.md` | Done | Patch `0109` zero-fuzz apply, `-Werror` build, live real-VPP verified |
+| `test/parse/ipsec-vpp-without-interface-refused.ci` | Done | Promoted after 80/80 stress-repro pass |
+| `internal/component/ike/cmd/show_dataplane_test.go`, `internal/plugins/ospf/ipsec_install_test.go` | Done | Test-only mock updates for new mandatory `Dataplane` methods |
+| `docs/architecture/{doctor-and-health-checks,ike/ipsec-8-ikev2-child-xfrm,testing/interop}.md`, `docs/guide/ipsec.md`, `standards/rfc/short/rfc4301.md` | Done | All updated with verified source anchors |
+| `plan/journal/{upsert-assumed-across-backends,identifier-reused-after-its-owner-is-gone,false-synchronization-claim,escape-hatch-scoped-wider-than-its-justification}.md` | Done | All 6 owned rows marked `fixed:` |
+
+### Audit Summary
+- **Total items:** 10 ACs, 6 Task requirements, 9 TDD plan items, 6 owned journal rows
+- **Done:** 31 / 31
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (A-1 broken -> C-4 option B patches `0106` + `0109`; 7 pre-C-3-(a) non-RFC test alignments with independent `ze-test-judge` approvals)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Bind VPP's one SPD to the WAN interface `vpn ipsec interface` names, resolved via `iface.ResolveVPPIndex` | Real-VPP deployment proof + unit tests | Live `./le test deployment vpp scenario ipsec` at `fdc5a7388f` (`E2=0`): `TestVPPRealDataplaneInstalls` resolved `loop0` -> `sw_if_index 1` and rebound `loop0 <-> loop1`; `TestVPPRealCleartextProbe` resolved `pg1` -> `sw_if_index 3`; unit `TestVPPSPDBindsToTheIPsecWANInterface` PASS |
+| Install IKE Child SA policies and operator `vpn ipsec policy` entries in the bound WAN SPD, refusing unset leaf and VPP refusals without silently dropping | Functional `.ci` + unit + real-VPP proof | Promoted `test/parse/ipsec-vpp-without-interface-refused.ci` (`364/620 PASS`, 80/80 stress-repro PASS); `TestVPPWithoutIPsecInterfaceRefusedAtCommit`, `TestVPPChildSAPolicyLandsInTheWANSPD`, `TestVPPOperatorEntryLandsInTheWANSPD`, `TestVPPOperatorSPDRefusalsFailApply` PASS; live `TestVPPRealDataplaneInstalls` verified pre-PROTECT IKE bypass + operator BYPASS/DISCARD |
+| Preserve XFRM byte-identical `IfIndex: 0` and refuse non-zero kernel indexes on VPP | Unit tests (portable + Linux) | `TestXFRMPoliciesKeepInterfaceIndexZero`, Linux `TestXFRMPolicyFromParamsKeepsInterfaceIndexZero`, `TestVPPInstallPolicyWithoutInterfaceRefused` PASS (`3f7b49f18b`) |
+| Make-before-break Child SA rekey without SPD duplicates or retired SA leaks (AC-5 / C-3 (a)) | Unit tests + real-VPP deployment proof | `vpp_rekey_test.go` (6/6 PASS at `3f7b49f18b`) + live `TestVPPRealDataplaneInstalls` (`fdc5a7388f`, `E2=0`): outbound PROTECT upsert, inbound coexistence, `RemoveSA` retirement, 0 orphans after `Close()` |
+| Judge inbound cleartext (AC-8), inbound orientation (AC-9), and inbound BYPASS/DISCARD L4 matching + RFC 3948 UDP 4500 classification (AC-10) on VPP | Real-VPP live packet proof + red discrimination | `./le build vpp deployment` (`5ffe78c429`, `BUILD_0109_EXIT=0`); `./le test deployment vpp scenario ipsec` (`fdc5a7388f`, `E2=0`): all 14 live packet frames PASS on `ze-vpp-deployment`; upstream `ZE_VPP_DOCKER_IMAGE=ligato/vpp-base:26.06-release` fails cleanly (`E3=1`) at `probe-cleartext-protect` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Operator-selectable VPP IPsec dataplane (`interface backend vpp` admission / YANG selector) | Explicitly out of scope; VPP stays behind `ze.test.ike.dataplane=vpp` per Thomas's 2026-11-20 ruling | `plan/post-release/features/spec-ipsec-dataplane-selector.md` |
+| VPP SPD final DISCARD catch-all (`CatchAllSupported`) and OSPF VPP support | Explicitly out of scope; `CatchAllSupported()` remains `ErrNoNodeWideSPD` here | `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md` |
+| Public VPP SAD/SPD readback (`ListSAs`/`ListPolicies`) | Explicitly out of scope | `plan/post-release/features/spec-ipsec-vpp-dataplane-readback.md` |
+| Real-VPP dual-form ESP receive measurement | Explicitly out of scope | `plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md` |
+| RFC 4301 §5.2 tag + `./le rfc record` on the VPP cleartext proof (`TestVPPRealCleartextProbe`) | Follow-up note under Phase 6; `standards/rfc/short/rfc4301.md` keeps `RFC4301-4.4.1-2` `{gap}` disclosing the untagged VPP proof until VPP catch-all and full VPP RFC proof land | `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-vpp-policy-interface-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (1 code files, clean, hashes match tmp/review/ipsec-vpp-policy-interface-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` (all 40 spec code/test/schema/patch files pinned in artifact) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases+allocation, design-documents+style(7q)+rfc-compliance+spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| close-1 | NOTE | Wiki page `ipsec.md` follows edited `docs/guide/ipsec.md` and waits for the next wiki sync | `../wiki/ipsec.md` | Reported in closure summary per `ai/rules/documentation.md` (wiki sync owns that edit) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/ike/dataplane/vpp_policy_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 25120 27 Dec 00:14 internal/component/ike/dataplane/vpp_policy_test.go` |
+| `internal/component/ike/dataplane/vpp_rekey_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 26705 27 Dec 00:17 internal/component/ike/dataplane/vpp_rekey_test.go` |
+| `internal/component/ike/engine/policy_interface_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 22274 26 Dec 23:56 internal/component/ike/engine/policy_interface_test.go` |
+| `test/parse/ipsec-vpp-without-interface-refused.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2166 27 Dec 01:01 test/parse/ipsec-vpp-without-interface-refused.ci` (`cmp -s` against `HEAD`: `IDENTICAL`) |
+| `third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch` | Yes | `-rw-r--r--@ 1 thomas staff 46646 26 Dec 23:32 third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Child SA policies land in Ze's VPP SPD bound to `vpn ipsec interface` resolved via `iface.ResolveVPPIndex` | `vpp_policy.go:SetPolicyInterface`, `vppPolicyInterface`; Linux unit `TestVPPSPDBindsToTheIPsecWANInterface` & `TestVPPChildSAPolicyLandsInTheWANSPD` PASS (`3f7b49f18b`); live VPP v26.06 `TestVPPRealDataplaneInstalls` resolved `loop0` -> `sw_if_index 1` (`fdc5a7388f`, `E2=0`) |
+| AC-2 | XFRM policies and SA states keep `IfIndex: 0` byte-identical; OSPF & `xfrmInterfaceExemptions` keep non-zero kernel indexes | `xfrm_linux.go:SetPolicyInterface` returns `nil`; `TestXFRMPoliciesKeepInterfaceIndexZero` & Linux `TestXFRMPolicyFromParamsKeepsInterfaceIndexZero` PASS (`3f7b49f18b`) |
+| AC-3 | VPP without `vpn ipsec interface` refused at commit/validate with `set vpn ipsec interface <name>`, late WAN accepted, unresolvable/wrong-backend refused naming `show interface`, startup logs + doctor | `config_verify_commit.go:verifyPolicyInterface`, `config.go:validateIPsecSections`, `apply.go:applyPolicyInterface`; `test/parse/ipsec-vpp-without-interface-refused.ci` 80/80 stress-repro PASS & `364/620 PASS` (`fdc5a7388f`); `TestVPPWithoutIPsecInterfaceRefusedAtCommit`, `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN` PASS (`3f7b49f18b`) |
+| AC-4 | Both real-VPP evidence probes drop `ZE_VPP_IPSEC_SW_IF_INDEX` and drive `IfIndex: 0` via named WAN resolution | `git grep ZE_VPP_IPSEC_SW_IF_INDEX internal/` returns 0 hits in `vppevidencerun.go`, `vppevidencecleartext.go`, `vpp_real_*_integration_test.go`; live `TestVPPRealDataplaneInstalls` (`loop0`) & `TestVPPRealCleartextProbe` (`pg1`) PASS (`fdc5a7388f`, `E2=0`) |
+| AC-5 | Child SA rekey upserts outbound/template-free, keeps inbound PROTECT coexistent (`RFC7296-2.8.1-1`), `RemoveSA` deletes referencing PROTECT & verifies via `IpsecSaV3Dump`, zero leaks | `vpp.go:RemoveSA`, `deleteSADAndVerify`; `vpp_policy.go:supersededSPDEntries`, `recordedEntry`, `removeRecordedSPDEntry`; `vpp_rekey_test.go` 6/6 PASS (`3f7b49f18b`); live `TestVPPRealDataplaneInstalls` rekey + `Close()` 0 orphans (`fdc5a7388f`, `E2=0`) |
+| AC-6 | Operator `vpn ipsec policy` BYPASS/DISCARD install in bound WAN SPD with pre-PROTECT IKE UDP 500/4500 bypass; constrained ICMP/UDP-Lite/MH refused (`ErrSAOptionRefused`); VPP refusals fail reload and log/doctor at start | `vpp_policy.go:ensureIKEBypass`, `vppICMPSelectorError`; `spd_policy.go:spdPlatformUnavailable`; `TestVPPOperatorEntryLandsInTheWANSPD`, `TestVPPOperatorSPDRefusalsFailApply` PASS (`3f7b49f18b`); live `TestVPPRealDataplaneInstalls` pre-PROTECT IKE bypass + operator BYPASS/DISCARD PASS (`fdc5a7388f`, `E2=0`) |
+| AC-7 | WAN leaf change rebinds `<a>` -> `<b>` in one apply; pre-bound `<b>` (`SYSCALL_ERROR_2`) fails naming `<b>` preserving `<a>` and reports `doctor-ipsec-spd-interface-conflict` at start | `vpp_policy.go:SetPolicyInterface`, `vppSPDBindError`; `TestVPPSPDBindsToTheIPsecWANInterface`, `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN` PASS (`3f7b49f18b`); live `TestVPPRealDataplaneInstalls` `loop0 <-> loop1` rebind PASS (`fdc5a7388f`, `E2=0`) |
+| AC-8 | Real VPP judges inbound cleartext against PROTECT/DISCARD/BYPASS while delivering decrypted ESP | Patch `0106`; live `TestVPPRealCleartextProbe` (`fdc5a7388f`, `E2=0`): PROTECT dropped (`IPSec cleartext matched protect` 1), DISCARD dropped (`IPSec policy discard` 1), BYPASS forwarded (`IPSec policy bypass` 1), `probe-esp-decrypted` forwarded (`IPSec decrypted packet` 1); upstream `ligato/vpp-base:26.06-release` red (`E3=1`) at `probe-cleartext-protect` |
+| AC-9 | Inbound SPD entries map `Dst`/`DstPort` to local and `Src`/`SrcPort` to remote | `vpp_policy.go:vppSPDSelector`; `TestVPPInstallPolicyInboundSides` PASS (`3f7b49f18b`); live `probe-esp-discard` (`IPSec policy discard` 1) & `probe-esp-discard-reversed` (`IPSec policy not matched` 1) PASS (`fdc5a7388f`, `E2=0`) |
+| AC-10 | Inbound BYPASS/DISCARD match protocol and L4 ports in priority order (DISCARD wins ties), classify RFC 3948 UDP 4500 packets, and exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl` | Patch `0109` (`5ffe78c429`, `./le build vpp deployment` `BUILD_0109_EXIT=0`); live `TestVPPRealCleartextProbe` (`fdc5a7388f`, `E2=0`): SA-less ESP, AH, and UDP 4500 non-zero-SPI ESP dropped (`bypass 0`, `not matched 1`); UDP 500 IKE, UDP 4500 `0xff` keepalive, and UDP 4500 zero-marker IKE forwarded (`bypass 1`); transit ESP BYPASS forwarded and equal-priority DISCARD beats BYPASS (`IPSec policy discard` 1) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` with `ze_test_ike_dataplane=vpp` and unset vs set `vpn ipsec interface` | `test/parse/ipsec-vpp-without-interface-refused.ci` | Yes: read file; seq=1 asserts exit 1 containing `vpn ipsec interface` and `set vpn ipsec interface <name>`, seq=2 asserts exit 0 (`configuration valid`) with `interface wan0`; 80/80 stress-repro PASS + `./le test functional parse` `364/620 PASS` (`fdc5a7388f`) |
+| `vpn ipsec interface` -> `SetPolicyInterface` -> `ensureSPD` (WAN bind/rebind) | `internal/component/ike/dataplane/vpp_policy_test.go` (`TestVPPSPDBindsToTheIPsecWANInterface`) + live `TestVPPRealDataplaneInstalls` | Yes: unit + live VPP v26.06 `E2=0` (`fdc5a7388f`) |
+| `vpn ipsec policy` -> `reconcileSPDPolicies` -> `InstallPolicy` | `internal/component/ike/dataplane/vpp_policy_test.go` (`TestVPPOperatorEntryLandsInTheWANSPD`) + `engine/policy_interface_test.go` (`TestVPPOperatorSPDRefusalsFailApply`) + live `TestVPPRealDataplaneInstalls` | Yes: unit + live VPP v26.06 `E2=0` (`fdc5a7388f`) |
+| Child SA established -> `childPolicies` / `childInstalledPolicies` -> `InstallPolicy` | `internal/component/ike/engine/policy_interface_test.go` (`TestVPPChildSAPolicyLandsInTheWANSPD`) + live `TestVPPRealDataplaneInstalls` | Yes: unit + live VPP v26.06 `E2=0` (`fdc5a7388f`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | broken | Measured 2026-11-20 on real VPP v26.06 (`aba3cec65b`): upstream VPP forwarded inbound cleartext unjudged. Resolved via Thomas's C-4 option B (`0106-ipsec-judge-unprotected-inbound-traffic.patch`) + AC-10 (`0109-ipsec-inbound-bypass-discard-l4-match.patch`), proven live (`E2=0` at `fdc5a7388f`, upstream red `E3=1`). Recorded in Mistake Log and Deviations |
+| A-2 | confirmed | `TestVPPSPDBindsToTheIPsecWANInterface` proves pre-bound `VNET_API_ERROR_SYSCALL_ERROR_2` returns `opererr` wrapping `ErrPolicyInterfaceSPDConflict` naming the interface and preserving the prior binding; `TestPolicyInterfaceApplyStartupReloadAndDynamicWAN` proves reload refuses and startup logs/reports `doctor-ipsec-spd-interface-conflict` |
+| A-3 | confirmed | Live on real VPP v26.06 (`fdc5a7388f`, `E2=0`): `TestVPPRealDataplaneInstalls` resolved `loop0` -> `sw_if_index 1` and `loop1`, and `TestVPPRealCleartextProbe` resolved `pg1` -> `sw_if_index 3` through live `iface.ResolveVPPIndex` backed by `internal/plugins/iface/vpp` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature list (category 1, No) | `features/ikev2-engine.md`, `features/ipsec-data-model.md` read: VPP stays behind private test override `ze.test.ike.dataplane=vpp` until `spec-ipsec-dataplane-selector` lands | Yes |
+| User guide & config examples (categories 6 & 17, Yes) | `docs/guide/ipsec.md` updated in `c9203176c1` (lines 1858-1875, 3248-3256) with `<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->`; wiki page `ipsec.md` noted as waiting for next wiki sync | Yes |
+| RFC compliance (category 9, Yes) | `standards/rfc/short/rfc4301.md` updated in Commit A for `vppPolicyInterface` / `SetPolicyInterface` / VPP patches `0106`+`0109`; `./le rfc update` clean; zero RFC-tagged tests modified | Yes |
+| Test infrastructure (category 10, Yes) | `docs/architecture/testing/interop.md` updated in `deb831be16` (lines 1132-1250) with all 14 probe frames and verified source anchors | Yes |
+| Internal architecture & doctor checks (categories 12 & 16, Yes) | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`c9203176c1`, `ba67b479b1`, `3f7b49f18b`, Commit A), `docs/architecture/doctor-and-health-checks.md` (`c9cca22c24`), and `third_party/vpp-patches-v26.06/README.md` (`5ffe78c429`) updated; `./le doc check all` reports 0 stale anchors in any spec file | Yes |
+| Config syntax / CLI / API / Plugin / Wire / Comparison / Metrics (categories 2-5, 7-8, 11, 13-15, No) | `ze-ipsec-conf.yang` changed descriptions only (`c9203176c1`); `git grep` over `docs/comparison.md` and `website/` confirms no contradicted claim; `no-news` carried on Commit B naming `ze-ipsec-conf` and changed Go packages | Yes |
