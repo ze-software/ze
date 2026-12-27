@@ -41,6 +41,25 @@ const (
 type communityDef struct {
 	typ        attribute.CommunityKind // communityTypeStandard/Large/Extended
 	wireValues [][]byte                // Pre-built wire bytes per value (4/12/8 bytes each)
+	// stripWireValues is wireValues without the standard communities no edit
+	// may remove (isPreservedValue): what an ingress strip of the definition
+	// removes. A tag of the definition adds wireValues, all of them.
+	stripWireValues [][]byte
+}
+
+// newCommunityDef builds a definition of typ from its wire values, each one
+// whole value of typ. The set of communities no edit may remove is filled from
+// init(), so a definition read from the configuration sees all of it.
+func newCommunityDef(typ attribute.CommunityKind, wireValues ...[]byte) *communityDef {
+	def := &communityDef{typ: typ, wireValues: wireValues}
+	code := communityAttrCode(typ)
+	for _, wire := range wireValues {
+		if isPreservedValue(code, wire) {
+			continue
+		}
+		def.stripWireValues = append(def.stripWireValues, wire)
+	}
+	return def
 }
 
 // communityDefs maps community names to their definitions.
@@ -176,18 +195,18 @@ func parseCommunityDefinitions(bgpCfg map[string]any) (communityDefs, error) {
 			if len(valueStrs) == 0 {
 				return nil, fmt.Errorf("community %s %q: no values defined", entry.typ, name)
 			}
-			def := &communityDef{typ: entry.typ}
+			wireValues := make([][]byte, 0, len(valueStrs))
 			for _, s := range valueStrs {
 				wire, err := entry.parseFn(s)
 				if err != nil {
 					return nil, fmt.Errorf("community %s %q value %q: %w", entry.typ, name, s, err)
 				}
-				def.wireValues = append(def.wireValues, wire)
+				wireValues = append(wireValues, wire)
 			}
 			if _, exists := defs[name]; exists {
 				return nil, fmt.Errorf("community name %q defined in multiple type blocks", name)
 			}
-			defs[name] = def
+			defs[name] = newCommunityDef(entry.typ, wireValues...)
 		}
 	}
 

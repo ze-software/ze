@@ -738,6 +738,15 @@ or a replacement connection of that owner, cannot borrow an old OPEN capability.
 owner information means no capability was recorded. Missing internal-session
 classification rejects a governed route; it does not infer one from ASNs.
 The ordinary fresh-route fast path needs neither fact.
+
+LLGR_STALE itself needs neither member to stay on a route that carries it. No
+`send-community` setting, `community-remove`, `community` strip or filter that
+replaces the whole UPDATE removes it, on import or on export, from any neighbor
+(RFC 9494 Section 4.3). A `send-community` setting without standard communities
+therefore still sends COMMUNITIES holding LLGR_STALE alone.
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
+<!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
+<!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->
 <!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- grFilterDecls, grInsertions, evaluateLLGRIngress, evaluateLLGREgress -->
 <!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- receivedLLGRStaleFromMeta -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- extractCandidate -->

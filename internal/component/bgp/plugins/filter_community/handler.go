@@ -61,24 +61,37 @@ func extCommunityAttrModHandler(p *filterapi.AttrPlan) {
 	genericCommunityHandler(attribute.AttrExtCommunity, 8, p)
 }
 
-// llgrStaleWire is the RFC 9494 Section 3.2 LLGR_STALE community (0xFFFF0006)
-// in 4-octet big-endian wire order.
-// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the
-// route is further advertised."
-var llgrStaleWire = [4]byte{0xFF, 0xFF, 0x00, 0x06}
+// isPreservedValue reports whether value, one wire value of attribute code, is a
+// standard community that the plugin owning its protocol registered as one no
+// edit may remove. This package names no such value itself. value MUST hold a
+// whole value of code. Allocation-free.
+//
+// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the route is further advertised."
+func isPreservedValue(code attribute.AttributeCode, value []byte) bool {
+	if code != attribute.AttrCommunity {
+		return false
+	}
+	return filterapi.IsPreservedCommunity([4]byte(value))
+}
 
-// findCommunityOffset returns the byte offset of target (a 4-octet community)
-// within val, or -1 if absent or val is not a whole number of 4-octet values.
-func findCommunityOffset(val, target []byte) int {
-	if !wholeValues(val, 4) {
-		return -1
+// keepPreservedValues keeps each source value isPreservedValue names and
+// replacement, the bytes a Set puts in the place of the source, does not hold.
+// A source value that is not a whole number of values keeps nothing.
+func keepPreservedValues(p *filterapi.AttrPlan, code attribute.AttributeCode, valueSize int, replacement []byte) {
+	val := p.Value()
+	if !wholeValues(val, valueSize) {
+		return
 	}
-	for i := 0; i+4 <= len(val); i += 4 {
-		if bytes.Equal(val[i:i+4], target) {
-			return i
+	for i := 0; i+valueSize <= len(val); i += valueSize {
+		v := val[i : i+valueSize]
+		if !isPreservedValue(code, v) {
+			continue
 		}
+		if containsValue(replacement, valueSize, v) {
+			continue
+		}
+		p.Keep(i, valueSize)
 	}
-	return -1
 }
 
 // genericCommunityHandler implements Add/Remove/Set for any community attribute type.
@@ -114,18 +127,15 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 	// file registers handlers for them.
 	setIdx, suppress := filterapi.LastSetOrSuppress(ops)
 	if setIdx >= 0 && suppress {
-		// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed
-		// when the route is further advertised." Even when send-community
-		// suppresses standard communities (e.g. `send none` or `send extended`),
-		// a source route carrying LLGR_STALE retains that community on egress.
-		if code == attribute.AttrCommunity {
-			if off := findCommunityOffset(p.Value(), llgrStaleWire[:]); off >= 0 {
-				p.Keep(off, 4)
-				emitCommunity(p, code)
-				return
-			}
+		// Even when send-community suppresses standard communities (e.g.
+		// `send none` or `send extended`), a source route retains the ones its
+		// protocol forbids removing (isPreservedValue).
+		keepPreservedValues(p, code, valueSize, nil)
+		if p.ValueLen() > 0 {
+			emitCommunity(p, code)
+			return
 		}
-		// Unconditional, and deliberately ahead of the empty-buffer check
+		// Nothing is kept: drop, deliberately ahead of the empty-buffer check
 		// below. Every producer today records Suppress with a nil Buf, which
 		// would ALSO reach the empty-Set drop, so relying on that would make
 		// this branch look redundant while quietly re-overloading "empty Set"
@@ -135,23 +145,13 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 		return
 	}
 	if setIdx >= 0 {
-		keepLLGROff := -1
-		if code == attribute.AttrCommunity {
-			if off := findCommunityOffset(p.Value(), llgrStaleWire[:]); off >= 0 {
-				if findCommunityOffset(ops[setIdx].Buf, llgrStaleWire[:]) < 0 {
-					keepLLGROff = off
-				}
-			}
-		}
-		if len(ops[setIdx].Buf) == 0 && keepLLGROff < 0 {
-			p.Drop() // Attribute omitted entirely.
-			return
-		}
 		if len(ops[setIdx].Buf) > 0 {
 			emitCommunityOp(p, code, setIdx, ops[setIdx].Buf)
 		}
-		if keepLLGROff >= 0 {
-			p.Keep(keepLLGROff, 4)
+		keepPreservedValues(p, code, valueSize, ops[setIdx].Buf)
+		if p.ValueLen() == 0 {
+			p.Drop() // Attribute omitted entirely.
+			return
 		}
 		emitCommunity(p, code)
 		return
@@ -280,7 +280,8 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 		return
 	}
 
-	// Keep every source value no Remove operation names. Nothing is copied here:
+	// Keep every source value no Remove operation names, and each one no edit may
+	// remove (isPreservedValue). Nothing is copied here:
 	// each retained run is a fragment over the bytes already on the wire.
 	//
 	// The membership structure is chosen ONCE, above the loop, and not once per
@@ -290,11 +291,12 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 		set := newRemovalSet(ops, valueSize, len(val)/valueSize)
 		for i := 0; i+valueSize <= len(val); i += valueSize {
 			v := val[i : i+valueSize]
-			// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be
-			// removed when the route is further advertised."
-			if !set.has(v) || (code == attribute.AttrCommunity && bytes.Equal(v, llgrStaleWire[:])) {
-				emitKeptCommunityValue(p, code, i, valueSize, v)
+			if set.has(v) {
+				if !isPreservedValue(code, v) {
+					continue
+				}
 			}
+			emitKeptCommunityValue(p, code, i, valueSize, v)
 		}
 	}
 

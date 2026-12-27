@@ -49,9 +49,9 @@ naming the member to add (`checkCommunityMembers`). Three properties follow,
 and none is a convention:
 
 - **Procedures before policy.** The config loader places every inserted
-  member ahead of the operator's, so `bgp-gr`'s `llgr-ingress` marks a route
-  carrying LLGR_STALE before an operator strip can remove it, and an operator
-  tag of LLGR_STALE marks nothing (RFC 9494 Section 4.3).
+  member ahead of the operator's, so `bgp-gr`'s `llgr-ingress` judges the
+  communities the neighbor sent, and an operator tag of LLGR_STALE marks
+  nothing (RFC 9494 Section 4.3).
 - **Scrub before tag.** `ingress` runs before `relation`: the scrub then runs
   over a body the relation tag has not touched. Reversed, it would delete the
   value Ze just derived, because the scrub's keep-list never keeps the
@@ -76,6 +76,19 @@ and none is a convention:
 - **Role before relation.** `bgp-role` writes `src-peer-role` from its OTC
   procedure, an inserted member, so it runs before the operator's `relation`
   member reads the key.
+
+No order protects a community its protocol forbids removing: the value itself
+does. The plugin that owns the protocol registers it with
+`filterapi.RegisterPreservedCommunity`, as `bgp-gr` does for LLGR_STALE, and
+this plugin names none. A definition's strip set for the ingress pass leaves
+out each registered standard community, and the COMMUNITIES handler keeps one
+the route carries over any Suppress, Set or Remove. A definition that names a
+registered value is accepted, its strip has no effect on that value, and its
+tag still appends it. Large and extended communities are stripped as
+configured.
+<!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressOps -->
 
 <!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, communityInsertions, evaluateCommunityFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/chain_member.go -- checkCommunityMembers -->

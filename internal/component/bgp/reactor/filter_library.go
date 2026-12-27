@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the in-process BGP chain
 // Related: filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4ForPeer
 // Related: forward_build.go -- buildModifiedPayload
+// Related: filter_raw_preserve.go -- restorePreservedCommunities, over a raw answer
 // Related: aspath_edit.go -- prependASPathOps, removePrivateASOps (the AS-path intents)
 // Related: filter_nlri_delta.go -- nlriSectionOf, dropNLRI, recordNLRIRewrite (the NLRI intents)
 // RFC: standards/rfc/short/rfc4271.md -- AS_PATH toward an internal peer (Section 5.1.2)
@@ -310,13 +311,33 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 	nextHopIntent := run.sets.Folded().NextHopIntent()
 	nextHopAfterRaw := run.sets.Folded().NextHopAfterRaw()
 	hasAutoDefault := chain.HasAutoDefaultNextHop()
-	if raw := run.sets.Raw(); raw != nil {
+	if override := run.sets.Raw(); override != nil {
 		// libraryCaller checked and normalized this body before the member
 		// could end the chain. A refusal therefore used that member's
 		// on-error, rather than becoming a late unconditional route drop.
+		//
+		// RFC 9494 Section 4.3
+		body, modFail := r.restorePreservedCommunities(payload, override, &run.mods)
+		if record == nil {
+			if modFail.failed() && intent.owner != nil {
+				intent.owner.recordUnappliedFilter(chain, run.sets.Folded(), wireUpdate, direction, outcome.Member)
+				if direction == directionExport {
+					intent.owner.recordForwardModifyFailure(modFail, refusalUnits(payload, wireUpdate.SourceCtxID()))
+				}
+			}
+			r.recordModifyFailure(modFail, site, peer)
+		}
+		if modFail.failed() {
+			return libraryResult{outcome: outcome, failed: true}
+		}
+		var wireChanges []string
+		if record != nil {
+			wireChanges = describeWireOps(&run.mods)
+		}
 		return libraryResult{
 			outcome:               outcome,
-			modifiedPayload:       raw,
+			modifiedPayload:       body,
+			wireChanges:           wireChanges,
 			treatments:            treatments,
 			nextHop:               nextHopIntent,
 			rawOverride:           true,

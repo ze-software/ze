@@ -1754,11 +1754,26 @@ handler does not read it yet.
 `filterapi` also holds the set of standard communities that a protocol forbids
 removing from a route. The plugin that owns the protocol registers each one from
 its `init()` with `RegisterPreservedCommunity`, and `bgp-gr` registers
-LLGR_STALE (RFC 9494 Section 4.3). The set is filled but not read yet:
-`bgp-filter-community` still names LLGR_STALE itself.
+LLGR_STALE (RFC 9494 Section 4.3). No reader names a community of its own, so a
+set nobody filled preserves nothing. Three places read it, on import and on
+export:
+
+- The COMMUNITIES handler of `bgp-filter-community` keeps a registered value the
+  route carries over a Suppress, a Set and a Remove.
+- `bgp-filter-community` leaves registered values out of the strip set of each
+  named definition an ingress strip uses. A tag still appends every value.
+- A member that answers the whole UPDATE (a raw answer) goes past both, so
+  `evaluateLibraryChain` puts back each registered value the chain's input
+  carries and the answer dropped. An answer that announces no route, a
+  withdrawal or an End-of-RIB, stays byte for byte. A value that cannot be
+  written back refuses the route.
 
 <!-- source: internal/component/bgp/filterapi/filterapi.go -- AttrModAttach, RegisterPreservedCommunity, IsPreservedCommunity, HasPreservedCommunities -->
 <!-- source: internal/component/bgp/plugins/gr/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
+<!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
+<!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- evaluateLibraryChain -->
 <!-- source: internal/component/bgp/filterapi/filterapi.go -- ModAccumulator.Reset, ModAccumulator.Op -->
 <!-- source: internal/component/bgp/reactor/forward_modify_failure.go -- modifyFailure, recordModifyFailure, modifyFailureLogInterval -->
 <!-- source: internal/component/bgp/reactor/forward_validation.go -- forwardUpdateCore hoisted accumulator and per-destination Reset -->
@@ -2394,15 +2409,18 @@ discard the rewrite. The field is separate from
 rewritten forward. On that rail a lone member that judges and has nothing behind it
 runs once. `llgr-egress` uses the pass
 to put LLGR_STALE back on a route RFC 9494 Section 4.3 binds, and its LOCAL_PREF
-zero and NO_EXPORT on a depreferenced one; without `bgp-gr` in the chain nothing runs
-and an operator's removal stands. An import member can still strip the community
-before any export chain runs.
+zero and NO_EXPORT on a depreferenced one. LLGR_STALE on a route that arrives with it
+does not depend on the pass: no import or export member can remove it, because
+`bgp-gr` registers it as a preserved community. Without `bgp-gr` in the binary nothing
+is registered and an operator's removal stands.
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertiseUnit, decideStaleReadvertise -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainFor, runStaleChain -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- noteExportPolicyChangeLocked, noteExportWrite -->
 <!-- source: internal/component/bgp/reactor/egress_inject_filter.go -- egressGate -->
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runFinalJudges -->
 <!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lostLLGRStale -->
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
+<!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.SameDecisions -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdatePreFiltered, writeUpdateGated, writeUpdateBody -->
 <!-- test: internal/component/bgp/reactor/session_write_prepolicy_test.go TestRawWriteDoesNotRaiseExportWatermark -->

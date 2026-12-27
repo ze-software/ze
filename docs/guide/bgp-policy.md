@@ -696,14 +696,21 @@ closed and emits no withdrawal, sparing whatever route holds the prefix
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->
 
-When `bgp-gr` runs, its required `llgr-egress` member answers again on a route
-RFC 9494 Section 4.3 binds, one Ze advertised the LLGR Capability for or attached
-LLGR_STALE to: it runs over a body the export chain rewrote, and puts the community
-back if a member took it off. That holds against an ordinary member. A plugin filter
-that declares `judges-final` runs in the same pass, and one behind `llgr-egress` can
-take the community off again. A route from a neighbor Ze sent no capability
-to is not bound, so an export member may remove the 65535:6 such a neighbor sent. An
-import member runs ahead of it and can still take the community off first.
+No filter takes LLGR_STALE (65535:6) off a route that carries it, whichever
+neighbor sent the route: "The LLGR_STALE community MUST NOT be removed when the
+route is further advertised" (RFC 9494 Section 4.3). A `community` strip, a
+`community-remove`, a `send-community` setting and a filter that sets the whole
+list each apply to the other communities and leave this one. A plugin filter that
+answers a whole UPDATE without it gets it put back, on import and on export. The
+configuration is accepted, with no warning.
+
+The required `llgr-egress` member of `bgp-gr` also answers again over a body the
+export chain rewrote, on each route Ze holds as long-lived stale. A plugin filter
+that declares `judges-final` runs in the same pass, and one behind `llgr-egress`
+can still undo the LOCAL_PREF 0 and the NO_EXPORT that member set.
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
+<!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
+<!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- defaultOriginateFilterAccepts, sendDefaultOriginateRoutes -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertiseUnit, decideStaleReadvertise -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainFor, runStaleChain -->

@@ -391,10 +391,7 @@ func TestStripSetStillExact(t *testing.T) {
 
 	namedWire := make([]byte, 4)
 	binary.BigEndian.PutUint32(namedWire, named)
-	defs := communityDefs{"drop-me": &communityDef{
-		typ:        communityTypeStandard,
-		wireValues: [][]byte{namedWire},
-	}}
+	defs := communityDefs{"drop-me": newCommunityDef(communityTypeStandard, namedWire)}
 	got := applyIngressFilter(payload, defs, filterConfig{ingressStrip: []string{"drop-me"}}, scrubLocalAS, 64511, 0)
 	require.NotNil(t, got)
 

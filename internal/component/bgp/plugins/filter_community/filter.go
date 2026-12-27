@@ -156,7 +156,8 @@ func applyIngressOps(payload []byte, defs communityDefs, names []string, isTag b
 		if isTag {
 			modified = ingressTagCommunities(payload, code, def.wireValues)
 		} else {
-			modified = ingressStripCommunities(payload, code, valueSize, def.wireValues)
+			// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the route is further advertised."
+			modified = ingressStripCommunities(payload, code, valueSize, def.stripWireValues)
 		}
 		if modified != nil {
 			payload = modified

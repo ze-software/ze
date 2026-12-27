@@ -2,23 +2,111 @@
   {
     "rid": "RFC9494-4.3-2",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestCommunityHandler_PreservedFromRegistry",
+    "unit-sha": "fbe0a39a8af78330",
+    "claim-sha": "90b6ced36e81f083",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "line 74: \"filterapi.IsPreservedCommunity([4]byte(value))\" -\u003e \"false \u0026\u0026 filterapi.IsPreservedCommunity([4]byte(value))\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestCommunityHandler_PreservedFromRegistry",
+    "unit-sha": "fbe0a39a8af78330",
+    "claim-sha": "b7b6b579a3c292e9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "line 74: \"filterapi.IsPreservedCommunity([4]byte(value))\" -\u003e \"true || filterapi.IsPreservedCommunity([4]byte(value))\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestIngressStripExemptsPreservedCommunity",
+    "unit-sha": "f53c9a08f0990c7a",
+    "claim-sha": "ea81e3dd61fc035b",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "line 74: \"filterapi.IsPreservedCommunity([4]byte(value))\" -\u003e \"false \u0026\u0026 filterapi.IsPreservedCommunity([4]byte(value))\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestIngressStripExemptsPreservedCommunity",
+    "unit-sha": "f53c9a08f0990c7a",
+    "claim-sha": "b8dfed3778355b88",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "line 74: \"filterapi.IsPreservedCommunity([4]byte(value))\" -\u003e \"true || filterapi.IsPreservedCommunity([4]byte(value))\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestRFC9494LLGRStaleNotRemovedOnEgress",
-    "unit-sha": "92ae126357f15315",
-    "claim-sha": "b67997d882cdffcc",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_community/handler.go::genericCommunityHandler",
-    "producer-sha": "41f43487756e2f18",
-    "break": "body of genericCommunityHandler replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "unit-sha": "25930fd8628023d6",
+    "claim-sha": "0b664607ffee861c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "line 74: \"filterapi.IsPreservedCommunity([4]byte(value))\" -\u003e \"false \u0026\u0026 filterapi.IsPreservedCommunity([4]byte(value))\""
   },
   {
     "rid": "RFC9494-4.3-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/filter_community/rfc9494_llgr_stale_preserve_test.go::TestRFC9494LLGRStaleNotRemovedOnEgress",
-    "unit-sha": "92ae126357f15315",
+    "unit-sha": "25930fd8628023d6",
     "claim-sha": "31485333c94f4bec",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_community/handler.go::genericCommunityHandler",
-    "producer-sha": "41f43487756e2f18",
-    "break": "body of genericCommunityHandler replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::isPreservedValue",
+    "producer-sha": "845c809bbaaee2bf",
+    "break": "line 74: \"filterapi.IsPreservedCommunity([4]byte(value))\" -\u003e \"true || filterapi.IsPreservedCommunity([4]byte(value))\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity",
+    "unit-sha": "37445f7d641c8562",
+    "claim-sha": "91e1d9d782a66c10",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_raw_preserve.go::restorePreservedCommunities",
+    "producer-sha": "92eafbec7f125e90",
+    "break": "line 48: \"!filterapi.IsPreservedCommunity(community)\" -\u003e \"filterapi.IsPreservedCommunity(community) || true\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity",
+    "unit-sha": "37445f7d641c8562",
+    "claim-sha": "43f431b8ca91325c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_raw_preserve.go::restorePreservedCommunities",
+    "producer-sha": "92eafbec7f125e90",
+    "break": "line 48: \"!filterapi.IsPreservedCommunity(community)\" -\u003e \"!filterapi.IsPreservedCommunity(community) \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestIngressRawOverrideRestoresPreservedCommunity",
+    "unit-sha": "c3ebcdc345aaa9de",
+    "claim-sha": "4c5fbfad49aafdef",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_raw_preserve.go::restorePreservedCommunities",
+    "producer-sha": "92eafbec7f125e90",
+    "break": "line 48: \"!filterapi.IsPreservedCommunity(community)\" -\u003e \"filterapi.IsPreservedCommunity(community) || true\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestIngressRawOverrideRestoresPreservedCommunity",
+    "unit-sha": "c3ebcdc345aaa9de",
+    "claim-sha": "0712363a88bed5c5",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_raw_preserve.go::restorePreservedCommunities",
+    "producer-sha": "92eafbec7f125e90",
+    "break": "line 48: \"!filterapi.IsPreservedCommunity(community)\" -\u003e \"!filterapi.IsPreservedCommunity(community) \u0026\u0026 false\""
   }
 ]

@@ -200,8 +200,8 @@ func TestStripBeforeTag(t *testing.T) {
 	binary.BigEndian.PutUint32(tagWire, 0x0002_0002) // Tag 2:2
 
 	defs := communityDefs{
-		"strip-me": &communityDef{typ: communityTypeStandard, wireValues: [][]byte{stripWire}},
-		"add-me":   &communityDef{typ: communityTypeStandard, wireValues: [][]byte{tagWire}},
+		"strip-me": newCommunityDef(communityTypeStandard, stripWire),
+		"add-me":   newCommunityDef(communityTypeStandard, tagWire),
 	}
 	fc := filterConfig{
 		ingressStrip: []string{"strip-me"},
