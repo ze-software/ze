@@ -1241,6 +1241,7 @@ VPP's packet generator, and verifies `show errors`, `show trace`, and per-SA
 | `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
 | `probe-transit-esp-bypass` | Transit SA-less ESP from `100.64.49.10` to `100.64.50.10` | forwarded | `IPSec policy bypass` 1, `discard` 0 |
 | `probe-transit-esp-discard-tie` | Transit SA-less ESP from `100.64.49.130` to `100.64.50.10` (equal-priority BYPASS + DISCARD) | dropped | `IPSec policy discard` 1, `bypass` 0 |
+| `probe-readback` | none: `TestVPPRealReadbackProbe` runs `ListSAs` and `ListPolicies` against live VPP and `/run/vpp/stats.sock` | verified | `ListSAs(1)` returns `ErrNotSupported`. `ListSAs(0)` matches `vppctl` counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. `ListPolicies` returns Ze's WAN SPD and foreign SPD `999` (IPv4/IPv6 ranges, port range, PROTECT) |
 
 A frame check fails when the generator sent no frame, when
 `ipsec4-input-feature` did not count the frame's `IPSec pkts received` (one,
@@ -1259,8 +1260,9 @@ backend writes an inbound policy's `SPParams.Dst` into the local range and its
 ESP frames are built with the SA's key (`decryptedProbePacket`, RFC 4106 nonce
 and AAD, RFC 4303 trailer, optional RFC 3948 UDP 4500 header with computed or
 zero IPv4 UDP checksum).
-<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, judgeCleartextFrame, cleartextProbePacket, decryptedProbePacket, traceFate, vppErrorCount, vppDualFormProbeFrames, vppAC10ProbeFrames, findVPPSAIndexBySPI, parseVPPSACounters, judgeTwoSACounters -->
+<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, runReadbackProbe, parseReadbackProbe, judgeCleartextFrame, cleartextProbePacket, decryptedProbePacket, traceFate, vppErrorCount, vppDualFormProbeFrames, vppAC10ProbeFrames, findVPPSAIndexBySPI, parseVPPSACounters, judgeTwoSACounters -->
 <!-- source: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go -- TestVPPRealCleartextProbe -->
+<!-- source: internal/component/ike/dataplane/vpp_real_readback_integration_test.go -- TestVPPRealReadbackProbe -->
 <!-- source: internal/test/vppcleartext/vppcleartext.go -- SPI, UDPEncapSPI -->
 <!-- source: internal/le/test/deployment/vppiface.go -- readyImage -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDSelector -->

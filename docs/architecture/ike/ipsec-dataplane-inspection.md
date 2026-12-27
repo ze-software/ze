@@ -1,35 +1,44 @@
 # IPsec Dataplane Inspection
 
 Every other IPsec surface reports what the IKE engine believes at install time.
-This one reads the kernel back: the Security Association Database, the Security
-Policy Database, and the difference between the two beliefs.
+This one reads the active dataplane back: the Security Association Database, the
+Security Policy Database, and the difference between the two beliefs.
 
 The read path uses the `Dataplane` backend that installs Child SAs. Linux XFRM
-implements inspection. VPP and noop return `ErrNotSupported` from the public
-SAD and SPD reads. The engine-belief siblings are documented in
-[`ipsec-10-cli-diag.md`](ipsec-10-cli-diag.md); the install side is
-[`ipsec-8-ikev2-child-xfrm.md`](ipsec-8-ikev2-child-xfrm.md).
+and VPP both implement SAD and SPD inspection. Only `noop` returns
+`ErrNotSupported` from the public SAD and SPD reads. The engine-belief siblings
+are documented in [`ipsec-10-cli-diag.md`](ipsec-10-cli-diag.md), and the
+install side is [`ipsec-8-ikev2-child-xfrm.md`](ipsec-8-ikev2-child-xfrm.md).
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- ListSAs, ListPolicies -->
-<!-- source: internal/component/ike/dataplane/vpp.go -- ListSAs -->
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- ListPolicies -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- ListSAs, ListPolicies -->
+<!-- source: internal/component/vpp/runtime_stats_ipsec.go -- IPsecSACountersForGeneration -->
+<!-- source: internal/component/ike/dataplane/vpp_real_readback_integration_test.go -- TestVPPRealReadbackProbe -->
 <!-- source: internal/component/ike/dataplane/noop.go -- ListSAs, ListPolicies -->
 
 | Concern | File |
 |---------|------|
 | `show vpn ipsec dataplane sa / policy / drift` | `internal/component/ike/cmd/show_dataplane.go` |
 | Kernel record to report mapping | `internal/component/ike/dataplane/xfrm_linux.go` |
+| VPP record to report mapping | `internal/component/ike/dataplane/vpp_readback.go` |
+| VPP `/net/ipsec/sa` counter read | `internal/component/vpp/runtime_stats_ipsec.go` |
 | Reported shapes | `internal/component/ike/dataplane/dataplane.go` |
 | Health signal | `internal/component/ike/engine/health_drift.go` |
 
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- ListSAs, saInfoFromState, ListPolicies, policyInfoFromKernel -->
-`PolicyInfo.Action` reports all three dispositions of RFC 4301 Section 4.4.1.
+`PolicyInfo.Action` reports all three dispositions of RFC 4301 Section 4.4.1
+(`protect`, `bypass`, `discard`) on Linux XFRM, plus `SPActionResolve`
+(`"resolve"`) for foreign VPP SPD entries that carry
+`IPSEC_API_SPD_ACTION_RESOLVE`. Ze never installs `resolve` policies, and Linux
+XFRM rows keep only the three RFC 4301 dispositions.
 A kernel `block` policy is read back as DISCARD on its own action rather than
 on an empty template list, because the kernel accepts and ignores a template
 beside a block policy: reading such a policy as a protect entry would tell the
 operator their traffic is encrypted while it is being dropped.
 
-<!-- source: internal/component/ike/dataplane/dataplane.go -- SAInfo, PolicyInfo -->
+<!-- source: internal/component/ike/dataplane/dataplane.go -- SAInfo, PolicyInfo, SPActionResolve -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- policyInfoFromKernel -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- vppSPDActionFromVPP -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- policyActionName -->
 
 ## Decision: a failed read is an error, never an empty table
 
@@ -43,13 +52,16 @@ its errno, the same way every NETLINK_XFRM refusal of the engine is
 | Cause | What the operator sees |
 |-------|------------------------|
 | No backend is loaded | the ike component never started, or no backend registered |
-| `ErrNotSupported` | the active backend cannot enumerate this table |
+| `ErrNotSupported` | the active backend cannot enumerate this table, or a caller asked VPP `ListSAs` to filter by a non-zero XFRM `if_id` (VPP has no XFRM `if_id`) |
+| `ErrVPPRead` | a VPP binary-API dump, `/net/ipsec/sa` stats read, reply bounds check, or connection-generation check failed. The message reports the VPP cause and asks the operator to check VPP daemon status and stats socket access rather than blaming Linux XFRM netlink |
 | `EPERM` | ze lacks CAP_NET_ADMIN, which `xfrm_user_rcv_msg` asks of every NETLINK_XFRM request, dumps included; the fix is the capability remedy for this process |
 | `EACCES` | a security module (SELinux or AppArmor) refused the request, which no capability changes; the fix lists the denials in the journal, then repeats the command |
 | `EPROTONOSUPPORT` | the kernel is built without `CONFIG_XFRM_USER`; the fix boots a kernel with it, then restarts Ze |
 | any other answer | the read failed for a cause Ze does not classify; the message names the kernel's error and says to remove that cause, then repeat the command |
 
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- activeDataplane, dataplaneReadError -->
+<!-- source: internal/component/ike/dataplane/dataplane.go -- ErrVPPRead -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- ListSAs, ListPolicies -->
 <!-- source: internal/component/ike/engine/netlink_refusal.go -- netlinkRequest.faultOf, XFRMRequestCause, XFRMRequestFix -->
 
 The Linux backend also reads each SA's complete directional state scope into
@@ -147,10 +159,29 @@ takes the daemon down at startup rather than at a scrape.
 ## Decision: the counters come from the kernel
 
 The IKE engine never sees ESP payload, so a userspace count reports zero
-forever. `BytesCurrent` and `PacketsCurrent` are what the kernel recorded on the
-SA. `BytesHard` and `PacketsHard` are the lifetime ceilings, and zero means no
-limit.
+forever. On Linux XFRM, `BytesCurrent` and `PacketsCurrent` hold the kernel SA
+counts. `BytesHard` and `PacketsHard` hold the lifetime ceilings, where zero
+means no limit.
+
+On VPP, `ListSAs` reads metadata with `IpsecSaV5Dump` and zeroes key buffers in
+place on each reply. It then releases `vppBackend.mu` and reads live per-SA
+packet and byte counters from `/net/ipsec/sa` through generation-bound
+`vpp.IPsecSACountersForGeneration`. Any stats read error, out-of-bounds
+`StatIndex`, or connection-generation change fails `ListSAs` with `ErrVPPRead`
+instead of returning zero counters.
+
+VPP `ipsec_sa_t` holds no byte or packet lifetime ceilings, so VPP sets
+`SAInfo.LimitsUnknown` to true. `show vpn ipsec dataplane sa` then emits `null`
+for `bytes-hard` and `packets-hard` instead of `0`, while Linux XFRM leaves
+`LimitsUnknown` false and keeps `0` for unlimited. When a backend sets
+`SAInfo.CountersUnknown` to true, `show vpn ipsec dataplane sa` emits `null`
+for `bytes` and `packets`, and `show vpn ipsec` emits `null` child counters
+with `counters-known: false`.
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- saInfoFromState, hardLimitFromKernel -->
+<!-- source: internal/component/vpp/runtime_stats_ipsec.go -- IPsecSACountersForGeneration -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- ListSAs, dumpRawSAs, saInfoFromVPP -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- saInfoRow -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- sadCounters.lookup, addChildCounters -->
 
 ## Decision: the per-SA options come from the kernel too
 
@@ -175,9 +206,12 @@ dump carries all three flags, so a Linux row always sets `OptionsRead`.
 `copy` and `false` are real treatments and the zero values of the fields, so
 `OptionsRead` guards them: a backend that did not read the options back leaves
 it false, and the row carries `options-known: false` with the three keys null,
-the shape `counters-known` gives an unread counter. The VPP backend reads no SA
-back at all (`ListSAs` refuses with `ErrNotSupported`), so it never produces a
-row.
+the shape `counters-known` gives an unread counter. On VPP, `saInfoFromVPP` sets
+`OptionsRead` to true for tunnel-mode SAs by decoding `entry.tunnel` flags
+(`ENCAP_COPY_DF`, `ENCAP_COPY_DSCP`) and `Dscp`, with `ICMPErrorCheck` false.
+Transport-mode SAs leave `OptionsRead` false because VPP encodes `entry.tunnel`
+only when `IS_TUNNEL` is set.
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- saInfoFromVPP, vppTunnelOptionsFromVPP -->
 
 Each option rides on one side of the SA: the ICMP error payload check on the
 state that decrypts, the DF and outer DSCP treatments on the state that
@@ -241,8 +275,17 @@ spelling, so a masked selector cannot appear as one exact port.
 An ICMP (1) or ICMPv6 (58) policy also reports `icmp-type` and `icmp-code`, in
 the same spelling, because the kernel holds the message type in the source port
 and the code in the destination port (RFC 4301 Section 4.4.1.1).
-<!-- source: internal/component/ike/cmd/show_dataplane.go -- policyInfoToMap -->
-<!-- source: internal/component/ike/cmd/show_dataplane.go -- portString, policyInfoToMap -->
+
+On VPP, foreign SPD entries can carry inclusive address or port ranges outside
+a single CIDR prefix or an exact/any port. `vppRangeToCIDR` and
+`vppPortRangeToMatch` store exact prefixes and exact/any ports in `Src`, `Dst`,
+`SrcPort`, and `DstPort`. Non-CIDR address ranges and non-exact, non-any port
+ranges stay verbatim as `"<start>-<stop>"` in `SrcRange`, `DstRange`,
+`SrcPortRange`, and `DstPortRange`. `policyInfoToMap` renders those range
+strings verbatim and does not widen them, including `icmp-type` and `icmp-code`
+on ICMP and ICMPv6 rows. Linux XFRM leaves those four fields empty.
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- vppRangeToCIDR, vppPortRangeToMatch -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- prefixOrRangeString, portOrRangeString, portString, policyInfoToMap -->
 
 Wildcard prefixes use the same normalized identity at installation and lookup.
 <!-- source: internal/component/ike/dataplane/policy_owner.go -- policyKey, cidrKey -->
@@ -257,9 +300,17 @@ beside the selector:
 
 | Key | Value |
 |-----|-------|
-| `spd` | `node` for if_id 0; the bound XFRM interface's name for an if_id Ze bound an interface to; `if-id <n>` for an if_id no bound interface has; `socket` for a per-socket policy, which overrides every SPD for its one socket |
-| `role` | The job Ze installed the entry for: `catch-all` (the node-wide final entry `unmatched` configures), `interface-catch-all` (an interface SPD's final DISCARD entry), `interface-exemption` (the if_id 0 BYPASS that hands traffic routed into a bound interface on to its SPD), `ike-bypass` (the per-socket bypass each of Ze's IKE sockets carries, SPD `socket`), `child-sa`, `operator` (a `vpn ipsec policy` entry), `ospf` (an OSPFv3 RFC 4552 manual-SA policy, or with SPD `socket` the requirement on an OSPFv3 socket), `esp-form-socket` (the ESP form reader's own socket policy), `socket-override` (any other process's socket policy), or `unknown` for an entry Ze did not install |
-| `if-index` | The selector's interface index; 0 matches every interface |
+| `spd` | `node` for XFRM if_id 0, the bound XFRM interface name for a bound if_id, `if-id <n>` for an unbound if_id, or `socket` for a per-socket policy. On VPP, Ze's bound WAN interface name (`b.spdID`) or `vpp-spd-<spd_id>` for foreign or unbound SPDs |
+| `role` | The job Ze installed the entry for: `catch-all` (the node-wide final entry `unmatched` configures), `interface-catch-all` (an interface SPD's final DISCARD entry), `interface-exemption` (the if_id 0 BYPASS that hands traffic routed into a bound interface on to its SPD), `ike-bypass` (the per-socket bypass each of Ze's IKE sockets carries, SPD `socket`, or Ze's VPP IKE bypass entries), `child-sa`, `operator` (a `vpn ipsec policy` entry), `ospf` (an OSPFv3 RFC 4552 manual-SA policy, or with SPD `socket` the requirement on an OSPFv3 socket), `esp-form-socket` (the ESP form reader's own socket policy), `socket-override` (any other process's socket policy), or `unknown` for an entry Ze did not install |
+| `if-index` | The selector's interface index. Zero matches every interface. On VPP, Ze's SPD carries the bound WAN `sw_if_index`, and foreign or unbound SPDs carry 0 |
+
+VPP has no XFRM `if_id` and no node-wide SPD, so every VPP policy carries
+`IfID == 0`. `PolicyInfo.SPDName` checks `PolicyInfo.SPDLabel` ahead of
+`IfID == 0`, so VPP rows render Ze's bound WAN interface name (for `b.spdID`)
+or `"vpp-spd-<spd_id>"` (for foreign or unbound SPDs) instead of `"node"`.
+Linux XFRM leaves `SPDLabel` empty and keeps its existing `if_id` naming.
+<!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyInfo.SPDName -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- policyInfoFromVPP, vppForeignSPDLabel -->
 
 The role is recorded where the entry is built, never inferred from its
 priority: an operator `order` can take any priority. The dataplane keeps it
