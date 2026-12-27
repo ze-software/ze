@@ -28,7 +28,7 @@ table is a separate step, and he has not run it.
 |----------|-------------------------|------------------|
 | May the automatic undo of an unconfirmed commit return to a configuration that a restart accepts and a reload refuses? | Yes, for the undo only | Item 7 of `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` |
 | Remove `--ssh-password` from the command tunnel? | Yes | `spec-cli-command-tunnel-1-ssh` |
-| Download the gVisor library to this machine, to read only? | Yes | `spec-cli-command-tunnel-2-wireguard`, a skeleton until then |
+| Download the gVisor library to this machine, to read only? | Yes. He then added: "I have no objection to onboard the gvisor code as a dependency if required." The design shows first that it is required, and gives its licence, size and binary cost | `spec-cli-command-tunnel-2-wireguard`, a skeleton until then |
 | Let `ze cli` run IPsec for a command tunnel, against his ruling of 2026-12-18? | Yes | `spec-cli-command-tunnel-3-kernel-tunnels`, a skeleton until then |
 | `spec-plugin-server-split` closed on 2026-12-27 (`5de71f22c3`). Asked whether the fleet work still waits for the split, Thomas said yes, before he was told it had closed. May it start now? | Yes, with `spec-fleet-ui-6` | Every fleet package below |
 | Should `show doctor` hide the devices an account may not read? | No: say in the guide that it is a hub-wide command | Open item 1 |
