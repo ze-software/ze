@@ -3,6 +3,7 @@ package ipsec
 import (
 	"math"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1601,6 +1602,119 @@ func TestESPGroupVolumeParse(t *testing.T) {
 		diffPackets.LifePackets = 2000
 		if base.Equal(diffPackets) {
 			t.Error("ESPGroup.Equal missed a LifePackets change")
+		}
+	})
+}
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-1 -- ParseIPsecConfig parses
+// `vpn ipsec backend` into IPsecConfig.Backend (defaulting to "kernel" when
+// omitted or empty on a non-empty `vpn ipsec` block, leaving "" on EmptyConfig),
+// and Changed reports a backend change while treating omitted and explicit
+// "kernel" as identical.
+// PREVENTS: an omitted backend parsing as empty or a backend switch failing to
+// register as a configuration change on reload.
+func TestParseIPsecConfigBackend(t *testing.T) {
+	t.Run("EmptyConfig has empty backend", func(t *testing.T) {
+		if got := EmptyConfig().Backend; got != "" {
+			t.Errorf("EmptyConfig().Backend = %q, want empty", got)
+		}
+		cfg, err := ParseIPsecConfig(config.NewTree())
+		if err != nil {
+			t.Fatalf("ParseIPsecConfig(empty tree): %v", err)
+		}
+		if cfg.Backend != "" {
+			t.Errorf("empty tree Backend = %q, want empty", cfg.Backend)
+		}
+	})
+
+	t.Run("omitted backend defaults to kernel", func(t *testing.T) {
+		tree := config.NewTree()
+		tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec")
+
+		cfg, err := ParseIPsecConfig(tree)
+		if err != nil {
+			t.Fatalf("ParseIPsecConfig: %v", err)
+		}
+		if cfg.Backend != "kernel" {
+			t.Errorf("omitted Backend = %q, want %q", cfg.Backend, "kernel")
+		}
+	})
+
+	t.Run("explicit kernel", func(t *testing.T) {
+		tree := config.NewTree()
+		tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec").Set("backend", "kernel")
+
+		cfg, err := ParseIPsecConfig(tree)
+		if err != nil {
+			t.Fatalf("ParseIPsecConfig: %v", err)
+		}
+		if cfg.Backend != "kernel" {
+			t.Errorf("explicit kernel Backend = %q, want %q", cfg.Backend, "kernel")
+		}
+	})
+
+	t.Run("explicit vpp", func(t *testing.T) {
+		tree := config.NewTree()
+		tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec").Set("backend", "vpp")
+
+		cfg, err := ParseIPsecConfig(tree)
+		if err != nil {
+			t.Fatalf("ParseIPsecConfig: %v", err)
+		}
+		if cfg.Backend != "vpp" {
+			t.Errorf("explicit vpp Backend = %q, want %q", cfg.Backend, "vpp")
+		}
+	})
+
+	t.Run("Changed detects backend switch and treats omitted as kernel", func(t *testing.T) {
+		peerTree := func(backend string) *config.Tree {
+			tree := makePeerTree("branch-1", peerOpts{
+				ikeGroupName: "IKE-1",
+				espGroupName: "ESP-1",
+				ikeGroup:     "IKE-1",
+				espGroup:     "ESP-1",
+				localAddr:    "192.0.2.1",
+				remoteAddr:   "198.51.100.1",
+				authMode:     "pre-shared-secret",
+				psk:          "secret-key",
+			})
+			if backend != "" {
+				tree.GetContainer("vpn").GetContainer("ipsec").Set("backend", backend)
+			}
+			return tree
+		}
+
+		omittedCfg, err := ParseIPsecConfig(peerTree(""))
+		if err != nil {
+			t.Fatalf("parse omitted: %v", err)
+		}
+		kernelCfg, err := ParseIPsecConfig(peerTree("kernel"))
+		if err != nil {
+			t.Fatalf("parse kernel: %v", err)
+		}
+		vppCfg, err := ParseIPsecConfig(peerTree("vpp"))
+		if err != nil {
+			t.Fatalf("parse vpp: %v", err)
+		}
+
+		if got := kernelCfg.Changed(omittedCfg); len(got) != 0 {
+			t.Errorf("omitted -> explicit kernel Changed() = %v, want empty", got)
+		}
+
+		got := vppCfg.Changed(kernelCfg)
+		if !slices.Contains(got, "backend") {
+			t.Errorf("kernel -> vpp Changed() = %v, want to include %q", got, "backend")
+		}
+		if !slices.Contains(got, "branch-1") {
+			t.Errorf("kernel -> vpp Changed() = %v, want to include peer %q", got, "branch-1")
+		}
+
+		// Peerless config switching backend still reports a change.
+		oldOnly := &IPsecConfig{Backend: "kernel"}
+		newOnly := &IPsecConfig{Backend: "vpp"}
+		gotOnly := newOnly.Changed(oldOnly)
+		if !slices.Contains(gotOnly, "backend") {
+			t.Errorf("peerless kernel -> vpp Changed() = %v, want to include %q", gotOnly, "backend")
 		}
 	})
 }

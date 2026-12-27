@@ -63,7 +63,7 @@ func checkIPsecNoPMTUDisc(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiag
 	if cfg == nil {
 		return nil
 	}
-	if ikeDataplaneName() != "xfrm" {
+	if ikeDataplaneNameFor(cfg) != defaultIKEDataplane {
 		return nil
 	}
 	peers := ipv4CopyPeers(cfg)

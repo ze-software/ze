@@ -17,12 +17,14 @@ import (
 	"net"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
+	defaultIKEDataplane   = "kernel"
 	envKeyIKEPort         = "ze.test.ike.port"
 	envKeyIKEDataplane    = "ze.test.ike.dataplane"
 	envKeyIKERekeyTSLocal = "ze.test.ike.rekey.ts.local"
@@ -97,14 +99,25 @@ func narrowedRekeyPairs(pairs []tsPair) ([]tsPair, error) {
 // ikeDataplaneFn reads the backend override; swapped in unit tests.
 var ikeDataplaneFn = func() string { return coreenv.Get(envKeyIKEDataplane) }
 
-// ikeDataplaneName picks the dataplane backend: production always uses xfrm;
-// unprivileged control-plane tests select noop via ze.test.ike.dataplane
-// (EPERM on real xfrm stays fatal by design -- engine/child.go).
-func ikeDataplaneName() string {
+// ikeDataplaneNameFor picks the dataplane backend for cfg. The private test
+// override `ze.test.ike.dataplane` always wins when set so unprivileged
+// functional tests stay isolated from host dataplanes; otherwise the configured
+// `vpn ipsec backend` leaf wins when non-empty; otherwise the default "kernel"
+// (Linux XFRM) backend is used.
+func ikeDataplaneNameFor(cfg *ipsec.IPsecConfig) string {
 	if v := ikeDataplaneFn(); v != "" {
 		return v
 	}
-	return "xfrm"
+	if cfg != nil && cfg.Backend != "" {
+		return cfg.Backend
+	}
+	return defaultIKEDataplane
+}
+
+// ikeDataplaneName picks the default dataplane backend without a parsed config:
+// `ze.test.ike.dataplane` when set, otherwise "kernel".
+func ikeDataplaneName() string {
+	return ikeDataplaneNameFor(nil)
 }
 
 // ikeTestPortFn reads the override; swapped in unit tests.

@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -88,9 +89,14 @@ type ikeEngineState struct {
 	metrics     *IPsecMetrics
 	log         *slog.Logger
 
-	// applyMu serializes every writer of this state: an apply, the deferred startup
-	// reconcile, and the address worker's re-plan.
+	// applyMu serializes every writer of this state: an apply, a live backend
+	// switch, the deferred startup reconcile, and the address worker's re-plan.
 	applyMu sync.Mutex
+
+	// loadedBackend records the dataplane backend name currently owned by
+	// runEngine, or empty when no backend is loaded. Guarded by applyMu once
+	// initialized.
+	loadedBackend string
 
 	// listeners is the primary pair: the interface's address under `interface`, else
 	// the one pair every peer holds (peerPlan).
@@ -360,6 +366,120 @@ type reEstablishCtx struct {
 func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) error {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
+	return s.applyConfigLocked(cfg, phase)
+}
+
+// loadedBackendName returns the backend name currently owned by this engine
+// state, or empty when no backend has been loaded yet.
+func (s *ikeEngineState) loadedBackendName() string {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	return s.loadedBackend
+}
+
+// applyReloadWithBackendSwitch applies a reload configuration, switching the
+// active IPsec dataplane backend cleanly whenever wantName differs from the
+// backend currently loaded. On a backend switch it stops all peers, closes
+// listeners, releases the old backend's SPD, closes the old backend, loads
+// wantName, resets SPD state, and applies cfg. If loading wantName or applying
+// cfg fails, it reloads the previous backend and re-applies the previous
+// configuration so live tunnels and SPD state are not left stranded.
+func (s *ikeEngineState) applyReloadWithBackendSwitch(cfg *ipsec.IPsecConfig, wantName string) error {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+
+	if s.loadedBackend != "" && s.loadedBackend == wantName {
+		return s.applyConfigLocked(cfg, applyReload)
+	}
+
+	prevBackend := s.loadedBackend
+	prevCfg := s.applied
+
+	s.teardownForBackendSwitchLocked()
+	if s.loadedBackend != "" {
+		if err := dataplane.CloseBackend(); err != nil {
+			s.log.Warn("ike: dataplane close error during backend switch",
+				"code", codeDoctorIPsecSPDUndoIncomplete, "backend", prevBackend, "error", err)
+		}
+		s.loadedBackend = ""
+	}
+
+	if err := dataplane.Load(wantName); err != nil {
+		switchErr := fmt.Errorf("ike: switch dataplane backend to %q: %w", wantName, err)
+		if restoreErr := s.restoreBackendLocked(prevBackend, prevCfg); restoreErr != nil {
+			return errors.Join(switchErr, restoreErr)
+		}
+		return switchErr
+	}
+	s.loadedBackend = wantName
+
+	if err := s.applyConfigLocked(cfg, applyReload); err != nil {
+		s.teardownForBackendSwitchLocked()
+		if closeErr := dataplane.CloseBackend(); closeErr != nil {
+			s.log.Warn("ike: dataplane close error rolling back failed backend switch",
+				"code", codeDoctorIPsecSPDUndoIncomplete, "backend", wantName, "error", closeErr)
+		}
+		s.loadedBackend = ""
+		if restoreErr := s.restoreBackendLocked(prevBackend, prevCfg); restoreErr != nil {
+			return errors.Join(err, restoreErr)
+		}
+		return err
+	}
+
+	s.log.Info("ike: switched dataplane backend", "from", prevBackend, "to", wantName)
+	return nil
+}
+
+// teardownForBackendSwitchLocked stops every running peer, closes listeners,
+// releases the SPD from the currently active backend, and clears per-backend
+// SPD tracking so the incoming backend starts from a clean slate. Caller holds
+// applyMu.
+func (s *ikeEngineState) teardownForBackendSwitchLocked() {
+	s.reCtx.Store(nil)
+	s.startupCfg = nil
+	s.stopAllPeers()
+	s.closeAllListeners(s.log)
+	s.releaseSPD(dataplane.Get(), s.log)
+	// refuse-by-default: guards applyConfigLocked -- releaseSPD tore down the outgoing backend's SPD, so the incoming backend must take the first-apply SPD path.
+	s.spdApplied = false
+	s.installedSPD = map[string]ipsec.SPDPolicy{}
+	s.spdForward = spdForwardAnswer{}
+	s.spdRefused = nil
+	s.spdDiverged = nil
+	s.policyInterfaceRefused = nil
+	s.policyInterfaceRefusalCode = ""
+	s.unmatchedRefused = nil
+	s.interfaceCatchAllRefused = nil
+	s.interfaceExemptionRefused = nil
+	s.xfrmEntries = nil
+	s.discardInForce.Store(false)
+	s.espFormTUN.Store(nil)
+	s.espFormFastPath.Store(nil)
+}
+
+// restoreBackendLocked reloads prevBackend and re-applies prevCfg after a
+// failed reload backend switch. Caller holds applyMu.
+func (s *ikeEngineState) restoreBackendLocked(prevBackend string, prevCfg *ipsec.IPsecConfig) error {
+	if prevBackend == "" {
+		return nil
+	}
+	if err := dataplane.Load(prevBackend); err != nil {
+		s.log.Error("ike: rollback reload of previous dataplane backend failed",
+			"code", codeDoctorIPsecSPDUndoIncomplete, "backend", prevBackend, "error", err)
+		return fmt.Errorf("restore previous dataplane backend %q: %w", prevBackend, err)
+	}
+	s.loadedBackend = prevBackend
+	if prevCfg != nil {
+		if err := s.applyConfigLocked(prevCfg, applyReload); err != nil {
+			s.log.Error("ike: rollback reapply on previous dataplane backend failed",
+				"code", codeDoctorIPsecSPDUndoIncomplete, "backend", prevBackend, "error", err)
+			return fmt.Errorf("reapply previous config on backend %q: %w", prevBackend, err)
+		}
+	}
+	return nil
+}
+
+func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPhase) error {
 
 	// The interface lookup and the refusal it can raise run FIRST, before anything
 	// about the running engine changes. A refused reload rolls the transaction back,

@@ -973,6 +973,11 @@ type RemoteAccessConfig struct {
 
 // IPsecConfig holds the complete parsed IPsec configuration.
 type IPsecConfig struct {
+	// Backend is the IPsec dataplane plane selector from `vpn ipsec backend`
+	// ("kernel" by default when a `vpn ipsec` block is present, or "vpp" on
+	// ze_vpp builds). Empty on EmptyConfig() when no `vpn ipsec` block exists.
+	Backend string
+
 	Interface string
 
 	// CookieThreshold is the number of half-open IKE SAs the responder tolerates
@@ -1054,13 +1059,28 @@ func (o ApplicationOverride) String() string {
 // Changed returns the peer names whose configuration differs between
 // the old config and c. Includes added, removed, and modified peers.
 // The special name "remote-access" is included if the remote-access
-// config changed.
+// config changed. The special name "backend" is included if the dataplane
+// backend changed, and every surviving peer is included because switching
+// backends restarts every tunnel.
 func (c *IPsecConfig) Changed(old *IPsecConfig) []string {
 	if old == nil && c == nil {
 		return nil
 	}
 
 	var changed []string
+	oldBackend := ""
+	if old != nil {
+		oldBackend = old.Backend
+	}
+	newBackend := ""
+	if c != nil {
+		newBackend = c.Backend
+	}
+	backendChanged := oldBackend != newBackend
+	if backendChanged {
+		changed = append(changed, "backend")
+	}
+
 	oldPeers := make(map[string]SiteToSitePeer)
 	if old != nil {
 		oldPeers = old.Peers
@@ -1082,12 +1102,25 @@ func (c *IPsecConfig) Changed(old *IPsecConfig) []string {
 			changed = append(changed, name)
 			continue
 		}
+		if backendChanged {
+			changed = append(changed, name)
+			continue
+		}
 		if !oldPeer.Equal(newPeers[name]) {
 			changed = append(changed, name)
 		}
 	}
 
-	if !remoteAccessEqual(oldRA(old), oldRA(c)) {
+	raChanged := !remoteAccessEqual(oldRA(old), oldRA(c))
+	if backendChanged {
+		if oldRA(old) != nil {
+			raChanged = true
+		}
+		if oldRA(c) != nil {
+			raChanged = true
+		}
+	}
+	if raChanged {
 		changed = append(changed, "remote-access")
 	}
 

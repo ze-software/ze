@@ -107,3 +107,59 @@ func TestSRv6InUse(t *testing.T) {
 		t.Error("a nil tree must not be in use")
 	}
 }
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-4 -- IPsecInUse returns true for
+// omitted or explicit `kernel` backend with site-to-site peers or remote-access,
+// and false when `vpn ipsec backend` selects a non-kernel backend (such as vpp).
+// PREVENTS: VPP IPsec configurations triggering Linux XFRM kernel capability
+// probes or startup refusals on hosts without CONFIG_XFRM_USER.
+func TestIPsecInUseFalseForVPPBackend(t *testing.T) {
+	ipsecTreeWithPeer := func(backend string) *config.Tree {
+		tree := config.NewTree()
+		ipsecNode := tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec")
+		if backend != "" {
+			ipsecNode.Set("backend", backend)
+		}
+		ipsecNode.GetOrCreateContainer("site-to-site").AddListEntry("peer", "branch-1", config.NewTree())
+		return tree
+	}
+	ipsecTreeWithRA := func(backend string) *config.Tree {
+		tree := config.NewTree()
+		ipsecNode := tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec")
+		if backend != "" {
+			ipsecNode.Set("backend", backend)
+		}
+		ipsecNode.GetOrCreateContainer("remote-access")
+		return tree
+	}
+
+	const vppDataPlane = "vpp"
+
+	if !IPsecInUse(ipsecTreeWithPeer("")) {
+		t.Error("omitted backend with peer must be in use")
+	}
+	if !IPsecInUse(ipsecTreeWithPeer(kernelDataPlane)) {
+		t.Error("explicit kernel backend with peer must be in use")
+	}
+	if !IPsecInUse(ipsecTreeWithRA("")) {
+		t.Error("omitted backend with remote-access must be in use")
+	}
+	if !IPsecInUse(ipsecTreeWithRA(kernelDataPlane)) {
+		t.Error("explicit kernel backend with remote-access must be in use")
+	}
+	if IPsecInUse(ipsecTreeWithPeer(vppDataPlane)) {
+		t.Error("vpp backend with peer must not trigger Linux XFRM kernel capabilities")
+	}
+	if IPsecInUse(ipsecTreeWithRA(vppDataPlane)) {
+		t.Error("vpp backend with remote-access must not trigger Linux XFRM kernel capabilities")
+	}
+
+	peerless := config.NewTree()
+	peerless.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec").Set("backend", kernelDataPlane)
+	if IPsecInUse(peerless) {
+		t.Error("peerless kernel ipsec block must not be in use")
+	}
+	if IPsecInUse(nil) {
+		t.Error("a nil tree must not be in use")
+	}
+}

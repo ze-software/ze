@@ -8,6 +8,10 @@ module ze-ipsec-conf {
 
     description "IPsec VPN configuration for Ze (spec-ipsec-3).";
 
+    revision 2026-12-27 {
+        description "Add vpn ipsec backend data-plane selector leaf.";
+    }
+
     revision 2026-05-20 {
         description "Initial IPsec data model: ESP/IKE groups, site-to-site peers.";
     }
@@ -171,10 +175,22 @@ module ze-ipsec-conf {
         ze:help "VPN subsystems.";
 
         container ipsec {
-            description "Ze speaks IKEv2 (RFC 7296) and installs each negotiated Child SA into the Linux XFRM
-                stack. A peer references one ESP group and one IKE group, and those two carry the
-                algorithms and the timers of the tunnel.";
+            description "Ze speaks IKEv2 (RFC 7296) and installs each negotiated Child SA into the configured
+                dataplane backend (Linux XFRM by default, or VPP under ze_vpp). A peer references one
+                ESP group and one IKE group, and those two carry the algorithms and the timers of the
+                tunnel.";
             ze:help "IPsec VPN configuration.";
+
+            leaf backend {
+                type string;
+                default "kernel";
+                description "IPsec dataplane backend that installs negotiated Child SAs and Security Policy
+                    Database entries. The default is kernel, which programs Linux XFRM via netlink.
+                    vpp programs VPP's IPsec dataplane and is linked in only under the ze_vpp build
+                    tag. Unknown or unbuilt backend names are refused at validate, commit, reload,
+                    and daemon start, and the selected plane must match interface backend.";
+                ze:help "IPsec dataplane backend: kernel or vpp.";
+            }
 
             leaf interface {
                 type string;

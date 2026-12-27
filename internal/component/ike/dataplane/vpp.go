@@ -338,11 +338,11 @@ func vppDFError(df DFTreatment) error {
 	return fmt.Errorf("%w: DF treatment %d names none of copy, clear or set", ErrSAOptionRefused, df)
 }
 
-// SAOptionsSupported answers config verify for VPP from the predicates the install
-// path uses: DF copy or clear, any outer DSCP (the SAD entry's tunnel carries a fixed
-// value, or ENCAP_COPY_DSCP copies it), and no RFC 4301 Section 6.2 ICMP error
-// processing.
-func (b *vppBackend) SAOptionsSupported(o SAOptions) error {
+// vppValidateSAOptions is the pure static SAOptions check shared by
+// vppBackend.SAOptionsSupported and VPP's static BackendCapabilities so offline
+// `ze config validate` and cross-backend reload verification enforce the exact
+// same DF and RFC 4301 Section 6.2 ICMP error-check rules as runtime.
+func vppValidateSAOptions(o SAOptions) error {
 	// RFC 4301 Section 8.1
 	if err := vppDFError(o.DF); err != nil {
 		return fmt.Errorf("vpp: %w", err)
@@ -352,6 +352,14 @@ func (b *vppBackend) SAOptionsSupported(o SAOptions) error {
 		return fmt.Errorf("vpp: %w", err)
 	}
 	return nil
+}
+
+// SAOptionsSupported answers config verify for VPP from the predicates the install
+// path uses: DF copy or clear, any outer DSCP (the SAD entry's tunnel carries a fixed
+// value, or ENCAP_COPY_DSCP copies it), and no RFC 4301 Section 6.2 ICMP error
+// processing.
+func (b *vppBackend) SAOptionsSupported(o SAOptions) error {
+	return vppValidateSAOptions(o)
 }
 
 // SACountersSupported refuses: volume-lifetime enforcement is not enabled on

@@ -127,3 +127,38 @@ func TestNoPMTUDiscDoctorWithoutTree(t *testing.T) {
 		t.Errorf("fix is %q, want the command that prints the running configuration", d.Fix)
 	}
 }
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-4 -- checkIPsecNoPMTUDisc checks
+// net.ipv4.ip_no_pmtu_disc for omitted (default kernel) and explicit `backend
+// kernel` configs, and stays silent for `backend vpp` and non-kernel test
+// overrides (`ze.test.ike.dataplane=noop`).
+// PREVENTS: false Linux XFRM PMTU-disc warnings on VPP IPsec routers.
+func TestNoPMTUDiscDoctorSkipsNonKernelBackend(t *testing.T) {
+	orig := ikeDataplaneFn
+	ikeDataplaneFn = func() string { return "" }
+	t.Cleanup(func() { ikeDataplaneFn = orig })
+	withNoPMTUDisc(t, "1")
+
+	treeWithBackend := func(backend string) *config.Tree {
+		root := pmtuDiscTree()
+		if backend != "" {
+			root.GetContainer("vpn").GetContainer("ipsec").Set("backend", backend)
+		}
+		return root
+	}
+
+	if diags := checkIPsecNoPMTUDisc(registry.DoctorCheckContext{Tree: treeWithBackend("")}); len(diags) != 1 {
+		t.Errorf("omitted backend (default kernel) produced %d diagnostics, want 1", len(diags))
+	}
+	if diags := checkIPsecNoPMTUDisc(registry.DoctorCheckContext{Tree: treeWithBackend("kernel")}); len(diags) != 1 {
+		t.Errorf("explicit backend kernel produced %d diagnostics, want 1", len(diags))
+	}
+	if diags := checkIPsecNoPMTUDisc(registry.DoctorCheckContext{Tree: treeWithBackend("vpp")}); len(diags) != 0 {
+		t.Errorf("backend vpp produced %+v, want none", diags)
+	}
+
+	ikeDataplaneFn = func() string { return "noop" }
+	if diags := checkIPsecNoPMTUDisc(registry.DoctorCheckContext{Tree: treeWithBackend("kernel")}); len(diags) != 0 {
+		t.Errorf("noop override produced %+v, want none", diags)
+	}
+}

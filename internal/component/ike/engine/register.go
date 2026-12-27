@@ -34,6 +34,16 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
+// ikeBackendLeafPath is the YANG path of this component's declared data-plane
+// selector leaf. vppPlugin is the registration name of the VPP component
+// (internal/component/vpp), and backendVPP is the backend leaf value selecting
+// VPP IPsec (internal/component/ike/dataplane/register_vpp.go).
+const (
+	ikeBackendLeafPath = "/vpn/ipsec/backend"
+	vppPlugin          = "vpp"
+	backendVPP         = "vpp"
+)
+
 func ikeSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: Namespace + ":sa-up"},
@@ -366,17 +376,18 @@ func init() {
 		ConfigReads: []string{configRootPKI, policy.RootName},
 		// The IPv6 tunnel-source guard fills the firewall (kernelGuard.publish), as copp
 		// does. firewall is ungated, so every build with ike carries it: a hard edge.
-		Dependencies: []string{"firewall"},
-		// IPsec tunnels are installed into Linux XFRM only (via the vpn config root;
-		// pki alone and OSPF's XFRM use do not write vpn). A data-plane mismatch
-		// refuses commit, validate, and reload; at daemon start IPsec is left off
-		// and reported under doctor-dataplane-mismatch.
-		DataPlaneFeatures: []registry.DataPlaneFeature{{
-			ConfigPath: "vpn ipsec",
-			Why:        "IPsec programs kernel XFRM only, and VPP forwards the packets, so the tunnels would carry no traffic",
-			Planes:     []string{"kernel"},
-			InUseKind:  registry.DataPlaneInUseConfigRoot,
+		Dependencies:         []string{"firewall"},
+		OptionalDependencies: []string{vppPlugin},
+		ConfigNeeds: []registry.ConfigNeed{{
+			Path:      []string{configRootVPN, "ipsec", "backend"},
+			Value:     backendVPP,
+			Providers: []string{vppPlugin},
 		}},
+		DataPlaneSelector: &registry.DataPlaneSelector{
+			LeafPath:           ikeBackendLeafPath,
+			Roots:              []string{configRootVPN},
+			RegisteredBackends: dataplane.RegisteredBackends,
+		},
 		Sends:     ikeSends(),
 		RunEngine: runEngine,
 		// The daemon's show and clear commands, the web page and the health check read
@@ -577,13 +588,12 @@ func runEngine(conn net.Conn) int {
 	}
 
 	var (
-		initMu          sync.Mutex
-		initialized     atomic.Bool
-		dataplaneLoaded bool
-		issues          *issuequeue.Queue
-		metricsStop     chan struct{}
-		metricsWG       sync.WaitGroup
-		reEstablishPtr  *func()
+		initMu         sync.Mutex
+		initialized    atomic.Bool
+		issues         *issuequeue.Queue
+		metricsStop    chan struct{}
+		metricsWG      sync.WaitGroup
+		reEstablishPtr *func()
 	)
 
 	// Keep the SDK available through policy cleanup where the connection survives.
@@ -604,10 +614,11 @@ func runEngine(conn net.Conn) int {
 		}
 		state.shutdown(log)
 		activeTablePtr.CompareAndSwap(table, nil)
-		if dataplaneLoaded {
+		if state.loadedBackend != "" {
 			if err := dataplane.CloseBackend(); err != nil {
 				log.Warn("ike: dataplane close error", "error", err)
 			}
+			state.loadedBackend = ""
 		}
 		transport.RegisterNATKeepaliveSink(nil)
 		dataplane.RegisterXFRMRollbackFailed(nil)
@@ -617,7 +628,7 @@ func runEngine(conn net.Conn) int {
 		}
 	}()
 
-	ensureInitialized := func() {
+	ensureInitialized := func(wantName string) {
 		if initialized.Load() {
 			return
 		}
@@ -627,10 +638,10 @@ func runEngine(conn net.Conn) int {
 			return
 		}
 
-		if err := dataplane.Load(ikeDataplaneName()); err != nil {
-			log.Warn("ike: dataplane load failed, SA installation disabled", "error", err)
+		if err := dataplane.Load(wantName); err != nil {
+			log.Warn("ike: dataplane load failed, SA installation disabled", "backend", wantName, "error", err)
 		} else {
-			dataplaneLoaded = true
+			state.loadedBackend = wantName
 		}
 
 		activeTablePtr.Store(table)
@@ -698,8 +709,9 @@ func runEngine(conn net.Conn) int {
 	}
 
 	staging := &ikeConfigStaging{apply: func(cfg *ipsec.IPsecConfig) error {
-		ensureInitialized()
-		return state.applyConfig(cfg, applyReload)
+		wantName := ikeDataplaneNameFor(cfg)
+		ensureInitialized(wantName)
+		return state.applyReloadWithBackendSwitch(cfg, wantName)
 	}}
 
 	// Reject a structurally valid but self-inconsistent config before it is
@@ -726,11 +738,12 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		ensureInitialized()
 		cfg, err := parseIPsecSections(sections)
 		if err != nil {
 			return fmt.Errorf("ike config: %w", err)
 		}
+		wantName := ikeDataplaneNameFor(cfg)
+		ensureInitialized(wantName)
 		// applyStartup: the interface branch inside applyConfig (apply.go) states why the
 		// two deliveries answer an unbindable peer set differently. It logs that
 		// condition and applies the configuration. This phase returns an error for a

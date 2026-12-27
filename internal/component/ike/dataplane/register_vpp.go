@@ -5,14 +5,19 @@
 package dataplane
 
 // The GoVPP-backed IPsec dataplane (vpp.go) registers only in ze_vpp builds;
-// without the tag the backend name is unknown and selecting `dataplane vpp`
-// fails closed at Load with "not registered". Register's only error is a
-// duplicate name (dataplane.go Register) -- two init()s claiming "vpp" is a
-// programmer error, so it panics like the registry convention rather than
-// limping on with a half-registered backend.
+// without the tag the backend name is absent and selecting `vpn ipsec backend vpp`
+// fails closed at config load and Load with "not registered". RegisterProduction's
+// only error is a duplicate name (dataplane.go RegisterProduction) -- two init()s
+// claiming "vpp" is a programmer error, so it panics like the registry convention
+// rather than limping on with a half-registered backend.
 func init() {
-	if err := Register("vpp", newVPPBackend); err != nil {
-		panic("BUG: dataplane vpp backend already registered")
+	if err := RegisterProduction("vpp", newVPPBackend); err != nil {
+		panic("BUG: dataplane: vpp registration failed: " + err.Error())
 	}
-	MarkPolicyInterfaceRequired("vpp")
+	RegisterCapabilities("vpp", BackendCapabilities{
+		PolicyInterfaceRequired: true,
+		CatchAllUnavailable:     true,
+		SACountersUnavailable:   true,
+		SAOptionsCheck:          vppValidateSAOptions,
+	})
 }

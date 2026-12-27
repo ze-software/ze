@@ -7,8 +7,10 @@ package dataplane
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 )
@@ -963,25 +965,69 @@ type Dataplane interface {
 	Close() error
 }
 
+// Factory constructs a Dataplane backend instance on Load.
+type Factory func() (Dataplane, error)
+
+// BackendCapabilities declares static dataplane capabilities for a registered
+// backend so offline config validation (`ze config validate`) and cross-backend
+// reload verification can refuse unsupported configurations before the target
+// backend is loaded.
+type BackendCapabilities struct {
+	// PolicyInterfaceRequired is true when the backend has no node-wide SPD
+	// and binds its security policy database to `vpn ipsec interface` (VPP).
+	PolicyInterfaceRequired bool
+	// CatchAllUnavailable is true when the backend cannot install an SPD
+	// catch-all entry bound to no interface, so `unmatched discard` must be
+	// refused (VPP).
+	CatchAllUnavailable bool
+	// SACountersUnavailable is true when the backend does not expose per-SA
+	// byte and packet counters for volume-lifetime enforcement, so non-zero
+	// `esp-group` `life-bytes` and `life-packets` must be refused (VPP).
+	SACountersUnavailable bool
+	// SAOptionsCheck validates per-peer SA options (DF bit, outer DSCP,
+	// RFC 4301 Section 6.2 ICMP error check) without a live backend instance.
+	// Nil means no static per-SA option restriction is declared.
+	SAOptionsCheck func(SAOptions) error
+}
+
 var (
-	mu                      sync.Mutex
-	backends                = make(map[string]func() (Dataplane, error))
-	policyInterfaceBackends = make(map[string]bool)
-	active                  Dataplane
+	mu                  sync.Mutex
+	backends            = make(map[string]Factory)
+	productionBackends  = make(map[string]bool)
+	backendCapabilities = make(map[string]BackendCapabilities)
+	active              Dataplane
 	// activeName is the name active was registered and loaded under, so a message
 	// about the backend names it as the operator and Register spell it.
 	activeName string
 )
 
+// RegisterCapabilities records static validation capabilities for the backend
+// registered under name.
+func RegisterCapabilities(name string, caps BackendCapabilities) {
+	mu.Lock()
+	defer mu.Unlock()
+	backendCapabilities[name] = caps
+}
+
+// BackendCapabilitiesFor returns the static capabilities registered for name.
+func BackendCapabilitiesFor(name string) (BackendCapabilities, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	caps, ok := backendCapabilities[name]
+	return caps, ok
+}
+
 // MarkPolicyInterfaceRequired records that the registered backend named name
 // requires a configured `vpn ipsec interface` to bind its SPD. Offline config
-// validation queries BackendRequiresPolicyInterface when no dataplane is loaded
-// yet so it enforces the same rule as a live daemon without naming any backend
-// in the engine.
+// validation queries BackendRequiresPolicyInterface or BackendCapabilitiesFor
+// when no dataplane is loaded yet so it enforces the same rule as a live daemon
+// without naming any backend in the engine.
 func MarkPolicyInterfaceRequired(name string) {
 	mu.Lock()
 	defer mu.Unlock()
-	policyInterfaceBackends[name] = true
+	caps := backendCapabilities[name]
+	caps.PolicyInterfaceRequired = true
+	backendCapabilities[name] = caps
 }
 
 // BackendRequiresPolicyInterface reports whether the backend registered under
@@ -989,13 +1035,42 @@ func MarkPolicyInterfaceRequired(name string) {
 func BackendRequiresPolicyInterface(name string) bool {
 	mu.Lock()
 	defer mu.Unlock()
-	return policyInterfaceBackends[name]
+	return backendCapabilities[name].PolicyInterfaceRequired
 }
 
-// Register registers a dataplane backend factory by name.
-func Register(name string, factory func() (Dataplane, error)) error {
+// Register registers a dataplane backend factory by name without exposing it
+// as an operator-selectable production backend (used by test fixtures such as
+// "noop", zetest "recording*", and unit-test fakes).
+func Register(name string, factory Factory) error {
 	mu.Lock()
 	defer mu.Unlock()
+	return registerLocked(name, factory)
+}
+
+// RegisterProduction registers an operator-selectable production dataplane
+// backend factory by name (such as "kernel" and "vpp"). Only names registered
+// through RegisterProduction appear in RegisteredBackends.
+func RegisterProduction(name string, factory Factory) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if err := registerLocked(name, factory); err != nil {
+		return err
+	}
+	productionBackends[name] = true
+	return nil
+}
+
+// RegisteredBackends returns the sorted names of all operator-selectable
+// production dataplane backends compiled into this build ("kernel", plus "vpp"
+// under ze_vpp). Test-only backends registered via Register ("noop", zetest
+// "recording*", and test fakes) are excluded.
+func RegisteredBackends() []string {
+	mu.Lock()
+	defer mu.Unlock()
+	return slices.Sorted(maps.Keys(productionBackends))
+}
+
+func registerLocked(name string, factory Factory) error {
 	if _, ok := backends[name]; ok {
 		return fmt.Errorf("dataplane: backend %q already registered", name)
 	}

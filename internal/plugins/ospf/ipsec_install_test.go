@@ -797,3 +797,47 @@ func TestOSPFIPsecRemovalOfAbsentEntryIsQuiet(t *testing.T) {
 		t.Error("status still reports IPsec after a teardown the kernel answered with absent entries")
 	}
 }
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-4 -- OSPFv3 manual-key IPsec
+// defaultDataplaneSource loads the Linux XFRM backend under its renamed
+// registration "kernel" when no backend is active, and reuses an already-active
+// backend without replacing it.
+// PREVENTS: OSPFv3 manual IPsec failing at runtime with `backend "xfrm" not
+// registered` after the "xfrm" -> "kernel" dataplane rename.
+func TestOSPFv3DefaultDataplaneLoadsKernel(t *testing.T) {
+	if err := dataplane.CloseBackend(); err != nil {
+		t.Fatalf("CloseBackend before test: %v", err)
+	}
+	t.Cleanup(func() { _ = dataplane.CloseBackend() })
+
+	dp, err := defaultDataplaneSource()
+	if err != nil {
+		t.Fatalf("defaultDataplaneSource() error = %v, want nil", err)
+	}
+	if dp == nil {
+		t.Fatal("defaultDataplaneSource() returned nil dataplane")
+	}
+	activeDP, activeName := dataplane.GetNamed()
+	if activeDP == nil || activeName != "kernel" {
+		t.Fatalf("dataplane.GetNamed() = (%v, %q), want non-nil \"kernel\"", activeDP, activeName)
+	}
+
+	// When another backend is already active, GetOrLoad preserves it rather than
+	// replacing it.
+	if err := dataplane.CloseBackend(); err != nil {
+		t.Fatalf("CloseBackend before noop check: %v", err)
+	}
+	if err := dataplane.Load("noop"); err != nil {
+		t.Fatalf("dataplane.Load(noop): %v", err)
+	}
+	dp2, err := defaultDataplaneSource()
+	if err != nil {
+		t.Fatalf("defaultDataplaneSource() with noop active error = %v, want nil", err)
+	}
+	if dp2 == nil {
+		t.Fatal("defaultDataplaneSource() with noop active returned nil")
+	}
+	if _, name := dataplane.GetNamed(); name != "noop" {
+		t.Errorf("active backend name = %q, want \"noop\" preserved", name)
+	}
+}

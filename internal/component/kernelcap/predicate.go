@@ -240,7 +240,11 @@ func peersLabeled(container *config.Tree) bool {
 }
 
 // IPsecInUse reports whether the configuration installs an IPsec Security
-// Association, and therefore needs the kernel XFRM dataplane.
+// Association on the Linux kernel XFRM dataplane, and therefore needs Linux
+// XFRM kernel capabilities. When `vpn ipsec backend` selects a non-kernel
+// backend (such as `"vpp"`), IPsecInUse returns false so VPP deployments are
+// never probed or refused for Linux XFRM symbols, matching MPLSInUse and
+// SRv6InUse.
 //
 // A `vpn { ipsec { } }` block with neither `site-to-site/peer` nor
 // `remote-access` describes no tunnel and installs no Security Association:
@@ -266,6 +270,13 @@ func IPsecInUse(tree *config.Tree) bool {
 	ipsec := vpn.GetContainer("ipsec")
 	if ipsec == nil {
 		return false
+	}
+	if backend, ok := ipsec.Get("backend"); ok {
+		if backend != "" {
+			if backend != kernelDataPlane {
+				return false
+			}
+		}
 	}
 	if ipsec.GetContainer("remote-access") != nil {
 		return true

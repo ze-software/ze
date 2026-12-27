@@ -67,12 +67,41 @@ func TestIKEDataplaneNameOverride(t *testing.T) {
 	ikeDataplaneFn = func() string { return "" }
 	t.Cleanup(func() { ikeDataplaneFn = orig })
 
-	if got := ikeDataplaneName(); got != "xfrm" {
-		t.Fatalf("ikeDataplaneName(default) = %q, want xfrm", got)
+	if got := ikeDataplaneName(); got != defaultIKEDataplane {
+		t.Fatalf("ikeDataplaneName(default) = %q, want %q", got, defaultIKEDataplane)
 	}
 	ikeDataplaneFn = func() string { return "noop" }
 	if got := ikeDataplaneName(); got != "noop" {
 		t.Fatalf("ikeDataplaneName(override) = %q, want noop", got)
+	}
+}
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-2 -- ikeDataplaneNameFor resolves
+// backend precedence as: private env override `ze.test.ike.dataplane` >
+// configured `vpn ipsec backend` > default "kernel".
+// PREVENTS: config backend clobbering unprivileged test overrides or falling
+// back to the retired "xfrm" name.
+func TestIKEDataplaneNameForPrecedence(t *testing.T) {
+	orig := ikeDataplaneFn
+	t.Cleanup(func() { ikeDataplaneFn = orig })
+
+	ikeDataplaneFn = func() string { return "" }
+	if got := ikeDataplaneNameFor(nil); got != defaultIKEDataplane {
+		t.Errorf("ikeDataplaneNameFor(nil) = %q, want %q", got, defaultIKEDataplane)
+	}
+	if got := ikeDataplaneNameFor(ipsec.EmptyConfig()); got != defaultIKEDataplane {
+		t.Errorf("ikeDataplaneNameFor(empty) = %q, want %q", got, defaultIKEDataplane)
+	}
+	if got := ikeDataplaneNameFor(&ipsec.IPsecConfig{Backend: "vpp"}); got != "vpp" {
+		t.Errorf("ikeDataplaneNameFor(vpp) = %q, want vpp", got)
+	}
+	if got := ikeDataplaneNameFor(&ipsec.IPsecConfig{Backend: defaultIKEDataplane}); got != defaultIKEDataplane {
+		t.Errorf("ikeDataplaneNameFor(kernel) = %q, want %q", got, defaultIKEDataplane)
+	}
+
+	ikeDataplaneFn = func() string { return "noop" }
+	if got := ikeDataplaneNameFor(&ipsec.IPsecConfig{Backend: "vpp"}); got != "noop" {
+		t.Errorf("ikeDataplaneNameFor(vpp with noop override) = %q, want noop", got)
 	}
 }
 

@@ -32,6 +32,7 @@ var (
 )
 
 const (
+	defaultBackend            = "kernel"
 	defaultESPLifetime uint32 = 3600
 	defaultIKELifetime uint32 = 28800
 	defaultDPDInterval uint16 = 30
@@ -171,9 +172,16 @@ func ParseIPsecConfigWithGroups(tree *config.Tree, groups policygroup.Lookup) (*
 	}
 
 	cfg := &IPsecConfig{
+		Backend:   defaultBackend,
 		ESPGroups: make(map[string]ESPGroup),
 		IKEGroups: make(map[string]IKEGroup),
 		Peers:     make(map[string]SiteToSitePeer),
+	}
+
+	if v, ok := ipsecRoot.Get("backend"); ok {
+		if v != "" {
+			cfg.Backend = v
+		}
 	}
 
 	unmatched, err := parseUnmatched(ipsecRoot)

@@ -4,10 +4,11 @@
 // infrastructure only: unprivileged control-plane .ci tests select it via
 // ze.test.ike.dataplane=noop (internal/component/ike/engine/testport.go) so
 // two local daemons can complete IKEv2 negotiation without CAP_NET_ADMIN.
-// Production always loads "xfrm", where an EPERM install stays fatal by
-// design (a daemon that negotiates SAs but cannot program the kernel would
-// silently blackhole traffic -- see engine/child.go isXFRMUnsupported).
-// Registered in register.go alongside xfrm and vpp.
+// Production selects "kernel" by default (or "vpp" on ze_vpp builds), where an
+// EPERM install stays fatal by design (a daemon that negotiates SAs but cannot
+// program the kernel would silently blackhole traffic -- see engine/child.go
+// isXFRMUnsupported).
+// Registered in register.go alongside kernel (and vpp in register_vpp.go).
 
 package dataplane
 

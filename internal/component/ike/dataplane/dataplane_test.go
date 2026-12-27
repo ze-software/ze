@@ -2,6 +2,8 @@ package dataplane
 
 import (
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -109,15 +111,25 @@ func TestDataplaneInterface(t *testing.T) {
 
 func TestRegisterAndLoad(t *testing.T) {
 	mu.Lock()
-	saved := backends
-	backends = make(map[string]func() (Dataplane, error))
+	savedBackends := backends
+	savedProduction := productionBackends
+	savedCaps := backendCapabilities
+	savedActive := active
+	savedName := activeName
+	backends = make(map[string]Factory)
+	productionBackends = make(map[string]bool)
+	backendCapabilities = make(map[string]BackendCapabilities)
 	active = nil
+	activeName = ""
 	mu.Unlock()
 
 	defer func() {
 		mu.Lock()
-		backends = saved
-		active = nil
+		backends = savedBackends
+		productionBackends = savedProduction
+		backendCapabilities = savedCaps
+		active = savedActive
+		activeName = savedName
 		mu.Unlock()
 	}()
 
@@ -162,7 +174,7 @@ func useBackends(t *testing.T, names ...string) (loads *int) {
 	t.Helper()
 	mu.Lock()
 	savedBackends, savedActive, savedName := backends, active, activeName
-	backends, active, activeName = make(map[string]func() (Dataplane, error)), nil, ""
+	backends, active, activeName = make(map[string]Factory), nil, ""
 	mu.Unlock()
 	t.Cleanup(func() {
 		mu.Lock()
@@ -226,14 +238,14 @@ func TestGetOrLoadKeepsTheActiveBackend(t *testing.T) {
 // PREVENTS: a look and a load in two steps, where the second caller replaces what the first
 // one loaded.
 func TestGetOrLoadLoadsOnceForAll(t *testing.T) {
-	loads := useBackends(t, "xfrm")
+	loads := useBackends(t, "kernel")
 	answers := make([]Dataplane, 32)
 	start := make(chan struct{})
 	var callers sync.WaitGroup
 	for i := range answers {
 		callers.Go(func() {
 			<-start
-			dp, err := GetOrLoad("xfrm")
+			dp, err := GetOrLoad("kernel")
 			if err != nil {
 				t.Errorf("GetOrLoad: %v", err)
 			}
@@ -503,5 +515,76 @@ func TestXFRMPoliciesKeepInterfaceIndexZero(t *testing.T) {
 	}
 	if xfrmiExemption.IfIndex != 11 {
 		t.Errorf("xfrmInterfaceExemptions SPParams.IfIndex = %d, want 11", xfrmiExemption.IfIndex)
+	}
+}
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-1 -- RegisteredBackends returns
+// sorted production backend names ("kernel", plus "vpp" under ze_vpp), excluding
+// test-only backends ("noop", zetest "recording*", and ephemeral fakes registered
+// via Register), and the retired "xfrm" name is neither registered nor loadable.
+// PREVENTS: test fixtures leaking into operator-selectable backends or an alias
+// surviving for retired backend name "xfrm".
+func TestRegisteredBackendsExcludesTestBackends(t *testing.T) {
+	mu.Lock()
+	savedActive, savedName := active, activeName
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		active, activeName = savedActive, savedName
+		mu.Unlock()
+	})
+
+	const fakeName = "fake-test-only-backend"
+	if err := Register(fakeName, func() (Dataplane, error) { return &mockDataplane{}, nil }); err != nil {
+		t.Fatalf("Register(%q): %v", fakeName, err)
+	}
+	t.Cleanup(func() {
+		mu.Lock()
+		delete(backends, fakeName)
+		delete(backendCapabilities, fakeName)
+		mu.Unlock()
+	})
+
+	got := RegisteredBackends()
+	if !slices.IsSorted(got) {
+		t.Errorf("RegisteredBackends() = %v, want sorted", got)
+	}
+	if !slices.Contains(got, "kernel") {
+		t.Errorf("RegisteredBackends() = %v, want %q present", got, "kernel")
+	}
+	for _, forbidden := range []string{"xfrm", "noop", fakeName} {
+		if slices.Contains(got, forbidden) {
+			t.Errorf("RegisteredBackends() = %v, must exclude %q", got, forbidden)
+		}
+	}
+	for _, name := range got {
+		if strings.HasPrefix(name, "recording") {
+			t.Errorf("RegisteredBackends() = %v, must exclude zetest fixture %q", got, name)
+		}
+	}
+
+	// Retired "xfrm" name must fail closed with "not registered".
+	err := Load("xfrm")
+	if err == nil {
+		t.Fatal("Load(\"xfrm\") succeeded, want refusal (no compatibility alias)")
+	}
+	if !strings.Contains(err.Error(), "not registered") {
+		t.Errorf("Load(\"xfrm\") error = %q, want substring %q", err.Error(), "not registered")
+	}
+
+	// MarkPolicyInterfaceRequired delegates cleanly to BackendCapabilities.
+	if BackendRequiresPolicyInterface(fakeName) {
+		t.Errorf("BackendRequiresPolicyInterface(%q) = true before mark, want false", fakeName)
+	}
+	MarkPolicyInterfaceRequired(fakeName)
+	if !BackendRequiresPolicyInterface(fakeName) {
+		t.Errorf("BackendRequiresPolicyInterface(%q) = false after mark, want true", fakeName)
+	}
+	caps, ok := BackendCapabilitiesFor(fakeName)
+	if !ok {
+		t.Fatalf("BackendCapabilitiesFor(%q) ok = false, want true", fakeName)
+	}
+	if !caps.PolicyInterfaceRequired {
+		t.Errorf("BackendCapabilitiesFor(%q).PolicyInterfaceRequired = false, want true", fakeName)
 	}
 }

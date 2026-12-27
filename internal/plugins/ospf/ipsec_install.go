@@ -121,10 +121,11 @@ type ipsecDataplane interface {
 	RemovePolicyParams(dataplane.SPParams) error
 }
 
-// defaultDataplaneSource returns the active IPsec backend, and loads XFRM when there is none,
-// so the OSPFv3 IPv6 family works even when IKE has not loaded one (spec-ospf-ext-16 A-8).
+// defaultDataplaneSource returns the active IPsec backend, and loads the Linux
+// kernel XFRM backend ("kernel") when there is none, so the OSPFv3 IPv6 family
+// works even when IKE has not loaded one (spec-ospf-ext-16 A-8).
 func defaultDataplaneSource() (ipsecDataplane, error) {
-	dp, err := dataplane.GetOrLoad("xfrm")
+	dp, err := dataplane.GetOrLoad("kernel")
 	if err != nil {
 		return nil, err
 	}

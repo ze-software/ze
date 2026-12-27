@@ -54,12 +54,7 @@ func verifyPeerSAOptions(dp dataplane.Dataplane, dpName string, cfg *ipsec.IPsec
 		options := peerSAOptions(&peer)
 		if declares {
 			if err := checker.SAOptionsSupported(options); err != nil {
-				return opererr.Wrap(err,
-					"ipsec peer "+strconv.Quote(name)+": the "+strconv.Quote(dpName)+
-						" dataplane backend cannot apply its df-bit, dscp-map or icmp-error-check",
-					"an option the backend cannot write would install a different one in silence",
-					"set df-bit, dscp-map and icmp-error-check on peer "+strconv.Quote(name)+
-						" to values the backend applies, as the refusal above names")
+				return saOptionRefusedError(err, name, dpName)
 			}
 			continue
 		}
@@ -72,4 +67,25 @@ func verifyPeerSAOptions(dp dataplane.Dataplane, dpName string, cfg *ipsec.IPsec
 		}
 	}
 	return nil
+}
+
+// verifyPeerSAOptionsStatic runs a backend's registered static SAOptionsCheck
+// against every configured peer without a live backend instance.
+func verifyPeerSAOptionsStatic(dpName string, check func(dataplane.SAOptions) error, cfg *ipsec.IPsecConfig) error {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Peers)) {
+		peer := cfg.Peers[name]
+		if err := check(peerSAOptions(&peer)); err != nil {
+			return saOptionRefusedError(err, name, dpName)
+		}
+	}
+	return nil
+}
+
+func saOptionRefusedError(err error, peerName, dpName string) error {
+	return opererr.Wrap(err,
+		"ipsec peer "+strconv.Quote(peerName)+": the "+strconv.Quote(dpName)+
+			" dataplane backend cannot apply its df-bit, dscp-map or icmp-error-check",
+		"an option the backend cannot write would install a different one in silence",
+		"set df-bit, dscp-map and icmp-error-check on peer "+strconv.Quote(peerName)+
+			" to values the backend applies, as the refusal above names")
 }
