@@ -139,14 +139,14 @@ func currentAddrLists(infos []InterfaceInfo) map[string][]string {
 // not name them, because the kernel or a protocol client installed them and not
 // a config:
 //
-//   - An address with a finite valid lifetime: a SLAAC address, or a DHCPv6
-//     lease (ReplaceAddressWithLifetime), which the DHCPv6 client does not
-//     register as leased. Its owner renews it and the kernel removes it when
-//     the lifetime runs out. A static address Ze installs from config is
-//     permanent, so it never matches. A DHCPv4 lease is spared by its
-//     registration instead (RegisterLeasedAddresses), which also covers an
-//     infinite lease the kernel holds as permanent; the reconcile adds the
-//     leased set to this one.
+//   - An address with a finite valid lifetime: a SLAAC address, or any
+//     finite-lifetime address on a backend that reports address lifetimes. Its
+//     owner renews it and the kernel removes it when the lifetime runs out. A
+//     static address Ze installs from config is permanent, so it never matches.
+//     Both DHCPv4 and DHCPv6 (v6Worker.registerLeased) also register their live
+//     leases via RegisterLeasedAddresses, which covers infinite leases and
+//     backends that report no address lifetime (vpp); reconcileOnReadyWithJournal
+//     merges leasedAddressSet() into this set.
 //   - An IPv6 link-local address that previousAddrs, the desired state of the
 //     config being replaced, does not name. The kernel generates one on every
 //     IPv6 link. One the operator configured and then dropped is in
@@ -160,7 +160,8 @@ func currentAddrLists(infos []InterfaceInfo) map[string][]string {
 // Every other current address the desired state does not name is removed, as
 // before: an address an operator added by hand, or one a previous run of Ze
 // installed from a config that no longer names it. A backend that reports no
-// lifetime (vpp) leaves only the link-local and loopback rules in force.
+// lifetime (vpp) relies on RegisterLeasedAddresses for DHCP leases and keeps
+// the link-local and loopback rules in force here.
 func learnedAddrSet(infos []InterfaceInfo, previousAddrs map[string][]string) map[string]map[string]bool {
 	result := make(map[string]map[string]bool)
 	for i := range infos {
@@ -2252,12 +2253,38 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// because the client registers before it installs: every lease this
 	// listing holds is therefore already in the snapshot. The leased set is
 	// never merged into desiredAddrs, so this pass never installs one.
-	for osName, leased := range leasedAddressSet() {
+	leasedByDevice := leasedAddressSet()
+	for osName, leased := range leasedByDevice {
 		if learnedAddrs[osName] == nil {
 			learnedAddrs[osName] = make(map[string]bool, len(leased))
 		}
 		for addr := range leased {
 			learnedAddrs[osName][addr] = true
+		}
+	}
+	// On VPP Ze-created interfaces (e.g. bond0/BondEthernet0, dum0/loop0),
+	// ListInterfaces keys info.Name by Ze's configured name while Resolve
+	// exposes VPP's native name in info.OsName, which lease clients pass to
+	// RegisterLeasedAddresses. Project any lease keyed by info.OsName onto
+	// info.Name so the remove-extra-addresses pass spares it.
+	for i := range currentInfos {
+		osName := currentInfos[i].OsName
+		name := currentInfos[i].Name
+		if osName == "" {
+			continue
+		}
+		if osName == name {
+			continue
+		}
+		leased := leasedByDevice[osName]
+		if len(leased) == 0 {
+			continue
+		}
+		if learnedAddrs[name] == nil {
+			learnedAddrs[name] = make(map[string]bool, len(leased))
+		}
+		for addr := range leased {
+			learnedAddrs[name][addr] = true
 		}
 	}
 
@@ -3047,6 +3074,13 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 // Exposed at package level so the trigger wiring in runEngine is easy to
 // test without standing up the SDK event loop.
 func reconcileOnRegistryChange(activeCfg *atomic.Pointer[ifaceConfig]) {
+	// While an apply is owed, VPP has not yet received activeCfg (its devices
+	// may not exist yet). Skipping here avoids futile backend calls and WARN
+	// logs; applyOwedConfig merges the live ownedAddresses() snapshot once VPP
+	// connects.
+	if applyIsOwed() {
+		return
+	}
 	log := loggerPtr.Load()
 	cfg := activeCfg.Load()
 	if cfg == nil {

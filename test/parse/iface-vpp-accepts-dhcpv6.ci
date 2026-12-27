@@ -1,0 +1,51 @@
+# Test: DHCPv6 is accepted on VPP ethernet units and refused on kernel-only veth under backend vpp.
+# Question: does `ze config validate` accept `ipv6 { dhcpv6 { enabled true; } }` on a
+#           VPP-capable interface (`ethernet`) under `interface backend vpp`, while still
+#           refusing a kernel-only interface kind (`veth`) carrying `dhcpv6` under
+#           `interface backend vpp`?
+#           A unit test cannot prove the real `ze config validate` binary walks the
+#           compiled YANG schema's `ze:backend` gates end to end.
+# VALIDATES: spec-dhcpv6-dad-on-vpp AC-7 -- removing `ze:backend "kernel"` from
+#            `container dhcpv6` lets it inherit its enclosing interface kind's gate
+#            without overriding `ze:backend "kernel"` on kernel-only kinds (`veth`).
+# PREVENTS: `ze:backend "kernel"` blocking DHCPv6 on VPP ethernet interfaces, or a
+#           mistaken `ze:backend "kernel vpp"` on `container dhcpv6` overriding
+#           narrowest-wins on kernel-only kinds (`veth`).
+stdin=vpp-ethernet-dhcpv6:terminator=EOF_VPP_ETH
+interface {
+	backend vpp;
+	ethernet eth0 {
+		unit 0 {
+			ipv6 {
+				dhcpv6 {
+					enabled true;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_ETH
+
+stdin=vpp-veth-dhcpv6:refused=config-plugin-verify:terminator=EOF_VPP_VETH
+interface {
+	backend vpp;
+	veth veth0 {
+		peer veth1;
+		unit 0 {
+			ipv6 {
+				dhcpv6 {
+					enabled true;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_VETH
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-ethernet-dhcpv6
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-veth-dhcpv6
+expect=exit:code=1
+expect=stdout:contains=/interface/veth/veth0: feature not supported by backend "vpp" (supported: kernel)

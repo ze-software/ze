@@ -320,3 +320,111 @@ func TestMirrorStepDefersOnlyWhenEveryErrorIsNotReady(t *testing.T) {
 		require.False(t, applyIsOwed(), "a failed apply is not owed")
 	})
 }
+
+// callCountingBackend wraps fakeBackend and counts every backend invocation so
+// tests can prove a guarded reconcile issued zero calls.
+type callCountingBackend struct {
+	*fakeBackend
+	calls int
+}
+
+func (b *callCountingBackend) ListInterfaces() ([]InterfaceInfo, error) {
+	b.calls++
+	return b.fakeBackend.ListInterfaces()
+}
+
+func (b *callCountingBackend) GetInterface(name string) (*InterfaceInfo, error) {
+	b.calls++
+	return b.fakeBackend.GetInterface(name)
+}
+
+func (b *callCountingBackend) GetLink(name string) (*InterfaceInfo, error) {
+	b.calls++
+	return b.fakeBackend.GetLink(name)
+}
+
+func (b *callCountingBackend) CreateDummy(name string) error {
+	b.calls++
+	return b.fakeBackend.CreateDummy(name)
+}
+
+func (b *callCountingBackend) AddAddress(ifaceName, cidr string) error {
+	b.calls++
+	return b.fakeBackend.AddAddress(ifaceName, cidr)
+}
+
+func (b *callCountingBackend) RemoveAddress(ifaceName, cidr string) error {
+	b.calls++
+	return b.fakeBackend.RemoveAddress(ifaceName, cidr)
+}
+
+// TestRegistryReconcileWaitsForOwedApply verifies AC-2: while applyIsOwed() is
+// true, reconcileOnRegistryChange returns immediately without touching the
+// backend or warning, and applyOwedConfig installs the registered owned
+// address once VPP connects; when applyIsOwed() is false,
+// reconcileOnRegistryChange reconciles immediately.
+//
+// VALIDATES: AC-2 -- owed apply suppresses registry-driven reconciles until
+// VPP connects and applyOwedConfig lands the deferred config together with
+// ownedAddresses(); non-owed registry changes still apply immediately.
+// PREVENTS: registry mutations during a deferred VPP apply issuing backend
+// calls and WARN logs against devices that have not yet been created.
+func TestRegistryReconcileWaitsForOwedApply(t *testing.T) {
+	useBootID(t)
+	clearOwedApply(t)
+	resetAddressOwners(t)
+
+	fb := &fakeBackend{ifaces: map[string]fakeIface{}}
+	cb := &callCountingBackend{fakeBackend: fb}
+	backendName := "test-" + t.Name()
+	require.NoError(t, RegisterBackend(backendName, func() (Backend, error) { return cb, nil }))
+	t.Cleanup(func() {
+		_ = CloseBackend()
+		backendsMu.Lock()
+		delete(backends, backendName)
+		backendsMu.Unlock()
+	})
+	require.NoError(t, LoadBackend(backendName))
+
+	const owner = "test-owed-apply-owner"
+	t.Cleanup(func() { UnregisterOwnedAddresses(owner) })
+
+	// Defer an apply on ErrBackendNotReady so applyIsOwed() becomes true.
+	fb.createDummyErr = map[string]error{"dum0": errFakeNotReady}
+	cfg := testConfigWithAddresses()
+	require.Empty(t, applyConfig(cfg, nil, cb))
+	require.True(t, applyIsOwed(), "deferred apply must mark applyIsOwed()")
+
+	// Register an owned address while the apply is owed, then invoke
+	// reconcileOnRegistryChange directly.
+	require.NoError(t, RegisterOwnedAddresses("dum0", owner, []string{"192.0.2.10/32"}))
+	var activeCfg atomic.Pointer[ifaceConfig]
+	activeCfg.Store(cfg)
+
+	cb.calls = 0
+	registryLog := logFrom(t, func() { reconcileOnRegistryChange(&activeCfg) })
+
+	require.Zero(t, cb.calls, "reconcileOnRegistryChange must issue zero backend calls while applyIsOwed() is true")
+	require.NotContains(t, registryLog, "level=WARN", "reconcileOnRegistryChange must emit no WARN logs while applyIsOwed() is true")
+	require.True(t, applyIsOwed(), "owed apply must stay intact after skipped registry reconcile")
+	require.False(t, fb.created["dum0"])
+	require.Empty(t, fb.addrs["dum0"])
+
+	// VPP connects: applyOwedConfig runs and installs both the deferred config
+	// addresses and the live ownedAddresses() snapshot.
+	fb.createDummyErr = nil
+	connectLog := logFrom(t, func() { reconcileOnVPPConnected(&activeCfg) })
+	require.NotContains(t, connectLog, "level=WARN")
+	require.False(t, applyIsOwed(), "applyOwedConfig must clear applyIsOwed() on success")
+	require.True(t, fb.created["dum0"])
+	require.ElementsMatch(t, []string{"10.0.0.1/24", "10.0.0.2/24", "192.0.2.10/32"}, fb.addrs["dum0"])
+
+	// Negative control: once applyIsOwed() is false, a new registry mutation
+	// reconciles immediately and installs the newly registered address.
+	require.NoError(t, RegisterOwnedAddresses("dum0", owner, []string{"192.0.2.10/32", "192.0.2.11/32"}))
+	cb.calls = 0
+	afterLog := logFrom(t, func() { reconcileOnRegistryChange(&activeCfg) })
+	require.NotContains(t, afterLog, "level=WARN")
+	require.Positive(t, cb.calls, "reconcileOnRegistryChange must reconcile immediately when applyIsOwed() is false")
+	require.ElementsMatch(t, []string{"10.0.0.1/24", "10.0.0.2/24", "192.0.2.10/32", "192.0.2.11/32"}, fb.addrs["dum0"])
+}

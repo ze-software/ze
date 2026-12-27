@@ -94,6 +94,16 @@ var (
 
 func (b *loopBackend) Close() error { return nil }
 
+// LinuxControlDevice implements iface.LinuxControlBackend so
+// iface.ResolveLinuxControl resolves loopBackend interfaces to loopKernelDevice
+// instead of failing closed on a non-"kernel" backend name.
+func (b *loopBackend) LinuxControlDevice(index int) (iface.LinuxControlDevice, error) {
+	if index <= 0 {
+		return iface.LinuxControlDevice{}, fmt.Errorf("loop backend: invalid interface index %d", index)
+	}
+	return iface.LinuxControlDevice{Name: loopKernelDevice, Index: index}, nil
+}
+
 func (b *loopBackend) GetInterface(name string) (*iface.InterfaceInfo, error) {
 	if name != b.logical {
 		return nil, fmt.Errorf("loop backend: no interface %q", name)

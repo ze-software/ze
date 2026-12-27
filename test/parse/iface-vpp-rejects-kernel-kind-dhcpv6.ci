@@ -1,0 +1,37 @@
+# Test: pppoe-client carrying dhcpv6 remains refused under interface backend vpp.
+# Question: does `ze config validate` still refuse a Linux-only `pppoe-client` carrying
+#           `ipv6 { dhcpv6 { enabled true; } }` under `interface backend vpp` after
+#           `ze:backend "kernel"` is removed from `container dhcpv6`?
+#           A unit test cannot prove the real `ze config validate` binary enforces
+#           `pppoe-client`'s enclosing `ze:backend "kernel"` gate over its shared
+#           `ipv6-host` grouping.
+# VALIDATES: spec-dhcpv6-dad-on-vpp AC-7 -- `container dhcpv6` inherits its enclosing
+#            `list pppoe-client` `ze:backend "kernel"` gate on Linux.
+# PREVENTS: `container dhcpv6` overriding `pppoe-client`'s kernel-only backend gate.
+# PLATFORM: pppoe-client carries ze:os "linux"; skip on darwin.
+option=skip-os:value=darwin
+
+stdin=vpp-pppoe-dhcpv6:refused=config-plugin-verify:terminator=EOF_VPP_PPPOE
+interface {
+	backend vpp;
+	ethernet eth2 {
+	}
+	pppoe-client pppoe0 {
+		source-interface eth2;
+		authentication {
+			username user@isp.example;
+			password secret123;
+		}
+		ipv6 {
+			enabled true;
+			dhcpv6 {
+				enabled true;
+			}
+		}
+	}
+}
+EOF_VPP_PPPOE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-pppoe-dhcpv6
+expect=exit:code=1
+expect=stdout:contains=/interface/pppoe-client/pppoe0: feature not supported by backend "vpp" (supported: kernel)

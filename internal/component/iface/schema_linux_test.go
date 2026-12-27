@@ -11,23 +11,25 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-// TestIfaceYANGDHCPBackendAnnotation verifies that the unit-level dhcp and
-// dhcpv6 containers carry ze:backend "kernel" so the commit-time feature
-// gate rejects `dhcp { enabled true }` (and the IPv6 counterpart) when the
-// active backend is anything other than kernel -- VPP cannot honor
-// address lifetimes (netlink address RTM_NEWADDR valid_lft / preferred_lft are
-// kernel-only).
+// TestIfaceYANGDHCPBackendAnnotation verifies the commit-time feature gate
+// annotations on unit-level DHCP containers:
+//   - ipv4/dhcp carries ze:backend "kernel" so DHCPv4 stays kernel-only under
+//     interface backend vpp;
+//   - ipv6/dhcpv6 carries NO ze:backend annotation so it is accepted on
+//     VPP-capable interface kinds while inheriting enclosing ze:backend
+//     "kernel" gates on kernel-only kinds (veth, pppoe-client) via
+//     walkBackendNode narrowest-wins.
 //
 // The ipv4/ipv6 containers are present on every OS (interface addressing is
 // OS-portable config, edited anywhere and applied on the Linux target), so the
 // assertion itself is platform-independent; it lives in a linux-tagged file
 // alongside the rest of the iface schema assertions.
 //
-// VALIDATES: the four-case verifier extension (see iface-vpp-rejects-dhcp.ci).
-// PREVENTS: a future YANG edit silently dropping the annotation, which
-// would make `backend vpp; dhcp { enabled true; }` accept at verify time
-// and only fail at Apply time on ReplaceAddressWithLifetime / DHCP client
-// startup -- exactly the silent-wrong path exact-or-reject bans.
+// VALIDATES: the four-case verifier extension (see iface-vpp-rejects-dhcp.ci)
+// and spec-dhcpv6-dad-on-vpp AC-7 (see iface-vpp-accepts-dhcpv6.ci).
+// PREVENTS: a future YANG edit silently dropping ze:backend "kernel" from
+// ipv4/dhcp, or setting ze:backend "kernel vpp" on ipv6/dhcpv6 (which would
+// override enclosing kernel-only gates on veth and pppoe-client).
 func TestIfaceYANGDHCPBackendAnnotation(t *testing.T) {
 	s, err := config.YANGSchema()
 	require.NoError(t, err)
@@ -53,20 +55,34 @@ func TestIfaceYANGDHCPBackendAnnotation(t *testing.T) {
 	unitList, ok := unit.(*config.ListNode)
 	require.True(t, ok, "interface.ethernet.unit must be a list")
 
-	for _, tc := range []struct{ family, child string }{
-		{"ipv4", "dhcp"},
-		{"ipv6", "dhcpv6"},
-	} {
-		fam := unitList.Get(tc.family)
-		require.NotNilf(t, fam, "interface.ethernet.unit.%s missing from schema", tc.family)
-		famCN, ok := fam.(*config.ContainerNode)
-		require.Truef(t, ok, "interface.ethernet.unit.%s must be a container", tc.family)
+	ipv4Node := unitList.Get("ipv4")
+	require.NotNil(t, ipv4Node, "interface.ethernet.unit.ipv4 missing from schema")
+	ipv4CN, ok := ipv4Node.(*config.ContainerNode)
+	require.True(t, ok, "interface.ethernet.unit.ipv4 must be a container")
+	dhcpNode := ipv4CN.Get("dhcp")
+	require.NotNil(t, dhcpNode, "interface.ethernet.unit.ipv4.dhcp missing from schema")
+	dhcpCN, ok := dhcpNode.(*config.ContainerNode)
+	require.True(t, ok, "interface.ethernet.unit.ipv4.dhcp must be a container")
+	assert.Equal(t, []string{"kernel"}, dhcpCN.Backend,
+		"interface.ethernet.unit.ipv4.dhcp must carry ze:backend \"kernel\"")
 
-		node := famCN.Get(tc.child)
-		require.NotNilf(t, node, "interface.ethernet.unit.%s.%s missing from schema", tc.family, tc.child)
-		cn, ok := node.(*config.ContainerNode)
-		require.Truef(t, ok, "interface.ethernet.unit.%s.%s must be a container", tc.family, tc.child)
-		assert.Equalf(t, []string{"kernel"}, cn.Backend,
-			"interface.ethernet.unit.%s.%s must carry ze:backend \"kernel\"", tc.family, tc.child)
+	ipv6Node := unitList.Get("ipv6")
+	require.NotNil(t, ipv6Node, "interface.ethernet.unit.ipv6 missing from schema")
+	ipv6CN, ok := ipv6Node.(*config.ContainerNode)
+	require.True(t, ok, "interface.ethernet.unit.ipv6 must be a container")
+	dhcpv6Node := ipv6CN.Get("dhcpv6")
+	require.NotNil(t, dhcpv6Node, "interface.ethernet.unit.ipv6.dhcpv6 missing from schema")
+	dhcpv6CN, ok := dhcpv6Node.(*config.ContainerNode)
+	require.True(t, ok, "interface.ethernet.unit.ipv6.dhcpv6 must be a container")
+	assert.Empty(t, dhcpv6CN.Backend,
+		"interface.ethernet.unit.ipv6.dhcpv6 must carry no ze:backend annotation so it works on VPP and inherits enclosing kernel-only gates")
+
+	for _, kernelKind := range []string{"veth", "pppoe-client"} {
+		kindNode := ifaceCN.Get(kernelKind)
+		require.NotNilf(t, kindNode, "interface.%s missing from schema", kernelKind)
+		kindList, ok := kindNode.(*config.ListNode)
+		require.Truef(t, ok, "interface.%s must be a list", kernelKind)
+		assert.Equalf(t, []string{"kernel"}, kindList.Backend,
+			"interface.%s must retain ze:backend \"kernel\" so dhcpv6 inherits its kernel-only gate", kernelKind)
 	}
 }

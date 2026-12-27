@@ -3,7 +3,12 @@
 
 package iface
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
 
 // TestLearnedAddrSet feeds learnedAddrSet one listing holding every kind of
 // address a configured unit can carry, and checks which ones it spares.
@@ -91,4 +96,117 @@ func TestLearnedAddrSetKeepsKernelLoopback(t *testing.T) {
 	if len(got["eth0"]) != 0 {
 		t.Errorf("learnedAddrSet[eth0] = %v, want none: eth0 is not the loopback device", got["eth0"])
 	}
+}
+
+// vppZeroLifetimeBackend models VPP's address reporting for reconcile tests:
+// every AddrInfo carries ValidLifetime == 0, and Ze-created interfaces (such
+// as bond0) report Ze's name in Info.Name and VPP's native name in Info.OsName.
+type vppZeroLifetimeBackend struct {
+	*fakeBackend
+	infos   []InterfaceInfo
+	removed map[string][]string
+}
+
+func (b *vppZeroLifetimeBackend) ListInterfaces() ([]InterfaceInfo, error) {
+	return slices.Clone(b.infos), nil
+}
+
+func (b *vppZeroLifetimeBackend) RemoveAddress(ifaceName, cidr string) error {
+	if b.removed == nil {
+		b.removed = make(map[string][]string)
+	}
+	b.removed[ifaceName] = append(b.removed[ifaceName], cidr)
+	return nil
+}
+
+// TestLearnedAddrSetVPPZeroLifetimeRegisteredLease exercises full
+// reconcileOnReadyWithJournal on a VPP-shaped interface listing (ValidLifetime
+// == 0 on every AddrInfo) for both a native ethernet interface (Name == OsName)
+// and a Ze-created VPP interface (Name != OsName, e.g. bond0 / BondEthernet0).
+//
+// VALIDATES: AC-1 / AC-3 -- registered DHCPv6 leases (keyed by OsName) and
+// unconfigured fe80:: link-locals survive reconciliation on VPP despite
+// ValidLifetime == 0, while a dropped static address is removed.
+// PREVENTS: reconcile stripping live DHCPv6 leases or fe80:: link-locals on
+// VPP interfaces where ip_address_details reports no address lifetime, or
+// failing to match leases registered under VPP's native OsName on Ze-created
+// interfaces.
+func TestLearnedAddrSetVPPZeroLifetimeRegisteredLease(t *testing.T) {
+	resetAddressOwners(t)
+
+	const (
+		ethOwner  = "iface-dhcp-v6 host-eth0 unit 0"
+		bondOwner = "iface-dhcp-v6 bond0 unit 0"
+	)
+	t.Cleanup(func() {
+		UnregisterLeasedAddresses(ethOwner)
+		UnregisterLeasedAddresses(bondOwner)
+	})
+
+	require.NoError(t, RegisterLeasedAddresses("host-eth0", ethOwner, []string{"2001:db8::50/128"}))
+	// On VPP Ze-created interfaces, Resolve() exposes VPP's native OsName
+	// ("BondEthernet0"), so v6Worker.registerLeased keys the lease by OsName.
+	require.NoError(t, RegisterLeasedAddresses("BondEthernet0", bondOwner, []string{"2001:db8:2::50/128"}))
+
+	b := &vppZeroLifetimeBackend{
+		fakeBackend: &fakeBackend{ifaces: map[string]fakeIface{}},
+		infos: []InterfaceInfo{
+			{
+				Name:   "host-eth0",
+				OsName: "host-eth0",
+				Type:   "ethernet",
+				State:  LinkStateUp,
+				Addresses: []AddrInfo{
+					{Address: "2001:db8::1", PrefixLength: 64, Family: "ipv6"},
+					{Address: "2001:db8::50", PrefixLength: 128, Family: "ipv6"},
+					{Address: "fe80::1", PrefixLength: 64, Family: "ipv6"},
+					{Address: "2001:db8::99", PrefixLength: 64, Family: "ipv6"},
+				},
+			},
+			{
+				Name:   "bond0",
+				OsName: "BondEthernet0",
+				Type:   "bond",
+				State:  LinkStateUp,
+				Addresses: []AddrInfo{
+					{Address: "2001:db8:2::1", PrefixLength: 64, Family: "ipv6"},
+					{Address: "2001:db8:2::50", PrefixLength: 128, Family: "ipv6"},
+					{Address: "fe80::2", PrefixLength: 64, Family: "ipv6"},
+					{Address: "2001:db8:2::99", PrefixLength: 64, Family: "ipv6"},
+				},
+			},
+		},
+	}
+
+	previous := &ifaceConfig{
+		Backend: vppBackendName,
+		Ethernet: []ifaceEntry{{
+			Name:  "host-eth0",
+			Units: []unitEntry{{Label: "0", Addresses: []string{"2001:db8::1/64", "2001:db8::99/64"}}},
+		}},
+		Bond: []bondEntry{{
+			Name:  "bond0",
+			Units: []unitEntry{{Label: "0", Addresses: []string{"2001:db8:2::1/64", "2001:db8:2::99/64"}}},
+		}},
+	}
+	cfg := &ifaceConfig{
+		Backend: vppBackendName,
+		Ethernet: []ifaceEntry{{
+			Name:  "host-eth0",
+			Units: []unitEntry{{Label: "0", Addresses: []string{"2001:db8::1/64"}}},
+		}},
+		Bond: []bondEntry{{
+			Name:  "bond0",
+			Units: []unitEntry{{Label: "0", Addresses: []string{"2001:db8:2::1/64"}}},
+		}},
+	}
+
+	errs, deferred := reconcileOnReadyWithJournal(cfg, b, nil, previous)
+	require.Empty(t, errs)
+	require.False(t, deferred)
+
+	require.Equal(t, []string{"2001:db8::99/64"}, b.removed["host-eth0"],
+		"native VPP ethernet must keep registered lease and fe80::1/64 and remove only dropped static 2001:db8::99/64")
+	require.Equal(t, []string{"2001:db8:2::99/64"}, b.removed["bond0"],
+		"Ze-created VPP bond0 must keep OsName-registered lease and fe80::2/64 and remove only dropped static 2001:db8:2::99/64")
 }

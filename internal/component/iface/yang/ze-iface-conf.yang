@@ -370,7 +370,6 @@ module ze-iface-conf {
         }
 
         container dhcpv6 {
-            ze:backend "kernel";
             description "The client requests addresses, delegated prefixes, or both, from a
                          DHCPv6 server. It runs alongside SLAAC when autoconf is also enabled.";
             ze:help "DHCPv6 stateful client (RFC 8415).";

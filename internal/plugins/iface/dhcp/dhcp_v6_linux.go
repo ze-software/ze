@@ -48,8 +48,8 @@ type v6Worker struct {
 	backoff  time.Duration // wait before re-soliciting after a lease-less answer
 
 	lease   *v6Lease         // nil when the client holds no lease
-	device  string           // kernel device of the last opened socket
-	lastMAC net.HardwareAddr // link-layer address of that device
+	device  string           // backend OS device name of the last resolved interface (for RegisterLeasedAddresses)
+	lastMAC net.HardwareAddr // link-layer address of the last opened Linux control device
 
 	links    <-chan iface.LinkEvent // link events of the logical name; nil once closed
 	linkDown bool                   // a down event was seen and no up since
@@ -185,9 +185,10 @@ func parseV6DUID(text string) (dhcpv6.DUID, error) {
 	return dhcpv6.DUIDFromBytes(raw)
 }
 
-// open resolves the kernel device and opens a socket on it, retrying until
-// Stop. Every exchange opens its own socket on the device resolved for it, so
-// a selector-bound unit always binds the right device.
+// open resolves the interface and its Linux control-plane socket device and
+// opens a socket on it, retrying until Stop. Every exchange opens its own
+// socket on the Linux control device resolved for it, so a selector-bound unit
+// or a VPP interface paired with an LCP TAP always binds the right device.
 func (w *v6Worker) open() (v6Link, bool) {
 	// The bound: Stop ends the wait.
 	for {
@@ -207,7 +208,11 @@ func (w *v6Worker) openOnce() (v6Link, error) {
 	if err != nil {
 		return nil, fmt.Errorf("interface lookup: %w", err)
 	}
-	link, mac, err := w.c.v6Dial(binding.OsName)
+	ctrl, err := iface.ResolveLinuxControl(w.c.ifaceName)
+	if err != nil {
+		return nil, fmt.Errorf("linux control device lookup: %w", err)
+	}
+	link, mac, err := w.c.v6Dial(ctrl.Name)
 	if err != nil {
 		return nil, err
 	}
