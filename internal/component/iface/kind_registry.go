@@ -102,6 +102,9 @@ func registerKind(k ifaceKind) {
 	if _, dup := registeredKindsMap[k.Name]; dup {
 		panic("BUG: iface: duplicate interface kind " + k.Name)
 	}
+	if k.HostSide != HostSideUnspecified {
+		k.Names.HostSide = true
+	}
 	if k.Names != (ifacekind.Names{}) {
 		if err := ifacekind.Register(k.Name, k.Names); err != nil {
 			panic("BUG: iface: " + err.Error())

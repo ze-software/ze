@@ -150,3 +150,56 @@ type InstalledRule struct {
 	InputInterface string
 	Protocol       uint8
 }
+
+// InstanceTable is one FIB table reported by a TableInstanceBackend (such as
+// VPP's IPv4 and IPv6 FIB tables).
+type InstanceTable struct {
+	TableID uint32
+	IsIP6   bool
+	Name    string
+}
+
+// InterfaceTableBinding records the VPP IPv4 and IPv6 table IDs currently
+// bound to one interface.
+type InterfaceTableBinding struct {
+	Name   string
+	OsName string
+	Table4 uint32
+	Table6 uint32
+}
+
+// TableInstanceBackend is what a table-based data plane (VPP) implements
+// beside Backend when it isolates network instances using per-AF FIB tables
+// and sw_interface_set_table instead of Linux kernel VRF devices.
+//
+// Each mutating method reads current state first and is idempotent. Table 0 and
+// MainTableID are owned by the default instance and fib-vpp and MUST never be
+// created or deleted by EnsureInstanceTable or DeleteInstanceTable.
+type TableInstanceBackend interface {
+	// SetMainTableID configures the VPP table ID representing the default
+	// network instance (from fib.vpp.table-id; 0 when omitted).
+	SetMainTableID(tableID uint32)
+	// MainTableID answers the currently configured main VPP table ID.
+	MainTableID() uint32
+	// ListInstanceTables returns every IPv4 and IPv6 FIB table currently
+	// present in the data plane (via ip_table_dump).
+	ListInstanceTables() ([]InstanceTable, error)
+	// EnsureInstanceTable creates any missing IPv4/IPv6 FIB table for
+	// (tableID, name). Refuses tableID == 0 or tableID == MainTableID().
+	EnsureInstanceTable(tableID uint32, name string) error
+	// DeleteInstanceTable deletes the IPv4 and IPv6 FIB tables for tableID
+	// when present. Refuses tableID == 0 or tableID == MainTableID().
+	DeleteInstanceTable(tableID uint32) error
+	// ListInterfaceTableBindings returns the current IPv4 and IPv6 table ID
+	// for every live interface (excluding local0).
+	ListInterfaceTableBindings() ([]InterfaceTableBinding, error)
+	// SetInterfaceTable binds both IPv4 and IPv6 for ifaceName to tableID.
+	// If either AF already has addresses on VPP while changing table, it
+	// temporarily removes them before sw_interface_set_table and re-adds them
+	// afterward so VPP never returns VNET_API_ERROR_ADDRESS_FOUND_FOR_INTERFACE.
+	SetInterfaceTable(ifaceName string, tableID uint32) error
+	// TableCreatorIn wraps DeviceCreator so newly created devices join their
+	// target VPP table (or mainTableID when tableOf returns 0) immediately
+	// after creation, before any address is installed.
+	TableCreatorIn(mainTableID uint32, tableOf func(device string) uint32) DeviceCreator
+}

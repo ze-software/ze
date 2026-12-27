@@ -1120,6 +1120,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// Phase 0: Bring the kernel to the network instances. A later phase makes an
 	// interface that joins its instance before it is up, so each instance has to
 	// be there first.
+	if tb, ok := b.(TableInstanceBackend); ok {
+		tb.SetMainTableID(cfg.VPPMainTableID)
+	}
 	unplaced, placeErr := placeInterfaces(cfg, previous, b, journal)
 	if placeErr != nil {
 		return record("network instances", placeErr)
@@ -2305,7 +2308,7 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// Devices go in name order so a pass is the same sequence every time.
 	// A member that is not in its network instance gets none and waits for
 	// memberKeeper: its address would be one of the default instance.
-	stray := cfg.strayMembers(currentInfos)
+	stray := cfg.strayMembersFor(b, currentInfos)
 	desiredNames := slices.Sorted(maps.Keys(desiredAddrs))
 	for _, osName := range desiredNames {
 		if bondMembers[osName] {
@@ -3037,6 +3040,20 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	}
 
 	// Before the addresses, as in an apply.
+	if tb, ok := b.(TableInstanceBackend); ok {
+		tb.SetMainTableID(cfg.VPPMainTableID)
+		if _, placeErr := placeInterfaces(cfg, nil, b, nil); placeErr != nil {
+			if errors.Is(placeErr, ErrBackendNotReady) {
+				log.Debug("iface table instances still deferred after vpp event")
+				return false
+			}
+			log.Warn("iface config: vpp connected, and network instance table placement failed",
+				"err", placeErr, "code", codeDoctorIfaceVPPRestore, "fix", restoreFix)
+			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
+				report.FitMessage("VPP connected, and network instance table placement failed: "+placeErr.Error()),
+				restoreFix)
+		}
+	}
 	sidesErr := giveHostSidesOnConnect(cfg, b)
 	if errors.Is(sidesErr, ErrBackendNotReady) {
 		log.Debug("iface linux sides still deferred after vpp event")

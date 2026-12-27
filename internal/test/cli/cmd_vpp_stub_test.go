@@ -485,6 +485,29 @@ func TestVPPStubRoutesAndInterfaceEvents(t *testing.T) {
 	// Interface MTU, table, clear stats, MPLS, and DAD round-trip.
 	_ = sendReq(5, &interfaces.HwInterfaceSetMtu{SwIfIndex: swIdx, Mtu: 9000})
 	_ = sendReq(6, &interfaces.SwInterfaceSetMtu{SwIfIndex: swIdx, Mtu: []uint32{1500, 1500, 1500, 1500}})
+	missingTableRaw := sendReq(61, &interfaces.SwInterfaceSetTable{SwIfIndex: swIdx, IsIPv6: false, VrfID: 99})
+	var missingTableReply interfaces.SwInterfaceSetTableReply
+	if err := missingTableReply.Unmarshal(missingTableRaw[6:]); err != nil {
+		t.Fatal(err)
+	}
+	if missingTableReply.Retval != int32(api.NO_SUCH_FIB) {
+		t.Fatalf("SwInterfaceSetTable to absent table retval = %d, want NO_SUCH_FIB (%d)",
+			missingTableReply.Retval, api.NO_SUCH_FIB)
+	}
+	_ = sendReq(62, &ip.IPTableAddDel{IsAdd: true, Table: ip.IPTable{TableID: 7, IsIP6: false, Name: "vrf7"}})
+	addrPfx := ip_types.AddressWithPrefix{Address: ip_types.Address{Af: ip_types.ADDRESS_IP4}, Len: 24}
+	addrPfx.Address.Un.SetIP4(ip_types.IP4Address{10, 0, 7, 1})
+	_ = sendReq(63, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: swIdx, IsAdd: true, Prefix: addrPfx})
+	addrBlockedRaw := sendReq(64, &interfaces.SwInterfaceSetTable{SwIfIndex: swIdx, IsIPv6: false, VrfID: 7})
+	var addrBlockedReply interfaces.SwInterfaceSetTableReply
+	if err := addrBlockedReply.Unmarshal(addrBlockedRaw[6:]); err != nil {
+		t.Fatal(err)
+	}
+	if addrBlockedReply.Retval != int32(api.ADDRESS_FOUND_FOR_INTERFACE) {
+		t.Fatalf("SwInterfaceSetTable with address present retval = %d, want ADDRESS_FOUND_FOR_INTERFACE (%d)",
+			addrBlockedReply.Retval, api.ADDRESS_FOUND_FOR_INTERFACE)
+	}
+	_ = sendReq(65, &interfaces.SwInterfaceAddDelAddress{SwIfIndex: swIdx, IsAdd: false, Prefix: addrPfx})
 	_ = sendReq(7, &interfaces.SwInterfaceSetTable{SwIfIndex: swIdx, IsIPv6: false, VrfID: 7})
 	tableReplyRaw := sendReq(8, &interfaces.SwInterfaceGetTable{SwIfIndex: swIdx, IsIPv6: false})
 	var tableReply interfaces.SwInterfaceGetTableReply

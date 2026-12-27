@@ -97,6 +97,7 @@ type vppStubInterfaceTable struct {
 	mu         sync.Mutex
 	links      map[interface_types.InterfaceIndex]*vppStubInterface
 	vrfs       map[vppStubIfTableKey]uint32
+	hasIPTable func(isIP6 bool, tableID uint32) bool
 	dadEnabled bool
 	dadTx      uint8
 	dadDelay   float64
@@ -529,13 +530,19 @@ func (table *vppStubInterfaceTable) mutate(
 			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.SwInterfaceSetTableReply{}
-		if _, exists := table.links[request.SwIfIndex]; exists {
+		link, exists := table.links[request.SwIfIndex]
+		switch {
+		case !exists:
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		case hasFamilyAddressLocked(link, request.IsIPv6):
+			reply.Retval = int32(api.ADDRESS_FOUND_FOR_INTERFACE)
+		case table.hasIPTable != nil && !table.hasIPTable(request.IsIPv6, request.VrfID):
+			reply.Retval = int32(api.NO_SUCH_FIB)
+		default:
 			if table.vrfs == nil {
 				table.vrfs = make(map[vppStubIfTableKey]uint32)
 			}
 			table.vrfs[vppStubIfTableKey{swIfIndex: request.SwIfIndex, isIPv6: request.IsIPv6}] = request.VrfID
-		} else {
-			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
 		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsIPv6], fields[vppStubFieldVrfID] = request.SwIfIndex, request.IsIPv6, request.VrfID
 		encoded, err := reply.Marshal(nil)
@@ -560,6 +567,15 @@ func (table *vppStubInterfaceTable) mutate(
 	default:
 		return nil, nil, 0, nil, fmt.Errorf("unsupported stub interface mutation %q", name)
 	}
+}
+
+func hasFamilyAddressLocked(link *vppStubInterface, isIP6 bool) bool {
+	for i := range link.addresses {
+		if (link.addresses[i].Address.Af == ip_types.ADDRESS_IP6) == isIP6 {
+			return true
+		}
+	}
+	return false
 }
 
 func (state *vppStubState) replyWantEvents(

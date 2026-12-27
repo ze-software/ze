@@ -74,10 +74,11 @@ var vppFibSrcNames = map[uint8]string{
 // translated from VPP's fib_api_source enum to human-readable names
 // (bgp/static/dhcp/...) so operators see familiar vocabulary.
 func (b *vppBackendImpl) ListKernelRoutes(instance networkinstance.Ref, filterPrefix string, limit int) ([]iface.KernelRoute, error) {
-	if err := refuseNamedInstance(instance, "the routes"); err != nil {
+	if err := b.ensureChannel(); err != nil {
 		return nil, err
 	}
-	if err := b.ensureChannel(); err != nil {
+	tableID, err := b.resolveInstanceTables(instance, []bool{false, true}, "the routes")
+	if err != nil {
 		return nil, err
 	}
 
@@ -90,13 +91,12 @@ func (b *vppBackendImpl) ListKernelRoutes(instance networkinstance.Ref, filterPr
 	}
 	result := make([]iface.KernelRoute, 0, capHint)
 
-	// Dump IPv4 then IPv6. IPRouteV2Dump filters by IPTable{IsIP6}; passing
-	// an empty Name / TableID == 0 dumps the default table of that family.
+	// Dump IPv4 then IPv6 for the mapped VPP table ID.
 	for _, isIP6 := range []bool{false, true} {
 		if limit > 0 && len(result) >= limit {
 			break
 		}
-		req := &ip.IPRouteV2Dump{Table: ip.IPTable{IsIP6: isIP6}}
+		req := &ip.IPRouteV2Dump{Table: ip.IPTable{TableID: tableID, IsIP6: isIP6}}
 		ctx := b.ch.SendMultiRequest(req)
 		for {
 			if limit > 0 && len(result) >= limit {
@@ -142,15 +142,16 @@ func (b *vppBackendImpl) ListKernelRoutes(instance networkinstance.Ref, filterPr
 // RouteLookup performs a longest-prefix-match lookup for the given
 // destination IP in VPP's FIB via IPRouteLookupV2.
 func (b *vppBackendImpl) RouteLookup(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
-	if err := refuseNamedInstance(instance, "the routes"); err != nil {
+	if err := b.ensureChannel(); err != nil {
 		return nil, err
 	}
-	if err := b.ensureChannel(); err != nil {
+	tableID, err := b.resolveInstanceTables(instance, []bool{dest.Is6()}, "the routes")
+	if err != nil {
 		return nil, err
 	}
 
 	req := &ip.IPRouteLookupV2{
-		TableID: 0,
+		TableID: tableID,
 		Exact:   0,
 		Prefix:  hostPrefix(dest),
 	}
@@ -215,13 +216,14 @@ func hostPrefix(dest netip.Addr) ip_types.Prefix {
 // destination resolves via a non-local path; no route reports not-local (remote is
 // the fail-safe). Mirrors the netlink route RTN_LOCAL classification for direction routing.
 func (b *vppBackendImpl) AddressIsLocal(instance networkinstance.Ref, dest netip.Addr) (bool, error) {
-	if err := refuseNamedInstance(instance, "the addresses"); err != nil {
-		return false, err
-	}
 	if err := b.ensureChannel(); err != nil {
 		return false, err
 	}
-	req := &ip.IPRouteLookupV2{TableID: 0, Exact: 0, Prefix: hostPrefix(dest)}
+	tableID, err := b.resolveInstanceTables(instance, []bool{dest.Is6()}, "the addresses")
+	if err != nil {
+		return false, err
+	}
+	req := &ip.IPRouteLookupV2{TableID: tableID, Exact: 0, Prefix: hostPrefix(dest)}
 	reply := &ip.IPRouteLookupV2Reply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		return false, fmt.Errorf("ifacevpp: IPRouteLookupV2: %w", err)

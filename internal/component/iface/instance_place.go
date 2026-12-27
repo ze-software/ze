@@ -8,12 +8,14 @@
 package iface
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
@@ -91,6 +93,9 @@ func (m *unplacedMember) refusal() error {
 // A call that fails undoes what it did. One that succeeds puts its undo in journal as one
 // entry. MUST NOT run at the same time as another change of the interfaces.
 func placeInterfaces(cfg, previous *ifaceConfig, b Backend, journal *sdk.Journal) ([]unplacedMember, error) {
+	if tb, ok := b.(TableInstanceBackend); ok {
+		return placeTableInstances(cfg, previous, b, tb, journal)
+	}
 	wanted := cfg.Instances.Named()
 	hadInstances := false
 	if previous != nil {
@@ -163,6 +168,215 @@ func refuseInstances(wanted []networkinstance.Instance) error {
 		return nil
 	}
 	return instancesUnsupported(wanted[0].Name)
+}
+
+// placeTableInstances reconciles VPP IPv4/IPv6 FIB tables and sw_interface_set_table
+// bindings for TableInstanceBackend: creates missing 1000..1999 tables, binds
+// instance interfaces to instance.TableID and former/default members back to
+// cfg.VPPMainTableID before deleting retired 1000..1999 tables.
+func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstanceBackend, journal *sdk.Journal) ([]unplacedMember, error) {
+	tb.SetMainTableID(cfg.VPPMainTableID)
+	wanted := cfg.Instances.Named()
+	hadInstances := previous != nil && len(previous.Instances.Named()) > 0
+	if len(wanted) == 0 && !hadInstances && previous != nil {
+		return nil, nil
+	}
+
+	tables, err := tb.ListInstanceTables()
+	if err != nil {
+		if len(wanted) == 0 && !hadInstances {
+			reportInstancesUnread(err)
+			return nil, nil
+		}
+		return nil, err
+	}
+	if len(wanted) == 0 && !hadInstances && !slices.ContainsFunc(tables, func(t InstanceTable) bool {
+		return iprule.VRFTables.Contains(t.TableID)
+	}) {
+		return nil, nil
+	}
+
+	infos, err := b.ListInterfaces()
+	if err != nil {
+		if len(wanted) == 0 && !hadInstances {
+			reportInstancesUnread(err)
+			return nil, nil
+		}
+		return nil, err
+	}
+	bindings, err := tb.ListInterfaceTableBindings()
+	if err != nil {
+		if len(wanted) == 0 && !hadInstances {
+			reportInstancesUnread(err)
+			return nil, nil
+		}
+		return nil, err
+	}
+	report.ClearWarning(reportSourceIface, codeDoctorIfaceStateUnread, subjectInstancesUnread)
+
+	have4 := make(map[uint32]bool, len(tables))
+	have6 := make(map[uint32]bool, len(tables))
+	for i := range tables {
+		if tables[i].IsIP6 {
+			have6[tables[i].TableID] = true
+		} else {
+			have4[tables[i].TableID] = true
+		}
+	}
+
+	wantedMap := make(map[uint32]networkinstance.Instance, len(wanted))
+	for i := range wanted {
+		wantedMap[wanted[i].TableID] = wanted[i]
+	}
+
+	stepJournal := sdk.NewJournal()
+	undoAll := func() error { return errors.Join(stepJournal.Rollback()...) }
+	runStep := func(apply, undo func() error) error {
+		return applyBackendStep(b, stepJournal, apply, undo)
+	}
+
+	for i := range wanted {
+		inst := wanted[i]
+		had4, had6 := have4[inst.TableID], have6[inst.TableID]
+		if had4 && had6 {
+			continue
+		}
+		if err := runStep(
+			func() error { return tb.EnsureInstanceTable(inst.TableID, inst.Name) },
+			func() error {
+				if !had4 && !had6 {
+					return tb.DeleteInstanceTable(inst.TableID)
+				}
+				return nil
+			},
+		); err != nil {
+			return nil, errors.Join(err, undoAll())
+		}
+	}
+
+	devices, previousDevices := cfg.bindDevices(infos), previous.bindDevices(infos)
+	members := cfg.instanceMembers(devices)
+	memberTable := make(map[string]uint32, len(members))
+	for i := range members {
+		if members[i].Device != "" && !members[i].Disabled {
+			memberTable[members[i].Device] = members[i].Table
+		}
+	}
+	previousMember := make(map[string]bool)
+	for _, m := range previous.instanceMembers(previousDevices) {
+		if m.Device != "" {
+			previousMember[m.Device] = true
+		}
+	}
+	liveByName := make(map[string]InterfaceInfo, len(infos))
+	for i := range infos {
+		liveByName[infos[i].Name] = infos[i]
+	}
+
+	var unplaced []unplacedMember
+	for i := range members {
+		m := members[i]
+		if m.Disabled {
+			continue
+		}
+		if m.Device == "" {
+			unplaced = append(unplaced, unplacedMember{instanceMember: m, Reason: unplacedOwed})
+			continue
+		}
+		if _, live := liveByName[m.Device]; !live {
+			reason := unplacedOwed
+			if m.Created {
+				reason = unplacedUncreated
+			}
+			unplaced = append(unplaced, unplacedMember{instanceMember: m, Reason: reason})
+		}
+	}
+
+	bondMembers := make(map[string]bool)
+	for i := range cfg.Bond {
+		for _, member := range cfg.Bond[i].Members {
+			bondMembers[member] = true
+		}
+	}
+	kept := cfg.configuredDevices(devices)
+	slices.SortFunc(bindings, func(x, y InterfaceTableBinding) int {
+		return cmp.Compare(x.Name, y.Name)
+	})
+	for i := range bindings {
+		bind := bindings[i]
+		if bondMembers[bind.Name] {
+			continue
+		}
+		if info, ok := liveByName[bind.Name]; ok && info.MasterIndex != 0 {
+			continue
+		}
+		desired := cfg.VPPMainTableID
+		shouldBind := false
+		if target, ok := memberTable[bind.Name]; ok {
+			desired = target
+			shouldBind = true
+		} else if iprule.VRFTables.Contains(bind.Table4) || iprule.VRFTables.Contains(bind.Table6) {
+			desired = cfg.VPPMainTableID
+			shouldBind = true
+		} else if kept[bind.Name] && previousMember[bind.Name] {
+			desired = cfg.VPPMainTableID
+			shouldBind = true
+		}
+		if !shouldBind {
+			continue
+		}
+		if bind.Table4 == desired && bind.Table6 == desired {
+			continue
+		}
+		prevTable := bind.Table4
+		if prevTable == desired {
+			prevTable = bind.Table6
+		}
+		ifaceName := bind.Name
+		targetTable := desired
+		if err := runStep(
+			func() error { return tb.SetInterfaceTable(ifaceName, targetTable) },
+			func() error { return tb.SetInterfaceTable(ifaceName, prevTable) },
+		); err != nil {
+			return nil, errors.Join(err, undoAll())
+		}
+	}
+
+	// Tear down retired 1000..1999 tables only after all interfaces bound to them
+	// were detached above (ordered so LIFO undo re-creates the table before moving
+	// interfaces back into it).
+	prevNames := make(map[uint32]string)
+	if previous != nil {
+		for _, inst := range previous.Instances.Named() {
+			prevNames[inst.TableID] = inst.Name
+		}
+	}
+	staleSet := make(map[uint32]bool)
+	for i := range tables {
+		id := tables[i].TableID
+		if !iprule.VRFTables.Contains(id) {
+			continue
+		}
+		if _, active := wantedMap[id]; !active {
+			staleSet[id] = true
+		}
+	}
+	staleIDs := slices.Sorted(maps.Keys(staleSet))
+	for _, staleID := range staleIDs {
+		id := staleID
+		prevName := prevNames[id]
+		if err := runStep(
+			func() error { return tb.DeleteInstanceTable(id) },
+			func() error { return tb.EnsureInstanceTable(id, prevName) },
+		); err != nil {
+			return nil, errors.Join(err, undoAll())
+		}
+	}
+
+	if stepJournal.Len() == 0 {
+		return unplaced, nil
+	}
+	return unplaced, applyBackendStep(b, journal, func() error { return nil }, undoAll)
 }
 
 func refuseWithoutRules(instance string) error {

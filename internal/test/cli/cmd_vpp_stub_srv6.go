@@ -105,6 +105,13 @@ func (table *vppStubSRv6Table) hasIPTableLocked(isIP6 bool, tableID uint32) bool
 	return exists
 }
 
+func (table *vppStubSRv6Table) hasIPTable(isIP6 bool, tableID uint32) bool {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	table.ensureSeededLocked()
+	return table.hasIPTableLocked(isIP6, tableID)
+}
+
 func (table *vppStubSRv6Table) policyHasSteeringLocked(bsid ip_types.IP6Address) bool {
 	for _, entry := range table.steerings {
 		if entry.bsid == bsid {

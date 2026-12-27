@@ -200,6 +200,13 @@ type backendState struct {
 	// has a lock of its own (wireguard_routes.go).
 	wgRoutes wireguardRouteState
 
+	// mainTableID holds fib.vpp.table-id (0 by default) for TableInstanceBackend.
+	// ifTablesMu guards ifTables mapping sw_if_index -> VPP table ID for address
+	// event classification (instance-addr-added vs addr-added). Guarded as a leaf lock.
+	mainTableID atomic.Uint32
+	ifTablesMu  sync.RWMutex
+	ifTables    map[uint32]uint32
+
 	// machineIDFn and machineID cache the host identity used to derive VPP
 	// loopback MAC addresses. Guarded by opMu; shared by the backend and every
 	// OpenCommitView handle. Resolved lazily on first CreateDummy because

@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -105,6 +106,20 @@ type addrEventPayload struct {
 	PrefixLength int    `json:"prefix-length"`
 	Family       string `json:"family"`
 	Origin       string `json:"origin,omitempty"`
+	TableID      uint32 `json:"table-id,omitempty"`
+}
+
+func (b *vppBackendImpl) instanceTableForEmit(idx interface_types.InterfaceIndex) uint32 {
+	if b.backendState == nil {
+		return 0
+	}
+	b.ifTablesMu.RLock()
+	tableID := b.ifTables[uint32(idx)]
+	b.ifTablesMu.RUnlock()
+	if iprule.VRFTables.Contains(tableID) {
+		return tableID
+	}
+	return 0
 }
 
 // emitAddress announces an address change the backend has just made.
@@ -119,6 +134,11 @@ type addrEventPayload struct {
 //
 // Nothing is emitted before StartMonitor has given the backend an event bus.
 func (b *vppBackendImpl) emitAddress(eventType, ifaceName string, idx interface_types.InterfaceIndex, prefix netip.Prefix) {
+	isAdd := eventType == ifaceevents.EventAddrAdded
+	b.emitAddressWithTable(isAdd, ifaceName, idx, prefix, b.instanceTableForEmit(idx))
+}
+
+func (b *vppBackendImpl) emitAddressWithTable(isAdd bool, ifaceName string, idx interface_types.InterfaceIndex, prefix netip.Prefix, tableID uint32) {
 	b.monMu.Lock()
 	m := b.mon
 	b.monMu.Unlock()
@@ -130,6 +150,19 @@ func (b *vppBackendImpl) emitAddress(eventType, ifaceName string, idx interface_
 	if prefix.Addr().Is4() {
 		family = "ipv4"
 	}
+	var instanceTable uint32
+	eventType := ifaceevents.EventAddrAdded
+	if !isAdd {
+		eventType = ifaceevents.EventAddrRemoved
+	}
+	if iprule.VRFTables.Contains(tableID) {
+		instanceTable = tableID
+		if isAdd {
+			eventType = ifaceevents.EventInstanceAddrAdded
+		} else {
+			eventType = ifaceevents.EventInstanceAddrRemoved
+		}
+	}
 	payload := addrEventPayload{
 		Name:         parent,
 		Unit:         unit,
@@ -138,6 +171,7 @@ func (b *vppBackendImpl) emitAddress(eventType, ifaceName string, idx interface_
 		PrefixLength: prefix.Bits(),
 		Family:       family,
 		Origin:       "static",
+		TableID:      instanceTable,
 	}
 	m.publicationMu.Lock()
 	defer m.publicationMu.Unlock()
@@ -147,7 +181,7 @@ func (b *vppBackendImpl) emitAddress(eventType, ifaceName string, idx interface_
 	default:
 	}
 	key := addressKey{index: idx, prefix: prefix}
-	if eventType == ifaceevents.EventAddrAdded {
+	if isAdd {
 		m.addresses[key] = payload
 	} else {
 		delete(m.addresses, key)
@@ -716,6 +750,7 @@ func (m *monitor) seedAddresses() ([]interfaces.SwInterfaceDetails, error) {
 			m.addresses[addressKey{index: details[i].SwIfIndex, prefix: prefix}] = addrEventPayload{
 				Name: parent, Unit: unit, Index: int(details[i].SwIfIndex),
 				Address: ip.String(), PrefixLength: prefix.Bits(), Family: address.Family,
+				TableID: m.b.instanceTableForEmit(details[i].SwIfIndex),
 			}
 		}
 	}
@@ -743,7 +778,11 @@ func (m *monitor) replayAddresses() {
 	default:
 	}
 	for _, payload := range m.addresses {
-		m.emit(ifaceevents.EventAddrAdded, payload)
+		if iprule.VRFTables.Contains(payload.TableID) {
+			m.emit(ifaceevents.EventInstanceAddrAdded, payload)
+		} else {
+			m.emit(ifaceevents.EventAddrAdded, payload)
+		}
 	}
 }
 

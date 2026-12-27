@@ -165,11 +165,29 @@ func (cfg *ifaceConfig) madeDevices(devices map[string]string) map[string]string
 	return made
 }
 
-// instanceCreator answers what makes the devices of cfg.A device of a member joins its
-// instance before it is up. With no named instance that is b itself. The caller MUST have
-// run placeInterfaces for cfg before, because the device of each instance has to be there.
+// instanceCreator answers what makes the devices of cfg. A device of a member joins its
+// instance before it is up. With no named instance that is b itself (except on a
+// TableInstanceBackend with a non-zero main table ID). The caller MUST have run
+// placeInterfaces for cfg before, because the device or table of each instance has to be there.
 func (cfg *ifaceConfig) instanceCreator(devices map[string]string, b Backend) (DeviceCreator, error) {
 	members := cfg.instanceMembers(devices)
+	if tb, ok := b.(TableInstanceBackend); ok {
+		tables := make(map[string]uint32, len(members))
+		for i := range members {
+			if members[i].Device != "" {
+				tables[members[i].Device] = members[i].Table
+			}
+		}
+		if len(tables) == 0 && cfg.VPPMainTableID == 0 {
+			return b, nil
+		}
+		return tb.TableCreatorIn(cfg.VPPMainTableID, func(device string) uint32 {
+			if tableID, found := tables[device]; found {
+				return tableID
+			}
+			return cfg.VPPMainTableID
+		}), nil
+	}
 	if len(members) == 0 {
 		return b, nil
 	}

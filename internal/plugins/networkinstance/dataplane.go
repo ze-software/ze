@@ -12,15 +12,15 @@ import (
 // instanceConfigPath is the config subtree that holds the named instances.
 const instanceConfigPath = ni.ConfigRoot + "/" + ni.InstanceListKey
 
-// networkInstanceDataPlane declares that a named instance needs the kernel
-// data plane. The subtree it would disable at a start holds the boot
+// networkInstanceDataPlane declares that a named instance needs the kernel or
+// vpp data plane. The subtree it would disable at a start holds the boot
 // (register.go, BootHoldRoots), so a start is refused: without the instance its
 // interfaces would forward in the default one.
 func networkInstanceDataPlane() registry.DataPlaneFeature {
 	return registry.DataPlaneFeature{
 		ConfigPath:   instanceConfigPath,
-		Why:          "network instances need the kernel data plane",
-		Planes:       []string{"kernel"},
+		Why:          "network instances need the kernel or vpp data plane",
+		Planes:       []string{"kernel", "vpp"},
 		InUseKind:    registry.DataPlaneInUsePredicate,
 		InUse:        namedInstanceInUse,
 		DisablePaths: []string{instanceConfigPath},

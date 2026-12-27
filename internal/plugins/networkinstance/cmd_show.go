@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
@@ -42,6 +43,8 @@ const (
 	// stateFailed is the state of a named instance whose device is missing or has
 	// another table.
 	stateFailed = "failed"
+
+	vppBackendName = "vpp"
 
 	fixShowLimit = cmdShowNetworkInstance + " | limit name " + ni.DefaultName
 
@@ -134,6 +137,21 @@ func forwardShowNetworkInstance(ctx *plugindispatch.CommandContext, _ command.Va
 		)), nil
 	}
 	if d.Registry().Lookup(cmdShowNetworkInstance) != nil {
+		if iface.ActiveBackendName() == vppBackendName {
+			operations := ctx.PipeOperations()
+			pipe := make([]sdk.PipeOperation, 0, len(operations))
+			for _, operation := range operations {
+				pipe = append(pipe, sdk.PipeOperation(operation))
+			}
+			rows, err := showOnVPP(ctx, pipe)
+			if err != nil {
+				if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+					return plugin.OperatorErrorResponse(refusal), nil
+				}
+				return nil, err
+			}
+			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Slice[showNetworkInstanceRow](rows)}, nil
+		}
 		return d.ForwardToPlugin(ctx, cmdShowNetworkInstance, nil, ctx.PeerSelector())
 	}
 	operations := ctx.PipeOperations()
@@ -255,6 +273,117 @@ func (v instanceView) kernelInstances(filter showFilter) (kernelInstances, error
 		return kernelInstances{}, err
 	}
 	return newKernelInstances(links, v.devices), nil
+}
+
+// showOnVPP answers `show network instance` when interface backend is vpp and
+// the plugin is running, keeping showWithoutPlugin ahead of any iface lookup.
+func showOnVPP(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, error) {
+	const unavailable = cmdShowNetworkInstance + ": the interfaces of the router could not be read"
+	lifecycle := ctx.Reactor()
+	if lifecycle == nil {
+		return rowsOnVPP(nil, nil, nil, pipe, nil)
+	}
+	tree := lifecycle.GetConfigTree()
+	if tree == nil {
+		return nil, opererr.New(unavailable, "the daemon holds no running config", "ze show doctor")
+	}
+	running := config.ActiveConfigMap(tree)
+	instances, err := ni.ParseMap(running)
+	if err != nil {
+		return nil, err
+	}
+	kinds, err := interfaceKinds()
+	if err != nil {
+		return nil, opererr.Wrap(err, "the interfaces of the network instances could not be read",
+			"the compiled interface schema is unavailable", "ze doctor")
+	}
+	var tb iface.TableInstanceBackend
+	if b := iface.GetBackend(); b != nil {
+		tb, _ = b.(iface.TableInstanceBackend)
+	}
+	return rowsOnVPP(instances, running, kinds, pipe, tb)
+}
+
+func rowsOnVPP(instances *ni.Registry, root map[string]any, kinds []string, pipe []sdk.PipeOperation, tb iface.TableInstanceBackend) ([]showNetworkInstanceRow, error) {
+	filter, err := parseShowFilter(pipe)
+	if err != nil {
+		return nil, err
+	}
+	all := instances.Instances()
+	if err := refuseUnknownInstance(all, filter); err != nil {
+		return nil, err
+	}
+	if err := refuseUnknownTable(all, filter); err != nil {
+		return nil, err
+	}
+	unassigned := ni.UnassignedInterfaces(instances, root, kinds)
+	var have4, have6 map[uint32]bool
+	var byTable map[uint32][]string
+	named := instances.Named()
+	if first := slices.IndexFunc(named, func(inst ni.Instance) bool { return filter.admits(&inst) }); first >= 0 {
+		if tb == nil {
+			return nil, opererr.New(
+				"the VPP FIB tables of the network instances could not be read",
+				"the VPP table backend is unavailable",
+				"ze show doctor",
+			)
+		}
+		tables, err := tb.ListInstanceTables()
+		if err != nil {
+			return nil, opererr.Wrap(err,
+				"network instance "+named[first].Name+": the VPP FIB tables could not be read",
+				"VPP did not answer the FIB table dump",
+				"ze show doctor",
+			)
+		}
+		bindings, err := tb.ListInterfaceTableBindings()
+		if err != nil {
+			return nil, opererr.Wrap(err,
+				"network instance "+named[first].Name+": the VPP interface table bindings could not be read",
+				"VPP did not answer sw_interface_get_table",
+				"ze show doctor",
+			)
+		}
+		have4 = make(map[uint32]bool, len(tables))
+		have6 = make(map[uint32]bool, len(tables))
+		for i := range tables {
+			if tables[i].IsIP6 {
+				have6[tables[i].TableID] = true
+			} else {
+				have4[tables[i].TableID] = true
+			}
+		}
+		byTable = make(map[uint32][]string)
+		for i := range bindings {
+			if bindings[i].Table4 != bindings[i].Table6 {
+				continue
+			}
+			byTable[bindings[i].Table4] = append(byTable[bindings[i].Table4], bindings[i].Name)
+		}
+		for tableID := range byTable {
+			slices.Sort(byTable[tableID])
+		}
+	}
+	rows := make([]showNetworkInstanceRow, 0, len(all))
+	for i := range all {
+		if !filter.admits(&all[i]) {
+			continue
+		}
+		interfaces, state := unassigned, stateActive
+		if all[i].Name != ni.DefaultName {
+			if !have4[all[i].TableID] || !have6[all[i].TableID] {
+				state = stateFailed
+			}
+			interfaces = byTable[all[i].TableID]
+		}
+		rows = append(rows, showNetworkInstanceRow{
+			Name:       all[i].Name,
+			TableID:    all[i].TableID,
+			State:      state,
+			Interfaces: append([]string{}, interfaces...),
+		})
+	}
+	return rows, nil
 }
 
 // showFilter holds the `| limit` values of one command. byTable says a table

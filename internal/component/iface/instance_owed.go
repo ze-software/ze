@@ -123,6 +123,43 @@ func (cfg *ifaceConfig) strayMembers(infos []InterfaceInfo) map[string]bool {
 	return stray
 }
 
+// strayMembersFor answers the devices of infos that cfg puts in a named network
+// instance and that are not yet placed in it on b (via TableInstanceBackend
+// interface table bindings when implemented, otherwise Linux VRF masters).
+func (cfg *ifaceConfig) strayMembersFor(b Backend, infos []InterfaceInfo) map[string]bool {
+	if !cfg.hasInstances() {
+		return nil
+	}
+	if tb, ok := b.(TableInstanceBackend); ok {
+		bindings, err := tb.ListInterfaceTableBindings()
+		members := cfg.instanceMembers(cfg.bindDevices(infos))
+		stray := make(map[string]bool)
+		if err != nil {
+			for i := range members {
+				if members[i].Device != "" {
+					stray[members[i].Device] = true
+				}
+			}
+			return stray
+		}
+		byName := make(map[string]InterfaceTableBinding, len(bindings))
+		for i := range bindings {
+			byName[bindings[i].Name] = bindings[i]
+		}
+		for i := range members {
+			if members[i].Device == "" {
+				continue
+			}
+			bind, present := byName[members[i].Device]
+			if !present || bind.Table4 != members[i].Table || bind.Table6 != members[i].Table {
+				stray[members[i].Device] = true
+			}
+		}
+		return stray
+	}
+	return cfg.strayMembers(infos)
+}
+
 // cameSince reports whether a network card that placeInterfaces missed in this apply is
 // there by now. The apply would set it up in the default instance, so it has to join first.
 func cameSince(unplaced []unplacedMember, devices map[string]string) bool {

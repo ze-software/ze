@@ -7,9 +7,12 @@ package networkinstance
 import (
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -113,7 +116,9 @@ func (j *listenerJudge) refuse(entry *config.ListenerEntry) error {
 			return nil // the config component refuses it
 		}
 		if j.vpp {
-			return listenerOnVPP(entry)
+			if refusal := j.refuseVPPListener(entry); refusal != nil {
+				return refusal
+			}
 		}
 		if j.tree != nil {
 			serviceTree := j.tree.GetContainerPath(config.JoinPath(entry.Service.Containers...))
@@ -152,14 +157,161 @@ func (j *listenerJudge) addressesOf(instance string) *ni.InstanceAddresses {
 	return held
 }
 
-// listenerOnVPP refuses an entry in a named instance on VPP.
-func listenerOnVPP(entry *config.ListenerEntry) error {
+// refuseVPPListener admits a listener in a named instance on VPP only when
+// host LCP sockets can bind a Linux VRF device for that instance: vpp.lcp.enabled
+// is true, vpp.lcp.netns is empty (host netns), fib kernel is present, and the
+// instance owns at least one enabled, unbarred interface whose kind has an LCP
+// host shadow. Otherwise it refuses with an operator error naming both the
+// condition that failed and how to restore or remove the listener.
+func (j *listenerJudge) refuseVPPListener(entry *config.ListenerEntry) error {
+	lcpEnabled, lcpNetns := vppLCPHostSettings(j.root)
+	if !lcpEnabled {
+		return listenerOnVPPWith(entry,
+			"on VPP a named-instance host listener needs vpp lcp enabled true so LCP mirrors its interfaces into Linux",
+			"set vpp lcp enabled true")
+	}
+	if lcpNetns != "" {
+		return listenerOnVPPWith(entry,
+			"on VPP with vpp lcp netns set, LCP mirrors live in that namespace instead of Ze's host namespace where listeners open",
+			"delete vpp lcp netns")
+	}
+	if !fibKernelConfigured(j.root) {
+		return listenerOnVPPWith(entry,
+			"on VPP a named-instance host listener needs fib kernel so Linux VRF routes and rules mirror the instance",
+			"set fib kernel")
+	}
+	if !j.hasLCPShadowedInterface(entry.Instance) {
+		var why, fix textbuf.Buffer
+		why.Str("network instance ").Str(entry.Instance).
+			Str(" has no enabled interface with an LCP host shadow, so no Linux VRF device can carry the listener")
+		fix.Str("assign an enabled LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, or bond) to network instance ").
+			Str(entry.Instance)
+		return listenerOnVPPWith(entry, why.String(), fix.String())
+	}
+	return nil
+}
+
+// listenerOnVPPWith builds the VPP named-instance listener refusal with a
+// condition-specific cause and remedy, keeping `delete <entry> network-instance`
+// as the primary fix for callers that expect it.
+func listenerOnVPPWith(entry *config.ListenerEntry, why, extraFix string) error {
 	var problem, fix textbuf.Buffer
 	problem.Str(entry.Path).Str(": a listener cannot be in network instance ").Str(entry.Instance).
 		Str(" with interface backend vpp")
 	fix.Str("delete ").Str(entry.Path).Str(instanceLeaf)
-	return opererr.New(problem.String(),
-		"on VPP a network instance has no Linux VRF device, so nothing can open the listener there", fix.String())
+	if extraFix != "" {
+		fix.Str(", or ").Str(extraFix)
+	}
+	return opererr.New(problem.String(), why, fix.String())
+}
+
+// vppLCPHostSettings extracts (lcp.enabled, lcp.netns) from the plugin map,
+// applying VPP YANG defaults (lcp.enabled = true, lcp.netns = "").
+func vppLCPHostSettings(root map[string]any) (bool, string) {
+	vppMap, _ := root["vpp"].(map[string]any)
+	lcpMap, _ := vppMap["lcp"].(map[string]any)
+	if len(lcpMap) == 0 {
+		return true, ""
+	}
+	enabled := true
+	switch raw := lcpMap["enabled"].(type) {
+	case string:
+		enabled = raw == "true"
+	case bool:
+		enabled = raw
+	}
+	netns, _ := lcpMap["netns"].(string)
+	return enabled, strings.TrimSpace(netns)
+}
+
+// fibKernelConfigured reports whether root configures the `fib { kernel { ... } }`
+// container so Linux VRF routes and rules are programmed for host listeners.
+func fibKernelConfigured(root map[string]any) bool {
+	fibMap, _ := root["fib"].(map[string]any)
+	if fibMap == nil {
+		return false
+	}
+	_, ok := fibMap["kernel"]
+	return ok
+}
+
+// hasLCPShadowedInterface reports whether instance holds at least one enabled,
+// unbarred interface (not disabled, not a bond member, not a mirror target)
+// whose kind receives a Linux LCP host shadow on VPP.
+func (j *listenerJudge) hasLCPShadowedInterface(instance string) bool {
+	named := j.instances.Named()
+	idx := slices.IndexFunc(named, func(n ni.Instance) bool { return n.Name == instance })
+	if idx < 0 {
+		return false
+	}
+	lcpEligible := lcpEligibleInterfaces(j.root, j.kinds)
+	for _, member := range named[idx].Interfaces {
+		if lcpEligible[member] {
+			return true
+		}
+	}
+	return false
+}
+
+// lcpEligibleInterfaces returns the set of configured interface names (and
+// VLAN unit names `<entry>.<vlan-id>`) in root that are enabled, not bond
+// members, not mirror destinations, and belong to a kind with an LCP host
+// shadow (ifacekind.Names.HostSide).
+func lcpEligibleInterfaces(root map[string]any, kinds []string) map[string]bool {
+	section, _ := root[interfaceSection].(map[string]any)
+	if len(section) == 0 {
+		return nil
+	}
+	excluded := make(map[string]bool)
+	for _, bond := range configvalue.ListEntries(section["bond"]) {
+		for _, member := range configvalue.LeafList(bond.Fields["member"]) {
+			excluded[member] = true
+		}
+	}
+	for _, kind := range kinds {
+		for _, entry := range configvalue.ListEntries(section[kind]) {
+			mirror, _ := entry.Fields["mirror"].(map[string]any)
+			if ingress, _ := mirror["ingress"].(string); ingress != "" {
+				excluded[ingress] = true
+			}
+			if egress, _ := mirror["egress"].(string); egress != "" {
+				excluded[egress] = true
+			}
+		}
+	}
+	eligible := make(map[string]bool)
+	for _, kind := range kinds {
+		names := ifacekind.Of(kind)
+		if !names.HostSide {
+			continue
+		}
+		for _, entry := range configvalue.ListEntries(section[kind]) {
+			for _, dev := range ifacekind.Devices(kind, entry.Key, entry.Fields) {
+				if excluded[dev.Name] {
+					continue
+				}
+				if _, disabled := dev.Fields["disable"]; disabled {
+					continue
+				}
+				eligible[dev.Name] = true
+				for _, unit := range configvalue.ListEntries(dev.Fields["unit"]) {
+					vlanID, _ := unit.Fields["vlan-id"].(string)
+					if vlanID == "" {
+						continue
+					}
+					if _, unitDisabled := unit.Fields["disable"]; unitDisabled {
+						continue
+					}
+					unitName := dev.Name + "." + vlanID
+					if excluded[unitName] {
+						continue
+					}
+					eligible[unitName] = true
+				}
+			}
+		}
+	}
+	return eligible
 }
 
 // listenerOnLoopback refuses a loopback address in a named instance. Linux

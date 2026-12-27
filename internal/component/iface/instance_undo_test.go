@@ -920,7 +920,8 @@ func TestInstanceWithANewBackendRefused(t *testing.T) {
 		{"the same backend", "kernel", "kernel", []networkinstance.Instance{red}, ""},
 		{"a new backend", "kernel", "vpp", []networkinstance.Instance{red}, "set interface backend kernel"},
 		{"a new backend, no instance", "kernel", "vpp", none, ""},
-		{"vpp", "vpp", "vpp", []networkinstance.Instance{red}, "delete network instance red"},
+		{"vpp", "vpp", "vpp", []networkinstance.Instance{red}, ""},
+		{"kernel to vpp", "vpp", "kernel", []networkinstance.Instance{red}, "set interface backend vpp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := instancesConfig(t, tc.instances...)
@@ -955,9 +956,7 @@ func TestVerifyWithoutAnInterfaceSection(t *testing.T) {
 	require.Error(t, verifyIfaceConfig(section(`{"network":{"instance":{"red":{}}}}`)))
 
 	onVPP := append(section(networkRed), sdk.ConfigSection{Root: configRootInterface, Data: `{"interface":{"backend":"vpp"}}`})
-	var refusal *opererr.Error
-	require.ErrorAs(t, verifyIfaceConfig(onVPP), &refusal)
-	assert.Equal(t, "delete network instance red", refusal.Fix())
+	require.NoError(t, verifyIfaceConfig(onVPP))
 }
 
 // VALIDATES: after a failed apply the bond counts are those of the config that still runs.

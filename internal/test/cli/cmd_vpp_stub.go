@@ -352,7 +352,9 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &vppStubState{messages: messages, names: byID, log: logFile, verbose: verbose}, nil
+	state := &vppStubState{messages: messages, names: byID, log: logFile, verbose: verbose}
+	state.interfaces.hasIPTable = state.srv6.hasIPTable
+	return state, nil
 }
 
 func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {

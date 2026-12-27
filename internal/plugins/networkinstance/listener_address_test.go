@@ -349,8 +349,8 @@ func TestListenerVPPRefusesInstance(t *testing.T) {
 			}
 			failures := judgeProbeEntry(t, tc.backend, probeEntry{probeOpen, "true", tc.leaves})
 			wantProbeRefusal(t, failures, probeOpen, problem,
-				"on VPP a network instance has no Linux VRF device, so nothing can open the listener there",
-				"delete "+path+" network-instance")
+				"on VPP a named-instance host listener needs fib kernel so Linux VRF routes and rules mirror the instance",
+				"delete "+path+" network-instance, or set fib kernel")
 		})
 	}
 }

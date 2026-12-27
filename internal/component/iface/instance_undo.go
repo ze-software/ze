@@ -288,6 +288,21 @@ func (cfg *ifaceConfig) instancesReady(devices map[string]string, name string, b
 		if made[member.Device] != name {
 			continue
 		}
+		if tb, ok := b.(TableInstanceBackend); ok {
+			tables, err := tb.ListInstanceTables()
+			if err != nil {
+				return false, err
+			}
+			has4 := slices.ContainsFunc(tables, func(t InstanceTable) bool { return !t.IsIP6 && t.TableID == member.Table })
+			if !has4 {
+				return false, nil
+			}
+			has6 := slices.ContainsFunc(tables, func(t InstanceTable) bool { return t.IsIP6 && t.TableID == member.Table })
+			if !has6 {
+				return false, nil
+			}
+			continue
+		}
 		kernel, capable := b.(InstanceBackend)
 		if !capable {
 			return false, instancesUnsupported(member.Instance)

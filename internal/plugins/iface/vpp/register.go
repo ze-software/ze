@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
 
@@ -42,4 +43,12 @@ func init() {
 		panic("BUG: iface-vpp: link raiser registration failed: " + err.Error())
 	}
 	ifaceLinkOwner = owner
+	// Registered only in the ze_vpp-gated VPP interface plugin so !ze_vpp builds
+	// hold no phantom ConfigReads claims for the VPP/FIB-VPP schemas.
+	if err := registry.AddConfigRead("interface", "fib/vpp"); err != nil {
+		panic("BUG: iface-vpp: config read registration (fib/vpp) failed: " + err.Error())
+	}
+	if err := registry.AddConfigRead("interface", "vpp"); err != nil {
+		panic("BUG: iface-vpp: config read registration (vpp) failed: " + err.Error())
+	}
 }

@@ -30,16 +30,12 @@ func concernsInterfaces(sections []sdk.ConfigSection, running *ifaceConfig) (boo
 	return len(instances.Named()) > 0 || running.hasInstances(), nil
 }
 
-// refuseInstanceBackend refuses the named instances of cfg when its backend cannot hold
-// them, and in a commit that changes the backend too: place-interfaces would make them with
-// the backend that goes. running is nil when no config runs.
+// refuseInstanceBackend refuses the named instances of cfg when a commit changes the
+// interface backend too: place-interfaces would make them with the backend that goes.
+// running is nil when no config runs.
 func (cfg *ifaceConfig) refuseInstanceBackend(running *ifaceConfig) error {
 	if !cfg.hasInstances() {
 		return nil
-	}
-	instance := cfg.Instances.Named()[0].Name
-	if cfg.Backend == vppBackendName {
-		return instancesUnsupported(instance)
 	}
 	if running == nil {
 		return nil
@@ -47,6 +43,7 @@ func (cfg *ifaceConfig) refuseInstanceBackend(running *ifaceConfig) error {
 	if cfg.Backend == running.Backend {
 		return nil
 	}
+	instance := cfg.Instances.Named()[0].Name
 	var problem, fix textbuf.Buffer
 	problem.Str("network instance ").Str(instance).Str(": this commit also changes the interface backend to ").Str(cfg.Backend)
 	fix.Str("set interface backend ").Str(cfg.Backend)
@@ -75,6 +72,24 @@ func (cfg *ifaceConfig) lostInstance(b Backend) (bool, error) {
 	named := cfg.Instances.Named()
 	if b == nil {
 		return false, instanceDevicesUnread(named[0].Name, nil, "no interface backend is loaded", fixInstanceRestart)
+	}
+	if tb, ok := b.(TableInstanceBackend); ok {
+		tables, err := tb.ListInstanceTables()
+		if err != nil {
+			return false, instanceDevicesUnread(named[0].Name, err, "the list of the VPP FIB tables failed", fixListVRF)
+		}
+		have4 := make(map[uint32]bool, len(tables))
+		have6 := make(map[uint32]bool, len(tables))
+		for i := range tables {
+			if tables[i].IsIP6 {
+				have6[tables[i].TableID] = true
+			} else {
+				have4[tables[i].TableID] = true
+			}
+		}
+		return slices.ContainsFunc(named, func(instance networkinstance.Instance) bool {
+			return !have4[instance.TableID] || !have6[instance.TableID]
+		}), nil
 	}
 	kernel, capable := b.(InstanceBackend)
 	if !capable {

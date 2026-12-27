@@ -64,6 +64,7 @@ type ifaceConfig struct {
 	PPPoEClient     []pppoeClientEntry
 	Loopback        *loopbackEntry
 	Instances       *networkinstance.Registry // the named network instances; nil holds none (instance_config.go)
+	VPPMainTableID  uint32                    // fib.vpp.table-id (0 when omitted); owned by fib-vpp
 	PolicyNames     []policyInterface         // the interfaces the policy routes name (running_config.go)
 	previousManaged map[string]bool           // runtime-only: names Ze managed before this apply
 	held            heldInterfaces            // runtime-only: the kernel before the commit of this config (adopted.go)
@@ -450,7 +451,61 @@ func parseResolvedIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, err
 	if err != nil {
 		return nil, err
 	}
+	cfg.VPPMainTableID, err = parseVPPMainTableID(sections)
+	if err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+// parseVPPMainTableID reads fib.vpp.table-id from a delivered fib/vpp section.
+// An omitted section or absent leaf answers 0 (VPP's default main table).
+func parseVPPMainTableID(sections []sdk.ConfigSection) (uint32, error) {
+	for i := range sections {
+		if sections[i].Root != "fib/vpp" {
+			continue
+		}
+		trimmed := strings.TrimSpace(sections[i].Data)
+		// refuse-by-default: guards parseResolvedIfaceSections -- empty fib/vpp section leaves VPP main table at default 0
+		if trimmed == "" {
+			return 0, nil
+		}
+		if trimmed == "{}" {
+			return 0, nil
+		}
+		var outer map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &outer); err != nil {
+			return 0, fmt.Errorf("fib/vpp: %w", err)
+		}
+		inner := configvalue.Section("fib/vpp", outer)
+		if inner == nil {
+			inner = outer
+		}
+		raw, ok := inner["table-id"]
+		// refuse-by-default: guards parseResolvedIfaceSections -- omitted table-id uses VPP default table 0
+		if !ok {
+			return 0, nil
+		}
+		if raw == nil {
+			return 0, nil
+		}
+		switch v := raw.(type) {
+		case float64:
+			if v < 0 {
+				return 0, fmt.Errorf("fib/vpp: negative table-id %v", v)
+			}
+			return uint32(v), nil
+		case string:
+			parsed, err := strconv.ParseUint(strings.TrimSpace(v), 10, 32)
+			if err != nil {
+				return 0, fmt.Errorf("fib/vpp: invalid table-id %q: %w", v, err)
+			}
+			return uint32(parsed), nil
+		default:
+			return 0, fmt.Errorf("fib/vpp: unexpected table-id type %T", raw)
+		}
+	}
+	return 0, nil
 }
 
 // policyLookupFromSections extracts the delivered policy section from one

@@ -21,8 +21,8 @@ func TestNetworkInstanceDataPlaneDeclaration(t *testing.T) {
 	require.NotNil(t, registration)
 	require.Len(t, registration.DataPlaneFeatures, 1)
 	feature := registration.DataPlaneFeatures[0]
-	assert.Equal(t, []string{"kernel"}, feature.Planes)
-	assert.Equal(t, "network instances need the kernel data plane", feature.Why)
+	assert.Equal(t, []string{"kernel", "vpp"}, feature.Planes)
+	assert.Equal(t, "network instances need the kernel or vpp data plane", feature.Why)
 	assert.Equal(t, []string{"network/instance"}, feature.DisablePaths)
 	assert.Equal(t, feature.DisablePaths, registration.BootHoldRoots)
 

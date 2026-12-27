@@ -18,13 +18,17 @@ import (
 )
 
 // Names says which devices one entry of a list under `interface` declares. The
-// zero value is a kind whose entry is one device with the name of its key.
+// zero value is a kind whose entry is one device with the name of its key and
+// no LCP host shadow.
 type Names struct {
 	// PeerLeaf is the leaf whose value names a second device, one with no units.
 	PeerLeaf string
 	// PortList is the list in the entry whose keys are the devices. Each holds
 	// units of its own. The entry itself is then no device.
 	PortList string
+	// HostSide marks an interface kind that receives a Linux LCP host shadow
+	// (TAP or TUN) under VPP when vpp.lcp.enabled is true.
+	HostSide bool
 }
 
 // Device is one device that an entry declares.
