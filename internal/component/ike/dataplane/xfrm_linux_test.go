@@ -469,3 +469,53 @@ func TestXFRMPolicyFromParamsKeepsInterfaceIndexZero(t *testing.T) {
 		t.Errorf("xfrmInterfaceExemptions XFRM policy Ifindex = %d, want 11", exemptionPol.Ifindex)
 	}
 }
+
+// VALIDATES: xfrmStateFromParams threads SAParams.ESN onto netlink.XfrmState.ESN
+// for both inbound (with ReplayWin 64) and outbound (with ReplayWin 0) SAs while
+// keeping default ESN: false unchanged (RFC 4303 Section 3.3.3).
+// PREVENTS: negotiated ESN being dropped before netlink state creation or
+// outbound ESN requiring a non-zero replay window that Linux 6.10+ rejects.
+func TestXFRMStateFromParamsESN(t *testing.T) {
+	cases := []struct {
+		name      string
+		dir       SADir
+		replayWin uint8
+		esn       bool
+		wantDir   netlink.SADir
+	}{
+		{"inbound ESN enabled", SADirIn, 64, true, netlink.XFRM_SA_DIR_IN},
+		{"outbound ESN enabled zero window", SADirOut, 0, true, netlink.XFRM_SA_DIR_OUT},
+		{"inbound ESN disabled default", SADirIn, 64, false, netlink.XFRM_SA_DIR_IN},
+		{"outbound ESN disabled default", SADirOut, 0, false, netlink.XFRM_SA_DIR_OUT},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state, err := xfrmStateFromParams(SAParams{
+				SPI:       0x3001,
+				Src:       net.ParseIP("192.0.2.1"),
+				Dst:       net.ParseIP("198.51.100.1"),
+				Dir:       tc.dir,
+				Proto:     ProtoESP,
+				Mode:      ModeTunnel,
+				ReplayWin: tc.replayWin,
+				EncAlgo:   "aes256",
+				EncKey:    make([]byte, 32),
+				AuthAlgo:  "sha256",
+				AuthKey:   make([]byte, 32),
+				ESN:       tc.esn,
+			})
+			if err != nil {
+				t.Fatalf("xfrmStateFromParams: %v", err)
+			}
+			if state.ESN != tc.esn {
+				t.Errorf("state.ESN = %v, want %v", state.ESN, tc.esn)
+			}
+			if state.SADir != tc.wantDir {
+				t.Errorf("state.SADir = %d, want %d", state.SADir, tc.wantDir)
+			}
+			if state.ReplayWindow != int(tc.replayWin) {
+				t.Errorf("state.ReplayWindow = %d, want %d", state.ReplayWindow, tc.replayWin)
+			}
+		})
+	}
+}

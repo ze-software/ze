@@ -658,3 +658,20 @@ func TestPolicyReadbackSeparatesWildcardFamilies(t *testing.T) {
 		t.Fatalf("IPv6 wildcard acquired IPv4 owner %q", got.Owner)
 	}
 }
+
+// VALIDATES: saInfoFromState maps netlink.XfrmState.ESN onto SAInfo.ESN for both
+// ESN-enabled and non-ESN kernel states.
+// PREVENTS: XFRM readback silently reporting ESN as false for live ESN states.
+func TestSAInfoFromStateESN(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		got := saInfoFromState(&netlink.XfrmState{
+			Spi:   0x4001,
+			Proto: netlink.XFRM_PROTO_ESP,
+			Mode:  netlink.XFRM_MODE_TUNNEL,
+			ESN:   want,
+		})
+		if got.ESN != want {
+			t.Errorf("saInfoFromState(ESN=%v).ESN = %v, want %v", want, got.ESN, want)
+		}
+	}
+}

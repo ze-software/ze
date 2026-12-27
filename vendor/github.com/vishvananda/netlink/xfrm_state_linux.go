@@ -240,6 +240,26 @@ func xfrmReplayWindowInESN(state *XfrmState) bool {
 	return state.ESN || state.ReplayWindow > xfrmLegacyReplayWindow
 }
 
+// xfrmStateApplyESN validates ESN replay-window requirements and sets the
+// base message flags and legacy replay window. Linux 6.10+ verify_replay
+// (net/xfrm/xfrm_user.c) and xfrm_init_replay (net/xfrm/xfrm_replay.c) require
+// replay_window == 0 and bmp_len == 0 in XFRMA_REPLAY_ESN_VAL for
+// XFRM_SA_DIR_OUT, while refusing replay_window == 0 when SADir is unset or
+// XFRM_SA_DIR_IN.
+func xfrmStateApplyESN(state *XfrmState, msg *nl.XfrmUsersaInfo) (bool, error) {
+	useReplayESN := xfrmReplayWindowInESN(state)
+	if state.ESN {
+		if state.ReplayWindow == 0 && state.SADir != XFRM_SA_DIR_OUT {
+			return false, fmt.Errorf("ESN flag set without ReplayWindow")
+		}
+		msg.Flags |= nl.XFRM_STATE_ESN
+	}
+	if useReplayESN {
+		msg.ReplayWindow = 0
+	}
+	return useReplayESN, nil
+}
+
 func writeReplayEsn(replayWindow int) []byte {
 	replayEsn := &nl.XfrmReplayStateEsn{
 		OSeq:         0,
@@ -314,15 +334,9 @@ func (h *Handle) xfrmStateAddOrUpdate(state *XfrmState, nlProto int) error {
 
 	msg := xfrmUsersaInfoFromXfrmState(state)
 
-	useReplayESN := xfrmReplayWindowInESN(state)
-	if state.ESN {
-		if state.ReplayWindow == 0 {
-			return fmt.Errorf("ESN flag set without ReplayWindow")
-		}
-		msg.Flags |= nl.XFRM_STATE_ESN
-	}
-	if useReplayESN {
-		msg.ReplayWindow = 0
+	useReplayESN, esnErr := xfrmStateApplyESN(state, msg)
+	if esnErr != nil {
+		return esnErr
 	}
 
 	limitsToLft(state.Limits, &msg.Lft)

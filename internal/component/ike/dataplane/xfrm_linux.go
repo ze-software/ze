@@ -248,6 +248,8 @@ func xfrmStateFromParams(p SAParams) (*netlink.XfrmState, error) {
 		}
 		state.ReplayWindow = int(p.ReplayWin)
 	}
+	// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+	state.ESN = p.ESN
 	// RFC 4301 Section 4.4.2.1: "Sequence Counter Overflow: a flag indicating whether
 	// overflow of the sequence number counter should generate an auditable event and
 	// prevent transmission of additional packets on the SA, or whether rollover is
@@ -1041,6 +1043,7 @@ func saInfoFromState(s *netlink.XfrmState) SAInfo {
 		Proto:          uint8(s.Proto),
 		ReqID:          uint32(s.Reqid),
 		ReplayWindow:   uint32(s.ReplayWindow),
+		ESN:            s.ESN,
 		BytesCurrent:   s.Statistics.Bytes,
 		PacketsCurrent: s.Statistics.Packets,
 		BytesHard:      hardLimitFromKernel(s.Limits.ByteHard),

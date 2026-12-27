@@ -908,6 +908,10 @@ func vppSAFlags(p SAParams) ipsec_types.IpsecSadFlags {
 	if p.UDPEncap {
 		flags |= ipsec_types.IPSEC_API_SAD_FLAG_UDP_ENCAP
 	}
+	// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+	if p.ESN {
+		flags |= ipsec_types.IPSEC_API_SAD_FLAG_USE_ESN
+	}
 	return flags
 }
 

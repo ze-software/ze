@@ -444,6 +444,12 @@ type SAParams struct {
 	// it arrives." The Linux XFRM backend sets XFRM_STATE_ICMP. A backend that cannot
 	// perform the check MUST reject the install rather than report success.
 	ICMPErrorCheck bool
+
+	// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+	// ESN enables 64-bit Extended Sequence Numbers on this SA when negotiated by IKEv2
+	// (Transform Type 5, value 1). Both inbound and outbound SAs of a Child SA pair carry
+	// the same negotiated ESN value because the high-order 32 bits are covered by the ICV.
+	ESN bool
 }
 
 // PortMatch is the port half of a policy selector, as the kernel expresses it: a value
@@ -685,6 +691,10 @@ type SAInfo struct {
 	IntegrityKeyBits  int
 
 	ReplayWindow uint32
+	// ESN reports whether the dataplane holds 64-bit Extended Sequence Numbers
+	// enabled on this SA (Linux XFRM_STATE_ESN or VPP IPSEC_API_SAD_FLAG_USE_ESN),
+	// read back from the dataplane rather than config.
+	ESN bool
 
 	// BytesCurrent and PacketsCurrent are what the SA has carried. They come
 	// from the dataplane because the IKE engine never sees ESP payload: counting

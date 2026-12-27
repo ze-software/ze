@@ -70,6 +70,9 @@ const (
 	realVPPRekeyInSPI1  = uint32(0x0bad0002)
 	realVPPRekeyInSPI2  = uint32(0x0bad0003)
 	realVPPClosedSPI    = uint32(0x0badcafe)
+	realVPPESNOutSPI    = uint32(0x0e500001)
+	realVPPESNInSPI     = uint32(0x0e500002)
+	realVPPNoESNOutSPI  = uint32(0x0e500003)
 )
 
 // setupRealVPPContext starts an external VPPManager against socket and loads
@@ -164,6 +167,7 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 	// same VPP and leaves zero state behind. Everything the persistent install
 	// half programs below must survive this process for vppctl assertions.
 	realVPPCloseRemovesWhatItInstalled(t, reader, ifaceName, altIfaceName)
+	realVPPESNInstallAndReadback(t, reader, socket)
 
 	b := newRealVPPBackend(t)
 	if err := b.SetPolicyInterface(ifaceName); err != nil {
@@ -470,6 +474,90 @@ func realVPPCloseRemovesWhatItInstalled(t *testing.T, reader api.Channel, ifaceN
 	}
 	fmt.Printf("%s close-removed-spi=%#x\n", realVPPReportPrefix, realVPPClosedSPI)
 	fmt.Printf("%s close-removed-spd-id=%d\n", realVPPReportPrefix, spdID)
+}
+
+// realVPPESNInstallAndReadback validates Assumption A-2 against a real VPP
+// v26.06 instance: outbound ESN without USE_ANTI_REPLAY (ReplayWin 0) and
+// inbound ESN with USE_ANTI_REPLAY (ReplayWin 64) install with retval 0,
+// ListSAs(0) reads back ESN == true on both and ESN == false on a non-ESN
+// control SA, and Close leaves zero state behind before the persistent probe
+// half runs.
+func realVPPESNInstallAndReadback(t *testing.T, reader api.Channel, socket string) {
+	t.Helper()
+	waitRealVPPStatsProvider(t, socket)
+
+	b := newRealVPPBackend(t)
+	encKey := make([]byte, 32, 36)
+	for i := range encKey {
+		encKey[i] = byte(i + 1)
+	}
+	aeadKey := append(encKey, realVPPSalt...)
+
+	outESN := SAParams{
+		SPI:       realVPPESNOutSPI,
+		Src:       realVPPLocal,
+		Dst:       realVPPRemote,
+		Dir:       SADirOut,
+		Proto:     ProtoESP,
+		Mode:      ModeTunnel,
+		ReplayWin: 0,
+		EncAlgo:   algoAES256GCM,
+		EncKey:    aeadKey,
+		IsAEAD:    true,
+		ESN:       true,
+	}
+	inESN := SAParams{
+		SPI:       realVPPESNInSPI,
+		Src:       realVPPRemote,
+		Dst:       realVPPLocal,
+		Dir:       SADirIn,
+		Proto:     ProtoESP,
+		Mode:      ModeTunnel,
+		ReplayWin: 64,
+		EncAlgo:   algoAES256GCM,
+		EncKey:    aeadKey,
+		IsAEAD:    true,
+		ESN:       true,
+	}
+	outNoESN := outESN
+	outNoESN.SPI = realVPPNoESNOutSPI
+	outNoESN.ESN = false
+
+	for _, sa := range []SAParams{outESN, inESN, outNoESN} {
+		if err := b.InstallSA(sa); err != nil {
+			t.Fatalf("ESN probe InstallSA spi=%#x dir=%d esn=%v: %v", sa.SPI, sa.Dir, sa.ESN, err)
+		}
+	}
+
+	sas, err := b.ListSAs(0)
+	if err != nil {
+		t.Fatalf("ESN probe ListSAs(0): %v", err)
+	}
+	gotOutESN := findReadbackSA(t, sas, realVPPESNOutSPI, "VPP outbound ESN SA")
+	if !gotOutESN.ESN || gotOutESN.Dir != SADirOut || gotOutESN.ReplayWindow != 0 {
+		t.Errorf("VPP outbound ESN SA = (ESN=%v Dir=%d ReplayWindow=%d), want (true, SADirOut, 0)",
+			gotOutESN.ESN, gotOutESN.Dir, gotOutESN.ReplayWindow)
+	}
+	gotInESN := findReadbackSA(t, sas, realVPPESNInSPI, "VPP inbound ESN SA")
+	if !gotInESN.ESN || gotInESN.Dir != SADirIn || gotInESN.ReplayWindow == 0 {
+		t.Errorf("VPP inbound ESN SA = (ESN=%v Dir=%d ReplayWindow=%d), want (true, SADirIn, >0)",
+			gotInESN.ESN, gotInESN.Dir, gotInESN.ReplayWindow)
+	}
+	gotOutNoESN := findReadbackSA(t, sas, realVPPNoESNOutSPI, "VPP outbound non-ESN SA")
+	if gotOutNoESN.ESN || gotOutNoESN.Dir != SADirOut {
+		t.Errorf("VPP outbound non-ESN SA = (ESN=%v Dir=%d), want (false, SADirOut)",
+			gotOutNoESN.ESN, gotOutNoESN.Dir)
+	}
+
+	if err := b.Close(); err != nil {
+		t.Fatalf("ESN probe Close: %v", err)
+	}
+	for _, spi := range []uint32{realVPPESNOutSPI, realVPPESNInSPI, realVPPNoESNOutSPI} {
+		if realVPPHoldsSPI(t, reader, spi) {
+			t.Fatalf("VPP still holds temporary ESN probe SA spi=%#x after Close", spi)
+		}
+	}
+	fmt.Printf("%s esn-verified=true\n", realVPPReportPrefix)
 }
 
 func realVPPRekeySA(spi uint32, src, dst net.IP, dir SADir) SAParams {

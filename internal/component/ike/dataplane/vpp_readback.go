@@ -226,6 +226,7 @@ func saInfoFromVPP(details *ipsec.IpsecSaV5Details, cryptoKeyLen, integKeyLen ui
 		Integrity:         integName,
 		IntegrityKeyBits:  integBits,
 		ReplayWindow:      replayWindow,
+		ESN:               entry.Flags&ipsec_types.IPSEC_API_SAD_FLAG_USE_ESN != 0,
 		LimitsUnknown:     true,
 	}
 

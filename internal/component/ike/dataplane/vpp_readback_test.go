@@ -1128,3 +1128,79 @@ func TestVPPRangeToCIDRAndPortRangeBoundary(t *testing.T) {
 		t.Fatalf("SPD order = %v, want [vpp-spd-3 vpp-spd-20]", gotSPDs)
 	}
 }
+
+// VALIDATES: saInfoFromVPP and vppBackend.ListSAs decode
+// IPSEC_API_SAD_FLAG_USE_ESN into SAInfo.ESN for both inbound and outbound VPP
+// SAs while reporting ESN false when the flag is clear.
+// PREVENTS: VPP readback losing ESN state on show vpn ipsec dataplane sa.
+func TestVPPSAReadbackESNFlag(t *testing.T) {
+	tun := tunnel_types.Tunnel{
+		Src: ip_types.NewAddress(net.ParseIP("192.0.2.1").To4()),
+		Dst: ip_types.NewAddress(net.ParseIP("198.51.100.2").To4()),
+	}
+	ch := &readbackTestChannel{
+		saV5Replies: []*ipsec.IpsecSaV5Details{
+			{
+				Entry: ipsec_types.IpsecSadEntryV4{
+					SadID:                1,
+					Spi:                  0x6101,
+					Protocol:             ipsec_types.IPSEC_API_PROTO_ESP,
+					CryptoAlgorithm:      ipsec_types.IPSEC_API_CRYPTO_ALG_AES_GCM_256,
+					CryptoKey:            ipsec_types.Key{Length: 32, Data: makeSecretKey(0x11, 32)},
+					Flags:                ipsec_types.IPSEC_API_SAD_FLAG_IS_INBOUND | ipsec_types.IPSEC_API_SAD_FLAG_IS_TUNNEL | ipsec_types.IPSEC_API_SAD_FLAG_USE_ANTI_REPLAY | ipsec_types.IPSEC_API_SAD_FLAG_USE_ESN,
+					Tunnel:               tun,
+					AntiReplayWindowSize: 64,
+				},
+				StatIndex: 0,
+			},
+			{
+				Entry: ipsec_types.IpsecSadEntryV4{
+					SadID:           2,
+					Spi:             0x6102,
+					Protocol:        ipsec_types.IPSEC_API_PROTO_ESP,
+					CryptoAlgorithm: ipsec_types.IPSEC_API_CRYPTO_ALG_AES_GCM_256,
+					CryptoKey:       ipsec_types.Key{Length: 32, Data: makeSecretKey(0x22, 32)},
+					Flags:           ipsec_types.IPSEC_API_SAD_FLAG_IS_TUNNEL | ipsec_types.IPSEC_API_SAD_FLAG_USE_ESN,
+					Tunnel:          tun,
+				},
+				StatIndex: 1,
+			},
+			{
+				Entry: ipsec_types.IpsecSadEntryV4{
+					SadID:           3,
+					Spi:             0x6103,
+					Protocol:        ipsec_types.IPSEC_API_PROTO_ESP,
+					CryptoAlgorithm: ipsec_types.IPSEC_API_CRYPTO_ALG_AES_GCM_256,
+					CryptoKey:       ipsec_types.Key{Length: 32, Data: makeSecretKey(0x33, 32)},
+					Flags:           ipsec_types.IPSEC_API_SAD_FLAG_IS_TUNNEL,
+					Tunnel:          tun,
+				},
+				StatIndex: 2,
+			},
+		},
+	}
+
+	b := &vppBackend{
+		ch:             ch,
+		connGeneration: func() (uint64, error) { return 1, nil },
+		readSACounters: func(_ *vppcomp.Connector, _ uint64) ([]vppcomp.CombinedCounter, error) {
+			return make([]vppcomp.CombinedCounter, 3), nil
+		},
+	}
+	sas, err := b.ListSAs(0)
+	if err != nil {
+		t.Fatalf("ListSAs(0): %v", err)
+	}
+	if len(sas) != 3 {
+		t.Fatalf("len(sas) = %d, want 3", len(sas))
+	}
+	if !sas[0].ESN || sas[0].Dir != SADirIn {
+		t.Errorf("inbound ESN SA: ESN=%v Dir=%d, want true and SADirIn", sas[0].ESN, sas[0].Dir)
+	}
+	if !sas[1].ESN || sas[1].Dir != SADirOut || sas[1].ReplayWindow != 0 {
+		t.Errorf("outbound ESN SA: ESN=%v Dir=%d ReplayWindow=%d, want true, SADirOut, 0", sas[1].ESN, sas[1].Dir, sas[1].ReplayWindow)
+	}
+	if sas[2].ESN {
+		t.Errorf("non-ESN SA: ESN=true, want false")
+	}
+}
