@@ -117,6 +117,37 @@ func TestManagedNotifyDroppedRaises(t *testing.T) {
 	}
 }
 
+// TestDeviceConfigUnreadableKeepsLongCause checks the event over a stored
+// device configuration the hub cannot read.
+//
+// VALIDATES: the event names the three lists that are refused, and a cause
+// longer than the report bus accepts is cut.
+// PREVENTS: a long storage error losing the event and its log line.
+func TestDeviceConfigUnreadableKeepsLongCause(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	deviceConfigUnreadable("edge-07", errors.New("input/output error"))
+	deviceConfigUnreadable("edge-08", errors.New(strings.Repeat("x", 2*report.MessageMax)))
+
+	messages := map[string]string{}
+	for _, issue := range report.Errors(0) {
+		if issue.Code == CodeDoctorManagedDeviceConfigUnreadable {
+			messages[issue.Subject] = issue.Message
+		}
+	}
+	if len(messages) != 2 {
+		t.Fatalf("events for %d devices, want 2: %v", len(messages), messages)
+	}
+	for _, command := range []string{"show fleet devices", "show fleet device inventory", "show fleet health"} {
+		if !strings.Contains(messages["edge-07"], command) {
+			t.Errorf("the event does not name %q: %s", command, messages["edge-07"])
+		}
+	}
+	if !strings.Contains(messages["edge-08"], "xxx") {
+		t.Errorf("the cut event lost its cause: %s", messages["edge-08"])
+	}
+}
+
 // waitForNotifyDropped polls the report bus until it holds a notify-dropped
 // event for client, and returns it. The notify worker raises it on its own
 // goroutine, so the test waits for the state rather than for a time.

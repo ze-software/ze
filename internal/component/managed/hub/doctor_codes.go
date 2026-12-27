@@ -121,7 +121,7 @@ var managedDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  CodeDoctorManagedDeviceConfigUnreadable,
 		Title: "Stored configuration of a managed device cannot be read",
-		Description: "The hub could not read the configuration it stores for a device while it answered a fleet command, so every command that lists the whole fleet is refused until the read succeeds. " +
+		Description: "The hub could not read the configuration it stores for a device while it answered a fleet command, so `show fleet devices`, `show fleet device inventory` and `show fleet health` are refused until the read succeeds, and so is any of the `show fleet device` commands that names that device. " +
 			"The event names the device and the cause. A caller who may not read that device is refused without them.",
 		Examples:     []string{exampleShowDoctor, managedChainCheckFix, "ze show diagnostic doctor-managed-device-config-unreadable"},
 		RelatedCodes: []string{CodeDoctorManagedDeviceRecordUnreadable},
