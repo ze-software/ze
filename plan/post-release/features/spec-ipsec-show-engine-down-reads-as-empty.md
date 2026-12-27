@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P3 |
 | Subsystem | ipsec |
@@ -215,9 +215,9 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Command surface (CLI/SSH/web/REST/gRPC/MCP) ↔ Daemon dispatcher | Shared command registry and builtin RPC dispatch (`ze-ike:show-vpn-ipsec`, `ze-ike:clear-vpn-ipsec-sa`, `ze-ike:clear-vpn-ipsec-sa-peer`) | No |
-| `ike/cmd` ↔ `ike/engine` | Direct in-process Go calls (`ActiveTable`, `ActivePeers`, `TerminateAllSAs`, `TerminatePeerSA`) inside the `ze_ike` component (`RunsInProcessOnly`) | No |
-| `le` terminal demo validator ↔ `ze` daemon | External CLI invocation `showcaseCLI("show vpn ipsec \| status \| json \| no-more")` | No |
+| Command surface (CLI/SSH/web/REST/gRPC/MCP) ↔ Daemon dispatcher | Shared command registry and builtin RPC dispatch (`ze-ike:show-vpn-ipsec`, `ze-ike:clear-vpn-ipsec-sa`, `ze-ike:clear-vpn-ipsec-sa-peer`) | Yes |
+| `ike/cmd` ↔ `ike/engine` | Direct in-process Go calls (`ActiveTable`, `ActivePeers`, `TerminateAllSAs`, `TerminatePeerSA`) inside the `ze_ike` component (`RunsInProcessOnly`) | Yes |
+| `le` terminal demo validator ↔ `ze` daemon | External CLI invocation `showcaseCLI("show vpn ipsec \| status \| json \| no-more")` | Yes |
 
 ### Changed-Wire Census
 
@@ -257,9 +257,9 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A daemon built with `ze_ike` starts with `ActiveTable() == nil` and `ActivePeers() == nil` when the config has no `vpn` block, making AC-1..AC-4 reachable through the live daemon | `internal/component/ike/engine/register.go` (`ConfigRoots: ["vpn"]`, `ConfigReads: ["pki", "policy"]`), `internal/component/plugin/server/startup_autoload.go` (`getConfigPathAutoLoaded`), and `test/reload/ipsec-added-live.ci` | AC-1..AC-4 would only be reachable after an engine stop | Confirmed in source; will be proved live by `test/ipsec/ipsec-engine-down-refused.ci` | validated |
-| A-2 | Removing `vpn` via a live SSH commit (`delete vpn`, `commit now`) stops the auto-loaded `ike` plugin process and causes `runEngine` to run its deferred teardown while the daemon stays up | `internal/component/plugin/server/startup_autoload.go` (`rootRemovalStopsOwner`, `stopCollectedProcesses`) and `reload_dataplane_writer.go` (`collectReloadStopProcesses`) | Removing `vpn` would leave `runEngine` running with an empty config, requiring a different trigger for AC-5 | Confirmed in source; will be proved live by `test/ipsec/ipsec-engine-stopped-refused.ci` | validated |
-| A-3 | `internal/le/site/terminaldemo/validate_topic_ipsec.go` (`requireTopicIPsecAbsent`) is the only non-unit-test in-repo caller invoking `show vpn ipsec` or `clear vpn ipsec sa` without `vpn` configured | Full-repo search of `test/`, `internal/`, `cmd/`, and `demos/` for `show vpn ipsec` and `clear vpn ipsec` | Another test or demo script would break when `show vpn ipsec` refuses with no engine | Confirmed by repo search; verified by running IPsec functional tests and `internal/le/site/terminaldemo` unit tests | validated |
+| A-1 | A daemon built with `ze_ike` starts with `ActiveTable() == nil` and `ActivePeers() == nil` when the config has no `vpn` block, making AC-1..AC-4 reachable through the live daemon | `internal/component/ike/engine/register.go` (`ConfigRoots: ["vpn"]`, `ConfigReads: ["pki", "policy"]`), `internal/component/plugin/server/startup_autoload.go` (`getConfigPathAutoLoaded`), and `test/reload/ipsec-added-live.ci` | AC-1..AC-4 would only be reachable after an engine stop | Confirmed live by `test/ipsec/ipsec-engine-down-refused.ci` (20/20 `stress-repro` PASS on Linux) | confirmed |
+| A-2 | Removing `vpn` via a live SSH commit (`delete vpn`, `commit now`) stops the auto-loaded `ike` plugin process and causes `runEngine` to run its deferred teardown while the daemon stays up | `internal/component/plugin/server/startup_autoload.go` (`rootRemovalStopsOwner`, `stopCollectedProcesses`) and `reload_dataplane_writer.go` (`collectReloadStopProcesses`) | Removing `vpn` would leave `runEngine` running with an empty config, requiring a different trigger for AC-5 | Confirmed live by `test/ipsec/ipsec-engine-stopped-refused.ci` (20/20 `stress-repro` PASS on Linux) | confirmed |
+| A-3 | `internal/le/site/terminaldemo/validate_topic_ipsec.go` (`requireTopicIPsecAbsent`) is the only non-unit-test in-repo caller invoking `show vpn ipsec` or `clear vpn ipsec sa` without `vpn` configured | Full-repo search of `test/`, `internal/`, `cmd/`, and `demos/` for `show vpn ipsec` and `clear vpn ipsec` | Another test or demo script would break when `show vpn ipsec` refuses with no engine | Confirmed by repo search (`git grep` across `docs/`, `features/`, `website/`, `internal/`, `test/`) and passing `terminaldemo` + `ipsec` `.ci` tests | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -372,7 +372,7 @@ Each command runs through the daemon's shared command dispatcher, the single pat
 |---|----------|----------|---------------|
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/ipsec-cli-and-diagnostics.md` — add the two new real-path `.ci` tests to `Real-path tests` and note in `Description` that `show vpn ipsec` and `clear vpn ipsec sa` refuse when no IKE engine is running |
 | 2 | Config syntax changed? | No | Verified against `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`: no config leaf added or changed |
-| 3 | CLI command added/changed? | Yes | `docs/guide/ipsec.md` (CLI section: document no-engine refusal vs empty running engine and `\| status` / `\| summary`); `docs/guide/command-catalogue.md` is generated from the live registry (unaffected in hand-edited source unless regenerated) |
+| 3 | CLI command added/changed? | Yes | `docs/guide/ipsec.md` (CLI section: document no-engine refusal vs empty running engine and `\| status` / `\| summary`) and `docs/guide/command-reference.md` (`### clear vpn ipsec sa`: document no-engine refusal before running-engine peer lookup); `docs/guide/command-catalogue.md` is generated from the live registry |
 | 4 | API/RPC added/changed? | No | Wire methods and success envelopes are unchanged; failure response uses the standard `{"status":"error","error":"..."}` envelope (`docs/architecture/api/commands.md` unchanged) |
 | 5 | Plugin added/changed? | No | `ike` registration name, roots, and process mode are unchanged (`docs/guide/plugins.md` unchanged) |
 | 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md` — CLI table and JSON-shape note (`show vpn ipsec` returns `[]` only while the engine runs; when stopped, `show vpn ipsec`, `show vpn ipsec \| limit peer`, and `clear vpn ipsec sa` return an error naming the stopped engine and `show vpn ipsec \| status`) |
@@ -385,17 +385,17 @@ Each command runs through the daemon's shared command dispatcher, the single pat
 | 13 | Route metadata keys added/changed? | No | Not a route-metadata change |
 | 14 | Prometheus counters added/changed? | No | No metric names or labels change |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No plugin, event, command, or capability is added or renamed |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors spec plan/post-release/features/spec-ipsec-show-engine-down-reads-as-empty.md`. Affected and updated in this work: `docs/architecture/ike/ipsec-10-cli-diag.md`, `docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/guide/ipsec.md`, `features/ipsec-cli-and-diagnostics.md`. Unaffected declared/mentioned pages (each covers a separate mechanism not altered here): `docs/architecture/ike/ipsec-dataplane-inspection.md` (already states the no-empty-list rule for dataplane reads), `docs/architecture/ike/ipsec-3-data-model.md`, `ipsec-6-ikev2-crypto.md`, `ipsec-8-ikev2-child-xfrm.md`, `ipsec-9-ikev2-eap-nat.md`, `ipsec-11-interop-eap.md`, `ipsec-13-rekey-wire.md`, `ipsec-14-responder.md`, `rfcgate-1b-rfc7296-pilot.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/cli/command-verbs.md`, `docs/architecture/cli/output-and-pipes.md`, `docs/architecture/config/yang-config-design.md`, `docs/architecture/core-design.md`, `docs/architecture/decisions/001-pull-model-metrics.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/contributing/gh-pages.md`, `docs/contributing/terminal-demos.md`, `docs/DESIGN.md`, `docs/features/formatting.md`, `docs/guide/bfd.md`, `command-reference.md`, `config-editor.md`, `monitoring.md`, `ospf.md`, `production-diagnostics.md`, `rpki.md`, `traffic-usage.md`, `vpp.md`, `vrrp.md`, `features/ikev2-engine.md`, and `standards/rfc/short/rfc7296.md`. |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Verified `docs/guide/ipsec.md` lines 3492–3536 (`show vpn ipsec` table currently says `[] when none exist` without distinguishing engine-down from zero SAs) and `website/use-cases/site-to-site-vpn/index.md` lines 166–176 (runs `show vpn ipsec` after configuring `vpn ipsec`, still accurate) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors` and `git grep` over `docs/`, `features/`, `website/`. Affected and updated in this work: `docs/architecture/ike/ipsec-10-cli-diag.md`, `docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/guide/ipsec.md`, `docs/guide/command-reference.md` (`### clear vpn ipsec sa` repaired at closure), and `features/ipsec-cli-and-diagnostics.md`. Unaffected declared/mentioned pages (each checked against the change): `docs/architecture/ike/ipsec-dataplane-inspection.md` (already states the no-empty-list rule for dataplane reads), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`handleClearIPsecSAPeer` cited for clearing an existing Child SA SPI collision), `docs/architecture/ike/ipsec-14-responder.md` (`TerminateAllSAs` and `TerminatePeerSA` cited for locking and generation invariant, still accurate), `docs/guide/production-diagnostics.md` (`handleShowVPNIPsec` and `showVPNIPsecStatus` cited for established-state debugging), `docs/architecture/testing/interop.md`, `docs/guide/anomaly.md`, `bgp-policy.md`, `configuration.md`, `ddos-mitigation.md`, `firewall.md`, `looking-glass.md`, `mrt-analysis.md`, `policy-routing.md`, `route-policy.md`, `rsvp-te.md`, `docs/plugin-development/schema.md`, and `features/ikev2-engine.md`. |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Updated `docs/guide/ipsec.md` (`## CLI`) and `docs/guide/command-reference.md` (`### clear vpn ipsec sa`); verified `website/use-cases/site-to-site-vpn/index.md` (runs `show vpn ipsec` after configuring `vpn ipsec`, still accurate) |
 
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
 | Feature declaration (`features/`) | `features/ipsec-cli-and-diagnostics.md` | Missing the two new real-path `.ci` tests and silent on the no-engine refusal for `show vpn ipsec` / `clear vpn ipsec sa` | Phase 3 (refusal + docs) |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md` | CLI table and JSON-shape table say `show vpn ipsec` returns `[] when none exist` without stating that when no IKE engine is running it (and `clear vpn ipsec sa`) refuses with `"ipsec engine not running"` and `fix: show vpn ipsec \| status` | Phase 3 (refusal + docs) |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, `docs/guide/command-reference.md` | `docs/guide/ipsec.md` CLI/JSON tables needed engine-down refusal documentation; `docs/guide/command-reference.md` (`### clear vpn ipsec sa`) stated `An unknown peer name returns "peer not found"` without documenting the no-engine refusal (`ipsec engine not running`) | Phase 3 + Closure step 4 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -l -i 'show vpn ipsec\|clear vpn ipsec' website/ --glob '!website/blog/**' --glob '!website/changes/**'` found `website/use-cases/site-to-site-vpn/index.md` (which runs commands only after configuring IPsec) and `website/data/command-equivalents.json` (command mapping only) | Nothing wrong on website-only pages | N-A |
 | Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -l -i 'ipsec' docs/comparison.md website/compare/` found only `website/compare/nos/*.md` and `website/compare/igp*.md` capability matrices | No comparison page claims engine-down CLI output shape | N-A |
-| Wiki (`grep -il "ipsec" ../wiki/*.md`) | `none: ../wiki` was unreadable in the sandbox (`stat ../wiki/.git: operation not permitted`; main session checks `../wiki` at closure when syncing `docs/guide/ipsec.md`) | Any wiki page synced from `docs/guide/ipsec.md` will trail until the next `/ze-doc-update` sync | wiki sync |
+| Wiki (`grep -il "ipsec" ../wiki/*.md`) | `ipsec.md` (follows `docs/guide/ipsec.md`) | Wiki page `ipsec.md` trails `docs/guide/ipsec.md` until the next `/ze-doc-update` sync | wiki sync |
 
 ## Design presentation
 
@@ -575,3 +575,206 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-ipsec-show-engine-down-reads-as-empty.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `internal/component/ike/engine/register.go`: added `ErrEngineNotRunning`, tracked `activePeersOwner` (`*SATable`) under `peersMu` via `setActivePeersFor` and `clearActivePeers`, paired `clearActivePeers(table)` with `activeTablePtr.CompareAndSwap(table, nil)` in `runEngine`'s Stage-2-guarded defer, and updated `TerminateAllSAs() (int, error)` and `TerminatePeerSA(name) (bool, error)` to return `ErrEngineNotRunning` when `activePeersMap == nil`.
+- `internal/component/ike/cmd/show_ipsec.go` and `ipsec.go`: added shared constants (`msgIPsecEngineNotRunning`, `whyIPsecEngineNotRunning`, `fixShowVPNIPsecStatus`), `ipsecEngineNotRunningFailure`, and `ipsecEngineNotRunningResponse()`, unified all four no-engine refusal paths (`showVPNIPsecAllSAs`, `showVPNIPsecPeerDetail`, `handleClearIPsecSAAll`, `handleClearIPsecSAPeer`), gated `configured-peers` behind `running` in `showVPNIPsecStatus` and `showVPNIPsecSummary`, and registered the shared failure mode with `command.RegisterFailures` on `show vpn ipsec`, `clear vpn ipsec sa all`, and `clear vpn ipsec sa peer`.
+- `internal/le/site/terminaldemo/validate_topic_ipsec.go`: updated `requireTopicIPsecAbsent` to run `show vpn ipsec | status | json | no-more` and validate `engine-running: false` and `active-ike-sas: 0` via `checkTopicIPsecAbsentStatus`.
+- Unit and functional tests: added `test/ipsec/ipsec-engine-down-refused.ci` and `test/ipsec/ipsec-engine-stopped-refused.ci`; added `TestTerminateNoEngineReturnsError`, `TestClearIPsecSA_PeerNoEngine`, `TestClearIPsecSA_AllEmptyRunningEngine`, `TestShowIPsecStatusAndSummary_NoEngine`, `TestIPsecNoEngineFailuresDeclared`, and `TestRequireTopicIPsecAbsentChecksStatus`; extended `TestRunIKEEngineInertOnStage1Abort`; updated the 5 defect-encoding existing tests in `ike/cmd` with `ze-test-judge` approval (`89c3ccb1`).
+
+### Bugs Found/Fixed
+- `runEngine` defer cleared `activeTablePtr` without clearing `activePeersMap`, leaving `ActivePeers()`, `TerminateAllSAs()`, and `TerminatePeerSA()` reading a stopped engine's map after a live `delete vpn` reload; covered by `TestTerminateNoEngineReturnsError`, `TestRunIKEEngineInertOnStage1Abort`, and `test/ipsec/ipsec-engine-stopped-refused.ci`.
+- `showVPNIPsecStatus` and `showVPNIPsecSummary` read `engine.ActivePeers()` unconditionally even when `table == nil`; guarded behind `if running` and covered by `TestShowIPsecStatusAndSummary_NoEngine`.
+
+### Documentation Updates
+- `docs/guide/ipsec.md`: updated `## CLI` and `| json` tables and added the stopped-engine explanation with source anchors to `internal/component/ike/cmd/show_ipsec.go`, `internal/component/ike/cmd/ipsec.go`, `internal/component/ike/cmd/monitor_ipsec.go`, and `internal/le/site/terminaldemo/validate_topic_ipsec.go` (landed in `551199e056`).
+- `docs/guide/command-reference.md`: updated `### clear vpn ipsec sa` to document that both `clear vpn ipsec sa all` and `clear vpn ipsec sa peer <name>` refuse with `ipsec engine not running` and `fix: show vpn ipsec | status` when no engine is running instead of returning `terminated: 0` or `"peer not found"`, and updated source anchors to name `handleClearIPsecSAAll`, `handleClearIPsecSAPeer`, and `ipsecEngineNotRunningResponse` (repaired at closure in Commit A).
+- `docs/architecture/ike/ipsec-10-cli-diag.md`: updated mutex/teardown and shared refusal decisions with source anchors to `register.go`, `show_ipsec.go`, `ipsec.go`, and `monitor_ipsec.go` (landed in `551199e056`).
+- `docs/architecture/ike/ipsec-7-ikev2-engine.md`: updated dataplane-generation and `runEngine` shutdown paragraphs with source anchors to `register.go` (`setActivePeersFor`, `clearActivePeers`) (landed in `551199e056`).
+- `features/ipsec-cli-and-diagnostics.md`: updated `Real-path tests`, `Doc review`, and `Description` with source anchors (`551199e056`), and expanded `cmd/...` paths in `Doc review` to full `internal/component/ike/cmd/...` paths in Commit A so `./le doc check links` resolves cleanly.
+- `website/changes/fragments/ipsec-show-engine-down-reads-as-empty.md`: added news fragment covering `feature: ipsec-cli-and-diagnostics`, `pages: docs/guide/ipsec.md, docs/guide/command-reference.md`, and `compare: none: no comparison table describes engine-down IPsec CLI behavior`.
+- `./le doc check all`: ran in closure; `doc-drift` (`compareWikiCatalogProducer`, `internal/le/doc/yangcontract/command_surfaces.go`) reported a mismatch on `clear vpn ipsec sa all` (`failures` present in live `ze` from `551199e056`, absent in the older `bin/builds/20261227T154411Z-bb48df0b52` staged `le` binary); digest anchors and documentation hierarchy passed; owed rerun after `le` rebuild.
+- Public pages checked: all 14 pages from `./le doc pages list spec ipsec-show-engine-down-reads-as-empty` verified — `docs/guide/ipsec.md` (`551199e056`) and `docs/guide/command-reference.md` (Commit A) updated; the remaining 12 (`docs/architecture/testing/interop.md`, `docs/guide/anomaly.md`, `bgp-policy.md`, `configuration.md`, `ddos-mitigation.md`, `firewall.md`, `looking-glass.md`, `mrt-analysis.md`, `policy-routing.md`, `route-policy.md`, `rsvp-te.md`, `docs/plugin-development/schema.md`) and `docs/guide/production-diagnostics.md` verified accurate with no changes needed.
+- Wiki follower left behind until next `/ze-doc-update` sync: `ipsec.md` (follows `docs/guide/ipsec.md`).
+
+### Deviations from Plan
+- None in code or tests. At closure step 4, repaired `docs/guide/command-reference.md` (`### clear vpn ipsec sa`) which still claimed `"peer not found"` without mentioning the no-engine refusal.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `docs/guide/command-reference.md` (`### clear vpn ipsec sa`, anchoring `internal/component/ike/cmd/ipsec.go` `handleClearIPsecSAAll`) was marked unaffected during `551199e056` and left stating `An unknown peer name returns "peer not found"` without noting the no-engine refusal | Both `clear vpn ipsec sa all` and `clear vpn ipsec sa peer <name>` refuse with `ipsec engine not running` and `fix: show vpn ipsec \| status` whenever no IKEv2 engine runs | Closure Step 4 review of all 14 Owed pages from `./le doc pages list` against `ipsec.go` | Repaired `docs/guide/command-reference.md` inline in Commit A and updated its source anchors |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Shared `opererr` refusal across all four SA show/clear paths | Done | `internal/component/ike/cmd/show_ipsec.go` (`ipsecEngineNotRunningResponse`, `showVPNIPsecAllSAs`, `showVPNIPsecPeerDetail`), `internal/component/ike/cmd/ipsec.go` (`handleClearIPsecSAAll`, `handleClearIPsecSAPeer`) | Shared constants and `ipsecEngineNotRunningResponse()` |
+| Failure mode registration via `command.RegisterFailures` | Done | `internal/component/ike/cmd/show_ipsec.go` (`init`), `internal/component/ike/cmd/ipsec.go` (`init`) | Exact paths only, no child inheritance |
+| `\| status` and `\| summary` keep `StatusDone` with `engine-running: false` and zero counts | Done | `internal/component/ike/cmd/show_ipsec.go` (`showVPNIPsecStatus`, `showVPNIPsecSummary`) | `configured-peers` gated on `running` |
+| `runEngine` clears `activePeersMap` with ownership check beside `activeTablePtr` | Done | `internal/component/ike/engine/register.go` (`setActivePeersFor`, `clearActivePeers`, `runEngine`) | Paired with `activeTablePtr.CompareAndSwap(table, nil)` |
+| `TerminateAllSAs` and `TerminatePeerSA` return `ErrEngineNotRunning` when stopped | Done | `internal/component/ike/engine/register.go` (`ErrEngineNotRunning`, `TerminateAllSAs`, `TerminatePeerSA`) | Checked atomically under `peersMu.Lock()` |
+| `terminaldemo` absence check queries `show vpn ipsec \| status` | Done | `internal/le/site/terminaldemo/validate_topic_ipsec.go` (`checkTopicIPsecAbsentStatus`, `requireTopicIPsecAbsent`) | Validates `engine-running: false` and `active-ike-sas: 0` |
+| `monitor vpn ipsec` stays attachable before engine start | Done | `internal/component/ike/cmd/monitor_ipsec.go` (`streamIPsecMonitor`) | Unchanged, subscribes to `ze.EventBus` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestShowIPsecSA_NoEngine` (`show_ipsec_test.go`), `test/ipsec/ipsec-engine-down-refused.ci` | Returns shared 3-line `StatusError`, nil `Data` |
+| AC-2 | Done | `TestClearIPsecSA_AllNoEngine` (`ipsec_test.go`), `TestTerminateNoEngineReturnsError` (`reconcile_test.go`), `test/ipsec/ipsec-engine-down-refused.ci` | `(0, ErrEngineNotRunning)` -> shared 3-line `StatusError` |
+| AC-3 | Done | `TestClearIPsecSA_PeerNoEngine` (`ipsec_test.go`), `TestTerminateNoEngineReturnsError` (`reconcile_test.go`), `test/ipsec/ipsec-engine-down-refused.ci` | `(false, ErrEngineNotRunning)` -> shared 3-line `StatusError` on both spellings |
+| AC-4 | Done | `TestShowIPsecPeer_NoEngine` (`show_ipsec_test.go`), `test/ipsec/ipsec-engine-down-refused.ci` | Matches AC-1 verbatim |
+| AC-5 | Done | `TestRunIKEEngineInertOnStage1Abort` (`inertness_test.go`), `TestTerminateNoEngineReturnsError` (`reconcile_test.go`), `TestShowIPsecStatusAndSummary_NoEngine` (`show_ipsec_test.go`), `test/ipsec/ipsec-engine-stopped-refused.ci` | Live SSH `delete vpn` stops `ike` and clears both globals |
+| AC-6 | Done | `TestClearIPsecSA_AllEmptyRunningEngine` (`ipsec_test.go`), `TestClearIPsecSA_PeerNotFound` (`ipsec_test.go`), `TestTerminateNoEngineReturnsError` (`reconcile_test.go`), `test/ipsec/ipsec-engine-stopped-refused.ci`, `test/ipsec/ipsec-sa-show.ci`, `test/ipsec/ipsec-clear-sa.ci` | Running empty engine still returns `[]`, `terminated: 0`, `"peer not found"` |
+| AC-7 | Done | `TestIPsecNoEngineFailuresDeclared` (`show_ipsec_test.go`) | Verbatim `CommandFailure` on the 3 commands; absent on dataplane/monitor |
+| AC-8 | Done | `TestRequireTopicIPsecAbsentChecksStatus` (`validator_evidence_test.go`) | Validates `engine-running: false` & `active-ike-sas: 0`, rejects `[]` or missing keys |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestShowIPsecSA_NoEngine` | Done | `internal/component/ike/cmd/show_ipsec_test.go` (`TestShowIPsecSA_NoEngine`) | Approved by `ze-test-judge` (`89c3ccb1`) |
+| `TestShowIPsecPeer_NoEngine` | Done | `internal/component/ike/cmd/show_ipsec_test.go` (`TestShowIPsecPeer_NoEngine`) | Strengthened to exact refusal equality |
+| `TestShowIPsecStatusAndSummary_NoEngine` | Done | `internal/component/ike/cmd/show_ipsec_test.go` (`TestShowIPsecStatusAndSummary_NoEngine`) | Verifies `configured-peers: 0` even with stale peer map |
+| `TestClearIPsecSA_AllNoEngine` | Done | `internal/component/ike/cmd/ipsec_test.go` (`TestClearIPsecSA_AllNoEngine`) | Approved by `ze-test-judge` (`89c3ccb1`) |
+| `TestClearIPsecSA_PeerNoEngine` | Done | `internal/component/ike/cmd/ipsec_test.go` (`TestClearIPsecSA_PeerNoEngine`) | Both positional and `name` spellings |
+| `TestClearIPsecSA_AllEmptyRunningEngine` & `TestClearIPsecSA_PeerNotFound` | Done | `internal/component/ike/cmd/ipsec_test.go` (`TestClearIPsecSA_AllEmptyRunningEngine`, `TestClearIPsecSA_PeerNotFound`) | `TestClearIPsecSA_PeerNotFound` approved by `ze-test-judge` (`89c3ccb1`) |
+| `TestClearIPsecSABareIsRefused` & `TestClearIPsecSAPeerBothSpellings` | Done | `internal/component/ike/cmd/ipsec_dispatch_test.go` (`TestClearIPsecSABareIsRefused`, `TestClearIPsecSAPeerBothSpellings`) | Approved by `ze-test-judge` (`89c3ccb1`) |
+| `TestIPsecNoEngineFailuresDeclared` | Done | `internal/component/ike/cmd/show_ipsec_test.go` (`TestIPsecNoEngineFailuresDeclared`) | Exact-path `FailuresForCommand` checks |
+| `TestRunIKEEngineInertOnStage1Abort` & `TestTerminateNoEngineReturnsError` | Done | `internal/component/ike/engine/inertness_test.go` (`TestRunIKEEngineInertOnStage1Abort`), `internal/component/ike/engine/reconcile_test.go` (`TestTerminateNoEngineReturnsError`) | Ownership check + Stage 1 inertness + `ErrEngineNotRunning` |
+| `TestRequireTopicIPsecAbsentChecksStatus` | Done | `internal/le/site/terminaldemo/validator_evidence_test.go` (`TestRequireTopicIPsecAbsentChecksStatus`) | 6 subcases covering valid, active, missing keys, legacy `[]` |
+| `ipsec-engine-down-refused` | Done | `test/ipsec/ipsec-engine-down-refused.ci` | 20/20 `stress-repro` PASS on Linux `Rex Claude` |
+| `ipsec-engine-stopped-refused` | Done | `test/ipsec/ipsec-engine-stopped-refused.ci` | 20/20 `stress-repro` PASS on Linux `Rex Claude` |
+| `ipsec-sa-show`, `ipsec-status-show`, `ipsec-clear-sa`, `ipsec-peer-show` | Done | `test/ipsec/*.ci` | 4/4 regression PASS on Linux `Rex Claude` (1.2s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/engine/register.go` | Done | `551199e056` |
+| `internal/component/ike/engine/inertness_test.go` | Done | `551199e056` |
+| `internal/component/ike/engine/reconcile_test.go` | Done | `551199e056` |
+| `internal/component/ike/cmd/show_ipsec.go` | Done | `551199e056` |
+| `internal/component/ike/cmd/ipsec.go` | Done | `551199e056` |
+| `internal/component/ike/cmd/show_ipsec_test.go` | Done | `551199e056` |
+| `internal/component/ike/cmd/ipsec_test.go` | Done | `551199e056` |
+| `internal/component/ike/cmd/ipsec_dispatch_test.go` | Done | `551199e056` |
+| `internal/le/site/terminaldemo/validate_topic_ipsec.go` | Done | `551199e056` |
+| `internal/le/site/terminaldemo/validator_evidence_test.go` | Done | `551199e056` |
+| `test/ipsec/ipsec-engine-down-refused.ci` | Done | `551199e056` |
+| `test/ipsec/ipsec-engine-stopped-refused.ci` | Done | `551199e056` |
+| `docs/guide/ipsec.md` | Done | `551199e056` |
+| `docs/architecture/ike/ipsec-10-cli-diag.md` | Done | `551199e056` |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Done | `551199e056` |
+| `features/ipsec-cli-and-diagnostics.md` | Done | `551199e056` |
+| `docs/guide/command-reference.md` | Done | Repaired `### clear vpn ipsec sa` in Commit A |
+| `website/changes/fragments/ipsec-show-engine-down-reads-as-empty.md` | Done | Added in Commit A |
+
+### Audit Summary
+- **Total items:** 7 requirements, 8 ACs, 13 TDD rows, 18 files
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 doc repair beyond original list (`docs/guide/command-reference.md`, recorded in Mistake Log)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Every live IPsec SA show/clear command shares one `opererr` refusal (`ipsec engine not running`, plain why, `fix: show vpn ipsec \| status`) when no engine runs | Functional `.ci` + `stress-repro` + unit | `test/ipsec/ipsec-engine-down-refused.ci` (20/20 `stress-repro` PASS on Linux `Rex Claude`), `./le arch operator-error check` (`operator-error: OK`, 8 sites), `TestShowIPsecSA_NoEngine`, `TestShowIPsecPeer_NoEngine`, `TestClearIPsecSA_AllNoEngine`, `TestClearIPsecSA_PeerNoEngine` |
+| `\| status` and `\| summary` stay `StatusDone` reporting `engine-running: false` and zero counts even after engine exit | Functional `.ci` + unit | `test/ipsec/ipsec-engine-down-refused.ci`, `test/ipsec/ipsec-engine-stopped-refused.ci`, `TestShowIPsecStatusAndSummary_NoEngine` |
+| `runEngine` clears both `activeTablePtr` and `activePeersMap` with ownership check on exit; `TerminateAllSAs` / `TerminatePeerSA` return `ErrEngineNotRunning` when stopped | Functional `.ci` + `stress-repro` + unit | `test/ipsec/ipsec-engine-stopped-refused.ci` (20/20 `stress-repro` PASS on Linux `Rex Claude` after SSH `delete vpn` + `commit now`), `TestRunIKEEngineInertOnStage1Abort`, `TestTerminateNoEngineReturnsError` (`ike/engine` PASS 11.2s macOS / 129.9s Linux) |
+| Genuine running-engine empty/unknown-peer answers and `monitor vpn ipsec` pre-start attachability preserved | Functional `.ci` + unit | `test/ipsec/ipsec-engine-stopped-refused.ci` (pre-removal AC-6 steps), `ipsec-sa-show`, `ipsec-status-show`, `ipsec-clear-sa`, `ipsec-peer-show` (4/4 PASS on Linux `Rex Claude`, 1.2s), `TestClearIPsecSA_AllEmptyRunningEngine`, `TestClearIPsecSA_PeerNotFound` |
+| Command failure metadata registered and terminal demo validator updated | Unit | `TestIPsecNoEngineFailuresDeclared` (`ike/cmd` PASS 6.1s macOS / 19.3s Linux), `TestRequireTopicIPsecAbsentChecksStatus` (`terminaldemo` PASS 14.6s macOS / 25.0s Linux) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items (AC-1..AC-8) implemented and verified | — |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-show-engine-down-reads-as-empty-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `OK (12 code files, clean, hashes match tmp/review/ipsec-show-engine-down-reads-as-empty-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | Code correctness & security, wiring & functional coverage, spec completeness & design-documents lens (97 rows), Ze Go style pass, documentation & 14 Owed public pages |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE (docs only) | `### clear vpn ipsec sa` stated `An unknown peer name returns "peer not found"` and anchored only `handleClearIPsecSAAll` without documenting the shared no-engine refusal | `docs/guide/command-reference.md` (`### clear vpn ipsec sa`) | Updated prose and source anchors in Commit A (`handleClearIPsecSAAll`, `handleClearIPsecSAPeer`, `ipsecEngineNotRunningResponse`) |
+| doc-2 | ISSUE (docs only) | `Doc review` row used bare `cmd/show_ipsec.go`, `cmd/ipsec.go`, `cmd/show_dataplane.go`, which `./le doc check links` flagged as dead root-relative `cmd/` paths | `features/ipsec-cli-and-diagnostics.md` (`Doc review`) | Expanded to full `internal/component/ike/cmd/...` and `internal/component/ike/engine/...` paths in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+```
+-rw-r--r--@ 1 thomas  staff   20618 27 Dec 15:31 docs/architecture/ike/ipsec-10-cli-diag.md
+-rw-r--r--@ 1 thomas  staff   63660 27 Dec 15:32 docs/architecture/ike/ipsec-7-ikev2-engine.md
+-rw-r--r--@ 1 thomas  staff  437114 27 Dec 16:01 docs/guide/command-reference.md
+-rw-r--r--@ 1 thomas  staff  240499 27 Dec 15:30 docs/guide/ipsec.md
+-rw-r--r--@ 1 thomas  staff    4919 27 Dec 15:31 features/ipsec-cli-and-diagnostics.md
+-rw-r--r--@ 1 thomas  staff    4076 27 Dec 15:30 internal/component/ike/cmd/ipsec_dispatch_test.go
+-rw-rw-r--@ 1 thomas  staff    6324 27 Dec 15:29 internal/component/ike/cmd/ipsec_test.go
+-rw-rw-r--@ 1 thomas  staff    4108 27 Dec 15:22 internal/component/ike/cmd/ipsec.go
+-rw-rw-r--@ 1 thomas  staff   22359 27 Dec 15:29 internal/component/ike/cmd/show_ipsec_test.go
+-rw-rw-r--@ 1 thomas  staff   18969 27 Dec 15:22 internal/component/ike/cmd/show_ipsec.go
+-rw-r--r--@ 1 thomas  staff   15110 27 Dec 15:22 internal/component/ike/engine/inertness_test.go
+-rw-r--r--@ 1 thomas  staff   34514 27 Dec 15:21 internal/component/ike/engine/reconcile_test.go
+-rw-r--r--@ 1 thomas  staff   63822 27 Dec 15:23 internal/component/ike/engine/register.go
+-rw-rw-r--@ 1 thomas  staff   16281 27 Dec 15:22 internal/le/site/terminaldemo/validate_topic_ipsec.go
+-rw-rw-r--@ 1 thomas  staff   32029 27 Dec 15:22 internal/le/site/terminaldemo/validator_evidence_test.go
+-rw-r--r--@ 1 thomas  staff    3044 27 Dec 15:24 test/ipsec/ipsec-engine-down-refused.ci
+-rw-r--r--@ 1 thomas  staff    4326 27 Dec 15:24 test/ipsec/ipsec-engine-stopped-refused.ci
+-rw-r--r--@ 1 thomas  staff    1793 27 Dec 16:01 website/changes/fragments/ipsec-show-engine-down-reads-as-empty.md
+```
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/ipsec/ipsec-engine-down-refused.ci` | Yes | 3044 bytes (`551199e056`) |
+| `test/ipsec/ipsec-engine-stopped-refused.ci` | Yes | 4326 bytes (`551199e056`) |
+| `docs/guide/command-reference.md` | Yes | 437114 bytes (repaired in Commit A) |
+| `website/changes/fragments/ipsec-show-engine-down-reads-as-empty.md` | Yes | 1793 bytes (added in Commit A) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `show vpn ipsec` refuses with shared `opererr` when no engine runs | `show_ipsec.go` `showVPNIPsecAllSAs`; `TestShowIPsecSA_NoEngine` (PASS); `test/ipsec/ipsec-engine-down-refused.ci` (20/20 PASS) |
+| AC-2 | `clear vpn ipsec sa all` returns `ErrEngineNotRunning` -> shared `opererr` | `register.go` `TerminateAllSAs`, `ipsec.go` `handleClearIPsecSAAll`; `TestTerminateNoEngineReturnsError` & `TestClearIPsecSA_AllNoEngine` (PASS); `ipsec-engine-down-refused.ci` (20/20 PASS) |
+| AC-3 | `clear vpn ipsec sa peer <name>` returns `ErrEngineNotRunning` -> shared `opererr` | `register.go` `TerminatePeerSA`, `ipsec.go` `handleClearIPsecSAPeer`; `TestTerminateNoEngineReturnsError` & `TestClearIPsecSA_PeerNoEngine` (PASS); `ipsec-engine-down-refused.ci` (20/20 PASS) |
+| AC-4 | `show vpn ipsec \| limit peer <name>` refuses verbatim with AC-1 | `show_ipsec.go` `showVPNIPsecPeerDetail`; `TestShowIPsecPeer_NoEngine` (PASS); `ipsec-engine-down-refused.ci` (20/20 PASS) |
+| AC-5 | `runEngine` clears `activeTablePtr` & `activePeersMap` with ownership check; `\| status`/`\| summary` report `engine-running: false` | `register.go` (`setActivePeersFor`, `clearActivePeers`, `runEngine`), `show_ipsec.go` (`showVPNIPsecStatus`, `showVPNIPsecSummary`); `TestRunIKEEngineInertOnStage1Abort`, `TestShowIPsecStatusAndSummary_NoEngine` (PASS); `ipsec-engine-stopped-refused.ci` (20/20 PASS) |
+| AC-6 | Running empty engine still returns `[]`, `terminated: 0`, `"peer not found"` | `TestClearIPsecSA_AllEmptyRunningEngine`, `TestClearIPsecSA_PeerNotFound` (PASS); `ipsec-engine-stopped-refused.ci` & 4 regression `.ci` tests (PASS) |
+| AC-7 | `command.RegisterFailures` matches runtime refusal verbatim without child inheritance | `show_ipsec.go` (`ipsecEngineNotRunningFailure`, `init`), `ipsec.go` (`init`); `TestIPsecNoEngineFailuresDeclared` (PASS) |
+| AC-8 | `requireTopicIPsecAbsent` checks `show vpn ipsec \| status` | `validate_topic_ipsec.go` (`checkTopicIPsecAbsentStatus`, `requireTopicIPsecAbsent`); `TestRequireTopicIPsecAbsentChecksStatus` (PASS) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Daemon with no `vpn` config (`show vpn ipsec`, `\| limit peer`, `clear vpn ipsec sa all`, `clear vpn ipsec sa peer`, `\| status`, `\| summary`) | `test/ipsec/ipsec-engine-down-refused.ci` | Yes (`engine-steps` sequence + 20/20 `stress-repro` PASS on Linux) |
+| Running engine (`show`, `clear all`, `clear peer`), then SSH `delete vpn` + `commit now` stopping `ike` | `test/ipsec/ipsec-engine-stopped-refused.ci` | Yes (`session-editor` `delete vpn` + `commit now` sequence + 20/20 `stress-repro` PASS on Linux) |
+| Running IPsec SA/status/clear/peer regressions | `test/ipsec/ipsec-sa-show.ci`, `ipsec-status-show.ci`, `ipsec-clear-sa.ci`, `ipsec-peer-show.ci` | Yes (4/4 PASS on Linux) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `test/ipsec/ipsec-engine-down-refused.ci` starts without `vpn` and hits `ipsec engine not running` on all 4 commands while `\| status`/`\| summary` report `engine-running: false` |
+| A-2 | confirmed | `test/ipsec/ipsec-engine-stopped-refused.ci` runs SSH `delete vpn` + `commit now` and confirms `ike` stops and clears both `activeTablePtr` and `activePeersMap` |
+| A-3 | confirmed | `git grep` over `docs/`, `features/`, `website/`, `internal/`, `test/` plus passing `terminaldemo` and `ipsec` `.ci` tests |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/ipsec.md` CLI & JSON tables (`551199e056`) | `show_ipsec.go` (`ipsecEngineNotRunningResponse`, `showVPNIPsecAllSAs`, `showVPNIPsecPeerDetail`, `showVPNIPsecStatus`, `showVPNIPsecSummary`), `ipsec.go` (`handleClearIPsecSAAll`, `handleClearIPsecSAPeer`), `monitor_ipsec.go` (`streamIPsecMonitor`), `validate_topic_ipsec.go` (`requireTopicIPsecAbsent`) | Yes |
+| `docs/guide/command-reference.md` `### clear vpn ipsec sa` (Commit A) | `ipsec.go` (`handleClearIPsecSAAll`, `handleClearIPsecSAPeer`), `show_ipsec.go` (`ipsecEngineNotRunningResponse`) | Yes |
+| `docs/architecture/ike/ipsec-10-cli-diag.md` & `ipsec-7-ikev2-engine.md` (`551199e056`) | `register.go` (`ErrEngineNotRunning`, `setActivePeersFor`, `clearActivePeers`, `TerminateAllSAs`, `TerminatePeerSA`, `runEngine`), `show_ipsec.go`, `ipsec.go` | Yes |
+| `features/ipsec-cli-and-diagnostics.md` (`551199e056`) | `test/ipsec/ipsec-engine-{down,stopped}-refused.ci`, `show_ipsec.go`, `ipsec.go` | Yes |
+| Remaining 12 Owed pages + `docs/guide/production-diagnostics.md` + `ipsec-8`/`ipsec-14` | `git grep` over all 12 Owed pages + direct read of `production-diagnostics.md`, `ipsec-8-ikev2-child-xfrm.md`, `ipsec-14-responder.md` | Yes |
+| `./le go style check` (10 edited Go files) & `./le test weakened check base origin/main` | `go style: OK` (10 Go files); `Test-relaxation audit: clean` (173 files examined) | Yes |

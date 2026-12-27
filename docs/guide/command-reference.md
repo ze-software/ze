@@ -3782,10 +3782,13 @@ refused and names both forms, so a prefix typed by mistake never
 terminates every SA. Peers configured with `connection-type initiate` re-establish
 automatically; `respond`-only peers wait for the remote side.
 
-Peer name must be 1-255 characters. A missing name after `peer`
-returns an error. An unknown peer name returns "peer not found".
+When no IKEv2 engine runs, both commands refuse with `ipsec engine not running`
+and `fix: show vpn ipsec | status`. Neither returns `terminated: 0` or
+`"peer not found"`. While the engine runs, peer names take 1-255 characters. A
+missing name returns an error, and an unknown peer returns "peer not found".
 
-<!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAAll -->
+<!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAAll, handleClearIPsecSAPeer -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- ipsecEngineNotRunningResponse -->
 
 ### show system profile
 
