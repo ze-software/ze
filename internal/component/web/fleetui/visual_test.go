@@ -124,12 +124,12 @@ func (sampleTestSource) SampleData() {}
 // TestHeaderTagsSampleSource renders the estate page over a sample source
 // and over a real one.
 //
-// VALIDATES: the header carries the "Sample data" tag when the source
-// implements SampleSource, and only then.
+// VALIDATES: the header carries the "Sample data" tag when the estate
+// part implements SampleSource, and only then.
 // PREVENTS: an invented estate presented as a real one, and a real hub
 // labeled as a sample.
 func TestHeaderTagsSampleSource(t *testing.T) {
-	sample := &fleetHandler{source: sampleTestSource{testSource: newTestSource()}, pages: &pageRegistry{}}
+	sample := &fleetHandler{source: partsOf(sampleTestSource{testSource: newTestSource()}), pages: &pageRegistry{}}
 	answer := getFleet(t, sample, pathEstate)
 	require.Equal(t, http.StatusOK, answer.Code)
 	assert.Contains(t, answer.Body.String(), `class="fleet-sample-tag"`)
@@ -156,12 +156,12 @@ func (steppingTestSource) Hold() {}
 //
 // VALIDATES: the header carries Step and Hold, each a submit button of its
 // own form posting to its prototype-only route with nothing swapped, when
-// the source implements Stepper, and no script control otherwise.
+// the event part of the source is a Stepper, and no script control otherwise.
 // PREVENTS: a real hub's header drawing controls that post to routes it
 // never mounts, and a review build with no way to step the estate from the
 // page being judged.
 func TestHeaderDrawsScriptControlsOnlyForAStepper(t *testing.T) {
-	stepping := &fleetHandler{source: steppingTestSource{testSource: newTestSource()}, pages: &pageRegistry{}}
+	stepping := &fleetHandler{source: partsOf(steppingTestSource{testSource: newTestSource()}), pages: &pageRegistry{}}
 	answer := getFleet(t, stepping, pathEstate)
 	require.Equal(t, http.StatusOK, answer.Code)
 	header := regexp.MustCompile(`(?s)<header class="fleet-header">.*?</header>`).FindString(answer.Body.String())

@@ -12,10 +12,10 @@ import (
 
 // goldenActivity runs one builder of the activity pages for the page at
 // target over source, and answers what it built.
-func goldenActivity(t *testing.T, source Source, target string, build PageBuilder) templ.Component {
+func goldenActivity(t *testing.T, source everyPart, target string, build PageBuilder) templ.Component {
 	t.Helper()
 
-	request, err := NewPageRequest(context.Background(), source, testAddress(t, target), testUser)
+	request, err := NewPageRequest(context.Background(), partsOf(source), testAddress(t, target), testUser)
 	require.NoError(t, err)
 
 	component, err := build(context.Background(), request)

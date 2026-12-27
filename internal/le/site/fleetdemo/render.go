@@ -70,16 +70,22 @@ const (
 	viaFallback = "fallback"
 )
 
-// plainSource exposes the sample estate as a fleetui.Source that says it is
-// sample data, and nothing more: the prototype's stepping, which the shell
-// looks for beside it, is hidden by it.
-type plainSource struct {
-	fleetui.Source
+// plainEvents is the event part it holds and nothing more: the prototype's
+// stepping (fleetui.Stepper), which the fleet package looks for on the event
+// part, is hidden by it.
+type plainEvents struct {
+	fleetui.EventPart
 }
 
-// SampleData keeps the header's sample-data tag (fleetui.SampleSource): the
-// demonstration says it shows sample data.
-func (plainSource) SampleData() {}
+// plainParts answers the parts of source with its stepping hidden. The estate
+// part stays the sample's own, so the header keeps its sample-data tag
+// (fleetui.SampleSource): the demonstration says it shows sample data.
+func plainParts(source sample.Source) *fleetui.Parts {
+	parts := source.Parts()
+	parts.EventPart = plainEvents{EventPart: parts.EventPart}
+
+	return parts
+}
 
 // recorded is one recording of the tour, the bytes of each of its chunk
 // files by chunk name, and what each chunk and the whole hold by kind of
@@ -266,10 +272,10 @@ func recordTour(ctx context.Context, demo demonstration) (recorded, error) {
 	if err != nil {
 		return recorded{}, err
 	}
-	// The routes see the estate through plainSource only, so the shell
+	// The routes see the estate through plainParts only, so the shell
 	// draws no prototype control and mounts no step routes: in the
 	// recording they would do nothing.
-	served := plainSource{Source: source}
+	served := plainParts(source)
 	mux := http.NewServeMux()
 	mux.Handle(entryPath, fleetui.NewRoutes(served, demoAccount))
 	mux.Handle(webAssetsPrefix, http.StripPrefix(webAssetsPrefix, renderer.AssetHandler()))

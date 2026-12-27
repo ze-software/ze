@@ -44,7 +44,7 @@ func statesContent(_ context.Context, request *PageRequest) (templ.Component, er
 // over a source that can be stepped, because only then are their routes
 // mounted (stepperRegistered).
 func statesPageView(request *PageRequest) StatesPageView {
-	_, steps := request.Source.(Stepper)
+	_, steps := request.Source.EventPart.(Stepper)
 
 	view := StatesPageView{
 		Script: PrototypeScriptView{

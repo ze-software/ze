@@ -29,7 +29,7 @@ const (
 func testHandler() (*fleetHandler, *pageRegistry) {
 	registry := &pageRegistry{}
 
-	return &fleetHandler{source: newTestSource(), pages: registry}, registry
+	return &fleetHandler{source: partsOf(newTestSource()), pages: registry}, registry
 }
 
 // TestFleetEstatePageRendersShell asks for the estate dashboard.

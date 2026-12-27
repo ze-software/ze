@@ -85,7 +85,7 @@ func init() {
 	mustRegisterRoute(fleetRoute{
 		pattern: consolePattern,
 		wrap:    web.WrapMutation,
-		build:   func(source Source) http.Handler { return newConsoleHandler(source) },
+		build:   func(source *Parts) http.Handler { return newConsoleHandler(source) },
 	})
 }
 

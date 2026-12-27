@@ -109,7 +109,7 @@ func requireAnswered(t *testing.T, routes http.Handler, address galleryAddress, 
 func TestGalleryAddressesAreAnswered(t *testing.T) {
 	source := sample.New(func() time.Time { return galleryClock })
 	t.Cleanup(source.Close)
-	routes := fleetui.NewRoutes(source, "insecure")
+	routes := fleetui.NewRoutes(source.Parts(), "insecure")
 
 	kinds := map[string]int{}
 	for _, address := range galleryAddresses(t) {

@@ -402,11 +402,11 @@ func auditDiff(ctx context.Context, request *PageRequest, entry *AuditEntry) (Di
 // auditExport answers the filtered audit entries as CSV or JSON. It is the
 // handler of AuditExportPath.
 type auditExport struct {
-	source Source
+	source *Parts
 }
 
 // newAuditExportHandler answers the export handler over source.
-func newAuditExportHandler(source Source) http.Handler {
+func newAuditExportHandler(source *Parts) http.Handler {
 	return &auditExport{source: source}
 }
 

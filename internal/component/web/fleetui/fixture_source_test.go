@@ -20,16 +20,64 @@ const testEstateName = "hub-lon-01"
 // testUser is the account the page requests of the tests run as.
 const testUser = "operator"
 
+// everyPart is what a test double answers: the questions of every part. A
+// double embeds it to stand in for the parts it does not answer, and partsOf
+// turns the double into the set the pages take.
+type everyPart interface {
+	EstatePart
+	ViewsPart
+	LabelEditPart
+	InventoryHealthPart
+	LatestSamplePart
+	RelayGrantPart
+	AssignmentPart
+	HistoryPart
+	ActivityPart
+	DeviceConfigPart
+	ConfigHistoryPart
+	DivergencePart
+	RolloutPart
+	TemplatePart
+	AccessPart
+	SettingsPart
+	DeviceViewPart
+	EventPart
+}
+
+// partsOf answers the set whose every member is source.
+func partsOf(source everyPart) *Parts {
+	return &Parts{
+		EstatePart:          source,
+		ViewsPart:           source,
+		LabelEditPart:       source,
+		InventoryHealthPart: source,
+		LatestSamplePart:    source,
+		RelayGrantPart:      source,
+		AssignmentPart:      source,
+		HistoryPart:         source,
+		ActivityPart:        source,
+		DeviceConfigPart:    source,
+		ConfigHistoryPart:   source,
+		DivergencePart:      source,
+		RolloutPart:         source,
+		TemplatePart:        source,
+		AccessPart:          source,
+		SettingsPart:        source,
+		DeviceViewPart:      source,
+		EventPart:           source,
+	}
+}
+
 // testSource is a data source over the test estate of fixture_test.go. It
 // answers the questions the shell asks: the clock, the estate, the devices,
 // the declared tree views, the alarms, the tasks and the event subscription.
-// It embeds the interface to stand in for a whole source, so a question no
-// test planned for panics on the nil embedded value instead of answering
+// It embeds everyPart to stand in for a whole source, so a question no test
+// planned for panics on the nil embedded value instead of answering
 // something empty.
 //
 // It holds a Feed, so it is used through a pointer.
 type testSource struct {
-	Source
+	everyPart
 	feed  Feed
 	tasks []Task
 }
@@ -98,7 +146,7 @@ func testAddress(t *testing.T, target string) Address {
 func testRequest(t *testing.T, target string) *PageRequest {
 	t.Helper()
 
-	request, err := NewPageRequest(context.Background(), newTestSource(), testAddress(t, target), testUser)
+	request, err := NewPageRequest(context.Background(), partsOf(newTestSource()), testAddress(t, target), testUser)
 	require.NoError(t, err)
 	request.pages = &pageRegistry{}
 

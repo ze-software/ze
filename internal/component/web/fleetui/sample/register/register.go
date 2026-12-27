@@ -35,7 +35,7 @@ var _ = env.MustRegister(env.EnvEntry{
 })
 
 func init() {
-	fleetui.MustRegisterSource(newSource(time.Now))
+	fleetui.MustRegisterSource(newSource(time.Now).Parts())
 }
 
 // newSource builds the sample source over clock, held from the start when the

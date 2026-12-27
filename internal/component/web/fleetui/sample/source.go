@@ -35,8 +35,8 @@ import (
 const estateName = "hub-lon-01"
 
 // Stepper is the stepped mode of the sample script. The fleet package finds it
-// by a type assertion on the registered source, for its prototype-only route
-// and for tests, and a source that is not the sample one does not have it.
+// by a type assertion on the event part of the source, for its prototype-only
+// routes, and a source that is not the sample one does not have it.
 type Stepper interface {
 	// Step applies the next event of the script, publishes it, and answers
 	// it. It also holds the script, as Hold does. After Close it refuses.
@@ -46,10 +46,11 @@ type Stepper interface {
 	Hold()
 }
 
-// The interfaces the sample source fills.
+// The interfaces the sample source fills beside the parts, which Parts checks.
+// The fleet package looks for both on a member of the set, so a method that no
+// longer matched would hide the script or the "Sample data" tag in silence.
 var (
-	_ fleetui.Source       = (*estate)(nil)
-	_ Stepper              = (*estate)(nil)
+	_ fleetui.Stepper      = (*estate)(nil)
 	_ fleetui.SampleSource = (*estate)(nil)
 )
 
@@ -85,11 +86,13 @@ type estate struct {
 	closed  bool
 }
 
-// Source is the sample data source as New answers it: every question of the
-// fleet pages, the stepped script, and Close. A caller that subscribed, or
-// stepped the script, MUST call Close when it no longer uses the source.
+// Source is the sample data source as New answers it: the parts the fleet pages
+// ask, the stepped script, and Close. A caller that subscribed, or stepped the
+// script, MUST call Close when it no longer uses the source.
 type Source interface {
-	fleetui.Source
+	// Parts answers the source as the set the fleet pages take. Each call
+	// builds its own set over the one estate, so a caller may replace a member.
+	Parts() *fleetui.Parts
 	Stepper
 	Close()
 }
@@ -113,6 +116,30 @@ func newEstate(clock func() time.Time) *estate {
 		stop:   make(chan struct{}),
 		done:   make(chan struct{}),
 		script: newScriptState(start),
+	}
+}
+
+// Parts answers the sample estate as every part of the fleet pages.
+func (source *estate) Parts() *fleetui.Parts {
+	return &fleetui.Parts{
+		EstatePart:          source,
+		ViewsPart:           source,
+		LabelEditPart:       source,
+		InventoryHealthPart: source,
+		LatestSamplePart:    source,
+		RelayGrantPart:      source,
+		AssignmentPart:      source,
+		HistoryPart:         source,
+		ActivityPart:        source,
+		DeviceConfigPart:    source,
+		ConfigHistoryPart:   source,
+		DivergencePart:      source,
+		RolloutPart:         source,
+		TemplatePart:        source,
+		AccessPart:          source,
+		SettingsPart:        source,
+		DeviceViewPart:      source,
+		EventPart:           source,
 	}
 }
 
@@ -162,7 +189,7 @@ func (source *estate) Now(context.Context) (time.Time, error) {
 	return source.clock(), nil
 }
 
-// SampleData marks the source as answering an invented estate, which the
+// SampleData marks the estate part as answering an invented estate, which the
 // fleet header says with its "Sample data" tag (fleetui.SampleSource).
 func (*estate) SampleData() {}
 

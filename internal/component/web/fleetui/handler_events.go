@@ -146,7 +146,7 @@ func parseScope(text string) (Address, error) {
 
 // groupMembers answers the names of the devices of the group node at path,
 // as the source holds them now.
-func groupMembers(ctx context.Context, source Source, path []GroupLevel) (map[string]struct{}, error) {
+func groupMembers(ctx context.Context, source *Parts, path []GroupLevel) (map[string]struct{}, error) {
 	now, err := source.Now(ctx)
 	if err != nil {
 		return nil, err
@@ -169,7 +169,7 @@ func groupMembers(ctx context.Context, source Source, path []GroupLevel) (map[st
 
 // newEventScope builds the scope of the page at address. It refuses a group
 // no device is in, with the data layer's own error.
-func newEventScope(ctx context.Context, source Source, address Address) (*eventScope, error) {
+func newEventScope(ctx context.Context, source *Parts, address Address) (*eventScope, error) {
 	scope := &eventScope{kind: address.Kind, device: address.Device, group: address.Group}
 	if address.Kind != ObjectGroup {
 		return scope, nil
@@ -239,7 +239,7 @@ func (scope *eventScope) stale(event Event) regionSet {
 // settle reads the members of a group scope again when a device outside them
 // changed, and answers the regions that makes stale: the content, when the
 // members differ or cannot be read.
-func (scope *eventScope) settle(ctx context.Context, source Source) regionSet {
+func (scope *eventScope) settle(ctx context.Context, source *Parts) regionSet {
 	if !scope.recheck {
 		return 0
 	}
@@ -282,14 +282,14 @@ func wallTicker() (<-chan time.Time, func()) {
 // eventStream is the handler of the live event stream. Safe for concurrent
 // use: each request holds its own subscription and scope.
 type eventStream struct {
-	source Source
+	source *Parts
 	// ticker paces the writes. A test supplies its own, so it decides when
 	// a stream writes.
 	ticker eventTicker
 }
 
 // newEventStream builds the stream handler over source.
-func newEventStream(source Source) *eventStream {
+func newEventStream(source *Parts) *eventStream {
 	return &eventStream{source: source, ticker: wallTicker}
 }
 
@@ -459,8 +459,8 @@ func finishStream(w io.Writer, controller *http.ResponseController) {
 	writeFrame(w, controller, regionsAll.frame()) //nolint:errcheck // the stream ends here whether or not the browser still reads
 }
 
-// Stepper is implemented by a data source whose events follow a script that
-// can be advanced one event at a time, which the sample source does. It lets
+// Stepper is implemented by an event part whose events follow a script that
+// can be advanced one event at a time, which the sample source's do. It lets
 // a browser test decide when the estate changes.
 type Stepper interface {
 	// Step applies the next event of the script, publishes it to the

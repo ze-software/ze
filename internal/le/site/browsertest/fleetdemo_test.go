@@ -390,7 +390,7 @@ func fetchCount(asked []string, path string) int {
 // recording, or asks a request the recording lacks while it opens; the
 // event stream fails, so fleet.js shows "Live updates stopped"; or the
 // header draws Step or Hold, because the routes see the sample's stepper
-// (plainSource).
+// (plainParts).
 func TestFleetDemoPlaysTheEstateDashboard(t *testing.T) {
 	demo := openFleetDemo(t)
 
@@ -407,7 +407,7 @@ func TestFleetDemoPlaysTheEstateDashboard(t *testing.T) {
 
 	source := sample.New(time.Now)
 	defer source.Close()
-	snapshot, err := fleetui.ReadSnapshot(t.Context(), source)
+	snapshot, err := fleetui.ReadSnapshot(t.Context(), source.Parts())
 	if err != nil {
 		t.Fatal(err)
 	}

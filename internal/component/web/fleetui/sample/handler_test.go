@@ -22,7 +22,7 @@ func mountFleet(t *testing.T) http.Handler {
 	source := New(fixedClock)
 	t.Cleanup(source.Close)
 
-	return fleetui.NewRoutes(source, "insecure")
+	return fleetui.NewRoutes(source.Parts(), "insecure")
 }
 
 // get answers one request against the mounted fleet routes.

@@ -40,7 +40,7 @@ type Snapshot struct {
 // ReadSnapshot asks source for the hub-held state of one request. A question
 // the source cannot answer fails the whole snapshot with the source's own
 // operator error: a shell drawn over half an estate would show wrong counts.
-func ReadSnapshot(ctx context.Context, source Source) (*Snapshot, error) {
+func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 	now, err := source.Now(ctx)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ type PageRequest struct {
 	Address Address
 	// Source answers what the snapshot does not hold: history, device
 	// views, configuration, one task.
-	Source Source
+	Source *Parts
 	// Username is the account the request runs as.
 	Username string
 	// Snapshot is the hub-held state, read once for this request. Its Now
@@ -113,7 +113,7 @@ type PageRequest struct {
 // fails only when the source cannot answer the snapshot. A tree view the hub
 // does not have is not a failure here: the request then draws the default
 // view and the page shows the refusal.
-func NewPageRequest(ctx context.Context, source Source, address Address, username string) (*PageRequest, error) {
+func NewPageRequest(ctx context.Context, source *Parts, address Address, username string) (*PageRequest, error) {
 	snapshot, err := ReadSnapshot(ctx, source)
 	if err != nil {
 		return nil, err

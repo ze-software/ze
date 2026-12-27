@@ -69,7 +69,7 @@ func devicesTestHandler(t *testing.T) *fleetHandler {
 		registerTestPage(t, registry, page)
 	}
 
-	return &fleetHandler{source: newDevicesTestSource(), pages: registry}
+	return &fleetHandler{source: partsOf(newDevicesTestSource()), pages: registry}
 }
 
 // devicesGet answers the body of the page at target, which MUST answer 200.
@@ -216,7 +216,7 @@ func postDevicesAction(t *testing.T, page string, form url.Values) *httptest.Res
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	recorder := httptest.NewRecorder()
-	newActionHandler(newDevicesTestSource()).ServeHTTP(recorder, request)
+	newActionHandler(partsOf(newDevicesTestSource())).ServeHTTP(recorder, request)
 
 	return recorder
 }

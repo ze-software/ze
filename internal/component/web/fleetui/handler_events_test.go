@@ -44,7 +44,7 @@ func openStream(t *testing.T, scope string) *liveStream {
 
 	live := &liveStream{source: newTestSource(), ticks: make(chan time.Time)}
 
-	handler := newEventStream(live.source)
+	handler := newEventStream(partsOf(live.source))
 	handler.ticker = func() (<-chan time.Time, func()) { return live.ticks, func() {} }
 	live.server = httptest.NewServer(handler)
 	t.Cleanup(live.close)
@@ -226,7 +226,7 @@ func TestEventStreamTellsAnEndedPageToFetchAgain(t *testing.T) {
 // PREVENTS: an unbounded number of open streams.
 func TestEventStreamRefusals(t *testing.T) {
 	source := newTestSource()
-	stream := newEventStream(source)
+	stream := newEventStream(partsOf(source))
 
 	bad := getFleet(t, stream, EventsPath+"?scope=/elsewhere/")
 	assert.Equal(t, http.StatusBadRequest, bad.Code)
@@ -271,7 +271,7 @@ func TestEventStreamScopeFailureIsNeverASuccess(t *testing.T) {
 	for _, failure := range failures {
 		source := &unreachableDevicesSource{testSource: newTestSource(),
 			err: opererr.Wrap(failure, "The device list is not available.", "The test source refuses it.", "ask again later")}
-		stream := newEventStream(source)
+		stream := newEventStream(partsOf(source))
 
 		refused := getFleet(t, stream, EventsPath+"?scope="+pathGroup)
 		assert.Equal(t, http.StatusServiceUnavailable, refused.Code, "failure %v", failure)
@@ -300,18 +300,18 @@ func TestEventScopeFollowsAGroupThatChanges(t *testing.T) {
 	source := newTestSource()
 	path := []GroupLevel{{Key: "site", Value: "lon"}}
 
-	scope, err := newEventScope(ctx, source, Address{Kind: ObjectGroup, Group: path, Tab: TabDashboard})
+	scope, err := newEventScope(ctx, partsOf(source), Address{Kind: ObjectGroup, Group: path, Tab: TabDashboard})
 	require.NoError(t, err)
 
 	assert.Equal(t, regionTree, scope.stale(Event{Kind: EventDeviceChanged, Device: coreAms01}))
-	assert.Zero(t, scope.settle(ctx, source), "the group holds the devices it held")
-	assert.Zero(t, scope.settle(ctx, source), "with no change outside the group nothing is read again")
+	assert.Zero(t, scope.settle(ctx, partsOf(source)), "the group holds the devices it held")
+	assert.Zero(t, scope.settle(ctx, partsOf(source)), "with no change outside the group nothing is read again")
 
 	// The stream believed the group smaller than it is: a device outside
 	// its members changed, and reading the group again finds it inside.
 	delete(scope.members, coreLon01)
 	assert.Equal(t, regionTree, scope.stale(Event{Kind: EventDeviceChanged, Device: coreLon01}))
-	assert.Equal(t, regionContent, scope.settle(ctx, source))
+	assert.Equal(t, regionContent, scope.settle(ctx, partsOf(source)))
 	assert.Contains(t, scope.members, coreLon01)
 }
 

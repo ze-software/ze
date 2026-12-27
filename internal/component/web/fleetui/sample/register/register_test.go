@@ -85,7 +85,7 @@ func TestHeldSourceStartsOnTheFirstStep(t *testing.T) {
 	source := newSource(func() time.Time { return start })
 	t.Cleanup(source.Close)
 
-	subscription, err := source.Subscribe(t.Context())
+	subscription, err := source.Parts().Subscribe(t.Context())
 	require.NoError(t, err)
 
 	event, err := source.Step()

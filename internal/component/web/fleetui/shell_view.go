@@ -83,9 +83,9 @@ type HeaderView struct {
 	// which the header says with a tag beside the estate's name.
 	Sample bool
 	// Script holds the controls of a scripted source, drawn beside the
-	// sample tag. It is nil over a source that is not a Stepper, whose step
-	// and hold routes are not mounted, so the header draws no control that
-	// would post to nothing.
+	// sample tag. It is nil over a source whose event part is no Stepper: its
+	// step and hold routes are not mounted, so the header draws no control
+	// that would post to nothing.
 	Script   *HeaderScriptView
 	Username string
 	// SearchURL is the fragment the search field asks as the operator
@@ -316,12 +316,12 @@ func devicePath(request *PageRequest, view *DeviceView) []GroupLevel {
 	return path
 }
 
-// SampleSource is implemented by a source whose estate is invented, so the
-// pages show sample data rather than a real hub's. The shell discovers it by
-// type assertion, as it discovers Stepper: a source that does not implement
-// it is a real one, and the header carries no tag.
+// SampleSource is implemented by an estate part whose estate is invented, so
+// the pages show sample data rather than a real hub's. The shell discovers it
+// by type assertion on the estate part: a source whose estate part does not
+// implement it is a real one, and the header carries no tag.
 type SampleSource interface {
-	// SampleData marks the source as answering sample data. It does nothing.
+	// SampleData marks the estate part as answering sample data. It does nothing.
 	SampleData()
 }
 
@@ -335,7 +335,7 @@ type HeaderScriptView struct {
 
 // headerView fills the header region.
 func headerView(request *PageRequest) HeaderView {
-	_, sample := request.Source.(SampleSource)
+	_, sample := request.Source.EstatePart.(SampleSource)
 
 	return HeaderView{
 		EstateName: request.Snapshot.Estate.Name,
@@ -348,10 +348,11 @@ func headerView(request *PageRequest) HeaderView {
 }
 
 // headerScriptView answers the script controls of the header, or nil over a
-// source that is not a Stepper: the step and hold routes mount only over one
-// (stepperRegistered, NewRoutes), as the states page's controls do.
-func headerScriptView(source Source) *HeaderScriptView {
-	if _, steps := source.(Stepper); !steps {
+// source whose event part is no Stepper: the step and hold routes mount only
+// over one that is (stepperRegistered, NewRoutes), as the states page's controls do.
+func headerScriptView(source *Parts) *HeaderScriptView {
+	// refuse-by-default: guards headerScript -- a nil view is a source with no script, over which the header draws no control
+	if _, steps := source.EventPart.(Stepper); !steps {
 		return nil
 	}
 

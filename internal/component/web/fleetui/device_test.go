@@ -208,7 +208,7 @@ func deviceTarget(name, tab string) string {
 func getDevicePage(t *testing.T, target string) string {
 	t.Helper()
 
-	recorder := getFleet(t, newFleetHandler(newDeviceTestSource()), target)
+	recorder := getFleet(t, newFleetHandler(partsOf(newDeviceTestSource())), target)
 	require.Equal(t, http.StatusOK, recorder.Code, "status of %s: %s", target, recorder.Body.String())
 
 	return recorder.Body.String()
@@ -219,7 +219,7 @@ func getDevicePage(t *testing.T, target string) string {
 func getDeviceFragment(t *testing.T, target string) string {
 	t.Helper()
 
-	handler := http.HandlerFunc(newFleetHandler(newDeviceTestSource()).serveFragment)
+	handler := http.HandlerFunc(newFleetHandler(partsOf(newDeviceTestSource())).serveFragment)
 	recorder := getFleet(t, handler, target)
 	require.Equal(t, http.StatusOK, recorder.Code, "status of %s: %s", target, recorder.Body.String())
 
@@ -236,7 +236,7 @@ func postConsole(t *testing.T, name, command string) *httptest.ResponseRecorder 
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	recorder := httptest.NewRecorder()
-	newConsoleHandler(newDeviceTestSource()).ServeHTTP(recorder, request)
+	newConsoleHandler(partsOf(newDeviceTestSource())).ServeHTTP(recorder, request)
 
 	return recorder
 }
@@ -522,7 +522,7 @@ func TestDeviceErrorsNameTheirFix(t *testing.T) {
 	toast := getDeviceFragment(t, FragmentLink(fragmentDeviceTool, page, "nosuchtool/eth0"))
 	assert.Contains(t, toast, "Fix: choose a tool from the row")
 
-	request := &PageRequest{Source: newDeviceTestSource()}
+	request := &PageRequest{Source: partsOf(newDeviceTestSource())}
 	rows := clockRows(t.Context(), request, cpe0113)
 	require.Len(t, rows, 1)
 	assert.Contains(t, rows[0].Text, "Fix: "+testGrantLine)

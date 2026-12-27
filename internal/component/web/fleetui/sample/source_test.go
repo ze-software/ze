@@ -1,6 +1,7 @@
 package sample
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,22 @@ func TestSampleNewRegistersNothing(t *testing.T) {
 		assert.False(t, route.Enabled(), "%s is enabled with no source registered", route.Pattern)
 	}
 	require.Positive(t, fleetRoutes, "the fleet package registers its routes, so the check read some")
+}
+
+// TestSamplePartsLeaveNoMemberEmpty reads every member of the set the sample
+// answers.
+//
+// VALIDATES: the sample fills every part, so a part added to fleetui.Parts is
+// filled here too.
+// PREVENTS: a page of the prototype that panics on a member nobody filled,
+// which the compiler does not refuse.
+func TestSamplePartsLeaveNoMemberEmpty(t *testing.T) {
+	parts := reflect.ValueOf(*newTestEstate(t).Parts())
+	require.Positive(t, parts.NumField())
+
+	for index := range parts.NumField() {
+		assert.False(t, parts.Field(index).IsNil(), "%s is empty", parts.Type().Field(index).Name)
+	}
 }
 
 // TestSampleAnswersEveryQuestion asks the sample source every question a page

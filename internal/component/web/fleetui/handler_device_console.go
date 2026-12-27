@@ -144,11 +144,11 @@ func consoleOfflineHero(request *PageRequest, view *DeviceView) StateHeroView {
 // TerminalEntry. Every answer the operator can act on, a refusal included,
 // is an entry under a success status, so the terminal shows it.
 type consoleHandler struct {
-	source Source
+	source *Parts
 }
 
 // newConsoleHandler builds the console route's handler over source.
-func newConsoleHandler(source Source) *consoleHandler {
+func newConsoleHandler(source *Parts) *consoleHandler {
 	return &consoleHandler{source: source}
 }
 

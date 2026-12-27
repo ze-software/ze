@@ -1056,8 +1056,9 @@ steps is a frame alone (`mountFrame`), filling the mount when it carries
 The action serves the fleet pages in process, through `fleetui.NewRoutes`,
 over a sample estate built with `sample.New` at a clock pinned to the commit
 date of HEAD, with the account `demo`. The routes see the estate through
-`plainSource`, which answers `fleetui.Source` and the sample-data tag and hides
-the prototype's stepping, so the header draws no Step or Hold control and the
+`plainParts`, the sample's own set of parts (`fleetui.Parts`) with its event part
+wrapped. The wrap hides the prototype's stepping and the estate part keeps the
+sample-data tag, so the header draws no Step or Hold control and the
 step routes are not mounted. The estate's script is held, so no event changes
 it while it is recorded. The web package's shared scripts come from its own
 asset handler.
@@ -1174,7 +1175,7 @@ records, reads the notice and opens another tab after it, then posts a bulk
 action through its confirm dialog and reads the toast.
 <!-- source: internal/le/site/browsertest/fleetdemo_test.go -- openFleetDemo, renderFleetDemo, reachFrame, click -->
 <!-- source: internal/le/site/fleetdemo/actions.go -- runRender, newDemonstration, RenderInto -->
-<!-- source: internal/le/site/fleetdemo/render.go -- render, demoDirectoryIn, recordTour, crawlTour, demoFallbacks, plainSource -->
+<!-- source: internal/le/site/fleetdemo/render.go -- render, demoDirectoryIn, recordTour, crawlTour, demoFallbacks, plainParts, plainEvents -->
 <!-- source: internal/le/site/fleetdemo/tour.go -- planTour, follow, panels, discover, chunkOf, exchangeKind, sizeByKind, tourExchangesMax, chunkExchangesMax, chunkBytesMax, totalBytesMax -->
 <!-- source: internal/le/site/lgreplay/record.go -- Crawler -->
 <!-- source: internal/le/site/fleetdemo/host.go -- hostPage, hostBarText -->

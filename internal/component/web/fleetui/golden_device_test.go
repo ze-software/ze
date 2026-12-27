@@ -15,7 +15,7 @@ import (
 func goldenDeviceRequest(t *testing.T, target string) *PageRequest {
 	t.Helper()
 
-	request, err := NewPageRequest(context.Background(), newDeviceTestSource(), testAddress(t, target), testUser)
+	request, err := NewPageRequest(context.Background(), partsOf(newDeviceTestSource()), testAddress(t, target), testUser)
 	require.NoError(t, err)
 
 	return request

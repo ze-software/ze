@@ -16,7 +16,7 @@
 //
 // A handler takes its source from its builder, never from the slot, so two
 // sources can be served in one process. The slot only feeds the daemon's
-// registration, and keeps its source for the life of the process: Source has
+// registration, and keeps its source for the life of the process: Parts has
 // no Close, and nothing stops it. A source that runs a worker, as the
 // sample's clock does, runs it until the process ends.
 
@@ -49,12 +49,13 @@ const (
 
 // fleetRoute is one route of the fleet interface: its pattern, the wrap the
 // hub applies, and the builder of its handler over a source. stepped marks a
-// prototype-only route, mounted only over a source that implements Stepper.
+// prototype-only route, mounted only over a source whose event part is a
+// Stepper.
 type fleetRoute struct {
 	pattern string
 	wrap    web.WrapKind
 	stepped bool
-	build   func(Source) http.Handler
+	build   func(*Parts) http.Handler
 	// portal is the portal entry the route carries, or nil.
 	portal *web.PortalService
 }
@@ -86,19 +87,22 @@ func mustRegisterRoute(route fleetRoute) {
 
 // NewRoutes answers every fleet route over source on one handler: the pages,
 // the assets, the fragments, the event stream, the actions, the console and
-// the audit export, and the two prototype-only routes when source implements
-// Stepper. Every request carries account as its account name, as
+// the audit export, and the two prototype-only routes when the event part of
+// source is a Stepper. Every request carries account as its account name, as
 // web.InsecureMiddleware gives the name "insecure", and no request is
 // authenticated or checked for its origin. It is for a caller that serves the
 // interface in process, a recording of the pages or a test; the daemon mounts
 // the same routes through the web route registry, under its own wraps.
-// source MUST NOT be nil.
-func NewRoutes(source Source, account string) http.Handler {
+// source MUST NOT be nil, and MUST hold an estate part.
+func NewRoutes(source *Parts, account string) http.Handler {
 	if source == nil {
 		panic("BUG: fleetui: NewRoutes was given no data source")
 	}
+	if source.EstatePart == nil {
+		panic("BUG: fleetui: NewRoutes was given a data source with no estate part")
+	}
 
-	_, steps := source.(Stepper)
+	_, steps := source.EventPart.(Stepper)
 	mux := http.NewServeMux()
 
 	for _, route := range declaredRoutes {
@@ -117,22 +121,22 @@ func init() {
 	mustRegisterRoute(fleetRoute{
 		pattern: assetsPattern,
 		wrap:    web.WrapAuth,
-		build:   func(Source) http.Handler { return newAssetHandler() },
+		build:   func(*Parts) http.Handler { return newAssetHandler() },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: fragmentPattern,
 		wrap:    web.WrapAuth,
-		build:   func(source Source) http.Handler { return http.HandlerFunc(newFleetHandler(source).serveFragment) },
+		build:   func(source *Parts) http.Handler { return http.HandlerFunc(newFleetHandler(source).serveFragment) },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: eventsPattern,
 		wrap:    web.WrapAuth,
-		build:   func(source Source) http.Handler { return newEventStream(source) },
+		build:   func(source *Parts) http.Handler { return newEventStream(source) },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: actionPattern,
 		wrap:    web.WrapMutation,
-		build:   func(source Source) http.Handler { return newActionHandler(source) },
+		build:   func(source *Parts) http.Handler { return newActionHandler(source) },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: auditExportPattern,
@@ -143,18 +147,18 @@ func init() {
 		pattern: stepPattern,
 		wrap:    web.WrapMutation,
 		stepped: true,
-		build:   func(source Source) http.Handler { return newStepHandler(stepperOf(source)) },
+		build:   func(source *Parts) http.Handler { return newStepHandler(stepperOf(source)) },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: holdPattern,
 		wrap:    web.WrapMutation,
 		stepped: true,
-		build:   func(source Source) http.Handler { return newHoldHandler(stepperOf(source)) },
+		build:   func(source *Parts) http.Handler { return newHoldHandler(stepperOf(source)) },
 	})
 	mustRegisterRoute(fleetRoute{
 		pattern: shellPattern,
 		wrap:    web.WrapAuth,
-		build:   func(source Source) http.Handler { return newFleetHandler(source) },
+		build:   func(source *Parts) http.Handler { return newFleetHandler(source) },
 		// Direct, because the fleet interface has its own shell and the web
 		// server forbids framing a page.
 		portal: &web.PortalService{Key: "fleet", Title: "Fleet", Path: fleetPath, Direct: true},
@@ -180,7 +184,7 @@ func stepperRegistered() bool {
 		return false
 	}
 
-	_, steps := source.(Stepper)
+	_, steps := source.EventPart.(Stepper)
 
 	return steps
 }
@@ -188,7 +192,7 @@ func stepperRegistered() bool {
 // mountedSource answers the registered source for a route the hub is
 // building. The hub builds only a route whose Enabled answered true, so an
 // empty slot here is a defect.
-func mountedSource() Source {
+func mountedSource() *Parts {
 	source, ok := buildSource.registered()
 	if !ok {
 		panic("BUG: fleetui: a fleet route was built with no data source registered")
@@ -197,11 +201,12 @@ func mountedSource() Source {
 	return source
 }
 
-// stepperOf answers source as a Stepper for a prototype-only route. Both
-// mounting paths build such a route only over a source they found to be one,
-// stepperRegistered for the hub and NewRoutes for an in-process caller.
-func stepperOf(source Source) Stepper {
-	stepper, steps := source.(Stepper)
+// stepperOf answers the event part of source as a Stepper for a prototype-only
+// route. Both mounting paths build such a route only over a source whose event
+// part they found to be one: stepperRegistered for the hub, and NewRoutes for
+// an in-process caller.
+func stepperOf(source *Parts) Stepper {
+	stepper, steps := source.EventPart.(Stepper)
 	if !steps {
 		panic("BUG: fleetui: a prototype-only route was built over a source that cannot be stepped")
 	}

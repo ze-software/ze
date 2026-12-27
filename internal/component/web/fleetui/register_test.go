@@ -81,12 +81,12 @@ func TestFleetPortalEntryRidesTheShellRoute(t *testing.T) {
 	assert.Equal(t, fleetPath, entries[0].NavigationURL())
 }
 
-// fixedSource is a source that answers one estate. It embeds the interface
-// to stand in for a whole source in a test that only stores it: the slot
+// fixedSource is a source that answers one estate. It embeds everyPart to
+// stand in for a whole source in a test that only stores it: the slot
 // never calls it, and any question but Estate would panic on the nil
 // embedded value.
 type fixedSource struct {
-	Source
+	everyPart
 	name string
 }
 
@@ -95,10 +95,12 @@ func (source fixedSource) Estate(context.Context) (Estate, error) {
 }
 
 // TestSourceSlotHoldsOneSource drives a slot of its own through an empty
-// state, a refused nil, a first registration and a refused second one.
+// state, a refused nil, a refused set with no estate part, a first
+// registration and a refused second one.
 //
 // VALIDATES: an empty slot answers false, the first source is kept, and a nil
-// source or a second source is refused without changing the slot.
+// source, a source with no estate part or a second source is refused without
+// changing the slot.
 // PREVENTS: a second registration silently replacing the estate the pages
 // read, and a nil source mounting routes that panic on the first request.
 func TestSourceSlotHoldsOneSource(t *testing.T) {
@@ -111,12 +113,16 @@ func TestSourceSlotHoldsOneSource(t *testing.T) {
 	_, ok = slot.registered()
 	require.False(t, ok, "a refused nil leaves the slot empty")
 
-	require.NoError(t, slot.register(fixedSource{name: "first"}))
-	require.ErrorIs(t, slot.register(fixedSource{name: "second"}), errSourceRegistered)
+	require.ErrorIs(t, slot.register(&Parts{}), errEstateAbsent)
+	_, ok = slot.registered()
+	require.False(t, ok, "a refused set leaves the slot empty")
+
+	require.NoError(t, slot.register(partsOf(fixedSource{name: "first"})))
+	require.ErrorIs(t, slot.register(partsOf(fixedSource{name: "second"})), errSourceRegistered)
 
 	kept, ok := slot.registered()
 	require.True(t, ok)
-	assert.Equal(t, fixedSource{name: "first"}, kept)
+	assert.Equal(t, partsOf(fixedSource{name: "first"}), kept)
 }
 
 // namedSource is the test source under another estate name, so two of them
@@ -144,8 +150,8 @@ func TestNewRoutesServesTheGivenSource(t *testing.T) {
 	_, linked := buildSource.registered()
 	require.False(t, linked, "this test binary must link no data source")
 
-	first := NewRoutes(namedSource{dashboardTestSource: newDashboardSource(), name: "estate-first"}, "demo-first")
-	second := NewRoutes(namedSource{dashboardTestSource: newDashboardSource(), name: "estate-second"}, "demo-second")
+	first := NewRoutes(partsOf(namedSource{dashboardTestSource: newDashboardSource(), name: "estate-first"}), "demo-first")
+	second := NewRoutes(partsOf(namedSource{dashboardTestSource: newDashboardSource(), name: "estate-second"}), "demo-second")
 
 	firstPage := getFleet(t, first, pathEstate)
 	secondPage := getFleet(t, second, pathEstate)

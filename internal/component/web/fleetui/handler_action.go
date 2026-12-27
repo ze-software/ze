@@ -119,11 +119,11 @@ func (registry *actionRegistry) lookup(name string) (ActionBuilder, bool) {
 // actionHandler answers the posted actions over one source. It holds no
 // state of its own, so it is safe for concurrent use.
 type actionHandler struct {
-	source Source
+	source *Parts
 }
 
 // newActionHandler answers the action handler over source.
-func newActionHandler(source Source) *actionHandler {
+func newActionHandler(source *Parts) *actionHandler {
 	return &actionHandler{source: source}
 }
 

@@ -135,7 +135,7 @@ type tour struct {
 
 // planTour answers the tour over the estate source holds, as far as scope
 // reaches.
-func planTour(ctx context.Context, source fleetui.Source, scope tourScope) (tour, error) {
+func planTour(ctx context.Context, source *fleetui.Parts, scope tourScope) (tour, error) {
 	snapshot, err := fleetui.ReadSnapshot(ctx, source)
 	if err != nil {
 		return tour{}, err
@@ -340,7 +340,7 @@ func (plan *tour) treeViews(declared []fleetui.TreeView) {
 // records, each at the default of every other part of the view: each
 // sortable column both ways, each page size, each page, a single-term filter
 // for each state, each version and each label value, and each saved filter.
-func (plan *tour) devicesTable(ctx context.Context, source fleetui.Source, devices []fleetui.Device) error {
+func (plan *tour) devicesTable(ctx context.Context, source *fleetui.Parts, devices []fleetui.Device) error {
 	if !slices.ContainsFunc(fleetui.Tabs(fleetui.ObjectEstate), func(tab fleetui.Tab) bool { return tab.Name == devicesTabName }) {
 		return planFailure("the estate has no " + devicesTabName + " tab")
 	}

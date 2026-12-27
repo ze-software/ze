@@ -139,10 +139,10 @@ func (steppedSource) Hold() {}
 
 // activityFragment asks for one fragment of the activity pages, registered
 // as this build registers them, over source, and answers its markup.
-func activityFragment(t *testing.T, source Source, target string) string {
+func activityFragment(t *testing.T, source everyPart, target string) string {
 	t.Helper()
 
-	handler := newFleetHandler(source)
+	handler := newFleetHandler(partsOf(source))
 	answer := getFleet(t, http.HandlerFunc(handler.serveFragment), target)
 	require.Equal(t, http.StatusOK, answer.Code, "the fragment %s must answer", target)
 
@@ -150,14 +150,14 @@ func activityFragment(t *testing.T, source Source, target string) string {
 }
 
 // postAction posts form to the action at target and answers the body.
-func postAction(t *testing.T, source Source, target string, form url.Values) string {
+func postAction(t *testing.T, source everyPart, target string, form url.Values) string {
 	t.Helper()
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	recorder := httptest.NewRecorder()
-	newActionHandler(source).ServeHTTP(recorder, request)
+	newActionHandler(partsOf(source)).ServeHTTP(recorder, request)
 	require.Equal(t, http.StatusOK, recorder.Code, "the action %s must answer", target)
 
 	return recorder.Body.String()
@@ -207,7 +207,7 @@ func TestTasksTabListsEveryTaskWithItsState(t *testing.T) {
 func TestTaskPanelCountsEqualTheRows(t *testing.T) {
 	source := newActivitySource()
 
-	request, err := NewPageRequest(context.Background(), source, testAddress(t, pathEstate), testUser)
+	request, err := NewPageRequest(context.Background(), partsOf(source), testAddress(t, pathEstate), testUser)
 	require.NoError(t, err)
 	panel, err := taskPanelTab(context.Background(), request, taskTabAll, true)
 	require.NoError(t, err)
@@ -451,7 +451,7 @@ func TestTaskActionQuotesAtMostAnEcho(t *testing.T) {
 
 	// The test source refuses a task it does not hold by quoting the id
 	// whole, so an id that reached it would be echoed in full.
-	request := &PageRequest{Address: Address{Kind: ObjectTasks}, Source: newTestSource(), Username: testUser}
+	request := &PageRequest{Address: Address{Kind: ObjectTasks}, Source: partsOf(newTestSource()), Username: testUser}
 	// The toast quotes the whole posted item, verb included, cut by echoText.
 	posted := taskVerbCancel + taskItemSeparator + long
 	toast := taskActionToast(t.Context(), request, posted)

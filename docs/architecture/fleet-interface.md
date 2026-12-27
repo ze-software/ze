@@ -30,7 +30,7 @@ imports it.
 
 | File | Holds |
 |------|-------|
-| `source.go` | `Source`, the union of the part interfaces, and the slot that holds the one source of a build |
+| `source.go` | `Parts`, the set with one member per part interface, and the slot that holds the one source of a build |
 | `source_devices.go`, `source_history.go`, `source_activity.go`, `source_config.go`, `source_views.go` | The part interfaces, with their value types and bounds. `source_devices.go` holds the estate, the device facts, the views and the label edits |
 | `source_events.go` | The live event subscription: `Event`, `Feed`, `Subscription` |
 | `source_errors.go` | The failures a source reports, and `FailureOf`, which reads the state a page shows for one |
@@ -73,19 +73,21 @@ serves at `/assets/`.
 
 ## The data source seam
 
-The fleet pages never read an estate themselves. They ask a `Source`, and a
-build links exactly one. The page markup does not change when the source does.
+The fleet pages never read an estate themselves. They ask one source, a
+`Parts` value, and a build links exactly one. The page markup does not change
+when the source does.
 
 | Part | Contract |
 |------|----------|
-| `Source` | The questions the pages ask, one method per question. It is the union of the part interfaces below, one per back end of the hub |
+| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. Whoever builds a set fills every member and does not change it once it is registered or served. A nil member is a part the source lacks, and a question asked of it panics |
+| An optional interface | Looked for on one member: `Stepper`, the script that can be stepped, on `EventPart`, and `SampleSource`, the sample marker, on `EstatePart` |
 | An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer. The request's context does not carry the viewer yet, and the sample source answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
 | A slice or a map answer | Bounded by a named constant of the package, such as `DevicesMax` |
 | A device-fact part | Answers its facts twice: in a batch, keyed by the device's name, and for one device. Both answer the same facts. A device the part holds nothing for is absent from the batch, and the one-device method answers the zero value, without an error. No page asks these methods yet: `Devices` and `Device` fill the same facts, and the pages read them there |
 | An answer | The caller's own copy. Plain structs with exported fields, enums whose zero value is not a state, `time.Time` for every time |
 | An implementation | Safe for concurrent use. When it cannot answer it returns an operator error and never an empty answer, because the page shows the error text as it is |
-| `MustRegisterSource` | Called from `init()` in the source package's `register.go`. A nil source and a second registration panic at process start: both are defects of the build's composition |
+| `MustRegisterSource` | Called from `init()` in the source package's `register.go`. A nil source, a source with no estate part and a second registration panic at process start: each is a defect of the build's composition |
 
 The owner is the spec that builds the part over the hub's own commands.
 
@@ -114,7 +116,7 @@ Two sources are planned. The sample source, `internal/component/web/fleetui/samp
 answers from a fixed estate and exists so the interface can be judged before a
 real estate does. The real source will be built over the command dispatcher
 by the specs that make each page functional.
-<!-- source: internal/component/web/fleetui/source.go -- Source, sourceSlot, MustRegisterSource -->
+<!-- source: internal/component/web/fleetui/source.go -- Parts, sourceSlot, MustRegisterSource -->
 <!-- source: internal/component/web/fleetui/source_devices.go -- EstatePart, ViewsPart, LabelEditPart, InventoryHealthPart, LatestSamplePart, RelayGrantPart, AssignmentPart, Device, DevicesMax -->
 <!-- source: internal/component/web/fleetui/source_history.go -- HistoryPart, Series -->
 <!-- source: internal/component/web/fleetui/source_activity.go -- ActivityPart, Alarm, Task -->
@@ -126,12 +128,13 @@ by the specs that make each page functional.
 
 ### The sample source
 
-The sample source answers every method of `Source` from a fixed estate of 44
-devices, so every page can be opened and judged. `New(clock)` makes one and
-registers nothing, so a tool can serve it beside any other source: le records
-the pages from it (`./le site fleet-demo render`). The sub-package
-`sample/register` holds only the `init()` that makes `New(time.Now)` the
-build's source, and the hub's sample-tagged import names that sub-package.
+The sample source answers every part from a fixed estate of 44 devices, so
+every page can be opened and judged. `New(clock)` makes one and registers
+nothing, and its `Parts` method answers the set the pages take. A tool can serve
+it beside any other source: le records the pages from it
+(`./le site fleet-demo render`). The sub-package `sample/register` holds only
+the `init()` that makes the parts of `New(time.Now)` the build's source, and the
+hub's sample-tagged import names that sub-package.
 
 | Part | Rule |
 |------|------|
@@ -288,7 +291,7 @@ to the registered one.
 |------|----------|
 | `MustRegisterPage(Page)` | Called from `init()` in the register file of the family that owns the page. A `Page` names its kind of object and its tab, and holds `Content`, the builder of the tab's content. `SidePanel` builds the details of the row the address names in `id`, and is called only while it names one. `Primary` and `Actions` answer the object header's primary action and the entries of its Actions menu, which the object's tree row shows too. `Static` marks a page whose content holds state the browser owns, such as a terminal: a live event then leaves it alone |
 | `PageBuilder` | `func(ctx, *PageRequest) (templ.Component, error)`. It answers a component, or the data layer's operator error |
-| `PageRequest` | The address with its view parameters, the `Source`, the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks and the declared tree views, read once for the request. `NewPageRequest` builds one |
+| `PageRequest` | The address with its view parameters, the data source (`Source`, a `*Parts`), the account name, and the `Snapshot`: the estate, the hub's clock, one `DeviceView` per device, the open alarms, the tasks and the declared tree views, read once for the request. `NewPageRequest` builds one |
 | A tab with no registered page | Renders the "not built yet" state. The shell is complete on its own |
 | A builder that fails | The content region shows the state `FailureOf` names, in the operator error's own words: its problem is the sentence, its reason the second sentence, its fix the line the operator can copy. Not found answers 404, unauthorized 403, a failure with no state of its own 500; a state that is an operating condition of a device (offline, relay refused, not supported, no answer in time) answers 200, because the page rendered |
 | An address that names nothing | An unknown device, a group no device is in, and an address that names no page each answer 404 with the not-found state inside the shell, so the tree and the header stay. A tree view the hub does not have answers 400 with the list of views, and the tree is drawn under the default view |
@@ -431,7 +434,7 @@ waits (Hold, below).
 | Paused mark | While the root carries `data-fleet-held`, the main pane shows, below where the lost stream banner appears, the mark "Live updates are paused while you edit" (`#fleet-held`), styled by `fleet-shell.css` with no `style` attribute, so a held page never looks live. Its Apply now fetches every waiting element at once, discarding what they held; the task panel still waits for an open dialog |
 | Bulk done | An action carried out on the rows its form posted answers the header `X-Fleet-Selection-Done: true` (`ToastView.SelectionDone`). The script unticks that form's rows, which releases the refresh they held. A refusal, an action with no row and a filter save answer no header, so the rows stay ticked for the operator to try again |
 | Back-forward | A page the browser restores from its back-forward cache runs no script again, and `pagehide` closed its stream: on `pageshow` the script opens the stream again and fetches every region once, as after any lost stream |
-| Header controls | Over a `Stepper`, the header carries Step and Hold beside the "Sample data" tag (`headerScript`, ids `fleet-proto-step` and `fleet-proto-hold`), so the owner can move the estate one event at a time from any page while reviewing it. Each is a button of its own form, posting to its route with `hx-swap="none"`: the page swaps nothing, the toast lands out of band, and the event reaches every region through the page's stream. Over any other source the header draws no control, because the routes are not mounted |
+| Header controls | Over a source whose event part is a `Stepper`, the header carries Step and Hold beside the "Sample data" tag (`headerScript`, ids `fleet-proto-step` and `fleet-proto-hold`), so the owner can move the estate one event at a time from any page while reviewing it. Each is a button of its own form, posting to its route with `hx-swap="none"`: the page swaps nothing, the toast lands out of band, and the event reaches every region through the page's stream. Over any other source the header draws no control, because the routes are not mounted |
 <!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP, eventStream.run, eventScope.stale, eventScope.settle, scopeRefusalStatus, Stepper, newStepHandler, newHoldHandler -->
 <!-- source: internal/component/web/fleetui/assets/fleet.js -- openStream, closeStream, streamFailed, refreshRegion, refreshElement, holdsState, hold, markHeld, releaseHeld, applyHeld, HELD, STREAM_OPEN, start (pageshow) -->
 <!-- source: internal/component/web/fleetui/shell.templ -- heldBanner -->
@@ -542,8 +545,8 @@ alarm-kind registry: `mustRegisterAlarmTab(kind, tab)` maps an alarm kind to
 a device tab, and a kind with no entry links the device's dashboard.
 
 The States page (`/fleet/admin/states/`) belongs to the prototype: it shows
-every toast level through the `toast-demo` fragment, and, over a source that
-is a `Stepper`, the controls that step and hold the sample script. A step
+every toast level through the `toast-demo` fragment, and, over a source whose
+event part is a `Stepper`, the controls that step and hold the sample script. A step
 answers the event's line and a toast naming it.
 <!-- source: internal/component/web/fleetui/handler_tasks.go -- tasksContent, activityTaskRow, taskActionAnswer -->
 <!-- source: internal/component/web/fleetui/handler_alarms.go -- mustRegisterAlarmTab, alarmTab, scopedAlarms, alarmSidePanel -->

@@ -72,7 +72,7 @@ type pageOutcome struct {
 // from one source. It holds no state of its own, so it is safe for
 // concurrent use.
 type fleetHandler struct {
-	source Source
+	source *Parts
 	// pages is the registry an address is resolved in.
 	pages *pageRegistry
 }
@@ -80,7 +80,7 @@ type fleetHandler struct {
 // newFleetHandler builds the handler over source and the page registry of
 // this build. It takes the source itself, so it cannot be built before one
 // is registered.
-func newFleetHandler(source Source) *fleetHandler {
+func newFleetHandler(source *Parts) *fleetHandler {
 	return &fleetHandler{source: source, pages: &registeredPages}
 }
 

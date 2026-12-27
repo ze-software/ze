@@ -104,10 +104,10 @@ func dashboardTestPoints(span TimeSpan, value float64) []Point {
 }
 
 // dashboardRequest builds the request of the page at target over source.
-func dashboardRequest(t *testing.T, source Source, target string) *PageRequest {
+func dashboardRequest(t *testing.T, source everyPart, target string) *PageRequest {
 	t.Helper()
 
-	request, err := NewPageRequest(context.Background(), source, testAddress(t, target), testUser)
+	request, err := NewPageRequest(context.Background(), partsOf(source), testAddress(t, target), testUser)
 	require.NoError(t, err)
 
 	return request
@@ -160,8 +160,8 @@ func requireSegmentsEqualTheirRows(t *testing.T, request *PageRequest, card Donu
 
 // dashboardHandler answers the fleet handler over source, with the pages
 // this build registers, as the hub mounts it.
-func dashboardHandler(source Source) *fleetHandler {
-	return &fleetHandler{source: source, pages: &registeredPages}
+func dashboardHandler(source everyPart) *fleetHandler {
+	return &fleetHandler{source: partsOf(source), pages: &registeredPages}
 }
 
 // TestDashboardDonutCountsEqualTheirRows checks the first row of the estate.

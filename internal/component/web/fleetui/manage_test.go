@@ -162,7 +162,7 @@ func (source *manageSource) SavedFilters(context.Context) ([]SavedFilter, error)
 // manageHandler answers the page handler over the manage source, with the
 // pages this build registered.
 func manageHandler() *fleetHandler {
-	return &fleetHandler{source: newManageSource(), pages: &registeredPages}
+	return &fleetHandler{source: partsOf(newManageSource()), pages: &registeredPages}
 }
 
 // manageRequest builds the request of the page at target over the manage
@@ -170,7 +170,7 @@ func manageHandler() *fleetHandler {
 func manageRequest(t *testing.T, target string) *PageRequest {
 	t.Helper()
 
-	request, err := NewPageRequest(context.Background(), newManageSource(), testAddress(t, target), testUser)
+	request, err := NewPageRequest(context.Background(), partsOf(newManageSource()), testAddress(t, target), testUser)
 	require.NoError(t, err)
 
 	return request
@@ -315,7 +315,7 @@ func TestManageAuditFilterNarrows(t *testing.T) {
 // filtered entries newest first.
 // PREVENTS: an export of the whole trail under a filtered page.
 func TestManageAuditExportCSV(t *testing.T) {
-	recorder := getFleet(t, newAuditExportHandler(newManageSource()), AuditExportPath+"?format=csv&q=actor%3Abob")
+	recorder := getFleet(t, newAuditExportHandler(partsOf(newManageSource())), AuditExportPath+"?format=csv&q=actor%3Abob")
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "text/csv; charset=utf-8", recorder.Header().Get("Content-Type"))
 

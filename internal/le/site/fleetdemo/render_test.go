@@ -156,6 +156,7 @@ func TestFleetDemoRenderWritesTheDemonstration(t *testing.T) {
 	assert.False(t, entry.HTMX, "the entry is the whole page a browser opens")
 	assert.Contains(t, entry.Body, sampleEstateName, "the entry is the sample estate's dashboard")
 	assert.NotContains(t, entry.Body, `id="fleet-proto-step"`, "the recording shows no prototype control, which would do nothing in it")
+	assert.Contains(t, entry.Body, `class="fleet-sample-tag"`, "the header of the recording says that the estate is invented")
 	assert.Equal(t, testCommit, recording.Provenance.Commit)
 
 	held := make([]string, 0, len(recording.Assets))
