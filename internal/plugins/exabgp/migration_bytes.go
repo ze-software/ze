@@ -30,12 +30,12 @@ func printMigrationFile(path, source string, dryRun bool, produce migrationProdu
 	return command.PrintLocalAnswer(path, produce(data, source, dryRun, false))
 }
 
-// migrationConfigBytes preserves the converter's warning, RIB and process
-// diagnostics on both routes. Dry-run renders to catch formatting errors, then
-// deliberately answers no converted bytes.
+// migrationConfigBytes preserves parser and converter warnings, RIB, and
+// process diagnostics on both local and daemon routes. Dry-run renders to catch
+// formatting errors, then deliberately answers no converted bytes.
 func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command.LocalAnswer {
 	const path = "show exabgp migration config"
-	tree, err := migration.ParseExaBGPConfig(string(data))
+	tree, parseWarnings, err := migration.ParseExaBGPConfigWithWarnings(string(data))
 	if err != nil {
 		return migrationRefusal(path, "The ExaBGP configuration could not be parsed", err)
 	}
@@ -44,6 +44,12 @@ func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command
 	})
 	if err != nil {
 		return migrationRefusal(path, "The ExaBGP configuration could not be converted", err)
+	}
+	if len(parseWarnings) > 0 {
+		warnings := make([]string, 0, len(parseWarnings)+len(result.Warnings))
+		warnings = append(warnings, parseWarnings...)
+		warnings = append(warnings, result.Warnings...)
+		result.Warnings = warnings
 	}
 	return formatMigrationConfig(result, name, dryRun)
 }

@@ -71,7 +71,7 @@ func applyMD5IP(neighbor, peer *config.Tree, peerName string, result *MigrateRes
 	}
 
 	// A passive neighbor never connects, so nothing uses its md5-ip.
-	if passive, _ := neighbor.Get("passive"); passive == configTrue {
+	if neighborIsPassive(neighbor) {
 		result.Warnings = append(result.Warnings, md5IPOfPassiveNeighborWarning(peerName, md5Text, localText))
 		return nil
 	}

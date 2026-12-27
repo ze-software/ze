@@ -1,0 +1,85 @@
+# Test: ze exabgp migrate refuses an unknown field in a named VPLS flex block
+#
+# The question: does an operator running the real `ze exabgp migrate` command on
+# an ExaBGP file with a misspelled field inside a named `vpls` block receive a
+# non-zero exit code with zero converted output on stdout and a refusal naming
+# the line, block, misspelled field, and closest key (`endpoint`), and does
+# correcting the typo make the command emit a valid Ze VPLS update block? A unit
+# test decides parser refusal on an in-memory string; it does not prove the CLI
+# exits non-zero, suppresses converted stdout, prints the hint on stderr, and
+# produces a migrated file that `ze config validate` accepts once fixed.
+#
+# VALIDATES: AC-1 — `ze exabgp migrate` refuses `vpls site5 { endpint 5; ... }`
+# with exit code 1, empty stdout, and stderr naming the line, block, field, and
+# `did you mean endpoint?`; fixing `endpint` to `endpoint` exits 0, emits the
+# VPLS update block, and passes `ze config validate`.
+# PREVENTS: named flex blocks silently dropping misspelled fields with exit 0
+# and emitting a VPLS update missing its endpoint.
+
+tmpfs=exabgp-bad.conf:terminator=EOF_BAD
+neighbor 127.0.0.1 {
+	router-id 127.0.0.1;
+	local-address 127.0.0.1;
+	local-as 65001;
+	peer-as 65002;
+	family {
+		l2vpn vpls;
+	}
+	l2vpn {
+		vpls site5 {
+			endpint 5;
+			base 10732;
+			offset 1;
+			size 8;
+			next-hop 192.0.2.1;
+			rd 65001:124;
+		}
+	}
+}
+EOF_BAD
+
+tmpfs=exabgp-good.conf:terminator=EOF_GOOD
+neighbor 127.0.0.1 {
+	router-id 127.0.0.1;
+	local-address 127.0.0.1;
+	local-as 65001;
+	peer-as 65002;
+	family {
+		l2vpn vpls;
+	}
+	l2vpn {
+		vpls site5 {
+			endpoint 5;
+			base 10732;
+			offset 1;
+			size 8;
+			next-hop 192.0.2.1;
+			rd 65001:124;
+		}
+	}
+}
+EOF_GOOD
+
+cmd=foreground:seq=1:exec=ze exabgp migrate exabgp-bad.conf
+expect=exit:code=1
+expect=stderr:contains=line 11
+expect=stderr:contains=vpls/site5
+expect=stderr:contains=endpint
+expect=stderr:contains=did you mean endpoint?
+reject=stdout:pattern=\S
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file stdout good.migrated run ze exabgp migrate exabgp-good.conf
+expect=exit:code=0
+
+cmd=foreground:seq=3:exec=ze exabgp migrate exabgp-good.conf
+expect=exit:code=0
+expect=stdout:contains=l2vpn/vpls rd 65001:124 add ve-id 5
+expect=stdout:contains=ve-id 5
+expect=stdout:contains=label-base 10732
+expect=stdout:contains=ve-block-offset 1
+expect=stdout:contains=ve-block-size 8
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=ze config validate good.migrated
+expect=exit:code=0

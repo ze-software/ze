@@ -26,6 +26,13 @@ var exaBGPSchema = sync.OnceValue(func() *config.Schema {
 
 // ParseExaBGPConfig parses an ExaBGP configuration string.
 func ParseExaBGPConfig(input string) (*config.Tree, error) {
+	tree, _, err := ParseExaBGPConfigWithWarnings(input)
+	return tree, err
+}
+
+// ParseExaBGPConfigWithWarnings parses an ExaBGP configuration string and
+// returns any non-fatal parser warnings alongside the parsed tree.
+func ParseExaBGPConfigWithWarnings(input string) (*config.Tree, []string, error) {
 	// ExaBGP uses backslash-newline for line continuation. The tokenizer's
 	// auto-semicolon insertion would otherwise treat the backslash as a word
 	// and insert a semicolon at the line break, prematurely terminating
@@ -34,5 +41,6 @@ func ParseExaBGPConfig(input string) (*config.Tree, error) {
 
 	schema := exaBGPSchema()
 	p := config.NewParser(schema)
-	return p.Parse(input)
+	tree, err := p.Parse(input)
+	return tree, p.Warnings(), err
 }

@@ -7,6 +7,7 @@
 // Detail: migrate_defaults.go -- ExaBGP defaults the migration states
 // Detail: migrate_md5_ip.go -- the local address of a neighbor that states md5-ip
 // Detail: migrate_next_hop_self.go -- next-hop self, where ExaBGP's self is not the session address
+// Detail: migrate_neighbor_options.go -- ExaBGP 4.2/5.0/6.0 neighbor options and boolean parsing
 
 // Package migration converts ExaBGP configuration to Ze format.
 package migration
@@ -200,6 +201,14 @@ func neighborNeedsRIB(neighborTree *config.Tree) bool {
 		}
 	}
 
+	// adj-rib-out true retains sent routes for flush/clear/show adj-rib out
+	// and reconnect/route-refresh replay, which requires bgp-rib.
+	if raw, ok := neighborTree.GetFlex(adjRIBOutLeaf); ok {
+		if enabled, err := parseExaBGPBool(adjRIBOutLeaf, raw); err == nil && enabled {
+			return true
+		}
+	}
+
 	// ZeBGP-style process bindings (ExaBGP tree format) feed a process too.
 	return len(neighborTree.GetList("process")) > 0
 }
@@ -372,27 +381,29 @@ func migrateNeighbors(
 			ledger.markValue(expandedTree, inheritLeaf)
 		}
 
+		// ExaBGP `peer-address` overrides the neighbor block header address as
+		// the effective remote peer address.
+		effectiveAddr := addr
+		if pa, ok := expandedTree.Get(peerAddressLeaf); ok {
+			ledger.markValue(expandedTree, peerAddressLeaf)
+			resolvedAddr, err := resolvePeerAddress(pa)
+			if err != nil {
+				return fmt.Errorf("neighbor %s: %w", addr, err)
+			}
+			effectiveAddr = resolvedAddr
+		}
+
 		// Derive a globally unique, YANG-valid peer name.
 		peerName := uniquePeerName(expandedTree, &peerCounter, usedPeerNames)
 
 		// Convert neighbor to peer.
-		peer, err := migrateSingleNeighbor(expandedTree, addr, peerName, result, ledger)
+		peer, err := migrateSingleNeighbor(expandedTree, effectiveAddr, peerName, result, ledger)
 		if err != nil {
 			return fmt.Errorf("neighbor %s: %w", addr, err)
 		}
 
-		// Store the neighbor IP address as connection > remote > ip.
-		connContainer := peer.GetContainer("connection")
-		if connContainer == nil {
-			connContainer = config.NewTree()
-			peer.SetContainer("connection", connContainer)
-		}
-		remoteContainer := connContainer.GetContainer("remote")
-		if remoteContainer == nil {
-			remoteContainer = config.NewTree()
-			connContainer.SetContainer("remote", remoteContainer)
-		}
-		remoteContainer.Set("ip", addr)
+		// Store the effective neighbor IP address as connection > remote > ip.
+		peerRemoteEndpoint(peer).Set("ip", effectiveAddr)
 
 		// A watchdog-controlled route needs the bgp-watchdog endpoint loaded.
 		if peerHasWatchdogRoute(peer) {
@@ -408,7 +419,7 @@ func migrateNeighbors(
 		var pathBuf textbuf.Buffer
 		peerPath := pathBuf.Str("/bgp/group/").Str(groupName).Str("/peer/").Str(peerName).String()
 		peerPaths = append(peerPaths, peerPath)
-		if err := endpoints.record(peerPath, addr, extractNeighborCaps(expandedTree, addr), bound); err != nil {
+		if err := endpoints.record(peerPath, effectiveAddr, extractNeighborCaps(expandedTree, effectiveAddr), bound); err != nil {
 			return err
 		}
 
@@ -707,15 +718,22 @@ func expandInheritanceVisited(addr string, neighbor *config.Tree, templates map[
 // peer references for one process are merged in scriptEndpointSet.record.
 func overlayNeighbor(merged, over *config.Tree) ([]string, error) {
 	var differing []string
-	for _, leaf := range over.Values() {
-		if leaf == inheritLeaf {
-			continue
+	seen := make(map[string]bool)
+	for _, names := range [][]string{over.Values(), over.MultiValueNames()} {
+		for _, leaf := range names {
+			if leaf == inheritLeaf {
+				continue
+			}
+			if seen[leaf] {
+				continue
+			}
+			seen[leaf] = true
+			value, _ := over.GetFlex(leaf)
+			if held, ok := merged.GetFlex(leaf); ok && held != value {
+				differing = append(differing, leaf)
+			}
+			merged.ReplaceFlexValue(leaf, value)
 		}
-		value, _ := over.Get(leaf)
-		if held, ok := merged.Get(leaf); ok && held != value {
-			differing = append(differing, leaf)
-		}
-		merged.Set(leaf, value)
 	}
 
 	for _, name := range over.ContainerNames() {
@@ -885,12 +903,11 @@ func inheritedLeafWarning(addr string, templates []string, leaf string) string {
 //   - local-address -> connection > local > ip (md5-ip replaces it, see applyMD5IP)
 //   - router-id, else an IPv4 local-address -> session > router-id (exabgpRouterID)
 //   - passive -> connection > remote > connect false, connection > local > accept true
-//   - ttl-security -> connection > ttl > max
 //   - md5-password -> connection > md5 > password
 //   - group-updates -> behavior > group-updates
 //   - manual-eor -> behavior > manual-eor
 //   - local-link-local -> session > link-local <addr>
-func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
+func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) error {
 	// Fields that remain as direct leaves on the peer.
 	directFields := []string{
 		"description",
@@ -936,22 +953,9 @@ func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
 		peerSession(dst).Set(routerIDLeaf, v)
 	}
 
-	// ExaBGP "ttl-security" -> Ze connection > ttl > max
-	if v, ok := src.Get("ttl-security"); ok {
-		ledger.markValue(src, "ttl-security")
-		connContainer := dst.GetContainer("connection")
-		if connContainer == nil {
-			connContainer = config.NewTree()
-			dst.SetContainer("connection", connContainer)
-		}
-		ttlContainer := config.NewTree()
-		ttlContainer.Set("max", v)
-		connContainer.SetContainer("ttl", ttlContainer)
-	}
-
 	// ExaBGP "md5-password" -> Ze connection > md5 > password
-	if v, ok := src.Get("md5-password"); ok {
-		ledger.markValue(src, "md5-password")
+	if v, ok := src.Get(md5PasswordLeaf); ok {
+		ledger.markValue(src, md5PasswordLeaf)
 		connContainer := dst.GetContainer("connection")
 		if connContainer == nil {
 			connContainer = config.NewTree()
@@ -974,27 +978,34 @@ func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
 	// (bgp/neighbor.py) and f9bfb853b (bgp/neighbor/neighbor.py) only parse,
 	// compare and print it, and every route goes out at once. Writing nothing
 	// gives a migrated peer the same effect on the remote router.
-	if _, ok := src.Get("auto-flush"); ok {
-		ledger.markValue(src, "auto-flush")
+	if _, _, err := readExaBGPBool(src, "auto-flush", ledger); err != nil {
+		return err
 	}
 	for _, field := range []string{"group-updates", "manual-eor"} {
-		v, ok := src.Get(field)
-		if !ok {
+		enabled, present, err := readExaBGPBool(src, field, ledger)
+		if err != nil {
+			return err
+		}
+		if !present {
 			continue
 		}
-		ledger.markValue(src, field)
-		dst.GetOrCreateContainer("behavior").Set(field, v)
+		val := configFalse
+		if enabled {
+			val = configTrue
+		}
+		dst.GetOrCreateContainer("behavior").Set(field, val)
 	}
 
 	// ExaBGP `shutdown true` starts the neighbor disabled until the API's
 	// `neighbor <ip> enable` (ExaBGP peer.py, issue #1013). ze's peer shutdown
 	// container holds the peer the same way; `shutdown false` is the default and
 	// writes nothing.
-	if v, ok := src.Get("shutdown"); ok {
-		ledger.markValue(src, "shutdown")
-		if v == configTrue {
-			dst.GetOrCreateContainer("shutdown")
-		}
+	shutdownOn, hasShutdown, err := readExaBGPBool(src, "shutdown", ledger)
+	if err != nil {
+		return err
+	}
+	if hasShutdown && shutdownOn {
+		dst.GetOrCreateContainer("shutdown")
 	}
 
 	// Fields that move into session > asn: local-as -> local, peer-as -> remote.
@@ -1026,26 +1037,16 @@ func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
 	}
 
 	// Fields that move into connection > local: local-address -> ip, passive -> accept true.
-	localAddr, hasLocalAddr := src.Get("local-address")
+	localAddr, hasLocalAddr := src.Get(localAddressLeaf)
 	if hasLocalAddr {
-		ledger.markValue(src, "local-address")
+		ledger.markValue(src, localAddressLeaf)
 	}
-	passive, hasPassive := src.Get("passive")
-	if hasPassive {
-		ledger.markValue(src, "passive")
+	isPassive, _, err := readExaBGPBool(src, passiveLeaf, ledger)
+	if err != nil {
+		return err
 	}
-	isPassive := hasPassive && passive == configTrue
 	if hasLocalAddr || isPassive {
-		connContainer := dst.GetContainer("connection")
-		if connContainer == nil {
-			connContainer = config.NewTree()
-			dst.SetContainer("connection", connContainer)
-		}
-		localContainer := connContainer.GetContainer("local")
-		if localContainer == nil {
-			localContainer = config.NewTree()
-			connContainer.SetContainer("local", localContainer)
-		}
+		localContainer := peerLocalEndpoint(dst)
 		if hasLocalAddr {
 			localContainer.Set("ip", localAddr)
 		}
@@ -1056,18 +1057,10 @@ func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
 
 	// Passive also sets connection > remote > connect false.
 	if isPassive {
-		connContainer := dst.GetContainer("connection")
-		if connContainer == nil {
-			connContainer = config.NewTree()
-			dst.SetContainer("connection", connContainer)
-		}
-		remoteContainer := connContainer.GetContainer("remote")
-		if remoteContainer == nil {
-			remoteContainer = config.NewTree()
-			connContainer.SetContainer("remote", remoteContainer)
-		}
-		remoteContainer.Set("connect", configFalse)
+		peerRemoteEndpoint(dst).Set("connect", configFalse)
 	}
+
+	return nil
 }
 
 // capabilityEnableFields and capabilityValueFields are the ExaBGP capability
@@ -1552,7 +1545,9 @@ func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, res
 	peer := config.NewTree()
 
 	// Copy simple fields.
-	copySimpleFields(neighborTree, peer, ledger)
+	if err := copySimpleFields(neighborTree, peer, ledger); err != nil {
+		return nil, err
+	}
 
 	// Migrate capability block.
 	migrateCapability(neighborTree, peer, ledger)
@@ -1574,6 +1569,18 @@ func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, res
 
 	// The local address, when md5-ip gives the session another one.
 	if err := applyMD5IP(neighborTree, peer, peerName, result, ledger); err != nil {
+		return nil, err
+	}
+
+	// When neither local-address nor md5-ip set connection > local > ip,
+	// state `auto` explicitly so `ze config validate` accepts the peer.
+	if _, hasLocalIP := peerLocalEndpoint(peer).Get("ip"); !hasLocalIP {
+		peerLocalEndpoint(peer).Set("ip", addressAuto)
+	}
+
+	// ExaBGP 4.2/5.0/6.0 neighbor options (connect, listen, TTLs, md5-base64,
+	// role, rate-limit, adj-rib-in/out, and named refusals).
+	if err := applyNeighborOptions(neighborTree, peer, peerName, result, ledger); err != nil {
 		return nil, err
 	}
 

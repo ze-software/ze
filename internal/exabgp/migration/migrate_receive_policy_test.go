@@ -237,20 +237,25 @@ func TestMigrateEnforceFirstASFalseTurnsTheCheckOff(t *testing.T) {
 // false` inside its session block.
 var sessionEnforceFirstASFalse = regexp.MustCompile(`session \{[^}]*enforce-first-as false`)
 
-// TestMigrateEnforceFirstASRefusesANonBoolean proves a value that is neither
-// true nor false is refused when the ExaBGP config is parsed, before any peer
-// is written.
+// TestMigrateEnforceFirstASRefusesANonBoolean proves a value that is not a
+// valid ExaBGP boolean spelling is refused during migration, naming both the
+// leaf and the invalid value.
 //
-// VALIDATES: exabgp.yang types enforce-first-as boolean, so the parser refuses
-// `enforce-first-as maybe` and names the value.
+// VALIDATES: exabgp.yang declares enforce-first-as as flex to admit bare flags
+// and ExaBGP boolean aliases, and MigrateFromExaBGP refuses `enforce-first-as
+// maybe` via parseExaBGPBool naming the option and `"maybe"`.
 // PREVENTS: An unknown word read as on or off, migrating a peer whose first-AS
 // check differs from what the operator wrote.
 func TestMigrateEnforceFirstASRefusesANonBoolean(t *testing.T) {
-	_, err := ParseExaBGPConfig(receivePolicyNeighbor(enforceFirstASLeaf, "maybe"))
-	if err == nil {
-		t.Fatal("enforce-first-as maybe parsed, want the boolean type to refuse it")
+	tree, err := ParseExaBGPConfig(receivePolicyNeighbor(enforceFirstASLeaf, "maybe"))
+	if err != nil {
+		t.Fatalf("ParseExaBGPConfig(enforce-first-as maybe): %v", err)
 	}
-	if !strings.Contains(err.Error(), "maybe") {
-		t.Errorf("refusal %q does not name the value", err)
+	_, err = MigrateFromExaBGP(tree)
+	if err == nil {
+		t.Fatal("MigrateFromExaBGP accepted enforce-first-as maybe, want parseExaBGPBool to refuse it")
+	}
+	if !strings.Contains(err.Error(), enforceFirstASLeaf) || !strings.Contains(err.Error(), "maybe") {
+		t.Errorf("refusal %q does not name %q and \"maybe\"", err, enforceFirstASLeaf)
 	}
 }

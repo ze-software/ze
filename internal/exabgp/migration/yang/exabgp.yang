@@ -68,18 +68,22 @@ module exabgp {
         leaf description { type string; }
         leaf router-id { type zt:ipv4-address; }
         leaf local-address { type string; }
+        leaf peer-address { type string; }
         leaf local-as { type zt:asn; }
         leaf peer-as { type zt:asn; }
         // ExaBGP's default in 4.2, 5.0 and 6.0 (migrate_defaults.go, exabgpHoldTimeDefault).
         leaf hold-time { type uint16; default 180; }
-        leaf passive { type boolean; default false; }
-        leaf group-updates { type boolean; default true; }
+        // ExaBGP neighbor booleans accept true/enable/enabled/yes/1,
+        // false/disable/disabled/no/0, and a bare flag as true (parsed by
+        // parseExaBGPBool in migrate_neighbor_options.go).
+        container passive { ze:syntax "flex"; }
+        container group-updates { ze:syntax "flex"; }
         // Accepted and dropped: ExaBGP has not read it since 4.0.4 (migrate.go,
         // copySimpleFields).
-        leaf auto-flush { type boolean; default true; }
-        leaf manual-eor { type boolean; default false; }
+        container auto-flush { ze:syntax "flex"; }
+        container manual-eor { ze:syntax "flex"; }
         // ExaBGP peer.py: `Notify(6, 2) if neighbor.shutdown`, the peer starts disabled.
-        leaf shutdown { type boolean; default false; }
+        container shutdown { ze:syntax "flex"; }
         // ExaBGP 6.0 receive policy (f9bfb853b, grammar/tree/neighbor.py):
         // as-set withdraw|accept, tunnel-encapsulation auto|filter|accept,
         // and enforce-first-as true|false below.
@@ -101,14 +105,50 @@ module exabgp {
         }
         // ExaBGP 6.0 first-AS check (f9bfb853b, grammar/tree/neighbor.py,
         // `boolean(True)`; bgp/message/update/collection.py
-        // _not_first_as_of_peer). No default here, so the migration sees only
-        // what the config states (migrate_receive_policy.go, applyFirstASPolicy).
-        leaf enforce-first-as {
-            type boolean;
+        // _not_first_as_of_peer). Flex syntax accepts bare flags and ExaBGP
+        // boolean spellings validated by parseExaBGPBool.
+        container enforce-first-as {
+            ze:syntax "flex";
             description "ExaBGP 6.0 neighbor switch for the RFC 4271 Section 6.3 check: true, ExaBGP's
                 default, withdraws an EBGP route whose AS_PATH does not start with the peer AS, and
                 false turns the check off. ExaBGP 4.2 and 5.0 have no such check and no such leaf.";
             ze:help "Withdraw an EBGP route whose first AS_PATH AS is not the peer AS.";
+        }
+
+        // ExaBGP 4.2/5.0/6.0 transport, TTL, MD5, RIB, and 6.0 session options
+        // (migrate_neighbor_options.go).
+        leaf connect { type zt:port; }
+        leaf listen { type zt:port; }
+        leaf outgoing-ttl { type string; }
+        leaf incoming-ttl { type string; }
+        container md5-base64 { ze:syntax "flex"; }
+        leaf rate-limit { type string; }
+        container adj-rib-in { ze:syntax "flex"; }
+        container adj-rib-out { ze:syntax "flex"; }
+        leaf source-interface { type string; }
+        leaf flow-validation {
+            type enumeration {
+                enum disable;
+                enum enable;
+                enum relaxed;
+            }
+        }
+        container route-target-filter { ze:syntax "flex"; }
+        container role {
+            leaf local { type string; }
+            leaf strict { type string; }
+            leaf add-meta { type string; }
+            leaf otc { type string; }
+        }
+        container confederation {
+            leaf identifier { type zt:asn; }
+            leaf members { ze:syntax "value-or-array"; type string; }
+        }
+        container tcp-ao {
+            leaf keyid { type uint8; }
+            leaf algorithm { type string; }
+            leaf password { type string; }
+            container base64 { ze:syntax "flex"; }
         }
 
         // Family block (ExaBGP uses space: "ipv4 unicast")
@@ -150,7 +190,6 @@ module exabgp {
         // A LOCAL address in ExaBGP: the session connects from it, and the MD5
         // key is set for the peer-address (migrate_md5_ip.go, applyMD5IP).
         leaf md5-ip { type zt:ip-address; }
-        leaf ttl-security { type uint16; }
         leaf local-link-local { type string; }
 
         // API block (ExaBGP-specific). ExaBGP takes an optional name after the

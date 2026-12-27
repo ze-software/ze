@@ -75,26 +75,22 @@ func applyReceivePolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) 
 // a per-peer basis." The migrated peer then keeps the routes its ExaBGP
 // neighbor kept.
 //
-// exabgp.yang types the leaf boolean, and the parser stores only "true" or
-// "false"; any other value is refused rather than read as either.
+// exabgp.yang declares enforce-first-as as a flex boolean container so bare
+// flags and ExaBGP boolean spellings parse into the tree; readExaBGPBool
+// validates the spelling and refuses any unrecognized word by name.
 func applyFirstASPolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) error {
-	value, ok := neighbor.Get(enforceFirstASLeaf)
+	enabled, present, err := readExaBGPBool(neighbor, enforceFirstASLeaf, ledger)
+	if err != nil {
+		return err
+	}
 	// refuse-by-default: guards applyReceivePolicy -- no line is ExaBGP's true, ze's default, so no leaf is written
-	if !ok {
+	if !present {
 		return nil
 	}
-	if value == configTrue {
-		ledger.markValue(neighbor, enforceFirstASLeaf)
-		return nil
-	}
-	if value == configFalse {
-		ledger.markValue(neighbor, enforceFirstASLeaf)
+	if !enabled {
 		peerSession(peer).Set(enforceFirstASLeaf, configFalse)
-		return nil
 	}
-	return fmt.Errorf("enforce-first-as %s: this neighbor cannot be migrated\n"+
-		"why: ExaBGP knows true and false\n"+
-		"fix: use enforce-first-as true or enforce-first-as false", value)
+	return nil
 }
 
 // applyASSetPolicy writes nothing for `as-set withdraw`, ExaBGP's default,

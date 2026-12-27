@@ -236,6 +236,17 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 		buf.WriteString("}\n")
 	}
 
+	// Write role container (RFC 9234 BGP Role: peer > role { import ...; strict ...; }).
+	if role := tree.GetContainer(roleContainer); role != nil {
+		buf.WriteString(indent)
+		buf.WriteString("role {\n")
+		if err := serializeTreeIndent(role, buf, indent+"\t", false); err != nil {
+			return err
+		}
+		buf.WriteString(indent)
+		buf.WriteString("}\n")
+	}
+
 	// Write behavior container (behavior > group-updates, manual-eor).
 	if behavior := tree.GetContainer("behavior"); behavior != nil {
 		buf.WriteString(indent)
