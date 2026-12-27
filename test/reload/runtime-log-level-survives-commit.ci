@@ -1,0 +1,66 @@
+# Test: runtime log levels set with `request log level` survive a live commit
+#
+# Question: when an operator runs `request log level` on a running daemon and
+#           then commits an unrelated configuration change through the SSH
+#           editor, does `show log levels` still report the runtime levels
+#           (including `disabled`)? A unit test in slogutil cannot prove the
+#           full commit and BGP reload pipeline preserves runtime overrides.
+#
+# Initial config: SSH server on $PORT and BGP router-id 1.2.3.4 with no custom
+#                 system log level (subsystems default to warn).
+# Live change:    set bgp.rpki to info and bgp.peer to disabled via
+#                 `request log level`, commit an unrelated `bgp router-id`
+#                 change via `commit now`, and inspect `show log levels`.
+# Expected:       `show log levels` reports `bgp.rpki: info` and
+#                 `bgp.peer: disabled` after the commit.
+#
+# VALIDATES: Runtime log levels set via `request log level` (including
+#            `disabled`) survive an unrelated configuration commit and reload.
+# PREVENTS: `refreshRegisteredLevels` during commit/reload wiping out
+#           `runtimeLevelOverrides` and resetting `bgp.rpki` to `warn`.
+option=storage:value=disk
+option=timeout:value=60s
+
+tmpfs=runtime-log-level-survives-commit.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT;
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+}
+EOF_CONF
+
+tmpfs=runtime-log-level-survives-commit.script:terminator=EOF_SCRIPT
+cli request log level bgp.rpki info
+has info
+cli request log level bgp.peer disabled
+has disabled
+cli show log levels | no-more | yaml
+has bgp.rpki: info
+has bgp.peer: disabled
+send set bgp router-id 1.2.3.5
+send commit now
+wait Session committed:
+cli show log levels | no-more | yaml
+hold 1 has bgp.rpki: info
+hold 1 has bgp.peer: disabled
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start runtime-log-level-survives-commit.conf:timeout=60s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT runtime-log-level-survives-commit.conf runtime-log-level-survives-commit.script:timeout=60s
+expect=exit:code=0

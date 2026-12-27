@@ -1252,6 +1252,84 @@ func TestSetLevelDisabledSilences(t *testing.T) {
 	}
 }
 
+// TestApplySystemLogConfigPreservesRuntimeOverrides verifies that levels set
+// via SetLevel survive ApplySystemLogConfig calls, while subsystems without a
+// runtime override still follow the applied configuration and RestoreLevel
+// returns a debugged subsystem to its configured level.
+//
+// VALIDATES: runtime levels (including "disabled") survive ApplySystemLogConfig
+// even when the config sets that subsystem's level, non-overridden subsystems
+// follow config updates, and RestoreLevel restores the configured level after a
+// config apply during a debug session.
+// PREVENTS: Commits or config loads wiping out `request log level` changes in
+// refreshRegisteredLevels.
+func TestApplySystemLogConfigPreservesRuntimeOverrides(t *testing.T) {
+	ResetLevelRegistry()
+	defer ResetLevelRegistry()
+	t.Cleanup(ResetSystemLogConfig)
+	resetEnvCache(
+		t,
+		"ze.log",
+		"ze.log.runtime.info",
+		"ze.log.runtime.disabled",
+		"ze.log.runtime.explicit",
+		"ze.log.runtime.follow",
+		"ze.log.runtime.debugged",
+	)
+
+	infoLog := Logger("runtime.info")
+	disabledLog := Logger("runtime.disabled")
+	explicitLog := Logger("runtime.explicit")
+	followLog := Logger("runtime.follow")
+	debugLog := Logger("runtime.debugged")
+
+	require.NoError(t, SetLevel("runtime.info", "info"))
+	require.NoError(t, SetLevel("runtime.disabled", "disabled"))
+	require.NoError(t, SetLevel("runtime.explicit", "info"))
+	require.NoError(t, SetLevel("runtime.debugged", "debug"))
+
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Level = "warn"
+	cfg.Subsystems = map[string]string{
+		"runtime.explicit": "err",
+		"runtime.follow":   "info",
+		"runtime.debugged": "info",
+	}
+	ApplySystemLogConfig(&cfg)
+
+	levels := ListLevels()
+	assert.Equal(t, "info", levels["runtime.info"])
+	assert.Equal(t, "info", EffectiveLevel("runtime.info"))
+	assert.True(t, infoLog.Enabled(context.Background(), slog.LevelInfo))
+	assert.False(t, infoLog.Enabled(context.Background(), slog.LevelDebug))
+
+	assert.Equal(t, levelDisabled, levels["runtime.disabled"])
+	assert.Equal(t, levelDisabled, EffectiveLevel("runtime.disabled"))
+	assert.False(t, disabledLog.Enabled(context.Background(), slog.LevelError))
+
+	// Explicit config change for a subsystem with a runtime override must not
+	// displace the runtime level until restart or another SetLevel.
+	assert.Equal(t, "info", levels["runtime.explicit"])
+	assert.True(t, explicitLog.Enabled(context.Background(), slog.LevelInfo))
+
+	// A subsystem with no runtime override follows the applied configuration.
+	assert.Equal(t, "info", levels["runtime.follow"])
+	assert.True(t, followLog.Enabled(context.Background(), slog.LevelInfo))
+	assert.False(t, followLog.Enabled(context.Background(), slog.LevelDebug))
+
+	// Debug session keeps debug across the commit, then RestoreLevel returns to
+	// the level configured by that commit.
+	assert.Equal(t, "debug", levels["runtime.debugged"])
+	assert.True(t, debugLog.Enabled(context.Background(), slog.LevelDebug))
+
+	RestoreLevel("runtime.debugged")
+	levels = ListLevels()
+	assert.Equal(t, "info", levels["runtime.debugged"])
+	assert.True(t, debugLog.Enabled(context.Background(), slog.LevelInfo))
+	assert.False(t, debugLog.Enabled(context.Background(), slog.LevelDebug))
+}
+
 // TestDefaultLoggerRegistered verifies Logger() with no env var registers at WARN.
 //
 // VALIDATES: Default (no env var) loggers are registered at WARN level.

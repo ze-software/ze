@@ -312,13 +312,19 @@ func refreshRegisteredLevels() {
 		if !ok {
 			return true
 		}
+		if ov, hasOverride := runtimeLevelOverrides.Load(name); hasOverride {
+			if override, ok := ov.(slog.Level); ok {
+				setSubsystemLevel(name, lv, override)
+				return true
+			}
+		}
 		lvl := DefaultLevel
 		if v := getLogEnv(name); v != "" {
 			if parsed, valid := parseLevel(v); valid {
 				lvl = parsed
 			}
 		}
-		lv.Set(lvl)
+		setSubsystemLevel(name, lv, lvl)
 		return true
 	})
 }

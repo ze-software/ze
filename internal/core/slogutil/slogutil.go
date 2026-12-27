@@ -223,7 +223,9 @@ const disabledLevel = slog.Level(math.MaxInt32)
 var levelRegistry sync.Map // map[string]*slog.LevelVar
 
 // runtimeLevelOverrides records levels explicitly changed via SetLevel so a
-// catalog-registered lazy logger picks up a pre-fire runtime override.
+// catalog-registered lazy logger picks up a pre-fire runtime override and
+// refreshRegisteredLevels preserves runtime levels across ApplySystemLogConfig
+// calls until changed again, cleared by RestoreLevel, or restart.
 var runtimeLevelOverrides sync.Map // map[string]slog.Level
 
 // filterRegistry tracks subsystem names to their *filterHandler for runtime filter changes.

@@ -96,9 +96,11 @@ ze cli -c "show log levels"                          # show current levels
 `disabled` silences the subsystem until a later `request log level` sets a
 level again. `show log levels` reports it as `disabled`, and a subsystem that
 started disabled through `ze.log.<subsystem>=disabled` is listed the same way,
-so the runtime command can enable it. A level set at runtime is lost on
-restart.
-<!-- source: internal/plugins/log/cmd/handlers.go -- log show/set RPCs; internal/core/slogutil/slogutil.go -- SetLevel, disabledLevel -->
+so the runtime command can enable it. A level set at runtime survives
+configuration commits and reloads, including when a commit changes that
+subsystem's configured level under `system { log { ... } }`, until another
+`request log level` changes it, a debug session clears it, or Ze restarts.
+<!-- source: internal/plugins/log/cmd/handlers.go -- log show/set RPCs; internal/core/slogutil/slogutil.go -- SetLevel, disabledLevel, runtimeLevelOverrides; internal/core/slogutil/system_config.go -- refreshRegisteredLevels; internal/core/slogutil/debug.go -- RestoreLevel -->
 
 A plugin's level also governs the ERROR line its panic guard writes when it
 contains a Ze defect, after every start of the plugin: `request log level ospf
@@ -159,7 +161,11 @@ each layer:
 4. Default: `warn`
 
 Normal cross-layer overrides (`CLI > env`, `CLI > config`, `env > config`) log
-an informational `INFO` line and raise no warning.
+an informational `INFO` line and raise no warning. At runtime, `request log
+level <subsystem> <level>` overrides the resolved level for that subsystem
+across commits and reloads until changed again, cleared by a debug session, or
+Ze restarts.
+<!-- source: internal/core/slogutil/system_config.go -- applyLogSetting, refreshRegisteredLevels; internal/core/slogutil/slogutil.go -- SetLevel, runtimeLevelOverrides; internal/core/slogutil/debug.go -- RestoreLevel -->
 
 ## Outputs
 
