@@ -3943,24 +3943,44 @@ VPP functional tests are outside the default release gate. Run them with:
 The suite uses the compiled Go VPP API stub. Each test gets a fresh Unix socket,
 so it needs no DPDK, vfio, root, or Python helper. The stub retains stateful
 inventory for loopbacks (including `sw_interface_set_mac_address` updates), VLAN sub-interfaces (`create_vlan_subif` / `delete_subif`,
-refusing admin-up while the parent is down), IPIP tunnels (`ipip_add_tunnel`,
-`ipip_del_tunnel`, `ipip_tunnel_dump`), the five ACL messages
-(`acl_add_replace`, `acl_del`, `acl_dump`, `acl_interface_list_dump`,
-`acl_interface_set_acl_list`), IP tables seeded with default IPv4 table 0 and
-IPv6 table 0 (`ip_table_add_del`, `ip_table_dump`), and stateful SRv6 policies
-and steering (`sr_policy_add`, `sr_policy_del`, `sr_policies_dump`,
-`sr_steering_add_del`, `sr_steering_pol_dump`). It clears per-interface ACL
-bindings when an interface is deleted, answers `classify_table_ids` with an
-empty table list, enforces VPP SRv6 error codes (`-2` missing, `-12` duplicate
-or steered policy, `-13` missing FIB table), streams sorted dump replies before
-`control_ping_reply`, and logs structured JSONL request fields for each SRv6
-and IP table mutation.
+refusing admin-up while the parent is down), IPIP tunnels (`ipip_add_tunnel`, `ipip_del_tunnel`, `ipip_tunnel_dump`), the
+ACL and stats-counter messages (`acl_add_replace`, `acl_del`, `acl_dump`,
+`acl_interface_list_dump`, `acl_interface_set_acl_list`,
+`acl_stats_intf_counters_enable`), IP tables seeded with default IPv4 table 0
+and IPv6 table 0 (`ip_table_add_del`, `ip_table_dump`), IP routes and neighbors
+(`ip_route_add_del`, `ip_route_add_del_v2`, `ip_route_v2_dump`,
+`ip_route_lookup_v2`, `ip_neighbor_add_del`, `ip_neighbor_dump`), stateful SRv6
+policies and steering (`sr_policy_add`, `sr_policy_del`, `sr_policies_dump`,
+`sr_steering_add_del`, `sr_steering_pol_dump`), interface event subscriptions
+(`want_interface_events` pushing `sw_interface_event`), tunnels and LCP
+(`gre_tunnel_*`, `vxlan_add_del_tunnel_v3`, `vxlan_tunnel_v2_dump`, `wireguard_interface_*`,
+`wireguard_peer_*`, `sw_interface_span_enable_disable`, `lcp_itf_pair_*`,
+`add_node_next`), QoS/policing/classify/feature/uRPF (`policer_*`,
+`classify_*`, `feature_*`, `qos_*`, `urpf_*`), NAT44-ED (`nat44_*`), and
+Bond/LACP/L2/IPsec/PPPoE/VRRP (`bond_*`, `bridge_domain_*`,
+`sw_interface_set_l2_bridge`, `ipsec_*`, `pppoe_*`, `vrrp_vr_*`). WireGuard and
+IPsec private/preshared/crypto/integrity key bytes are redacted from the stub's
+JSONL log. Pass `--strict` to exit non-zero on shutdown if any request hit the
+generic fallback rather than an explicit handler. `./le repo check`
+(`checkVPPStubParity`) walks all `api.RequestMessage` structs constructed under
+`internal/` (outside tests and `le`) and fails if any lacks a stub handler or
+binapi import under `internal/test/cli`.
 <!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub, runVPPStub -->
 <!-- source: internal/test/cli/cmd_vpp_stub_acl.go -- vppStubACLTable, serveACLDump -->
 <!-- source: internal/test/cli/cmd_vpp_stub_interfaces.go -- vppStubInterfaceTable.mutate, serveInterfaceDump -->
 <!-- source: internal/test/cli/cmd_vpp_stub_srv6.go -- vppStubSRv6Table, serveSRv6Dump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_routes.go -- vppStubRouteTable, serveRouteOrNeighborDump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_tunnels.go -- vppStubTunnelTable, serveTunnelDump, serveLCPPairGetV2 -->
+<!-- source: internal/test/cli/cmd_vpp_stub_traffic_nat.go -- vppStubTrafficTable, serveTrafficDump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_nat44.go -- vppStubNAT44Table, serveNAT44Dump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_protocols.go -- vppStubProtocolTable, serveProtocolDump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_ipsec_pppoe_vrrp.go -- vppStubProtocolTable.ipsecSADAddDel, vppStubProtocolTable.pppoeAddDelSession, vppStubProtocolTable.vrrpVRAddDel, serveIPsecPPPoEVRRPDump -->
+<!-- source: internal/le/repo/vpp_stub_parity.go -- checkVPPStubParity -->
+<!-- test: internal/test/cli/cmd_vpp_stub_test.go TestVPPStubRoutesAndInterfaceEvents -->
 <!-- test: internal/test/cli/cmd_vpp_stub_acl_test.go TestVPPStubACLRoundTripAndLogging, TestVPPStubACLEdgeCasesAndInterfaceDeleteCleanup, TestVPPStubVLANSubifIPIPAndClassifyTableIDs -->
 <!-- test: internal/test/cli/cmd_vpp_stub_srv6_test.go TestVPPStubSRv6PolicySteeringAndDump, TestVPPStubSRv6FaultInjectionAndMalformedBodies -->
+<!-- test: internal/test/cli/cmd_vpp_stub_protocols_test.go TestVPPStubTunnelsWireguardTrafficNAT44Protocols -->
+<!-- test: internal/le/repo/vpp_stub_parity_test.go TestVPPStubParityFailsOnMissingAndIgnoresNonRequest -->
 <!-- source: internal/test/cli/cmd_vpp.go -- CmdVpp -->
 
 To inject deterministic VPP faults per message, start the stub with `--inject`:
@@ -3973,14 +3993,18 @@ To inject deterministic VPP faults per message, start the stub with `--inject`:
   the stub reads that request, writes it to its log with `"refused": true`,
   makes no change, and replies with `VNET_API_ERROR_UNSPECIFIED` (`-1`) encoded
   in that message's registered `<message>_reply` layout.
+- `--inject <message>:retval=<N>:after=<K>[:while=<path>]`: answers the first `K` calls normally,
+  and starting on call `K+1` refuses with `int32` error code `N` and
+  logs `"refused": true` with `"retval": N` until shutdown or trigger removal.
 
-Remove the file and the stub answers normally again. Repeat `--inject` for
+Remove the file and the stub answers normally again (use `while=` triggers
+when recovery is tested). Repeat `--inject` for
 another message. The stub refuses to start on a message it does not know, on one
 without a `<message>_reply` (a dump ends with a ping the stub answers, so a
-silent dump reads as an empty one), or on a `:refuse` target whose reply carries
+silent dump reads as an empty one), or on a `:refuse` or `:retval=` target whose reply carries
 no `Retval` field.
-<!-- source: internal/test/cli/cmd_vpp_stub_inject.go -- vppStubSilence, refusalReplyBody -->
-<!-- test: internal/test/cli/cmd_vpp_stub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake -->
+<!-- source: internal/test/cli/cmd_vpp_stub_inject.go -- vppStubSilence, parseVPPStubRetvalAfterFault, refusalReplyBody, refusalReplyBodyWithRetval -->
+<!-- test: internal/test/cli/cmd_vpp_stub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake, TestVPPStubStrictAndRetvalAfterInjection -->
 
 Three tests of the plugin suite use it: `vpp-wedged-fib-reports`,
 `vpp-wedged-static-reports` and `vpp-wedged-iface-commit-reports`. Each sets the
@@ -4041,6 +4065,27 @@ SIGHUP removing `mac { address }` on `lo1` to prove `sw_interface_set_mac_addres
 and `show interface | json` restore `lo1` to its derived MAC.
 <!-- source: internal/test/fixture/vpp_loopback_mac_fixture.go -- vppLoopbackMACDriver -->
 <!-- test: internal/test/cli/cmd_vpp_stub_test.go TestVPPStubSetMACAddress -->
+
+Twelve `option=needs-linux` functional scenarios in `test/vpp/` (required by
+Linux `SO_PEERPIDFD` + `pidfs` validation on VPP API sockets in
+`internal/component/vpp/process_peer_other.go`) exercise the remaining stub
+surface end to end with `--strict` validation:
+- `vpp-iface-loopback`, `vpp-iface-tunnel`, `vpp-iface-wireguard` (key-redacted
+  log verification), `vpp-iface-mirror-lcp`, and `vpp-iface-monitor-event`
+  (`want_interface_events` -> `sw_interface_event`)
+- `vpp-fib-withdraw` (paired with `ze-peer` `option=update:value=withdraw-route:prefix=...[:after-file=...]`),
+  `vpp-restart`, `vpp-route-dump`, and `vpp-fault-injection`
+  (`--inject <msg>:retval=<N>:after=<K>`)
+- `vpp-traffic-apply`, `vpp-firewall-acl-nat`, and `vpp-traffic-reply-timeout`
+  (accepted-but-unanswered `policer_add_del` reply timeout while VPP keepalives
+  and CLI remain responsive, followed by clean recovery on trigger removal)
+<!-- source: internal/test/fixture/register_vpp_stub_scenarios.go -- init -->
+<!-- source: internal/test/fixture/vpp_fixture_stub_iface.go -- vppIfaceLoopbackStubDriver, vppIfaceTunnelStubDriver, vppIfaceWireguardStubDriver, vppIfaceMirrorLCPStubDriver, vppIfaceMonitorEventStubDriver -->
+<!-- source: internal/test/fixture/vpp_fixture_stub_routing.go -- vppFibWithdrawStubDriver, vppRestartStubDriver, vppRouteDumpStubDriver, vppFaultInjectionStubDriver -->
+<!-- source: internal/test/fixture/vpp_fixture_stub_dataplane.go -- vppTrafficApplyStubDriver, vppFirewallACLNATStubDriver, vppTrafficReplyTimeoutStubDriver -->
+<!-- source: internal/test/peer/peer.go -- Peer.flushReadyWithdrawals -->
+<!-- test: internal/test/peer/withdraw_route_test.go TestPeerWithdrawRoute -->
+<!-- test: internal/test/cli/cmd_peer_test.go TestPeerWithdrawRouteReachesConfig -->
 
 Real-daemon evidence uses `./le test deployment vpp`. It starts VPP in Docker
 and checks FIB, traffic, MPLS, IKE/IPsec, and VPP telemetry stat-groups

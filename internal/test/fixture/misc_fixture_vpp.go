@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -645,33 +646,27 @@ func assertNoUnhandledVPPStub(logPath string) error {
 
 // vppWaitLogEntry polls logPath until an entry matches predicate, propagating
 // any log read error rather than masking it as a timeout.
-func vppWaitLogEntry(ctx context.Context, logPath string, percent int, delay time.Duration, fallback int, predicate func(plugin16VPPEntry) bool) (plugin16VPPEntry, bool, error) {
-	var matched plugin16VPPEntry
+func vppWaitLogEntry(ctx context.Context, logPath string, percent, fallback int, predicate func(plugin16VPPEntry) bool) (bool, error) {
+	const pollDelay = 100 * time.Millisecond
 	var readErr error
-	found := Poll(ctx, WaitAttempts(percent, delay, fallback), delay, func() bool {
+	found := Poll(ctx, WaitAttempts(percent, pollDelay, fallback), pollDelay, func() bool {
 		entries, err := plugin16ReadVPPLog(logPath)
 		if err != nil {
 			readErr = err
 			return true
 		}
-		for _, entry := range entries {
-			if predicate(entry) {
-				matched = entry
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(entries, predicate)
 	})
 	if readErr != nil {
-		return plugin16VPPEntry{}, false, readErr
+		return false, readErr
 	}
-	return matched, found, nil
+	return found, nil
 }
 
 // vppWaitConnected waits for both sockclnt_create in the stub log and
 // "GoVPP connected" in ze's stderr output.
 func vppWaitConnected(ctx context.Context, ze *fixtureProcess, logPath string) error {
-	_, seen, err := vppWaitLogEntry(ctx, logPath, 20, 100*time.Millisecond, 100, func(entry plugin16VPPEntry) bool {
+	seen, err := vppWaitLogEntry(ctx, logPath, 20, 100, func(entry plugin16VPPEntry) bool {
 		return entry.Message == vppMsgConnect
 	})
 	if err != nil {

@@ -990,7 +990,9 @@ expectations.
 | `send-default-route` | none | Send one UPDATE for `0.0.0.0/32` via `192.0.2.1`, an address no test host holds, so the route passes the RFC 4271 Section 6.3 next-hop check |
 | `send-route` | `prefix`, `origin-as`, `next-hop`, and optionally `as-path`, `as-set`, `originator-id`, `cluster-list`, `label` | Send one UPDATE for one prefix. Repeat the line for more |
 | `send-bulk` | `prefix`, `count`, `next-hop`, and optionally `max-msg`, `eor` | Generate `count` sequential prefixes from `prefix` and send them as whole BGP messages |
-<!-- source: internal/test/peer/expect_keys.go -- peerValueArms "update"; internal/test/peer/expect.go -- parseBulkSpec -->
+| `withdraw-route` | `prefix`, and optionally `after-file` | Withdraw one IPv4 or IPv6 CIDR prefix immediately after OPEN (or once `after-file` appears). Repeat the line for more |
+<!-- source: internal/test/peer/expect_keys.go -- peerValueArms "update"; internal/test/peer/expect.go -- parseBulkSpec, parseWithdrawRoute -->
+<!-- source: internal/test/peer/peer.go -- Peer.flushReadyWithdrawals -->
 
 `send-default-route` and `send-route` build the AS_PATH that a real speaker
 sends. On an eBGP session, where ze-peer's OPEN AS differs from ze's, the path

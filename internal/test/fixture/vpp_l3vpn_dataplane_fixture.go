@@ -107,7 +107,7 @@ func vppL3VPNDataplaneDriver(ctx context.Context, args []string) error {
 	// [100, 200] labels; this also proves fib-vpp's VPP writer and mplsBackend
 	// are open before we trigger the (mpls-fib, entry) VRF OpPop emit.
 	wantLabels := []int{int(l3vpnTransportLabel), int(l3vpnVPNLabel)}
-	_, pushSeen, err := vppWaitLogEntry(ctx, logPath, 30, 100*time.Millisecond, 150, func(entry plugin16VPPEntry) bool {
+	pushSeen, err := vppWaitLogEntry(ctx, logPath, 30, 150, func(entry plugin16VPPEntry) bool {
 		return vppEntryIsVRFStackedPush(entry, l3vpnVPPTable, l3vpnVRFFECPrefix, wantLabels)
 	})
 	if err != nil {
