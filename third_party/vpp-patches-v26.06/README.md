@@ -169,7 +169,7 @@ enables `-DVPP_PPPOE_FRAME_TESTS=ON` and `-DVPP_BUILD_NATIVE_ONLY=ON`, checks
 that `build/bin/test_crc32c_scalar` exits zero with exact output
 `VPP CRC32C scalar helpers: 29 cases passed`, then applies `ze/*.patch` and
 incrementally rebuilds. `ARG VPP_PLUGINS=""` restricts built plugins when set
-(for example `af_packet,linux-cp,policer,pppoe`); when empty, CMake builds
+(for example `af_packet,linux_cp,policer,pppoe`); when empty, CMake builds
 every plugin the installed libraries allow. `ARG VPP_PROOF_VARIANT=baseline`
 selects `baseline` or `missing-frame-metadata` (which applies
 `proof/missing-frame-metadata.diff`, checks the `MUTATION-APPLIED` marker, and

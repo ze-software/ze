@@ -1,7 +1,7 @@
 # Unified patched FD.io VPP v26.06 image for the deployment run and PPPoE
 # mechanism lab (README.md). No DPDK is installed, so the dpdk plugin that
 # patch 0107 changes is not compiled. Pass VPP_PLUGINS to restrict plugins
-# (e.g. af_packet,linux-cp,policer,pppoe); leave empty to build every plugin
+# (e.g. af_packet,linux_cp,policer,pppoe); leave empty to build every plugin
 # the installed libraries allow. Not Ze's appliance or DPDK package.
 FROM ubuntu:24.04 AS build
 

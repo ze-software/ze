@@ -23,7 +23,7 @@ func TestVPPProofVariantSelectsSeparateImage(t *testing.T) {
 	if builder.build.Tag != MetadataImageName {
 		t.Fatalf("mutant would replace baseline tag: %q", builder.build.Tag)
 	}
-	if !slices.Equal(builder.build.BuildArgs, []string{"VPP_PLUGINS=af_packet,linux-cp,policer,pppoe", "VPP_PROOF_VARIANT=missing-frame-metadata"}) {
+	if !slices.Equal(builder.build.BuildArgs, []string{"VPP_PLUGINS=af_packet,linux_cp,policer,pppoe", "VPP_PROOF_VARIANT=missing-frame-metadata"}) {
 		t.Fatalf("mutation argument = %q", builder.build.BuildArgs)
 	}
 	if report.ProofVariant != metadataVariantName {
@@ -56,7 +56,7 @@ func TestVPPProofVariantPreservesBaselineRecipe(t *testing.T) {
 	if builds[0].Tag != ImageName {
 		t.Fatal("resolving the mutant changed the baseline tag")
 	}
-	if !slices.Equal(builds[0].BuildArgs, []string{"VPP_PLUGINS=af_packet,linux-cp,policer,pppoe"}) {
+	if !slices.Equal(builds[0].BuildArgs, []string{"VPP_PLUGINS=af_packet,linux_cp,policer,pppoe"}) {
 		t.Fatalf("baseline build args = %q, want only PPPoE lab VPP_PLUGINS", builds[0].BuildArgs)
 	}
 }

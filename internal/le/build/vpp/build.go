@@ -67,7 +67,7 @@ func imageRecipe(context interoplab.ImageContext) interoplab.ImageBuild {
 	return interoplab.ImageBuild{
 		Name: ImageName, Tag: ImageName,
 		Dockerfile: filepath.Join(directory, "Dockerfile"), Context: directory,
-		BuildArgs: []string{"VPP_PLUGINS=af_packet,linux-cp,policer,pppoe"},
+		BuildArgs: []string{"VPP_PLUGINS=af_packet,linux_cp,policer,pppoe"},
 		// Suite callers need the compiler diagnostics the build action retains.
 		Progress: os.Stderr,
 		// The recipe sizes its compile jobs to the Docker host's cores and
