@@ -333,8 +333,9 @@ type LGEndpointPlanInput struct {
 
 // LGBinding is one servable looking-glass endpoint with its resolved protocol.
 type LGBinding struct {
-	Addr string
-	TLS  bool
+	Addr     string
+	Instance string
+	TLS      bool
 }
 
 // LGUnservable is one described endpoint that cannot be served, carrying both
@@ -342,9 +343,10 @@ type LGBinding struct {
 // doctor-lg-tls-unservable for certificate/store failures, or
 // doctor-storage-unavailable for inspection errors) and its operator error.
 type LGUnservable struct {
-	Addr    string
-	Code    string
-	Problem *opererr.Error
+	Addr     string
+	Instance string
+	Code     string
+	Problem  *opererr.Error
 }
 
 // LGEndpointNotice is a non-blocking informational finding for a detached
@@ -398,6 +400,7 @@ func PlanLGEndpoints(in LGEndpointPlanInput) LGTransportPlan {
 	plan := LGTransportPlan{Bindings: make([]LGBinding, 0, len(in.Servers))}
 	for _, srv := range in.Servers {
 		addr := srv.Listen()
+		inst := srv.Instance
 		loopback := network.ListenAddrIsLoopback(addr)
 		nonLoopbackCred := credMode && !loopback
 
@@ -405,41 +408,44 @@ func PlanLGEndpoints(in LGEndpointPlanInput) LGTransportPlan {
 		case LGServerTLSOff:
 			if nonLoopbackCred {
 				plan.Unservable = append(plan.Unservable, LGUnservable{
-					Addr:    addr,
-					Code:    diagnostic.CodeConfigLGInvalid,
-					Problem: LGPlaintextExposureRefusal(addr, in.AuthMode),
+					Addr:     addr,
+					Instance: inst,
+					Code:     diagnostic.CodeConfigLGInvalid,
+					Problem:  LGPlaintextExposureRefusal(addr, in.AuthMode),
 				})
 				continue
 			}
-			plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: false})
+			plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: false})
 
 		case LGServerTLSRequired:
 			if namedCert {
 				if namedUnpresentable {
 					plan.Unservable = append(plan.Unservable, LGUnservable{
-						Addr:    addr,
-						Code:    CodeDoctorLGTLSUnservable,
-						Problem: LGCertificateUnpresentable(addr, in.CertName, in.CertProblem),
+						Addr:     addr,
+						Instance: inst,
+						Code:     CodeDoctorLGTLSUnservable,
+						Problem:  LGCertificateUnpresentable(addr, in.CertName, in.CertProblem),
 					})
 					continue
 				}
-				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: true})
+				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: true})
 				continue
 			}
 			if hasStore {
-				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: true})
+				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: true})
 				continue
 			}
 			if storeInspectErr {
 				plan.Unservable = append(plan.Unservable, LGUnservable{
-					Addr:    addr,
-					Code:    diagnostic.CodeDoctorStorageUnavailable,
-					Problem: LGStoreInspectFailureRefusal(addr, in.Target.InspectErr),
+					Addr:     addr,
+					Instance: inst,
+					Code:     diagnostic.CodeDoctorStorageUnavailable,
+					Problem:  LGStoreInspectFailureRefusal(addr, in.Target.InspectErr),
 				})
 				continue
 			}
 			if storeUnknown {
-				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: true})
+				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: true})
 				plan.Notices = append(plan.Notices, LGEndpointNotice{
 					Addr:     addr,
 					Code:     diagnostic.CodeConfigLGInvalid,
@@ -449,38 +455,41 @@ func PlanLGEndpoints(in LGEndpointPlanInput) LGTransportPlan {
 				continue
 			}
 			plan.Unservable = append(plan.Unservable, LGUnservable{
-				Addr:    addr,
-				Code:    CodeDoctorLGTLSUnservable,
-				Problem: LGTLSNeedsCertificate(addr, !nonLoopbackCred),
+				Addr:     addr,
+				Instance: inst,
+				Code:     CodeDoctorLGTLSUnservable,
+				Problem:  LGTLSNeedsCertificate(addr, !nonLoopbackCred),
 			})
 
 		case LGServerTLSInherited:
 			if namedCert {
 				if namedUnpresentable {
 					plan.Unservable = append(plan.Unservable, LGUnservable{
-						Addr:    addr,
-						Code:    CodeDoctorLGTLSUnservable,
-						Problem: LGCertificateUnpresentable(addr, in.CertName, in.CertProblem),
+						Addr:     addr,
+						Instance: inst,
+						Code:     CodeDoctorLGTLSUnservable,
+						Problem:  LGCertificateUnpresentable(addr, in.CertName, in.CertProblem),
 					})
 					continue
 				}
-				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: true})
+				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: true})
 				continue
 			}
 			if hasStore {
-				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: true})
+				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: true})
 				continue
 			}
 			if storeInspectErr {
 				plan.Unservable = append(plan.Unservable, LGUnservable{
-					Addr:    addr,
-					Code:    diagnostic.CodeDoctorStorageUnavailable,
-					Problem: LGStoreInspectFailureRefusal(addr, in.Target.InspectErr),
+					Addr:     addr,
+					Instance: inst,
+					Code:     diagnostic.CodeDoctorStorageUnavailable,
+					Problem:  LGStoreInspectFailureRefusal(addr, in.Target.InspectErr),
 				})
 				continue
 			}
 			if storeUnknown {
-				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: true})
+				plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: true})
 				if nonLoopbackCred {
 					plan.Notices = append(plan.Notices, LGEndpointNotice{
 						Addr:     addr,
@@ -495,14 +504,15 @@ func PlanLGEndpoints(in LGEndpointPlanInput) LGTransportPlan {
 			// open mode and loopback keep the existing warned HTTP downgrade.
 			if nonLoopbackCred {
 				plan.Unservable = append(plan.Unservable, LGUnservable{
-					Addr:    addr,
-					Code:    diagnostic.CodeConfigLGInvalid,
-					Problem: LGInheritedNoStoreExposureRefusal(addr, in.AuthMode),
+					Addr:     addr,
+					Instance: inst,
+					Code:     diagnostic.CodeConfigLGInvalid,
+					Problem:  LGInheritedNoStoreExposureRefusal(addr, in.AuthMode),
 				})
 				continue
 			}
 			plan.Downgraded = append(plan.Downgraded, addr)
-			plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, TLS: false})
+			plan.Bindings = append(plan.Bindings, LGBinding{Addr: addr, Instance: inst, TLS: false})
 
 		case LGServerTLSUnspecified:
 			panic("BUG: looking-glass listener " + addr + " built with no tls state")

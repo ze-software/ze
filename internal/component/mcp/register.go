@@ -34,6 +34,10 @@ func init() {
 	if err := config.RegisterServiceBlock("environment/mcp/server[*]", "MCP server listener"); err != nil {
 		panic("BUG: mcp: listener block registration: " + err.Error())
 	}
+	// The MCP server binds each listener to the VRF device of its instance and
+	// serves 127.0.0.1 only unless bind-remote is true (AC-13).
+	config.RegisterListenerInstances("mcp")
+	config.RegisterListenerLoopbackClamp("mcp", mcpLoopbackClamp)
 
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
 		Name:    "mcp-oauth-source-address",
@@ -62,6 +66,18 @@ func init() {
 		panic("BUG: mcp doctor check registration refused: " + err.Error())
 	}
 	registerMCPMetrics()
+}
+
+// mcpLoopbackClamp reports that environment mcp serves 127.0.0.1 only unless
+// bind-remote is true, so named network instances refuse MCP entries without
+// bind-remote true (AC-13).
+func mcpLoopbackClamp(serviceTree *config.Tree) (clamped bool, reason, fix string) {
+	if serviceTree != nil {
+		if v, ok := serviceTree.Get("bind-remote"); ok && v == "true" {
+			return false, "", ""
+		}
+	}
+	return true, "environment mcp serves 127.0.0.1 only without bind-remote true", "set environment mcp bind-remote true"
 }
 
 // mcpListenerCandidatesFromTree returns each declared environment mcp server

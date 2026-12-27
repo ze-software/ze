@@ -59,6 +59,44 @@ func listenerInstancesFor(serviceName string) bool {
 	return ok
 }
 
+// ListenerLoopbackClamp reports whether a service's configuration container
+// forces every server entry to bind on loopback (127.0.0.1) regardless of the
+// entry's written ip leaf (for example, web with `insecure true` or MCP without
+// `bind-remote true`). When clamped is true, reason explains why the service
+// serves loopback only and fix names the command that lifts the clamp.
+type ListenerLoopbackClamp func(serviceTree *Tree) (clamped bool, reason, fix string)
+
+var (
+	listenerLoopbackClampsMu sync.RWMutex
+	listenerLoopbackClamps   = map[string]ListenerLoopbackClamp{}
+)
+
+// RegisterListenerLoopbackClamp records a service-owned predicate reporting
+// when its container forces every server entry to bind on loopback. Passing nil
+// removes any previous registration for serviceName. Safe for concurrent use.
+func RegisterListenerLoopbackClamp(serviceName string, fn ListenerLoopbackClamp) {
+	listenerLoopbackClampsMu.Lock()
+	defer listenerLoopbackClampsMu.Unlock()
+	if fn == nil {
+		delete(listenerLoopbackClamps, serviceName)
+		return
+	}
+	listenerLoopbackClamps[serviceName] = fn
+}
+
+// ListenerLoopbackClamped checks whether serviceName's registered loopback
+// clamp forces entries under serviceTree to bind on loopback. Safe for
+// concurrent use.
+func ListenerLoopbackClamped(serviceName string, serviceTree *Tree) (clamped bool, reason, fix string) {
+	listenerLoopbackClampsMu.RLock()
+	fn := listenerLoopbackClamps[serviceName]
+	listenerLoopbackClampsMu.RUnlock()
+	if fn == nil {
+		return false, "", ""
+	}
+	return fn(serviceTree)
+}
+
 // InstanceName is the network instance the socket opens in, "default" for an
 // endpoint that names none.
 func (e ListenerEndpoint) InstanceName() string {

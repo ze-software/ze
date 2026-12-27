@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -123,10 +124,10 @@ func endpointsToAPIListen(endpoints []vrfnet.Endpoint) []zeconfig.APIListenConfi
 	for _, ep := range endpoints {
 		host, port, err := net.SplitHostPort(ep.Address())
 		if err != nil {
-			out = append(out, zeconfig.APIListenConfig{Host: ep.Address()})
+			out = append(out, zeconfig.APIListenConfig{Host: ep.Address(), Instance: ep.Device()})
 			continue
 		}
-		out = append(out, zeconfig.APIListenConfig{Host: host, Port: port})
+		out = append(out, zeconfig.APIListenConfig{Host: host, Port: port, Instance: ep.Device()})
 	}
 	return out
 }
@@ -154,6 +155,7 @@ type apiBuildInputs struct {
 	Server     *pluginserver.Server
 	Store      storage.Storage
 	ConfigPath string
+	Follower   *vrffollow.Follower
 
 	// Authentication returns one accepted API credential and authorization
 	// generation per request. Reload swaps its backing state atomically.

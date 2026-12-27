@@ -384,6 +384,28 @@ func endpointAddrs(endpoints []vrfnet.Endpoint) []string {
 	return out
 }
 
+// filterEndpointsByAllowed keeps endpoints whose address appears in allowed,
+// preserving each endpoint's network instance and original order.
+func filterEndpointsByAllowed(endpoints []vrfnet.Endpoint, allowed []string) []vrfnet.Endpoint {
+	if len(endpoints) == 0 {
+		return nil
+	}
+	if len(allowed) == 0 {
+		return nil
+	}
+	keep := make(map[string]struct{}, len(allowed))
+	for _, addr := range allowed {
+		keep[addr] = struct{}{}
+	}
+	out := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if _, ok := keep[ep.Address()]; ok {
+			out = append(out, ep)
+		}
+	}
+	return out
+}
+
 func asOperErr(err error, service string) *opererr.Error {
 	if oe, ok := errors.AsType[*opererr.Error](err); ok {
 		return oe

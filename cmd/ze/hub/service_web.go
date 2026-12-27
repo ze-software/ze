@@ -37,6 +37,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
@@ -44,6 +45,8 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -73,11 +76,13 @@ type webService struct {
 	stopped    chan struct{}
 	stopError  error
 	drainLimit time.Duration
-	// certStore and sanHint are what the web server's self-signed pair was
-	// loaded from at start. A reload that drops environment.web.certificate
-	// returns the listener to that pair through selfSignedSource. Nil and empty
-	// on a service no builder gave a store, which then refuses that reload.
+	// certStore, rawStore and sanHint are what the web server's self-signed
+	// pairs were loaded from at start. A reload that drops
+	// environment.web.certificate returns the listener to those pairs through
+	// selfSignedSource / selfSignedStoreFor. Nil and empty on a service no
+	// builder gave a store, which then refuses that reload.
 	certStore selfcert.CertStore
+	rawStore  storage.Storage
 	sanHint   string
 }
 
@@ -87,6 +92,18 @@ type webService struct {
 func (s *webService) selfSignedSource() (certStore selfcert.CertStore, listenAddr string) {
 	return s.certStore, s.sanHint
 }
+
+// selfSignedStoreFor returns the self-signed certificate store for scope
+// (instanceTLSUpdatable): default uses KeyWebCert/KeyWebKey and named
+// instances use per-instance keys under KeyWebInstanceCert/KeyWebInstanceKey.
+func (s *webService) selfSignedStoreFor(scope networkinstance.Scope) selfcert.CertStore {
+	if scope.IsDefault() && s.certStore != nil {
+		return s.certStore
+	}
+	return blobCertStoreForScope(s.rawStore, scope)
+}
+
+var _ instanceTLSUpdatable = (*webService)(nil)
 
 // webDrainLimit reserves the same share of the process teardown margin as SSH
 // model cleanup. It bounds the diagnostic, not the strict borrowed-store join.
@@ -157,6 +174,10 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 	// A local, not a write back into deps: buildServices hands one struct to
 	// every factory, so a rewritten field would reach the next one.
 	webAddrs := resolveWebListeners(true, deps.WebAddrs)
+	webEndpoints := deps.WebEndpoints
+	if len(webEndpoints) == 0 {
+		webEndpoints = network.DefaultInstanceEndpoints(webAddrs)
+	}
 	for _, svc := range deps.WebPortalServices {
 		zeweb.RegisterPortalService(zeweb.PortalService{Key: svc.Key, Title: svc.Title, Path: svc.Path, Icon: svc.Icon})
 	}
@@ -177,6 +198,8 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 		deps.WebArgumentTree,
 		deps.OperationalCommand,
 		webStartExtras{
+			endpoints:    webEndpoints,
+			follower:     deps.Follower,
 			streams:      deps.Streams,
 			sourceAccess: deps.WebSourceAccess,
 			liveVerify:   deps.WebLiveVerify,
@@ -194,6 +217,7 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 	// startWebServer returned a server, so deps.Store is set: it disables the
 	// web server without one. This is the store and the first address its
 	// self-signed pair came from, for a reload that drops the certificate name.
+	service.rawStore = deps.Store
 	service.certStore = &blobCertStore{store: deps.Store}
 	service.sanHint = webAddrs[0]
 	return service, nil
@@ -418,6 +442,8 @@ func wireEventRingToBroker(ring *pluginserver.EventRing, broker *zeweb.EventBrok
 // UI. It never decides who may log in; localUsersLive already carries them.
 // webStartExtras carries optional daemon-only wiring for startWebServer.
 type webStartExtras struct {
+	endpoints    []vrfnet.Endpoint
+	follower     *vrffollow.Follower
 	streams      plugin.CommandStreamHandlers
 	sourceAccess *sourceaccess.Policy
 	liveVerify   liveVerifyFunc
@@ -439,6 +465,10 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	}
 
 	listenAddrs = resolveWebListeners(true, listenAddrs)
+	endpoints := extra.endpoints
+	if len(endpoints) == 0 {
+		endpoints = network.DefaultInstanceEndpoints(listenAddrs)
+	}
 
 	powerUserNames := make([]string, 0, len(powerUsers))
 	for _, u := range powerUsers {
@@ -470,10 +500,14 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		}
 	}
 
-	// Persist the self-signed cert in zefs so browsers don't have to re-accept
-	// on every restart. A named certificate never reaches this store.
-	certStore := &blobCertStore{store: store}
-	certPEM, keyPEM, err := listenerTLSMaterial(certName, certStore, listenAddrs[0])
+	// Persist self-signed certs in zefs so browsers don't have to re-accept
+	// on every restart. Named network instances get per-instance self-signed
+	// certificates naming only their own addresses; a named PKI certificate
+	// never reaches these stores.
+	storeFor := func(scope networkinstance.Scope) selfcert.CertStore {
+		return blobCertStoreForScope(store, scope)
+	}
+	tlsMaterial, err := listenerInstanceTLSMaterial(certName, storeFor, endpoints, listenAddrs[0])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: web server disabled: TLS cert: %v\n", err)
 		return nil, nil, nil
@@ -499,10 +533,12 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	renderer.SetDecorators(decorators)
 
 	srv, err := zeweb.NewWebServer(zeweb.WebConfig{
-		ListenAddrs:  listenAddrs,
-		CertPEM:      certPEM,
-		KeyPEM:       keyPEM,
-		SourceAccess: extra.sourceAccess,
+		Listeners:     endpoints,
+		Follower:      extra.follower,
+		CertPEM:       tlsMaterial.defaultPair.CertPEM,
+		KeyPEM:        tlsMaterial.defaultPair.KeyPEM,
+		InstanceCerts: tlsMaterial.byInstance,
+		SourceAccess:  extra.sourceAccess,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: web server disabled: %v\n", err)
@@ -868,7 +904,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	defer readyCancel()
 	serveErrCh := make(chan error, 1)
 	go func() {
-		if serveErr := srv.ListenAndServe(context.Background()); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		if serveErr := srv.ListenAndServe(vrffollow.WithWait(context.Background())); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			slogutil.Logger("web.server").Error("web server error", "error", serveErr)
 			select {
 			case serveErrCh <- serveErr:
@@ -889,7 +925,9 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		return nil, nil, nil
 	}
 
-	fmt.Fprintf(os.Stderr, "web server listening on https://%s/\n", srv.Address())
+	for _, ep := range srv.Addresses() {
+		fmt.Fprintf(os.Stderr, "web server listening on https://%s/\n", ep)
+	}
 	managerOwned = false
 	return srv, broker, editorMgr
 }

@@ -30,10 +30,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -51,18 +51,34 @@ var serverLogger = slogutil.Logger("web.server")
 
 // WebConfig holds the configuration for creating a WebServer.
 type WebConfig struct {
-	// ListenAddrs is the list of addresses to bind (e.g., []string{"127.0.0.1:8443"}).
-	// At least one entry is required. Every entry becomes a separate listener
-	// on the same *http.Server; Shutdown closes all of them.
+	// ListenAddrs is the list of default-instance addresses to bind (e.g.,
+	// []string{"127.0.0.1:8443"}). Used when Listeners is empty.
 	ListenAddrs []string
 
-	// CertPEM is optional PEM-encoded certificate data.
-	// When set together with KeyPEM, certificate generation is skipped.
+	// Listeners is the list of network-instance-qualified endpoints to bind.
+	// When non-empty, Listeners takes precedence over ListenAddrs. Every entry
+	// becomes a separate listener on the same *http.Server; Shutdown closes all
+	// of them.
+	Listeners []vrfnet.Endpoint
+
+	// Follower tracks VRF devices for listeners in named network instances.
+	// Required whenever Listeners or Reconfigure includes a named instance.
+	Follower *vrffollow.Follower
+
+	// CertPEM is optional PEM-encoded certificate data for the default instance
+	// (or for every listener when InstanceCerts is empty, e.g., a named PKI
+	// certificate).
 	CertPEM []byte
 
-	// KeyPEM is optional PEM-encoded private key data.
-	// When set together with CertPEM, certificate generation is skipped.
+	// KeyPEM is optional PEM-encoded private key data paired with CertPEM.
 	KeyPEM []byte
+
+	// InstanceCerts holds per-instance self-signed certificates keyed by named
+	// network instance name. When non-empty, each named-instance listener
+	// serves its own certificate while default-instance listeners serve
+	// CertPEM/KeyPEM. Leave nil when serving a named PKI certificate on all
+	// listeners.
+	InstanceCerts map[string]selfcert.PEMPair
 
 	// Logger is the structured logger for the web server.
 	// If nil, the package-level web logger is used.
@@ -76,33 +92,37 @@ type WebConfig struct {
 // WebServer is the HTTPS web server.
 // Routes are registered via HandleFunc before calling ListenAndServe.
 // Callers MUST call Shutdown to release resources when the server is no longer needed.
-// ListenAndServe binds every address in WebConfig.ListenAddrs before any
-// serve goroutine starts; if ANY bind fails the already-bound listeners are
-// closed and ListenAndServe returns the error.
+// ListenAndServe binds every configured endpoint before any serve goroutine
+// starts; if ANY bind fails the already-bound listeners are closed and
+// ListenAndServe returns the error.
 type WebServer struct {
 	mux       *http.ServeMux
 	tlsConfig *tls.Config
-	// configured holds the addresses passed in by the caller, in the original
-	// order. Used at bind time.
-	configured []string
-	// bound holds the actual listen addresses once ListenAndServe has bound
+	follower  *vrffollow.Follower
+	// openSocket opens a raw socket on a VRF device (or default when empty).
+	// Production uses vrfnet.Listen; tests may replace it before serving.
+	openSocket webSocketOpener
+	// configured holds the endpoints passed in by the caller, in original order.
+	configured []vrfnet.Endpoint
+	// bound holds the actual bound endpoints once ListenAndServe has bound
 	// them. For port 0 this differs from configured. Populated under mu.
-	bound []string
-	// listeners maps each bound address to its source-access-wrapped listener.
-	// Populated by ListenAndServe, updated by Reconfigure. Protected by mu.
-	listeners    map[string]*sourceaccess.Listener
+	bound []vrfnet.Endpoint
+	// listeners maps each bound endpoint (instance + address) to its
+	// source-access-wrapped listener. Populated by ListenAndServe, updated by
+	// Reconfigure. Protected by mu.
+	listeners    map[vrfnet.Endpoint]*sourceaccess.Listener
 	sourceAccess atomic.Pointer[sourceaccess.Policy]
 	accessCounts sourceaccess.Counters
-	mu           sync.RWMutex  // protects bound, listeners, and stopped
+	mu           sync.RWMutex  // protects bound, configured, listeners, and stopped
 	ready        chan struct{} // closed once every listener is bound
 	stopped      bool          // set by Shutdown; Reconfigure checks this
 	logger       *slog.Logger
 	server       *http.Server
-	// cert is the certificate every handshake serves. tls.Config.GetCertificate
-	// reads it per handshake rather than per listener, so UpdateTLSCertificate
-	// rotates the served material without touching a bound listener. Never nil
-	// after NewWebServer returns.
-	cert          atomic.Pointer[tls.Certificate]
+	// certs holds the certificate set every handshake reads per connection.
+	// Named certificates store a single primary cert with nil byInstance;
+	// self-signed multi-instance deployments store one cert per instance.
+	// Never nil after NewWebServer returns.
+	certs         atomic.Pointer[webCertSet]
 	requests      requestOwners
 	shutdownOnce  sync.Once
 	shutdownError error
@@ -110,16 +130,12 @@ type WebServer struct {
 }
 
 // NewWebServer creates a new WebServer from the given configuration.
-// It requires TLS material (CertPEM and KeyPEM) to be present in cfg, and
-// at least one entry in cfg.ListenAddrs.
-// Use selfcert.LoadOrGenerateCert to obtain PEM data from a CertStore before
-// calling NewWebServer.
+// It requires TLS material (CertPEM/KeyPEM and/or InstanceCerts) and at least
+// one configured endpoint in cfg.Listeners or cfg.ListenAddrs.
 func NewWebServer(cfg WebConfig) (*WebServer, error) {
-	if len(cfg.ListenAddrs) == 0 {
-		return nil, errWebServerAtLeastOneListen
-	}
-	if slices.Contains(cfg.ListenAddrs, "") {
-		return nil, errWebServerListenAddressMustNot
+	configured, err := resolveWebConfigEndpoints(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	log := cfg.Logger
@@ -127,29 +143,31 @@ func NewWebServer(cfg WebConfig) (*WebServer, error) {
 		log = serverLogger
 	}
 
-	if len(cfg.CertPEM) == 0 || len(cfg.KeyPEM) == 0 {
-		return nil, errWebServerCertificateAndKeyPem
+	certSet, err := buildWebCertSet(cfg.CertPEM, cfg.KeyPEM, cfg.InstanceCerts)
+	if err != nil {
+		return nil, err
 	}
 
-	tlsCfg, err := selfcert.NewTLSConfig(cfg.CertPEM, cfg.KeyPEM)
-	if err != nil {
-		return nil, fmt.Errorf("web server: %w", err)
+	tlsCfg := &tls.Config{
+		MinVersion:       tls.VersionTLS12,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 	}
 
 	mux := http.NewServeMux()
-	configured := append([]string(nil), cfg.ListenAddrs...)
 
 	srv := &WebServer{
 		mux:        mux,
 		tlsConfig:  tlsCfg,
+		follower:   cfg.Follower,
+		openSocket: vrfnet.Listen,
 		configured: configured,
-		listeners:  make(map[string]*sourceaccess.Listener),
+		listeners:  make(map[vrfnet.Endpoint]*sourceaccess.Listener),
 		ready:      make(chan struct{}),
 		logger:     log,
 		server: &http.Server{
 			// Addr is informational; a multi-listener server binds via Serve(ln)
 			// and does not use Server.Addr for ListenAndServe.
-			Addr:      configured[0],
+			Addr:      configured[0].Address(),
 			Handler:   serverHandler(mux),
 			TLSConfig: tlsCfg,
 			// Timeouts prevent slow clients from holding connections indefinitely.
@@ -161,13 +179,12 @@ func NewWebServer(cfg WebConfig) (*WebServer, error) {
 	}
 	srv.server.Handler = srv.serveRequest(serverHandler(mux))
 
-	// Move the certificate behind a per-handshake lookup. crypto/tls consults
-	// GetCertificate before Certificates, so an already-bound listener picks up
-	// a rotated certificate on its NEXT handshake with no rebind and no dropped
-	// connection (AC-9). Certificates is cleared so the two can never disagree
-	// about what is being served.
-	srv.cert.Store(&tlsCfg.Certificates[0])
-	tlsCfg.Certificates = nil
+	// Move certificate selection behind a per-handshake lookup. crypto/tls
+	// consults GetCertificate for every handshake, picking either the named
+	// certificate or the accepting listener's network-instance self-signed
+	// certificate with no rebind and no dropped connection. Certificates stays
+	// empty so the two can never disagree about what is being served.
+	srv.certs.Store(certSet)
 	tlsCfg.GetCertificate = srv.getCertificate
 	srv.accessCounts.Report = countWebSourceRefusal
 	srv.sourceAccess.Store(normalizeWebSourceAccess(cfg.SourceAccess))
@@ -175,29 +192,44 @@ func NewWebServer(cfg WebConfig) (*WebServer, error) {
 	return srv, nil
 }
 
-// getCertificate is the tls.Config.GetCertificate callback. It returns the
-// certificate currently installed, which UpdateTLSCertificate can replace at any
-// time.
-func (s *WebServer) getCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	cert := s.cert.Load()
-	if cert == nil {
-		// Unreachable: NewWebServer installs a certificate before returning and
-		// UpdateTLSCertificate never installs nil. Refuse the handshake rather
-		// than let crypto/tls fall through to an empty Certificates list, which
-		// would serve nothing while looking like a working listener.
+// getCertificate is the tls.Config.GetCertificate callback. For a named
+// certificate it serves the shared primary certificate on every listener; for
+// per-instance self-signed certificates it serves the certificate matching the
+// accepting listener's network instance (vrfnet.AddrNetworkInstance).
+func (s *WebServer) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	set := s.certs.Load()
+	if set == nil {
 		return nil, errWebServerNoCertificate
 	}
-	return cert, nil
+	if set.byInstance != nil {
+		var inst string
+		if hello != nil && hello.Conn != nil {
+			inst = vrfnet.AddrNetworkInstance(hello.Conn.LocalAddr())
+		}
+		if inst != "" {
+			if cert, ok := set.byInstance[inst]; ok {
+				return cert, nil
+			}
+			return nil, errWebServerNoCertificate
+		}
+		if set.primary != nil {
+			return set.primary, nil
+		}
+		return nil, errWebServerNoCertificate
+	}
+	if set.primary == nil {
+		return nil, errWebServerNoCertificate
+	}
+	return set.primary, nil
 }
 
 // UpdateTLSCertificate replaces the certificate served on every subsequent
-// handshake. Bound listeners are untouched, so open connections (including SSE
-// streams) survive the rotation.
+// handshake across all listeners (used for named certificates or default-only
+// self-signed certificates). Bound listeners are untouched, so open connections
+// (including SSE streams) survive the rotation.
 //
 // It is fail-closed on bad material: material that does not parse is refused and
-// the previously installed certificate keeps serving. Installing unparseable
-// material, or clearing the certificate, would break every future handshake on a
-// listener that was working a moment earlier.
+// the previously installed certificate keeps serving.
 func (s *WebServer) UpdateTLSCertificate(certPEM, keyPEM []byte) error {
 	if len(certPEM) == 0 || len(keyPEM) == 0 {
 		return errWebServerCertificateAndKeyPem
@@ -206,8 +238,20 @@ func (s *WebServer) UpdateTLSCertificate(certPEM, keyPEM []byte) error {
 	if err != nil {
 		return fmt.Errorf("web server: rotate TLS certificate: %w", err)
 	}
-	s.cert.Store(&cert)
+	s.certs.Store(&webCertSet{primary: &cert})
 	s.logger.Info("web server TLS certificate rotated")
+	return nil
+}
+
+// UpdateInstanceTLSCertificates replaces the self-signed certificate set served
+// per network instance without rebinding sockets. Fail-closed on bad material.
+func (s *WebServer) UpdateInstanceTLSCertificates(defaultCertPEM, defaultKeyPEM []byte, byInstance map[string]selfcert.PEMPair) error {
+	set, err := buildWebCertSet(defaultCertPEM, defaultKeyPEM, byInstance)
+	if err != nil {
+		return err
+	}
+	s.certs.Store(set)
+	s.logger.Info("web server per-instance TLS certificates rotated")
 	return nil
 }
 
@@ -257,7 +301,7 @@ func (s *WebServer) OwnHandler(handler http.Handler) {
 	}
 }
 
-// ListenAndServe binds every configured listen address and starts serving.
+// ListenAndServe binds every configured endpoint and starts serving.
 // It blocks until the server is shut down or encounters a fatal error.
 // The context is used for the initial listener bind; use Shutdown for
 // graceful termination of the running server.
@@ -266,22 +310,20 @@ func (s *WebServer) OwnHandler(handler http.Handler) {
 // listeners are closed and the bind error is returned without entering the
 // serve loop. Partial binding is never accepted.
 func (s *WebServer) ListenAndServe(ctx context.Context) error {
-	var lc net.ListenConfig
-
 	lnSlice := make([]*sourceaccess.Listener, 0, len(s.configured))
-	lnMap := make(map[string]*sourceaccess.Listener, len(s.configured))
-	bound := make([]string, 0, len(s.configured))
-	for _, addr := range s.configured {
-		raw, err := listenAddr(ctx, &lc, addr)
+	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(s.configured))
+	bound := make([]vrfnet.Endpoint, 0, len(s.configured))
+	for _, ep := range s.configured {
+		raw, err := s.openListener(ctx, ep)
 		if err != nil {
 			closeAllListeners(lnSlice, s.logger)
-			return fmt.Errorf("web server bind %s: %w", addr, err)
+			return err
 		}
 		ln := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
-		resolvedAddr := ln.Addr().String()
+		resolvedEp := resolvedEndpoint(ep, ln)
 		lnSlice = append(lnSlice, ln)
-		lnMap[resolvedAddr] = ln
-		bound = append(bound, resolvedAddr)
+		lnMap[resolvedEp] = ln
+		bound = append(bound, resolvedEp)
 	}
 
 	s.mu.Lock()
@@ -295,8 +337,8 @@ func (s *WebServer) ListenAndServe(ctx context.Context) error {
 
 	close(s.ready)
 
-	for _, addr := range bound {
-		s.logger.Info("web server listening", "address", addr)
+	for _, ep := range bound {
+		s.logger.Info("web server listening", "address", ep.String())
 	}
 
 	return s.serveAll(lnSlice)
@@ -331,59 +373,16 @@ func (s *WebServer) serveAll(lns []*sourceaccess.Listener) error {
 	return nil
 }
 
-// listenAddr binds a single address, choosing tcp4 or tcp6 based on the address format.
-func listenAddr(ctx context.Context, lc *net.ListenConfig, addr string) (net.Listener, error) {
-	transport := "tcp4"
-	if strings.Contains(addr, "[") {
-		transport = "tcp6"
-	}
-	return lc.Listen(ctx, transport, addr)
-}
-
-// webListenerDiff computes which addresses to keep, add, and remove when
-// transitioning from oldAddrs to newAddrs. Private to the web package, matching
-// the per-service local copies the other listener services carry
-// (restListenerDiff, grpcListenerDiff, lgListenerDiff, mcpListenerDiff); the hub
-// migrator has its own listenerDiff, so this needs no cross-package export.
-func webListenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
-	oldSet := make(map[string]struct{}, len(oldAddrs))
-	for _, a := range oldAddrs {
-		oldSet[a] = struct{}{}
-	}
-	newSet := make(map[string]struct{}, len(newAddrs))
-	for _, a := range newAddrs {
-		newSet[a] = struct{}{}
-	}
-	for _, a := range newAddrs {
-		if _, exists := oldSet[a]; exists {
-			keep = append(keep, a)
-		} else {
-			add = append(add, a)
-		}
-	}
-	for _, a := range oldAddrs {
-		if _, exists := newSet[a]; !exists {
-			remove = append(remove, a)
-		}
-	}
-	return keep, add, remove
-}
-
 // Reconfigure migrates the server's listeners to a new set of endpoints.
-// New addresses are bound before old ones are closed, so there is no
+// New endpoints are bound before old ones are closed, so there is no
 // downtime when the old and new sets do not conflict. An empty slice closes
 // every open listener while keeping the server alive so a later commit or
-// rollback can reopen it. If any new address fails to bind, the error is
-// returned and all original listeners remain active (no partial state). It
-// opens listeners in the default network instance only, and refuses an
-// endpoint of a named one.
+// rollback can reopen it. If any new endpoint fails to bind, the error is
+// returned and all original listeners remain active (no partial state).
 func (s *WebServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	var newAddrs []string
-	if len(endpoints) > 0 {
-		var err error
-		newAddrs, err = network.DefaultInstanceAddresses("environment web", endpoints)
-		if err != nil {
-			return err
+	for _, ep := range endpoints {
+		if err := ep.Validate(); err != nil {
+			return fmt.Errorf("web server reconfigure: %w", err)
 		}
 	}
 
@@ -394,62 +393,64 @@ func (s *WebServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint
 		return errWebServerShutDown
 	}
 
-	_, toAdd, toRemove := webListenerDiff(s.bound, newAddrs)
+	_, toAdd, toRemove := webEndpointDiff(s.bound, endpoints)
 
 	if len(toAdd) == 0 && len(toRemove) == 0 {
 		return nil
 	}
 
-	// Bind all new addresses first. On failure, close only newly-bound
+	// Bind all new endpoints first. On failure, close only newly-bound
 	// listeners and return error (original listeners untouched).
-	var lc net.ListenConfig
 	policy := s.currentSourceAccess()
 	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
-	// Maps configured address to its resolved address (differs for port 0).
-	resolved := make(map[string]string, len(toAdd))
-	for _, addr := range toAdd {
-		raw, err := listenAddr(ctx, &lc, addr)
+	newEps := make([]vrfnet.Endpoint, 0, len(toAdd))
+	// Maps configured endpoint to its resolved endpoint (differs for port 0).
+	resolved := make(map[vrfnet.Endpoint]vrfnet.Endpoint, len(toAdd))
+	for _, ep := range toAdd {
+		raw, err := s.openListener(ctx, ep)
 		if err != nil {
 			closeAllListeners(newLns, s.logger)
-			return fmt.Errorf("web server reconfigure bind %s: %w", addr, err)
+			return err
 		}
 		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
+		resolvedEp := resolvedEndpoint(ep, ln)
 		newLns = append(newLns, ln)
-		resolved[addr] = ln.Addr().String()
+		newEps = append(newEps, resolvedEp)
+		resolved[ep] = resolvedEp
 	}
 
 	// Start serving on new listeners.
-	for _, ln := range newLns {
-		resolvedAddr := ln.Addr().String()
-		s.listeners[resolvedAddr] = ln
-		s.logger.Info("web server listener added", "address", resolvedAddr)
+	for i, ln := range newLns {
+		resolvedEp := newEps[i]
+		s.listeners[resolvedEp] = ln
+		s.logger.Info("web server listener added", "address", resolvedEp.String())
 		s.serveOne(ln)
 	}
 
 	// Close removed listeners. The Serve goroutine for each exits when its
 	// listener is closed (net.ErrClosed).
-	for _, addr := range toRemove {
-		if ln, ok := s.listeners[addr]; ok {
-			s.logger.Info("web server listener removed", "address", addr)
-			if closeErr := ln.Close(); closeErr != nil {
-				s.logger.Warn("web server close listener", "address", addr, "error", closeErr)
+	for _, ep := range toRemove {
+		if ln, ok := s.listeners[ep]; ok {
+			s.logger.Info("web server listener removed", "address", ep.String())
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				s.logger.Warn("web server close listener", "code", vrffollow.CodeListenUnavailable, "address", ep.String(), "error", closeErr)
 			}
-			delete(s.listeners, addr)
+			delete(s.listeners, ep)
 		}
 	}
 
-	// Rebuild bound list in the order of newAddrs. For kept addresses, use
-	// the existing resolved form; for added addresses, use the fresh resolve.
-	bound := make([]string, 0, len(newAddrs))
-	for _, a := range newAddrs {
-		if r, ok := resolved[a]; ok {
+	// Rebuild bound list in the order of endpoints. For kept endpoints, use
+	// the existing resolved form; for added endpoints, use the fresh resolve.
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if r, ok := resolved[ep]; ok {
 			bound = append(bound, r)
-		} else if _, ok := s.listeners[a]; ok {
-			bound = append(bound, a)
+		} else if _, ok := s.listeners[ep]; ok {
+			bound = append(bound, ep)
 		}
 	}
 	s.bound = bound
-	s.configured = append([]string(nil), newAddrs...)
+	s.configured = slices.Clone(endpoints)
 
 	return nil
 }
@@ -485,16 +486,15 @@ func closeAllListeners(listeners []*sourceaccess.Listener, log *slog.Logger) {
 // Addresses returns every bound listener, in the order they were
 // configured. After ListenAndServe binds, entries reflect the resolved
 // ip:port (differing from the configured form when port was 0). Before
-// ListenAndServe binds, Addresses returns the configured addresses. Each one
-// is in the default network instance.
+// ListenAndServe binds, Addresses returns the configured endpoints.
 func (s *WebServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		return network.DefaultInstanceEndpoints(s.bound)
+		return slices.Clone(s.bound)
 	}
-	return network.DefaultInstanceEndpoints(s.configured)
+	return slices.Clone(s.configured)
 }
 
 // Address returns the first bound listen address. Retained for callers that

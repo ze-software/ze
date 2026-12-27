@@ -26,10 +26,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/lg"
 	"github.com/ze-software/ze/internal/core/authlimit"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // lgService adapts *lg.LGServer to the Service interface (it already satisfies
@@ -41,6 +45,7 @@ type lgService struct {
 	// runs without one: a listener then serves TLS on a named certificate only,
 	// and planLGTransports decides what each entry does with no name.
 	certStore selfcert.CertStore
+	rawStore  storage.Storage
 	// sanHint is the first address the looking glass was built with.
 	sanHint string
 	// authMode and secret capture the immutable effective boot credentials for
@@ -49,18 +54,31 @@ type lgService struct {
 	secret   string
 }
 
-func (lgService) Name() string { return "looking-glass" }
+func (lgService) Name() string { return listenerServiceLookingGlass }
 
 // The reload migrator installs the certificate a reloaded config describes,
 // and the protocol of each listener, through this seam (listener_migrate.go,
 // updateLGTransport).
-var _ lgTransportUpdatable = lgService{}
+var (
+	_ lgTransportUpdatable = lgService{}
+	_ instanceTLSUpdatable = lgService{}
+)
 
 // selfSignedSource answers the store and the SAN hint the looking glass's
 // self-signed pair comes from (tlsUpdatable). The hint names a SAN only when
 // the store holds no pair yet.
 func (s lgService) selfSignedSource() (certStore selfcert.CertStore, listenAddr string) {
 	return s.certStore, s.sanHint
+}
+
+// selfSignedStoreFor returns the self-signed certificate store for scope
+// (instanceTLSUpdatable): default uses KeyWebCert/KeyWebKey and named
+// instances use per-instance keys under KeyWebInstanceCert/KeyWebInstanceKey.
+func (s lgService) selfSignedStoreFor(scope networkinstance.Scope) selfcert.CertStore {
+	if scope.IsDefault() && s.certStore != nil {
+		return s.certStore
+	}
+	return blobCertStoreForScope(s.rawStore, scope)
 }
 
 // The reload migrator replaces the named next-hop ranges through this seam. A
@@ -126,8 +144,13 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 	}
 
 	listen := make([]lg.ListenAddr, 0, len(plan.bindings))
+	tlsEndpoints := make([]vrfnet.Endpoint, 0, len(plan.bindings))
 	for _, binding := range plan.bindings {
-		listen = append(listen, lg.ListenAddr{Addr: binding.addr, TLS: binding.tls})
+		ep, ok := binding.ep()
+		listen = append(listen, lg.ListenAddr{Addr: binding.addr, Endpoint: ep, TLS: binding.tls})
+		if binding.tls && ok {
+			tlsEndpoints = append(tlsEndpoints, ep)
+		}
 	}
 	sanHint := plan.bindings[0].addr
 
@@ -139,6 +162,7 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 
 	cfg := lg.LGConfig{
 		ListenAddrs: listen,
+		Follower:    deps.Follower,
 		AuthMode:    deps.LGAuthMode,
 		Secret:      deps.LGSecret,
 		Authenticate: func(_ context.Context, req aaa.AuthRequest) (aaa.AuthResult, error) {
@@ -164,12 +188,16 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 	// selector the web listener shares. Build failures are returned as errors;
 	// buildServices logs them and leaves lg unstarted, and ze keeps running.
 	if plan.servesTLS() {
-		certPEM, keyPEM, err := listenerTLSMaterial(deps.LGCertificate, certStore, sanHint)
+		storeFor := func(scope networkinstance.Scope) selfcert.CertStore {
+			return blobCertStoreForScope(deps.Store, scope)
+		}
+		mat, err := listenerInstanceTLSMaterial(deps.LGCertificate, storeFor, tlsEndpoints, sanHint)
 		if err != nil {
 			return nil, fmt.Errorf("looking glass TLS cert: %w", err)
 		}
-		cfg.CertPEM = certPEM
-		cfg.KeyPEM = keyPEM
+		cfg.CertPEM = mat.defaultPair.CertPEM
+		cfg.KeyPEM = mat.defaultPair.KeyPEM
+		cfg.InstanceCerts = mat.byInstance
 	}
 
 	srv, err := lg.NewLGServer(cfg)
@@ -198,6 +226,7 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 	return lgService{
 		LGServer:  srv,
 		certStore: certStore,
+		rawStore:  deps.Store,
 		sanHint:   sanHint,
 		authMode:  deps.LGAuthMode,
 		secret:    deps.LGSecret,
@@ -211,7 +240,7 @@ func serveLG(srv *lg.LGServer) {
 }
 
 func serveLGBlocking(srv *lg.LGServer) {
-	if serveErr := srv.ListenAndServe(context.Background()); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+	if serveErr := srv.ListenAndServe(vrffollow.WithWait(context.Background())); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		slogutil.Logger("lg.server").Error("looking glass server error", "error", serveErr)
 	}
 }

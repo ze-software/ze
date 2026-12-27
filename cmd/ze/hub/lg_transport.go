@@ -21,6 +21,7 @@ import (
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -32,11 +33,23 @@ import (
 // for: the one extractServerList synthesizes for a block with no server entry.
 const lgDefaultListen = zeconfig.LGDefaultListen
 
-// lgListener is one looking-glass listener a config describes: the address it
-// binds, and what its server entry says about TLS.
+// lgListener is one looking-glass listener a config describes: the endpoint it
+// binds (address and network instance), and what its server entry says about TLS.
 type lgListener struct {
-	addr string
-	tls  zeconfig.LGServerTLS
+	addr     string
+	endpoint vrfnet.Endpoint
+	tls      zeconfig.LGServerTLS
+}
+
+func (l lgListener) ep() (vrfnet.Endpoint, bool) {
+	if l.endpoint.Validate() == nil {
+		return l.endpoint, true
+	}
+	ep, err := vrfnet.NewEndpoint(networkinstance.DefaultScope(), l.addr)
+	if err != nil {
+		return vrfnet.Endpoint{}, false
+	}
+	return ep, true
 }
 
 // lgListenerConfig is what one config asks of the looking-glass listeners: the
@@ -104,7 +117,7 @@ func lgListenersFromResolved(endpoints []vrfnet.Endpoint, configured []zeconfig.
 		if configuredTLS, ok := tlsByEndpoint[ep]; ok {
 			tlsMode = configuredTLS
 		}
-		listeners = append(listeners, lgListener{addr: ep.Address(), tls: tlsMode})
+		listeners = append(listeners, lgListener{addr: ep.Address(), endpoint: ep, tls: tlsMode})
 	}
 	return listeners
 }
@@ -125,7 +138,8 @@ func lgListenersOf(servers []zeconfig.LGServerEndpoint) []lgListener {
 	}
 	listeners := make([]lgListener, 0, len(servers))
 	for _, server := range servers {
-		listeners = append(listeners, lgListener{addr: server.Listen(), tls: server.TLS})
+		ep, _ := server.Endpoint()
+		listeners = append(listeners, lgListener{addr: server.Listen(), endpoint: ep, tls: server.TLS})
 	}
 	return listeners
 }
@@ -135,8 +149,12 @@ func lgListenersOf(servers []zeconfig.LGServerEndpoint) []lgListener {
 func lgEndpointsOf(listeners []lgListener) []zeconfig.LGServerEndpoint {
 	out := make([]zeconfig.LGServerEndpoint, 0, len(listeners))
 	for _, listener := range listeners {
+		se := lgAddrToServerEndpoint(listener.addr)
+		if ep, ok := listener.ep(); ok {
+			se.Instance = ep.Device()
+		}
 		out = append(out, zeconfig.LGServerEndpoint{
-			ServerEndpoint: lgAddrToServerEndpoint(listener.addr),
+			ServerEndpoint: se,
 			TLS:            listener.tls,
 		})
 	}
@@ -172,8 +190,20 @@ func lgAsksForTLS(listeners []lgListener) bool {
 
 // lgBinding is one listener with the protocol the plan gives it.
 type lgBinding struct {
-	addr string
-	tls  bool
+	addr     string
+	endpoint vrfnet.Endpoint
+	tls      bool
+}
+
+func (b lgBinding) ep() (vrfnet.Endpoint, bool) {
+	if b.endpoint.Validate() == nil {
+		return b.endpoint, true
+	}
+	ep, err := vrfnet.NewEndpoint(networkinstance.DefaultScope(), b.addr)
+	if err != nil {
+		return vrfnet.Endpoint{}, false
+	}
+	return ep, true
 }
 
 // lgUnservable is one described listener this daemon cannot serve, with the
@@ -211,12 +241,17 @@ func (p lgTransportPlan) servesTLS() bool {
 	return false
 }
 
-// tlsByAddr returns the plan keyed by address, the form the running looking
-// glass takes it in (lgTransportUpdatable).
+// tlsByAddr returns the plan keyed by Endpoint.String (address alone in the
+// default instance, "<addr> in network instance <name>" in a named instance),
+// the form the running looking glass takes it in (lgTransportUpdatable).
 func (p lgTransportPlan) tlsByAddr() map[string]bool {
 	out := make(map[string]bool, len(p.bindings))
 	for _, binding := range p.bindings {
-		out[binding.addr] = binding.tls
+		key := binding.addr
+		if ep, ok := binding.ep(); ok {
+			key = ep.String()
+		}
+		out[key] = binding.tls
 	}
 	return out
 }
@@ -252,7 +287,14 @@ func planLGEndpoints(authMode string, listeners []lgListener, certName string, c
 		unservable: make([]lgUnservable, 0, len(shared.Unservable)),
 	}
 	for _, b := range shared.Bindings {
-		plan.bindings = append(plan.bindings, lgBinding{addr: b.Addr, tls: b.TLS})
+		scope := networkinstance.DefaultScope()
+		if b.Instance != "" {
+			if named, err := networkinstance.NamedScope(b.Instance); err == nil {
+				scope = named
+			}
+		}
+		ep, _ := vrfnet.NewEndpoint(scope, b.Addr)
+		plan.bindings = append(plan.bindings, lgBinding{addr: b.Addr, endpoint: ep, tls: b.TLS})
 	}
 	for _, u := range shared.Unservable {
 		plan.unservable = append(plan.unservable, lgUnservable{addr: u.Addr, code: u.Code, problem: u.Problem})

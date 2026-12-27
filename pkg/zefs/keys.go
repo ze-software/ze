@@ -340,3 +340,13 @@ var KeyManagedFirstStartDNS = MustRegister(KeyEntry{
 	Pattern:     "meta/managed/hub/dns-server",
 	Description: "DNS server(s) a managed client uses on its first start before it holds a configuration, written by ze init --managed",
 })
+
+// Per-instance self-signed HTTPS certificate and private key for web and
+// looking-glass listeners in a named network instance. Default-instance
+// listeners continue to use KeyWebCert and KeyWebKey so existing stores keep
+// their certificate unchanged. Kept in its own declaration so documentation
+// drift checks isolate this key pair from other groups.
+var (
+	KeyWebInstanceCert = MustRegister(KeyEntry{Pattern: "meta/web/instance/{instance}/cert", Description: "HTTPS certificate for a named network instance (PEM)", Private: true})
+	KeyWebInstanceKey  = MustRegister(KeyEntry{Pattern: "meta/web/instance/{instance}/key", Description: "HTTPS private key for a named network instance (PEM)", Private: true})
+)

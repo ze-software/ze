@@ -23,6 +23,7 @@ import (
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -71,6 +72,15 @@ type tlsUpdatable interface {
 	// for a config that names no certificate. A nil store means the listener
 	// runs without one, and listenerTLSMaterial then refuses the empty name.
 	selfSignedSource() (certStore selfcert.CertStore, listenAddr string)
+}
+
+// instanceTLSUpdatable extends tlsUpdatable for hub services (web and looking
+// glass) that serve per-instance self-signed certificates when listeners span
+// named network instances and no named PKI certificate is configured (AC-21).
+type instanceTLSUpdatable interface {
+	tlsUpdatable
+	UpdateInstanceTLSCertificates(defaultCertPEM, defaultKeyPEM []byte, byInstance map[string]selfcert.PEMPair) error
+	selfSignedStoreFor(scope networkinstance.Scope) selfcert.CertStore
 }
 
 // nextHopRangesUpdatable is implemented by a server that can replace, whole
@@ -625,10 +635,18 @@ func (m *listenerMigrator) setWebTLS(s tlsUpdatable) { m.webTLS = s }
 //
 // With no handle no web server is running, and there is nothing to install.
 func (m *listenerMigrator) updateWebCertificate(certName string) error {
+	var endpoints []vrfnet.Endpoint
+	if m.web != nil {
+		endpoints = m.web.Addresses()
+	}
+	return m.updateWebCertificateForEndpoints(certName, endpoints)
+}
+
+func (m *listenerMigrator) updateWebCertificateForEndpoints(certName string, endpoints []vrfnet.Endpoint) error {
 	if m.webTLS == nil {
 		return nil
 	}
-	return installListenerCertificate(m.webTLS, "web", certName)
+	return installListenerCertificates(m.webTLS, "web", certName, endpoints)
 }
 
 // installListenerCertificate resolves certName through listenerTLSMaterial
@@ -643,6 +661,31 @@ func installListenerCertificate(listener tlsUpdatable, surface, certName string)
 		return listenerCertificateError(surface, certName, err)
 	}
 	if err := listener.UpdateTLSCertificate(certPEM, keyPEM); err != nil {
+		return listenerCertificateError(surface, certName, err)
+	}
+	return nil
+}
+
+// installListenerCertificates resolves TLS material across endpoints (using
+// per-instance self-signed stores when listener implements instanceTLSUpdatable
+// and no named certificate is configured) and installs it without rebinding.
+func installListenerCertificates(listener tlsUpdatable, surface, certName string, endpoints []vrfnet.Endpoint) error {
+	inst, supportsInstances := listener.(instanceTLSUpdatable)
+	if !supportsInstances {
+		return installListenerCertificate(listener, surface, certName)
+	}
+	_, fallbackHint := listener.selfSignedSource()
+	mat, err := listenerInstanceTLSMaterial(certName, inst.selfSignedStoreFor, endpoints, fallbackHint)
+	if err != nil {
+		return listenerCertificateError(surface, certName, err)
+	}
+	if mat.byInstance != nil {
+		if err := inst.UpdateInstanceTLSCertificates(mat.defaultPair.CertPEM, mat.defaultPair.KeyPEM, mat.byInstance); err != nil {
+			return listenerCertificateError(surface, certName, err)
+		}
+		return nil
+	}
+	if err := listener.UpdateTLSCertificate(mat.defaultPair.CertPEM, mat.defaultPair.KeyPEM); err != nil {
 		return listenerCertificateError(surface, certName, err)
 	}
 	return nil
@@ -831,7 +874,15 @@ func (m *listenerMigrator) restoreLGTransport(cfg lgListenerConfig) error {
 // Callers MUST hold a looking-glass handle (m.lgTransport is not nil).
 func (m *listenerMigrator) applyLGPlan(plan lgTransportPlan, certName string) error {
 	if plan.servesTLS() {
-		if err := installListenerCertificate(m.lgTransport, "looking glass", certName); err != nil {
+		tlsEndpoints := make([]vrfnet.Endpoint, 0, len(plan.bindings))
+		for _, binding := range plan.bindings {
+			if binding.tls {
+				if ep, ok := binding.ep(); ok {
+					tlsEndpoints = append(tlsEndpoints, ep)
+				}
+			}
+		}
+		if err := installListenerCertificates(m.lgTransport, "looking glass", certName, tlsEndpoints); err != nil {
 			return err
 		}
 	}
@@ -1325,7 +1376,7 @@ func (m *listenerMigrator) rollbackAppliedListeners(ctx context.Context, applied
 	for _, change := range slices.Backward(applied) {
 		m.log().Warn("rolling back listener migration", "service", change.name, "addr", endpointTexts(change.oldAddr), "code", pluginserver.CodeDoctorConfigReloadRefused)
 		// A listener that waited before the reload has no device now either.
-		if err := change.server.Reconfigure(ctx, change.oldAddr); err != nil {
+		if err := change.server.Reconfigure(vrffollow.WithWait(ctx), change.oldAddr); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("rollback %s: %w", change.name, err))
 		}
 	}

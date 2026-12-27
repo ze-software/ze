@@ -17,12 +17,16 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
+	"net/netip"
 
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // errSelfSignedNeedsStore refuses the self-signed branch for a listener that has
@@ -76,6 +80,116 @@ func listenerTLSMaterial(certName string, certStore selfcert.CertStore, listenAd
 		return nil, nil, errSelfSignedNeedsStore
 	}
 	return selfcert.LoadOrGenerateCert(certStore, listenAddr)
+}
+
+// resolvedTLSMaterial holds the PEM material a hub TLS listener installs across
+// its endpoints. When byInstance is nil, defaultPair serves every listener
+// (either a named PKI certificate or a default-instance self-signed pair). When
+// byInstance is non-nil, each named network instance serves its own self-signed
+// pair and default-instance listeners serve defaultPair.
+type resolvedTLSMaterial struct {
+	defaultPair selfcert.PEMPair
+	byInstance  map[string]selfcert.PEMPair
+}
+
+// listenerInstanceTLSMaterial resolves TLS material across endpoints spanning
+// one or more network instances. A named PKI certificate always serves every
+// listener regardless of network instance. When no certificate is named, each
+// network instance that holds a listener loads or generates its own self-signed
+// certificate naming only that instance's addresses (AC-21).
+func listenerInstanceTLSMaterial(certName string, storeFor func(networkinstance.Scope) selfcert.CertStore, endpoints []vrfnet.Endpoint, fallbackHint string) (resolvedTLSMaterial, error) {
+	if certName != "" {
+		certPEM, keyPEM, err := zepki.ServerTLSMaterial(certName)
+		if err != nil {
+			return resolvedTLSMaterial{}, err
+		}
+		return resolvedTLSMaterial{
+			defaultPair: selfcert.PEMPair{CertPEM: certPEM, KeyPEM: keyPEM},
+		}, nil
+	}
+	if storeFor == nil {
+		return resolvedTLSMaterial{}, errSelfSignedNeedsStore
+	}
+
+	hints := instanceSANHints(endpoints, fallbackHint)
+	hasNamed := false
+	for scope := range hints {
+		if !scope.IsDefault() {
+			hasNamed = true
+			break
+		}
+	}
+	if !hasNamed {
+		defScope := networkinstance.DefaultScope()
+		hint := hints[defScope]
+		if hint == "" {
+			hint = fallbackHint
+		}
+		store := storeFor(defScope)
+		if store == nil {
+			return resolvedTLSMaterial{}, errSelfSignedNeedsStore
+		}
+		certPEM, keyPEM, err := selfcert.LoadOrGenerateCertInInstance(store, defScope, hint)
+		if err != nil {
+			return resolvedTLSMaterial{}, err
+		}
+		return resolvedTLSMaterial{
+			defaultPair: selfcert.PEMPair{CertPEM: certPEM, KeyPEM: keyPEM},
+		}, nil
+	}
+
+	material := resolvedTLSMaterial{
+		byInstance: make(map[string]selfcert.PEMPair, len(hints)),
+	}
+	for scope, hint := range hints {
+		store := storeFor(scope)
+		if store == nil {
+			return resolvedTLSMaterial{}, errSelfSignedNeedsStore
+		}
+		certPEM, keyPEM, err := selfcert.LoadOrGenerateCertInInstance(store, scope, hint)
+		if err != nil {
+			return resolvedTLSMaterial{}, err
+		}
+		pair := selfcert.PEMPair{CertPEM: certPEM, KeyPEM: keyPEM}
+		if scope.IsDefault() {
+			material.defaultPair = pair
+		} else {
+			material.byInstance[scope.Name()] = pair
+		}
+	}
+	return material, nil
+}
+
+// instanceSANHints selects one SAN hint address per network instance present in
+// endpoints. Within a scope, an unspecified wildcard address (0.0.0.0 or ::)
+// takes precedence over a specific address so selfcert enumerates every member
+// interface address of that instance.
+func instanceSANHints(endpoints []vrfnet.Endpoint, fallbackHint string) map[networkinstance.Scope]string {
+	hints := make(map[networkinstance.Scope]string)
+	for _, ep := range endpoints {
+		scope := ep.Scope()
+		addr := ep.Address()
+		existing, seen := hints[scope]
+		if !seen || (!isWildcardListenAddr(existing) && isWildcardListenAddr(addr)) {
+			hints[scope] = addr
+		}
+	}
+	if len(hints) == 0 {
+		hints[networkinstance.DefaultScope()] = fallbackHint
+	}
+	return hints
+}
+
+func isWildcardListenAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host == ""
+	}
+	return ip.IsUnspecified()
 }
 
 // webCertificateProblem answers the operator error of a web server whose named

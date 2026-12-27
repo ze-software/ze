@@ -271,6 +271,53 @@ func TestLoopbackRefusedInInstance(t *testing.T) {
 			wantProbeRefusal(t, judgeProbeEntry(t, "kernel", tc.entry), probeOpen, problem, why, tc.fix)
 		})
 	}
+
+	// AC-13 effective loopback: a service whose configuration clamps every
+	// listener to 127.0.0.1 (such as MCP without bind-remote true or web with
+	// insecure true) is refused in a named instance even when the entry writes
+	// 0.0.0.0, and accepted when the clamp is off or in the default instance.
+	t.Run("effective loopback clamp", func(t *testing.T) {
+		useProbeListeners(t)
+		clamped := true
+		config.RegisterListenerLoopbackClamp(probeOpen, func(*config.Tree) (bool, string, string) {
+			if !clamped {
+				return false, "", ""
+			}
+			return true, probeOpen + " serves 127.0.0.1 only without bind-remote true", "set " + probeOpen + " bind-remote true"
+		})
+		t.Cleanup(func() { config.RegisterListenerLoopbackClamp(probeOpen, nil) })
+
+		// Wildcard in named instance is refused while clamped.
+		wantProbeRefusal(t,
+			judgeProbeEntry(t, "kernel", probeEntry{probeOpen, "true", "ip 0.0.0.0; port 8080; network-instance red;"}),
+			probeOpen,
+			path+": "+probeOpen+" serves 127.0.0.1 only without bind-remote true, and network instance red has no loopback address",
+			why,
+			"set "+probeOpen+" bind-remote true, or delete "+path+" network-instance",
+		)
+
+		// Default instance stays accepted while clamped.
+		wantProbeRefusal(t,
+			judgeProbeEntry(t, "kernel", probeEntry{probeOpen, "true", "ip 0.0.0.0; port 8080;"}),
+			probeOpen, "", "", "",
+		)
+
+		// Start-time single-entry exclusion of an only clamped entry drops the
+		// whole service so it does not fall back to the empty-list default.
+		const startText = "interface { backend kernel;" + probeInstances +
+			probeOpen + " { enabled true; server main { ip 0.0.0.0; port 8080; network-instance red; } }"
+		startRes, err := config.LoadConfigForStart(startText, "test.conf", nil)
+		require.NoError(t, err)
+		require.NotEmpty(t, startRes.ExcludedBlocks)
+		assert.Nil(t, startRes.Tree.GetContainer(probeOpen), "only clamped entry dropped must keep service down")
+
+		// Lifting the clamp accepts the wildcard entry in red.
+		clamped = false
+		wantProbeRefusal(t,
+			judgeProbeEntry(t, "kernel", probeEntry{probeOpen, "true", "ip 0.0.0.0; port 8080; network-instance red;"}),
+			probeOpen, "", "", "",
+		)
+	})
 }
 
 // VALIDATES: spec-vrf-management-listeners, `interface backend vpp`: a listener in

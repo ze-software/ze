@@ -7,3 +7,6 @@ package vrfnet
 
 // InstanceLinks answers no link: a named network instance exists on Linux only.
 func InstanceLinks() (map[int]struct{}, error) { return map[int]struct{}{}, nil }
+
+// InstanceLinkNames answers no link: a named network instance exists on Linux only.
+func InstanceLinkNames() (map[int]string, error) { return map[int]string{}, nil }

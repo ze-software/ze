@@ -36,12 +36,12 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
-	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -98,10 +98,13 @@ func completeAfterGRPCResponse(ctx context.Context, result *api.ExecResult) {
 }
 
 // GRPCConfig holds gRPC server configuration.
-// ListenAddrs must contain at least one entry; every entry becomes a
-// separate listener on the same *grpc.Server. Stop closes all of them.
+// Listeners or ListenAddrs must contain at least one entry; every entry
+// becomes a separate listener on the same *grpc.Server. Stop closes all of
+// them.
 type GRPCConfig struct {
 	ListenAddrs    []string                   // e.g. []string{"0.0.0.0:50051", "127.0.0.1:51051"}
+	Listeners      []vrfnet.Endpoint          // Scoped endpoints; takes precedence over ListenAddrs.
+	Follower       *vrffollow.Follower        // VRF device follower for named network instances. Nil refuses named instances.
 	Authentication api.AuthenticationProvider // Live accepted request-authentication generation.
 	TLSCert        string
 	TLSKey         string
@@ -133,11 +136,13 @@ type GRPCServer struct {
 	// srv's transport options where nothing can read them back.
 	tlsConfigured bool
 	srv           *grpc.Server
-	// configured holds the addresses passed in by the caller, in original order.
-	configured []string
-	// bound holds the actual listen addresses once Serve has bound them.
-	bound        []string
-	listeners    map[string]*sourceaccess.Listener // bound addr -> listener
+	// configured holds the endpoints passed in by the caller, in original order.
+	configured []vrfnet.Endpoint
+	// bound holds the actual listen endpoints once Serve has bound them.
+	bound        []vrfnet.Endpoint
+	listeners    map[vrfnet.Endpoint]*sourceaccess.Listener // bound endpoint -> listener
+	follower     *vrffollow.Follower
+	openSocket   grpcSocketOpener
 	sourceAccess atomic.Pointer[sourceaccess.Policy]
 	accessCounts sourceaccess.Counters
 	mu           sync.RWMutex
@@ -145,17 +150,15 @@ type GRPCServer struct {
 }
 
 // NewGRPCServer creates a gRPC API server with auth interceptor and reflection.
-// Requires at least one entry in cfg.ListenAddrs, and a credential to check:
-// gRPC serves nobody who did not log in, on loopback too.
+// Requires at least one entry in cfg.Listeners or cfg.ListenAddrs, and a
+// credential to check: gRPC serves nobody who did not log in, on loopback too.
 func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSessionManager) (*GRPCServer, error) {
 	if engine == nil {
 		return nil, errors.New("engine is required")
 	}
-	if len(cfg.ListenAddrs) == 0 {
-		return nil, errors.New("at least one listen address is required")
-	}
-	if slices.Contains(cfg.ListenAddrs, "") {
-		return nil, errors.New("listen address must not be empty")
+	endpoints, err := resolveGRPCConfigEndpoints(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	hasTLS := cfg.TLSCert != "" && cfg.TLSKey != ""
@@ -167,8 +170,8 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 	if err := api.RequireCredential("gRPC API", cfg.Authentication); err != nil {
 		return nil, err
 	}
-	for _, addr := range cfg.ListenAddrs {
-		if err := checkGRPCListenAddr(addr, hasTLS); err != nil {
+	for _, ep := range endpoints {
+		if err := checkGRPCListenAddr(ep.Address(), hasTLS); err != nil {
 			return nil, err
 		}
 	}
@@ -180,8 +183,10 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 		auditRecorder:  cfg.AuditRecorder,
 		loginLimiter:   authlimit.NewRemoteOnly(),
 		tlsConfigured:  hasTLS,
-		configured:     append([]string(nil), cfg.ListenAddrs...),
-		listeners:      make(map[string]*sourceaccess.Listener),
+		configured:     endpoints,
+		listeners:      make(map[vrfnet.Endpoint]*sourceaccess.Listener),
+		follower:       cfg.Follower,
+		openSocket:     vrfnet.Listen,
 	}
 	s.accessCounts.Report = countGRPCSourceRefusal
 	s.sourceAccess.Store(normalizeGRPCSourceAccess(cfg.SourceAccess))
@@ -279,26 +284,24 @@ func (s *GRPCServer) SetSourceAccess(p *sourceaccess.Policy) {
 }
 
 func (s *GRPCServer) listen(ctx context.Context) ([]net.Listener, error) {
-	var lc net.ListenConfig
-
 	lnSlice := make([]net.Listener, 0, len(s.configured))
-	lnMap := make(map[string]*sourceaccess.Listener, len(s.configured))
-	bound := make([]string, 0, len(s.configured))
-	for _, addr := range s.configured {
-		raw, err := lc.Listen(ctx, "tcp", addr)
+	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(s.configured))
+	bound := make([]vrfnet.Endpoint, 0, len(s.configured))
+	for _, ep := range s.configured {
+		raw, err := s.openListener(ctx, ep)
 		if err != nil {
 			for _, prev := range lnSlice {
 				if closeErr := prev.Close(); closeErr != nil {
 					logger.Warn("gRPC API: close partial listener", "error", closeErr)
 				}
 			}
-			return nil, fmt.Errorf("listen %s: %w", addr, err)
+			return nil, err
 		}
 		ln := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
-		resolvedAddr := ln.Addr().String()
+		resolvedEp := resolvedGRPCEndpoint(ep, raw)
 		lnSlice = append(lnSlice, ln)
-		lnMap[resolvedAddr] = ln
-		bound = append(bound, resolvedAddr)
+		lnMap[resolvedEp] = ln
+		bound = append(bound, resolvedEp)
 	}
 
 	s.mu.Lock()
@@ -310,8 +313,8 @@ func (s *GRPCServer) listen(ctx context.Context) ([]net.Listener, error) {
 	s.listeners = lnMap
 	s.mu.Unlock()
 
-	for _, addr := range bound {
-		logger.Info("gRPC API server listening", "addr", addr)
+	for _, ep := range bound {
+		logger.Info("gRPC API server listening", "addr", ep.String())
 	}
 	return lnSlice, nil
 }
@@ -354,15 +357,11 @@ func (s *GRPCServer) Stop() {
 // Reconfigure migrates listeners to a new set of endpoints.
 // Bind-before-close: new listeners start serving before old ones are removed.
 // An empty slice closes every open listener while keeping the server alive so
-// a later commit or rollback can reopen it. It opens listeners in the default
-// network instance only, and refuses an endpoint of a named one.
+// a later commit or rollback can reopen it.
 func (s *GRPCServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	var newAddrs []string
-	if len(endpoints) > 0 {
-		var err error
-		newAddrs, err = network.DefaultInstanceAddresses("environment api-server grpc", endpoints)
-		if err != nil {
-			return err
+	for _, ep := range endpoints {
+		if err := ep.Validate(); err != nil {
+			return fmt.Errorf("gRPC reconfigure: %w", err)
 		}
 	}
 
@@ -373,95 +372,76 @@ func (s *GRPCServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoin
 		return errors.New("gRPC server has been shut down")
 	}
 
-	// The constructor's rule, re-applied to the addresses this reload asks for.
-	for _, addr := range newAddrs {
-		if err := checkGRPCListenAddr(addr, s.tlsConfigured); err != nil {
+	// The constructor's rule, re-applied to the endpoints this reload asks for.
+	for _, ep := range endpoints {
+		if err := checkGRPCListenAddr(ep.Address(), s.tlsConfigured); err != nil {
 			return err
 		}
 	}
 
-	_, toAdd, toRemove := grpcListenerDiff(s.bound, newAddrs)
+	_, toAdd, toRemove := grpcEndpointDiff(s.bound, endpoints)
 	if len(toAdd) == 0 && len(toRemove) == 0 {
 		return nil
 	}
 
-	var lc net.ListenConfig
+	type openedGRPCListener struct {
+		resolved vrfnet.Endpoint
+		ln       *sourceaccess.Listener
+	}
 	policy := s.currentSourceAccess()
 	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
-	resolved := make(map[string]string, len(toAdd))
-	for _, addr := range toAdd {
-		raw, err := lc.Listen(ctx, "tcp", addr)
+	opened := make([]openedGRPCListener, 0, len(toAdd))
+	resolved := make(map[vrfnet.Endpoint]vrfnet.Endpoint, len(toAdd))
+	for _, ep := range toAdd {
+		raw, err := s.openListener(ctx, ep)
 		if err != nil {
 			for _, prev := range newLns {
 				if closeErr := prev.Close(); closeErr != nil {
 					logger.Warn("gRPC API: close partial listener", "error", closeErr)
 				}
 			}
-			return fmt.Errorf("gRPC reconfigure bind %s: %w", addr, err)
+			return err
 		}
 		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
+		resolvedEp := resolvedGRPCEndpoint(ep, raw)
 		newLns = append(newLns, ln)
-		resolved[addr] = ln.Addr().String()
+		opened = append(opened, openedGRPCListener{resolved: resolvedEp, ln: ln})
+		resolved[ep] = resolvedEp
 	}
 
-	for _, ln := range newLns {
-		resolvedAddr := ln.Addr().String()
-		s.listeners[resolvedAddr] = ln
-		logger.Info("gRPC API listener added", "addr", resolvedAddr)
+	for _, entry := range opened {
+		s.listeners[entry.resolved] = entry.ln
+		logger.Info("gRPC API listener added", "addr", entry.resolved.String())
 		go func(ln net.Listener) {
 			if serveErr := s.srv.Serve(ln); serveErr != nil &&
 				!errors.Is(serveErr, grpc.ErrServerStopped) &&
 				!isGRPCClosedConnError(serveErr) {
 				logger.Error("gRPC API serve error", "error", serveErr)
 			}
-		}(ln)
+		}(entry.ln)
 	}
 
-	for _, addr := range toRemove {
-		if ln, ok := s.listeners[addr]; ok {
-			logger.Info("gRPC API listener removed", "addr", addr)
-			if closeErr := ln.Close(); closeErr != nil {
-				logger.Warn("gRPC API close listener", "addr", addr, "error", closeErr)
+	for _, ep := range toRemove {
+		if ln, ok := s.listeners[ep]; ok {
+			logger.Info("gRPC API listener removed", "addr", ep.String())
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				logger.Warn("gRPC API close listener", "code", vrffollow.CodeListenUnavailable, "addr", ep.String(), "error", closeErr)
 			}
-			delete(s.listeners, addr)
+			delete(s.listeners, ep)
 		}
 	}
 
-	bound := make([]string, 0, len(newAddrs))
-	for _, a := range newAddrs {
-		if r, ok := resolved[a]; ok {
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if r, ok := resolved[ep]; ok {
 			bound = append(bound, r)
-		} else if _, ok := s.listeners[a]; ok {
-			bound = append(bound, a)
+		} else if _, ok := s.listeners[ep]; ok {
+			bound = append(bound, ep)
 		}
 	}
 	s.bound = bound
-	s.configured = append([]string(nil), newAddrs...)
+	s.configured = append([]vrfnet.Endpoint(nil), endpoints...)
 	return nil
-}
-
-func grpcListenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
-	oldSet := make(map[string]struct{}, len(oldAddrs))
-	for _, a := range oldAddrs {
-		oldSet[a] = struct{}{}
-	}
-	newSet := make(map[string]struct{}, len(newAddrs))
-	for _, a := range newAddrs {
-		newSet[a] = struct{}{}
-	}
-	for _, a := range newAddrs {
-		if _, exists := oldSet[a]; exists {
-			keep = append(keep, a)
-		} else {
-			add = append(add, a)
-		}
-	}
-	for _, a := range oldAddrs {
-		if _, exists := newSet[a]; !exists {
-			remove = append(remove, a)
-		}
-	}
-	return keep, add, remove
 }
 
 func isGRPCClosedConnError(err error) bool {
@@ -469,16 +449,19 @@ func isGRPCClosedConnError(err error) bool {
 }
 
 // Addresses returns every bound listener in configured order.
-// Before Serve binds, Addresses returns the configured addresses. Each one is
-// in the default network instance.
+// Before Serve binds, Addresses returns the configured endpoints.
 func (s *GRPCServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		return network.DefaultInstanceEndpoints(s.bound)
+		out := make([]vrfnet.Endpoint, len(s.bound))
+		copy(out, s.bound)
+		return out
 	}
-	return network.DefaultInstanceEndpoints(s.configured)
+	out := make([]vrfnet.Endpoint, len(s.configured))
+	copy(out, s.configured)
+	return out
 }
 
 // Address returns the first bound listen address. Retained for callers that

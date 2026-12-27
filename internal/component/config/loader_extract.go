@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -1716,13 +1717,19 @@ func managedClientLabelAgreement(client, first, other string, want, got map[stri
 // Transport-level fields (cors-origin, tls-cert, tls-key) live on APIConfig
 // because they apply to every listener of the same transport.
 type APIListenConfig struct {
-	Host string // Listen host (e.g. 0.0.0.0)
-	Port string // Listen port
+	Host     string // Listen host (e.g. 0.0.0.0)
+	Port     string // Listen port
+	Instance string // Network instance name (empty for default)
 }
 
 // Listen returns host:port, with an IPv6 host bracketed (ServerEndpoint.Listen).
 func (c APIListenConfig) Listen() string {
 	return ServerEndpoint{Host: c.Host, Port: c.Port}.Listen()
+}
+
+// Endpoint returns the listen address paired with its network instance.
+func (c APIListenConfig) Endpoint() (vrfnet.Endpoint, error) {
+	return ServerEndpoint(c).Endpoint()
 }
 
 // APIConfig holds parsed environment.api settings.
@@ -1851,7 +1858,7 @@ func extractAPIServerList(transport *Tree, listPath string) []APIListenConfig {
 	endpoints := extractServerList(transport, listPath)
 	out := make([]APIListenConfig, 0, len(endpoints))
 	for _, ep := range endpoints {
-		out = append(out, APIListenConfig{Host: ep.Host, Port: ep.Port})
+		out = append(out, APIListenConfig(ep))
 	}
 	return out
 }

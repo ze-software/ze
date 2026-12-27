@@ -29,6 +29,8 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // Service is one optional daemon service built through the construction
@@ -57,6 +59,9 @@ type serviceDeps struct {
 	ConfigPath string
 	ConfigTree *zeconfig.Tree
 	Resolvers  *resolve.Resolvers
+	// Follower delivers kernel VRF device notifications to listeners bound in a
+	// named network instance.
+	Follower *vrffollow.Follower
 	// Dispatch is the unified command dispatcher (plugin.CommandDispatcher). It
 	// stays generic infrastructure -- the plugin package, not a service package
 	// -- so the always-on registry still names no service type. A service adapts
@@ -92,9 +97,10 @@ type serviceDeps struct {
 
 	// Web resolved bindings. These stay generic: no internal/component/web type
 	// crosses the always-on registry boundary.
-	WebEnabled  bool
-	WebAddrs    []string
-	InsecureWeb bool
+	WebEnabled   bool
+	WebAddrs     []string
+	WebEndpoints []vrfnet.Endpoint
+	InsecureWeb  bool
 	// WebCertificate names an entry in the PKI store to serve on HTTPS. Empty
 	// selects the self-signed certificate. A plain string (no pki type crosses
 	// this boundary); the factory resolves it through pki.ServerTLSMaterial.
@@ -149,6 +155,7 @@ type serviceDeps struct {
 // audit recorder); the gated factory converts them into zemcp types.
 type mcpServiceDeps struct {
 	Addrs            []string
+	Endpoints        []vrfnet.Endpoint
 	Secret           string
 	Config           zeconfig.MCPListenConfig
 	ConfigOK         bool

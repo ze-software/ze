@@ -206,3 +206,95 @@ func TestUnreadLinksLoggedOnce(t *testing.T) {
 	looked(unread)
 	assert.Equal(t, 2, lines(), "again: %s", log.String())
 }
+
+// VALIDATES: nameRefusedEntry maps every management service migrator name
+// (web, api-server-grpc, mcp, looking-glass) to its ze:listener schema name so
+// absent-device commit refusals name the exact server entry written in config.
+// PREVENTS: gRPC or looking-glass refusals omitting the config entry path
+// because the migrator calls them "grpc" and "lg" while YANG names them
+// "api-server-grpc" and "looking-glass".
+// MUTATION: remove listenerServiceName mapping in listener_follow.go; gRPC and
+// looking-glass assertions fail because ListenerEntryPath finds no match.
+func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
+	cases := []struct {
+		name      string
+		migrator  string
+		buildTree func() *zeconfig.Tree
+		address   string
+		wantPath  string
+	}{
+		{
+			name:     "web",
+			migrator: svcWeb,
+			buildTree: func() *zeconfig.Tree {
+				tree := zeconfig.NewTree()
+				entry := zeconfig.NewTree()
+				entry.Set("ip", "192.0.2.10")
+				entry.Set("port", "3443")
+				entry.Set("network-instance", "mgmt")
+				tree.GetContainer("environment").GetContainer("web").AddListEntry("server", "oob", entry)
+				return tree
+			},
+			address:  "192.0.2.10:3443",
+			wantPath: "environment web server oob",
+		},
+		{
+			name:     "grpc",
+			migrator: svcGRPC,
+			buildTree: func() *zeconfig.Tree {
+				tree := zeconfig.NewTree()
+				entry := zeconfig.NewTree()
+				entry.Set("ip", "192.0.2.10")
+				entry.Set("port", "50051")
+				entry.Set("network-instance", "mgmt")
+				tree.GetContainer("environment").GetContainer("api-server").GetContainer("grpc").AddListEntry("server", "oob", entry)
+				return tree
+			},
+			address:  "192.0.2.10:50051",
+			wantPath: "environment api-server grpc server oob",
+		},
+		{
+			name:     "mcp",
+			migrator: svcMCP,
+			buildTree: func() *zeconfig.Tree {
+				tree := zeconfig.NewTree()
+				entry := zeconfig.NewTree()
+				entry.Set("ip", "192.0.2.10")
+				entry.Set("port", "8080")
+				entry.Set("network-instance", "mgmt")
+				tree.GetContainer("environment").GetContainer("mcp").AddListEntry("server", "oob", entry)
+				return tree
+			},
+			address:  "192.0.2.10:8080",
+			wantPath: "environment mcp server oob",
+		},
+		{
+			name:     "looking-glass",
+			migrator: svcLG,
+			buildTree: func() *zeconfig.Tree {
+				tree := zeconfig.NewTree()
+				entry := zeconfig.NewTree()
+				entry.Set("ip", "192.0.2.10")
+				entry.Set("port", "8443")
+				entry.Set("network-instance", "mgmt")
+				tree.GetContainer("environment").GetContainer("looking-glass").AddListEntry("server", "oob", entry)
+				return tree
+			},
+			address:  "192.0.2.10:8443",
+			wantPath: "environment looking-glass server oob",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ep := namedEndpoint(t, "mgmt", tc.address)
+			cause := &vrffollow.NoDeviceError{Endpoint: ep}
+			raw := opererr.Wrap(cause, tc.name+" cannot listen on "+ep.String(), "device missing", "ze request restart")
+			got := nameRefusedEntry(&serviceChange{name: tc.migrator, tree: tc.buildTree()}, raw)
+			refusal, ok := errors.AsType[*opererr.Error](got)
+			require.True(t, ok, "want *opererr.Error, got %T: %v", got, got)
+			assert.True(t, strings.HasPrefix(refusal.Problem(), tc.wantPath+": "),
+				"want problem prefixed with %q, got %q", tc.wantPath+": ", refusal.Problem())
+		})
+	}
+}

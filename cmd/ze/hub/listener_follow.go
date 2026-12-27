@@ -72,12 +72,24 @@ func reportUnreadLinks(log *slog.Logger) func(error) {
 	}
 }
 
+const listenerServiceLookingGlass = "looking-glass"
+
+// listenerServiceName maps the migrator's short service name to the ze:listener
+// schema name used by zeconfig.ListenerEntryPath.
+func listenerServiceName(migratorName string) string {
+	switch migratorName {
+	case svcGRPC:
+		return "api-server-grpc"
+	case svcLG:
+		return listenerServiceLookingGlass
+	default:
+		return migratorName
+	}
+}
+
 // nameRefusedEntry puts the config entry of the listener in err when err refuses a listener
 // whose VRF device does not exist. A server gets endpoints and no entries, so only the hub can
 // name the entry that the operator wrote. Each other error is answered as it is.
-//
-// change.name MUST be the ze:listener name of the service for the entry to be found, as it is
-// for SSH, the one service whose listeners can be in a named network instance.
 func nameRefusedEntry(change *serviceChange, err error) error {
 	absent, isAbsent := errors.AsType[*vrffollow.NoDeviceError](err)
 	if !isAbsent {
@@ -94,7 +106,7 @@ func nameRefusedEntry(change *serviceChange, err error) error {
 	if schemaErr != nil {
 		return errors.Join(err, schemaErr)
 	}
-	entry, found := zeconfig.ListenerEntryPath(change.tree, schema, change.name, absent.Endpoint)
+	entry, found := zeconfig.ListenerEntryPath(change.tree, schema, listenerServiceName(change.name), absent.Endpoint)
 	if !found {
 		return err
 	}

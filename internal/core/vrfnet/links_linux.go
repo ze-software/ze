@@ -38,6 +38,17 @@ func InstanceLinks() (map[int]struct{}, error) {
 	)
 }
 
+// InstanceLinkNames answers the network instance name of each kernel link index
+// that belongs to a named network instance: the Ze-marked VRF devices and the
+// links whose master is one of them. Links of the default instance are omitted.
+func InstanceLinkNames() (map[int]string, error) {
+	return readInstanceLinkNames(
+		CurrentPresence(),
+		func() ([]iprule.Installed, error) { return iprule.List(unix.AF_INET) },
+		func() ([]netlink.Link, error) { return nldump.Complete(netlink.LinkList) },
+	)
+}
+
 func readInstanceLinks(presence Presence, rules func() ([]iprule.Installed, error), links func() ([]netlink.Link, error)) (map[int]struct{}, error) {
 	switch presence {
 	case PresenceInUse:
@@ -58,6 +69,28 @@ func readInstanceLinks(presence Presence, rules func() ([]iprule.Installed, erro
 		return nil, fmt.Errorf("list the links of network instances: %w", err)
 	}
 	return InstanceLinksIn(all), nil
+}
+
+func readInstanceLinkNames(presence Presence, rules func() ([]iprule.Installed, error), links func() ([]netlink.Link, error)) (map[int]string, error) {
+	switch presence {
+	case PresenceInUse:
+		// Somebody can have deleted the l3mdev rule. The members stay members.
+	case PresenceNone:
+		return map[int]string{}, nil
+	case PresenceUnspecified, PresenceUnknown:
+		found, err := hasL3mdevRule(rules)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return map[int]string{}, nil
+		}
+	}
+	all, err := links()
+	if err != nil {
+		return nil, fmt.Errorf("list the links of network instances: %w", err)
+	}
+	return InstanceLinkNamesIn(all), nil
 }
 
 // hasL3mdevRule reports whether the kernel holds the l3mdev rule. It adds the one of both
@@ -99,12 +132,26 @@ func InstanceTable(link netlink.Link) (uint32, bool) {
 // netlink socket of its own for instance. It asks the kernel nothing, so it does not look
 // for the l3mdev rule.
 func InstanceLinksIn(links []netlink.Link) map[int]struct{} {
+	return LinksInside(netlinkLinksToLinks(links))
+}
+
+// InstanceLinkNamesIn is InstanceLinkNames for a reader that has listed the
+// links itself. It asks the kernel nothing.
+func InstanceLinkNamesIn(links []netlink.Link) map[int]string {
+	return LinkInstances(netlinkLinksToLinks(links))
+}
+
+func netlinkLinksToLinks(links []netlink.Link) []Link {
 	read := make([]Link, 0, len(links))
 	for _, link := range links {
 		attributes := link.Attrs()
 		read = append(read, Link{
-			Index: attributes.Index, Master: attributes.MasterIndex, Kind: link.Type(), Alias: attributes.Alias,
+			Index:  attributes.Index,
+			Master: attributes.MasterIndex,
+			Name:   attributes.Name,
+			Kind:   link.Type(),
+			Alias:  attributes.Alias,
 		})
 	}
-	return LinksInside(read)
+	return read
 }

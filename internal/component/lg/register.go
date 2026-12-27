@@ -42,6 +42,8 @@ func init() {
 	if err := zeconfig.RegisterServiceBlock("environment/looking-glass/server[*]", "looking glass listener"); err != nil {
 		panic("BUG: lg: listener block registration: " + err.Error())
 	}
+	// The looking glass binds each listener to the VRF device of its instance.
+	zeconfig.RegisterListenerInstances("looking-glass")
 	if err := zeconfig.RegisterServiceBlock("environment/looking-glass/next-hop-range", "looking glass next-hop range names"); err != nil {
 		panic("BUG: lg: next-hop range service block registration: " + err.Error())
 	}

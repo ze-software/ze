@@ -58,6 +58,7 @@ func refuseListenerAddresses(tree *config.Tree) []config.TreeFailure {
 		return []config.TreeFailure{{Err: listenAddressesUnread(err)}}
 	}
 	judge := listenerJudge{
+		tree:      tree,
 		instances: instances,
 		root:      root,
 		kinds:     kinds,
@@ -84,6 +85,7 @@ func listenAddressesUnread(err error) error {
 
 // listenerJudge judges the listener entries of one config.
 type listenerJudge struct {
+	tree      *config.Tree
 	instances *ni.Registry
 	root      map[string]any
 	kinds     []string
@@ -112,6 +114,12 @@ func (j *listenerJudge) refuse(entry *config.ListenerEntry) error {
 		}
 		if j.vpp {
 			return listenerOnVPP(entry)
+		}
+		if j.tree != nil {
+			serviceTree := j.tree.GetContainerPath(config.JoinPath(entry.Service.Containers...))
+			if clamped, reason, fix := config.ListenerLoopbackClamped(entry.Service.Name, serviceTree); clamped {
+				return listenerClampedToLoopback(entry, reason, fix)
+			}
 		}
 		if address.IsLoopback() {
 			return listenerOnLoopback(entry, address)
@@ -166,6 +174,20 @@ func listenerOnLoopback(entry *config.ListenerEntry, address netip.Addr) error {
 		Str(" is a loopback address, and network instance ").Str(entry.Instance).Str(" has none")
 	fix.Str("set ").Str(entry.Path).Str(" ip ").Str(wildcard.String()).
 		Str(", or delete ").Str(entry.Path).Str(instanceLeaf)
+	return opererr.New(problem.String(),
+		`the loopback addresses are in the default network instance only, so Linux refuses this listener with "cannot assign requested address"`,
+		fix.String())
+}
+
+// listenerClampedToLoopback refuses an entry in a named instance when its
+// service configuration forces every listener to bind on 127.0.0.1 regardless of
+// the written ip leaf (AC-13: MCP without bind-remote true, web with insecure
+// true).
+func listenerClampedToLoopback(entry *config.ListenerEntry, reason, clampFix string) error {
+	var problem, fix textbuf.Buffer
+	problem.Str(entry.Path).Str(": ").Str(reason).
+		Str(", and network instance ").Str(entry.Instance).Str(" has no loopback address")
+	fix.Str(clampFix).Str(", or delete ").Str(entry.Path).Str(instanceLeaf)
 	return opererr.New(problem.String(),
 		`the loopback addresses are in the default network instance only, so Linux refuses this listener with "cannot assign requested address"`,
 		fix.String())

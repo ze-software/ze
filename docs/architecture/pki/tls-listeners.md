@@ -281,13 +281,23 @@ restart with the same config serves.
 ## Decision: rotation does not rebind the hub listeners
 
 On every reload the web and looking-glass listeners resolve the certificate the reloaded config
-describes through `listenerTLSMaterial`: the named chain from the new store, or
-the self-signed pair when the config names none. Each listener's handle carries
-its own self-signed store and SAN hint (`selfSignedSource`), the ones it was
-built with. It installs the result on the running server through
-`UpdateTLSCertificate`. That method parses the material first, then stores the
-parsed pair in an `atomic.Pointer[tls.Certificate]` the handshake reads.
-Unparseable material leaves the previous certificate serving. The listeners
+describes through `listenerInstanceTLSMaterial` (and `listenerTLSMaterial` for
+default-only callers): the named chain from the new store, or per-instance
+self-signed pairs when the config names none. Each listener's handle carries
+its default self-signed store and SAN hint (`selfSignedSource`) plus a
+per-scope store resolver (`selfSignedStoreFor`) that maps the default network
+instance to `meta/web/cert` / `meta/web/key` (`zefs.KeyWebCert`,
+`zefs.KeyWebKey`) and each named network instance to its own store keys under
+`meta/web/instance/{instance}/cert` / `meta/web/instance/{instance}/key`
+(`zefs.KeyWebInstanceCert`, `zefs.KeyWebInstanceKey`), with each instance's
+SAN hint derived from the endpoints bound in that instance. When a named
+certificate is configured, it is installed through `UpdateTLSCertificate` and
+served across every listener regardless of network instance. When no named
+certificate is configured and at least one listener lives in a named network
+instance, `UpdateInstanceTLSCertificates` installs the per-instance map into
+an `atomic.Pointer` read per handshake by `getCertificate`, which selects the
+accepting instance's certificate via `vrfnet.AddrNetworkInstance`.
+Unparseable material leaves the previous certificate(s) serving. The listeners
 keep their sockets, and the next handshake serves the new certificate.
 
 Web and looking-glass rotation keeps the bound sockets and serves what a
@@ -360,8 +370,8 @@ verifiable leaf stays unbound and reports the cause in doctor.
 
 | Consumer | Reload hook | Running server |
 |----------|-------------|----------------|
-| Web and API | `updateWebCertificate` | `web.(*WebServer).UpdateTLSCertificate`, read per handshake by `getCertificate` |
-| Looking glass | `updateLGTransport` | `lg.(*LGServer).UpdateTLSCertificate`, read per handshake by `getCertificate`, then `lg.(*LGServer).UpdateListenerTLS`, read per connection by `transportListener.Accept` |
+| Web and API | `updateWebCertificate`, `updateWebCertificateForEndpoints` | `web.(*WebServer).UpdateTLSCertificate` / `UpdateInstanceTLSCertificates`, read per handshake by `getCertificate` |
+| Looking glass | `updateLGTransport` | `lg.(*LGServer).UpdateTLSCertificate` / `UpdateInstanceTLSCertificates`, read per handshake by `getCertificate`, then `lg.(*LGServer).UpdateListenerTLS`, read per connection by `transportListener.Accept` |
 | Managed fleet | `prepareManagedReload` (`PrepareManagedListeners`) at the certificate gate; `ApplyManagedListeners` after promotion | `ManagedServer` certificate source, read per handshake by `getCertificate` |
 | DoT and DoH | none | as112 and geodns rebind, because the listener signature folds in the leaf fingerprint |
 
@@ -373,12 +383,15 @@ wire disagree. The managed listener uses `StartListeners` with the callback alon
 Each hook takes its own server handle, so rotating one listener cannot install
 the other listener's chain.
 
-<!-- source: cmd/ze/hub/listener_migrate.go -- updateWebCertificate, updateLGTransport, installListenerCertificate -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- updateWebCertificate, updateWebCertificateForEndpoints, updateLGTransport, installListenerCertificate, installListenerCertificates -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext, the certificates and protocols before reloadListeners -->
 <!-- source: internal/component/lg/server.go -- UpdateListenerTLS, Reconfigure, errLgServerNoRecordedProtocol, transportListener -->
-<!-- source: cmd/ze/hub/service_tls.go -- listenerTLSMaterial, errSelfSignedNeedsStore -->
-<!-- source: internal/component/web/server.go -- UpdateTLSCertificate, getCertificate -->
-<!-- source: internal/component/lg/server.go -- UpdateTLSCertificate, getCertificate -->
+<!-- source: cmd/ze/hub/service_tls.go -- listenerTLSMaterial, listenerInstanceTLSMaterial, errSelfSignedNeedsStore -->
+<!-- source: cmd/ze/hub/cert_store.go -- blobCertStore, blobCertStoreForScope -->
+<!-- source: pkg/zefs/keys.go -- KeyWebCert, KeyWebKey, KeyWebInstanceCert, KeyWebInstanceKey -->
+<!-- source: internal/core/selfcert/selfcert.go -- LoadOrGenerateCertInInstance, WebCertHostsInInstance -->
+<!-- source: internal/component/web/server.go -- UpdateTLSCertificate, UpdateInstanceTLSCertificates, getCertificate -->
+<!-- source: internal/component/lg/server.go -- UpdateTLSCertificate, UpdateInstanceTLSCertificates, getCertificate -->
 <!-- source: internal/core/dnsserver/secure.go -- the listener signature folds in the certificate fingerprint -->
 
 ## Decision: dnsserver takes an injected resolver

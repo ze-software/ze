@@ -987,6 +987,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 	webEnabled = webPlan.enabled
 	webAddrs := webPlan.addrs
+	webEndpoints := webPlan.endpoints
 	insecureWeb = webPlan.insecure
 	webCertificate := webPlan.certificate
 	webAuthFollowsConfig := webPlan.authFollowsConfig
@@ -996,6 +997,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		reportServiceNotStarted(slogutil.Logger("mcp"), os.Stderr, down)
 	}
 	mcpAddrs := mcpPlan.addrs
+	mcpEndpoints := mcpPlan.endpoints
 	mcpToken = mcpPlan.token
 	mcpTokenBase := mcpPlan.tokenBase
 	mcpCfg := mcpPlan.cfg
@@ -1674,6 +1676,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			reportServiceNotStarted(slogutil.Logger("mcp"), os.Stderr,
 				notStarted(serviceNameMCP, mcpUnservable(configPath, err)))
 			mcpAddrs = nil
+			mcpEndpoints = nil
 		}
 	}
 
@@ -1687,6 +1690,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		})
 		reportMgmtRefusals(slogutil.Logger("web"), os.Stderr, down)
 		webAddrs = allowed
+		webEndpoints = filterEndpointsByAllowed(webEndpoints, allowed)
 		if len(webAddrs) == 0 {
 			webEnabled = false
 		}
@@ -1700,6 +1704,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		allowed, down := filterMgmtListener(mcpMgmtListener(mcpAddrs, mcpCfgOK, mcpCfg, mcpToken))
 		reportMgmtRefusals(slogutil.Logger("mcp"), os.Stderr, down)
 		mcpAddrs = allowed
+		mcpEndpoints = filterEndpointsByAllowed(mcpEndpoints, allowed)
 	}
 	gnmiAllowed := !excludedBlocks[blockPathGNMI]
 	var gnmiSourceAccess *sourceaccess.Policy
@@ -1815,6 +1820,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				Server:           apiServer,
 				Store:            store,
 				ConfigPath:       configPath,
+				Follower:         listenerFollower,
 				Authentication:   liveAcceptedAPIAuthentication,
 				ReloadHook:       reloadAfterCommit,
 				ReloadOriginHook: newReloadWithOriginFunc(sessionMutations),
@@ -1935,6 +1941,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		ConfigPath:      configPath,
 		ConfigTree:      loadResult.Tree,
 		Resolvers:       resolvers,
+		Follower:        listenerFollower,
 		Dispatch:        webDispatch,
 		LineResolver:    apiServer.Dispatcher().LineResolver(),
 		Streams:         zePlugin.CommandStreamHandlers{Dispatch: serverStreamDispatcher(apiServer), Admit: serverStreamAdmission(apiServer)},
@@ -1946,6 +1953,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		LGSourceAccess:  lgConfig.sourceAccess,
 		WebEnabled:      webEnabled,
 		WebAddrs:        webAddrs,
+		WebEndpoints:    webEndpoints,
 		InsecureWeb:     insecureWeb,
 		WebCertificate:  webCertificate,
 		WebSourceAccess: webPlan.sourceAccess,
@@ -1970,6 +1978,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// linked.
 		MCP: &mcpServiceDeps{
 			Addrs:            mcpAddrs,
+			Endpoints:        mcpEndpoints,
 			Secret:           mcpToken,
 			Config:           mcpCfg,
 			ConfigOK:         mcpCfgOK,

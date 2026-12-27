@@ -36,42 +36,47 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zemcp "github.com/ze-software/ze/internal/component/mcp"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/selfcert"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
-// mcpService adapts *mcpServerHandle to the Service interface. The handle opens
-// plain addresses, all in the default network instance, and this type names
-// them by instance and address for the listener migration.
+// errMCPNoFollower refuses a named network instance when MCP has no Follower
+// and could never learn that a lost VRF device returned.
+var errMCPNoFollower = errors.New("this MCP server follows no VRF device, so it can listen in the default network instance only")
+
+type mcpSocketOpener func(ctx context.Context, device, network, address string) (net.Listener, error)
+
+// mcpStartExtras carries optional daemon-only wiring for startMCPServer.
+type mcpStartExtras struct {
+	endpoints    []vrfnet.Endpoint
+	follower     *vrffollow.Follower
+	sourceAccess *sourceaccess.Policy
+}
+
+// mcpService adapts *mcpServerHandle to the Service interface.
 type mcpService struct {
 	*mcpServerHandle
 }
 
-func (mcpService) Name() string { return "mcp" }
+func (mcpService) Name() string { return svcMCP }
 
-// Addresses returns every bound listener. Each one is in the default network
-// instance.
+// Addresses returns every bound listener with its network instance and address.
 func (s mcpService) Addresses() []vrfnet.Endpoint {
-	return network.DefaultInstanceEndpoints(s.mcpServerHandle.Addresses())
+	return s.mcpServerHandle.Endpoints()
 }
 
 // Reconfigure migrates the MCP listeners to endpoints. An empty slice closes
-// every open listener while keeping the server alive. It opens listeners in the
-// default network instance only, and refuses an endpoint of a named one.
+// every open listener while keeping the server alive.
 func (s mcpService) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	var addrs []string
-	if len(endpoints) > 0 {
-		var err error
-		addrs, err = network.DefaultInstanceAddresses("environment mcp", endpoints)
-		if err != nil {
-			return err
-		}
-	}
-	return s.mcpServerHandle.Reconfigure(ctx, addrs)
+	return s.mcpServerHandle.ReconfigureEndpoints(ctx, endpoints)
 }
 
 var _ sourceAccessUpdatable = mcpService{}
@@ -82,8 +87,14 @@ var _ sourceAccessUpdatable = mcpService{}
 // startMCPServer call in main.go.
 func buildMCPService(deps *serviceDeps) (Service, error) {
 	m := deps.MCP
-	if m == nil || len(m.Addrs) == 0 || m.Dispatch == nil {
-		// Not configured: a skip, not a failure.
+	// refuse-by-default: guards buildServices -- nil MCP deps means MCP is not configured, an intentional skip
+	if m == nil {
+		return nil, nil //nolint:nilnil // not-configured is an intentional skip
+	}
+	if len(m.Addrs) == 0 && len(m.Endpoints) == 0 {
+		return nil, nil //nolint:nilnil // not-configured is an intentional skip
+	}
+	if m.Dispatch == nil {
 		return nil, nil //nolint:nilnil // not-configured is an intentional skip
 	}
 
@@ -99,7 +110,15 @@ func buildMCPService(deps *serviceDeps) (Service, error) {
 		tlsKey = m.Config.TLS.Key
 	}
 
-	handle := startMCPServer(m.Addrs, m.Dispatch, mcpCommandLister(m.Commands), mcpStreamCfg, tlsCert, tlsKey, m.SourceAccess)
+	addrs := m.Addrs
+	if len(addrs) == 0 && len(m.Endpoints) > 0 {
+		addrs = endpointAddrs(m.Endpoints)
+	}
+	handle := startMCPServer(addrs, m.Dispatch, mcpCommandLister(m.Commands), mcpStreamCfg, tlsCert, tlsKey, mcpStartExtras{
+		endpoints:    m.Endpoints,
+		follower:     deps.Follower,
+		sourceAccess: m.SourceAccess,
+	})
 	if handle == nil {
 		// startMCPServer already logged the reason; non-fatal skip.
 		return nil, nil //nolint:nilnil // start failure is a logged, non-fatal skip
@@ -242,10 +261,12 @@ type mcpServerHandle struct {
 	Handler      *zemcp.Streamable
 	useTLS       bool
 	authMode     zemcp.AuthMode
-	listeners    map[string]*sourceaccess.Listener
+	listeners    map[vrfnet.Endpoint]*sourceaccess.Listener
+	follower     *vrffollow.Follower
+	openSocket   mcpSocketOpener
 	sourceAccess atomic.Pointer[sourceaccess.Policy]
 	accessCounts sourceaccess.Counters
-	bound        []string
+	bound        []vrfnet.Endpoint
 	mu           sync.RWMutex
 	stopped      bool
 }
@@ -346,20 +367,24 @@ func checkMCPMigrationExposure(mode zemcp.AuthMode, useTLS bool, addrs []string)
 // Speaks the MCP 2026-07-28 Streamable HTTP profile: POST-only and stateless,
 // with per-request metadata, headers and authentication, and no handshake,
 // session or server-to-client stream.
-func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands zemcp.CommandLister, mcpCfg zemcp.StreamableConfig, tlsCert, tlsKey string, sourceAccess ...*sourceaccess.Policy) *mcpServerHandle {
-	if len(addrs) == 0 {
+func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands zemcp.CommandLister, mcpCfg zemcp.StreamableConfig, tlsCert, tlsKey string, extras ...mcpStartExtras) *mcpServerHandle {
+	var extra mcpStartExtras
+	if len(extras) > 0 {
+		extra = extras[0]
+	}
+
+	endpoints := extra.endpoints
+	if len(endpoints) == 0 && len(addrs) > 0 {
+		endpoints = network.DefaultInstanceEndpoints(addrs)
+	}
+	if len(endpoints) == 0 {
 		fmt.Fprintln(os.Stderr, "warning: MCP server disabled: no listen addresses")
 		return nil
 	}
 
-	var configuredPolicy *sourceaccess.Policy
-	if len(sourceAccess) > 0 {
-		configuredPolicy = sourceAccess[0]
-	}
-
 	useTLS := tlsCert != "" || tlsKey != ""
 	mode := effectiveMCPAuthMode(mcpCfg)
-	policy := normalizeMCPSourceAccess(configuredPolicy)
+	policy := normalizeMCPSourceAccess(extra.sourceAccess)
 
 	// Caller populates auth + token fields; we fill the dispatcher + command
 	// lister because they come from the reactor, not from YANG.
@@ -373,7 +398,7 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 
 	srv := &http.Server{
 		// Addr is informational; multi-listener serving uses Serve(ln).
-		Addr:              addrs[0],
+		Addr:              endpoints[0].Address(),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -395,31 +420,38 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 		Handler:      handler,
 		useTLS:       useTLS,
 		authMode:     mode,
+		follower:     extra.follower,
+		openSocket:   vrfnet.Listen,
 		accessCounts: sourceaccess.Counters{Report: zemcp.CountSourceRefusal},
 	}
 	handle.sourceAccess.Store(policy)
 
-	var lc net.ListenConfig
-	lnSlice := make([]*sourceaccess.Listener, 0, len(addrs))
-	lnMap := make(map[string]*sourceaccess.Listener, len(addrs))
-	bound := make([]string, 0, len(addrs))
-	for _, addr := range addrs {
-		rawLn, err := lc.Listen(context.Background(), "tcp", addr)
+	startCtx := vrffollow.WithWait(context.Background())
+	lnSlice := make([]*sourceaccess.Listener, 0, len(endpoints))
+	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(endpoints))
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		rawLn, err := handle.openListener(startCtx, ep)
 		if err != nil {
 			for _, prev := range lnSlice {
 				if closeErr := prev.Close(); closeErr != nil {
 					fmt.Fprintf(os.Stderr, "warning: MCP server: close partial listener: %v\n", closeErr)
 				}
 			}
-			fmt.Fprintf(os.Stderr, "warning: MCP server disabled: bind %s: %v\n", addr, err)
+			var problem textbuf.Buffer
+			problem.Str("MCP server disabled: bind ").Str(ep.String())
+			fmt.Fprintln(os.Stderr, opererr.Wrap(err,
+				problem.String(),
+				"the configured MCP listener could not open at start",
+				"change environment mcp server <name> ip or port to an available address, or set environment mcp enabled false").Error())
 			handler.Close()
 			return nil
 		}
 		wrapped := sourceaccess.NewListener(rawLn, policy, &handle.accessCounts)
-		resolvedAddr := wrapped.Addr().String()
+		resolvedEp := resolvedMCPEndpoint(ep, rawLn)
 		lnSlice = append(lnSlice, wrapped)
-		lnMap[resolvedAddr] = wrapped
-		bound = append(bound, resolvedAddr)
+		lnMap[resolvedEp] = wrapped
+		bound = append(bound, resolvedEp)
 	}
 	handle.listeners = lnMap
 	handle.bound = bound
@@ -428,12 +460,71 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 	if useTLS {
 		scheme = "https"
 	}
-	for _, ln := range lnSlice {
+	for i, ln := range lnSlice {
 		go serveMCP(srv, ln, useTLS)
-		fmt.Fprintf(os.Stderr, "MCP server listening on %s://%s/\n", scheme, ln.Addr().String())
+		fmt.Fprintf(os.Stderr, "MCP server listening on %s://%s/\n", scheme, bound[i])
 	}
 
 	return handle
+}
+
+func (h *mcpServerHandle) openListener(ctx context.Context, endpoint vrfnet.Endpoint) (net.Listener, error) {
+	if err := endpoint.Validate(); err != nil {
+		return nil, fmt.Errorf("MCP bind: %w", err)
+	}
+	opener := h.openSocket
+	if opener == nil {
+		opener = vrfnet.Listen
+	}
+	if endpoint.Scope().IsDefault() {
+		raw, err := opener(ctx, "", "tcp", endpoint.Address())
+		if err != nil {
+			return nil, fmt.Errorf("MCP bind %s: %w", endpoint, err)
+		}
+		return raw, nil
+	}
+	if h.follower == nil {
+		return nil, fmt.Errorf("MCP bind %s: %w", endpoint, errMCPNoFollower)
+	}
+	ln, err := vrffollow.Listen(ctx, vrffollow.ListenerInputs{
+		Follower: h.follower,
+		Endpoint: endpoint,
+		Network:  "tcp",
+		Open:     opener,
+		Waiting:  func(cause error) { h.noteWaiting(endpoint, cause) },
+	})
+	if errors.Is(err, vrffollow.ErrNoDevice) {
+		return nil, refuseMCPAbsentDevice(endpoint, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("MCP bind: %w", err)
+	}
+	return ln, nil
+}
+
+func refuseMCPAbsentDevice(endpoint vrfnet.Endpoint, cause error) error {
+	var problem textbuf.Buffer
+	return opererr.Wrap(cause,
+		problem.Str("MCP cannot listen on ").Str(endpoint.String()).String(),
+		"the network instance has lost its device, so nothing could reach MCP there",
+		networkinstance.MissingDeviceFix())
+}
+
+func (h *mcpServerHandle) noteWaiting(endpoint vrfnet.Endpoint, cause error) {
+	vrffollow.ReportWaiting(vrffollow.WaitingReport{
+		Logger:   slogutil.Logger("mcp"),
+		Source:   "mcp",
+		Service:  "MCP",
+		Endpoint: endpoint,
+	}, cause)
+}
+
+func resolvedMCPEndpoint(configured vrfnet.Endpoint, ln net.Listener) vrfnet.Endpoint {
+	ep, err := vrfnet.NewEndpoint(configured.Scope(), ln.Addr().String())
+	if err != nil {
+		return configured
+	}
+	return ep
 }
 
 // loadMCPTLSConfig parses the cert + key file pair and returns a tls.Config
@@ -471,16 +562,21 @@ func loadMCPTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	}, nil
 }
 
-// Addresses returns every bound listen address.
-func (h *mcpServerHandle) Addresses() []string {
+// Endpoints returns every bound listener with its network instance and address.
+func (h *mcpServerHandle) Endpoints() []vrfnet.Endpoint {
 	if h == nil {
 		return nil
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	out := make([]string, len(h.bound))
+	out := make([]vrfnet.Endpoint, len(h.bound))
 	copy(out, h.bound)
 	return out
+}
+
+// Addresses returns every bound listen address without its network instance.
+func (h *mcpServerHandle) Addresses() []string {
+	return endpointAddrs(h.Endpoints())
 }
 
 // Shutdown gracefully stops the HTTP server and drains the Streamable's
@@ -503,15 +599,27 @@ func (h *mcpServerHandle) Shutdown(ctx context.Context) error {
 	return httpErr
 }
 
-// Reconfigure migrates MCP listeners to a new set of addresses. An empty slice
-// closes every open listener while keeping the server alive so a later commit
-// or rollback can reopen it.
+// Reconfigure migrates MCP listeners to a new set of default-instance
+// addresses. An empty slice closes every open listener while keeping the
+// server alive so a later commit or rollback can reopen it.
 func (h *mcpServerHandle) Reconfigure(ctx context.Context, newAddrs []string) error {
+	if slices.Contains(newAddrs, "") {
+		return errors.New("MCP: listen address must not be empty")
+	}
+	return h.ReconfigureEndpoints(ctx, network.DefaultInstanceEndpoints(newAddrs))
+}
+
+// ReconfigureEndpoints migrates MCP listeners to a new set of scoped endpoints.
+// An empty slice closes every open listener while keeping the server alive so a
+// later commit or rollback can reopen it.
+func (h *mcpServerHandle) ReconfigureEndpoints(ctx context.Context, endpoints []vrfnet.Endpoint) error {
 	if h == nil {
 		return errors.New("MCP server not running")
 	}
-	if slices.Contains(newAddrs, "") {
-		return errors.New("MCP: listen address must not be empty")
+	for _, ep := range endpoints {
+		if err := ep.Validate(); err != nil {
+			return fmt.Errorf("MCP reconfigure: %w", err)
+		}
 	}
 
 	h.mu.Lock()
@@ -521,82 +629,87 @@ func (h *mcpServerHandle) Reconfigure(ctx context.Context, newAddrs []string) er
 		return errors.New("MCP server has been shut down")
 	}
 
-	if len(newAddrs) > 0 {
-		if err := checkMCPMigrationExposure(h.authMode, h.useTLS, newAddrs); err != nil {
+	if len(endpoints) > 0 {
+		if err := checkMCPMigrationExposure(h.authMode, h.useTLS, endpointAddrs(endpoints)); err != nil {
 			return fmt.Errorf("MCP reconfigure: %w", err)
 		}
 	}
 
-	_, toAdd, toRemove := mcpListenerDiff(h.bound, newAddrs)
+	_, toAdd, toRemove := mcpEndpointDiff(h.bound, endpoints)
 	if len(toAdd) == 0 && len(toRemove) == 0 {
 		return nil
 	}
 
-	var lc net.ListenConfig
+	type openedMCPListener struct {
+		resolved vrfnet.Endpoint
+		ln       *sourceaccess.Listener
+	}
 	policy := h.currentSourceAccess()
 	newLns := make([]*sourceaccess.Listener, 0, len(toAdd))
-	resolved := make(map[string]string, len(toAdd))
-	for _, addr := range toAdd {
-		rawLn, err := lc.Listen(ctx, "tcp", addr)
+	opened := make([]openedMCPListener, 0, len(toAdd))
+	resolved := make(map[vrfnet.Endpoint]vrfnet.Endpoint, len(toAdd))
+	for _, ep := range toAdd {
+		rawLn, err := h.openListener(ctx, ep)
 		if err != nil {
 			for _, prev := range newLns {
 				if closeErr := prev.Close(); closeErr != nil {
 					fmt.Fprintf(os.Stderr, "MCP: close partial listener: %v\n", closeErr)
 				}
 			}
-			return fmt.Errorf("MCP reconfigure bind %s: %w", addr, err)
+			return err
 		}
 		wrapped := sourceaccess.NewListener(rawLn, policy, &h.accessCounts)
+		resolvedEp := resolvedMCPEndpoint(ep, rawLn)
 		newLns = append(newLns, wrapped)
-		resolved[addr] = wrapped.Addr().String()
+		opened = append(opened, openedMCPListener{resolved: resolvedEp, ln: wrapped})
+		resolved[ep] = resolvedEp
 	}
 
-	for _, ln := range newLns {
-		resolvedAddr := ln.Addr().String()
-		h.listeners[resolvedAddr] = ln
-		go serveMCP(h.Server, ln, h.useTLS)
+	for _, entry := range opened {
+		h.listeners[entry.resolved] = entry.ln
+		go serveMCP(h.Server, entry.ln, h.useTLS)
 	}
 
-	for _, addr := range toRemove {
-		if ln, ok := h.listeners[addr]; ok {
+	for _, ep := range toRemove {
+		if ln, ok := h.listeners[ep]; ok {
 			if closeErr := ln.Close(); closeErr != nil {
-				fmt.Fprintf(os.Stderr, "MCP close listener %s: %v\n", addr, closeErr)
+				fmt.Fprintf(os.Stderr, "MCP close listener %s: %v\n", ep, closeErr)
 			}
-			delete(h.listeners, addr)
+			delete(h.listeners, ep)
 		}
 	}
 
-	bound := make([]string, 0, len(newAddrs))
-	for _, a := range newAddrs {
-		if r, ok := resolved[a]; ok {
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if r, ok := resolved[ep]; ok {
 			bound = append(bound, r)
-		} else if _, ok := h.listeners[a]; ok {
-			bound = append(bound, a)
+		} else if _, ok := h.listeners[ep]; ok {
+			bound = append(bound, ep)
 		}
 	}
 	h.bound = bound
 	return nil
 }
 
-func mcpListenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
-	oldSet := make(map[string]struct{}, len(oldAddrs))
-	for _, a := range oldAddrs {
-		oldSet[a] = struct{}{}
+func mcpEndpointDiff(oldEps, newEps []vrfnet.Endpoint) (keep, add, remove []vrfnet.Endpoint) {
+	oldSet := make(map[vrfnet.Endpoint]struct{}, len(oldEps))
+	for _, ep := range oldEps {
+		oldSet[ep] = struct{}{}
 	}
-	newSet := make(map[string]struct{}, len(newAddrs))
-	for _, a := range newAddrs {
-		newSet[a] = struct{}{}
+	newSet := make(map[vrfnet.Endpoint]struct{}, len(newEps))
+	for _, ep := range newEps {
+		newSet[ep] = struct{}{}
 	}
-	for _, a := range newAddrs {
-		if _, exists := oldSet[a]; exists {
-			keep = append(keep, a)
+	for _, ep := range newEps {
+		if _, exists := oldSet[ep]; exists {
+			keep = append(keep, ep)
 		} else {
-			add = append(add, a)
+			add = append(add, ep)
 		}
 	}
-	for _, a := range oldAddrs {
-		if _, exists := newSet[a]; !exists {
-			remove = append(remove, a)
+	for _, ep := range oldEps {
+		if _, exists := newSet[ep]; !exists {
+			remove = append(remove, ep)
 		}
 	}
 	return keep, add, remove

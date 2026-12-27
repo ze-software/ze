@@ -22,6 +22,8 @@ import (
 	"os"
 
 	apigrpc "github.com/ze-software/ze/internal/component/api/grpc"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // grpcBuildImpl is the ze_grpc implementation of the grpcBuild seam hook. It
@@ -34,13 +36,18 @@ func grpcBuildImpl(in *apiBuildInputs, sh *apiShared) (apiServerHandle, error) {
 		return apiServerHandle{}, nil
 	}
 
-	addrs := make([]string, 0, len(cfg.GRPC))
-	for _, ep := range cfg.GRPC {
-		addrs = append(addrs, ep.Listen())
+	endpoints := make([]vrfnet.Endpoint, 0, len(cfg.GRPC))
+	for _, epCfg := range cfg.GRPC {
+		ep, err := epCfg.Endpoint()
+		if err != nil {
+			return apiServerHandle{}, fmt.Errorf("create gRPC API: %w", err)
+		}
+		endpoints = append(endpoints, ep)
 	}
 
 	srv, err := apigrpc.NewGRPCServer(apigrpc.GRPCConfig{
-		ListenAddrs:    addrs,
+		Listeners:      endpoints,
+		Follower:       in.Follower,
 		Authentication: sh.Authentication,
 		TLSCert:        cfg.GRPCTLSCert,
 		TLSKey:         cfg.GRPCTLSKey,
@@ -50,7 +57,7 @@ func grpcBuildImpl(in *apiBuildInputs, sh *apiShared) (apiServerHandle, error) {
 	if err != nil {
 		return apiServerHandle{}, fmt.Errorf("create gRPC API: %w", err)
 	}
-	errCh, startErr := srv.Start(in.Server.Context())
+	errCh, startErr := srv.Start(vrffollow.WithWait(in.Server.Context()))
 	if startErr != nil {
 		return apiServerHandle{}, fmt.Errorf("start gRPC API: %w", startErr)
 	}

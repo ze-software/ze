@@ -59,7 +59,7 @@ func TestMCPSourceAccessRefusesBeforeHTTPAndSwapsLiveWithoutRebinding(t *testing
 		func() ([]zemcp.CommandInfo, error) { return nil, nil },
 		zemcp.StreamableConfig{Secret: testMCPSecret},
 		"", "",
-		denyLoopback,
+		mcpStartExtras{sourceAccess: denyLoopback},
 	)
 	require.NotNil(t, handle)
 	t.Cleanup(func() {
@@ -142,7 +142,7 @@ func TestMCPSourceAccessRefusesBeforeTLSHandshake(t *testing.T) {
 		func() ([]zemcp.CommandInfo, error) { return nil, nil },
 		zemcp.StreamableConfig{Secret: testMCPSecret},
 		certFile, keyFile,
-		denyLoopback,
+		mcpStartExtras{sourceAccess: denyLoopback},
 	)
 	require.NotNil(t, handle)
 	t.Cleanup(func() {

@@ -54,12 +54,12 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/errorfragment"
-	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/version"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -104,6 +104,16 @@ type LGConfig struct {
 	// KeyPEM is PEM-encoded private key data, required when an entry of
 	// ListenAddrs serves TLS.
 	KeyPEM []byte
+
+	// InstanceCerts holds per-instance self-signed PEM pairs keyed by network
+	// instance name when no named PKI certificate is configured and at least
+	// one TLS listener lives in a named network instance. Nil when a named PKI
+	// certificate or default-only self-signed certificate serves every listener.
+	InstanceCerts map[string]selfcert.PEMPair
+
+	// Follower delivers kernel VRF device notifications for listeners in a
+	// named network instance. Nil refuses named network instances.
+	Follower *vrffollow.Follower
 
 	// Dispatch is the command dispatcher for querying the BGP engine. It also
 	// answers the name of each AS number a page shows, through the resolve
@@ -168,8 +178,12 @@ type LGConfig struct {
 // ListenAddr is one address the looking glass binds, and the protocol it serves
 // there.
 type ListenAddr struct {
-	// Addr is the ip:port to bind (e.g., "0.0.0.0:8443").
+	// Addr is the ip:port to bind (e.g., "0.0.0.0:8443") in the default
+	// network instance when Endpoint is zero.
 	Addr string
+	// Endpoint is the scoped address to bind when set. Takes precedence over
+	// Addr so callers can place a listener in a named network instance.
+	Endpoint vrfnet.Endpoint
 	// TLS is true for HTTPS and false for plain HTTP.
 	TLS bool
 }
@@ -216,37 +230,39 @@ func (l *transportListener) Accept() (net.Conn, error) {
 type LGServer struct {
 	mux *http.ServeMux
 	// configured holds the addresses passed in by the caller, in original
-	// order, each with the protocol it serves.
+	// order, each with its normalized Endpoint and the protocol it serves.
 	configured []ListenAddr
-	// bound holds the actual listen addresses once ListenAndServe has bound
+	// bound holds the actual listen endpoints once ListenAndServe has bound
 	// them. Populated under mu.
-	bound        []string
-	listeners    map[string]*transportListener // bound addr -> listener
+	bound        []vrfnet.Endpoint
+	listeners    map[vrfnet.Endpoint]*transportListener // bound endpoint -> listener
 	sourceAccess atomic.Pointer[sourceaccess.Policy]
 	accessCounts sourceaccess.Counters
-	// transport is the protocol a configuration gives an address: true for
-	// TLS. Reconfigure reads it when it binds an address and refuses one it
+	// transport is the protocol a configuration gives an endpoint: true for
+	// TLS. Reconfigure reads it when it binds an endpoint and refuses one it
 	// holds no entry for, so a listener a reload adds, or a rollback puts
 	// back, serves the protocol its entry asks for from its first connection.
 	// NewLGServer, UpdateListenerTLS and Reconfigure write it.
-	transport map[string]bool
-	mu        sync.RWMutex  // protects configured, bound, listeners, transport, stopped
-	ready     chan struct{} // closed once every listener is bound
-	readyOnce sync.Once     // prevents double-close panic on ready channel
-	stopped   bool          // set by Shutdown; Reconfigure checks this
-	logger    *slog.Logger
-	server    *http.Server
+	transport  map[vrfnet.Endpoint]bool
+	follower   *vrffollow.Follower
+	openSocket lgSocketOpener
+	mu         sync.RWMutex  // protects configured, bound, listeners, transport, stopped
+	ready      chan struct{} // closed once every listener is bound
+	readyOnce  sync.Once     // prevents double-close panic on ready channel
+	stopped    bool          // set by Shutdown; Reconfigure checks this
+	logger     *slog.Logger
+	server     *http.Server
 	// tlsCfg is the one TLS configuration every TLS-serving listener shares. It
 	// is built whether or not a listener serves TLS at start, because a reload
 	// can switch one to it.
 	tlsCfg *tls.Config
-	// cert is the certificate every handshake serves. tls.Config.GetCertificate
+	// certs is the certificate set every handshake reads. tls.Config.GetCertificate
 	// reads it per handshake rather than per listener, so UpdateTLSCertificate
-	// rotates the served material without touching a bound listener. Nil while
-	// no certificate was ever installed, which is the state of a server whose
-	// listeners all serve plain HTTP. NewLGServer and UpdateListenerTLS refuse
-	// a TLS listener on a server that holds none.
-	cert       atomic.Pointer[tls.Certificate]
+	// and UpdateInstanceTLSCertificates rotate served material without touching
+	// a bound listener. Nil while no certificate was ever installed, which is
+	// the state of a server whose listeners all serve plain HTTP. NewLGServer
+	// and UpdateListenerTLS refuse a TLS listener on a server that holds none.
+	certs      atomic.Pointer[lgCertSet]
 	dispatch   CommandDispatcher
 	sseClients atomic.Int32 // concurrent SSE connection counter
 
@@ -287,14 +303,16 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	if len(cfg.ListenAddrs) == 0 {
 		return nil, errLgServerAtLeastOneListen
 	}
-	configured := append([]ListenAddr(nil), cfg.ListenAddrs...)
-	transport := make(map[string]bool, len(configured))
+	configured := make([]ListenAddr, len(cfg.ListenAddrs))
+	transport := make(map[vrfnet.Endpoint]bool, len(cfg.ListenAddrs))
 	servesTLS := false
-	for _, listen := range configured {
-		if listen.Addr == "" {
-			return nil, errLgServerListenAddressMustNot
+	for i, listen := range cfg.ListenAddrs {
+		ep, err := listenAddrEndpoint(listen)
+		if err != nil {
+			return nil, err
 		}
-		transport[listen.Addr] = listen.TLS
+		configured[i] = ListenAddr{Addr: ep.Address(), Endpoint: ep, TLS: listen.TLS}
+		transport[ep] = listen.TLS
 		if listen.TLS {
 			servesTLS = true
 		}
@@ -309,20 +327,13 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 		log = lgLogger
 	}
 
-	var cert *tls.Certificate
+	var certs *lgCertSet
 	if servesTLS {
-		if len(cfg.CertPEM) == 0 {
-			return nil, errLgServerTlsEnabledButCertificate
-		}
-		if len(cfg.KeyPEM) == 0 {
-			return nil, errLgServerTlsEnabledButCertificate
-		}
-
-		pair, err := tls.X509KeyPair(cfg.CertPEM, cfg.KeyPEM)
+		var err error
+		certs, err = buildLGCertSet(cfg.CertPEM, cfg.KeyPEM, cfg.InstanceCerts)
 		if err != nil {
-			return nil, fmt.Errorf("lg server: parse TLS key pair: %w", err)
+			return nil, err
 		}
-		cert = &pair
 	}
 
 	ranges, rangesErr := newNextHopRanges(cfg.NextHopRanges)
@@ -349,8 +360,10 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	s := &LGServer{
 		mux:                  mux,
 		configured:           configured,
-		listeners:            make(map[string]*transportListener),
+		listeners:            make(map[vrfnet.Endpoint]*transportListener),
 		transport:            transport,
+		follower:             cfg.Follower,
+		openSocket:           vrfnet.Listen,
 		ready:                make(chan struct{}),
 		logger:               log,
 		dispatch:             cfg.Dispatch,
@@ -408,8 +421,8 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	// rotated material on its NEXT handshake, with no rebind and no dropped
 	// connection. The configuration exists on an all-HTTP server too, because
 	// UpdateListenerTLS can switch a listener to it.
-	if cert != nil {
-		s.cert.Store(cert)
+	if certs != nil {
+		s.certs.Store(certs)
 	}
 	s.tlsCfg = &tls.Config{
 		MinVersion:       tls.VersionTLS12,
@@ -426,7 +439,9 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	return s, nil
 }
 
-// ListenerTLS answers, for every bound address, whether it serves TLS now.
+// ListenerTLS answers, for every bound endpoint, whether it serves TLS now.
+// Keys use Endpoint.String (address alone in the default instance, address
+// with network instance name in a named instance).
 // The hub reads it to learn whether any listener will present a certificate
 // once a reloaded configuration is applied (cmd/ze/hub/listener_migrate.go).
 // The map is the caller's own. Safe for concurrent use.
@@ -435,66 +450,78 @@ func (s *LGServer) ListenerTLS() map[string]bool {
 	defer s.mu.RUnlock()
 
 	out := make(map[string]bool, len(s.listeners))
-	for addr, ln := range s.listeners {
-		out[addr] = ln.serveTLS.Load()
+	for ep, ln := range s.listeners {
+		out[ep.String()] = ln.serveTLS.Load()
 	}
 	return out
 }
 
-// UpdateListenerTLS records the protocol each address in tlsByAddr serves, true
-// for TLS, and switches every bound listener it names. A switched listener
-// keeps its socket: its open connections finish on the protocol they started
-// with, and its next connection takes the new one. An address that is not
-// bound is recorded only, and Reconfigure reads the record when it binds it:
-// a caller that moves the listeners MUST name every address of the new set
-// here first, and the hub does, so a listener a reload adds serves its
-// entry's protocol from its first connection. A bound address is named as
-// Addresses reports it, an address to bind as Reconfigure will be given it.
+// UpdateListenerTLS records the protocol each endpoint in tlsByAddr serves,
+// true for TLS, and switches every bound listener it names. Keys use
+// Endpoint.String (address alone in the default instance, "<addr> in network
+// instance <name>" in a named instance). A switched listener keeps its socket:
+// its open connections finish on the protocol they started with, and its next
+// connection takes the new one. An endpoint that is not bound is recorded
+// only, and Reconfigure reads the record when it binds it: a caller that moves
+// the listeners MUST name every endpoint of the new set here first, and the
+// hub does, so a listener a reload adds serves its entry's protocol from its
+// first connection.
 //
-// The record grows by at most one entry per address named here, and the next
-// Reconfigure that moves a listener rebuilds it from the addresses it keeps
+// The record grows by at most one entry per endpoint named here, and the next
+// Reconfigure that moves a listener rebuilds it from the endpoints it keeps
 // and the ones it removes.
 //
-// It refuses, and changes nothing, when an address would serve TLS on a server
-// that holds no certificate: every handshake there would fail on a listener
-// that answered a moment earlier. Callers MUST install the certificate with
-// UpdateTLSCertificate first.
+// It refuses, and changes nothing, when an endpoint would serve TLS on a
+// server that holds no certificate: every handshake there would fail on a
+// listener that answered a moment earlier. Callers MUST install the
+// certificate with UpdateTLSCertificate or UpdateInstanceTLSCertificates first.
 //
 // Safe for concurrent use.
 func (s *LGServer) UpdateListenerTLS(tlsByAddr map[string]bool) error {
+	parsed := make(map[vrfnet.Endpoint]bool, len(tlsByAddr))
+	for key, serveTLS := range tlsByAddr {
+		ep, err := parseLGEndpointKey(key)
+		if err != nil {
+			return fmt.Errorf("lg server listener protocol: %w", err)
+		}
+		parsed[ep] = serveTLS
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.stopped {
 		return errLgServerShutDown
 	}
-	if s.cert.Load() == nil {
-		for _, serveTLS := range tlsByAddr {
+	if s.certs.Load() == nil {
+		for _, serveTLS := range parsed {
 			if serveTLS {
 				return errLgServerNoCertificate
 			}
 		}
 	}
 
-	for addr, serveTLS := range tlsByAddr {
-		s.transport[addr] = serveTLS
-		ln, bound := s.listeners[addr]
+	for ep, serveTLS := range parsed {
+		s.transport[ep] = serveTLS
+		ln, bound := s.listeners[ep]
 		if !bound {
 			continue
 		}
 		if ln.serveTLS.Swap(serveTLS) != serveTLS {
-			s.logger.Info("lg server listener protocol changed", "address", addr, "tls", serveTLS)
+			s.logger.Info("lg server listener protocol changed", "address", ep.String(), "tls", serveTLS)
 		}
 	}
 	return nil
 }
 
-// getCertificate is the tls.Config.GetCertificate callback. It returns the
-// certificate installed now, which UpdateTLSCertificate can replace at any time.
-// Safe for concurrent use.
-func (s *LGServer) getCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	cert := s.cert.Load()
-	if cert == nil {
+// getCertificate is the tls.Config.GetCertificate callback. When per-instance
+// self-signed certificates are active, it selects the certificate for the
+// network instance that accepted the connection. Otherwise it returns the
+// single primary certificate (named PKI certificate or default-only self-signed
+// certificate). Safe for concurrent use.
+func (s *LGServer) getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	certs := s.certs.Load()
+	if certs == nil {
 		// No listener should reach this. A TLS listener is made by
 		// NewLGServer or UpdateListenerTLS, which both refuse it on a server
 		// with no certificate, or by Reconfigure from a record one of them
@@ -504,12 +531,27 @@ func (s *LGServer) getCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error
 		// crypto/tls fall through to an empty Certificates list.
 		return nil, errLgServerNoCertificate
 	}
-	return cert, nil
+	if certs.byInstance != nil {
+		var instance string
+		if hello != nil && hello.Conn != nil {
+			instance = vrfnet.AddrNetworkInstance(hello.Conn.LocalAddr())
+		}
+		if instance != "" {
+			if cert, ok := certs.byInstance[instance]; ok && cert != nil {
+				return cert, nil
+			}
+			return nil, errLgServerNoCertificate
+		}
+	}
+	if certs.primary == nil {
+		return nil, errLgServerNoCertificate
+	}
+	return certs.primary, nil
 }
 
 // UpdateTLSCertificate replaces the certificate served on every later
-// handshake. Bound listeners are untouched, so open connections, SSE streams
-// among them, survive the rotation.
+// handshake across all TLS listeners. Bound listeners are untouched, so open
+// connections, SSE streams among them, survive the rotation.
 //
 // It is fail-closed on bad material: material that does not parse is refused
 // and the certificate installed before it keeps serving. Installing unparseable
@@ -522,20 +564,29 @@ func (s *LGServer) getCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error
 //
 // Safe for concurrent use.
 func (s *LGServer) UpdateTLSCertificate(certPEM, keyPEM []byte) error {
-	if len(certPEM) == 0 {
-		return errLgServerTlsEnabledButCertificate
-	}
-	if len(keyPEM) == 0 {
-		return errLgServerTlsEnabledButCertificate
-	}
-
-	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	set, err := buildLGCertSet(certPEM, keyPEM, nil)
 	if err != nil {
 		return fmt.Errorf("lg server: rotate TLS certificate: %w", err)
 	}
 
-	s.cert.Store(&cert)
+	s.certs.Store(set)
 	s.logger.Info("lg server TLS certificate rotated")
+	return nil
+}
+
+// UpdateInstanceTLSCertificates replaces the TLS certificates served on every
+// later handshake when per-instance self-signed certificates are active. Bound
+// listeners are untouched, so open connections survive the rotation.
+//
+// Safe for concurrent use.
+func (s *LGServer) UpdateInstanceTLSCertificates(defaultCertPEM, defaultKeyPEM []byte, byInstance map[string]selfcert.PEMPair) error {
+	set, err := buildLGCertSet(defaultCertPEM, defaultKeyPEM, byInstance)
+	if err != nil {
+		return fmt.Errorf("rotate TLS certificates: %w", err)
+	}
+
+	s.certs.Store(set)
+	s.logger.Info("lg server TLS certificates rotated", "instances", len(byInstance))
 	return nil
 }
 
@@ -656,26 +707,24 @@ func (s *LGServer) ListenAndServe(ctx context.Context) error {
 	// indefinitely (e.g., when every bind fails).
 	defer s.readyOnce.Do(func() { close(s.ready) })
 
-	var lc net.ListenConfig
-
 	s.mu.RLock()
 	configured := append([]ListenAddr(nil), s.configured...)
 	s.mu.RUnlock()
 
 	lnSlice := make([]*transportListener, 0, len(configured))
-	lnMap := make(map[string]*transportListener, len(configured))
-	bound := make([]string, 0, len(configured))
+	lnMap := make(map[vrfnet.Endpoint]*transportListener, len(configured))
+	bound := make([]vrfnet.Endpoint, 0, len(configured))
 	for _, listen := range configured {
-		ln, err := lc.Listen(ctx, "tcp", listen.Addr)
+		ln, err := s.openListener(ctx, listen.Endpoint)
 		if err != nil {
 			closeAllLGListeners(lnSlice, s.logger)
-			return fmt.Errorf("lg server bind %s: %w", listen.Addr, err)
+			return err
 		}
-		resolvedAddr := ln.Addr().String()
+		resolvedEp := resolvedLGEndpoint(listen.Endpoint, ln)
 		served := s.newTransportListener(ln, listen.TLS)
 		lnSlice = append(lnSlice, served)
-		lnMap[resolvedAddr] = served
-		bound = append(bound, resolvedAddr)
+		lnMap[resolvedEp] = served
+		bound = append(bound, resolvedEp)
 	}
 
 	s.mu.Lock()
@@ -689,11 +738,11 @@ func (s *LGServer) ListenAndServe(ctx context.Context) error {
 
 	s.readyOnce.Do(func() { close(s.ready) })
 
-	for i, addr := range bound {
+	for i, ep := range bound {
 		if configured[i].TLS {
-			s.logger.Info("lg server listening (TLS)", "address", addr)
+			s.logger.Info("lg server listening (TLS)", "address", ep.String())
 		} else {
-			s.logger.Info("lg server listening", "address", addr)
+			s.logger.Info("lg server listening", "address", ep.String())
 		}
 	}
 
@@ -743,29 +792,23 @@ func (s *LGServer) serveOne(ln *transportListener) {
 	}()
 }
 
-// Reconfigure migrates listeners to a new set of addresses.
+// Reconfigure migrates listeners to a new set of endpoints.
 // Bind-before-close: new listeners start serving before old ones are removed.
 // An empty slice closes every open listener while keeping the server alive (and
-// retaining each closed address's protocol in the rollback map) so a later
+// retaining each closed endpoint's protocol in the rollback map) so a later
 // commit or rollback can reopen it.
 //
-// An address it binds serves, from its first connection, the protocol recorded
+// An endpoint it binds serves, from its first connection, the protocol recorded
 // for it: the one UpdateListenerTLS named, or the one it served when an earlier
 // call removed it, which is what a rollback puts back. The hub names every
-// address of the reloaded configuration through UpdateListenerTLS before this
-// call. An address with no record is refused before anything is bound: the
+// endpoint of the reloaded configuration through UpdateListenerTLS before this
+// call. An endpoint with no record is refused before anything is bound: the
 // server does not choose a protocol the configuration never gave it. A
 // listener that stays bound keeps its socket and its protocol here.
-//
-// It opens listeners in the default network instance only, and refuses an
-// endpoint of a named one.
 func (s *LGServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	var newAddrs []string
-	if len(endpoints) > 0 {
-		var err error
-		newAddrs, err = network.DefaultInstanceAddresses("environment looking-glass", endpoints)
-		if err != nil {
-			return err
+	for _, ep := range endpoints {
+		if err := ep.Validate(); err != nil {
+			return fmt.Errorf("lg server reconfigure: %w", err)
 		}
 	}
 
@@ -776,100 +819,82 @@ func (s *LGServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint)
 		return errLgServerShutDown
 	}
 
-	_, toAdd, toRemove := lgListenerDiff(s.bound, newAddrs)
+	_, toAdd, toRemove := lgEndpointDiff(s.bound, endpoints)
 	if len(toAdd) == 0 && len(toRemove) == 0 {
 		return nil
 	}
 
-	for _, addr := range toAdd {
-		if _, recorded := s.transport[addr]; !recorded {
-			return fmt.Errorf("lg server reconfigure %s: %w", addr, errLgServerNoRecordedProtocol)
+	for _, ep := range toAdd {
+		if _, recorded := s.transport[ep]; !recorded {
+			return fmt.Errorf("lg server reconfigure %s: %w", ep, errLgServerNoRecordedProtocol)
 		}
 	}
 
-	var lc net.ListenConfig
+	type openedLGListener struct {
+		resolved vrfnet.Endpoint
+		ln       *transportListener
+	}
 	newLns := make([]*transportListener, 0, len(toAdd))
-	resolved := make(map[string]string, len(toAdd))
-	for _, addr := range toAdd {
-		ln, err := lc.Listen(ctx, "tcp", addr)
+	opened := make([]openedLGListener, 0, len(toAdd))
+	resolved := make(map[vrfnet.Endpoint]vrfnet.Endpoint, len(toAdd))
+	for _, ep := range toAdd {
+		ln, err := s.openListener(ctx, ep)
 		if err != nil {
 			closeAllLGListeners(newLns, s.logger)
-			return fmt.Errorf("lg server reconfigure bind %s: %w", addr, err)
+			return err
 		}
-		newLns = append(newLns, s.newTransportListener(ln, s.transport[addr]))
-		resolved[addr] = ln.Addr().String()
+		served := s.newTransportListener(ln, s.transport[ep])
+		resolvedEp := resolvedLGEndpoint(ep, ln)
+		newLns = append(newLns, served)
+		opened = append(opened, openedLGListener{resolved: resolvedEp, ln: served})
+		resolved[ep] = resolvedEp
 	}
 
-	for _, ln := range newLns {
-		resolvedAddr := ln.Addr().String()
-		s.listeners[resolvedAddr] = ln
-		s.logger.Info("lg server listener added", "address", resolvedAddr, "tls", ln.serveTLS.Load())
-		s.serveOne(ln)
+	for _, entry := range opened {
+		s.listeners[entry.resolved] = entry.ln
+		s.logger.Info("lg server listener added", "address", entry.resolved.String(), "tls", entry.ln.serveTLS.Load())
+		s.serveOne(entry.ln)
 	}
 
-	// The record of protocols is bounded: it keeps one entry per address of
-	// newAddrs, as written and as bound, and one per address this call
+	// The record of protocols is bounded: it keeps one entry per endpoint of
+	// endpoints, as written and as bound, and one per endpoint this call
 	// removes, with the protocol it served when it was closed. The second set
 	// is what a rollback reads: the hub undoes a failed reload by calling
-	// Reconfigure with the addresses it had, and a listener put back that way
+	// Reconfigure with the endpoints it had, and a listener put back that way
 	// serves what it served before. The next call drops those entries.
-	transport := make(map[string]bool, 2*len(newAddrs)+len(toRemove))
-	for _, addr := range toRemove {
-		if ln, ok := s.listeners[addr]; ok {
-			s.logger.Info("lg server listener removed", "address", addr)
-			transport[addr] = ln.serveTLS.Load()
-			if closeErr := ln.Close(); closeErr != nil {
-				s.logger.Warn("lg server close listener", "address", addr, "error", closeErr)
+	transport := make(map[vrfnet.Endpoint]bool, 2*len(endpoints)+len(toRemove))
+	for _, ep := range toRemove {
+		if ln, ok := s.listeners[ep]; ok {
+			s.logger.Info("lg server listener removed", "address", ep.String())
+			transport[ep] = ln.serveTLS.Load()
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				s.logger.Warn("lg server close listener", "code", vrffollow.CodeListenUnavailable, "address", ep.String(), "error", closeErr)
 			}
-			delete(s.listeners, addr)
+			delete(s.listeners, ep)
 		}
 	}
 
-	bound := make([]string, 0, len(newAddrs))
-	configured := make([]ListenAddr, 0, len(newAddrs))
-	for _, a := range newAddrs {
-		boundAddr := a
-		if r, ok := resolved[a]; ok {
-			boundAddr = r
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	configured := make([]ListenAddr, 0, len(endpoints))
+	for _, ep := range endpoints {
+		boundEp := ep
+		if r, ok := resolved[ep]; ok {
+			boundEp = r
 		}
-		ln, ok := s.listeners[boundAddr]
+		ln, ok := s.listeners[boundEp]
 		if !ok {
 			continue
 		}
 		serveTLS := ln.serveTLS.Load()
-		bound = append(bound, boundAddr)
-		configured = append(configured, ListenAddr{Addr: a, TLS: serveTLS})
-		transport[a] = serveTLS
-		transport[boundAddr] = serveTLS
+		bound = append(bound, boundEp)
+		configured = append(configured, ListenAddr{Addr: ep.Address(), Endpoint: ep, TLS: serveTLS})
+		transport[ep] = serveTLS
+		transport[boundEp] = serveTLS
 	}
 	s.bound = bound
 	s.configured = configured
 	s.transport = transport
 	return nil
-}
-
-func lgListenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
-	oldSet := make(map[string]struct{}, len(oldAddrs))
-	for _, a := range oldAddrs {
-		oldSet[a] = struct{}{}
-	}
-	newSet := make(map[string]struct{}, len(newAddrs))
-	for _, a := range newAddrs {
-		newSet[a] = struct{}{}
-	}
-	for _, a := range newAddrs {
-		if _, exists := oldSet[a]; exists {
-			keep = append(keep, a)
-		} else {
-			add = append(add, a)
-		}
-	}
-	for _, a := range oldAddrs {
-		if _, exists := newSet[a]; !exists {
-			remove = append(remove, a)
-		}
-	}
-	return keep, add, remove
 }
 
 func isLGClosedConnError(err error) bool {
@@ -888,19 +913,21 @@ func closeAllLGListeners(listeners []*transportListener, log *slog.Logger) {
 // Addresses returns every bound listener, in the order they were
 // configured. After ListenAndServe binds, entries reflect the resolved
 // ip:port. Before ListenAndServe binds, Addresses returns the configured
-// addresses. Each one is in the default network instance.
+// endpoints.
 func (s *LGServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		return network.DefaultInstanceEndpoints(s.bound)
+		out := make([]vrfnet.Endpoint, len(s.bound))
+		copy(out, s.bound)
+		return out
 	}
-	configured := make([]string, 0, len(s.configured))
-	for _, listen := range s.configured {
-		configured = append(configured, listen.Addr)
+	configured := make([]vrfnet.Endpoint, len(s.configured))
+	for i, listen := range s.configured {
+		configured[i] = listen.Endpoint
 	}
-	return network.DefaultInstanceEndpoints(configured)
+	return configured
 }
 
 // Address returns the first bound listen address. Retained for callers that

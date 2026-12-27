@@ -34,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opid"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // reloadSelection is the candidate plugin selection LoadConfig judged and
@@ -1345,7 +1346,11 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		// the deferred rollback above calls restoreCertificates before it moves
 		// the listeners back. A failed install leaves that listener on what it
 		// was serving, so only the installs before it are undone.
-		err := lm.updateWebCertificate(webCertName)
+		webEndpoints, _ := resolveServiceListeners(svcWeb, parsedTree, lm.resolveInputsForReload())
+		if len(webEndpoints) == 0 && lm.web != nil {
+			webEndpoints = lm.web.Addresses()
+		}
+		err := lm.updateWebCertificateForEndpoints(webCertName, webEndpoints)
 		if err == nil {
 			restoreCertificates = priorCertificates.restoreOn(lm, false)
 			err = lm.updateLGTransport(lgConfig)
@@ -1695,8 +1700,9 @@ func restorePKIAfter(priorPKI *zepki.PKIConfig, clearCandidate func() error, cau
 // name their TLS entries present. An empty name is the listener's self-signed
 // pair, as it is for listenerTLSMaterial.
 type listenerCertificateNames struct {
-	web string
-	lg  lgListenerConfig
+	web          string
+	webEndpoints []vrfnet.Endpoint
+	lg           lgListenerConfig
 }
 
 // runningListenerCertificates answers the certificate names of the running
@@ -1718,7 +1724,15 @@ func runningListenerCertificates(prior map[string]map[string]any) (*listenerCert
 	if err != nil {
 		return nil, err
 	}
-	return &listenerCertificateNames{web: reloadWebCertificate(tree), lg: lgConfig}, nil
+	var webEndpoints []vrfnet.Endpoint
+	if webCfg, ok := zeconfig.ExtractWebSettings(tree); ok {
+		for _, srv := range webCfg.Servers {
+			if ep, epErr := srv.Endpoint(); epErr == nil {
+				webEndpoints = append(webEndpoints, ep)
+			}
+		}
+	}
+	return &listenerCertificateNames{web: reloadWebCertificate(tree), webEndpoints: webEndpoints, lg: lgConfig}, nil
 }
 
 // restoreOn answers the undo of the certificate installs a reload made on lm:
@@ -1733,7 +1747,11 @@ func (names *listenerCertificateNames) restoreOn(lm *listenerMigrator, lookingGl
 		return func() error { return nil }
 	}
 	return func() error {
-		err := lm.updateWebCertificate(names.web)
+		webEndpoints := names.webEndpoints
+		if len(webEndpoints) == 0 && lm.web != nil {
+			webEndpoints = lm.web.Addresses()
+		}
+		err := lm.updateWebCertificateForEndpoints(names.web, webEndpoints)
 		if !lookingGlass {
 			return err
 		}
