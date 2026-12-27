@@ -65,10 +65,16 @@ func bfdInstanceFRRCheckerBranches(t *testing.T) {
 		{"still down", requireBFDInstanceFRRBack(row, down, stillDown), false},
 	})
 
+	const (
+		releasedAdminDown = `[{"peer":"172.30.0.3","network-instance":"red","state":"admin-down","local-discriminator":7,"refcount":0,"rx-packets":20}]`
+		releasedStillUp   = `[{"peer":"172.30.0.3","network-instance":"red","state":"up","local-discriminator":7,"refcount":0,"rx-packets":20}]`
+	)
 	judgeAggregateCases(t, []aggregateVerdictCase{
-		{"zero sessions", requireZeNoBFDSessions("[]"), true},
-		{"session remains", requireZeNoBFDSessions(good), false},
-		{"invalid json", requireZeNoBFDSessions(""), false},
+		{"zero sessions", requireZeBFDSessionReleased("[]"), true},
+		{"released admin-down refcount 0", requireZeBFDSessionReleased(releasedAdminDown), true},
+		{"active session remains", requireZeBFDSessionReleased(good), false},
+		{"refcount 0 but still up", requireZeBFDSessionReleased(releasedStillUp), false},
+		{"invalid json", requireZeBFDSessionReleased(""), false},
 	})
 
 	const (
@@ -90,9 +96,9 @@ func bfdInstanceFRRCheckerBranches(t *testing.T) {
 		tableWithoutRoute = "10.99.0.0/25 via 172.30.0.3 dev eth0 proto 250 metric 10\nunreachable default metric 4278198272\n"
 	)
 	judgeAggregateCases(t, []aggregateVerdictCase{
-		{"route present", requireKernelRouteState(tableWithRoute, bfdInstanceFRRPrefix, true), true},
-		{"route absent", requireKernelRouteState(tableWithoutRoute, bfdInstanceFRRPrefix, false), true},
-		{"route missing when wanted", requireKernelRouteState(tableWithoutRoute, bfdInstanceFRRPrefix, true), false},
-		{"route present when unwanted", requireKernelRouteState(tableWithRoute, bfdInstanceFRRPrefix, false), false},
+		{"route present", requireKernelRouteState(tableWithRoute, true), true},
+		{"route absent", requireKernelRouteState(tableWithoutRoute, false), true},
+		{"route missing when wanted", requireKernelRouteState(tableWithoutRoute, true), false},
+		{"route present when unwanted", requireKernelRouteState(tableWithRoute, false), false},
 	})
 }

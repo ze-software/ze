@@ -120,13 +120,14 @@ func checkBFDNetworkInstanceFRR(ctx context.Context, check *interoplab.CheckCont
 	}
 
 	// Assertion 4 (control). Reload ze-reload.conf (removes `bfd` from the static
-	// route): Ze holds 0 BFD sessions and FRR goes Down, while the static route
-	// remains installed in table 1001 without BFD.
+	// route): Ze releases the session (absent, or refcount 0 in admin-down while
+	// FRR keeps probing under RFC 5880 Section 6.8.1), FRR goes Down, and the
+	// static route remains installed in table 1001 without BFD.
 	if err := applyZeReload(ctx, check.Lab, zeMountedReloadConfig); err != nil {
 		return fail(4, fmt.Errorf("reload without static bfd: %w", err))
 	}
 	if err := waitPeerVerdict(ctx, check.Lab, "ze", zeCommand(zeShowBFDSessions), bfdInstanceWait, time.Second,
-		"Ze has 0 BFD sessions after removing static bfd", requireZeNoBFDSessions); err != nil {
+		"Ze released the static BFD session after removing static bfd", requireZeBFDSessionReleased); err != nil {
 		return fail(4, err)
 	}
 	if err := waitFRRInstanceBFDState(ctx, check.Lab, zeAddr, bfdSharedDown); err != nil {
@@ -167,7 +168,7 @@ func waitZeTableRoute(ctx context.Context, lab interoplab.CheckerLab, present bo
 	}
 	return waitPeerVerdict(ctx, lab, "ze", []string{"ip", "-4", "route", "show", "table", bfdInstanceFRRTable}, bfdInstanceWait, time.Second, description,
 		func(output string) error {
-			return requireKernelRouteState(output, bfdInstanceFRRPrefix, present)
+			return requireKernelRouteState(output, present)
 		})
 }
 
@@ -216,15 +217,22 @@ func requireBFDInstanceFRRBack(before, down, now bfdInstanceFRRRow) error {
 	return nil
 }
 
-func requireZeNoBFDSessions(output string) error {
+// requireZeBFDSessionReleased verifies Ze holds no active BFD client session
+// after removing `bfd` from the static route: either `show bfd` is empty or
+// the single released row is preserved in `admin-down` with refcount 0 while
+// FRR still transmits (RFC 5880 Section 6.8.1).
+func requireZeBFDSessionReleased(output string) error {
 	var rows []bfdInstanceFRRRow
 	if err := json.Unmarshal([]byte(output), &rows); err != nil {
 		return fmt.Errorf("decode Ze BFD sessions: %w; output: %s", err, strings.TrimSpace(output))
 	}
-	if len(rows) != 0 {
-		return fmt.Errorf("the daemon still holds %d BFD sessions, want 0: %s", len(rows), strings.TrimSpace(output))
+	if len(rows) == 0 {
+		return nil
 	}
-	return nil
+	if len(rows) == 1 && rows[0].Refcount == 0 && rows[0].State == "admin-down" {
+		return nil
+	}
+	return fmt.Errorf("the daemon still holds active BFD session(s), want empty or refcount=0 admin-down: %s", strings.TrimSpace(output))
 }
 
 // requireFRROneBFDSession requires FRR's `show bfd peers json` to hold exactly
@@ -246,17 +254,17 @@ func requireFRROneBFDSession(output, zeAddr, wantState string) error {
 	return nil
 }
 
-func requireKernelRouteState(output, prefix string, present bool) error {
+func requireKernelRouteState(output string, present bool) error {
 	found := false
 	for line := range strings.Lines(output) {
 		fields := strings.Fields(line)
-		if len(fields) > 0 && fields[0] == prefix {
+		if len(fields) > 0 && fields[0] == bfdInstanceFRRPrefix {
 			found = true
 			break
 		}
 	}
 	if found != present {
-		return fmt.Errorf("kernel route %s present=%t, want %t; table output: %s", prefix, found, present, strings.TrimSpace(output))
+		return fmt.Errorf("kernel route %s present=%t, want %t; table output: %s", bfdInstanceFRRPrefix, found, present, strings.TrimSpace(output))
 	}
 	return nil
 }
