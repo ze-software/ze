@@ -1253,7 +1253,7 @@ first. "Waits for" names a package of this spec, or of another one.
 | Package | Content | Criteria | Tests | Waits for |
 |---------|---------|----------|-------|-----------|
 | 1a | Landed on 2026-12-27 in commit 137609edeb. The caller's devices in the four divergence commands | AC-11 (divergence) | `TestDivergenceCommandsHideOtherDevices`, `fleet-divergence-scope.ci` | nothing |
-| 1b | `actor`, `outcome`, `cursor`, `first` and the bound of `show fleet audit` | AC-6 and AC-15 (command) | `TestAuditQueryActorOutcomeCursor`, `TestAuditCommandBounds`, `fleet-audit-pages.ci` | nothing. It edits the same function as `fleet-ui-9` package 4c, so the two never run together |
+| 1b | Landed on 2026-12-27 in commit 5e573f6382. `actor`, `outcome`, `cursor`, `first` and the bound of `show fleet audit` | AC-6 and AC-15 (command) | `TestAuditQueryActorOutcomeCursor`, `TestAuditCommandBounds`, `fleet-audit-pages.ci` | nothing. It edits the same function as `fleet-ui-9` package 4c, so the two never run together |
 | 1c | `show fleet device versions`, the audit entry at the commit entry point with the type its caller gives, and the record of an adoption moved there | AC-1, AC-2, AC-11, AC-14, AC-16 (command) | `TestDeviceVersionsJoinsStoreAndAudit`, `TestDeviceVersionsMasksEverySecret`, `TestCommitRecordsAccount`, `TestVersionActorFromEveryWriter`, `TestAdoptRecordsOneEntry`, `fleet-device-versions.ci` | 1a, which edits `cmd_divergence.go` too, `fleet-ui-9` package 3a, `fleet-2` packages 5 and 6 |
 | 1d | `hub-version` of `adopt`: the command, its fix lines, every caller, test, fixture and page, those of `fleet-2` included | AC-23 (command) | `TestAdoptRefusesStaleHubVersion`, `fleet-divergence-adopt.ci`, and of `fleet-2` `fleet-template-adopt.ci`, `fleet-template-wait.ci` and the three template test files | 1a and 1c, which edit the same file, `fleet-2` package 8 (the served version from the resolver) |
 | 1e | Return to template: the removal in the store, the resolver run with the direct file absent, the command, the notice to the device, the audit entry, and the pages that say the way back needs a stopped hub | AC-24 (command) | `TestRemoveConfigKeepsVersions`, `TestTemplateResolvesWithoutDirectFile`, `TestFollowTemplate`, `fleet-follow-template.ci`, and `fleet-template-adopt.ci` unchanged | 1c, 1d, `fleet-2` packages 5 and 8, `fleet-5` package 3 (the released text of a staged group) |
@@ -1281,8 +1281,8 @@ first. "Waits for" names a package of this spec, or of another one.
 | 7b | The Templates page, and its text in "Administration" of the guide page. Its Change control asks the question of 6a | AC-18, AC-7 (templates); AC-9 of the umbrella | `fleet-template-preview.wb`, `TestAdminPagesHideChangesWithoutRight` | 7a, 6a, `fleet-2` packages 11, 12 and 16, `fleet-5` package 1 |
 | 8 | The registry walk of `fleet-ui-2` over every page of this spec, the feature entry, the fleet management interface in `docs/comparison.md`, the fleet row of `docs/guide/status.md`, and a check that the pages agree with the code. The pages of this spec in the shared browser check, whose open list goes | AC-10, AC-14, AC-16 over the whole | `TestEveryAbsentPartRendersNotAvailable` and `TestFleetPagesNarrowAndKeyboard` of `fleet-ui-2` | 3d, 4b, 4c, 5, 6b, 7b, `fleet-ui-2` packages 2m and 10a, and the last packages of `fleet-ui-3`, `fleet-ui-4` and `fleet-ui-9` that add pages to that check |
 
-Package 1a has landed. Packages 1b, 2a, 2c, 2d, 2e, 2f, 2g and 2h wait for no other
-spec. 1b, 2a and 2c may start at once. 2e and 2g edit `editor.go` and `graphical_actions.go`
+Packages 1a and 1b have landed. Packages 2a, 2c, 2d, 2e, 2f, 2g and 2h wait for no
+other spec. 2a and 2c may start at once. 2e and 2g edit `editor.go` and `graphical_actions.go`
 both, so they never run together.
 
 ### Critical Review Checklist
