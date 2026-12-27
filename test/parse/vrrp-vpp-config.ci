@@ -1,0 +1,233 @@
+# Test: VPP VRRP config validation end-to-end (spec-vrrp-7).
+# Question: does `ze config validate -` wire `ze-vrrp-conf.yang` parent-gate
+#           inheritance, `walkBackendNode`, and `vrrpvpp.Verify` together
+#           end-to-end under `interface backend vpp`?
+# Why a unit test cannot decide it: unit tests call `vrrpvpp.Verify` on
+#           hand-built `GroupSpec` structs and cannot prove the real `ze`
+#           binary compiles `ze-vrrp-conf.yang` without `ze:backend "kernel"`
+#           on `container vrrp`, inherits parent `veth`/`bridge` gates through
+#           `walkBackendNode`, and dispatches into `vrrpvpp.Verify`.
+# VALIDATES: spec-vrrp-7 AC-1, AC-2 -- valid VPP ethernet/dummy/VLAN IPv4
+#            (checksum rfc5798-compatible) and IPv6 VRRPv3 with track interface
+#            validate cleanly, while veth, bridge, version 2, defaulted IPv4
+#            checksum rfc9568, and preempt-delay-seconds > 0 are refused.
+#            (VPP bond carries `ze:os "linux"` and is covered in the Linux-only
+#            companion `vrrp-vpp-bond-config.ci`.)
+# PREVENTS: silent acceptance of non-exact VPP VRRP leaves or kernel-only
+#           interface kinds, or false refusal of valid VPP VRRPv3 configs.
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_vrrp:state=present
+
+# --- seq=1: valid VPP ethernet IPv4 (rfc5798-compatible) + IPv6 + track ------
+stdin=vpp-eth-valid:terminator=EOF_ETH_VALID
+interface {
+    backend vpp;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.2/24 ];
+                vrrp {
+                    group lan4 {
+                        vrid 10;
+                        priority 200;
+                        preempt true;
+                        accept-mode true;
+                        advertise-interval-milliseconds 1000;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.1 ];
+                        track {
+                            interface eth1 {
+                                priority-decrement 50;
+                            }
+                        }
+                    }
+                }
+            }
+            ipv6 {
+                address [ 2001:db8::2/64 ];
+                vrrp {
+                    group lan6 {
+                        vrid 10;
+                        priority 200;
+                        preempt true;
+                        advertise-interval-milliseconds 1000;
+                        virtual-address [ fe80::1 2001:db8::1 ];
+                        track {
+                            interface eth1 {
+                                priority-decrement 50;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ethernet eth1 {
+    }
+}
+EOF_ETH_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-eth-valid:exit=0
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+# --- seq=2: valid VPP dummy (untagged and VLAN unit) with VRRPv3 -------------
+stdin=vpp-dummy-vlan-valid:terminator=EOF_DUMMY_VALID
+interface {
+    backend vpp;
+    dummy dm0 {
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group dm4 {
+                        vrid 20;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 198.51.100.1 ];
+                    }
+                }
+            }
+        }
+        unit 100 {
+            vlan-id 100;
+            ipv6 {
+                vrrp {
+                    group dm6 {
+                        vrid 21;
+                        virtual-address [ fe80::21 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_DUMMY_VALID
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-dummy-vlan-valid:exit=0
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+# --- seq=3: VPP veth carrying vrrp refused by parent ze:backend "kernel" -----
+stdin=vpp-veth-refused:terminator=EOF_VETH_REFUSED
+interface {
+    backend vpp;
+    veth veth0 {
+        peer veth1;
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group bad-veth {
+                        vrid 30;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.30 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_VETH_REFUSED
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-veth-refused:exit=1
+expect=exit:code=1
+expect=stdout:contains=veth
+expect=stdout:contains=kernel
+
+# --- seq=4: VPP bridge carrying vrrp refused by parent ze:backend "kernel" ---
+stdin=vpp-bridge-refused:terminator=EOF_BRIDGE_REFUSED
+interface {
+    backend vpp;
+    bridge br0 {
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group bad-bridge {
+                        vrid 31;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.31 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_BRIDGE_REFUSED
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=vpp-bridge-refused:exit=1
+expect=exit:code=1
+expect=stdout:contains=bridge
+expect=stdout:contains=kernel
+
+# --- seq=5: VPP ethernet IPv4 VRRP version 2 refused -------------------------
+stdin=vpp-v2-refused:terminator=EOF_V2_REFUSED
+interface {
+    backend vpp;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group bad-v2 {
+                        vrid 40;
+                        version 2;
+                        virtual-address [ 192.0.2.40 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_V2_REFUSED
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=vpp-v2-refused:exit=1
+expect=exit:code=1
+expect=stdout:contains=version 2 is not supported on interface backend vpp
+expect=stdout:contains=version 3
+
+# --- seq=6: VPP ethernet IPv4 VRRP omitting checksum (defaults to rfc9568) ---
+stdin=vpp-default-checksum-refused:terminator=EOF_CKSUM_REFUSED
+interface {
+    backend vpp;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group bad-cksum {
+                        vrid 41;
+                        virtual-address [ 192.0.2.41 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_CKSUM_REFUSED
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=vpp-default-checksum-refused:exit=1
+expect=exit:code=1
+expect=stdout:contains=rfc5798-compatible
+expect=stdout:contains=interface backend vpp
+
+# --- seq=7: VPP ethernet IPv4 VRRP with preempt-delay-seconds 30 refused -----
+stdin=vpp-preempt-delay-refused:terminator=EOF_PREEMPT_REFUSED
+interface {
+    backend vpp;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group bad-delay {
+                        vrid 42;
+                        checksum rfc5798-compatible;
+                        preempt-delay-seconds 30;
+                        virtual-address [ 192.0.2.42 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_PREEMPT_REFUSED
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=vpp-preempt-delay-refused:exit=1
+expect=exit:code=1
+expect=stdout:contains=preempt-delay-seconds is not supported on interface backend vpp

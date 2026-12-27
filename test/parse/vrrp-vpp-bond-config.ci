@@ -1,0 +1,53 @@
+# Test: VPP bond VRRPv3 config validation on Linux (spec-vrrp-7).
+# Question: does `ze config validate -` accept VRRPv3 groups on a VPP `bond`
+#           (untagged and VLAN unit) when `interface backend vpp` is active?
+# Why a unit test cannot decide it: `list bond` carries `ze:os "linux"` and
+#           `ze:backend "kernel vpp"`, so only the real Linux `ze config validate -`
+#           binary proves `ze-vrrp-conf.yang`'s bond augment inherits VPP
+#           eligibility end-to-end.
+# VALIDATES: spec-vrrp-7 AC-1 -- valid VPP bond (untagged IPv4 with checksum
+#            rfc5798-compatible and VLAN IPv6) validates cleanly on Linux.
+# PREVENTS: `bond` units carrying `vrrp` being wrongly rejected under
+#           `interface backend vpp`.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_vrrp:state=present
+
+stdin=vpp-bond-valid:terminator=EOF_BOND_VALID
+interface {
+    backend vpp;
+    ethernet eth0 {
+    }
+    bond bond0 {
+        mode active-backup;
+        member [ eth0 ];
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group bond4 {
+                        vrid 50;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.50 ];
+                    }
+                }
+            }
+        }
+        unit 200 {
+            vlan-id 200;
+            ipv6 {
+                vrrp {
+                    group bond6 {
+                        vrid 51;
+                        virtual-address [ fe80::51 ];
+                    }
+                }
+            }
+        }
+    }
+}
+EOF_BOND_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-bond-valid:exit=0
+expect=exit:code=0
+expect=stdout:contains=configuration valid

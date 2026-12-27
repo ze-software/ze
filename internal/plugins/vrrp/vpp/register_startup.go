@@ -16,6 +16,7 @@ import (
 
 const (
 	codeDoctorVPPVRRPPlugin = "doctor-vpp-vrrp-plugin"
+	fixDoctorVPPVRRP        = "ze show diagnostic " + codeDoctorVPPVRRPPlugin
 	interfaceRoot           = "interface"
 	vrrpPluginSO            = "vrrp_plugin.so"
 )
