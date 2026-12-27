@@ -22,16 +22,19 @@ import (
 )
 
 const (
-	defaultSourceAddressLeaf  = "source-address"
-	defaultSourceListenerLeaf = "source-listener"
+	defaultSourceAddressLeaf   = "source-address"
+	defaultSourceListenerLeaf  = "source-listener"
+	defaultNetworkInstanceLeaf = "network-instance"
 )
 
 // ListenerCandidate is one listener declared by a listener-bearing service,
-// carrying its configured name and its effective binding IP address (for
-// example, MCP's bind-remote=false clamp reports "127.0.0.1").
+// carrying its configured name, its effective binding IP address (for
+// example, MCP's bind-remote=false clamp reports "127.0.0.1"), and its
+// normalized network instance ("default" when empty).
 type ListenerCandidate struct {
-	Name string
-	IP   string
+	Name            string
+	IP              string
+	NetworkInstance string
 }
 
 // ListenerSourceSpec describes how a listener-bearing service resolves
@@ -77,6 +80,13 @@ type SourceAddressRegistration struct {
 	// WholeBlock skips closed-leaf registration and reports failures at the
 	// enclosing block path so startup drops the whole service block instead.
 	WholeBlock bool
+	// SupportsNetworkInstance enables per-entry network-instance scoping for
+	// interface-use validation and listener-source resolution.
+	SupportsNetworkInstance bool
+	// NetworkInstanceLeaf names the sibling leaf holding the entry's network
+	// instance when SupportsNetworkInstance is true; defaults to
+	// "network-instance".
+	NetworkInstanceLeaf string
 }
 
 var sourceAddressRegistry struct {
@@ -166,6 +176,10 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 	if listenerLeaf == "" {
 		listenerLeaf = defaultSourceListenerLeaf
 	}
+	niLeaf := reg.NetworkInstanceLeaf
+	if niLeaf == "" {
+		niLeaf = defaultNetworkInstanceLeaf
+	}
 	prefix, subPath, isList, err := splitSourcePath(normalized)
 	if err != nil {
 		return err
@@ -199,7 +213,7 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 				required = reg.Required(node, "")
 			}
 			cliPath := strings.ReplaceAll(normalized, PathSep, " ")
-			err := checkSourceNode(cliPath, node, tree, leaf, listenerLeaf, target, required, reg.IPv4Only, reg.Listener)
+			err := checkSourceNode(cliPath, node, tree, leaf, listenerLeaf, niLeaf, target, required, reg.IPv4Only, reg.SupportsNetworkInstance, reg.Listener)
 			if err == nil {
 				return nil
 			}
@@ -240,7 +254,7 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 			if reg.Required != nil {
 				required = reg.Required(targetNode, key)
 			}
-			err := checkSourceNode(cliPath, targetNode, tree, leaf, listenerLeaf, target, required, reg.IPv4Only, reg.Listener)
+			err := checkSourceNode(cliPath, targetNode, tree, leaf, listenerLeaf, niLeaf, target, required, reg.IPv4Only, reg.SupportsNetworkInstance, reg.Listener)
 			if err == nil {
 				continue
 			}
@@ -263,12 +277,16 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 	}
 
 	schemaPath := strings.ReplaceAll(normalized, serviceBlockWildcardSuffix, "") + PathSep + leaf
-	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
+	use := ni.InterfaceUse{
 		Feature:     reg.Feature,
 		SchemaPaths: []string{schemaPath},
 		Kind:        ni.InterfaceUseLocalAddress,
-		Values:      sourceAddressInterfaceUses(prefix, subPath, leaf, isList),
-	}); err != nil {
+		Values:      sourceAddressInterfaceUses(prefix, subPath, leaf, niLeaf, isList, reg.SupportsNetworkInstance),
+	}
+	if reg.SupportsNetworkInstance {
+		use.InInstance = sourceAddressInInstanceUses(prefix, subPath, leaf, niLeaf, isList)
+	}
+	if err := ni.RegisterInterfaceUse(use); err != nil {
 		return err
 	}
 	sourceAddressRegistry.Lock()
@@ -277,84 +295,138 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 	return nil
 }
 
-func sourceAddressInterfaceUses(prefix, subPath, leaf string, isList bool) func(map[string]any) []ni.InterfaceUseValue {
+func normalizeNetworkInstance(raw string) string {
+	if raw == "" {
+		return ni.DefaultName
+	}
+	return raw
+}
+
+func collectSourceAddressUses(prefix, subPath, leaf, niLeaf string, isList bool, root map[string]any) []ni.InstanceInterfaceValue {
 	parts := strings.Split(prefix, PathSep)
+	if len(parts) == 0 {
+		return nil
+	}
+	if root == nil {
+		return nil
+	}
 	cliPrefix := strings.ReplaceAll(prefix, PathSep, " ")
+	if !isList {
+		section := configvalue.Section(strings.Join(parts, PathSep), root)
+		raw, _ := section[leaf].(string) // absent or non-string leaf holds no address
+		src, err := network.ParseSourceAddress(raw)
+		if err != nil {
+			return nil
+		}
+		if !src.IsAddr() {
+			return nil
+		}
+		instRaw, _ := section[niLeaf].(string) // absent or non-string leaf means default instance
+		use := ni.InterfaceUseValue{
+			Value: src.Addr().String(),
+			Path:  cliPrefix + " " + leaf,
+		}
+		return []ni.InstanceInterfaceValue{{
+			Instance:          normalizeNetworkInstance(instRaw),
+			InterfaceUseValue: use,
+		}}
+	}
 	var subParts []string
 	subCLI := ""
 	if subPath != "" {
 		subParts = strings.Split(subPath, PathSep)
 		subCLI = " " + strings.ReplaceAll(subPath, PathSep, " ")
 	}
-	return func(root map[string]any) []ni.InterfaceUseValue {
-		if len(parts) == 0 {
+	parent := root
+	for _, part := range parts[:len(parts)-1] {
+		next, ok := parent[part].(map[string]any)
+		// refuse-by-default: guards ni.ValidateInterfaceUses -- an absent enclosing container holds no configured source-address.
+		if !ok {
 			return nil
 		}
-		if root == nil {
-			return nil
-		}
-		if !isList {
-			section := configvalue.Section(strings.Join(parts, PathSep), root)
-			raw, _ := section[leaf].(string) // absent or non-string leaf holds no address
-			src, err := network.ParseSourceAddress(raw)
-			if err != nil {
-				return nil
-			}
-			if !src.IsAddr() {
-				return nil
-			}
-			return []ni.InterfaceUseValue{{
-				Value: src.Addr().String(),
-				Path:  cliPrefix + " " + leaf,
-			}}
-		}
-		var parent = root
-		for _, part := range parts[:len(parts)-1] {
-			next, ok := parent[part].(map[string]any)
-			// refuse-by-default: guards ni.ValidateInterfaceUses -- an absent enclosing container holds no configured source-address.
+		parent = next
+	}
+	listName := parts[len(parts)-1]
+	var values []ni.InstanceInterfaceValue
+	for _, entry := range configvalue.ListEntries(parent[listName]) {
+		fields := entry.Fields
+		present := true
+		for _, sp := range subParts {
+			next, ok := fields[sp].(map[string]any)
 			if !ok {
-				return nil
+				present = false
+				break
 			}
-			parent = next
+			fields = next
 		}
-		listName := parts[len(parts)-1]
-		var values []ni.InterfaceUseValue
-		for _, entry := range configvalue.ListEntries(parent[listName]) {
-			fields := entry.Fields
-			present := true
-			for _, sp := range subParts {
-				next, ok := fields[sp].(map[string]any)
-				if !ok {
-					present = false
-					break
-				}
-				fields = next
-			}
-			if !present {
+		if !present {
+			continue
+		}
+		raw, _ := fields[leaf].(string) // absent or non-string leaf holds no address
+		src, err := network.ParseSourceAddress(raw)
+		if err != nil {
+			continue
+		}
+		if !src.IsAddr() {
+			continue
+		}
+		instRaw, _ := fields[niLeaf].(string) // absent or non-string leaf means default instance
+		use := ni.InterfaceUseValue{
+			Value: src.Addr().String(),
+			Path:  cliPrefix + " " + configtext.QuoteCommandWord(entry.Key) + subCLI + " " + leaf,
+		}
+		values = append(values, ni.InstanceInterfaceValue{
+			Instance:          normalizeNetworkInstance(instRaw),
+			InterfaceUseValue: use,
+		})
+	}
+	return values
+}
+
+func sourceAddressInterfaceUses(prefix, subPath, leaf, niLeaf string, isList, supportsNI bool) func(map[string]any) []ni.InterfaceUseValue {
+	return func(root map[string]any) []ni.InterfaceUseValue {
+		collected := collectSourceAddressUses(prefix, subPath, leaf, niLeaf, isList, root)
+		if len(collected) == 0 {
+			return nil
+		}
+		values := make([]ni.InterfaceUseValue, 0, len(collected))
+		for _, item := range collected {
+			if supportsNI && item.Instance != ni.DefaultName {
 				continue
 			}
-			raw, _ := fields[leaf].(string) // absent or non-string leaf holds no address
-			src, err := network.ParseSourceAddress(raw)
-			if err != nil {
-				continue
-			}
-			if !src.IsAddr() {
-				continue
-			}
-			values = append(values, ni.InterfaceUseValue{
-				Value: src.Addr().String(),
-				Path:  cliPrefix + " " + configtext.QuoteCommandWord(entry.Key) + subCLI + " " + leaf,
-			})
+			values = append(values, item.InterfaceUseValue)
 		}
 		return values
 	}
 }
 
-func checkSourceNode(cliPath string, node, root *Tree, leaf, listenerLeaf, target string, required, ipv4Only bool, listenerSpec *ListenerSourceSpec) error {
+func sourceAddressInInstanceUses(prefix, subPath, leaf, niLeaf string, isList bool) func(map[string]any) []ni.InstanceInterfaceValue {
+	return func(root map[string]any) []ni.InstanceInterfaceValue {
+		collected := collectSourceAddressUses(prefix, subPath, leaf, niLeaf, isList, root)
+		if len(collected) == 0 {
+			return nil
+		}
+		var values []ni.InstanceInterfaceValue
+		for _, item := range collected {
+			if item.Instance == ni.DefaultName {
+				continue
+			}
+			values = append(values, item)
+		}
+		return values
+	}
+}
+
+func checkSourceNode(cliPath string, node, root *Tree, leaf, listenerLeaf, niLeaf, target string, required, ipv4Only, supportsNI bool, listenerSpec *ListenerSourceSpec) error {
 	sourceAddr, _ := node.Get(leaf)
 	sourceListener := ""
 	if listenerSpec != nil {
 		sourceListener, _ = node.Get(listenerLeaf)
+	}
+	entryNI := ni.DefaultName
+	if supportsNI {
+		rawNI, _ := node.Get(niLeaf)
+		entryNI = normalizeNetworkInstance(rawNI)
 	}
 	if listenerSpec != nil {
 		var candidates []ListenerCandidate
@@ -364,7 +436,7 @@ func checkSourceNode(cliPath string, node, root *Tree, leaf, listenerLeaf, targe
 		if !required && sourceAddr == "" && sourceListener == "" {
 			return nil
 		}
-		_, err := ResolveListenerSource(cliPath, sourceAddr, sourceListener, target, *listenerSpec, candidates)
+		_, err := ResolveListenerSourceInInstance(cliPath, entryNI, sourceAddr, sourceListener, target, *listenerSpec, candidates)
 		return err
 	}
 	if sourceAddr == "" {
@@ -436,10 +508,25 @@ func sourceParseRefusal(cliPath, leaf, raw string, err error) error {
 }
 
 // ResolveListenerSource resolves Option A (source-address or source-listener)
-// against the service's declared listeners. It enforces presence, mutual
-// exclusion, non-wildcard matching, dangling-name refusal, IPv4-only bounds,
-// and target family compatibility.
+// in the default network instance against the service's declared listeners. It
+// enforces presence, mutual exclusion, non-wildcard matching, dangling-name
+// refusal, IPv4-only bounds, and target family compatibility.
 func ResolveListenerSource(cliPath, sourceAddr, sourceListener, target string, spec ListenerSourceSpec, candidates []ListenerCandidate) (network.SourceAddress, error) {
+	return ResolveListenerSourceInInstance(cliPath, ni.DefaultName, sourceAddr, sourceListener, target, spec, candidates)
+}
+
+// ResolveListenerSourceInInstance resolves Option A (source-address or
+// source-listener) in networkInstance against the service's declared listeners.
+// It filters automatic listener matching to candidates in networkInstance and
+// refuses a named source-listener declared on another network instance.
+func ResolveListenerSourceInInstance(cliPath, networkInstance, sourceAddr, sourceListener, target string, spec ListenerSourceSpec, candidates []ListenerCandidate) (network.SourceAddress, error) {
+	entryNI := normalizeNetworkInstance(networkInstance)
+	sameInstance := make([]ListenerCandidate, 0, len(candidates))
+	for _, cand := range candidates {
+		if normalizeNetworkInstance(cand.NetworkInstance) == entryNI {
+			sameInstance = append(sameInstance, cand)
+		}
+	}
 	if sourceAddr != "" && sourceListener != "" {
 		return network.SourceAddress{}, &sourceLeafError{
 			leaf: defaultSourceListenerLeaf,
@@ -461,7 +548,23 @@ func ResolveListenerSource(cliPath, sourceAddr, sourceListener, target string, s
 		}
 	}
 	if sourceListener != "" {
-		return resolveNamedListener(cliPath, sourceListener, target, spec, candidates)
+		for _, cand := range candidates {
+			if cand.Name != sourceListener {
+				continue
+			}
+			candNI := normalizeNetworkInstance(cand.NetworkInstance)
+			if candNI != entryNI {
+				return network.SourceAddress{}, &sourceLeafError{
+					leaf: defaultSourceListenerLeaf,
+					err: opererr.New(
+						cliPath+": source-listener "+sourceListener+" belongs to network-instance "+candNI+", not "+entryNI,
+						"an outbound connection can reuse only a listener in the same network-instance",
+						"set "+cliPath+" network-instance "+candNI+", choose a listener in "+entryNI+", or set "+cliPath+" source-address auto",
+					),
+				}
+			}
+		}
+		return resolveNamedListener(cliPath, sourceListener, target, spec, sameInstance)
 	}
 	src, err := network.ParseSourceAddress(sourceAddr)
 	if err != nil {
@@ -496,7 +599,7 @@ func ResolveListenerSource(cliPath, sourceAddr, sourceListener, target string, s
 		}
 		return src, nil
 	}
-	return resolveMatchingListener(cliPath, target, spec, candidates)
+	return resolveMatchingListener(cliPath, target, spec, sameInstance)
 }
 
 func resolveNamedListener(cliPath, name, target string, spec ListenerSourceSpec, candidates []ListenerCandidate) (network.SourceAddress, error) {

@@ -10,6 +10,8 @@
 // Detail: md5_darwin.go — TCP MD5 unsupported on macOS
 // Detail: md5_other.go — TCP MD5 fallback for other platforms
 // Related: guard.go -- default HTTP transport and Go resolver guard
+// Related: source.go -- SourceAddress used by RealDialer.SetSourceAddress
+// Related: source_vrf.go -- NormalizeDevice and VRF-bound UDP source helpers
 package network
 
 import (
@@ -210,7 +212,7 @@ func (d *RealDialer) needsSocketOpts() bool {
 	if d.OutTTL != 0 {
 		return true
 	}
-	return d.Device != ""
+	return NormalizeDevice(d.Device) != ""
 }
 
 func (d *RealDialer) needsControl() bool {
@@ -240,7 +242,7 @@ func (d *RealDialer) buildNetDialer(proto string, timeout time.Duration) net.Dia
 	peerIP := d.PeerAddr
 	password := d.MD5Key
 	outTTL := d.OutTTL
-	device := d.Device
+	device := NormalizeDevice(d.Device)
 	hasSocketOpts := d.needsSocketOpts()
 	userControl := d.Control
 	nd.Control = func(ctrlNetwork, controlAddress string, c syscall.RawConn) error {

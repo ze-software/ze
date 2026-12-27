@@ -1,4 +1,5 @@
 // Design: docs/architecture/iface/management.md -- VRF devices, their members and sockets
+// Detail: udp.go -- UDP sockets and device index in a network instance
 // Detail: bind_linux.go -- the socket option
 // Detail: bind_other.go -- the refusal on other systems
 // Detail: links_linux.go -- which links of the kernel belong to a network instance

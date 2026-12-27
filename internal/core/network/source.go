@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md -- explicit outbound source-address
 // Related: network.go -- RealDialer.SetSourceAddress consumes SourceAddress
+// Related: source_vrf.go -- ListenUDPInDevice, DialUDPInDevice, DialUDPContextInDevice
 // Related: internal/core/network/source/source.go -- vrfnet-free implementation shared with slogutil and crashlog
 
 package network
