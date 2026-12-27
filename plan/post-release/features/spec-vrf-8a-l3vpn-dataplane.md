@@ -449,3 +449,160 @@ On both Linux kernel and VPP, Ze can now terminate MPLS VPN labels directly into
 - [x] Phase 3: `internal/plugins/fib/kernel` + `internal/component/mpls` VRF pop + `table-id` dump + Linux kernel integration test pass
 - [x] Phase 4: `internal/plugins/fib/vpp` per-instance `ipTableID` (`hasIPTable`) + `table-id` dump + VPP unit & live VPP `v26.06` proof pass
 - [x] Phase 5: Docs updated, `.ci` tests promoted after 80x Linux stress, `/ze-close` complete
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **`internal/core/mplsfib` (`f2aa34426f`)**: Updated `validateEntryKey` in `internal/core/mplsfib/label.go` (plus `events.go`, `forwarding.go`) so `OpPop` with `!NextHop.IsValid()` accepts `TableID == 0` or `networkinstance.ValidateRouteTable(e.TableID) == nil` (`254`, `1000..1999`), while `OpSwap` stays restricted to `TableID == 0` and table `0` pushes remain refused.
+- **`internal/component/sysrib` (`f2aa34426f`)**: Added `TransportLabels` / `ResolveWithTransport` in `internal/component/sysrib/nhresolver.go`, updated `resolveMemberWithLDP` in `sysrib.go` to collect table-254 transport labels (labeled transport routes or LDP bindings) and stack `[transport..., vpn...]` outermost-first within `mplsfib.MaxLabelStack`, and updated `applyLabelBindings` in `ldp_binding.go` to cascade LDP binding add/change/withdraw events to VRF dependents.
+- **`internal/plugins/fib/kernel` & `internal/component/mpls` (`a569643825`)**: Scoped RSVP bypass context-table mark (`0x5a000000/0xffff0000`) checks to `OpPush` in `internal/plugins/fib/kernel/mplsentry.go`, resolved target `*netlink.Vrf` `l3mdev` (`vrf.Table == popTableID`, fail-closed on 0 or >1 matches) in `mplsentry_linux.go` / `backend_linux.go`, and mapped `*netlink.Vrf` `LinkIndex` to `Entry.TableID` on pop rows in `internal/component/mpls/forwarding_linux.go`.
+- **`internal/plugins/fib/vpp` (`f7111cadf8`, `bcbf7acbdb`, `7b18004cd3`)**: Preserved explicit `labelRoute.ipTableID` via `hasIPTable` in `internal/plugins/fib/vpp/mpls.go`, mapped `e.TableID != 0` via `vppTableOf(e.TableID, f.srv6TableID)` in `mplsentry.go`, reported VRF `TableID` on DEAG `pop` paths in `mplsforwarding.go`, and added unit + live VPP `v26.06` deployment verification in `l3vpn_test.go` and `l3vpn_deployment_integration_linux_test.go`.
+- **Functional Test Fixtures & Promoted `.ci` Suites (`ad2ff738e4`, `ecad3b6e8c`, `7b18004cd3`, `8e5214a7c8`)**: Added `l3vpn_dataplane_fixture*` and `vpp_l3vpn_dataplane_fixture.go` under `internal/test/fixture/` and promoted `test/plugin/ni-l3vpn-dataplane.ci` and `test/vpp/vpp-ni-l3vpn-dataplane.ci` after 80x stress on `Rex Claude`.
+
+### Bugs Found/Fixed
+- Unused `fmt` import in VPP Linux integration test (`internal/plugins/fib/vpp/l3vpn_deployment_integration_linux_test.go`) fixed in `bcbf7acbdb`.
+- Functional fixture pop delivery diagnostic (`l3vpnEmitVRFPop` `delivered` reporting + VPP trace diagnostics) fixed in `ecad3b6e8c` (`ni-l3vpn-dataplane.ci` + `vpp-ni-l3vpn-dataplane.ci` pass 80/80).
+- `TestVPPL3VPNDeployment` VPP interface-index assertion in `internal/plugins/fib/vpp/l3vpn_deployment_integration_linux_test.go` aligned with `tables_test.go` (`testVPPIfaceIndices`) and `vppL3VPNCorePG` device in `7b18004cd3`.
+- Four 32-bit `strconv.ParseUint(..., 10, 32)` / `ParseInt(..., 10, 32)` calls parsing `table-id`/`pop-label`/`label1`/`label2` in `internal/test/fixture/l3vpn_dataplane_fixture.go` added to `internal/le/repo/numberparse-allowlist.txt` during closure after `./le repo check` flagged them.
+
+### Documentation Updates
+- Updated source anchors and verified behaviour in `docs/architecture/mpls/mpls-kernel.md` (with both `## Facts` entries moved from `unverified:` to `verified:` after live `7.4.0-ze` and VPP `v26.06` proofs), `docs/architecture/rib/unified-locrib.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, and `docs/guide/mpls.md` (`ad2ff738e4`, `8e5214a7c8`).
+- Checked `./le doc check all`: 0 findings on all `vrf-8a-l3vpn-dataplane` docs and anchors (`wiki` and `website` command-catalog sections blocked by sandbox `operation not permitted` on `../wiki/` and `../gh-pages/`; listed in `Owed commands`).
+- Public pages & fragments (`./le doc pages list spec vrf-8a-l3vpn-dataplane` also blocked in sandbox by `stat .../wiki/.git: operation not permitted`, traced via `git grep` + `docreach`): updated `Doc review` on `features/mpls-ldp-rsvp-te.md` to `2026-12-27` (checked `docs/guide/rsvp-te.md` unchanged), added `website/changes/fragments/vrf-8a-l3vpn-dataplane.md` with `pages: docs/guide/mpls.md`, `compare: none: ...`, and `checked: docs/guide/rsvp-te.md, website/compare/bgp/operations.md, website/compare/bgp/selection.md, website/compare/nos.md` (all read and verified accurate).
+- Wiki pages: deferred to next wiki sync (`../wiki/` outside sandbox; `Owed commands` includes `./le doc pages list spec vrf-8a-l3vpn-dataplane` on main thread).
+
+### Deviations from Plan
+- Added `internal/plugins/fib/vpp/tables_test.go` (`testVPPIfaceIndices`) in `7b18004cd3` so the VPP deployment test cleanly allocates deterministic VPP interface indices alongside the new `l3vpn_dataplane_fixture` helpers in `internal/test/fixture/`.
+- Cleared closing-spec citation references in `plan/post-release/features/spec-bgp-evpn-instance-route-targets.md` and `plan/post-release/features/spec-vrf-8b-l3vpn-pe.md`, updated `features/mpls-ldp-rsvp-te.md` (`Doc review: 2026-12-27`), created `website/changes/fragments/vrf-8a-l3vpn-dataplane.md`, and added `internal/test/fixture/l3vpn_dataplane_fixture.go` to `internal/le/repo/numberparse-allowlist.txt` during `/ze-close`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `internal/test/fixture/l3vpn_dataplane_fixture.go` used 32-bit `strconv.ParseUint`/`ParseInt` calls without registering them in `numberparse-allowlist.txt`, and `docs/guide/mpls.md` was modified without bumping `features/mpls-ldp-rsvp-te.md` `Doc review` or creating a fragment. | `./le repo check` requires non-ASN `32`-bit numeric parses to be allowlisted, and `docreach` / `newsowed` require `Doc review` renewal + a change fragment whenever a feature's `Docs` page changes. | `./le repo check` and `internal/le/commit/newsowed.go` inspection during `/ze-close`. | Added `4 internal/test/fixture/l3vpn_dataplane_fixture.go` to `numberparse-allowlist.txt`, bumped `Doc review` on `features/mpls-ldp-rsvp-te.md`, and wrote `website/changes/fragments/vrf-8a-l3vpn-dataplane.md`. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|---|---|---|---|
+| `mplsfib.validateEntryKey` admits VRF/default `OpPop` (`0`, `254`, `1000..1999`, `!NextHop.IsValid()`) and preserves `OpSwap` (`TableID == 0`) & table-0 push refusal | Done | `internal/core/mplsfib/label.go` (`validateEntryKey`) | Checked in `f2aa34426f`; unit-tested in `label_test.go` |
+| `fib-kernel` scopes `0x5a000000` check to `OpPush` and resolves `*netlink.Vrf` `LinkIndex` fail-closed on VRF `OpPop` | Done | `internal/plugins/fib/kernel/mplsentry.go`, `mplsentry_linux.go`, `backend_linux.go` | Checked in `a569643825`; never falls back to `lo` |
+| `component/mpls` maps `*netlink.Vrf` `LinkIndex` back to `Entry.TableID` in `show mpls forwarding` | Done | `internal/component/mpls/forwarding_linux.go` | Checked in `a569643825`; tested in `forwarding_linux_test.go` |
+| `fib-vpp` translates `e.TableID != 0` via `vppTableOf`, sets `hasIPTable: true`, preserves `labelRoute.ipTableID`, reports `TableID` on VRF DEAG pop | Done | `internal/plugins/fib/vpp/mpls.go`, `mplsentry.go`, `mplsforwarding.go` | Checked in `f7111cadf8`; unit + live VPP `v26.06` proved |
+| `sysrib` collects table-254 transport labels (labeled routes & LDP bindings), stacks `[transport..., vpn...]`, enforces `MaxLabelStack`, cascades LDP changes | Done | `internal/component/sysrib/nhresolver.go`, `sysrib.go`, `ldp_binding.go` | Checked in `f2aa34426f`; tested in `l3vpn_stack_test.go` |
+| Disjoint boundaries respected (no Phase 8b BGP `1/128`/`2/128`, no `cmd_vpp_stub*`, `4c`, `spec-vrf.md`, or `spec-vrf-6-redistribution.md`) | Done | `git log --name-only` over all 8 `Spec-work: vrf-8a-l3vpn-dataplane` commits | Confirmed zero touches to excluded files |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|---|---|---|---|
+| AC-1 | Done | `TestKernelL3VPNPop`, `TestDumpMPLSRoutesVRFPopTableID`, `TestMPLSIntegration_L3VPN` (`1.18s`), `test/plugin/ni-l3vpn-dataplane.ci` (`12.7s`, `80/80` QEMU stress) | Verified on `Rex Claude` (`7.4.0-ze`) |
+| AC-2 | Done | `TestL3VPNStacking` (`internal/component/sysrib/l3vpn_stack_test.go`), `ni-l3vpn-dataplane.ci` | Verifies `[transport, vpn]` order, PHP `3` strip, `>MaxLabelStack` drop, LDP cascade |
+| AC-3 | Done | `TestVPPL3VPNLabelRoute` (`internal/plugins/fib/vpp/l3vpn_test.go`), `TestVPPL3VPNDeployment` (`9.14s`), `test/vpp/vpp-ni-l3vpn-dataplane.ci` (`4.6s`, `80/80` stress) | Verified on live VPP `v26.06` (`Rex Claude`) |
+| AC-4 | Done | `TestValidateEntryKeyVRFPop` (`internal/core/mplsfib/label_test.go`), `TestKernelL3VPNPop` (`internal/plugins/fib/kernel/l3vpn_test.go`) | Rejects invalid tables/next-hops and missing/duplicate VRF devices without `lo` fallback |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|---|---|---|---|
+| `TestValidateEntryKeyVRFPop` | Done | `internal/core/mplsfib/label_test.go` | Boundary + negative cases covered |
+| `TestL3VPNStacking` | Done | `internal/component/sysrib/l3vpn_stack_test.go` | Transport route, LDP binding, PHP, >MaxLabelStack, LDP cascade |
+| `TestKernelL3VPNPop` | Done | `internal/plugins/fib/kernel/l3vpn_test.go` | `OpPop` mark skip + `OpPush` mark enforcement + fail-closed VRF lookup |
+| `TestDumpMPLSRoutesVRFPopTableID` | Done | `internal/component/mpls/forwarding_linux_test.go` | Readback `Entry.TableID` on `*netlink.Vrf` pop |
+| `TestVPPL3VPNLabelRoute` | Done | `internal/plugins/fib/vpp/l3vpn_test.go` | `hasIPTable`, `vppTableOf`, `dumpLabelForwarding` |
+| `ni-l3vpn-dataplane` | Done | `test/plugin/ni-l3vpn-dataplane.ci` | Live Linux `7.4.0-ze` 80/80 QEMU stress passed |
+| `vpp-ni-l3vpn-dataplane` | Done | `test/vpp/vpp-ni-l3vpn-dataplane.ci` | Live VPP `v26.06` 80/80 `stress-repro` passed |
+
+### Files from Plan
+| File | Status | Notes |
+|---|---|---|
+| `internal/core/mplsfib/{events.go,forwarding.go,label.go,label_test.go}` | Done | Phase 1 (`f2aa34426f`) |
+| `internal/component/sysrib/{l3vpn_stack_test.go,ldp_binding.go,nhresolver.go,projection_lpm_test.go,projection_resolver_test.go,sysrib.go}` | Done | Phase 2 (`f2aa34426f`) |
+| `internal/component/mpls/{forwarding_linux.go,forwarding_linux_test.go}` | Done | Phase 3 (`a569643825`) |
+| `internal/plugins/fib/kernel/{backend_linux.go,l3vpn_integration_linux_test.go,l3vpn_linux_test.go,l3vpn_test.go,mplsapply_test.go,mplsentry.go,mplsentry_linux.go,mplsowner_test.go,rfc3032_mplsentry_test.go}` | Done | Phase 3 (`a569643825`) |
+| `internal/plugins/fib/vpp/{l3vpn_deployment_integration_linux_test.go,l3vpn_test.go,mpls.go,mplsentry.go,mplsforwarding.go,tables_test.go}` | Done | Phase 4 (`f7111cadf8`, `bcbf7acbdb`, `7b18004cd3`) |
+| `internal/test/fixture/{register_l3vpn_dataplane.go,l3vpn_dataplane_fixture.go,l3vpn_dataplane_fixture_linux.go,l3vpn_dataplane_fixture_other.go,vpp_l3vpn_dataplane_fixture.go}` | Done | Phase 5 (`ad2ff738e4`, `ecad3b6e8c`, `7b18004cd3`) |
+| `test/{plugin/ni-l3vpn-dataplane.ci,vpp/vpp-ni-l3vpn-dataplane.ci}` | Done | Phase 5 (`8e5214a7c8`) |
+| `docs/architecture/{mpls/mpls-kernel.md,rib/unified-locrib.md,fib/fib-vpp-route-ownership.md}`, `docs/guide/mpls.md` | Done | Phase 5 (`ad2ff738e4`, `8e5214a7c8`) |
+| `features/mpls-ldp-rsvp-te.md`, `website/changes/fragments/vrf-8a-l3vpn-dataplane.md`, `internal/le/repo/numberparse-allowlist.txt` | Done | Added/updated in `/ze-close` Commit A |
+
+### Audit Summary
+- **Total items:** 26 (6 requirements, 4 ACs, 7 tests, 9 file groups)
+- **Done:** 26
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (scope stayed intact; `tables_test.go` + closure bookkeeping files added cleanly)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|---|---|---|
+| Kernel MPLS VRF `OpPop` (`1000..1999`), `table-id` readback, and `[transport, vpn]` egress forwarding | Live Linux `7.4.0-ze` integration + `.ci` functional test (`Rex Claude`) | `TestMPLSIntegration_L3VPN` (`--- PASS: TestMPLSIntegration_L3VPN (1.18s)`); `test/plugin/ni-l3vpn-dataplane.ci` (`12.7s`, `stress: iterations=80 completed=80 executed=80`, `ALL PHASES PASSED`) |
+| VPP MPLS VRF DEAG `OpPop` (`hasIPTable`, `vppTableOf`), `table-id` readback, and `[transport, vpn]` egress forwarding | Live VPP `v26.06` deployment proof + `.ci` functional test (`Rex Claude`) | `TestVPPL3VPNDeployment` (`--- PASS: TestVPPL3VPNDeployment (9.14s)`); `test/vpp/vpp-ni-l3vpn-dataplane.ci` (`4.6s`, `not reproduced in 80 invocation(s) under load`) |
+| Cross-table `sysrib` `[transport, vpn]` stacking, PHP `3` strip, `MaxLabelStack` bound, LDP dynamic cascade | Unit tests | `TestL3VPNStacking` (`internal/component/sysrib/l3vpn_stack_test.go`) + `./internal/component/sysrib/` `TestL3VPNStacking\|TestLDP\|TestNHResolver\|TestProjection` (`exit 0`, `6.460s` on `Rex Claude`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|---|---|---|
+| None (Phase 8b BGP `1/128` / `2/128` PE control plane is an explicit non-goal of Phase 8a) | Phase 8a scoped exclusively to L3VPN dataplane primitives ahead of Phase 8b | `plan/post-release/features/spec-vrf-8b-l3vpn-pe.md` |
+
+## Review Gate
+
+| Field | Value |
+|---|---|
+| Artifact | `tmp/review/vrf-8a-l3vpn-dataplane-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | `review_gate: OK (34 code files, clean, hashes match tmp/review/vrf-8a-l3vpn-dataplane-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md)` |
+| Rounds | 2 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, RFC/protocol+style+docs |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| repo-1 | ISSUE | 4 32-bit `strconv.ParseUint`/`ParseInt` calls missing from `numberparse-allowlist.txt` | `internal/test/fixture/l3vpn_dataplane_fixture.go` | Added `4 internal/test/fixture/l3vpn_dataplane_fixture.go` to `internal/le/repo/numberparse-allowlist.txt` (`./le repo check` clear on all `vrf-8a` files) |
+
+### Fixes applied
+- `test/vpp/vpp-ni-l3vpn-dataplane.ci`: Added `option=needs-linux` (and `# Requires option=needs-linux` comment referencing `internal/component/vpp/process_peer_other.go::captureProcessWitness`) so non-Linux hosts cleanly skip instead of failing on `SO_PEERPIDFD` / `pidfs`, matching `test/vpp/vpp-fault-injection.ci` and `test/vpp/vpp-fib-withdraw.ci`.
+- `internal/plugins/fib/vpp/l3vpn_deployment_integration_linux_test.go`: Inverted `if r.entry.FEC == pushPrefix.String()` -> `if r.entry.FEC != pushPrefix.String() { continue }` in `TestVPPL3VPNDeployment` to clear `gocritic` `nestingReduce` without changing loop or assertion semantics.
+- Commit A carries all 8 uncommitted closure & post-Run-1 files: `features/mpls-ldp-rsvp-te.md`, `internal/le/repo/numberparse-allowlist.txt`, `internal/plugins/fib/vpp/l3vpn_deployment_integration_linux_test.go`, `plan/post-release/features/spec-bgp-evpn-instance-route-targets.md`, `plan/post-release/features/spec-vrf-8a-l3vpn-dataplane.md`, `plan/post-release/features/spec-vrf-8b-l3vpn-pe.md`, `test/vpp/vpp-ni-l3vpn-dataplane.ci`, and `website/changes/fragments/vrf-8a-l3vpn-dataplane.md`.
+
+### Run 2
+- **Verdict:** `CLEAN` (`0 BLOCKER`, `0 ISSUE`, `0 NOTE`).
+- **Scope verified:** `test/vpp/vpp-ni-l3vpn-dataplane.ci` (all `cmd=`, `expect=`, `reject=`, and `option=timeout:value=90s` unchanged; `option=needs-linux` matches `process_peer_other.go::captureProcessWitness` and sibling VPP `.ci` tests), `internal/plugins/fib/vpp/l3vpn_deployment_integration_linux_test.go` (`TestVPPL3VPNDeployment` lines 343-355 preserve all `foundPush` and `assert`/`require` checks; `./le go style check path` returned `go style: OK`), `./le repo check` (0 findings on all `vrf-8a` files; 29 unrelated pre-existing findings), `./le test weakened check base origin/main` (0 findings on `vrf-8a` files; 1 unrelated finding in `internal/component/web/editor_routes_test.go`), and `./le spec review check` (`review_gate: OK (34 code files, clean, hashes match tmp/review/vrf-8a-l3vpn-dataplane-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md)` across all 35 Run 1 files).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|---|---|---|
+| Phase 1-4 added Go & test files + Phase 5 fixtures + `.ci` tests + Commit A files | Yes | `ls -l` output observed during `/ze-close`: `internal/core/mplsfib/{events.go,forwarding.go,label.go,label_test.go}`, `internal/component/sysrib/l3vpn_stack_test.go`, `internal/component/mpls/{forwarding_linux.go,forwarding_linux_test.go}`, `internal/plugins/fib/kernel/{l3vpn_integration_linux_test.go,l3vpn_linux_test.go,l3vpn_test.go}`, `internal/plugins/fib/vpp/{l3vpn_deployment_integration_linux_test.go,l3vpn_test.go}`, `internal/test/fixture/{l3vpn_dataplane_fixture.go,l3vpn_dataplane_fixture_linux.go,l3vpn_dataplane_fixture_other.go,register_l3vpn_dataplane.go,vpp_l3vpn_dataplane_fixture.go}`, `test/plugin/ni-l3vpn-dataplane.ci` (3759 B), `test/vpp/vpp-ni-l3vpn-dataplane.ci` (2455 B), `website/changes/fragments/vrf-8a-l3vpn-dataplane.md` (1569 B), `features/mpls-ldp-rsvp-te.md` (6322 B), `internal/le/repo/numberparse-allowlist.txt` (12535 B) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|---|---|---|
+| AC-1 | Linux VRF `OpPop` (`*netlink.Vrf` `LinkIndex`, `table-id` dump) and `[transport, vpn]` push | Inspected `a569643825` (`mplsentry_linux.go`, `forwarding_linux.go`); `TestMPLSIntegration_L3VPN` (`1.18s`) + `test/plugin/ni-l3vpn-dataplane.ci` (`80/80` QEMU stress) on `Rex Claude` |
+| AC-2 | `sysrib` `[transport..., vpn...]` stacking, PHP strip, `MaxLabelStack`, LDP cascade | Inspected `f2aa34426f` (`nhresolver.go::ResolveWithTransport`, `sysrib.go::resolveMemberWithLDP`, `ldp_binding.go::applyLabelBindings`); `TestL3VPNStacking` passed on `Rex Claude` |
+| AC-3 | VPP `OpPop` `hasIPTable` preservation, `vppTableOf`, DEAG pop `TableID` dump | Inspected `f7111cadf8`, `7b18004cd3` (`mpls.go`, `mplsentry.go`, `mplsforwarding.go`); `TestVPPL3VPNDeployment` (`9.14s`) + `test/vpp/vpp-ni-l3vpn-dataplane.ci` (`80/80` stress) on `Rex Claude` |
+| AC-4 | Fail-closed rejection on invalid VRF `OpPop` / missing VRF device | Inspected `label.go::validateEntryKey` (`f2aa34426f`) and `mplsentry_linux.go::resolveVRFDevice` (`a569643825`); `./internal/core/mplsfib/` + `./internal/plugins/fib/kernel/` passed on `Rex Claude` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|---|---|---|
+| `(mpls-fib, entry)` + `sysrib` `[transport, vpn]` -> `fib-kernel` `*netlink.Vrf` + `show mpls forwarding` | `test/plugin/ni-l3vpn-dataplane.ci` | Read `test/plugin/ni-l3vpn-dataplane.ci` (106 lines): wires `network { instance }` VRF, `mpls-fib` VRF `OpPop`, `system-rib` `[transport, vpn]`, `show mpls forwarding` `table-id`, and `ping` across Linux VRFs; 80/80 stressed on `Rex Claude` |
+| `(mpls-fib, entry)` + `sysrib` `[transport, vpn]` -> `fib-vpp` `vppTableOf` + `show mpls forwarding` | `test/vpp/vpp-ni-l3vpn-dataplane.ci` | Read `test/vpp/vpp-ni-l3vpn-dataplane.ci` (36 lines): configures `vrf-1000` (`table-id 1000`), injects VRF pop (`table-id 1000`) & `[transport, vpn]` push, and asserts `table-id: 1000` in `show mpls forwarding`; 80/80 stressed on `Rex Claude` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|---|---|---|
+| A-1 | confirmed | `TestMPLSIntegration_L3VPN` (`1.18s`) + `test/plugin/ni-l3vpn-dataplane.ci` (`80/80` QEMU stress) on `Rex Claude` (`7.4.0-ze`) |
+| A-2 | confirmed | `TestMPLSIntegration_L3VPN` + `test/plugin/ni-l3vpn-dataplane.ci` (`80/80` QEMU stress) on `Rex Claude` |
+| A-3 | confirmed | `TestVPPL3VPNDeployment` (`9.14s`) + `test/vpp/vpp-ni-l3vpn-dataplane.ci` (`80/80` stress) on `Rex Claude` (VPP `v26.06`) |
+| A-4 | confirmed | `internal/core/mplsfib` & `internal/core/networkinstance` both under `internal/core/`; `./internal/core/mplsfib/` passed on `Rex Claude` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---|---|---|
+| `docs/architecture/mpls/mpls-kernel.md` (Linux `*netlink.Vrf` `OpPop`, VPP `hasIPTable`, `## Facts` `verified:`) | Matches `mplsentry_linux.go`, `mpls.go`, `mplsentry.go`, `mplsforwarding.go`, live Linux `7.4.0-ze` & VPP `v26.06` proofs; `./le doc check all` clean | Yes |
+| `docs/architecture/rib/unified-locrib.md` (`[transport, vpn]` stacking & LDP cascade) | Matches `nhresolver.go`, `sysrib.go`, `ldp_binding.go`; `./le doc check all` clean | Yes |
+| `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/guide/mpls.md`, `features/mpls-ldp-rsvp-te.md` (`Doc review: 2026-12-27`), `website/changes/fragments/vrf-8a-l3vpn-dataplane.md` | Checked against `mpls.go`, `mplsentry.go`, `mplsforwarding.go`, `docs/guide/rsvp-te.md`, `website/compare/{bgp/operations.md,bgp/selection.md,nos.md}` | Yes |

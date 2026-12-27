@@ -8,7 +8,7 @@
 | Subsystem | bgp |
 | Release reason | MPLS L3VPN PE control plane is post-release (`spec-vrf-0-umbrella.md`); Phase 8b builds on Phase 6 leaking and Phase 8a dataplane. |
 | RFC gaps | - |
-| Depends | spec-vrf-6-redistribution.md, spec-vrf-8a-l3vpn-dataplane.md |
+| Depends | spec-vrf-6-redistribution.md |
 | Phase | 8b |
 | Handoff | - |
 | Updated | 2026-12-25 |
@@ -20,7 +20,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 Phase 8b child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Phase 1's verify refusal on `route-distinguisher` and `route-target` inside `network { instance }`:
 
 - **Shared RD/RT model:** one per-instance Route Distinguisher and Route-Target import/export/`both` model (storing separate import and export lists, shared with EVPN `spec-bgp-evpn-instance-route-targets.md`).
-- **Single VRF-aware `bgp-rib` RT import/export (Option B2, `plan/records/ruling-vrf-single-process-protocols.md`):** the single VRF-aware `bgp-rib` process holds `default` (VPNv4/VPNv6) alongside per-VRF tables, performing direct in-memory Route-Target import and export. Reuse the existing VPN NLRI codec (`internal/component/bgp/plugins/nlri/vpn/register.go`) for PE route origination, RT-matched import into target instances, and label allocation wired to Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`).
+- **Single VRF-aware `bgp-rib` RT import/export (Option B2, `plan/records/ruling-vrf-single-process-protocols.md`):** the single VRF-aware `bgp-rib` process holds `default` (VPNv4/VPNv6) alongside per-VRF tables, performing direct in-memory Route-Target import and export. Reuse the existing VPN NLRI codec (`internal/component/bgp/plugins/nlri/vpn/register.go`) for PE route origination, RT-matched import into target instances, and label allocation wired to Phase 8a (`spec-vrf-8a-l3vpn-dataplane`, closed).
 - **Zero-copy `attrpool.Handle` attribute preservation:** VPNv4/VPNv6 <-> CE BGP import and export reuse `attrpool.Handle` references in place inside `bgp-rib`, preserving RFC 4364 Section 4.3.6 BGP path attributes across the backbone and CE BGP boundary without copying or dropping attributes.
 - **Non-BGP customer VRFs:** customer VRFs configured with `route-distinguisher` and `route-target` plus static, connected, or OSPF routes — with no `bgp { }` block inside the instance — are served through the exact same `bgp-rib` RT table wired to `locrib`'s `TableSet.Table(tableID)` (`internal/core/rib/locrib/table_set.go`), so imported VPN routes install into that VRF's Loc-RIB table and local VRF routes export to `default` VPNv4/VPNv6 without requiring customer BGP.
 - **Interop:** FRR remote PE interop on both Linux kernel and VPP (proven red with RT import reverted).

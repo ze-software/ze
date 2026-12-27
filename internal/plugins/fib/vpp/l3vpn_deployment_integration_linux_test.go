@@ -343,14 +343,15 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	require.NoError(t, err)
 	var foundPush bool
 	for _, r := range pushes {
-		if r.entry.FEC == pushPrefix.String() {
-			foundPush = true
-			assert.Equal(t, "push", r.entry.Operation)
-			assert.Equal(t, []int{int(vppL3VPNTransport), int(vppL3VPNLabelV4)}, r.entry.OutLabels)
-			assert.Equal(t, pushNextHop.String(), r.entry.NextHop)
-			require.NotNil(t, r.entry.TableID)
-			assert.Equal(t, vppL3VPNTableID, *r.entry.TableID)
+		if r.entry.FEC != pushPrefix.String() {
+			continue
 		}
+		foundPush = true
+		assert.Equal(t, "push", r.entry.Operation)
+		assert.Equal(t, []int{int(vppL3VPNTransport), int(vppL3VPNLabelV4)}, r.entry.OutLabels)
+		assert.Equal(t, pushNextHop.String(), r.entry.NextHop)
+		require.NotNil(t, r.entry.TableID)
+		assert.Equal(t, vppL3VPNTableID, *r.entry.TableID)
 	}
 	assert.True(t, foundPush, "multi-label VRF push missing from dumpPushForwarding")
 
