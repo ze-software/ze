@@ -1,0 +1,270 @@
+# Test: renaming a network instance keeping its table ID moves static next-hop BFD sessions,
+#       and removing the instance ends the loop and clears warnings
+#
+# QUESTION: When a reload renames network instance `red` to `blue` keeping table 1001,
+# does the static route with BFD move its BFD session from `red` to `blue` while the
+# non-BFD static route stays intact, and when a second reload removes `blue`, do its
+# BFD session and any warnings disappear?
+# WHY NOT A UNIT TEST: Only a live daemon with real VRF devices and SIGHUP reloads
+# exercises the end-to-end rename (old VRF device removed, new VRF device created,
+# static routes diffed, old BFD loop retired, new BFD loop opened and brought Up).
+#
+# VALIDATES: spec-vrf-4d-bfd AC-12, AC-13.
+# PREVENTS:  a renamed instance leaving a static next-hop's BFD session pinned to the
+#            deleted instance name, or removing an instance leaving orphan BFD loops
+#            or stale `doctor-bfd-instance-loop` warnings.
+#
+# RUN:  ./le test qemu ci test test/reload/ni-bfd-rename.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=peer0
+option=exclusive:group=bfd-ports
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+}
+bfd {
+	enabled true;
+	profile fast {
+		detect-multiplier 3;
+		desired-min-tx 150000;
+		required-min-rx 150000;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		network-instance peerred;
+		profile fast;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 10.99.0.0/24 {
+				next {
+					hop 192.0.2.2 {
+						bfd {
+							profile fast;
+						}
+					}
+				}
+			}
+			route 10.97.0.0/24 {
+				next {
+					hop 192.0.2.2;
+				}
+			}
+		}
+	}
+	instance peerred {
+		table 1002;
+		interface [ peer0 ];
+	}
+}
+EOF_CONF
+
+tmpfs=rename.conf:terminator=EOF_RENAME
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.2.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+}
+bfd {
+	enabled true;
+	profile fast {
+		detect-multiplier 3;
+		desired-min-tx 150000;
+		required-min-rx 150000;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		network-instance peerred;
+		profile fast;
+	}
+}
+network {
+	instance blue {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 10.99.0.0/24 {
+				next {
+					hop 192.0.2.2 {
+						bfd {
+							profile fast;
+						}
+					}
+				}
+			}
+			route 10.97.0.0/24 {
+				next {
+					hop 192.0.2.2;
+				}
+			}
+		}
+	}
+	instance peerred {
+		table 1002;
+		interface [ peer0 ];
+	}
+}
+EOF_RENAME
+
+tmpfs=removed.conf:terminator=EOF_REMOVED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+}
+bfd {
+	enabled true;
+	profile fast {
+		detect-multiplier 3;
+		desired-min-tx 150000;
+		required-min-rx 150000;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		network-instance peerred;
+		profile fast;
+	}
+}
+network {
+	instance peerred {
+		table 1002;
+		interface [ peer0 ];
+	}
+}
+EOF_REMOVED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Initial state: `red` session Up, both routes installed in table 1001.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"state":"up"':exit=0
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show network instance red route | json compact" '10.99.0.0/24' '10.97.0.0/24':exit=0
+
+# AC-13: rename `red` -> `blue` keeping table 1001. BFD session moves to `blue` and
+# comes Up, `red` retires from `show bfd`, and both routes remain in table 1001.
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload rename.conf ze-bgp.conf rename.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload rename.conf applied
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"blue"' '"state":"up"':exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-absent '"network-instance":"red"' "show bfd | json compact":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show network instance blue route | json compact" '10.99.0.0/24' '10.97.0.0/24':exit=0
+cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout rib-renamed.out run ze cli -c "show rib static | json compact":exit=0
+expect=file:path=rib-renamed.out:contains="table":"blue"
+expect=file:path=rib-renamed.out:not-contains="table":"red"
+
+# AC-12: remove `blue`. Its BFD session retires, `peerred` remains, and no warning for
+# `blue` or `red` remains.
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-sighup-reload removed.conf ze-bgp.conf removed.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload removed.conf applied
+cmd=foreground:seq=11:exec=le test fixture daemon/await-absent '"network-instance":"blue"' "show bfd | json compact":exit=0
+cmd=foreground:seq=12:exec=le test fixture runner/run-to-file stdout bfd-removed.out run ze cli -c "show bfd | json compact":exit=0
+expect=file:path=bfd-removed.out:contains="network-instance":"peerred"
+expect=file:path=bfd-removed.out:not-contains="network-instance":"blue"
+expect=file:path=bfd-removed.out:not-contains="network-instance":"red"
+cmd=foreground:seq=13:exec=le test fixture daemon/await-absent "doctor-bfd-instance-loop" "show warnings | json compact":exit=0
+
+cmd=stop:seq=14:name=daemon:signal=term

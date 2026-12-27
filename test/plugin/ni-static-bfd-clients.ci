@@ -1,0 +1,223 @@
+# Test: static next-hop BFD in a named network instance alongside default
+#
+# QUESTION: When a static route in named network instance `red` (table 1001) and a
+# static route in `default` both enable `bfd { profile fast; }` to the same peer
+# address (`192.0.2.2`) on overlapping subnets, does a single-commit boot bring both
+# sessions Up with distinct discriminators and refcount 2 where a pinned session
+# shares `red`, withdraw only `red`'s route on link blackhole, hold `red`'s session
+# Down with `doctor-bfd-instance-loop` when VRF device `red` is deleted, and restore
+# the SAME discriminator and kernel route with no commit when `red` is recreated?
+# WHY NOT A UNIT TEST: Linux VRF-bound UDP port 3784 sockets (`SO_BINDTODEVICE`),
+# overlapping subnets across VRFs, kernel routing-table withdrawal/restoration, and
+# live VRF device deletion/recreation with a new kernel ifindex require a real Linux
+# kernel and daemon.
+#
+# VALIDATES: spec-vrf-4d-bfd AC-5, AC-6, AC-7, AC-8, AC-9, AC-11, AC-14, AC-15.
+# PREVENTS:  static next-hop BFD opening in the default instance instead of `red`,
+#            duplicate discriminators across loops, refcount not sharing with a
+#            pinned session in `red`, VRF device deletion dropping the client
+#            session or hiding it from `show bfd`, or VRF recreation opening a
+#            new discriminator.
+#
+# RUN:  ./le test qemu ci test test/plugin/ni-static-bfd-clients.ci
+#
+# Topology in one netns (one Ze daemon drives all four ends):
+#   - `eth0` (`red`, table 1001, 192.0.2.1/24) <-> `peer0` (`peerred`, table 1002, 192.0.2.2/24)
+#   - `eth1` (`default`, table 254, 192.0.2.1/24) <-> `peer1` (`peerdef`, table 1003, 192.0.2.2/24)
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=peer0
+option=netns-link:name=eth1:peer=peer1
+option=exclusive:group=bfd-ports
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+}
+bfd {
+	enabled true;
+	profile fast {
+		detect-multiplier 3;
+		desired-min-tx 150000;
+		required-min-rx 150000;
+	}
+	# Pinned session in `red` shares with the static next hop in `red` (refcount 2, AC-14).
+	single-hop-session 192.0.2.2 {
+		local 192.0.2.1;
+		network-instance red;
+		profile fast;
+	}
+	# Peer-side sessions answering `red` and `default`.
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		network-instance peerred;
+		profile fast;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		network-instance peerdef;
+		profile fast;
+	}
+}
+static {
+	table default {
+		route 10.98.0.0/24 {
+			next {
+				hop 192.0.2.2 {
+					bfd {
+						profile fast;
+					}
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 10.99.0.0/24 {
+				next {
+					hop 192.0.2.2 {
+						bfd {
+							profile fast;
+						}
+					}
+				}
+			}
+		}
+	}
+	instance peerred {
+		table 1002;
+		interface [ peer0 ];
+	}
+	instance peerdef {
+		table 1003;
+		interface [ peer1 ];
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# AC-5, AC-11, AC-14: single-commit boot brings both `red` (refcount 2) and `default` Up
+# to 192.0.2.2, and `show bfd | limit address 192.0.2.2` lists both rows.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"network-instance":"default"' '"state":"up"' '"refcount":2':exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | where network-instance == red | json compact" '"network-instance":"red"' '"state":"up"' '"refcount":2':exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | where network-instance == default | json compact" '"network-instance":"default"' '"state":"up"' '"refcount":1':exit=0
+
+# AC-15: distinct local discriminators across instances.
+cmd=foreground:seq=7:exec=le test fixture daemon/bfd-row distinct 192.0.2.2@red 192.0.2.2@default:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/bfd-row save 192.0.2.2@red red.row:exit=0
+
+# Both static routes are installed in their respective kernel tables.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer "10.99.0.0/24" "show network instance red route | json compact":exit=0
+cmd=foreground:seq=10:exec=ip -4 route show table 1001:exit=0
+expect=stdout:contains=10.99.0.0/24
+cmd=foreground:seq=11:exec=ip -4 route show table main:exit=0
+expect=stdout:contains=10.98.0.0/24
+
+# AC-6: blackhole unicast replies in peerred (table 1002). `red` BFD goes Down and
+# 10.99.0.0/24 leaves table 1001, while `default` stays Up with 0 extra transitions
+# and 10.98.0.0/24 stays in table main.
+cmd=foreground:seq=12:exec=ip -4 route add blackhole 192.0.2.1/32 table 1002:exit=0
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | where network-instance == red | json compact" '"network-instance":"red"' '"state":"down"':exit=0
+cmd=foreground:seq=14:exec=le test fixture daemon/await-absent "10.99.0.0/24" "show network instance red route | json compact":exit=0
+cmd=foreground:seq=15:exec=le test fixture runner/run-to-file stdout table1001-blackhole.out run ip -4 route show table 1001:exit=0
+expect=file:path=table1001-blackhole.out:not-contains=10.99.0.0/24
+cmd=foreground:seq=16:exec=le test fixture runner/run-to-file stdout bfd-def.out run ze cli -c "show bfd | limit address 192.0.2.2 | where network-instance == default | json compact":exit=0
+expect=file:path=bfd-def.out:contains="network-instance":"default"
+expect=file:path=bfd-def.out:contains="state":"up"
+expect=file:path=bfd-def.out:not-contains="from":"up"
+cmd=foreground:seq=17:exec=ip -4 route show table main:exit=0
+expect=stdout:contains=10.98.0.0/24
+
+# Restore peerred path: `red` BFD and 10.99.0.0/24 recover.
+cmd=foreground:seq=18:exec=ip -4 route del blackhole 192.0.2.1/32 table 1002:exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | where network-instance == red | json compact" '"network-instance":"red"' '"state":"up"':exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer "10.99.0.0/24" "show network instance red route | json compact":exit=0
+
+# AC-7 & AC-9: delete VRF device `red`. Session stays listed in `show bfd` as `down`,
+# route leaves table 1001, `show warnings` lists `doctor-bfd-instance-loop` naming `red`,
+# and `default` stays Up.
+cmd=foreground:seq=21:exec=ip link del dev red:exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | where network-instance == red | json compact" '"network-instance":"red"' '"state":"down"':exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show warnings | json compact" '"code":"doctor-bfd-instance-loop"' 'red':exit=0
+cmd=foreground:seq=24:exec=le test fixture runner/run-to-file stdout table1001-deleted.out run ip -4 route show table 1001:exit=0
+expect=file:path=table1001-deleted.out:not-contains=10.99.0.0/24
+cmd=foreground:seq=25:exec=le test fixture daemon/bfd-row save 192.0.2.2@red red-down.row:exit=0
+cmd=foreground:seq=26:exec=le test fixture daemon/bfd-row quiet 192.0.2.2@red red-down.row:exit=0
+
+# AC-8: recreate VRF device `red` and re-enslave `eth0` with no commit. The SAME
+# local-discriminator returns Up, 10.99.0.0/24 returns to table 1001, and the warning clears.
+cmd=foreground:seq=27:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=28:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=29:exec=ip link set dev eth0 master red:exit=0
+cmd=foreground:seq=30:exec=le test fixture daemon/bfd-row kept 192.0.2.2@red red.row:exit=0
+cmd=foreground:seq=31:exec=le test fixture daemon/await-answer "10.99.0.0/24" "show network instance red route | json compact":exit=0
+cmd=foreground:seq=32:exec=ip -4 route show table 1001:exit=0
+expect=stdout:contains=10.99.0.0/24
+cmd=foreground:seq=33:exec=le test fixture daemon/await-absent "doctor-bfd-instance-loop" "show warnings | json compact":exit=0
+
+cmd=stop:seq=34:name=daemon:signal=term
