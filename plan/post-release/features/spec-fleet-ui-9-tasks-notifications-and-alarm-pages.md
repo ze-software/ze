@@ -1437,6 +1437,7 @@ the store or the collector's reader while it holds its lock.
 | `TestAlarmCountsMatchTheirRows` | `internal/component/web/fleetui/links_test.go` | AC-14, AC-15: the tree badge, the card count and the hidden count against the tables their links open | |
 | `TestDegradedListSaysSoAtEveryCount` | `internal/component/web/fleetui/activity_live_test.go` | AC-17, for the tasks: the header, the panel's tabs, the Tasks tabs and `/fleet/tasks/`; for the alarms: the tab, the card, the tree badge, a group row and the object header. Each with a count and with none | |
 | `TestDefaultBuildHasNoFleetStreamSetting` | `cmd/ze/fleet_sample_absent_test.go` | AC-22 | |
+| `TestFleetPageMetrics` | `internal/component/web/fleetui/metrics_test.go` | "Two metrics": the gauge rises when a stream opens and falls once for each way a stream ends; a refused stream never raises it; a page that fails to render is counted once and a page that shows an error state is not; with no metrics registry nothing is counted and nothing fails | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -1500,6 +1501,7 @@ Fleet interface, behind the opt-in tag:
 - `internal/component/web/fleetui/source_activity.go`, `internal/component/web/fleetui/source_events.go` and `internal/component/web/fleetui/source_config.go`: the changes listed at the end of "Dependencies and readiness", and the configured stream maximum.
 - `internal/component/web/fleetui/register_activity_pages.go` and `internal/component/web/fleetui/register_tabs.go`: the device's Alarms page and tab, the task result and notification fragments, the missing alarm tab entry.
 - `internal/component/web/fleetui/handler_events.go` and `internal/component/web/fleetui/assets/fleet.js`: the checks of "Who a stream answers", the notifications region, the panel's last opening.
+- `internal/component/web/fleetui/register.go`, `internal/component/web/fleetui/handler_events.go` and `internal/component/web/fleetui/handler_shell.go`: the registration and the two counting points of "Two metrics".
 - `internal/component/web/fleetui/component_toast.templ`: a toast's element identifier.
 - `internal/component/web/fleetui/handler_alarms.go` and `internal/component/web/fleetui/page_activity.templ`: the hidden rows, the cause filter, history marks, totals, and the notes of AC-17.
 - `internal/component/web/fleetui/handler_tasks.go`, `internal/component/web/fleetui/shell_states.go`, `internal/component/web/fleetui/shell_view.go` and `internal/component/web/fleetui/shell.templ`: real actions, registered kind words, results on demand, panel and header.
@@ -1530,11 +1532,13 @@ Pages:
 - `docs/architecture/doctor-and-health-checks.md`: the two task store checks in its table of managed runtime checks.
 - `docs/architecture/api/commands.md`, `docs/guide/command-reference.md` and `docs/guide/audit.md`: the task commands, and the task link of an audit entry.
 - `docs/features/fleet-management.md` and `docs/guide/fleet-config.md`: tasks for the operator, and the two settings.
+- `docs/plugin-development/metrics.md` and `docs/guide/monitoring.md`: the two metrics of "Two metrics", the first in its inventory, the second for the operator, both saying that only a build with the fleet interface has them.
 
 ## Files to Create
 
-Three files that `fleet-ui-2` creates and this spec then changes are listed here,
+Four files that `fleet-ui-2` creates and this spec then changes are listed here,
 because none exists today:
+- `docs/guide/fleet-interface.md`: this spec adds the sections on live updates, notifications, tasks and the alarm pages. The package that builds the pages writes their section.
 - `internal/component/web/fleetui/absent_walk_test.go`: this spec adds the exemption row of the dot. The walk finds the new pages by itself.
 - `internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang`: this spec adds the stream maximum to it.
 - `test/web/fleet-estate-live.wb`: this spec changes the Alarms card assertion, with a verdict of the test judge.
@@ -1551,6 +1555,7 @@ This spec creates:
 - `internal/component/web/fleetui/activity/register.go`, `internal/component/web/fleetui/activity/source.go` and `internal/component/web/fleetui/activity/source_test.go`: the activity, event and settings parts. They take the change functions as arguments.
 - `cmd/ze/hub/register_fleet_ui_activity.go`: under the web and fleet interface tags and without the sample tag, link the parts and turn the managed server's changes into fleet events.
 - `internal/component/web/fleetui/handler_live_notifications.go`: the notification fragment.
+- `internal/component/web/fleetui/metrics.go` and `internal/component/web/fleetui/metrics_test.go`: the two metrics of "Two metrics".
 - `internal/component/web/fleetui/activity_live_test.go`: notifications, page totals and order beyond 1,024 authorized alarms, and mixed permissions.
 - `test/web/fleet-task-progress.wb`, `test/web/fleet-task-live.wb`, `test/web/fleet-live-device-state.wb`, `test/web/fleet-stream-lost.wb`, `test/web/fleet-alarm-pages.wb`, `test/web/fleet-alarm-cause.wb`
 - `test/managed/fleet-task-show.ci`
@@ -1569,7 +1574,7 @@ This spec creates:
 | Env var registration | No | Both settings are modeled configuration. |
 | Doctor check for runtime dependencies | Yes | `check_managed_runtime.go` reads the task store's health, as it reads the audit store's. |
 | Doctor code per problem class | Yes | `doctor-managed-task-write-failed` and `doctor-managed-task-corrupt`, beside the audit's codes. |
-| Prometheus counters/metrics | No | Progress, refusals and availability are returned by the task commands and stream admission response. |
+| Prometheus counters/metrics | Yes | The fleet event streams open now, and the fleet pages that failed to render: "Two metrics", package 9c. Progress and refusals are answered by the task commands and by the answer to a stream request |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No BGP wire surface |
 
 ### Documentation Update Checklist (BLOCKING)
@@ -1580,7 +1585,7 @@ This spec creates:
 | 3 | CLI command added/changed? | Yes | `docs/guide/command-reference.md`, the task commands and `show fleet audit`; `docs/guide/audit.md`, the task link |
 | 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` |
 | 5 | Plugin added/changed? | No | No standalone plugin is introduced. |
-| 6 | Has a user guide page? | Yes | docs/guide/fleet-config.md |
+| 6 | Has a user guide page? | Yes | `docs/guide/fleet-interface.md`, which `fleet-ui-2` creates, gains four sections: live updates (9b), notifications (11), tasks (12) and alarm pages (13). `docs/guide/fleet-config.md` gains the two settings |
 | 7 | Wire format changed? | Yes | docs/architecture/fleet-interface.md documents the added stale region and typed page answers. |
 | 8 | Plugin SDK/protocol changed? | No | The generic plugin SDK and managed device wire protocol are unchanged. |
 | 9 | RFC behavior implemented, changed, or newly proven? | N-A | No RFC behavior |
@@ -1588,7 +1593,7 @@ This spec creates:
 | 11 | Affects daemon comparison? | No | The fleet UI introduces no routing protocol or daemon comparison. |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/fleet-interface.md`, `docs/architecture/fleet-config.md`, `docs/architecture/aaa-tacacs.md` |
 | 13 | Route metadata keys added/changed? | N-A | No route metadata keys |
-| 14 | Prometheus counters added/changed? | No | This design adds no Prometheus metric. |
+| 14 | Prometheus counters added/changed? | Yes | `docs/plugin-development/metrics.md`: the two metrics of package 9c in its inventory |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | The managed command registrations and the fleet page, part and event inventories. |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Update fleet-interface.md, fleet-alarms.md and fleet-config.md source anchors for the modified symbols. |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | docs/guide/fleet-config.md and docs/guide/command-reference.md. |
@@ -1688,11 +1693,29 @@ exactly", after the table.
 | 8 | The collector in the managed server: marks, the hub-scope mark, pace, shown transitions, the kept 256, the sealed cursor and the marks of what was dropped | AC-22 (nothing runs without a subscriber) | `TestEveryChangeMarksItsDevice`, `TestShownTransitionsMatchTheQuery`, `TestCursorTellsTheBrowserNothing` | 4c |
 | 9a | The question whether a login is still valid, for a session and for a Basic Auth header; the standing right, the count of login changes, and their page | AC-21 (the question), AC-31 (the right) | `TestRequestLoginStillValid`, `TestStandingRightAsksAtMostEveryFiveMinutes`, `TestStandingRightSeesTheStoredIdentity`, the existing session tests unchanged | - |
 | 9b | The event part, the stream's checks of rights, hub scope and login, the names read from memory, the page's text, and the measurement of A-4 | AC-5, AC-6, AC-7, AC-21, AC-27 (the frame), AC-31 | `TestEventStreamCarriesOnlyVisibleDevices`, `TestEventStreamFollowsRightsAndSession`, `TestEventStreamAsksNoServerEachSecond`, the frame cases of `TestHubAlarmsReachOnlyHubReaders`, `TestPartsRefuseARequestWithoutAViewer` for this part, `fleet-live-device-state`, `fleet-stream-lost` | 7, 8, 9a, `fleet-ui-2` 9b |
+| 9c | The two metrics of "Two metrics", with their rows in the metrics pages | The metrics row of the umbrella's Integration Checklist | `TestFleetPageMetrics` | 9b |
 | 10 | `bus hub live-streams` in the opt-in module, the 16 streams of one account, the settings part and its page | AC-22, AC-28 | `TestStreamMaximum`, `TestLiveStreamsSettingRange`, `TestDefaultBuildHasNoFleetStreamSetting`, `TestPartsRefuseARequestWithoutAViewer` for this part, the registry walk | 5, 9b, `fleet-ui-2` 5c, 6a |
 | 11 | The notification fragment, the region in the stream and in `fleet.js`, the toasts | AC-11 (the toast), AC-20, AC-27 (the toast), AC-32 (the toast) | `TestNotificationsFollowTheCursor`, the toast rows of `TestHubAlarmsReachOnlyHubReaders`, the registry walk | 9b |
 | 12 | The task pages: panel, tabs, results on demand, real Cancel and Retry, Waiting, the dot, the spinners; the word table deleted | AC-1, AC-2 and AC-24 on the pages, AC-17 (the tasks) | `fleet-task-progress`, `fleet-task-live`, the task cases of `TestDegradedListSaysSoAtEveryCount`, the registry walk | 7, 9b, 11 |
 | 13 | The alarm list on the pages: the whole snapshot, shown and hidden figures, `has:cause`, the device tab, the notes of AC-17 beside each count | AC-4, AC-14, AC-15, AC-16, AC-17, AC-27 (the rows and counts) | `TestAlarmCountsMatchTheirRows`, the row and count cases of `TestHubAlarmsReachOnlyHubReaders`, the alarm cases of `TestDegradedListSaysSoAtEveryCount`, `fleet-alarm-pages`, the registry walk | 7, 9b |
 | 14 | The side panels: hidden alarms under their cause, history with its marks; the stepped cause test, and the whole browser suite of both builds | AC-10, AC-11, AC-12, AC-13 | `TestHiddenAlarmLeavesOnlyHistory`, `fleet-alarm-cause`, both browser suites, the registry walk | 11, 12, 13, `fleet-ui-2` 10 |
+
+### Two metrics
+
+The umbrella asks for two figures an operator can watch from outside the pages.
+Package 9c adds them, in a build with the fleet interface only.
+
+| Metric | Type | Labels | What it says |
+|--------|------|--------|--------------|
+| `ze_web_fleet_streams_open` | Gauge | none | How many fleet event streams the hub serves now |
+| `ze_web_fleet_render_failures_total` | Counter | none | How many fleet answers failed to render, so the browser got an error in place of a page or a fragment |
+
+- The names follow `docs/plugin-development/metrics.md`: `web` is the component, and `fleet` keeps them apart from the other web metrics. No label names an account or a device.
+- A stream is counted after its subscription is accepted, and leaves the count when its handler returns. That covers every way a stream ends: the browser leaves, a write fails, the feed ends it, or a check of "Who a stream answers" ends it. A refused stream is never counted.
+- A stream lowers the same gauge it raised. One that opened before the metrics registry was ready is not counted, so the gauge never goes below zero.
+- A render failure is counted in `renderAnswer`, the one place that writes every fleet page and fragment. A page that shows an unavailable part or a refusal did render, so it is not a failure here.
+- `internal/component/web/fleetui/metrics.go` registers both as `internal/component/web/metrics.go` registers the web metrics: a callback given to the plugin registry from the package's `init()`. With no metrics registry, counting does nothing.
+- For this, `fleetui` imports the plugin registry and the core metrics package, which `web` already imports. It still imports no managed server package.
 
 ### Five sentences of the design, read exactly
 
