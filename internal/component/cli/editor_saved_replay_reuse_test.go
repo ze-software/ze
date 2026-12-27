@@ -155,7 +155,7 @@ func TestSavedReuseMemberOpsBeforeDelete(t *testing.T) {
 		{Type: config.StructuralOpDeleteEntry, ParentPath: config.EditTokens{"bgp"}, ListName: "group", OldKey: "first"},
 	}
 	move := config.StructuralOp{Type: config.StructuralOpCopyEntry, ParentPath: config.EditTokens{"bgp"}, ListName: "group", OldKey: "first", NewKey: "second"}
-	copied, err := copySessionMemberOps(ed.schema, ops, move)
+	copied, err := copySessionMemberOps(ed.schema, ops, move, config.ChangeBase{})
 	require.NoError(t, err)
 	assert.Empty(t, copied)
 	move.Type = config.StructuralOpRename

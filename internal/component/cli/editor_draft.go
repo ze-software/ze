@@ -3,6 +3,7 @@
 // Detail: editor_walk.go — schema-aware tree/meta walking
 // Detail: editor_commit.go — commit, discard and discard session protocol
 // Related: editor_session.go — session identity for concurrent editing
+// Related: editor_change_base.go — what a recorded change was typed against
 
 package cli
 
@@ -56,6 +57,7 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	shown := e.shownEntries(append(slices.Clone(path), key))
 
 	// Validate the path against the schema before mutating anything.
 	// Use a temporary tree to check walkOrCreateIn succeeds.
@@ -66,6 +68,11 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 	// Read change file (sparse tree of this user's changes).
 	changePath := ChangePath(e.originalPath, e.session.User)
 	changeTree, changeMeta, changeOps, err := e.openChangeFile(guard, changePath)
+	if err != nil {
+		return err
+	}
+
+	base, err := e.settingBase(path, key, "", shown, changeMeta, changeOps)
 	if err != nil {
 		return err
 	}
@@ -115,6 +122,9 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 		Previous: previous,
 		Value:    value,
 	}
+	if previous == "" {
+		entry.Base = base
+	}
 	changeMetaTarget := walkOrCreateMeta(changeMeta, e.schema, path)
 	changeMetaTarget.SetEntry(key, entry)
 
@@ -155,6 +165,7 @@ func (e *Editor) writeThroughCreate(path []string) error {
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	shown := e.shownEntries(path)
 
 	// Validate the path against the schema.
 	if _, walkErr := e.walkOrCreateIn(e.probeTree(), path); walkErr != nil {
@@ -167,6 +178,11 @@ func (e *Editor) writeThroughCreate(path []string) error {
 	// Read change file.
 	changePath := ChangePath(e.originalPath, e.session.User)
 	changeTree, changeMeta, changeOps, err := e.openChangeFile(guard, changePath)
+	if err != nil {
+		return err
+	}
+
+	base, err := e.changeBase(path, shown, changeMeta, changeOps)
 	if err != nil {
 		return err
 	}
@@ -185,6 +201,7 @@ func (e *Editor) writeThroughCreate(path []string) error {
 		Time:       e.session.StartTime,
 		ParentPath: path[:len(path)-1],
 		ListName:   path[len(path)-1],
+		Base:       base,
 	})
 
 	// Serialize and write change file.
@@ -237,6 +254,10 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 		return err
 	}
 	previous := getValueAtPath(committedTree, e.schema, original)
+	base, err := e.settingBase(path, key, "", e.shownEntries(metaPath), changeMeta, changeOps)
+	if err != nil {
+		return err
+	}
 
 	// Create the parent path in the change tree so the serializer can navigate
 	// to the metadata node. The leaf itself is NOT set (it's a delete), and a
@@ -258,6 +279,9 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 		Source:   e.session.Origin,
 		Time:     e.session.StartTime,
 		Previous: previous,
+	}
+	if previous == "" {
+		entry.Base = base
 	}
 	changeMetaTarget := walkOrCreateMeta(changeMeta, e.schema, path)
 	changeMetaTarget.RemoveSessionEntry(key, e.session.ID)
@@ -434,11 +458,21 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 	if err != nil {
 		return err
 	}
-	copied, err := e.copyPendingListEntry(changeTree, changeMeta, committed, changeOps, op)
+	// The copied entry is new, so a copied change can be typed only against
+	// the entries around it.
+	destination, err := structuralEntryTokens(e.schema, op, targetKey)
 	if err != nil {
 		return err
 	}
-	copiedMembers, err := copySessionMemberOps(e.schema, changeOps, op)
+	base, err := e.changeBase(destination, e.shownEntries(destination), changeMeta, changeOps)
+	if err != nil {
+		return err
+	}
+	copied, err := e.copyPendingListEntry(changeTree, changeMeta, committed, changeOps, op, base)
+	if err != nil {
+		return err
+	}
+	copiedMembers, err := copySessionMemberOps(e.schema, changeOps, op, base)
 	if err != nil {
 		return err
 	}
@@ -466,8 +500,9 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 // A copied edit has no previous value, because the committed configuration holds
 // nothing at the destination. The exception is a destination that ops, the
 // operations recorded before the copy, deleted or renamed away: committed still
-// holds it, and that value is the one the commit check compares with.
-func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, committed *config.Tree, ops []config.StructuralOp, op config.StructuralOp) ([]config.SessionEntry, error) {
+// holds it, and that value is the one the commit check compares with. Where
+// there is none, base takes its place, never the base of the source.
+func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, committed *config.Tree, ops []config.StructuralOp, op config.StructuralOp, base config.ChangeBase) ([]config.SessionEntry, error) {
 	source, err := structuralEntryTokens(e.schema, op, op.OldKey)
 	if err != nil {
 		return nil, err
@@ -496,6 +531,10 @@ func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, 
 				return nil, err
 			}
 			entry.Entry.Previous = getValueAtPath(committed, e.schema, original)
+		}
+		entry.Entry.Base = config.ChangeBase{}
+		if entry.Entry.Previous == "" {
+			entry.Entry.Base = base
 		}
 		parentPath := path[:len(path)-1]
 		leaf := path[len(path)-1]
@@ -1651,14 +1690,11 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 
 		metaTarget := walkOrCreateMeta(meta, e.schema, parentPath)
 		metaTarget.RemoveSessionEntry(leafName, oldSessionID)
-		metaTarget.SetEntry(leafName, config.MetaEntry{
-			User:     e.session.User,
-			Source:   e.session.Origin,
-			Time:     e.session.StartTime,
-			Previous: se.Entry.Previous,
-			Value:    se.Entry.Value,
-			Member:   se.Entry.Member,
-		})
+		entry := se.Entry
+		entry.User = e.session.User
+		entry.Source = e.session.Origin
+		entry.Time = e.session.StartTime
+		metaTarget.SetEntry(leafName, entry)
 	}
 
 	rewroteOps := false

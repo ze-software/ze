@@ -646,9 +646,10 @@ func (e *Editor) deltaCopy(parentPath []string, listName, srcKey, dstKey string)
 		}
 		entry.Path = rebased
 		entry.Entry.Previous = ""
+		entry.Entry.Base = config.ChangeBase{}
 		copied = append(copied, entry)
 	}
-	copiedMembers, err := copySessionMemberOps(e.schema, e.deltaOps, op)
+	copiedMembers, err := copySessionMemberOps(e.schema, e.deltaOps, op, config.ChangeBase{})
 	if err != nil {
 		return err
 	}

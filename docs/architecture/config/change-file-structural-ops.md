@@ -515,12 +515,36 @@ line does not enter, a mark on a line that takes none, a mark beside a previous
 value, and a mark on a line with no user or no source. The refusal names the
 line, and repeats nothing of it, because it can hold a secret. A previous value
 that starts with `sha256:` or `pending:` is written in quotes, and a quoted `^`
-field is always a previous value. A copied entry keeps neither previous values
-nor marks. No editor records a mark yet.
+field is always a previous value.
 <!-- source: internal/component/config/change_base.go -- TextDigest, ChangeBase, refuseMisplacedBase, refuseSettingBase, takesBase, entryLists -->
 <!-- source: internal/component/config/setparser_meta.go -- extractMeta -->
 <!-- source: internal/component/config/serialize_set.go -- writeMetaPrefix -->
 <!-- test: internal/component/config/change_base_test.go TestChangeFileDeletionDigest, TestSettingLineBase, TestPreviousValueThatLooksLikeABase -->
+
+An editing session records the mark when the operator types the change. The
+digest is that of the committed text its view was built from, not of the text on
+disk at that moment. A deletion of an entry, a container or a list always has the
+digest. For any other change with no previous value, `changeBase` judges the list
+entries around it, from the innermost out:
+
+1. The text behind the view holds the entry, at its name before this session's
+   renames: the digest.
+2. The view shows the entry, that text lacks it, and nothing this session recorded
+   makes it: `^pending:` with the list of the entry.
+3. Otherwise the session makes the entry itself, by a `set`, a `create`, a copy or
+   a rename of an entry it made. The entry around it is judged next.
+
+A change with no entry left to judge has no mark. The web editor shows no other
+session's changes, so it never records `^pending:`.
+
+A save, a resume and a rename keep the mark, and so does typing again over a
+pending setting. A copy does not take the marks of its source: a copied change is
+judged at the new address, where the copy made the entry, so only an entry around
+the copy can give it a mark. An API session records none. No commit reads a mark
+yet.
+<!-- source: internal/component/cli/editor_change_base.go -- changeBase, settingBase, deletionBase, sessionMakes, shownEntries -->
+<!-- source: internal/component/cli/editor_draft.go -- copyPendingListEntry, ResumeSessionChanges -->
+<!-- test: internal/component/cli/editor_change_base_test.go TestDeletionDigestEveryRecorder, TestChangeBaseColleagueEntry, TestChangeBaseOwnEntry, TestChangeBaseLasts -->
 
 ## The record of a saved draft
 

@@ -2,6 +2,7 @@
 // Overview: editor_draft.go — write-through draft protocol (scalar leaves, structural op apply)
 // Related: editor_commit.go — commit/discard protocol consuming member entries and ops
 // Related: editor_walk.go — applySessionEntryToTree (member-aware apply helper)
+// Related: editor_change_base.go — what a recorded change was typed against
 
 package cli
 
@@ -19,7 +20,7 @@ import (
 // per-member metadata entry (Member set) so concurrent sessions can add or
 // remove independent members without contesting the whole leaf. No Previous
 // is recorded: member operations are idempotent and skip stale-conflict
-// detection.
+// detection. The line says what it was typed against instead (settingBase).
 func (e *Editor) writeThroughSetMember(path []string, key, member string) error {
 	if e.sessionSetsWholeLeaf(path, key) {
 		return e.rewriteWholeLeaf(path, key, func(tree *config.Tree) error {
@@ -33,6 +34,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	shown := e.shownEntries(append(slices.Clone(path), key))
 
 	// Validate the path against the schema before mutating anything.
 	if _, walkErr := e.walkOrCreateIn(e.probeTree(), path); walkErr != nil {
@@ -41,6 +43,11 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 
 	changePath := ChangePath(e.originalPath, e.session.User)
 	changeTree, changeMeta, changeOps, err := e.openChangeFile(guard, changePath)
+	if err != nil {
+		return err
+	}
+
+	base, err := e.settingBase(path, key, member, shown, changeMeta, changeOps)
 	if err != nil {
 		return err
 	}
@@ -76,6 +83,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 			ListName:   key,
 			NewKey:     member,
 			Position:   config.InsertLast,
+			Base:       base,
 		})
 		if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 			return err
@@ -97,6 +105,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 		Time:   e.session.StartTime,
 		Value:  member,
 		Member: member,
+		Base:   base,
 	}
 	changeMetaTarget := walkOrCreateMeta(changeMeta, e.schema, path)
 	changeMetaTarget.SetEntry(key, entry)
@@ -193,6 +202,11 @@ func (e *Editor) writeThroughDeleteMember(path []string, key, member string) err
 		return err
 	}
 
+	base, err := e.settingBase(path, key, member, e.shownEntries(append(slices.Clone(path), key)), changeMeta, changeOps)
+	if err != nil {
+		return err
+	}
+
 	// The member leaves the list, so this session's insert, deactivate and
 	// activate ops naming it have nothing left to act on. Kept, a deactivate
 	// held for a member the session added would run after the delete entry
@@ -219,6 +233,7 @@ func (e *Editor) writeThroughDeleteMember(path []string, key, member string) err
 		Source: e.session.Origin,
 		Time:   e.session.StartTime,
 		Member: member,
+		Base:   base,
 	}
 	changeMetaTarget := walkOrCreateMeta(changeMeta, e.schema, path)
 	changeMetaTarget.SetEntry(key, entry)
@@ -250,6 +265,7 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	shown := e.shownEntries(append(slices.Clone(path), leafListName))
 
 	// Stage validation and the operation together. Insertion may create its
 	// schema-validated parent; a refused reference or failed write MUST leave
@@ -292,7 +308,20 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 	if err != nil {
 		return err
 	}
+	// The base of the insert is judged before its parent is recorded. A toggle
+	// takes none.
+	var base config.ChangeBase
+	if opType == config.StructuralOpInsertMember {
+		base, err = e.changeBase(append(slices.Clone(path), leafListName), shown, changeMeta, changeOps)
+		if err != nil {
+			return err
+		}
+	}
 	if createdParent {
+		parentBase, err := e.changeBase(path, shown, changeMeta, changeOps)
+		if err != nil {
+			return err
+		}
 		if _, err := e.walkOrCreateChange(changeTree, path); err != nil {
 			return err
 		}
@@ -304,6 +333,7 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 			User: e.session.User, Source: e.session.Origin, Time: e.session.StartTime,
 			ParentPath: path[:len(path)-1], ListName: path[len(path)-1],
 			Implied: true,
+			Base:    parentBase,
 		})
 	}
 	if opType == config.StructuralOpInsertMember && e.isValueOrArrayLeaf(path, leafListName) {
@@ -319,6 +349,7 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 		NewKey:     member,
 		OldKey:     ref,
 		Position:   position,
+		Base:       base,
 	})
 
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
@@ -336,9 +367,9 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 // added, ahead of an insert about to be recorded. Every replay applies ops
 // before entries, so an insert recorded after a `set` would otherwise land
 // ahead of the member that `set` appended in the view. As ops they keep the
-// order the operator typed. The entries leave the change metadata and the
-// in-memory metadata both, and the members leave the change tree, where
-// they would read back as add-member lines.
+// order the operator typed, and what each was typed against. The entries leave
+// the change metadata and the in-memory metadata both, and the members leave
+// the change tree, where they would read back as add-member lines.
 func (e *Editor) addedMembersAsInserts(changeTree *config.Tree, changeMeta *config.MetaTree, changeOps []config.StructuralOp, path []string, key string) []config.StructuralOp {
 	added := func(entry config.MetaEntry) bool { return entry.Value != "" }
 	removed := walkOrCreateMeta(changeMeta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, added)
@@ -361,6 +392,7 @@ func (e *Editor) addedMembersAsInserts(changeTree *config.Tree, changeMeta *conf
 			ListName:   key,
 			NewKey:     entry.Member,
 			Position:   config.InsertLast,
+			Base:       entry.Base,
 		})
 	}
 	return changeOps
@@ -581,7 +613,8 @@ func rebaseSessionMemberOps(schema *config.Schema, ops []config.StructuralOp, re
 // copySessionMemberOps records the copy-time member program independently of
 // its source. Subsequent source rebases and deletes must not change this copy.
 // An operation from before the source was deleted belongs to an earlier entry.
-func copySessionMemberOps(schema *config.Schema, ops []config.StructuralOp, copyOp config.StructuralOp) ([]config.StructuralOp, error) {
+// A copied insert takes base, never the base of the one it copies.
+func copySessionMemberOps(schema *config.Schema, ops []config.StructuralOp, copyOp config.StructuralOp, base config.ChangeBase) ([]config.StructuralOp, error) {
 	source, err := structuralEntryTokens(schema, copyOp, copyOp.OldKey)
 	if err != nil {
 		return nil, err
@@ -608,6 +641,10 @@ func copySessionMemberOps(schema *config.Schema, ops []config.StructuralOp, copy
 			continue
 		}
 		op.ParentPath = parent
+		op.Base = config.ChangeBase{}
+		if op.Type == config.StructuralOpInsertMember {
+			op.Base = base
+		}
 		copied = append(copied, op)
 	}
 	return copied, nil

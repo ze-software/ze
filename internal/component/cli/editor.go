@@ -63,6 +63,7 @@ type Editor struct {
 	baseline           committedBaseline // Whether the config existed when this editor last took it to commit over.
 	ownsStore          bool              // Close releases an offline editor's lifetime ownership.
 	originalContent    string
+	opened             openedConfig   // originalContent read, for what a change was typed against.
 	workingContent     string         // Fallback when tree can't parse
 	tree               *config.Tree   // Parsed config tree (canonical when treeValid)
 	schema             *config.Schema // YANG schema for Serialize

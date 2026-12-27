@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — config editor write operations
 // Overview: editor.go — editor state and lifecycle
+// Related: editor_change_base.go — what a recorded deletion was typed against
 package cli
 
 import (
@@ -1000,6 +1001,10 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 		return err
 	}
 
+	base, err := e.deletionBase()
+	if err != nil {
+		return err
+	}
 	op := config.StructuralOp{
 		Type:       config.StructuralOpDeleteEntry,
 		User:       e.session.User,
@@ -1008,6 +1013,7 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 		ParentPath: parentPath,
 		ListName:   listName,
 		OldKey:     key,
+		Base:       base,
 	}
 	changeOps, err = dropDeletedMemberOps(e.schema, changeOps, op)
 	if err != nil {
@@ -1101,6 +1107,10 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 		return err
 	}
 
+	base, err := e.deletionBase()
+	if err != nil {
+		return err
+	}
 	op := config.StructuralOp{
 		Type:       opType,
 		User:       e.session.User,
@@ -1108,6 +1118,7 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 		Time:       e.session.StartTime,
 		ParentPath: parentPath,
 		ListName:   name,
+		Base:       base,
 	}
 	changeOps, err = dropDeletedMemberOps(e.schema, changeOps, op)
 	if err != nil {

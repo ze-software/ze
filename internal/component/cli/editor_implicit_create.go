@@ -4,6 +4,7 @@
 // Related: editor_leaflist.go -- writeThroughMemberOp records one for the parent of an inserted member.
 // Related: editor_commit.go -- a discard and a commit judge whether it is still needed.
 // Related: editor_commit_force.go -- a forced commit discards for another user.
+// Related: editor_change_base.go -- what the recorded creation was typed against.
 
 package cli
 
@@ -66,6 +67,10 @@ func (e *Editor) recordImplicitCreation(guard storage.WriteGuard, changeMeta *co
 	if err != nil {
 		return nil, err
 	}
+	base, err := e.changeBase(tokens, e.shownEntries(tokens), changeMeta, ops)
+	if err != nil {
+		return nil, err
+	}
 	return slices.Insert(ops, at, config.StructuralOp{
 		Type:       config.StructuralOpCreateEntry,
 		User:       next.User,
@@ -74,6 +79,7 @@ func (e *Editor) recordImplicitCreation(guard storage.WriteGuard, changeMeta *co
 		ParentPath: tokens[:len(tokens)-1],
 		ListName:   tokens[len(tokens)-1],
 		Implied:    true,
+		Base:       base,
 	}), nil
 }
 
