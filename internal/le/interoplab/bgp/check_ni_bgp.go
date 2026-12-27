@@ -22,7 +22,7 @@ const (
 	niBGPBluePeerName   = "customer-blue"
 	niBGPRedRemoteAS    = uint32(65010)
 	niBGPBlueRemoteAS   = uint32(65020)
-	niBGPGRMarkerPhrase = "GR restart marker found"
+	niBGPGRMarkerPhrase = "GR restart marker applied"
 	niBGPShowBFDPeers   = "show bfd peers json"
 	niBGPRequestRestart = "request restart"
 )
@@ -88,7 +88,7 @@ type niBGPZeBFDRow struct {
 // (`192.0.2.10` in table 1001, `192.0.2.20` in table 1002, zero leak into
 // `main`), per-VRF static redistribution into FRR (AC-21), and planned
 // Graceful Restart via `ZGR2` (`request restart` -> container restart ->
-// `GR restart marker found` -> full re-convergence).
+// `GR restart marker applied` -> full re-convergence).
 //
 // MUTATION: remove `Device` binding on named-instance BGP sockets or route
 // both VRFs into `locrib.Default()`: either TCP-MD5 sessions fail to establish
@@ -134,7 +134,7 @@ func checkNIBGPFRR(ctx context.Context, check *interoplab.CheckContext) error {
 
 	// Assertion 6. Planned Graceful Restart (`ZGR2`): `request restart` writes
 	// the ZGR2 marker and exits Ze cleanly; restarting Ze consumes ZGR2
-	// (`GR restart marker found`) and re-establishes both MD5+BFD VRF sessions
+	// (`GR restart marker applied`) and re-establishes both MD5+BFD VRF sessions
 	// and kernel routes.
 	if err := restartNIBGPZe(ctx, check.Lab); err != nil {
 		return fail(6, err)
@@ -298,7 +298,7 @@ func waitNIBGPZeGRMarkerLog(ctx context.Context, network interoplab.Network, lab
 	op := operation{
 		kind:     opWaitLogContains,
 		peer:     "ze",
-		contains: []string{niBGPGRMarkerPhrase},
+		contains: []string{niBGPGRMarkerPhrase, "network-instance=" + niBGPRedName, "network-instance=" + niBGPBlueName},
 		timeout:  niBGPWaitTimeout,
 	}
 	return runOperation(ctx, network, lab, &op)

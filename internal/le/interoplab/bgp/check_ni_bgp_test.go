@@ -127,4 +127,7 @@ func niBGPFRRCheckerBranches(t *testing.T) {
 		{"main table clean", requireNIBGPMainExcludes("172.30.0.0/24 dev eth0"), true},
 		{"main table leaked 10.0.0.0/8", requireNIBGPMainExcludes("10.0.0.0/8 via 192.0.2.10 dev eth1 proto 250"), false},
 	})
+	if niBGPGRMarkerPhrase != "GR restart marker applied" {
+		t.Fatalf("niBGPGRMarkerPhrase = %q, want %q", niBGPGRMarkerPhrase, "GR restart marker applied")
+	}
 }
