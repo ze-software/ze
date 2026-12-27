@@ -116,7 +116,7 @@ This means adding a YANG command schema to a plugin is:
 
 The codegen (`internal/le/plugin/imports.Write`) scans the directory tree for:
 
-- Packages containing `yang.RegisterCompiledModule` calls -> adds to `all.go` schema imports
+- Packages containing `yang.RegisterCompiledModule` calls -> adds to `all.go` (or their feature-gate `all_<tag>.go`) schema imports, except an opt-in schema package
 - Packages containing `pluginserver.RegisterRPCs` calls -> adds to `all.go` RPC imports
 - Packages calling a `command` or `command/registry` registrar that `commandRegistrars` lists, resolved through the file's imports -> adds to `all.go` CLI command imports
 - Packages under `internal/component/` calling `config.RegisterServiceBlock` or `config.RegisterServiceChildren`, resolved through the file's imports -> adds to `all.go` (or their feature-gate `all_<tag>.go`) service block imports
@@ -124,6 +124,13 @@ The codegen (`internal/le/plugin/imports.Write`) scans the directory tree for:
 
 Because discovery is directory-based, copying a plugin folder in (or deleting it)
 and re-running codegen is all that's needed to wire (or unwire) the plugin.
+
+An opt-in schema package is one that a hand-written file blank-imports under a
+build line no shipped `ze` satisfies, and that no tagged file of a shipped `ze`
+imports. That file links the package, and no generated file names it.
+[Feature gates](plugin/feature-gates.md), "The schema of an opt-in package",
+states how a build line is judged and what a wrong import does.
+<!-- source: internal/le/plugin/imports/optin_schema.go -- optInSchemas -->
 
 Discovery classifies paths relative to the checkout, so an absolute path and
 `.` generate the same product imports. The `zetest` build links the schemas and

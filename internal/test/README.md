@@ -28,7 +28,7 @@ Owns Ze's `.ci` functional test runner, compiled Go fixtures, deterministic prot
 
 No root Go package; all runner, mock, fixture, and test-plugin packages live in subdirectories:
 
-- `buildflavor` — Reads Ze's shipped build flavors for RFC exclusion-evidence ratchets.
+- `buildflavor` -- Reads Ze's shipped build flavors for the RFC exclusion-evidence ratchets, the composition root generator and the `cmd/ze` dependency tests.
 - `ci` — Shared `.ci` test file parsing utilities (`package ciformat`).
 - `cirunner` — Leaf `.ci` suite subcommand runner (`CIRunnerConfig`, `RunCISubcommand`) shared by `internal/le/test/harnesstool`, suite `register.go` packages, and `internal/test/cli` without pulling `plugin/all`.
 - `cli` — Shared `.ci` runner CLI commands, engine-step executors, and ExaBGP predecessor runners.

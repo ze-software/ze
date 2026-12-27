@@ -69,7 +69,7 @@ line adds nothing to its answer: `Gates` refuses one whose tag gates no package.
 |----------|------|-----------|
 | `internal/le/go/toolchain` | Feature tags for native builds and tests | `repofeaturetags.DaemonTags` |
 | `internal/test/runner` `TestBuildTags` | Tags for the functional-test daemon | `repofeaturetags.DaemonTags` |
-| `internal/le/plugin/imports` | Gated composition imports | `repofeaturetags.Gates` |
+| `internal/le/plugin/imports` | Gated composition imports | `repofeaturetags.Gates`, `repofeaturetags.DaemonTags` |
 | `internal/le/plugin/gatedtable` | The always-compiled gated-plugin table | `pluginimports.GateIndex`, over `repofeaturetags.Gates` |
 | `internal/le/arch/tier` | Disable-able package import checks | `repofeaturetags.Gates` |
 | `internal/le/repo/changed` | Which gated packages a change reaches | `repofeaturetags.Gates` |
@@ -549,9 +549,9 @@ through its registration sub-package `fleetui/sample/register`
 None of these packages carries a source build tag: the tagged blank import is
 the gate, so the packages still compile, lint and test with the tree.
 `TestShippedZeLinksNoFleetSample` lists the dependencies of every shipped
-flavor and refuses `internal/component/web/fleetui` as well as both sample
-packages, `TestFleetUITagLinksFleetUIWithoutSample` proves opting into
-`ze_fleet_ui` links the fleet interface without the sample, and
+flavor and refuses `internal/component/web/fleetui`, its schema package
+`fleetui/yang` and both sample packages,
+`TestFleetUITagLinksFleetUIWithoutSample` proves opting into `ze_fleet_ui` links the fleet interface without the sample, and
 `TestFleetSampleTagLinksTheSample` proves `ze_fleet_ui` plus
 `ze_fleet_ui_sample` links both. Every such tag joins the `capability` flavor
 of the lint matrix (and `fleet-ui` for `ze_fleet_ui && !ze_fleet_ui_sample`),
@@ -560,6 +560,34 @@ or the file that names it is linted by no pass.
 <!-- source: cmd/ze/plugins_zetest.go -- the tagged blank import -->
 <!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample, TestFleetUITagLinksFleetUIWithoutSample, TestFleetSampleTagLinksTheSample -->
 <!-- source: internal/le/go/lint/matrix.go -- flavorMatrix -->
+
+**The schema of an opt-in package.** The composition root generator links every
+YANG schema package it finds, under the package's gate or into every `ze`. A
+feature whose tag is outside the manifest must not have its settings in a
+shipped `ze`, so the generator leaves its schema package to the hand-written
+file that links it. The build line and the blank import of that file are the
+one declaration. The generator holds no list and names no feature.
+
+| Point | Rule |
+|-------|------|
+| Files read | Hand-written, non-test Go files under `cmd/` and `internal/` that carry a build line and blank-import a schema package by its exact path. The composition root's own directory, generated files, `internal/test/` and `testdata` are not read |
+| Opt-in file | Its whole build line, with `\|\|` and `!`, holds in no shipped flavor. A flavor sets its own tags (`cmd/ze/build_tag_*_test.go`) and every gate of the manifest |
+| Tags not judged | A tag not named `ze_*`, such as an operating system or `zetest`, can be set or not, so it never makes a file opt-in |
+| Left out | A schema package that an opt-in file imports, and that no tagged file of a shipped flavor imports. An importer with no build line is not read, so it changes nothing |
+| Other registrations | Plugins, commands and service blocks are not covered. They keep the `codegen:skip` marker |
+
+A tagged file or a flavor list that cannot be read stops the run and names the
+file. A tag that cannot be judged keeps the package in the composition root, so
+`TestShippedZeLinksNoFleetSample` fails if that links the fleet schema package.
+
+The opposite mistake removes a module. When a file under a tag no shipped build
+sets imports an ordinary schema package, the generator leaves the package out,
+and every shipped `ze` loses its settings.
+`TestOptInSchemaLeftToItsTaggedImport` compares the packages left out of this
+tree with the ones expected, and names the package, the importing file and the
+fix: remove that import, because the composition root links the package already.
+<!-- source: internal/le/plugin/imports/optin_schema.go -- optInSchemas, taggedSchemaImporters, canEvaluate, shippedTagSets -->
+<!-- source: internal/le/plugin/imports/optin_schema_test.go -- TestOptInSchemaLeftToItsTaggedImport, TestOptInSchemaReadFailureStops -->
 
 **Dependent files inside another feature.** When a feature of plugin A exists
 only because feature B exists, A's files carry B's tag and each one gets a

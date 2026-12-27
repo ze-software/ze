@@ -1,4 +1,5 @@
 // Design: docs/architecture/command-ownership.md -- the generated composition root
+// Detail: optin_schema.go -- the schema packages left to the tagged file that links them
 //
 // Package pluginimports generates internal/component/plugin/all, the product's
 // composition root, from what the tree REGISTERS. It scans for the six kinds
@@ -7,7 +8,8 @@
 //   - a plugin: any register.go under a plugin search root
 //   - a schema package: a production yang/ or coreyang/ directory holding
 //     .yang sources, or a hand-written yang/, schema/, or coreyang/
-//     register.go importing config/yang
+//     register.go importing config/yang. One that a hand-written file links
+//     under a tag no shipped build sets is left to that file
 //   - an RPC command package: a file calling pluginserver.RegisterRPCs
 //   - an event namespace: a file calling .RegisterNamespace(
 //   - a CLI command owner: a file calling a command or command/registry
@@ -385,8 +387,26 @@ func isSchemaRegistrationDir(name string) bool {
 	return name == schemaDir || name == yangDir || name == coreYangDir
 }
 
-// discoverSchemas finds every production YANG schema package registering into
-// the daemon schema registry. Compiled schema packages are discovered from
+// discoverSchemas answers the schema packages the composition root links: every
+// one schemaPackages finds, except those optInSchemas leaves to a tagged file.
+func discoverSchemas(root, module string) ([]string, error) {
+	packages, err := schemaPackages(root, module)
+	if err != nil {
+		return nil, err
+	}
+	optIn, err := optInSchemas(root, packages)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(packages, func(pkg string) bool {
+		_, left := optIn[pkg]
+		return left
+	}), nil
+}
+
+// schemaPackages finds every production YANG schema package registering into
+// the daemon schema registry, sorted. Compiled schema packages are discovered from
 // their tracked .yang sources via yangglue so a fresh checkout with no
 // generated register.go files on disk produces the same composition root.
 // Hand-written schema registrations (without the yangglue generated header)
@@ -394,7 +414,7 @@ func isSchemaRegistrationDir(name string) bool {
 // coreyang/. An isolated importer of the model is excluded, including the
 // ExaBGP migration schema. A schema package under internal/plugins is included
 // because its plugin parent does not import it.
-func discoverSchemas(root, module string) ([]string, error) {
+func schemaPackages(root, module string) ([]string, error) {
 	seen := map[string]bool{}
 	var imports []string
 

@@ -1,13 +1,15 @@
 // Design: docs/contributing/rfc-conformance-gates.md -- the exclusion evidence ratchet
 // Related: ../../../cmd/ze/ze_le_personality_test.go -- TestNormalZeLinksNoInternalLe, which links each flavor
 // Related: ../../le/rfc/check_evidence_linked.go -- goListLinked, which lists what each flavor links
+// Related: ../../le/plugin/imports/optin_schema.go -- optInSchemas, which leaves out a schema package no flavor links
 
 // Package buildflavor reads the shipped build flavors of ze from the
 // //go:build line of each cmd/ze/build_tag_<name>_test.go file, so a new
 // flavor file joins every reader without an edit to any of them. It is the
-// one parser both readers call: le's exclusion evidence ratchet and the
-// cmd/ze personality test. It lives outside internal/le because the door
-// keeps a helper both sides need out of it.
+// one parser all its readers call: le's exclusion evidence ratchet, le's
+// composition root generator, and the cmd/ze personality test. It lives
+// outside internal/le because the door keeps a helper both sides need out of
+// it.
 package buildflavor
 
 import (

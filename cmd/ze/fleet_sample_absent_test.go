@@ -16,6 +16,10 @@ const (
 	webImport         = "github.com/ze-software/ze/internal/component/web"
 	fleetUIImport     = webImport + "/fleetui"
 	fleetSampleImport = fleetUIImport + "/sample"
+	// fleetSchemaImport is the directory for the YANG module of the fleet
+	// interface. The composition root generator links every schema package into
+	// every ze, except one that a file links under a tag no shipped build sets.
+	fleetSchemaImport = fleetUIImport + "/yang"
 	// fleetSampleRegister is the registration of the sample, the package the
 	// hub's tagged import names. It links the sample package itself.
 	fleetSampleRegister = fleetSampleImport + "/register"
@@ -28,8 +32,8 @@ const (
 var fleetSamplePackages = []string{fleetSampleImport, fleetSampleRegister}
 
 // TestShippedZeLinksNoFleetSample lists the dependencies of every shipped
-// build flavor and refuses the fleet interface, the sample package, and the
-// sample registration in each. The flavors are the ones
+// build flavor and refuses the fleet interface, its schema package, the sample
+// package, and the sample registration in each. The flavors are the ones
 // TestNormalZeLinksNoInternalLe reads, so a new flavor joins the check without
 // an edit here.
 //
@@ -50,6 +54,10 @@ func TestShippedZeLinksNoFleetSample(t *testing.T) {
 		deps := personalityDeps(t, root, slices.Concat(tags, featureTags))
 		if slices.Contains(deps, fleetUIImport) {
 			t.Errorf("the %s flavor (%v) links the fleet interface package %s", name, tags, fleetUIImport)
+		}
+		if slices.Contains(deps, fleetSchemaImport) {
+			t.Errorf("the %s flavor (%v) links the fleet schema package %s, so a default ze accepts the settings of the fleet interface",
+				name, tags, fleetSchemaImport)
 		}
 		for _, sample := range fleetSamplePackages {
 			if slices.Contains(deps, sample) {
