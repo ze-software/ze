@@ -580,3 +580,168 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 	fmt.Fprintln(os.Stderr, "OK: fib-dummy held 10.20.0.0/24 under VPP backend with no stub route call")
 	return nil
 }
+
+const (
+	vppConfigFileName = "vpp.conf"
+	vppStrictFlag     = "--strict"
+	vppUnhandledField = "unhandled"
+)
+
+// startStrictVPPStub starts `le test vpp stub` with `--strict` and waits for
+// its AF_UNIX socket to appear on disk.
+func startStrictVPPStub(ctx context.Context, socket, log string, deadline int, extra ...string) (*fixtureProcess, error) {
+	args := append([]string{vppStrictFlag}, extra...)
+	stub, err := startVPPStub(ctx, socket, log, deadline, args...)
+	if err != nil {
+		return nil, err
+	}
+	if !waitForFile(ctx, socket, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond) {
+		stopFixtureProcess(stub, 2*time.Second)
+		return nil, fmt.Errorf("strict VPP stub socket %s did not appear: %s", socket, stub.output.String())
+	}
+	return stub, nil
+}
+
+// stopStrictVPPStub sends SIGTERM to a --strict stub, requires exit status 0,
+// and verifies the JSONL log contains zero `"unhandled": true` records.
+func stopStrictVPPStub(stub *fixtureProcess, logPath string) error {
+	const grace = 2 * time.Second
+	if stub != nil && stub.command.Process != nil {
+		_ = syscall.Kill(-stub.command.Process.Pid, syscall.SIGTERM)
+		var status error
+		select {
+		case status = <-stub.done:
+			_ = stub.exit(status)
+		case <-time.After(grace):
+			_ = syscall.Kill(-stub.command.Process.Pid, syscall.SIGKILL)
+			status = <-stub.done
+			_ = stub.exit(status)
+			return fmt.Errorf("strict VPP stub did not exit within %s on SIGTERM: %s", grace, stub.output.String())
+		}
+		if status != nil {
+			return fmt.Errorf("strict VPP stub exited nonzero (%w): %s", status, stub.output.String())
+		}
+	}
+	return assertNoUnhandledVPPStub(logPath)
+}
+
+// assertNoUnhandledVPPStub fails if logPath records any `"unhandled": true` entry.
+func assertNoUnhandledVPPStub(logPath string) error {
+	entries, err := plugin16ReadVPPLog(logPath)
+	if err != nil {
+		return err
+	}
+	var unhandled []string
+	for _, entry := range entries {
+		if v, ok := entry.Fields[vppUnhandledField].(bool); ok && v {
+			unhandled = append(unhandled, entry.Message)
+		}
+	}
+	if len(unhandled) > 0 {
+		return fmt.Errorf("VPP stub logged %d unhandled message(s): %s", len(unhandled), strings.Join(unhandled, ", "))
+	}
+	return nil
+}
+
+// vppWaitLogEntry polls logPath until an entry matches predicate, propagating
+// any log read error rather than masking it as a timeout.
+func vppWaitLogEntry(ctx context.Context, logPath string, percent int, delay time.Duration, fallback int, predicate func(plugin16VPPEntry) bool) (plugin16VPPEntry, bool, error) {
+	var matched plugin16VPPEntry
+	var readErr error
+	found := Poll(ctx, WaitAttempts(percent, delay, fallback), delay, func() bool {
+		entries, err := plugin16ReadVPPLog(logPath)
+		if err != nil {
+			readErr = err
+			return true
+		}
+		for _, entry := range entries {
+			if predicate(entry) {
+				matched = entry
+				return true
+			}
+		}
+		return false
+	})
+	if readErr != nil {
+		return plugin16VPPEntry{}, false, readErr
+	}
+	return matched, found, nil
+}
+
+// vppWaitConnected waits for both sockclnt_create in the stub log and
+// "GoVPP connected" in ze's stderr output.
+func vppWaitConnected(ctx context.Context, ze *fixtureProcess, logPath string) error {
+	_, seen, err := vppWaitLogEntry(ctx, logPath, 20, 100*time.Millisecond, 100, func(entry plugin16VPPEntry) bool {
+		return entry.Message == vppMsgConnect
+	})
+	if err != nil {
+		return err
+	}
+	if !seen {
+		return fmt.Errorf("stub did not log %s", vppMsgConnect)
+	}
+	if !Poll(ctx, WaitAttempts(20, 100*time.Millisecond, 100), 100*time.Millisecond, func() bool {
+		return strings.Contains(ze.output.String(), "GoVPP connected")
+	}) {
+		return fmt.Errorf("ze did not report GoVPP connected: %s", ze.output.String())
+	}
+	return nil
+}
+
+// vppInitSSHCLI initializes CLI credentials under dir for an SSH server on sshPort.
+func vppInitSSHCLI(ctx context.Context, dir string, sshPort int) ([]string, error) {
+	cliEnv := miscEnvironment(map[string]string{
+		envConfigDir:         dir,
+		vppEnvXDGDataHome:    dir,
+		envSSHPasswordDotted: valueTestPassword,
+		envSSHUsername:       vppBatchingAdminUser,
+	})
+	var initStdin textbuf.Buffer
+	initStdin.Str(vppBatchingAdminUser).Byte('\n').
+		Str(valueTestPassword).Byte('\n').
+		Str(addrLoopback).Byte('\n').
+		Int(int64(sshPort)).Byte('\n')
+	initCmd := exec.CommandContext(ctx, "ze", "init")
+	initCmd.Env = cliEnv
+	initCmd.Stdin = strings.NewReader(initStdin.String())
+	if out, err := initCmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("ze init failed: %w: %s", err, out)
+	}
+	return cliEnv, nil
+}
+
+// vppReloadConfig atomically updates dir/vpp.conf, sends SIGHUP to ze, and
+// waits for the reload completion or failure marker.
+func vppReloadConfig(ctx context.Context, ze *fixtureProcess, dir, config string, expectFail bool) error {
+	configPath := filepath.Join(dir, vppConfigFileName)
+	if err := vppLoopbackMACWriteConfigAtomic(configPath, config); err != nil {
+		return err
+	}
+	startOffset := len(ze.output.String())
+	if err := syscall.Kill(ze.command.Process.Pid, syscall.SIGHUP); err != nil {
+		return fmt.Errorf("send SIGHUP to ze: %w", err)
+	}
+	var tail string
+	var completed bool
+	var failed bool
+	done := Poll(ctx, WaitAttempts(30, 50*time.Millisecond, 400), 50*time.Millisecond, func() bool {
+		out := ze.output.String()
+		if len(out) <= startOffset {
+			return false
+		}
+		tail = out[startOffset:]
+		completed = strings.Contains(tail, plugin16ReloadCompleted)
+		failed = strings.Contains(tail, plugin16ReloadFailed)
+		return completed || failed
+	})
+	if !done {
+		return fmt.Errorf("timed out waiting for SIGHUP reload result; output: %s", tail)
+	}
+	if expectFail && !failed {
+		return fmt.Errorf("expected reload failure, got: %s", tail)
+	}
+	if !expectFail && failed {
+		return fmt.Errorf("unexpected reload failure: %s", tail)
+	}
+	return nil
+}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -182,16 +183,61 @@ func (p *Peer) rejected(msg *Message) (Result, bool) {
 // rejection found here retracts the announcement above by printing
 // RejectionMarker, which rejected does before it returns.
 func (p *Peer) completed(ctx context.Context, conn net.Conn) Result {
+	return p.completedWithWithdrawals(ctx, conn, nil)
+}
+
+func (p *Peer) completedWithWithdrawals(ctx context.Context, conn net.Conn, pending []WithdrawRoute) Result {
 	if p.config.RemoteClose {
 		return p.waitRemoteClose(ctx, conn)
 	}
 	if !p.config.Linger {
+		if len(pending) > 0 {
+			return p.waitPendingWithdrawals(ctx, conn, pending)
+		}
 		return Result{Success: true}
 	}
 	p.printf("\nsuccessful\n")
 	p.printf("lingering: holding the session open until teardown (option=linger)\n")
-	result, _ := p.holdSession(ctx, conn)
+	result, _ := p.holdSessionWithWithdrawals(ctx, conn, pending)
 	return result
+}
+
+func (p *Peer) waitPendingWithdrawals(ctx context.Context, conn net.Conn, pending []WithdrawRoute) Result {
+	reader := newMessageReader(conn)
+	for len(pending) > 0 {
+		select {
+		case <-ctx.Done():
+			return Result{Success: false, Error: errContextCanceled}
+		default:
+		}
+		var err error
+		pending, err = p.flushReadyWithdrawals(conn, pending)
+		if err != nil {
+			return Result{Success: false, Error: err}
+		}
+		if len(pending) == 0 {
+			return Result{Success: true}
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+		header, body, err := reader.readMessage()
+		if err != nil {
+			if isTimeout(err) {
+				continue
+			}
+			if errors.Is(err, io.EOF) {
+				return Result{Success: false, Error: ErrConnectionClosed}
+			}
+			if isConnReset(err) {
+				return Result{Success: false, Error: ErrConnectionClosed}
+			}
+			return Result{Success: false, Error: fmt.Errorf("read: %w", err)}
+		}
+		if res, rejected := p.rejected(&Message{Header: header, Body: body}); rejected {
+			return res
+		}
+		p.replyKeepalive(conn)
+	}
+	return Result{Success: true}
 }
 
 // errSessionHeldToTeardown is what a lingering peer answers when the test ended
@@ -247,6 +293,10 @@ func (p *Peer) endSequence(ctx context.Context, conn net.Conn) Result {
 // teardown is the normal exit. For a peer still owed a later connection, it is
 // the failure endSequence names.
 func (p *Peer) holdSession(ctx context.Context, conn net.Conn) (Result, bool) {
+	return p.holdSessionWithWithdrawals(ctx, conn, nil)
+}
+
+func (p *Peer) holdSessionWithWithdrawals(ctx context.Context, conn net.Conn, pending []WithdrawRoute) (Result, bool) {
 	reader := newMessageReader(conn)
 	for {
 		select {
@@ -254,20 +304,29 @@ func (p *Peer) holdSession(ctx context.Context, conn net.Conn) (Result, bool) {
 			return Result{Success: true}, false
 		default:
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-		header, body, err := reader.readMessage()
+		var err error
+		pending, err = p.flushReadyWithdrawals(conn, pending)
 		if err != nil {
-			if isTimeout(err) {
-				continue
-			}
-			// EOF/reset: the remote ended the session.
+			return Result{Success: false, Error: err}, true
+		}
+		readWait := 100 * time.Millisecond
+		if len(pending) > 0 {
+			readWait = 20 * time.Millisecond
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(readWait))
+		header, body, err := reader.readMessage()
+		if isTimeout(err) {
+			continue
+		}
+		// refuse-by-default: guards Peer.endSequence -- remote close ends the held session cleanly and reports closed=true.
+		if err != nil {
 			return Result{Success: true}, true
 		}
 		if res, rejected := p.rejected(&Message{Header: header, Body: body}); rejected {
 			return res, false
 		}
 		if _, err := conn.Write(KeepaliveMsg()); err != nil {
-			// The write failed because the remote is gone.
+			// refuse-by-default: guards Peer.endSequence -- KEEPALIVE write failure indicates remote close during hold.
 			return Result{Success: true}, true
 		}
 	}

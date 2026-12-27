@@ -1,0 +1,18 @@
+// Design: docs/architecture/testing/ci-format.md -- compiled VPP stub scenario registrations
+
+package fixture
+
+func init() {
+	Register("vpp/vpp-iface-loopback", vppIfaceLoopbackStubDriver)
+	Register("vpp/vpp-fib-withdraw", vppFibWithdrawStubDriver)
+	Register("vpp/vpp-restart", vppRestartStubDriver)
+	Register("vpp/vpp-route-dump", vppRouteDumpStubDriver)
+	Register("vpp/vpp-fault-injection", vppFaultInjectionStubDriver)
+	Register("vpp/vpp-iface-tunnel", vppIfaceTunnelStubDriver)
+	Register("vpp/vpp-iface-wireguard", vppIfaceWireguardStubDriver)
+	Register("vpp/vpp-iface-mirror-lcp", vppIfaceMirrorLCPStubDriver)
+	Register("vpp/vpp-iface-monitor-event", vppIfaceMonitorEventStubDriver)
+	Register("vpp/vpp-traffic-apply", vppTrafficApplyStubDriver)
+	Register("vpp/vpp-firewall-acl-nat", vppFirewallACLNATStubDriver)
+	Register("vpp/vpp-traffic-reply-timeout", vppTrafficReplyTimeoutStubDriver)
+}

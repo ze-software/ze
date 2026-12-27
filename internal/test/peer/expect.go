@@ -510,6 +510,15 @@ func parseUpdateSendRoute(config *Config, kv map[string]string) error {
 	return nil
 }
 
+func parseUpdateWithdrawRoute(config *Config, kv map[string]string) error {
+	withdraw, err := parseWithdrawRoute(kv)
+	if err != nil {
+		return err
+	}
+	config.WithdrawRoutes = append(config.WithdrawRoutes, withdraw)
+	return nil
+}
+
 func parseUpdateSendBulk(config *Config, kv map[string]string) error {
 	spec, err := parseBulkSpec(kv)
 	if err != nil {
@@ -888,4 +897,29 @@ func parseSendRouteIPv4(key, value string) (uint32, error) {
 	}
 	octets := addr.As4()
 	return binary.BigEndian.Uint32(octets[:]), nil
+}
+
+func parseWithdrawRoute(kv map[string]string) (WithdrawRoute, error) {
+	rawPrefix := kv[keyPrefix]
+	if rawPrefix == "" {
+		return WithdrawRoute{}, errors.New("option=update:value=withdraw-route requires prefix=<cidr>")
+	}
+	prefix, err := netip.ParsePrefix(rawPrefix)
+	if err != nil {
+		return WithdrawRoute{}, fmt.Errorf("option=update:value=withdraw-route:prefix=%q is not a valid CIDR prefix: %w", rawPrefix, err)
+	}
+	if !prefix.IsValid() {
+		return WithdrawRoute{}, fmt.Errorf("option=update:value=withdraw-route:prefix=%q is not a valid CIDR prefix", rawPrefix)
+	}
+	if prefix.Addr().Is4In6() {
+		return WithdrawRoute{}, fmt.Errorf("option=update:value=withdraw-route:prefix=%q is an IPv4-mapped IPv6 prefix", rawPrefix)
+	}
+	afterFile, hasAfterFile := kv[keyAfterFile]
+	if hasAfterFile && afterFile == "" {
+		return WithdrawRoute{}, errors.New("option=update:value=withdraw-route:after-file= requires a non-empty file path")
+	}
+	return WithdrawRoute{
+		Prefix:    prefix.Masked(),
+		AfterFile: afterFile,
+	}, nil
 }

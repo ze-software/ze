@@ -14,9 +14,10 @@ import (
 // The key and value words more than one arm names. The arm's key list and the
 // parser's map read are then the same declaration, so the two cannot drift.
 const (
-	keyFamily = "family"
-	keyPrefix = "prefix"
-	keyValue  = "value"
+	keyAfterFile = "after-file"
+	keyFamily    = "family"
+	keyPrefix    = "prefix"
+	keyValue     = "value"
 
 	optOpenAddCapability  = "add-capability"
 	optOpenDropCapability = "drop-capability"
@@ -72,6 +73,10 @@ var peerValueArms = map[string]map[string]peerOptionArm{
 				keyPrefix, "origin-as", "next-hop", "as-set", "as-path", "originator-id", "cluster-list", "label",
 			},
 			parse: parseUpdateSendRoute,
+		},
+		"withdraw-route": {
+			keys:  []string{keyPrefix, keyAfterFile},
+			parse: parseUpdateWithdrawRoute,
 		},
 	},
 }

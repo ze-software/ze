@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -274,6 +275,9 @@ type Config struct {
 	SendDefaultRoute bool
 	// SendRoutes: custom routes to send after OPEN (option=update:value=send-route:...)
 	SendRoutes []RouteToSend
+	// WithdrawRoutes: explicit route withdrawals to send after OPEN
+	// (option=update:value=withdraw-route:prefix=<cidr>[:after-file=<path>]).
+	WithdrawRoutes []WithdrawRoute
 	// SendBulk: generated prefix runs to send after OPEN
 	// (option=update:value=send-bulk:...). Each spec is expanded by buildUpdates
 	// into whole BGP messages, so one entry with a large MaxMsgLen produces a
@@ -863,6 +867,11 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 		}
 	}
 
+	pending, err := p.flushReadyWithdrawals(conn, slices.Clone(p.config.WithdrawRoutes))
+	if err != nil {
+		return Result{Success: false, Error: err}
+	}
+
 	// Check for close action after OPEN handshake.
 	// Close without NOTIFICATION — triggers GR activation in ze.
 	if p.checker.nextCloseAction() {
@@ -899,7 +908,7 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 			return Result{Success: false, Error: fmt.Errorf("write send: %w", err)}
 		}
 		if p.checker.Completed() {
-			return p.completed(ctx, conn)
+			return p.completedWithWithdrawals(ctx, conn, pending)
 		}
 	}
 
@@ -926,7 +935,16 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 		default:
 		}
 
-		_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		pending, err = p.flushReadyWithdrawals(conn, pending)
+		if err != nil {
+			return Result{Success: false, Error: err}
+		}
+
+		readWait := 100 * time.Millisecond
+		if len(pending) > 0 {
+			readWait = 20 * time.Millisecond
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(readWait))
 		header, body, err := reader.readMessage()
 		if err != nil {
 			if isTimeout(err) {
@@ -934,6 +952,9 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 			}
 			if errors.Is(err, io.EOF) || isConnReset(err) {
 				if p.checker.Completed() {
+					if len(pending) > 0 {
+						return Result{Success: false, Error: ErrConnectionClosed}
+					}
 					return Result{Success: true}
 				}
 				// Connection closed (EOF) or reset (RST). Both mean the remote
@@ -1020,7 +1041,7 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 		}
 
 		if p.checker.Completed() {
-			return p.completed(ctx, conn)
+			return p.completedWithWithdrawals(ctx, conn, pending)
 		}
 
 		// Check if this message completed a sequence - connection should close
@@ -1044,7 +1065,7 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 				return Result{Success: false, Error: fmt.Errorf("write notification: %w", err)}
 			}
 			if p.checker.Completed() {
-				return p.completed(ctx, conn)
+				return p.completedWithWithdrawals(ctx, conn, pending)
 			}
 			// More sequences expected - connection will close and client should reconnect.
 			return Result{Success: true}
@@ -1066,7 +1087,7 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 				return Result{Success: false, Error: fmt.Errorf("write send: %w", err)}
 			}
 			if p.checker.Completed() {
-				return p.completed(ctx, conn)
+				return p.completedWithWithdrawals(ctx, conn, pending)
 			}
 		}
 
@@ -1106,7 +1127,7 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 			// (test/reload/config-apply-ordering-address-swap.ci, walk-1.log of
 			// 2026-09-11).
 			if p.checker.Completed() {
-				return p.completed(ctx, conn)
+				return p.completedWithWithdrawals(ctx, conn, pending)
 			}
 		}
 
@@ -1128,7 +1149,7 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 			p.signalFired.Store(true)
 			p.pauseForSignal()
 			if p.checker.Completed() {
-				return p.completed(ctx, conn)
+				return p.completedWithWithdrawals(ctx, conn, pending)
 			}
 		}
 
@@ -1150,10 +1171,34 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 			p.signalFired.Store(true)
 			p.pauseForSignal()
 			if p.checker.Completed() {
-				return p.completed(ctx, conn)
+				return p.completedWithWithdrawals(ctx, conn, pending)
 			}
 		}
 	}
+}
+
+func (p *Peer) flushReadyWithdrawals(conn net.Conn, pending []WithdrawRoute) ([]WithdrawRoute, error) {
+	if len(pending) == 0 {
+		return nil, nil
+	}
+	var remaining []WithdrawRoute
+	for _, w := range pending {
+		if w.AfterFile != "" {
+			if _, err := os.Stat(w.AfterFile); err != nil {
+				remaining = append(remaining, w)
+				continue
+			}
+		}
+		data, err := buildWithdrawMsg(w.Prefix)
+		if err != nil {
+			return nil, fmt.Errorf("build withdraw %s: %w", w.Prefix, err)
+		}
+		p.printf("withdrawing route %s\n", w.Prefix)
+		if _, err := conn.Write(data); err != nil {
+			return nil, fmt.Errorf("write withdraw %s: %w", w.Prefix, err)
+		}
+	}
+	return remaining, nil
 }
 
 func (p *Peer) printPayload(prefix string, header, body []byte) {

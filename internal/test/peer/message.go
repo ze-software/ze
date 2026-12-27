@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"syscall"
 	"unicode/utf8"
 
@@ -251,6 +252,13 @@ type RouteToSend struct {
 
 	// Labeled unicast (SAFI 4) fields.
 	Labels []uint32 // MPLS label stack; nil = not labeled unicast
+}
+
+// WithdrawRoute describes an explicit BGP UPDATE route withdrawal sent after OPEN.
+// Parsed from option=update:value=withdraw-route:prefix=X[:after-file=Y].
+type WithdrawRoute struct {
+	Prefix    netip.Prefix
+	AfterFile string
 }
 
 // buildRouteMsg constructs a BGP UPDATE message with the given route.
@@ -569,4 +577,55 @@ func isTimeout(err error) bool {
 // pattern in runner_validate.go:isTransientConnError.
 func isConnReset(err error) bool {
 	return errors.Is(err, syscall.ECONNRESET)
+}
+
+// buildWithdrawMsg constructs a BGP UPDATE withdrawing prefix. IPv4 unicast
+// uses the RFC 4271 Withdrawn Routes field; IPv6 unicast uses RFC 4760
+// MP_UNREACH_NLRI (attribute 15, AFI 2, SAFI 1).
+func buildWithdrawMsg(prefix netip.Prefix) ([]byte, error) {
+	masked := prefix.Masked()
+	if !masked.IsValid() {
+		return nil, fmt.Errorf("invalid withdrawal prefix: %v", prefix)
+	}
+	if masked.Addr().Is4In6() {
+		return nil, fmt.Errorf("invalid IPv4-mapped withdrawal prefix: %v", prefix)
+	}
+	bits := masked.Bits()
+	nlriLen := (bits + 7) / 8
+
+	var body []byte
+	if masked.Addr().Is4() {
+		withdrawnLen := 1 + nlriLen
+		body = make([]byte, 2+withdrawnLen+2)
+		binary.BigEndian.PutUint16(body[0:2], uint16(withdrawnLen))
+		body[2] = byte(bits)
+		a4 := masked.Addr().As4()
+		copy(body[3:3+nlriLen], a4[:nlriLen])
+	} else {
+		const (
+			attrOptNonTrans = 0x80
+			attrMPUnreach   = 15
+			afiIPv6         = 2
+			safiUnicast     = 1
+		)
+		mpLen := 2 + 1 + 1 + nlriLen
+		attrLen := 3 + mpLen
+		body = make([]byte, 2+2+attrLen)
+		binary.BigEndian.PutUint16(body[2:4], uint16(attrLen))
+		body[4] = attrOptNonTrans
+		body[5] = attrMPUnreach
+		body[6] = byte(mpLen)
+		binary.BigEndian.PutUint16(body[7:9], afiIPv6)
+		body[9] = safiUnicast
+		body[10] = byte(bits)
+		a16 := masked.Addr().As16()
+		copy(body[11:11+nlriLen], a16[:nlriLen])
+	}
+
+	msg := make([]byte, HeaderLen+len(body))
+	copy(msg, Marker)
+	binary.BigEndian.PutUint16(msg[16:18], uint16(len(msg)))
+	msg[18] = MsgUPDATE
+	copy(msg[HeaderLen:], body)
+	return msg, nil
 }
