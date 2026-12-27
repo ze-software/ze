@@ -2350,7 +2350,7 @@ names the listing that shows its end.
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-timeouts -->
 <!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
-<!-- source: internal/component/plugin/dispatch/command_timeout.go -- proxyHandlerTimeout, ProxyDeadlineMargin, operatorHandlerTimeout -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- ProxyHandlerTimeout, ProxyDeadlineMargin, operatorHandlerTimeout -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- answerExecuteCommand -->
 <!-- source: internal/plugins/container/imagestore/fetch.go -- fetchAnswerWaitDefault, FetchImage -->
 <!-- source: internal/component/plugin/dispatch/command_registry.go -- DefaultCommandTimeout, CommandRegistry.Register -->

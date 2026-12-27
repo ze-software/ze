@@ -333,7 +333,7 @@ raising `doctor-command-handler-hung`.
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
 <!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->
-<!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers, proxyHandlerTimeout, operatorHandlerTimeout -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers, ProxyHandlerTimeout, operatorHandlerTimeout -->
 <!-- source: internal/component/cmd/show/profile.go -- profileHandlerTimeout -->
 <!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
 <!-- source: internal/component/cmd/show/drift.go -- subsystemLimitPipeFilter, handleShowSystemDrift -->

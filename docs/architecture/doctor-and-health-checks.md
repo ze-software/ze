@@ -2700,7 +2700,7 @@ plugin's name and no network instance.
 <!-- source: internal/plugins/fib/dummy/register_doctor_codes.go -- holdsRoutesCodeMeta, invalidChangeCodeMeta -->
 <!-- source: internal/component/plugin/doctor/check_reload_records.go -- removalUnrecoveredRows, capabilitiesNotRestoredRows -->
 <!-- source: internal/component/plugin/server/doctor_reload_records.go -- PluginReloadRecords -->
-<!-- source: internal/component/plugin/dispatch/command_events.go -- ensureRollbackFailed -->
+<!-- source: internal/component/plugin/dispatch/command_events.go -- EnsureRollbackFailed -->
 <!-- source: internal/component/plugin/server/stop_cleanup_late.go -- stopTransactionLate, recordLateEngines -->
 <!-- source: internal/component/doctor/checks_audit.go -- checkAuditRecordFailed -->
 
