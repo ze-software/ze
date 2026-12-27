@@ -877,6 +877,19 @@ declare the first device, so the question is asked at each request and not once 
 the start. A page that was open when the first device was declared gets the
 refusal that says to reload it.
 
+`fleet-ui-2` package 3b lands this question first, for its own AC-20. `fleetui`
+holds it as one function, and `cmd/ze/hub/register_fleet_ui_estate.go` answers it
+from the accepted configuration. Package 3c here asks that same function before
+every request to a device editor, and adds no second check.
+
+**When Push config opens the rollout form.** The bulk action Push config of
+`fleet-ui-2` (its AC-21, package 8c) opens the form for one staged group, with the
+number of selected devices in the address, as `selected`. The form of this spec
+replaces the form of that package and keeps the address and the sentence: "Target:
+the whole group edge, 12 devices. You selected 5 of them." The number is for
+display only, from 1 to `DevicesMax`, and a value outside that range is left out.
+The target stays the whole group. Package 4b builds this.
+
 **What a device mount leaves out.** "The addresses of a mounted editor" lists what
 a device's editor does not draw. Three more rules belong to it:
 
@@ -970,7 +983,7 @@ account and the address of each call.
 | `TestConfigTabReaderSeesNoEditControl` | `internal/component/web/fleetui/config_edit_test.go` | AC-1, AC-2 for a reader; the server refuses the post as well | |
 | `TestRestoreExistsOnlyWithTheDifference` | `internal/component/web/fleetui/config_edit_test.go` | AC-3: both hashes, the typed name on the server, no Restore without a difference | |
 | `TestManagePagesSayWhatTheHubDoesNotHold` | `internal/component/web/fleetui/config_edit_test.go` | AC-16, one row per value of that criterion | |
-| `TestRolloutFormUsesPrepare` | `internal/component/web/fleetui/rollout_form_test.go` | AC-4: counts and batches are the hub's; Start needs the digest. AC-27: the refusal of a start is shown with its commands, and the preview stays | |
+| `TestRolloutFormUsesPrepare` | `internal/component/web/fleetui/rollout_form_test.go` | AC-4: counts and batches are the hub's; Start needs the digest. AC-27: the refusal of a start is shown with its commands, and the preview stays. Opened with `selected`, the form shows the count of the group and the count selected, and `prepare` still gets the whole group. A `selected` of 0, above `DevicesMax` or not a number is left out | |
 | `TestRolloutControlsPerState` | `internal/component/web/fleetui/manage_test.go` | AC-5, AC-19 | |
 | `TestRolloutBatchTask` | the rollout worker test of `fleet-5` | One task per batch, and Force complete ends its targets as Skipped | |
 | `TestAuditFilterWalksHubPages` | `internal/component/web/fleetui/manage_test.go` | AC-6, AC-15: a bare word, the stop after 10,000 entries and its words, the export's bound and header | |
@@ -1029,7 +1042,7 @@ The `.ci` and `.wb` files of the wiring table. The `.wb` files need the
 - `internal/component/web/fleetui/handler_dashboard_cards.go`, `internal/component/web/fleetui/handler_dashboard_device.go` - callers of the audit and divergence reads
 - `internal/component/web/fleetui/sample/config.go`, `internal/component/web/fleetui/sample/rollout.go`, `internal/component/web/fleetui/sample/source.go` - the sample answers structured, masked changes in place of two texts
 - `internal/component/web/fleetui/manage_test.go`, `internal/component/web/fleetui/rollout_form_test.go`, `internal/component/web/fleetui/golden_manage_test.go`, `internal/component/web/fleetui/sample/estate_test.go`, `internal/component/web/fleetui/sample/source_test.go` - they pin the prototype's answers. Each changed expectation needs a `ze-test-judge` verdict
-- `docs/architecture/fleet-interface.md`, `docs/architecture/fleet-config.md`, `docs/architecture/web-interface.md`, `docs/architecture/web-components.md`, `docs/architecture/api/commands.md`, `docs/guide/config-editor.md`, `docs/guide/command-catalogue.md`, `website/use-cases/fleet-management/index.md`, `docs/guide/fleet-config.md`, `docs/guide/web-interface.md`, `docs/guide/authorization.md`, `docs/guide/audit.md`, `docs/guide/command-reference.md`, `docs/features/fleet-management.md`, `docs/architecture/aaa-tacacs.md`, `docs/architecture/doctor-and-health-checks.md` - see "Documentation"
+- `docs/architecture/fleet-interface.md`, `docs/architecture/fleet-config.md`, `docs/architecture/web-interface.md`, `docs/architecture/web-components.md`, `docs/architecture/api/commands.md`, `docs/guide/config-editor.md`, `docs/guide/command-catalogue.md`, `website/use-cases/fleet-management/index.md`, `docs/guide/fleet-config.md`, `docs/guide/web-interface.md`, `docs/guide/authorization.md`, `docs/guide/audit.md`, `docs/guide/command-reference.md`, `docs/features/fleet-management.md`, `docs/guide/fleet-interface.md`, `docs/comparison.md`, `docs/architecture/aaa-tacacs.md`, `docs/architecture/doctor-and-health-checks.md` - see "Documentation"
 
 Some files are created by a spec this one waits for, and changed here. The parts
 file of the fleet interface comes from `fleet-ui-2`, the rollout worker file of
@@ -1189,6 +1202,8 @@ No choice is open. Under the delegation of 2026-12-27 this design took these:
 | `docs/architecture/aaa-tacacs.md`, `docs/architecture/doctor-and-health-checks.md` | The `adopt` line as a server reads it, and the fix line of `managed-diverged` | 1d |
 | `website/use-cases/fleet-management/index.md` | The `adopt` line | 1d |
 | `docs/features/fleet-management.md` | The feature entry | 8 |
+| `docs/guide/fleet-interface.md` | Four sections of the guide page that `fleet-ui-2` package 3b creates. "Device configuration": read and history in 3b, Keep, Restore and Return to template in 3f, Edit and commit in 3c, the first configuration and Roll back in 3g. "Rollouts": 4b, with what Push config opens. "Audit trail": 5. "Administration": devices, labels, tree views and saved filters in 6a, settings, history and access in 6b, templates in 7b | 3b, 3c, 3f, 3g, 4b, 5, 6a, 6b, 7b |
+| `docs/comparison.md` | The fleet management interface, marked Experimental, beside the other router software. The umbrella asks for it, and this child writes it because it lands last | 8 |
 
 ## Implementation Steps
 
@@ -1214,19 +1229,19 @@ first. "Waits for" names a package of this spec, or of another one.
 | 2c | An editor over an absent file, and its first commit | AC-12 (storage) | `TestEditorOpensAbsentFile` | nothing |
 | 3e | The part types, the sample's answers, and every caller converted to them: the Config tab, the audit page and export, both dashboard cards. The pages keep their content, so this package compiles and passes alone | AC-14 and AC-16 (types) | the changed manage, golden and sample tests | `fleet-ui-2` packages 1a to 1e, 2b, 2c and 2i |
 | 3a | The config history and divergence parts over the commands, and their registration in the hub | AC-9, AC-10, AC-14, AC-16 (parts) | `TestDivergencePartReadsDivergenceCommand`, `TestFleetManageAbsentByDefault` | 1a, 1b, 1c, 3e |
-| 3b | The Config tab as read: state line, source, tree, history | AC-1 and AC-2 (reader), AC-16 | `TestConfigTabReaderSeesNoEditControl`, `TestManagePagesSayWhatTheHubDoesNotHold` | 3a, `fleet-2` package 11 |
-| 3f | The divergence card with Keep and Restore, and Return to template | AC-3, AC-9, AC-23 (page), AC-24 (page) | `TestRestoreExistsOnlyWithTheDifference`, `TestKeepNeedsConfirmation`, `TestReturnToTemplateAction` | 3b, 1d, 1e, `fleet-ui-9` package 4a |
-| 3c | The device editor: rights, isolation, bounds, the commit through the entry point, and its mounts while the hub declares a device | AC-1, AC-2, AC-10 (no device declared), AC-17, AC-22, AC-25, AC-26 (bounds) | `TestTargetEditorChecksEveryStep`, `TestTargetEditorIsolatesDevicesAndAccounts`, `TestDeviceCommitOpensOneTask`, `TestNoDeviceMountWithoutDevices`, `TestDeviceCommitShowsNoHubBanner` | 1c, 2b, 2e, 3b |
-| 3g | The first commit, the start from the template, Roll back | AC-12, AC-13, AC-26 (Roll back) | `TestTargetFirstCommitLeavesTemplate`, `TestTargetRollBackKeepsTheTextOnTheServer` | 2c, 3c, 3f, `fleet-2` package 5 |
+| 3b | The Config tab as read: state line, source, tree, history. Starts "Device configuration" in `docs/guide/fleet-interface.md` | AC-1 and AC-2 (reader), AC-16 | `TestConfigTabReaderSeesNoEditControl`, `TestManagePagesSayWhatTheHubDoesNotHold` | 3a, `fleet-2` package 11 |
+| 3f | The divergence card with Keep and Restore, and Return to template, and their text in "Device configuration" of the guide page | AC-3, AC-9, AC-23 (page), AC-24 (page) | `TestRestoreExistsOnlyWithTheDifference`, `TestKeepNeedsConfirmation`, `TestReturnToTemplateAction` | 3b, 1d, 1e, `fleet-ui-9` package 4a |
+| 3c | The device editor: rights, isolation, bounds, the commit through the entry point, and its mounts while the hub declares a device, by the question of `fleet-ui-2` package 3b. Edit and commit in "Device configuration" of the guide page | AC-1, AC-2, AC-10 (no device declared), AC-17, AC-22, AC-25, AC-26 (bounds) | `TestTargetEditorChecksEveryStep`, `TestTargetEditorIsolatesDevicesAndAccounts`, `TestDeviceCommitOpensOneTask`, `TestNoDeviceMountWithoutDevices`, `TestDeviceCommitShowsNoHubBanner` | 1c, 2b, 2e, 3b, `fleet-ui-2` package 3b |
+| 3g | The first commit, the start from the template, Roll back, and their text in "Device configuration" of the guide page | AC-12, AC-13, AC-26 (Roll back) | `TestTargetFirstCommitLeavesTemplate`, `TestTargetRollBackKeepsTheTextOnTheServer` | 2c, 3c, 3f, `fleet-2` package 5 |
 | 3d | The browser tests of the Config tab | AC-1, AC-2, AC-3, AC-9, AC-21, end to end | `fleet-config-divergence-live.wb`, `fleet-config-offline-edit.wb` | 3g, `fleet-ui-2` packages 4 and 10, `fleet-ui-9` package 12 (the task the operator sees) |
-| 4b | The rollout table, page, form and controls | AC-4, AC-5, AC-19, AC-27 | `TestRolloutFormUsesPrepare`, `TestRolloutControlsPerState`, `fleet-rollout-live.wb` | `fleet-5` packages 10, 13 and 15, `fleet-ui-2` packages 2b and 4, 3e |
+| 4b | The rollout table, page, form and controls. The form that Push config opens shows the count of the group and the count selected. "Rollouts" in the guide page | AC-4, AC-5, AC-19, AC-27 | `TestRolloutFormUsesPrepare`, `TestRolloutControlsPerState`, `fleet-rollout-live.wb` | `fleet-5` packages 10, 13 and 15, `fleet-ui-2` packages 2b, 4 and 8c, 3e |
 | 4c | The task of a rollout batch | the Start row of "Rollouts tab" | `TestRolloutBatchTask` | `fleet-5` package 8, `fleet-ui-9` packages 3a and 3c |
-| 5 | The audit page, the device's audit section, the export, the Recent changes card | AC-6, AC-14, AC-15 | `TestAuditFilterWalksHubPages`, `fleet-audit-live.wb` | 1b, 3a, `fleet-ui-9` packages 4c and 12, `fleet-ui-2` package 4 |
-| 6a | Devices, labels, tree views and saved filters | AC-7, AC-8, AC-14 | `TestAdminWritesTheCandidateOnly`, `TestAddDeviceNeverRepeatsTheSecret`, `fleet-admin-live.wb` | 3a, `fleet-ui-2` packages 4, 6a, 7b, 8a and 8b |
-| 6b | Settings, history and access | AC-7 (settings), AC-20 | `TestAccessTableAgreesWithTheAuthorizer`, and the settings rows of `TestAdminWritesTheCandidateOnly` | 6a, `fleet-ui-9` package 10, the history part of `fleet-ui-3`. Two columns need `fleet-9` WP8 and read "Not available" before it |
+| 5 | The audit page, the device's audit section, the export, the Recent changes card. "Audit trail" in the guide page | AC-6, AC-14, AC-15 | `TestAuditFilterWalksHubPages`, `fleet-audit-live.wb` | 1b, 3a, `fleet-ui-9` packages 4c and 12, `fleet-ui-2` package 4 |
+| 6a | Devices, labels, tree views and saved filters. Starts "Administration" in the guide page | AC-7, AC-8, AC-14 | `TestAdminWritesTheCandidateOnly`, `TestAddDeviceNeverRepeatsTheSecret`, `fleet-admin-live.wb` | 3a, `fleet-ui-2` packages 4, 6a, 7b, 8a and 8b |
+| 6b | Settings, history and access, and their text in "Administration" of the guide page | AC-7 (settings), AC-20 | `TestAccessTableAgreesWithTheAuthorizer`, and the settings rows of `TestAdminWritesTheCandidateOnly` | 6a, `fleet-ui-9` package 10, the history part of `fleet-ui-3`. Two columns need `fleet-9` WP8 and read "Not available" before it |
 | 7a | The preview and the count of a candidate template | AC-18, AC-14 (function) | `TestTemplatePreviewOfACandidate` | `fleet-2` packages 5 and 7, `fleet-5` package 5 |
-| 7b | The Templates page | AC-18, AC-7 (templates) | `fleet-template-preview.wb` | 7a, 6a, `fleet-2` packages 11, 12 and 16, `fleet-5` package 1 |
-| 8 | The registry walk of `fleet-ui-2` over every page of this spec, the feature entry, and a check that the pages agree with the code | AC-10, AC-14, AC-16 over the whole | `TestEveryAbsentPartRendersNotAvailable` of `fleet-ui-2` | 3d, 4b, 4c, 5, 6b, 7b, `fleet-ui-2` package 2m |
+| 7b | The Templates page, and its text in "Administration" of the guide page | AC-18, AC-7 (templates) | `fleet-template-preview.wb` | 7a, 6a, `fleet-2` packages 11, 12 and 16, `fleet-5` package 1 |
+| 8 | The registry walk of `fleet-ui-2` over every page of this spec, the feature entry, the fleet management interface in `docs/comparison.md`, and a check that the pages agree with the code | AC-10, AC-14, AC-16 over the whole | `TestEveryAbsentPartRendersNotAvailable` of `fleet-ui-2` | 3d, 4b, 4c, 5, 6b, 7b, `fleet-ui-2` package 2m |
 
 Packages 1a, 1b, 2a, 2c, 2d, 2e, 2f, 2g and 2h wait for no other spec. 1a, 1b, 2a
 and 2c may start at once. 2e and 2g edit `editor.go` and `graphical_actions.go`
