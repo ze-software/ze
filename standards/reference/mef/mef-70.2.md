@@ -28,7 +28,7 @@ Each SWVC End Point maps Application Flow Groups to Policy Criteria:
 | Criterion | Values / Behavior |
 |-----------|-------------------|
 | `PUBLIC-PRIVATE` | `Private-Only` restricts the flow to TVCs crossing private UCSs; `Either` (or omitted) allows both public and private underlays. |
-| `ENCRYPTION` | `Required-Public-Only` requires encryption on TVCs crossing public UCSs; `Optional` leaves encryption to provider discretion. |
+| `ENCRYPTION` | `Required-Always` (encrypt every TVC), `Required-Public-Only` (encrypt TVCs crossing public UCSs), or `Optional` (leaves encryption to provider discretion). |
 | `INTERNET-BREAKOUT` | Determines whether Internet-destined packets break out locally at the Edge or are backhauled over a TVC. If disabled, Internet-destined packets are discarded. When local breakout applies, overlay criteria (`PUBLIC-PRIVATE`, `ENCRYPTION`, `VIRTUAL-TOPOLOGY`) are ignored, while `BANDWIDTH`, `BILLING-METHOD`, and ingress application security (`AF-SECURITY-INGRESS`) still apply. |
 | `BILLING-METHOD` | Steers flows according to flat-rate vs usage-based (metered) underlay billing models. |
 | `BANDWIDTH` | Enforces bandwidth commitments or limits per application flow or policy. |
