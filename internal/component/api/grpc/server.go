@@ -1387,8 +1387,16 @@ func refusalWithOwnFix(text string) (*opererr.Error, bool) {
 }
 
 // sessionStatusError maps config session errors to gRPC status codes.
-// ErrSessionForbidden becomes PermissionDenied, other errors become InvalidArgument.
+// ConfigConflictError becomes Aborted, ErrSessionForbidden becomes
+// PermissionDenied, and other errors become InvalidArgument.
 func sessionStatusError(err error) error {
+	if conflictErr, ok := errors.AsType[*api.ConfigConflictError](err); ok {
+		return status.Error(codes.Aborted, opererr.New(
+			conflictErr.Problem(),
+			"the committed configuration changed since this gRPC session started, so applying the session delta would overwrite another commit",
+			"call DiscardSession, read GetRunningConfig, open a new session with EnterSession, and reapply your change",
+		).Error())
+	}
 	code := codes.InvalidArgument
 	if errors.Is(err, api.ErrSessionForbidden) {
 		code = codes.PermissionDenied

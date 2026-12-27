@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- component boundaries (cli/contract)
 //
 // Package contract defines interfaces and types for the cli component's
-// consumers (ssh, web) without depending on cli's concrete implementation.
+// consumers (ssh, web, api) without depending on cli's concrete implementation.
 // cli implements these interfaces; hub injects concrete instances at startup.
 //
 // This package has zero imports from internal/component/* to ensure it is
@@ -10,6 +10,7 @@ package contract
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -69,6 +70,35 @@ type Conflict struct {
 	// Empty means the operator re-sets the contested value, the resolution
 	// every whole-leaf conflict shares.
 	Fix string
+}
+
+const conflictErrorFallback = "configuration commit conflict"
+
+// ConflictError is returned when a delta commit detects one or more
+// conflicts against the latest committed configuration.
+type ConflictError struct {
+	Conflicts []Conflict
+}
+
+// Error summarizes the conflicting paths for diagnostics and callers that do
+// not format a surface-specific operator error.
+func (e *ConflictError) Error() string {
+	if e == nil {
+		return conflictErrorFallback
+	}
+	if len(e.Conflicts) == 0 {
+		return conflictErrorFallback
+	}
+	paths := make([]string, 0, len(e.Conflicts))
+	for _, c := range e.Conflicts {
+		if c.Path != "" {
+			paths = append(paths, c.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return conflictErrorFallback
+	}
+	return conflictErrorFallback + " on " + strings.Join(paths, ", ")
 }
 
 // CommitResult holds the outcome of a config commit.

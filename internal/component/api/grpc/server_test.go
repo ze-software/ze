@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // fixtureToken is the shared API token of a server whose test is not about login.
@@ -129,20 +130,31 @@ func (e *fakeEditor) Diff() string {
 	return b.String()
 }
 
-func (e *fakeEditor) Save() ([]string, error) {
+func (e *fakeEditor) EnableDeltaTracking() {}
+func (e *fakeEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) ([]string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return nil, err
+		}
+	}
 	e.committedContent = e.WorkingContent()
 	return nil, nil
 }
-func (e *fakeEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *fakeEditor) StageDeltaCandidate(_ time.Time, _ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", nil, err
+		}
+	}
 	return e.WorkingContent(), "test-version", nil, nil
 }
+func (e *fakeEditor) ClearCandidate() error { return nil }
 func (e *fakeEditor) MarkCommittedContent(content string) error {
 	e.committedContent = content
 	return nil
 }
-func (e *fakeEditor) RestoreOriginalContent(string) error { return nil }
-func (e *fakeEditor) Discard() error                      { e.values = make(map[string]string); return nil }
-func (e *fakeEditor) OriginalContent() string             { return "# original\n" }
+func (e *fakeEditor) Discard() error          { e.values = make(map[string]string); return nil }
+func (e *fakeEditor) OriginalContent() string { return "# original\n" }
 func (e *fakeEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
 	return nil, nil, nil
 }

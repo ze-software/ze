@@ -12,10 +12,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -26,6 +27,90 @@ import (
 // ErrSessionForbidden is returned when a user tries to access another user's session.
 var ErrSessionForbidden = errors.New("session access forbidden")
 
+// ConfigConflictItem is one conflict entry serialized in HTTP 409 responses
+// when an API config session commit detects stale overlaps.
+type ConfigConflictItem struct {
+	Path           string `json:"path"`
+	Type           string `json:"type"`
+	PreviousValue  string `json:"previous-value"`
+	CommittedValue string `json:"committed-value"`
+	YourValue      string `json:"your-value"`
+}
+
+// ConfigConflictError is returned when an API config session commit detects
+// that one or more edited paths changed in the committed configuration since
+// the session started.
+type ConfigConflictError struct {
+	Conflicts []contract.Conflict
+}
+
+// ConflictPaths returns the non-empty conflicting paths in order.
+func (e *ConfigConflictError) ConflictPaths() []string {
+	if e == nil {
+		return nil
+	}
+	paths := make([]string, 0, len(e.Conflicts))
+	for _, c := range e.Conflicts {
+		if c.Path != "" {
+			paths = append(paths, c.Path)
+		}
+	}
+	return paths
+}
+
+// Items converts the conflicts into lowercase kebab-case JSON payloads.
+func (e *ConfigConflictError) Items() []ConfigConflictItem {
+	if e == nil {
+		return []ConfigConflictItem{}
+	}
+	items := make([]ConfigConflictItem, 0, len(e.Conflicts))
+	for _, c := range e.Conflicts {
+		items = append(items, ConfigConflictItem{
+			Path:           c.Path,
+			Type:           conflictTypeLabel(c.Type),
+			PreviousValue:  c.PreviousValue,
+			CommittedValue: c.OtherValue,
+			YourValue:      c.MyValue,
+		})
+	}
+	return items
+}
+
+// Problem returns the conflict headline naming the conflicting paths.
+func (e *ConfigConflictError) Problem() string {
+	paths := e.ConflictPaths()
+	if len(paths) > 0 {
+		return "configuration commit conflict on " + strings.Join(paths, ", ")
+	}
+	return "configuration commit conflict"
+}
+
+// OperatorError builds a 3-part operator error naming the conflicting paths
+// with surface-specific explanation and recovery fix.
+func (e *ConfigConflictError) OperatorError(why, fix string) *opererr.Error {
+	return opererr.New(e.Problem(), why, fix)
+}
+
+// Error renders a 3-part operator error naming the conflicting paths, why the
+// commit was refused, and how to refresh and retry.
+func (e *ConfigConflictError) Error() string {
+	return e.OperatorError(
+		"the committed configuration changed since this session started, so applying the session delta would overwrite another commit",
+		"discard this session, read the current running configuration, open a new session, and reapply your change",
+	).Error()
+}
+
+func conflictTypeLabel(t contract.ConflictType) string {
+	switch t {
+	case contract.ConflictStale:
+		return "stale"
+	case contract.ConflictLive:
+		return "live"
+	default:
+		panic("BUG: invalid commit conflict type")
+	}
+}
+
 // configSessionLogger writes the advisory lines a config commit produces over
 // the API transports. It is lazy so a process that never commits config
 // registers no subsystem.
@@ -34,15 +119,16 @@ var configSessionLogger = slogutil.LazyLoggerWithDesc("api.config", "API configu
 // ConfigEditor abstracts the config editing operations the engine needs.
 // Implemented by the composition root using the real Editor.
 type ConfigEditor interface {
+	EnableDeltaTracking()
 	SetValue(path []string, key, value string) error
 	DeleteByPath(fullPath []string) error
 	Diff() string
-	Save() (warnings []string, err error)
-	StageCandidate(stamp time.Time) (content string, version string, warnings []string, err error)
+	CommitDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (warnings []string, err error)
+	StageDeltaCandidate(stamp time.Time, origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (content, version string, warnings []string, err error)
+	ClearCandidate() error
 	// MarkCommittedContent's error names what the cleanup after a commit that
 	// landed could not do; the commit itself succeeded.
 	MarkCommittedContent(content string) error
-	RestoreOriginalContent(content string) error
 	Discard() error
 	OriginalContent() string
 	WorkingContent() string
@@ -86,6 +172,7 @@ const DefaultSessionTimeout = 30 * time.Minute
 // via RunCleanup. Sessions idle beyond the timeout are discarded.
 type ConfigSessionManager struct {
 	mu                 sync.RWMutex
+	commitMu           sync.Mutex // Serializes commits when confirmWindow is nil or returns nil.
 	sessions           map[string]*ConfigSession
 	factory            ConfigEditorFactory
 	onCommit           ConfigCommitHook
@@ -107,9 +194,9 @@ func NewConfigSessionManager(factory ConfigEditorFactory) *ConfigSessionManager 
 	}
 }
 
-// SetCommitHook sets the hook called after a session save succeeds and before
-// the session is removed. A hook error rolls the saved file back to its previous
-// content and is returned to the client.
+// SetCommitHook sets the hook called after a session candidate is staged and
+// before the session is removed. A hook error clears the staged candidate,
+// keeps the session open, and is returned to the client.
 func (m *ConfigSessionManager) SetCommitHook(hook ConfigCommitHook) {
 	m.mu.Lock()
 	m.onCommit = hook
@@ -142,8 +229,9 @@ func (m *ConfigSessionManager) SetConfirmWindow(window func() *confirm.Window) {
 	m.mu.Unlock()
 }
 
-// SetValidationHook sets the hook called before a session save. Hook errors
-// abort the commit before the config file is modified.
+// SetValidationHook sets the hook called inside commit serialization against
+// the merged candidate before staging or saving. Hook errors abort the commit
+// before storage is modified.
 func (m *ConfigSessionManager) SetValidationHook(hook ConfigValidationHook) {
 	m.mu.Lock()
 	m.onValidate = hook
@@ -202,6 +290,7 @@ func (m *ConfigSessionManager) Enter(username string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create editor: %w", err)
 	}
+	editor.EnableDeltaTracking()
 
 	id, idErr := generateSessionID()
 	if idErr != nil {
@@ -315,7 +404,7 @@ func (m *ConfigSessionManager) Verify(req *ConfigVerifyRequest) (*ConfigVerifyRe
 	return &ConfigVerifyResult{Valid: true, Warnings: warnings}, nil
 }
 
-// Commit applies the pending changes.
+// Commit applies the pending changes inside the commit serialization boundary.
 func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	session, err := m.getLocked(req.Username, req.SessionID)
 	if err != nil {
@@ -324,18 +413,6 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	defer session.mu.Unlock()
 	m.mu.RLock()
 	onValidate := m.onValidate
-	m.mu.RUnlock()
-	previous := session.Editor.OriginalContent()
-	candidate := session.Editor.WorkingContent()
-	if onValidate != nil {
-		if validateErr := onValidate(previous, candidate); validateErr != nil {
-			return fmt.Errorf("commit validation: %w", validateErr)
-		}
-	}
-	if lockErr := checkConfigSessionLockout(req.Origin, session.Editor, previous, candidate); lockErr != nil {
-		return lockErr
-	}
-	m.mu.RLock()
 	onCommit := m.onCommit
 	onCommitWithOrigin := m.onCommitWithOrigin
 	confirmWindow := m.confirmWindow
@@ -344,9 +421,17 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	if confirmWindow != nil {
 		window = confirmWindow()
 	}
-	writeErr := confirm.WriteOutside(window, confirm.WriteChange, func() error {
-		return commitSession(session.Editor, req.Username, req.Origin, onCommit, onCommitWithOrigin)
-	})
+	runCommit := func() error {
+		return commitSession(session.Editor, req.Username, req.Origin, onValidate, onCommit, onCommitWithOrigin)
+	}
+	var writeErr error
+	if window != nil {
+		writeErr = confirm.WriteOutside(window, confirm.WriteChange, runCommit)
+	} else {
+		m.commitMu.Lock()
+		writeErr = runCommit()
+		m.commitMu.Unlock()
+	}
 	if writeErr != nil {
 		return writeErr
 	}
@@ -359,36 +444,56 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	return nil
 }
 
-// checkConfigSessionLockout runs the management commit lockout guard before a
-// config session writes or publishes its candidate. Editors that already hold
-// parsed trees expose them via config.LockoutMapProvider; other editors fall
-// back to parsing previous and candidate text against the YANG schema.
-func checkConfigSessionLockout(origin sourceaccess.CommitOrigin, editor ConfigEditor, previous, candidate string) error {
-	if provider, ok := editor.(config.LockoutMapProvider); ok {
-		prevMap, candMap, err := provider.LockoutConfigMaps()
-		if err != nil {
-			return err
-		}
-		return sourceaccess.CheckCommitLockout(origin, prevMap, candMap)
+// mapCommitDeltaError converts a delta commit or staging error into a typed
+// ConfigConflictError on stale overlap, preserves validation and operator
+// refusals without duplicate prefixes, and wraps other storage errors.
+func mapCommitDeltaError(err error, validationFailed bool, prefix string) error {
+	if ce, ok := errors.AsType[*contract.ConflictError](err); ok {
+		return &ConfigConflictError{Conflicts: ce.Conflicts}
 	}
-	return config.CheckCommitLockoutContent(origin, nil, previous, candidate)
+	if validationFailed {
+		return err
+	}
+	if _, ok := errors.AsType[*opererr.Error](err); ok {
+		return err
+	}
+	return fmt.Errorf("%s: %w", prefix, err)
 }
 
-// commitSession writes the session's candidate: staged and applied by the
-// runtime reload hook when the daemon set one, else saved to the file.
-func commitSession(editor ConfigEditor, username string, origin sourceaccess.CommitOrigin, onCommit ConfigCommitHook, onCommitWithOrigin ConfigCommitOriginHook) error {
+// commitSession commits the session's delta: staged and applied by the
+// runtime reload hook when the daemon set one (clearing the staged candidate
+// on reload failure), else committed directly through CommitDelta.
+func commitSession(
+	editor ConfigEditor,
+	username string,
+	origin sourceaccess.CommitOrigin,
+	onValidate ConfigValidationHook,
+	onCommit ConfigCommitHook,
+	onCommitWithOrigin ConfigCommitOriginHook,
+) error {
+	var validate func(previous, candidate string) error
+	var validationFailed bool
+	if onValidate != nil {
+		validate = func(previous, candidate string) error {
+			if err := onValidate(previous, candidate); err != nil {
+				validationFailed = true
+				return fmt.Errorf("commit validation: %w", err)
+			}
+			return nil
+		}
+	}
 	if onCommit == nil && onCommitWithOrigin == nil {
-		warnings, saveErr := editor.Save()
+		warnings, saveErr := editor.CommitDelta(origin, validate)
 		if saveErr != nil {
-			return fmt.Errorf("commit: %w", saveErr)
+			return mapCommitDeltaError(saveErr, validationFailed, "commit")
 		}
 		logCommitWarnings(username, warnings)
 		return nil
 	}
 	stageStart := time.Now()
-	content, _, warnings, stageErr := editor.StageCandidate(stageStart)
+	content, _, warnings, stageErr := editor.StageDeltaCandidate(stageStart, origin, validate)
 	if stageErr != nil {
-		return fmt.Errorf("commit candidate: %w", stageErr)
+		return mapCommitDeltaError(stageErr, validationFailed, "commit candidate")
 	}
 	configSessionLogger().Debug("commit: candidate staged", "user", username, "elapsed", time.Since(stageStart))
 	logCommitWarnings(username, warnings)
@@ -400,6 +505,9 @@ func commitSession(editor ConfigEditor, username string, origin sourceaccess.Com
 		hookErr = onCommit()
 	}
 	if hookErr != nil {
+		if clearErr := editor.ClearCandidate(); clearErr != nil {
+			logCommitWarnings(username, []string{"clear staged candidate after reload failure: " + clearErr.Error()})
+		}
 		return fmt.Errorf("commit runtime reload failed: %w", hookErr)
 	}
 	configSessionLogger().Debug("commit: runtime reload applied", "user", username, "elapsed", time.Since(hookStart))

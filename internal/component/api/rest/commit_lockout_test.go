@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	_ "github.com/ze-software/ze/internal/component/api/rest/yang"
 	_ "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // mapLockoutEditor implements api.ConfigEditor and config.LockoutMapProvider
@@ -29,22 +30,39 @@ type mapLockoutEditor struct {
 	committed bool
 }
 
+func (e *mapLockoutEditor) EnableDeltaTracking()                    {}
 func (e *mapLockoutEditor) SetValue([]string, string, string) error { return nil }
 func (e *mapLockoutEditor) DeleteByPath([]string) error             { return nil }
 func (e *mapLockoutEditor) Diff() string                            { return "+change\n" }
-func (e *mapLockoutEditor) Save() ([]string, error) {
+func (e *mapLockoutEditor) CommitDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) ([]string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return nil, err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return nil, err
+	}
 	e.committed = true
 	return nil, nil
 }
-func (e *mapLockoutEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *mapLockoutEditor) StageDeltaCandidate(_ time.Time, origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", nil, err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return "", "", nil, err
+	}
 	e.committed = true
 	return "", "v1", nil, nil
 }
-func (e *mapLockoutEditor) MarkCommittedContent(string) error   { return nil }
-func (e *mapLockoutEditor) RestoreOriginalContent(string) error { return nil }
-func (e *mapLockoutEditor) Discard() error                      { return nil }
-func (e *mapLockoutEditor) OriginalContent() string             { return "" }
-func (e *mapLockoutEditor) WorkingContent() string              { return "" }
+func (e *mapLockoutEditor) ClearCandidate() error             { return nil }
+func (e *mapLockoutEditor) MarkCommittedContent(string) error { return nil }
+func (e *mapLockoutEditor) Discard() error                    { return nil }
+func (e *mapLockoutEditor) OriginalContent() string           { return "" }
+func (e *mapLockoutEditor) WorkingContent() string            { return "" }
 func (e *mapLockoutEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
 	return e.previous, e.candidate, nil
 }

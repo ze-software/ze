@@ -1216,9 +1216,30 @@ func attemptedBearerUser(header string) string {
 	return username
 }
 
+// configConflictResponse is the HTTP 409 Conflict JSON body for stale API
+// config session commit refusals.
+type configConflictResponse struct {
+	Status    string                   `json:"status"`
+	Error     string                   `json:"error"`
+	Conflicts []api.ConfigConflictItem `json:"conflicts"`
+}
+
 // writeSessionError writes an HTTP error for config session errors.
-// ErrSessionForbidden becomes 403, other errors become 400.
+// ConfigConflictError becomes 409 Conflict, ErrSessionForbidden becomes 403,
+// and other errors become 400.
 func writeSessionError(w http.ResponseWriter, err error) {
+	if conflictErr, ok := errors.AsType[*api.ConfigConflictError](err); ok {
+		writeJSON(w, http.StatusConflict, configConflictResponse{
+			Status: api.StatusError,
+			Error: opererr.New(
+				conflictErr.Problem(),
+				"the committed configuration changed since this REST session started, so applying the session delta would overwrite another commit",
+				"discard this session (DELETE /api/v1/config/sessions/{id}), read GET /api/v1/config/running, open a new session (POST /api/v1/config/sessions), and reapply your change",
+			).Error(),
+			Conflicts: conflictErr.Items(),
+		})
+		return
+	}
 	if errors.Is(err, api.ErrSessionForbidden) {
 		writeError(w, http.StatusForbidden, opererr.New(
 			err.Error(),

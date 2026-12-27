@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 func TestTypedValueToString(t *testing.T) {
@@ -105,21 +106,32 @@ func (e *configSessionEditor) DeleteByPath(fullPath []string) error {
 	return nil
 }
 
-func (e *configSessionEditor) Diff() string { return "" }
-func (e *configSessionEditor) Save() ([]string, error) {
+func (e *configSessionEditor) EnableDeltaTracking() {}
+func (e *configSessionEditor) Diff() string         { return "" }
+func (e *configSessionEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) ([]string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return nil, err
+		}
+	}
 	e.committedContent = e.WorkingContent()
 	return nil, nil
 }
-func (e *configSessionEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *configSessionEditor) StageDeltaCandidate(_ time.Time, _ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", nil, err
+		}
+	}
 	return e.WorkingContent(), "test-version", nil, nil
 }
+func (e *configSessionEditor) ClearCandidate() error { return nil }
 func (e *configSessionEditor) MarkCommittedContent(content string) error {
 	e.committedContent = content
 	return nil
 }
-func (e *configSessionEditor) RestoreOriginalContent(string) error { return nil }
-func (e *configSessionEditor) Discard() error                      { e.values = make(map[string]string); return nil }
-func (e *configSessionEditor) OriginalContent() string             { return "# original\n" }
+func (e *configSessionEditor) Discard() error          { e.values = make(map[string]string); return nil }
+func (e *configSessionEditor) OriginalContent() string { return "# original\n" }
 func (e *configSessionEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
 	return nil, nil, nil
 }

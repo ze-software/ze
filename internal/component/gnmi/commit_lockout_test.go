@@ -20,6 +20,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/gnmi/yang"
 	_ "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 type gnmiLockoutEditor struct {
@@ -28,22 +29,39 @@ type gnmiLockoutEditor struct {
 	committed bool
 }
 
+func (e *gnmiLockoutEditor) EnableDeltaTracking()                    {}
 func (e *gnmiLockoutEditor) SetValue([]string, string, string) error { return nil }
 func (e *gnmiLockoutEditor) DeleteByPath([]string) error             { return nil }
 func (e *gnmiLockoutEditor) Diff() string                            { return "+change\n" }
-func (e *gnmiLockoutEditor) Save() ([]string, error) {
+func (e *gnmiLockoutEditor) CommitDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) ([]string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return nil, err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return nil, err
+	}
 	e.committed = true
 	return nil, nil
 }
-func (e *gnmiLockoutEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *gnmiLockoutEditor) StageDeltaCandidate(_ time.Time, origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", nil, err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return "", "", nil, err
+	}
 	e.committed = true
 	return "", "v1", nil, nil
 }
-func (e *gnmiLockoutEditor) MarkCommittedContent(string) error   { return nil }
-func (e *gnmiLockoutEditor) RestoreOriginalContent(string) error { return nil }
-func (e *gnmiLockoutEditor) Discard() error                      { return nil }
-func (e *gnmiLockoutEditor) OriginalContent() string             { return "" }
-func (e *gnmiLockoutEditor) WorkingContent() string              { return "" }
+func (e *gnmiLockoutEditor) ClearCandidate() error             { return nil }
+func (e *gnmiLockoutEditor) MarkCommittedContent(string) error { return nil }
+func (e *gnmiLockoutEditor) Discard() error                    { return nil }
+func (e *gnmiLockoutEditor) OriginalContent() string           { return "" }
+func (e *gnmiLockoutEditor) WorkingContent() string            { return "" }
 func (e *gnmiLockoutEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
 	return e.previous, e.candidate, nil
 }

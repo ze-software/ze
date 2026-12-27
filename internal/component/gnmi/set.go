@@ -201,6 +201,13 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	})
 	if commitErr != nil {
 		s.recordError("Set", codes.Aborted)
+		if conflictErr, ok := errors.AsType[*api.ConfigConflictError](commitErr); ok {
+			return nil, status.Error(codes.Aborted, opererr.New(
+				conflictErr.Problem(),
+				"the committed configuration changed while this gNMI Set was running, so applying the delta would overwrite another commit",
+				"read the current configuration with gNMI Get and retry Set",
+			).Error())
+		}
 		return nil, status.Errorf(codes.Aborted, "commit: %v", commitErr)
 	}
 	committed = true

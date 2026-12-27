@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md — config editor
 // Detail: editor_draft.go — write-through draft protocol (sub-hub for commit/walk)
+// Detail: editor_delta.go — in-memory delta tracking and commit for API config sessions
 // Detail: editor_session.go — session identity for concurrent editing
 // Detail: editor_annotated.go — annotated view and show column preferences
 //
@@ -66,6 +67,7 @@ type Editor struct {
 	treeValid          bool           // True when tree was parsed successfully
 	dirty              atomic.Bool
 	hasPendingEdit     bool                                 // true if .edit file exists
+	deltaTracking      bool                                 // true when in-memory delta tracking is active for API config sessions
 	session            *EditSession                         // Optional: concurrent editing session
 	meta               *config.MetaTree                     // Optional: metadata tree for write-through
 	draftMtime         time.Time                            // Last known draft file mtime (for polling)

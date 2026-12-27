@@ -15,6 +15,7 @@ import (
 
 	zepb "github.com/ze-software/ze/api/proto"
 	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 type recordingPathEditor struct {
@@ -42,14 +43,17 @@ func (e *recordingPathEditor) DeleteByPath(fullPath []string) error {
 	return nil
 }
 
-func (e *recordingPathEditor) Diff() string                        { return e.diff }
-func (e *recordingPathEditor) Save() ([]string, error)             { return nil, nil }
-func (e *recordingPathEditor) MarkCommittedContent(string) error   { return nil }
-func (e *recordingPathEditor) RestoreOriginalContent(string) error { return nil }
-func (e *recordingPathEditor) Discard() error                      { return nil }
-func (e *recordingPathEditor) OriginalContent() string             { return "" }
-func (e *recordingPathEditor) WorkingContent() string              { return "" }
-func (e *recordingPathEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *recordingPathEditor) EnableDeltaTracking()              {}
+func (e *recordingPathEditor) Diff() string                      { return e.diff }
+func (e *recordingPathEditor) ClearCandidate() error             { return nil }
+func (e *recordingPathEditor) MarkCommittedContent(string) error { return nil }
+func (e *recordingPathEditor) Discard() error                    { return nil }
+func (e *recordingPathEditor) OriginalContent() string           { return "" }
+func (e *recordingPathEditor) WorkingContent() string            { return "" }
+func (e *recordingPathEditor) CommitDelta(sourceaccess.CommitOrigin, func(string, string) error) ([]string, error) {
+	return nil, nil
+}
+func (e *recordingPathEditor) StageDeltaCandidate(time.Time, sourceaccess.CommitOrigin, func(string, string) error) (string, string, []string, error) {
 	return "", "v1", nil, nil
 }
 func (e *recordingPathEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {

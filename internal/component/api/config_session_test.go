@@ -10,19 +10,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // fakeEditor implements ConfigEditor for testing.
 type fakeEditor struct {
 	values           map[string]string
+	deltaTracked     bool
 	saved            bool
 	discarded        bool
+	candidateCleared bool
 	originalContent  string
 	stagedContent    string
 	committedContent string
-	restored         []string
-	// warnings is what Save and StageCandidate hand back, standing in for the
-	// advisory lines a real commit produces (a weak password, a skipped
+	// warnings is what CommitDelta and StageDeltaCandidate hand back, standing in
+	// for the advisory lines a real commit produces (a weak password, a skipped
 	// migration).
 	warnings []string
 }
@@ -52,24 +55,37 @@ func (e *fakeEditor) Diff() string {
 	return b.String()
 }
 
-func (e *fakeEditor) Save() ([]string, error) {
+func (e *fakeEditor) EnableDeltaTracking() {
+	e.deltaTracked = true
+}
+
+func (e *fakeEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) ([]string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return nil, err
+		}
+	}
 	e.saved = true
 	return e.warnings, nil
 }
 
-func (e *fakeEditor) StageCandidate(_ time.Time) (string, string, []string, error) {
+func (e *fakeEditor) StageDeltaCandidate(_ time.Time, _ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", nil, err
+		}
+	}
 	e.stagedContent = e.WorkingContent()
 	return e.stagedContent, "20260524-100000.000", e.warnings, nil
 }
 
-func (e *fakeEditor) MarkCommittedContent(content string) error {
-	e.committedContent = content
-	e.originalContent = content
+func (e *fakeEditor) ClearCandidate() error {
+	e.candidateCleared = true
 	return nil
 }
 
-func (e *fakeEditor) RestoreOriginalContent(content string) error {
-	e.restored = append(e.restored, content)
+func (e *fakeEditor) MarkCommittedContent(content string) error {
+	e.committedContent = content
 	e.originalContent = content
 	return nil
 }
@@ -108,17 +124,20 @@ func (e *serializingEditor) SetValue(_ []string, _, _ string) error {
 	return nil
 }
 
+func (e *serializingEditor) EnableDeltaTracking()          {}
 func (e *serializingEditor) DeleteByPath(_ []string) error { return nil }
 func (e *serializingEditor) Diff() string                  { return "" }
-func (e *serializingEditor) Save() ([]string, error)       { return nil, nil }
-func (e *serializingEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *serializingEditor) CommitDelta(sourceaccess.CommitOrigin, func(string, string) error) ([]string, error) {
+	return nil, nil
+}
+func (e *serializingEditor) StageDeltaCandidate(time.Time, sourceaccess.CommitOrigin, func(string, string) error) (string, string, []string, error) {
 	return "", "20260524-100000.000", nil, nil
 }
-func (e *serializingEditor) MarkCommittedContent(string) error   { return nil }
-func (e *serializingEditor) RestoreOriginalContent(string) error { return nil }
-func (e *serializingEditor) Discard() error                      { return nil }
-func (e *serializingEditor) OriginalContent() string             { return "" }
-func (e *serializingEditor) WorkingContent() string              { return "" }
+func (e *serializingEditor) ClearCandidate() error             { return nil }
+func (e *serializingEditor) MarkCommittedContent(string) error { return nil }
+func (e *serializingEditor) Discard() error                    { return nil }
+func (e *serializingEditor) OriginalContent() string           { return "" }
+func (e *serializingEditor) WorkingContent() string            { return "" }
 
 // VALIDATES: AC-5 -- ConfigEnter + Set + Commit lifecycle.
 // PREVENTS: config session lifecycle broken.
@@ -222,7 +241,8 @@ func TestConfigSessionCommitHookFailureDoesNotRestore(t *testing.T) {
 	assert.Contains(t, err.Error(), "candidate rejected")
 	assert.Equal(t, 1, calls, "reload called once")
 	assert.False(t, editor.saved, "active config should not be saved before runtime commit")
-	assert.Empty(t, editor.restored, "no file rollback is needed when active was never overwritten")
+	assert.True(t, editor.candidateCleared, "failed reload should clear staged candidate")
+	assert.Empty(t, editor.committedContent, "failed reload must not mark content committed")
 	assert.Equal(t, "# config\n", editor.stagedContent)
 	assert.Equal(t, "# original\n", editor.OriginalContent())
 	assert.Equal(t, "# config\n", editor.WorkingContent(), "candidate should remain available for retry")

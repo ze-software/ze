@@ -20,6 +20,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/api/grpc/yang"
 	_ "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 type grpcLockoutEditor struct {
@@ -28,22 +29,39 @@ type grpcLockoutEditor struct {
 	committed bool
 }
 
+func (e *grpcLockoutEditor) EnableDeltaTracking()                    {}
 func (e *grpcLockoutEditor) SetValue([]string, string, string) error { return nil }
 func (e *grpcLockoutEditor) DeleteByPath([]string) error             { return nil }
 func (e *grpcLockoutEditor) Diff() string                            { return "+change\n" }
-func (e *grpcLockoutEditor) Save() ([]string, error) {
+func (e *grpcLockoutEditor) CommitDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) ([]string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return nil, err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return nil, err
+	}
 	e.committed = true
 	return nil, nil
 }
-func (e *grpcLockoutEditor) StageCandidate(time.Time) (string, string, []string, error) {
+func (e *grpcLockoutEditor) StageDeltaCandidate(_ time.Time, origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", nil, err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return "", "", nil, err
+	}
 	e.committed = true
 	return "", "v1", nil, nil
 }
-func (e *grpcLockoutEditor) MarkCommittedContent(string) error   { return nil }
-func (e *grpcLockoutEditor) RestoreOriginalContent(string) error { return nil }
-func (e *grpcLockoutEditor) Discard() error                      { return nil }
-func (e *grpcLockoutEditor) OriginalContent() string             { return "" }
-func (e *grpcLockoutEditor) WorkingContent() string              { return "" }
+func (e *grpcLockoutEditor) ClearCandidate() error             { return nil }
+func (e *grpcLockoutEditor) MarkCommittedContent(string) error { return nil }
+func (e *grpcLockoutEditor) Discard() error                    { return nil }
+func (e *grpcLockoutEditor) OriginalContent() string           { return "" }
+func (e *grpcLockoutEditor) WorkingContent() string            { return "" }
 func (e *grpcLockoutEditor) LockoutConfigMaps() (map[string]any, map[string]any, error) {
 	return e.previous, e.candidate, nil
 }

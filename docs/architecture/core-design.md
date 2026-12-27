@@ -5085,7 +5085,7 @@ Cross-component coupling follows a strict hierarchy:
 |-----------|-----------------------------------|
 | aaa | config, config/loginservice, plugin/registry |
 | ai | command, plugin, plugin/dispatch (always-on zero-Fantasy seam; default-on `ze_ai` gate `internal/component/ai/runner` imports `ai` and `charm.land/fantasy`) |
-| api | aaa, audit, command, config, config/confirm, config/loginservice, config/yang, plugin |
+| api | aaa, audit, cli/contract, command, config, config/confirm, config/loginservice, config/yang, plugin |
 | authz | aaa, config/yang (schema registration) |
 | bgp | config, plugin, plugin/busgraph, plugin/dispatch (no cli, ssh, web, iface) |
 | cli | audit, command, config, plugin/dispatch |
