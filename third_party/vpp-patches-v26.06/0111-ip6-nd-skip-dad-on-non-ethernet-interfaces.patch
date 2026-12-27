@@ -1,0 +1,65 @@
+From: Ze contributors
+Subject: [PATCH] ip6-nd: skip IPv6 DAD on non-Ethernet interfaces
+
+Type: fix
+
+In VPP v26.06, create_dad_ns_buffer (src/vnet/ip6-nd/ip6_dad.c) calls
+ethernet_build_rewrite and send_dad_ns enqueues the buffer directly to
+hi->output_node_index without setting vnet_buffer(b)->ip.adj_index[VLIB_TX]
+(which stays ADJ_INDEX_INVALID = ~0).
+
+When IPv6 DAD is enabled and an IPv6 address (including the fe80:: link-local
+address synced from Linux when an LCP TUN device comes up) is added to a
+non-Ethernet interface such as an L3 GRE tunnel (gre0), send_dad_ns dispatches
+into adj_l2_midchain_node_fn with adj_index == ~0, triggering a SIGSEGV.
+
+Skip IPv6 DAD on non-Ethernet interfaces in both ip6_dad_start (immediately
+reporting IP6_DAD_STATE_PREFERRED without installing a DAD entry or building an
+Ethernet NS) and send_dad_ns as defense in depth. Ethernet and TAP interfaces
+keep unchanged RFC 4862 DAD behavior.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/vnet/ip6-nd/ip6_dad.c b/src/vnet/ip6-nd/ip6_dad.c
+--- a/src/vnet/ip6-nd/ip6_dad.c
++++ b/src/vnet/ip6-nd/ip6_dad.c
+@@ -138,6 +138,12 @@ send_dad_ns (vlib_main_t *vm, ip6_dad_entry_t *entry)
+   ASSERT (vm->thread_index == 0); /* Main thread only */
+ 
+   hi = vnet_get_sup_hw_interface (vnm, entry->sw_if_index);
++  if (!ethernet_get_interface (&ethernet_main, hi->hw_if_index))
++    {
++      DAD_DBG ("Skipping DAD NS for %U on non-Ethernet sw_if_index %u", format_ip6_address,
++               &entry->address, entry->sw_if_index);
++      return;
++    }
+ 
+   /* Create a fresh NS buffer */
+   bi = create_dad_ns_buffer (vm, entry);
+@@ -389,6 +395,22 @@ ip6_dad_start (u32 sw_if_index, const ip6_address_t *address, u8 address_length)
+       return NULL;
+     }
+ 
++  /* Skip DAD on non-Ethernet interfaces (e.g. L3 GRE, IPIP, WireGuard):
++   * create_dad_ns_buffer builds an Ethernet rewrite and sends to
++   * hi->output_node_index without setting ip.adj_index[VLIB_TX], which
++   * crashes midchain tunnel output nodes (adj_l2_midchain_node_fn). */
++  {
++    vnet_main_t *vnm = vnet_get_main ();
++    vnet_hw_interface_t *hi = vnet_get_sup_hw_interface (vnm, sw_if_index);
++    if (!ethernet_get_interface (&ethernet_main, hi->hw_if_index))
++      {
++        DAD_DBG ("Skipping DAD for %U on non-Ethernet sw_if_index %u", format_ip6_address,
++                 address, sw_if_index);
++        ip6_dad_send_event (sw_if_index, address, IP6_DAD_STATE_PREFERRED, 0, 0);
++        return NULL;
++      }
++  }
++
+   /* Check if DAD already in progress for this address */
+   if (find_dad_entry (sw_if_index, address))
+     return clib_error_return (0, "DAD already in progress for %U", format_ip6_address, address);

@@ -32,6 +32,7 @@ them.
 | 0108 (Ze) | Keep addresses, neighbors and routes when linux-cp cannot read the complete kernel state again, and repeat the read |
 | 0109 (Ze) | Match protocol and L4 ports on inbound BYPASS and DISCARD entries in priority order, classify RFC 3948 UDP 4500 packets, and exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl` |
 | 0110 (Ze) | Update the outer IPv4 header checksum with `outer->flags_and_fragment_offset` (not `outer->tos`) in `tunnel_encap_fixup_4o4_w_chksum` when copying the DF bit |
+| 0111 (Ze) | Skip IPv6 DAD NS transmission on non-Ethernet interfaces (`src/vnet/ip6-nd/ip6_dad.c`), preventing `adj_l2_midchain_node_fn` SIGSEGV on L3 tunnels |
 | `ze/0100` (Ze) | Add a lab-only regression of control binding validation (`test pppoe cp-binding`), leaving the binding producer unchanged |
 | `ze/0101` (Ze) | Validate control binding software indices and refuse deletion unless both mappings identify the exact pair |
 | `ze/0102` (Ze) | Exercise the three receive lanes and control dispatch through the native graph (`test pppoe receive-bounds`) |
@@ -161,6 +162,22 @@ inner IPv4 header carried DF=1.
 
 With the patch, `ip_csum_update` receives `outer->flags_and_fragment_offset` as
 the new value so the outer IPv4 header checksum stays valid when DF is copied.
+
+## What 0111 changes
+
+`create_dad_ns_buffer` and `send_dad_ns` (`src/vnet/ip6-nd/ip6_dad.c`) assume
+every interface is Ethernet: `create_dad_ns_buffer` calls
+`ethernet_build_rewrite` and `send_dad_ns` enqueues the buffer directly to
+`hi->output_node_index` without populating `vnet_buffer(b)->ip.adj_index[VLIB_TX]`.
+When `ip6_dad` is enabled and an IPv6 address (including Linux's auto-configured
+`fe80::` link-local synced across an LCP TUN pair) is added to a non-Ethernet L3
+tunnel such as `gre0`, `adj_l2_midchain_node_fn` reads `ADJ_INDEX_INVALID` (`~0`)
+and crashes with `SIGSEGV`.
+
+With the patch, `ip6_dad_start` checks `ethernet_get_interface` on the super
+hardware interface and skips DAD on non-Ethernet interfaces, emitting
+`IP6_DAD_STATE_PREFERRED` immediately; `send_dad_ns` repeats the check as
+defense in depth. Ethernet and TAP interfaces retain full RFC 4862 DAD.
 
 ## Building and using it
 
