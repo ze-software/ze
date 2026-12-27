@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | VPP IPsec activation/readback is an additional backend capability; retain the recorded permission to release XFRM-only and existing safe refusals. |
 | Scope | protocol, cli |
 | Depends | - |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Owner | IKE component, VPP dataplane readback |
 | Updated | 2026-12-27 |
@@ -330,9 +330,9 @@ No external wire protocol, YANG schema, RPC wire method name, or JSON key name i
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|------------|---------------------------------|----------|--------------|--------|
-| A-1 | VPP v26.06 (`ze-vpp-deployment`) accepts vendored GoVPP v0.13.0 `IpsecSaV5Dump` (`ipsec_sa_v5_dump`), `IpsecSpdsDump`, and `IpsecSpdDump` CRCs and returns `IpsecSaV5Details` with valid `AntiReplayWindowSize` and `StatIndex` | Read `src/vnet/ipsec/ipsec.api` (`ipsec_sa_v5_details`) and `src/vnet/ipsec/ipsec_api.c` (`send_ipsec_sa_v5_details`) at pinned `c3200b88dc` and matching types in `vendor/go.fd.io/govpp/binapi/ipsec/ipsec.ba.go` | If `ipsec_sa_v5_dump` CRC differs on v26.06, fall back to `IpsecSaV3Dump` and mark `ReplayWindowUnknown: true` (never emitting bitmap as size) | Live real-VPP v26.06 run (`./le test deployment vpp scenario ipsec`, `TestVPPRealCleartextProbe`) | unvalidated |
-| A-2 | VPP v26.06 exports `/net/ipsec/sa` in `/run/vpp/stats.sock` as `adapter.CombinedCounterStat` indexed by `IpsecSaV5Details.StatIndex`, and `statsclient.StatsClient.DumpStats("^/net/ipsec/sa$")` reads exact packet and byte counts matching `vppctl show ipsec sa` after ESP decryption | Read `src/vnet/ipsec/ipsec_sa.c` (`ipsec_sa_counters`, `.stat_segment_name = "/net/ipsec/sa"`) and `vendor/go.fd.io/govpp/adapter/stats_api.go` (`CombinedCounterStat`, `ReduceCombinedCounterStatIndex`) | If `/net/ipsec/sa` is absent or differently typed on live v26.06, diagnose exact stat entry name/type in `DumpStats` and adjust | Live real-VPP v26.06 run after injecting AES-256-GCM ESP frames and comparing `ListSAs(0)` counters against `vppctl show ipsec sa` | unvalidated |
-| A-3 | `ze-vpp-deployment` starts VPP with `statseg { socket-name /run/vpp/stats.sock }` accessible to `TestVPPRealCleartextProbe` when `VPPManager` connects | Verified `internal/le/test/deployment/vppifacescenarios.go` (`vppIfaceVPPConfig`), `vppevidencescenarios.go`, and `vpp_real_integration_test.go` (`connectRealVPP`, `SocketPath: "/run/vpp/stats.sock"`) | Configure `statseg` socket in the `ipsec` evidence VPP container startup if missing | Live `./le test deployment vpp scenario ipsec` run on `Rex Claude` | unvalidated |
+| A-1 | VPP v26.06 (`ze-vpp-deployment`) accepts vendored GoVPP v0.13.0 `IpsecSaV5Dump` (`ipsec_sa_v5_dump`), `IpsecSpdsDump`, and `IpsecSpdDump` CRCs and returns `IpsecSaV5Details` with valid `AntiReplayWindowSize` and `StatIndex` | Read `src/vnet/ipsec/ipsec.api` (`ipsec_sa_v5_details`) and `src/vnet/ipsec/ipsec_api.c` (`send_ipsec_sa_v5_details`) at pinned `c3200b88dc` and matching types in `vendor/go.fd.io/govpp/binapi/ipsec/ipsec.ba.go` | If `ipsec_sa_v5_dump` CRC differs on v26.06, fall back to `IpsecSaV3Dump` and mark `ReplayWindowUnknown: true` (never emitting bitmap as size) | Live real-VPP v26.06 run on `Rex Claude` (`./le test deployment vpp scenario ipsec`, commit `c510cdaa10`, `E_VPP_GREEN=0`, `TestVPPRealReadbackProbe`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`) | confirmed |
+| A-2 | VPP v26.06 exports `/net/ipsec/sa` in `/run/vpp/stats.sock` as `adapter.CombinedCounterStat` indexed by `IpsecSaV5Details.StatIndex`, and `statsclient.StatsClient.DumpStats("^/net/ipsec/sa$")` reads exact packet and byte counts matching `vppctl show ipsec sa` after ESP decryption | Read `src/vnet/ipsec/ipsec_sa.c` (`ipsec_sa_counters`, `.stat_segment_name = "/net/ipsec/sa"`) and `vendor/go.fd.io/govpp/adapter/stats_api.go` (`CombinedCounterStat`, `ReduceCombinedCounterStatIndex`) | If `/net/ipsec/sa` is absent or differently typed on live v26.06, diagnose exact stat entry name/type in `DumpStats` and adjust | Live real-VPP v26.06 run on `Rex Claude` (`./le test deployment vpp scenario ipsec`, commit `c510cdaa10`, `probe-readback`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`, untouched foreign SA `0`/`0`) | confirmed |
+| A-3 | `ze-vpp-deployment` starts VPP with `statseg { socket-name /run/vpp/stats.sock }` accessible to `TestVPPRealReadbackProbe` when `VPPManager` connects | Verified `internal/le/test/deployment/vppifacescenarios.go` (`vppIfaceVPPConfig`), `vppevidencescenarios.go`, and `vpp_real_integration_test.go` (`connectRealVPP`, `SocketPath: "/run/vpp/stats.sock"`) | Configure `statseg` socket in the `ipsec` evidence VPP container startup if missing | Live `./le test deployment vpp scenario ipsec` run on `Rex Claude` (commit `c510cdaa10`, `E_VPP_GREEN=0`, `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -387,13 +387,13 @@ No external wire protocol, YANG schema, RPC wire method name, or JSON key name i
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestIPsecSACountersForGeneration` (`internal/component/vpp/runtime_stats_ipsec_test.go`) | Reduces multi-worker `CombinedCounterStat` for `/net/ipsec/sa`, refuses missing/wrong-type stat entry, retired generation, closed lease, and wrong API owner | |
-| `TestVPPListSAsMapsFieldsAndCounters` (`internal/component/ike/dataplane/vpp_readback_test.go`) | AC-1, AC-2, AC-5: maps `IpsecSaV5Details` (AEAD/CBC, in/out, tunnel/transport, `AntiReplayWindowSize`, tunnel DF/DSCP options, `LimitsUnknown: true`, `IfID: 0`), attaches `/net/ipsec/sa` counters, zeroes key bytes, refuses `ifID != 0`, handles empty SAD | |
-| `TestVPPListSAsFailsClosedOnErrors` (`internal/component/ike/dataplane/vpp_readback_test.go`) | AC-6: API dump error, stats error, out-of-bounds `StatIndex`, generation change mid-read, unknown proto | |
-| `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` (`internal/component/ike/dataplane/vpp_readback_test.go`) | AC-3, AC-6: enumerates Ze + foreign + unbound SPDs, joins `Owner`/`Role`/`SPDLabel`, inverts inbound local/remote + priority + proto `255 -> 0`, preserves non-CIDR IP ranges, non-exact port ranges, `RESOLVE`, and absent-SA PROTECT; rejects inverted ranges / family mismatch / unknown action | |
-| `TestVPPRangeToCIDRAndPortRangeBoundary` (`internal/component/ike/dataplane/vpp_readback_test.go`) | Boundary tests for IPv4/IPv6 CIDR vs non-CIDR ranges (`/0`, `/32`, `/128`, adjacent non-aligned, inverted) and port ranges (`0..65535`, `0..0`, `65535..65535`, `1000..2000`, inverted) | |
-| `TestShowDataplaneVPPReadbackSA` & `TestShowDataplaneVPPReadbackPolicy` & `TestShowDataplaneVPPDriftAndCounters` (`internal/component/ike/cmd/show_dataplane_vpp_test.go`) | AC-4, AC-5, AC-6: full public handlers over `vppBackend`, SPI filter, null limits/counters, zero key leakage in JSON, VPP error text without XFRM netlink causes, `sad_id`/`stat_index` reuse survival | |
-| `TestMetricsVPPReadback` (`internal/component/ike/engine/metrics_vpp_test.go`) | AC-4, AC-6: `publishDataplaneGauges` publishes `if_id="0"` SA count and peer drift on VPP readback success and clears both families on VPP readback failure | |
+| `TestIPsecSACountersForGeneration` (`internal/component/vpp/runtime_stats_ipsec_test.go`) | Reduces multi-worker `CombinedCounterStat` for `/net/ipsec/sa`, refuses missing/wrong-type stat entry, retired generation, closed lease, and wrong API owner | PASS |
+| `TestVPPListSAsMapsFieldsAndCounters` (`internal/component/ike/dataplane/vpp_readback_test.go`) | AC-1, AC-2, AC-5: maps `IpsecSaV5Details` (AEAD/CBC, in/out, tunnel/transport, `AntiReplayWindowSize`, tunnel DF/DSCP options, `LimitsUnknown: true`, `IfID: 0`), attaches `/net/ipsec/sa` counters, zeroes key bytes, refuses `ifID != 0`, handles empty SAD | PASS |
+| `TestVPPListSAsFailsClosedOnErrors` (`internal/component/ike/dataplane/vpp_readback_test.go`) | AC-6: API dump error, stats error, out-of-bounds `StatIndex`, generation change mid-read, unknown proto | PASS |
+| `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` (`internal/component/ike/dataplane/vpp_readback_test.go`) | AC-3, AC-6: enumerates Ze + foreign + unbound SPDs, joins `Owner`/`Role`/`SPDLabel`, inverts inbound local/remote + priority + proto `255 -> 0`, preserves non-CIDR IP ranges, non-exact port ranges, `RESOLVE`, and absent-SA PROTECT; rejects inverted ranges / family mismatch / unknown action | PASS |
+| `TestVPPRangeToCIDRAndPortRangeBoundary` (`internal/component/ike/dataplane/vpp_readback_test.go`) | Boundary tests for IPv4/IPv6 CIDR vs non-CIDR ranges (`/0`, `/32`, `/128`, adjacent non-aligned, inverted) and port ranges (`0..65535`, `0..0`, `65535..65535`, `1000..2000`, inverted) | PASS |
+| `TestShowDataplaneVPPReadbackSA` & `TestShowDataplaneVPPReadbackPolicy` & `TestShowDataplaneVPPDriftAndCounters` (`internal/component/ike/cmd/show_dataplane_vpp_test.go`) | AC-4, AC-5, AC-6: full public handlers over `vppBackend`, SPI filter, null limits/counters, zero key leakage in JSON, VPP error text without XFRM netlink causes, `sad_id`/`stat_index` reuse survival | PASS |
+| `TestMetricsVPPReadback` (`internal/component/ike/engine/metrics_vpp_test.go`) | AC-4, AC-6: `publishDataplaneGauges` publishes `if_id="0"` SA count and peer drift on VPP readback success and clears both families on VPP readback failure | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -406,12 +406,12 @@ No external wire protocol, YANG schema, RPC wire method name, or JSON key name i
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `TestVPPRealCleartextProbe` (extended readback checks) | `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` + `./le test deployment vpp scenario ipsec` | Live real VPP v26.06 SAD/SPD readback, `/net/ipsec/sa` live counters after real ESP decryption, foreign SA/SPD, non-CIDR range, absent-SA PROTECT, and zero key leakage | |
+| `TestVPPRealReadbackProbe` (`probe-readback` in `runCleartextProbe`) | `internal/component/ike/dataplane/vpp_real_readback_integration_test.go` + `./le test deployment vpp scenario ipsec` | Live real VPP v26.06 SAD/SPD readback, `/net/ipsec/sa` live counters after real ESP decryption (`readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`), foreign SA/SPD, IPv4 + IPv6 non-CIDR ranges, TCP port range, foreign linked PROTECT, and zero key leakage. Live VPP v26.06 `ipsec_add_del_policy` enforces `ipsec_sa_find_and_lock` (-11) on absent-SA `PROTECT` add and returns `UNIMPLEMENTED` (-9) on `RESOLVE` add; absent-SA `PROTECT` resilience and `RESOLVE` decoding remain unit-tested in `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` | PASS |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `ipsec` (`./le test deployment vpp scenario ipsec`) | `internal/le/test/deployment/` | Real patched VPP v26.06 (`ze-vpp-deployment`) | End-to-end GoVPP `IpsecSaV5Dump`, `IpsecSpdsDump`, `IpsecSpdDump`, and `/net/ipsec/sa` stats-segment readback against live VPP v26.06 | |
+| `ipsec` (`./le test deployment vpp scenario ipsec`) | `internal/le/test/deployment/` | Real patched VPP v26.06 (`ze-vpp-deployment`) | End-to-end GoVPP `IpsecSaV5Dump`, `IpsecSpdsDump`, `IpsecSpdDump`, and `/net/ipsec/sa` stats-segment readback against live VPP v26.06 (`E_VPP_GREEN=0` at commit `c510cdaa10`, `probe-readback`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`) | PASS |
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -569,37 +569,231 @@ none — every representation, fail-closed, process-witness, and lossless-readba
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| Generation-bound `/net/ipsec/sa` stats reader | `./le test unit pkg path ./internal/component/vpp/` |
-| `vppBackend.ListSAs` and `vppBackend.ListPolicies` | `./le test unit pkg path ./internal/component/ike/dataplane/` |
-| Public handlers (`show_dataplane.go`, `show_ipsec.go`) and metrics VPP coverage | `./le test unit pkg path ./internal/component/ike/cmd/` + `./le test unit pkg path ./internal/component/ike/engine/` |
-| Live real-VPP v26.06 readback proof | `./le test deployment vpp scenario ipsec` on `Rex Claude` (patched green, upstream red) |
-| Architecture docs updated | `./le doc check all` (zero findings on spec files) |
+| Generation-bound `/net/ipsec/sa` stats reader | `./le test unit pkg path ./internal/component/vpp/` (PASS on macOS `-race` and Linux `-race`) |
+| `vppBackend.ListSAs` and `vppBackend.ListPolicies` | `./le test unit pkg path ./internal/component/ike/dataplane/` + `go test -race -tags ze_vpp ./internal/component/ike/dataplane/` (PASS on macOS and Linux) |
+| Public handlers (`show_dataplane.go`, `show_ipsec.go`) and metrics VPP coverage | `./le test unit pkg path ./internal/component/ike/cmd/` + `./le test unit pkg path ./internal/component/ike/engine/` (PASS on macOS `-race` and Linux `-race`) |
+| Live real-VPP v26.06 readback proof | `./le test deployment vpp scenario ipsec` on `Rex Claude` at `c510cdaa10` (`E_VPP_GREEN=0`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`; upstream `E_VPP_RED=1`) |
+| Architecture docs updated | `./le doc check all` (zero findings on spec files; `./le doc ste check`: `OK -- no habit grew in 3 changed document(s)`) |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|------------------|
-| Key material leakage (O-4, R-3) | `CryptoKey.Data` and `IntegrityKey.Data` zeroed immediately via `clear`; never copied into `SAInfo`, logs, errors, or JSON |
-| Untrusted VPP reply bounds | Validate `CryptoKey.Length <= 128`, `IntegrityKey.Length <= 128`, `StatIndex < len(counters)`, IP family match, `start <= stop`, known proto/action enums before returning |
-| Stats segment process custody | `/net/ipsec/sa` reads strictly via pinned `runtimeStats` lease with `checkGeneration()` |
-| Fail-closed on partial/error read | Any mid-stream API error, generation change, or missing stat index returns error and never partial slice |
+| Key material leakage (O-4, R-3) | Verified: `dumpRawSAs` and `dumpSADLinksLocked` (`internal/component/ike/dataplane/vpp_readback.go`) call `clear(details.Entry.CryptoKey.Data)` and `clear(details.Entry.IntegrityKey.Data)` before every branch/return; proven in `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPListSAsFailsClosedOnErrors`, `TestShowDataplaneVPPReadbackSA`, and live `TestVPPRealReadbackProbe` (`assertReadbackNoKeyLeak`) |
+| Untrusted VPP reply bounds | Verified: `saInfoFromVPP` rejects `cryptoKeyLen > 128`, `integKeyLen > 128`, unknown proto/crypto/integ enums, and `dscp > 63`; `ListSAs` rejects `uint64(statIdx) >= uint64(len(counters))`; `vppRangeToCIDR` and `vppPortRangeToMatch` reject inverted ranges, mixed/unknown AFs, and unknown SPD actions |
+| Stats segment process custody | Verified: `IPsecSACountersForGeneration` (`internal/component/vpp/runtime_stats_ipsec.go`) routes exclusively through `statsForGeneration` + `runtimeStats.mu` + `checkGeneration()` (which verifies both API generation and pidfd stats process witness) before and after `DumpStats("^/net/ipsec/sa$")` |
+| Fail-closed on partial/error read | Verified: any API stream error, decode error, stats error, missing/duplicate/wrong-type `/net/ipsec/sa` stat, out-of-bounds `StatIndex`, or mid-read generation change returns `nil, err` wrapping `ErrVPPRead` (never a partial slice or fabricated zero) |
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`e19cee69ea`) — Generation-bound VPP `/net/ipsec/sa` stats reader:**
+  - Retained the already-pinned `adapter.StatsAPI` handle on `processStatsConnection` (`internal/component/vpp/stats_conn.go`, `process_transport.go`, `DumpStats`).
+  - Added `CombinedCounter`, `rawStatsDumper`, `IPsecSACountersForGeneration`, `runtimeStats.ipsecSACounters`, and `reduceCombinedCounters` (`internal/component/vpp/runtime_stats_ipsec.go`) summing per-worker `CombinedCounterStat` vectors for `^/net/ipsec/sa$` under `runtimeStats.mu` with before/after `checkGeneration()` enforcement.
+  - Added unit suite `TestIPsecSACountersForGeneration` (`internal/component/vpp/runtime_stats_ipsec_test.go`).
+- **Phase 2 (`372a25a89e`) — Shared dataplane inspection extensions and `vppBackend.ListSAs` / `ListPolicies`:**
+  - Extended `SAInfo` with `CountersUnknown` and `LimitsUnknown`, `PolicyInfo` with `SrcRange`, `DstRange`, `SrcPortRange`, `DstPortRange`, and `SPDLabel`, `SPAction` with `SPActionResolve`, and added `ErrVPPRead` and shared `encAlgNull` (`internal/component/ike/dataplane/dataplane.go`).
+  - Updated `PolicyInfo.SPDName` (`policy_role.go`) so `SPDLabel` precedes `IfID == 0` (leaving `PerSocket` first and XFRM byte-identical); rejected `SPActionResolve` on XFRM and VPP install paths (`xfrm_linux.go`, `xfrm_forward_default_linux.go`, `vpp_policy.go`).
+  - Tracked Ze's installation metadata (`vppSPDEntryMeta`, `b.spdMeta`, cleaned on `forgetSPDEntry`/`Close`) in `vpp.go` and `vpp_policy.go`.
+  - Implemented `vppBackend.ListSAs` (`IpsecSaV5Dump` + `vpp.IPsecSACountersForGeneration` with `b.mu` released across stats, immediate `clear()` key zeroing, `IfID: 0`, `LimitsUnknown: true`, `ifID != 0` refused with `ErrNotSupported`) and `vppBackend.ListPolicies` (`IpsecSpdsDump` + `IpsecSaV5Dump` + `IpsecSpdDump(id, ~0)` across all SPDs, lossless `vppRangeToCIDR` and `vppPortRangeToMatch`, `SPActionResolve`, absent-SA `PROTECT` retention, metadata join) in `internal/component/ike/dataplane/vpp_readback.go`.
+  - Added unit suites `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPListSAsFailsClosedOnErrors`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`, and `TestVPPRangeToCIDRAndPortRangeBoundary` (`vpp_readback_test.go`).
+- **Phase 3 (`c2eb3c86f4`) — Public command handlers, counter joins, drift, and metrics tests:**
+  - Updated `show_dataplane.go` (`saInfoRow`, `policyInfoToMap`, `policyInfoRow`, `prefixOrRangeString`, `portOrRangeString`, `policyActionName`, `dataplaneReadError`) to render `null` for `CountersUnknown`/`LimitsUnknown`, render verbatim ranges and `"resolve"`, and format `ErrVPPRead` with VPP cause/fix without invoking Linux XFRM netlink classification.
+  - Updated `show_ipsec.go` (`sadCounters.lookup`, `sadCounters.countersUnknown`, `addChildCounters`) so `CountersUnknown` renders null counters and `counters-known: false`, and handled `SPActionResolve` in `spdActionName` (`internal/component/ike/engine/spd_policy.go`).
+  - Added `TestShowDataplaneVPPReadbackSA`, `TestShowDataplaneVPPReadbackPolicy`, `TestShowDataplaneVPPDriftAndCounters` (`show_dataplane_vpp_test.go`), and `TestMetricsVPPReadback` (`metrics_vpp_test.go`).
+- **Phase 4a (`2efcd361cb`, `03d3e9971b`, `c510cdaa10`) — Live real-VPP v26.06 readback proof:**
+  - Added `TestVPPRealReadbackProbe` (`internal/component/ike/dataplane/vpp_real_readback_integration_test.go`) and wired `runReadbackProbe` / `parseReadbackProbe` into `runCleartextProbe` (`internal/le/test/deployment/vppevidencecleartext.go`) under `./le test deployment vpp scenario ipsec`.
+  - Verified live on `Rex Claude` at `c510cdaa10` (`E_VPP_GREEN=0`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`; upstream `ligato/vpp-base:26.06-release` `E_VPP_RED=1`).
+- **Phase 4b (`aaea30445e` + closure doc fix) — Architecture documentation & citer cleanup:**
+  - Updated `docs/architecture/ike/ipsec-dataplane-inspection.md` (all four departed sections + VPP readback sources), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`## Facts` rows and the VPP backend readback summary paragraph), and `docs/architecture/testing/interop.md` (`probe-readback` row and anchors).
+  - Updated `plan/post-release/features/spec-ike-dpd-demand-driven.md` (Demand-driven DPD background and Blast Radius) to clear live file-path citations before spec removal.
+
+### Bugs Found/Fixed
+- Live VPP v26.06 probe iteration (`03d3e9971b`, `c510cdaa10`): live VPP `ipsec_add_del_policy` enforces `ipsec_sa_find_and_lock` (-11) on absent-SA `PROTECT` add and returns `VNET_API_ERROR_UNIMPLEMENTED` (-9) on `RESOLVE` add; recorded as a verified VPP v26.06 fact in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, replaced the live probe's foreign entries with linked foreign `PROTECT` + inbound IPv6 non-CIDR `DISCARD`, and kept absent-SA `PROTECT` and `RESOLVE` decoding proven in unit tests (`TestVPPListPoliciesMapsAllSPDsAndForeignRanges`).
+- Closure Step 4 documentation audit: found stale claim and moved anchors in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (VPP backend summary paragraph before `## Vendored netlink library patch`) still claiming VPP `ListSAs`/`ListPolicies` return `ErrNotSupported`; repaired in this closure commit.
+
+### Documentation Updates
+- `docs/architecture/ike/ipsec-dataplane-inspection.md` (`aaea30445e`): updated overview, `SPActionResolve`, `ErrVPPRead`, `/net/ipsec/sa` stats and `LimitsUnknown`/`CountersUnknown`, VPP tunnel options, non-CIDR/port ranges, and `SPDLabel` (`<!-- source: internal/component/ike/dataplane/vpp_readback.go -- ListSAs, ListPolicies, dumpRawSAs, saInfoFromVPP, vppTunnelOptionsFromVPP, vppSPDActionFromVPP, vppRangeToCIDR, vppPortRangeToMatch, policyInfoFromVPP, vppForeignSPDLabel -->`, `<!-- source: internal/component/vpp/runtime_stats_ipsec.go -- IPsecSACountersForGeneration -->`, `<!-- source: internal/component/ike/dataplane/vpp_real_readback_integration_test.go -- TestVPPRealReadbackProbe -->`, `<!-- source: internal/component/ike/dataplane/dataplane.go -- ErrVPPRead, SPActionResolve -->`, `<!-- source: internal/component/ike/cmd/show_dataplane.go -- prefixOrRangeString, portOrRangeString, policyActionName, saInfoRow -->`).
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`df14138143`, `aaea30445e`, closure commit A): verified `## Facts` rows for `ipsec_sa_v5_dump`/`/net/ipsec/sa` and `ipsec_add_del_policy`, and updated VPP readback summary + anchors (`<!-- source: internal/component/ike/dataplane/vpp.go -- firstFreeSadID -->`, `<!-- source: internal/component/ike/dataplane/vpp_readback.go -- ListSAs, ListPolicies -->`, `<!-- source: internal/component/vpp/runtime_stats_ipsec.go -- IPsecSACountersForGeneration -->`).
+- `docs/architecture/testing/interop.md` (`aaea30445e`): added `probe-readback` row and anchors (`<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runReadbackProbe, parseReadbackProbe -->`, `<!-- source: internal/component/ike/dataplane/vpp_real_readback_integration_test.go -- TestVPPRealReadbackProbe -->`).
+- `./le doc check all`: zero findings in any spec-touched doc (only pre-existing sandbox `../wiki` & `../gh-pages` stat permission errors and two unrelated `plan/journal/` capture entries).
+- `./le doc ste check` on the 3 updated docs (run by main thread): `ste check: OK -- no habit grew in 3 changed document(s)`.
+- Public pages: `no-news` applies — `docs/guide/ipsec.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md`, `docs/comparison.md`, `features/ikev2-engine.md`, `features/ipsec-mobike.md`, and `website/` were searched (`git grep`) and read against source; VPP IPsec remains unselectable by operators until `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands, and Linux XFRM command output is byte-identical. Wiki check owed to main thread (`./le doc pages list spec ipsec-vpp-dataplane-readback` outside sandbox); none of the edited pages are operator guides synced to wiki.
+
+### Deviations from Plan
+- Separated the live real-VPP readback test into its own `ze_vpp && integration` test `TestVPPRealReadbackProbe` (`internal/component/ike/dataplane/vpp_real_readback_integration_test.go`) invoked from `runCleartextProbe` via `runReadbackProbe`, rather than growing `TestVPPRealCleartextProbe` inline, so readback runs cleanly after real ESP decryption has already incremented `/net/ipsec/sa` counters.
+- Because live VPP v26.06 `ipsec_add_del_policy` enforces `ipsec_sa_find_and_lock` (-11) on absent-SA `PROTECT` add and returns `UNIMPLEMENTED` (-9) on `RESOLVE` add, the live probe verifies linked foreign `PROTECT`, IPv4 non-CIDR + TCP port range `BYPASS`, and inbound IPv6 non-CIDR `DISCARD`, while absent-SA `PROTECT` and `RESOLVE` readback decoding remain covered by unit test `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 4b updated `ipsec-dataplane-inspection.md` and `ipsec-8-ikev2-child-xfrm.md` Facts table, leaving the earlier VPP backend summary paragraph in `ipsec-8-ikev2-child-xfrm.md` stating VPP `ListSAs`/`ListPolicies` return `ErrNotSupported` with stale anchors to `vpp.go`/`vpp_policy.go` | `ListSAs` and `ListPolicies` now live in `vpp_readback.go` and implement VPP SAD/SPD readback | Closure Step 4 `git grep` for `source:` anchors pointing at changed files | Repaired `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` VPP readback summary and source anchors in closure Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| O-1: Enumerate all VPP SAs and policies (Ze + foreign), empty slice on empty VPP | Done | `internal/component/ike/dataplane/vpp_readback.go`, `ListSAs`, `ListPolicies` | Verified by unit tests and live VPP v26.06 (`sas=5 policies=21`) |
+| O-2: Shared public commands (`show vpn ipsec dataplane sa` + `spi`, `policy`) expose VPP records | Done | `internal/component/ike/cmd/show_dataplane.go`, `handleShowVPNIPsecDataplaneSA`, `handleShowVPNIPsecDataplanePolicy`, `saInfoRow`, `policyInfoRow` | Verified by `TestShowDataplaneVPPReadbackSA` and `TestShowDataplaneVPPReadbackPolicy` |
+| O-3: Drift, health, SA counters, and metrics consume VPP readback with distinct missing/error/zero states | Done | `internal/component/ike/cmd/show_ipsec.go`, `sadCounters.lookup`, `addChildCounters`; `internal/component/ike/engine/health_drift.go`, `ObserveDataplane`; `metrics.go`, `publishDataplaneGauges` | Verified by `TestShowDataplaneVPPDriftAndCounters` and `TestMetricsVPPReadback` |
+| O-4: Key material never reaches public records, JSON, logs, or errors | Done | `internal/component/ike/dataplane/vpp_readback.go`, `dumpRawSAs`, `dumpSADLinksLocked` | Immediate `clear()` on every reply; verified in unit tests and live `assertReadbackNoKeyLeak` |
+| O-5: Explicit unsupported/unknown semantics; never invent zeros, limits, ifIDs, ownership, or timestamps | Done | `internal/component/ike/dataplane/vpp_readback.go`, `ListSAs`, `saInfoFromVPP`; `show_dataplane.go`, `saInfoRow` | `ifID != 0` -> `ErrNotSupported`; `LimitsUnknown: true` -> `null`; `IfID: 0`; zero timestamps -> `""` |
+| O-6: Preserve API/dump/stats/generation failures; never partial table or stale clean metrics | Done | `internal/component/vpp/runtime_stats_ipsec.go`, `IPsecSACountersForGeneration`; `vpp_readback.go`, `ListSAs`, `ListPolicies`; `show_dataplane.go`, `dataplaneReadError` | All error paths return `nil, err` wrapping `ErrVPPRead`; gauges clear all series |
+| O-7: Losslessly preserve foreign ranges and `RESOLVE` without widening, substituting, or omitting | Done | `internal/component/ike/dataplane/vpp_readback.go`, `vppRangeToCIDR`, `vppPortRangeToMatch`, `vppSPDActionFromVPP` | Non-CIDR IPv4/IPv6 ranges, port ranges, and `SPActionResolve` preserved verbatim |
+| O-8: Preserve observation contract, `SAIdentity` joins across rekey/reuse, and absent-SA `PROTECT` visibility | Done | `internal/component/ike/dataplane/vpp_readback.go`, `policyInfoFromVPP`; `show_dataplane_vpp_test.go`, `TestShowDataplaneVPPDriftAndCounters` | `SAIdentity{SPI, Dst, Proto, IfID: 0}` joins across reuse; absent-SA `PROTECT` retained |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPRealReadbackProbe` | Ze + foreign SAs, AEAD/CBC+HMAC, in/out, tunnel/transport, `AntiReplayWindowSize`, tunnel options, `/net/ipsec/sa` counters, `LimitsUnknown: true`, `IfID: 0`, empty SAD |
+| AC-2 | Done | `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPRealReadbackProbe` (`ListSAs(1)`) | Returns `nil, ErrNotSupported` |
+| AC-3 | Done | `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`, `TestVPPRangeToCIDRAndPortRangeBoundary`, `TestVPPRealReadbackProbe` | All SPDs enumerated, metadata joined, inbound/priority/proto inverted, non-CIDR IPv4/IPv6 + port ranges + `RESOLVE` + absent-SA `PROTECT` preserved |
+| AC-4 | Done | `TestShowDataplaneVPPReadbackSA`, `TestShowDataplaneVPPReadbackPolicy`, `TestShowDataplaneVPPDriftAndCounters`, `TestMetricsVPPReadback` | All public handlers, `\| limit spi`, drift, `show vpn ipsec` counters, and `ze_ipsec_dataplane_*` gauges verified |
+| AC-5 | Done | `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPListSAsFailsClosedOnErrors`, `TestShowDataplaneVPPReadbackSA`, `TestVPPRealReadbackProbe` (`assertReadbackNoKeyLeak`) | Key buffers zeroed in place; zero key bytes in `SAInfo` or JSON |
+| AC-6 | Done | `TestIPsecSACountersForGeneration`, `TestVPPListSAsFailsClosedOnErrors`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`, `TestShowDataplaneVPPReadbackSA`, `TestShowDataplaneVPPReadbackPolicy`, `TestShowDataplaneVPPDriftAndCounters`, `TestMetricsVPPReadback` | Fail-closed on all API/stats/bounds/decode/generation errors; `ErrVPPRead` renders VPP fix, not Linux XFRM netlink |
+| AC-7 | Done | `./le test deployment vpp scenario ipsec` on `Rex Claude` at `c510cdaa10` (`E_VPP_GREEN=0`, `E_VPP_RED=1`) | Live VPP v26.06: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144` |
+| AC-8 | Done | Existing XFRM tests in `internal/component/ike/{dataplane,cmd,engine}` (PASS on macOS and Linux `-race`) | XFRM readback semantics and output remain byte-identical |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestIPsecSACountersForGeneration` | Done | `internal/component/vpp/runtime_stats_ipsec_test.go`, `TestIPsecSACountersForGeneration` | PASS (macOS + Linux `-race`) |
+| `TestVPPListSAsMapsFieldsAndCounters` | Done | `internal/component/ike/dataplane/vpp_readback_test.go`, `TestVPPListSAsMapsFieldsAndCounters` | PASS (`-tags ze_vpp`, macOS + Linux `-race`) |
+| `TestVPPListSAsFailsClosedOnErrors` | Done | `internal/component/ike/dataplane/vpp_readback_test.go`, `TestVPPListSAsFailsClosedOnErrors` | PASS (`-tags ze_vpp`, macOS + Linux `-race`) |
+| `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` | Done | `internal/component/ike/dataplane/vpp_readback_test.go`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` | PASS (`-tags ze_vpp`, macOS + Linux `-race`) |
+| `TestVPPRangeToCIDRAndPortRangeBoundary` | Done | `internal/component/ike/dataplane/vpp_readback_test.go`, `TestVPPRangeToCIDRAndPortRangeBoundary` | PASS (`-tags ze_vpp`, macOS + Linux `-race`) |
+| `TestShowDataplaneVPPReadbackSA` | Done | `internal/component/ike/cmd/show_dataplane_vpp_test.go`, `TestShowDataplaneVPPReadbackSA` | PASS (macOS + Linux `-race`) |
+| `TestShowDataplaneVPPReadbackPolicy` | Done | `internal/component/ike/cmd/show_dataplane_vpp_test.go`, `TestShowDataplaneVPPReadbackPolicy` | PASS (macOS + Linux `-race`) |
+| `TestShowDataplaneVPPDriftAndCounters` | Done | `internal/component/ike/cmd/show_dataplane_vpp_test.go`, `TestShowDataplaneVPPDriftAndCounters` | PASS (macOS + Linux `-race`) |
+| `TestMetricsVPPReadback` | Done | `internal/component/ike/engine/metrics_vpp_test.go`, `TestMetricsVPPReadback` | PASS (macOS + Linux `-race`) |
+| `TestVPPRealReadbackProbe` | Done | `internal/component/ike/dataplane/vpp_real_readback_integration_test.go`, `TestVPPRealReadbackProbe` | PASS live on `Rex Claude` (`E_VPP_GREEN=0`, `E_VPP_RED=1`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/vpp/process_transport.go` | Done | Retained `raw adapter.StatsAPI` and added `DumpStats` (`e19cee69ea`) |
+| `internal/component/vpp/stats_conn.go` | Done | Stored pinned `client` in `processStatsConnection.raw` (`e19cee69ea`) |
+| `internal/component/vpp/runtime_stats.go` | Done | Added `// Related: runtime_stats_ipsec.go` header (`e19cee69ea`) |
+| `internal/component/vpp/runtime_stats_ipsec.go` | Done | Generation-bound `/net/ipsec/sa` counter reader (`e19cee69ea`) |
+| `internal/component/vpp/runtime_stats_ipsec_test.go` | Done | Unit tests for `IPsecSACountersForGeneration` (`e19cee69ea`) |
+| `internal/component/ike/dataplane/dataplane.go` | Done | `ErrVPPRead`, `SPActionResolve`, `CountersUnknown`, `LimitsUnknown`, range/label fields (`372a25a89e`) |
+| `internal/component/ike/dataplane/policy_role.go` | Done | `SPDLabel` precedence in `PolicyInfo.SPDName` (`372a25a89e`) |
+| `internal/component/ike/dataplane/vpp.go` | Done | `vppSPDEntryMeta`, `spdMeta`, test hooks (`372a25a89e`) |
+| `internal/component/ike/dataplane/vpp_policy.go` | Done | `vppSPDEntryMetaFor`, `spdMeta` recording/cleanup, `SPActionResolve` refusal (`372a25a89e`) |
+| `internal/component/ike/dataplane/vpp_readback.go` | Done | `ListSAs`, `ListPolicies`, range/port/option/algorithm converters (`372a25a89e`) |
+| `internal/component/ike/dataplane/vpp_readback_test.go` | Done | Full VPP readback unit & boundary tests (`372a25a89e`) |
+| `internal/component/ike/dataplane/xfrm_forward_default_linux.go` | Done | Explicit `SPActionResolve` refusal (`372a25a89e`) |
+| `internal/component/ike/dataplane/xfrm_linux.go` | Done | Explicit `SPActionResolve` refusal and `encAlgNull` reuse (`372a25a89e`) |
+| `internal/component/ike/cmd/show_dataplane.go` | Done | Nullable counters/limits, range strings, `"resolve"`, `ErrVPPRead` (`c2eb3c86f4`) |
+| `internal/component/ike/cmd/show_dataplane_vpp_test.go` | Done | VPP handler/drift/counter unit tests (`c2eb3c86f4`) |
+| `internal/component/ike/cmd/show_ipsec.go` | Done | `CountersUnknown` handling in `sadCounters` / `addChildCounters` (`c2eb3c86f4`) |
+| `internal/component/ike/engine/spd_policy.go` | Done | `SPActionResolve` case in `spdActionName` (`c2eb3c86f4`) |
+| `internal/component/ike/engine/metrics_vpp_test.go` | Done | VPP dataplane gauge unit tests (`c2eb3c86f4`) |
+| `internal/component/ike/dataplane/vpp_real_readback_integration_test.go` | Done | Live real-VPP v26.06 readback probe (`2efcd361cb`, `03d3e9971b`, `c510cdaa10`) |
+| `internal/le/test/deployment/vppevidencecleartext.go` | Done | `runReadbackProbe` & `parseReadbackProbe` in `runCleartextProbe` (`2efcd361cb`) |
+| `docs/architecture/ike/ipsec-dataplane-inspection.md` | Done | VPP readback contract and all 4 departed sections (`aaea30445e`) |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Done | Verified Facts rows + VPP readback summary and anchors (`df14138143`, `aaea30445e`, closure Commit A) |
+| `docs/architecture/testing/interop.md` | Done | `probe-readback` row and source anchors (`aaea30445e`) |
+
+### Audit Summary
+- **Total items:** 49 (8 Task outcomes + 8 ACs + 10 TDD tests + 23 files)
+- **Done:** 49
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (live probe separated into `TestVPPRealReadbackProbe`; absent-SA `PROTECT`/`RESOLVE` tested in unit tests due to VPP v26.06 API enforcement on add; both recorded in Deviations from Plan)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| O-1: Enumerate VPP SAD and SPD (Ze + foreign, empty slice on empty) | Unit tests + Live real-VPP v26.06 interop | `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` PASS (`-race -tags ze_vpp`); live `Rex Claude` `./le test deployment vpp scenario ipsec` at `c510cdaa10` (`E_VPP_GREEN=0`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`; upstream `E_VPP_RED=1`) |
+| O-2: Public commands (`show vpn ipsec dataplane sa [spi]`, `policy`) expose VPP records | Unit tests over public RPC handlers | `TestShowDataplaneVPPReadbackSA` and `TestShowDataplaneVPPReadbackPolicy` PASS (`-race`, macOS + Linux) |
+| O-3: Drift, health, SA counters, and Prometheus gauges consume VPP readback cleanly | Unit tests over `ObserveDataplane`, `show vpn ipsec`, `IPsecMetrics.Update` | `TestShowDataplaneVPPDriftAndCounters` and `TestMetricsVPPReadback` PASS (`-race`, macOS + Linux) |
+| O-4: Zero key material reaches public records, JSON, logs, or errors | Unit tests + Live real-VPP JSON inspection | `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPListSAsFailsClosedOnErrors`, `TestShowDataplaneVPPReadbackSA`, and live `TestVPPRealReadbackProbe` (`assertReadbackNoKeyLeak`) PASS |
+| O-5: Explicit unsupported/unknown semantics (no fabricated zeros, limits, ifIDs, ownership, timestamps) | Unit tests + Live real-VPP v26.06 | `ListSAs(1)` returns `ErrNotSupported` (unit + live); `LimitsUnknown: true` emits `null` in `TestShowDataplaneVPPReadbackSA`; `CountersUnknown: true` emits `null` and `counters-known: false` |
+| O-6: Fail closed on API, dump, stats, bounds, or generation failure | Unit tests | `TestIPsecSACountersForGeneration`, `TestVPPListSAsFailsClosedOnErrors`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`, `TestShowDataplaneVPPReadbackSA`, `TestShowDataplaneVPPReadbackPolicy`, `TestShowDataplaneVPPDriftAndCounters`, `TestMetricsVPPReadback` PASS |
+| O-7: Lossless foreign non-CIDR IP ranges, port ranges, and `RESOLVE` | Boundary/unit tests + Live real-VPP v26.06 | `TestVPPRangeToCIDRAndPortRangeBoundary`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`, and live `TestVPPRealReadbackProbe` (IPv4 `10.0.0.1-10.0.0.5`, TCP `1000-2000`, IPv6 `2001:db8::1-2001:db8::5`) PASS |
+| O-8: Preserve observation contract, `SAIdentity` joins across rekey/reuse, absent-SA `PROTECT` visibility | Unit tests | `TestShowDataplaneVPPDriftAndCounters` (same SPI to distinct destinations, rekey + reuse) and `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` (orphan `PROTECT` sa_id 999 retained) PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope items (O-1..O-8, AC-1..AC-8) are implemented and verified. Operator selection of VPP IPsec and volume-lifetime enforcement on VPP were explicitly out of scope per `Ownership and Inherited Work`. | Out of scope for this spec | `plan/post-release/features/spec-ipsec-dataplane-selector.md` |
 
 ## Review Gate
 
 | Field | Value |
 |-------|-------|
-| Artifact | |
-| `./le spec review check` | |
-| Rounds | |
-| Reviewer lenses used | |
+| Artifact | `tmp/review/ipsec-vpp-dataplane-readback-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (20 code files, clean, hashes match tmp/review/ipsec-vpp-dataplane-readback-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+concurrency+edge-cases+removed-behavior, wiring+spec-completeness+design-documents+docs, security+allocation-safety+go-style-7-questions |
 
 ### Run 1
 | # | Severity | Finding | Location |
 |---|----------|---------|----------|
+| doc-1 | ISSUE (repaired in closure Step 4) | Stale paragraph and moved source anchors claimed VPP `ListSAs`/`ListPolicies` still return `ErrNotSupported` and anchored them in `vpp.go`/`vpp_policy.go` | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, VPP backend summary before `## Vendored netlink library patch` |
+| note-1 | NOTE | Live VPP v26.06 refuses absent-SA `PROTECT` (-11) and `RESOLVE` (-9) adds, so those two decode paths are covered in unit tests while live VPP verifies linked `PROTECT`, IPv4/IPv6 non-CIDR ranges, port range, and live `/net/ipsec/sa` counters | `internal/component/ike/dataplane/vpp_real_readback_integration_test.go`, `TestVPPRealReadbackProbe` |
+| note-2 | NOTE | Go style pass (7 questions) and `./le go style check` ran across all 15 non-test Go files: 0 `panic()` reachable from a peer, all loops/bounds checked, names/lifecycles/types/returns clean (`go style: OK` on all 15 files) | All 20 touched Go files |
 
 ### Fixes applied
 | # | Root cause | Fix |
 |---|------------|-----|
+| doc-1 | Phase 4b updated `ipsec-8-ikev2-child-xfrm.md` Facts table without updating the earlier VPP readback summary paragraph | Updated `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` VPP readback summary to document `vpp_readback.go` (`ListSAs`, `ListPolicies`) and `runtime_stats_ipsec.go` (`IPsecSACountersForGeneration`) with accurate source anchors |
 
 ### Findings fixed
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
+| doc-1 | ISSUE | Stale VPP `ErrNotSupported` paragraph and moved source anchors | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Closure Commit A (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/vpp/runtime_stats_ipsec.go` | Yes | `-rw-r--r--@ 1 thomas staff 3187 27 Dec 03:43 internal/component/vpp/runtime_stats_ipsec.go` (matches `HEAD` byte-for-byte) |
+| `internal/component/vpp/runtime_stats_ipsec_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 10088 27 Dec 03:47 internal/component/vpp/runtime_stats_ipsec_test.go` (matches `HEAD` byte-for-byte) |
+| `internal/component/ike/dataplane/vpp_readback.go` | Yes | `-rw-r--r--@ 1 thomas staff 24041 27 Dec 03:57 internal/component/ike/dataplane/vpp_readback.go` (matches `HEAD` byte-for-byte) |
+| `internal/component/ike/dataplane/vpp_readback_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 43136 27 Dec 03:57 internal/component/ike/dataplane/vpp_readback_test.go` (matches `HEAD` byte-for-byte) |
+| `internal/component/ike/dataplane/vpp_real_readback_integration_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 25505 27 Dec 04:42 internal/component/ike/dataplane/vpp_real_readback_integration_test.go` (matches `HEAD` byte-for-byte) |
+| `internal/component/ike/cmd/show_dataplane_vpp_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 23165 27 Dec 04:10 internal/component/ike/cmd/show_dataplane_vpp_test.go` (matches `HEAD` byte-for-byte) |
+| `internal/component/ike/engine/metrics_vpp_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 4627 27 Dec 04:05 internal/component/ike/engine/metrics_vpp_test.go` (matches `HEAD` byte-for-byte) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `vppBackend.ListSAs(0)` returns all Ze + foreign SAs with live `/net/ipsec/sa` counters, `LimitsUnknown: true`, `IfID: 0`, `AntiReplayWindowSize`, tunnel options | `vpp_readback.go`, `ListSAs`, `saInfoFromVPP`; `TestVPPListSAsMapsFieldsAndCounters` PASS (`-race -tags ze_vpp`); live `TestVPPRealReadbackProbe` PASS (`sas=5`, `sa1=3/216`, `sa2=2/144`, `foreign=0/0`) |
+| AC-2 | `vppBackend.ListSAs(ifID != 0)` refuses with `ErrNotSupported` | `vpp_readback.go`, `ListSAs`; `TestVPPListSAsMapsFieldsAndCounters` and live `TestVPPRealReadbackProbe` (`ListSAs(1)`) PASS |
+| AC-3 | `vppBackend.ListPolicies()` enumerates all SPDs losslessly (Ze metadata, foreign SPDs, non-CIDR IPv4/IPv6 ranges, port ranges, `RESOLVE`, absent-SA `PROTECT`) | `vpp_readback.go`, `ListPolicies`, `policyInfoFromVPP`, `vppRangeToCIDR`, `vppPortRangeToMatch`; `TestVPPListPoliciesMapsAllSPDsAndForeignRanges` and `TestVPPRangeToCIDRAndPortRangeBoundary` PASS; live `TestVPPRealReadbackProbe` (`policies=21`) PASS |
+| AC-4 | Public handlers, `show vpn ipsec`, drift, health, and metrics consume VPP readback cleanly | `show_dataplane.go`, `show_ipsec.go`, `metrics.go`; `TestShowDataplaneVPPReadbackSA`, `TestShowDataplaneVPPReadbackPolicy`, `TestShowDataplaneVPPDriftAndCounters`, `TestMetricsVPPReadback` PASS (`-race`) |
+| AC-5 | Zero key material leaks into `SAInfo`, JSON, logs, or errors | `vpp_readback.go`, `dumpRawSAs`, `dumpSADLinksLocked` (`clear`); `TestVPPListSAsMapsFieldsAndCounters`, `TestVPPListSAsFailsClosedOnErrors`, `TestShowDataplaneVPPReadbackSA`, live `assertReadbackNoKeyLeak` PASS |
+| AC-6 | Fail closed on API, stats, bounds, decode, or generation errors; VPP error wording without Linux netlink causes | `runtime_stats_ipsec.go`, `IPsecSACountersForGeneration`; `vpp_readback.go`, `ListSAs`, `ListPolicies`; `show_dataplane.go`, `dataplaneReadError`; `TestIPsecSACountersForGeneration`, `TestVPPListSAsFailsClosedOnErrors`, `TestShowDataplaneVPPReadbackSA`, `TestShowDataplaneVPPReadbackPolicy`, `TestShowDataplaneVPPDriftAndCounters`, `TestMetricsVPPReadback` PASS |
+| AC-7 | Live real VPP v26.06 readback proof (patched green, upstream red) | `Rex Claude` run `vpp-readback-3` at `c510cdaa10`: `SUMMARY: E_VPP_GREEN=0 E_VPP_RED=1 E_UNIT=0`; `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144` |
+| AC-8 | Existing Linux XFRM readback tests pass unchanged | Scoped `-race` runs on `internal/component/ike/{dataplane,cmd,engine}` PASS on both macOS and Linux (`E_UNIT=0`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show vpn ipsec dataplane sa` (`\| limit spi`) -> `handleShowVPNIPsecDataplaneSA` -> `vppBackend.ListSAs` -> `vpp.IPsecSACountersForGeneration` | N/A (VPP IPsec unselectable in `.ci` until `spec-ipsec-dataplane-selector`; wired via `TestShowDataplaneVPPReadbackSA` + live `./le test deployment vpp scenario ipsec`) | Yes — read `show_dataplane_vpp_test.go`, `vpp_readback.go`, `vpp_real_readback_integration_test.go`, `vppevidencecleartext.go`; live `E_VPP_GREEN=0` |
+| `show vpn ipsec dataplane policy` -> `handleShowVPNIPsecDataplanePolicy` -> `vppBackend.ListPolicies` | Same (`TestShowDataplaneVPPReadbackPolicy` + live `TestVPPRealReadbackProbe`) | Yes — read `show_dataplane_vpp_test.go`, `vpp_readback.go`, `vpp_real_readback_integration_test.go` |
+| `show vpn ipsec dataplane drift`, `show vpn ipsec`, `ObserveDataplane`, `publishDataplaneGauges` -> `vppBackend.ListSAs(0)` | Same (`TestShowDataplaneVPPDriftAndCounters` + `TestMetricsVPPReadback`) | Yes — read `show_dataplane_vpp_test.go`, `metrics_vpp_test.go`, `show_ipsec.go`, `health_drift.go`, `metrics.go` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live real-VPP v26.06 run on `Rex Claude` (`./le test deployment vpp scenario ipsec`, commit `c510cdaa10`, `E_VPP_GREEN=0`): `IpsecSaV5Dump`, `IpsecSpdsDump`, and `IpsecSpdDump` accepted by VPP v26.06 with `AntiReplayWindowSize == 64` and valid `StatIndex` (`readback-ok sas=5 policies=21`) |
+| A-2 | confirmed | Live real-VPP v26.06 run on `Rex Claude` (`c510cdaa10`, `probe-readback`): `IPsecSACountersForGeneration` read exact `/net/ipsec/sa` counts matching `vppctl show ipsec sa` (`sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144`, untouched foreign SA `0/0`) |
+| A-3 | confirmed | Live real-VPP v26.06 run on `Rex Claude` (`c510cdaa10`): `ze-vpp-deployment` exposed `/run/vpp/stats.sock` pinned via `VPPManager` / `runtimeStats` (`waitRealVPPStatsProvider` succeeded and `ListSAs(0)` read live counters) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture: `docs/architecture/ike/ipsec-dataplane-inspection.md` | Read in full against `vpp_readback.go`, `runtime_stats_ipsec.go`, `dataplane.go`, `policy_role.go`, `show_dataplane.go`, `show_ipsec.go`; all 4 departed sections updated with source anchors (`aaea30445e`) | Yes |
+| Architecture: `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Read `## Facts` and VPP backend summary against `vpp.go`, `vpp_readback.go`, `runtime_stats_ipsec.go`; repaired stale `ErrNotSupported` paragraph and moved anchors in closure Commit A | Yes |
+| Test infrastructure: `docs/architecture/testing/interop.md` | Read `probe-readback` row and anchors against `vppevidencecleartext.go` (`runReadbackProbe`, `parseReadbackProbe`) and `vpp_real_readback_integration_test.go` (`TestVPPRealReadbackProbe`) (`aaea30445e`) | Yes |
+| Operator guides & feature declarations (`docs/guide/ipsec.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md`, `docs/comparison.md`, `features/ikev2-engine.md`, `features/ipsec-mobike.md`, `website/`) | `git grep` + source read confirmed VPP IPsec stays unselectable until `spec-ipsec-dataplane-selector.md` and no guide/feature claim became wrong (`no-news`) | Yes |
+| Citers of closed spec | `git grep -n spec-ipsec-vpp-dataplane-readback`: cleared live paths in `plan/post-release/features/spec-ike-dpd-demand-driven.md`; zero live file-path citations remain | Yes |

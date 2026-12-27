@@ -211,9 +211,9 @@ endpoints used by `installChildSA`.
 **Therefore:** on Linux with the XFRM backend, every part needed to observe Child
 SA receive traffic is present and proven in two independent call sites. The
 missing piece is a decision about polling cadence and about what happens on a
-backend that cannot answer. On VPP the signal does not exist at all, and
-creating it means implementing the VPP IPsec SAD dump, which is separable work
-owned by `plan/post-release/features/spec-ipsec-vpp-dataplane-readback.md`.
+backend that cannot answer. On VPP, SAD enumeration and `/net/ipsec/sa` packet
+and byte counters are now implemented (`spec-ipsec-vpp-dataplane-readback`,
+documented in `docs/architecture/ike/ipsec-dataplane-inspection.md`).
 
 **One thing is NOT established and must be validated before it is relied on:**
 whether the Linux kernel updates `use_time` and the packet counters on the
@@ -327,7 +327,7 @@ Path B, the Child SA liveness signal that does not exist:
 |----------|--------|
 | What breaks if this is wrong? | A dead peer is not detected, so a tunnel black-holes traffic until an operator notices. That is the exact failure S-3 and S-5 exist to prevent, and it is worse than the over-probing being fixed. The opposite error, over-suppression, is silent |
 | How is it reverted? | Single commit revert. No wire format changes, no config migration, no peer-visible state. The probe's wire form is untouched |
-| Who else touches this path? | `spec-fixit-ike-resource-lifetime-leaks`, closed 2026-08-22, resolved the `sendDPD` request-window row. `spec-fixit-ike-test-discrimination`, closed 2026-08-15, added the healthy-tunnel DPD test. `docs/architecture/ike/ipsec-dataplane-inspection.md` documents the SAD read contract. `plan/post-release/features/spec-ipsec-vpp-dataplane-readback.md` owns VPP enumeration. |
+| Who else touches this path? | `spec-fixit-ike-resource-lifetime-leaks`, closed 2026-08-22, resolved the `sendDPD` request-window row. `spec-fixit-ike-test-discrimination`, closed 2026-08-15, added the healthy-tunnel DPD test. `docs/architecture/ike/ipsec-dataplane-inspection.md` documents the Linux XFRM and VPP SAD read contract (`spec-ipsec-vpp-dataplane-readback`, closed 2026-12-27). |
 
 ## Open Questions for Thomas
 

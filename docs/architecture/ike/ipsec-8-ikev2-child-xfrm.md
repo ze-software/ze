@@ -1112,10 +1112,13 @@ tunnel by that if_id, which is how it finds the interface whose MTU it reports.
 <!-- source: internal/component/ike/engine/established.go -- resolveIfID -->
 
 The VPP backend uses the vendored, generated GoVPP IPsec API types. Its initial
-SAD-ID allocation uses `IpsecSaV3Dump`. Public SAD and SPD inspection still return
-`ErrNotSupported`; the allocation dump does not implement the readback contract.
-<!-- source: internal/component/ike/dataplane/vpp.go -- firstFreeSadID, ListSAs -->
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- ListPolicies -->
+SAD-ID allocation uses `IpsecSaV3Dump`. Public SAD and SPD readback live in
+`vpp_readback.go` (`ListSAs` via `IpsecSaV5Dump` plus `/net/ipsec/sa` counters
+from `vpp.IPsecSACountersForGeneration`, and `ListPolicies` via `IpsecSpdsDump`
+and `IpsecSpdDump`; see [`ipsec-dataplane-inspection.md`](ipsec-dataplane-inspection.md)).
+<!-- source: internal/component/ike/dataplane/vpp.go -- firstFreeSadID -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- ListSAs, ListPolicies -->
+<!-- source: internal/component/vpp/runtime_stats_ipsec.go -- IPsecSACountersForGeneration -->
 
 ## Vendored netlink library patch
 
