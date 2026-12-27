@@ -254,8 +254,14 @@ func (d *RealDialer) buildNetDialer(proto string, timeout time.Duration) net.Dia
 					}
 				}
 				if password != "" {
-					if err := setTCPMD5Sig(int(fd), peerIP, password); err != nil {
-						sysErr = err
+					var md5Err error
+					if device == "" {
+						md5Err = setTCPMD5Sig(int(fd), peerIP, password)
+					} else {
+						md5Err = setTCPMD5SigInDevice(int(fd), peerIP, password, device)
+					}
+					if md5Err != nil {
+						sysErr = md5Err
 						return
 					}
 				}
@@ -485,8 +491,14 @@ func (f RealListenerFactory) Listen(ctx context.Context, nw, address string) (ne
 					}
 				}
 				for _, p := range peers {
-					if err := setTCPMD5Sig(int(fd), p.Addr, p.Key); err != nil {
-						sysErr = fmt.Errorf("md5 for peer %s: %w", p.Addr, err)
+					var md5Err error
+					if device == "" {
+						md5Err = setTCPMD5Sig(int(fd), p.Addr, p.Key)
+					} else {
+						md5Err = setTCPMD5SigInDevice(int(fd), p.Addr, p.Key, device)
+					}
+					if md5Err != nil {
+						sysErr = fmt.Errorf("md5 for peer %s: %w", p.Addr, md5Err)
 						return
 					}
 				}

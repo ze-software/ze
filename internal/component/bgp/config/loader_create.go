@@ -76,6 +76,10 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	if err != nil {
 		return nil, fmt.Errorf("build peers: %w", err)
 	}
+	namedInstances, err := buildNamedInstancePopulations(tree, &pending)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate plugin references
 	if err := ValidatePluginReferences(tree, plugins); err != nil {
@@ -90,9 +94,18 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	pending.commit()
 
 	// Derive ConfiguredFamilies from both static peer capabilities and dynamic
-	// group templates (AC-36, S22) so families configured only on a dynamic
-	// group auto-load their implied endpoints (e.g. FlowSpec).
-	configuredFamilies := collectConfiguredFamilies(peers, dynGroups)
+	// group templates across default and every named network instance (AC-36,
+	// AC-50, S22) so families configured only in a named VRF or dynamic group
+	// auto-load their implied endpoints.
+	allPeers := make([]*reactor.PeerSettings, 0, len(peers))
+	allPeers = append(allPeers, peers...)
+	allDynGroups := make([]*reactor.DynamicGroupConfig, 0, len(dynGroups))
+	allDynGroups = append(allDynGroups, dynGroups...)
+	for _, niPop := range namedInstances {
+		allPeers = append(allPeers, niPop.peers...)
+		allDynGroups = append(allDynGroups, niPop.dynGroups...)
+	}
+	configuredFamilies := collectConfiguredFamilies(allPeers, allDynGroups)
 
 	// Extract hub config for TLS plugin transport.
 	hubConfig, hubErr := config.ExtractHubConfig(tree)
@@ -138,6 +151,7 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	// started from stdin ("-") or by the chaos in-process run has no file to
 	// re-read, but it still builds peers from its running tree.
 	r.SetTreeReloadFunc(createTreeReloadFunc())
+	r.SetInstanceTreeReloadFunc(createInstanceTreeReloadFunc())
 	r.SetStaticPeersFromTreeFunc(createStaticPeersFromTreeFunc())
 	r.SetDoctorConfigFindings(savedBGPDoctorFindings)
 
@@ -206,7 +220,143 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 		r.SetDynamicGroups(dynGroups)
 	}
 
+	// Configure every named network instance's BGP block, static peers, and
+	// dynamic groups inside the same single Reactor (Option B2).
+	for _, niPop := range namedInstances {
+		instCfg := &reactor.Config{
+			Port:               reactorCfg.Port,
+			RouterID:           niPop.globals.RouterID,
+			LocalAS:            niPop.globals.LocalAS,
+			SharedRouterID:     niPop.globals.SharedRouterID,
+			UpdateDelay:        niPop.updateDelay,
+			DrainOnShutdownSec: niPop.globals.DrainOnShutdownSec,
+		}
+		if err := r.ConfigureInstance(niPop.instance, niPop.tableID, niPop.instance, niPop.members, instCfg); err != nil {
+			return nil, fmt.Errorf("configure network instance %s bgp: %w", niPop.instance, err)
+		}
+		for _, ps := range niPop.peers {
+			if err := r.AddPeerInInstance(niPop.instance, ps); err != nil {
+				return nil, fmt.Errorf("add network instance %s peer %s: %w", niPop.instance, ps.Address, err)
+			}
+		}
+		if len(niPop.dynGroups) > 0 {
+			r.SetDynamicGroupsInInstance(niPop.instance, niPop.dynGroups)
+		}
+	}
+
 	return r, nil
+}
+
+type namedInstancePopulation struct {
+	instance    string
+	tableID     uint32
+	members     []string
+	globals     reactor.Globals
+	updateDelay reactor.UpdateDelay
+	peers       []*reactor.PeerSettings
+	dynGroups   []*reactor.DynamicGroupConfig
+}
+
+func buildNamedInstancePopulations(tree *config.Tree, collector *pendingExternalCollector) ([]namedInstancePopulation, error) {
+	blocks := config.BGPBlocks(tree)
+	var out []namedInstancePopulation
+	for _, block := range blocks {
+		if block.Instance == "" {
+			continue
+		}
+		if block.Tree == nil {
+			continue
+		}
+		scoped := scopedTreeForBlock(tree, block)
+		globals, err := treeGlobals(scoped)
+		if err != nil {
+			return nil, fmt.Errorf("network instance %s bgp globals: %w", block.Instance, err)
+		}
+		updateDelay, err := ParseUpdateDelay(scoped)
+		if err != nil {
+			return nil, fmt.Errorf("network instance %s bgp update-delay: %w", block.Instance, err)
+		}
+		peers, dynGroups, _, err := buildPeerPopulationsCollectedInInstance(scoped, block.Instance, collector)
+		if err != nil {
+			return nil, fmt.Errorf("build network instance %s peers: %w", block.Instance, err)
+		}
+		for _, ps := range peers {
+			if ps != nil {
+				ps.NetworkInstance = block.Instance
+			}
+		}
+		for _, dg := range dynGroups {
+			if dg != nil && dg.Settings != nil {
+				dg.Settings.NetworkInstance = block.Instance
+			}
+		}
+		out = append(out, namedInstancePopulation{
+			instance:    block.Instance,
+			tableID:     block.TableID,
+			members:     block.MemberIfaces,
+			globals:     globals,
+			updateDelay: updateDelay,
+			peers:       peers,
+			dynGroups:   dynGroups,
+		})
+	}
+	return out, nil
+}
+
+func createInstanceTreeReloadFunc() reactor.InstanceTreeReloadFunc {
+	return func(instance string, bgpTree, fullTree map[string]any) ([]*reactor.PeerSettings, reactor.Globals, reactor.UpdateDelay, []*reactor.DynamicGroupConfig, error) {
+		schema, err := config.YANGSchema()
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("YANG schema: %w", err)
+		}
+		scoped, err := config.TreeFromPluginMap(map[string]any{configRootBGP: bgpTree})
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("rebuild network instance %s bgp tree: %w", instance, err)
+		}
+		if len(fullTree) > 0 {
+			if fullRebuilt, fullErr := config.TreeFromPluginMap(fullTree); fullErr == nil {
+				for _, shared := range []string{"policy", configBlockBus, "bfd"} {
+					if c := fullRebuilt.GetContainer(shared); c != nil {
+						scoped.SetContainer(shared, c.Clone())
+					}
+				}
+			}
+		}
+		config.PruneInactive(scoped, schema)
+		if scoped.GetContainer(configRootBGP) == nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, nil
+		}
+		resolved, err := ResolveBGPTree(scoped)
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("resolve network instance %s bgp config: %w", instance, err)
+		}
+		globals, err := reactor.GlobalsFromTree(resolved)
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+		}
+		if err := refuseIncompletePeers(schema, resolved); err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+		}
+		updateDelay, err := ParseUpdateDelay(scoped)
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+		}
+		peers, dynGroups, _, err := buildPeerPopulationsCollectedInInstance(scoped, instance, nil)
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+		}
+		for _, ps := range peers {
+			if ps != nil {
+				ps.NetworkInstance = instance
+			}
+		}
+		for _, dg := range dynGroups {
+			if dg != nil && dg.Settings != nil {
+				dg.Settings.NetworkInstance = instance
+			}
+		}
+		return peers, globals, updateDelay, dynGroups, nil
+	}
 }
 
 // collectConfiguredFamilies collects every unique AFI/SAFI family string

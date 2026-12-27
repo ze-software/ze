@@ -664,6 +664,12 @@ type Reactor struct {
 	// SetTreeReloadFunc (reload_tree.go).
 	treeReloadFunc TreeReloadFunc
 
+	// instanceTreeReloadFunc builds the peers, global defaults, and dynamic
+	// groups of a named network instance's BGP subtree, carrying shared
+	// top-level policy/bus/bfd definitions from fullTree. Set via
+	// SetInstanceTreeReloadFunc (instance_reconcile.go).
+	instanceTreeReloadFunc InstanceTreeReloadFunc
+
 	// staticPeersFromTreeFunc resolves concrete static peers from an applied
 	// config tree, skipping incomplete peers and excluding dynamic templates,
 	// for read-only inspection (AppliedStaticPeers). Set via

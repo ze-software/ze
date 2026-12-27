@@ -108,5 +108,8 @@ func (r *Reactor) RebuildRunningPeers() error {
 	running := r.configTree
 	r.mu.RUnlock()
 
-	return (&reactorAPIAdapter{r: r, rebuild: true}).ApplyConfigDiff(running)
+	if err := (&reactorAPIAdapter{r: r, rebuild: true}).ApplyConfigDiff(running); err != nil {
+		return err
+	}
+	return r.reconcileRunningInstances(running)
 }

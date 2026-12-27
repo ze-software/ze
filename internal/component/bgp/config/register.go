@@ -512,6 +512,16 @@ type bgpDrainHandle interface {
 
 var _ bgpDrainHandle = (*reactor.Reactor)(nil)
 
+// bgpInstanceReconcilerHandle enforces at compile time that *reactor.Reactor
+// satisfies the named-instance reconciliation and removal methods bgp/plugin
+// reaches through optional type assertions (internal/component/bgp/plugin/register.go).
+type bgpInstanceReconcilerHandle interface {
+	ReconcileInstanceWithJournal(instance string, tableID uint32, vrfDevice string, members []string, bgpTree map[string]any, j registry.ConfigJournal) error
+	RemoveInstance(instance string) error
+}
+
+var _ bgpInstanceReconcilerHandle = (*reactor.Reactor)(nil)
+
 // createReactorFromCoordinator builds the whole reactor from the exact selected
 // Configure map. Bootstrap contains infrastructure/schema selectors, not a
 // competing configuration authority.
