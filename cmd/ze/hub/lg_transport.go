@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zepki "github.com/ze-software/ze/internal/component/pki"
@@ -93,12 +94,32 @@ func lgListenerConfigFrom(tree *zeconfig.Tree) (lgListenerConfig, error) {
 	if hasSettings {
 		certName = settings.Certificate
 	}
+	// When ze.looking-glass.listen overrides the configured server entries (0 or
+	// 1 distinct configured instance), the resulting endpoints come from the env
+	// variable rather than any server entry, so they take the default TLS leaf
+	// (LGServerTLSInherited) rather than inheriting a server entry's tls setting.
+	configuredForTLS := settings.Servers
+	if strings.TrimSpace(env.Get("ze.looking-glass.listen")) != "" && lgDistinctInstanceCount(settings.Servers) <= 1 {
+		configuredForTLS = nil
+	}
 	return lgListenerConfig{
-		listeners: lgListenersFromResolved(endpoints, settings.Servers),
+		listeners: lgListenersFromResolved(endpoints, configuredForTLS),
 		certName:  certName,
 		authMode:  authMode,
 		secret:    secret,
 	}, nil
+}
+
+func lgDistinctInstanceCount(servers []zeconfig.LGServerEndpoint) int {
+	seen := make(map[string]struct{}, len(servers))
+	for _, srv := range servers {
+		inst := srv.Instance
+		if inst == "" {
+			inst = networkinstance.DefaultName
+		}
+		seen[inst] = struct{}{}
+	}
+	return len(seen)
 }
 
 func lgListenersFromResolved(endpoints []vrfnet.Endpoint, configured []zeconfig.LGServerEndpoint) []lgListener {

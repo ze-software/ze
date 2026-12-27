@@ -83,9 +83,12 @@ func TestExporterReconfigure(t *testing.T) {
 
 		initial := srv.Addresses()
 		require.Len(t, initial, 2)
+		client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 		assertScrapeOK := func(addr string) {
 			t.Helper()
-			resp, getErr := http.Get("http://" + addr + "/metrics") //nolint:noctx // test scrape
+			req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/metrics", http.NoBody)
+			require.NoError(t, reqErr)
+			resp, getErr := client.Do(req)
 			require.NoError(t, getErr)
 			body, readErr := io.ReadAll(resp.Body)
 			require.NoError(t, resp.Body.Close())
@@ -95,7 +98,9 @@ func TestExporterReconfigure(t *testing.T) {
 		}
 		assertScrapeRefused := func(addr string) {
 			t.Helper()
-			resp, getErr := http.Get("http://" + addr + "/metrics") //nolint:noctx // test scrape
+			req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/metrics", http.NoBody)
+			require.NoError(t, reqErr)
+			resp, getErr := client.Do(req)
 			if getErr == nil {
 				_ = resp.Body.Close()
 				t.Fatalf("expected scrape on closed listener %s to fail", addr)
