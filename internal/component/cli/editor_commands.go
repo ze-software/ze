@@ -152,6 +152,9 @@ func (e *Editor) CreateEntry(path []string) error {
 	if e.session != nil {
 		return e.writeThroughCreate(path)
 	}
+	if e.deltaTracking {
+		return e.deltaCreate(path)
+	}
 	_, err := e.walkOrCreate(path)
 	if err != nil {
 		return err
@@ -204,6 +207,9 @@ func (e *Editor) setValue(path []string, key, value string) error {
 	}
 	if e.session != nil {
 		return e.writeThroughSet(path, key, value, stored)
+	}
+	if e.deltaTracking {
+		return e.deltaSet(path, key, value, stored)
 	}
 	target, err := e.walkOrCreate(path)
 	if err != nil {
@@ -349,6 +355,9 @@ func (e *Editor) setLeafListMember(path []string, key, member string) error {
 	if e.session != nil {
 		return e.writeThroughSetMember(path, key, member)
 	}
+	if e.deltaTracking {
+		return e.deltaSetMember(path, key, member)
+	}
 	target, err := e.walkOrCreate(path)
 	if err != nil {
 		return err
@@ -370,6 +379,9 @@ func (e *Editor) deleteLeafListValue(path []string, leafListName, value string) 
 			})
 		}
 		return e.writeThroughDeleteMember(path, leafListName, value)
+	}
+	if e.deltaTracking {
+		return e.deltaDeleteMember(path, leafListName, value)
 	}
 	target := walkPath(e.tree, e.schema, path)
 	if target == nil {
@@ -429,6 +441,9 @@ func (e *Editor) DeleteValue(path []string, key string) error {
 	if e.session != nil {
 		return e.writeThroughDelete(path, key)
 	}
+	if e.deltaTracking {
+		return e.deltaDelete(path, key)
+	}
 	target := e.WalkPath(path)
 	if target == nil {
 		return errPathNotFound
@@ -442,6 +457,9 @@ func (e *Editor) DeleteValue(path []string, key string) error {
 func (e *Editor) DeleteContainer(path []string, name string) error {
 	if e.session != nil {
 		return e.writeThroughDeleteContainer(path, name)
+	}
+	if e.deltaTracking {
+		return e.deltaDeleteNamed(path, name, config.StructuralOpDeleteContainer, (*config.Tree).DeleteContainer)
 	}
 	var target *config.Tree
 	if len(path) == 0 {
@@ -867,6 +885,9 @@ func (e *Editor) ensureListEntry(parentPath []string, listName string, address [
 	if e.session != nil {
 		return e.writeThroughCreate(fullPath)
 	}
+	if e.deltaTracking {
+		return e.deltaCreate(fullPath)
+	}
 	target, err := e.walkOrCreate(parentPath)
 	if err != nil {
 		return err
@@ -937,6 +958,9 @@ func (e *Editor) resolveListNode(parentPath []string, listName string) *config.L
 func (e *Editor) DeleteListEntry(path []string, listName, key string) error {
 	if e.session != nil {
 		return e.writeThroughDeleteListEntry(path, listName, key)
+	}
+	if e.deltaTracking {
+		return e.deltaDeleteListEntry(path, listName, key)
 	}
 	var target *config.Tree
 	if len(path) == 0 {
@@ -1027,6 +1051,9 @@ func (e *Editor) DeleteList(path []string, name string) error {
 	if e.session != nil {
 		return e.writeThroughDeleteNamed(path, name, config.StructuralOpDeleteList, (*config.Tree).DeleteList)
 	}
+	if e.deltaTracking {
+		return e.deltaDeleteNamed(path, name, config.StructuralOpDeleteList, (*config.Tree).DeleteList)
+	}
 	var target *config.Tree
 	if len(path) == 0 {
 		target = e.tree
@@ -1111,6 +1138,9 @@ func (e *Editor) RenameListEntry(parentPath []string, listName, oldKey string, d
 	if e.session != nil {
 		return e.writeThroughRename(parentPath, listName, oldKey, newKey)
 	}
+	if e.deltaTracking {
+		return e.deltaRename(parentPath, listName, oldKey, newKey)
+	}
 	var target *config.Tree
 	if len(parentPath) == 0 {
 		target = e.tree
@@ -1141,6 +1171,9 @@ func (e *Editor) CopyListEntry(parentPath []string, listName, srcKey string, dst
 	}
 	if e.session != nil {
 		return e.writeThroughCopy(parentPath, listName, srcKey, dstKey)
+	}
+	if e.deltaTracking {
+		return e.deltaCopy(parentPath, listName, srcKey, dstKey)
 	}
 	var target *config.Tree
 	if len(parentPath) == 0 {
@@ -1209,6 +1242,9 @@ func (e *Editor) InsertLeafListValue(path []string, leafListName, value, positio
 		}
 		return e.writeThroughMemberOp(path, config.StructuralOpInsertMember, leafListName, value, position, ref)
 	}
+	if e.deltaTracking {
+		return e.deltaInsertMember(path, leafListName, value, position, ref)
+	}
 	var target *config.Tree
 	if len(path) == 0 {
 		target = e.tree
@@ -1234,6 +1270,9 @@ func (e *Editor) DeactivateLeafListValue(path []string, leafListName, value stri
 	if e.session != nil {
 		return e.writeThroughMemberOp(path, config.StructuralOpDeactivateMember, leafListName, value, "", "")
 	}
+	if e.deltaTracking {
+		return e.deltaMemberOp(path, config.StructuralOpDeactivateMember, leafListName, value, "", "")
+	}
 	var target *config.Tree
 	if len(path) == 0 {
 		target = e.tree
@@ -1258,6 +1297,9 @@ func (e *Editor) ActivateLeafListValue(path []string, leafListName, value string
 	}
 	if e.session != nil {
 		return e.writeThroughMemberOp(path, config.StructuralOpActivateMember, leafListName, value, "", "")
+	}
+	if e.deltaTracking {
+		return e.deltaMemberOp(path, config.StructuralOpActivateMember, leafListName, value, "", "")
 	}
 	var target *config.Tree
 	if len(path) == 0 {
@@ -1310,6 +1352,9 @@ func (e *Editor) DeactivateLeaf(parentPath []string, leafName string) error {
 	if e.session != nil {
 		return e.writeThroughToggle(config.StructuralOpDeactivateLeaf, parentPath, leafName)
 	}
+	if e.deltaTracking {
+		return e.deltaToggle(config.StructuralOpDeactivateLeaf, parentPath, leafName)
+	}
 	target.SetLeafInactive(leafName, true)
 	e.dirty.Store(true)
 	return nil
@@ -1330,6 +1375,9 @@ func (e *Editor) ActivateLeaf(parentPath []string, leafName string) error {
 	}
 	if e.session != nil {
 		return e.writeThroughToggle(config.StructuralOpActivateLeaf, parentPath, leafName)
+	}
+	if e.deltaTracking {
+		return e.deltaToggle(config.StructuralOpActivateLeaf, parentPath, leafName)
 	}
 	target.ClearLeafInactive(leafName)
 	e.dirty.Store(true)
@@ -1362,6 +1410,9 @@ func (e *Editor) DeactivatePath(path []string) error {
 	if e.session != nil {
 		return e.writeThroughPathToggle(config.StructuralOpDeactivatePath, path)
 	}
+	if e.deltaTracking {
+		return e.deltaPathToggle(config.StructuralOpDeactivatePath, path)
+	}
 	target.SetInactive(true)
 	if flagParent != nil {
 		flagParent.SetLeafInactive(path[len(path)-1], true)
@@ -1392,6 +1443,9 @@ func (e *Editor) ActivatePath(path []string) error {
 	}
 	if e.session != nil {
 		return e.writeThroughPathToggle(config.StructuralOpActivatePath, path)
+	}
+	if e.deltaTracking {
+		return e.deltaPathToggle(config.StructuralOpActivatePath, path)
 	}
 	target.SetInactive(false)
 	if flagParent != nil {
@@ -1575,6 +1629,9 @@ func (e *Editor) MarkCommittedContent(content string) error {
 		}
 	}
 	e.dirty.Store(false)
+	if e.deltaTracking {
+		e.resetDeltaState()
+	}
 	e.deleteEditFile()
 	return cleanupErr
 }
@@ -1631,6 +1688,9 @@ func (e *Editor) Discard() error {
 
 	// Delete edit file on discard.
 	e.deleteEditFile()
+	if e.deltaTracking {
+		e.resetDeltaState()
+	}
 
 	return nil
 }

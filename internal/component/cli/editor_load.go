@@ -365,6 +365,9 @@ func (e *Editor) setWholeLeafList(path []string, name string, members []string) 
 	if e.session != nil {
 		return e.writeThroughSet(path, name, value, "")
 	}
+	if e.deltaTracking {
+		return e.deltaSet(path, name, value, "")
+	}
 	target, err := e.walkOrCreate(path)
 	if err != nil {
 		return err

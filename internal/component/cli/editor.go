@@ -68,6 +68,10 @@ type Editor struct {
 	dirty              atomic.Bool
 	hasPendingEdit     bool                                 // true if .edit file exists
 	deltaTracking      bool                                 // true when in-memory delta tracking is active for API config sessions
+	deltaBaseTree      *config.Tree                         // snapshot of committed tree when delta tracking started or last reset
+	deltaMeta          *config.MetaTree                     // in-memory leaf delta entries for API config sessions
+	deltaOps           []config.StructuralOp                // in-memory structural operations for API config sessions
+	deltaSecrets       map[string]string                    // formatted edit path -> $9$ stored secret text for delta replay
 	session            *EditSession                         // Optional: concurrent editing session
 	meta               *config.MetaTree                     // Optional: metadata tree for write-through
 	draftMtime         time.Time                            // Last known draft file mtime (for polling)
