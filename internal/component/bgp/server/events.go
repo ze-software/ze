@@ -425,7 +425,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 	dirStr := msg.Direction.String()
 	etID := eventKindToID(eventType)
 	dirID := rpcDirToDir(msg.Direction)
-	procs := s.PeerScopedProcs(bgpNS(), etID, dirID, peerAddr, peer.Name)
+	procs := s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), etID, dirID, peerAddr, peer.Name)
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
 		return 0
@@ -599,7 +599,7 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 	peerAddr := peer.AddrStr()
 	eventTypeStr := eventType.String()
 	etID := eventKindToID(eventType)
-	procs := s.PeerScopedProcs(bgpNS(), etID, rpcDirToDir(msgs[0].Direction), peerAddr, peer.Name)
+	procs := s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), etID, rpcDirToDir(msgs[0].Direction), peerAddr, peer.Name)
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
 		logBatchNotDelivered("no subscriber and no monitor", peer, msgs)
@@ -1084,7 +1084,7 @@ func onPeerStateChange(s *pluginserver.Server, peer *plugin.PeerInfo, state rpc.
 func peerStateRecipients(s *pluginserver.Server, peer *plugin.PeerInfo, _ rpc.SessionState, _ string) ([]*process.Process, []string) {
 	graph := s.DeliveryGraph()
 	stateETID := events.LookupEventTypeID(bgpevents.EventState)
-	procs := s.PeerScopedProcs(bgpNS(), stateETID, events.DirUnspecified, peer.AddrStr(), peer.Name)
+	procs := s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), stateETID, events.DirUnspecified, peer.AddrStr(), peer.Name)
 	return procs, peerStateUnheldRoles(s, peer, procs, graph)
 }
 
@@ -1123,7 +1123,7 @@ func peerStateUnheldRoles(s *pluginserver.Server, peer *plugin.PeerInfo, fed []*
 		if role != "bgp-peer-up-replay" {
 			return true
 		}
-		if !graph.MaySend(peer.AddrStr(), proc.Name(), bgpevents.SendUpdate) {
+		if !graph.MaySendInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), peer.AddrStr(), proc.Name(), bgpevents.SendUpdate) {
 			return false
 		}
 		regName := proc.RegistrationName()
@@ -1396,7 +1396,7 @@ func onPeerUnbound(s *pluginserver.Server, peer *plugin.PeerInfo, state rpc.Sess
 		return
 	}
 	stateETID := events.LookupEventTypeID(bgpevents.EventState)
-	procs := s.PeerScopedProcsUnbind(bgpNS(), stateETID, events.DirUnspecified, peer.AddrStr(), peer.Name, names)
+	procs := s.PeerScopedProcsUnbindInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), stateETID, events.DirUnspecified, peer.AddrStr(), peer.Name, names)
 	if len(procs) == 0 {
 		return
 	}
@@ -1414,11 +1414,12 @@ func onPeerBound(s *pluginserver.Server, encoder *format.JSONEncoder, peer *plug
 		return
 	}
 	peerAddr := peer.AddrStr()
+	inst := normalizeEventNetworkInstance(peer.NetworkInstance)
 	if len(stateNames) > 0 {
 		stateETID := events.LookupEventTypeID(bgpevents.EventState)
-		procs := s.PeerScopedProcsBind(bgpNS(), stateETID, events.DirUnspecified, peerAddr, peer.Name, stateNames)
+		procs := s.PeerScopedProcsBindInInstance(inst, bgpNS(), stateETID, events.DirUnspecified, peerAddr, peer.Name, stateNames)
 		if len(procs) > 0 {
-			fed := peerBoundFedSet(s.PeerScopedProcs(bgpNS(), stateETID, events.DirUnspecified, peerAddr, peer.Name), procs)
+			fed := peerBoundFedSet(s.PeerScopedProcsInInstance(inst, bgpNS(), stateETID, events.DirUnspecified, peerAddr, peer.Name), procs)
 			var fmtCache formatCache
 			var scratchArr [512]byte
 			deliverPeerState(s, peer, procs, peerStateUnheldRoles(s, peer, fed, s.DeliveryGraph()), rpc.SessionStateUp, rpc.ReasonAttached, false, &fmtCache, &scratchArr)
@@ -1440,7 +1441,7 @@ func onPeerBound(s *pluginserver.Server, encoder *format.JSONEncoder, peer *plug
 		return
 	}
 	negETID := events.LookupEventTypeID(bgpevents.EventNegotiated)
-	procs := s.PeerScopedProcsBind(bgpNS(), negETID, events.DirUnspecified, peerAddr, peer.Name, negotiatedNames)
+	procs := s.PeerScopedProcsBindInInstance(inst, bgpNS(), negETID, events.DirUnspecified, peerAddr, peer.Name, negotiatedNames)
 	if len(procs) == 0 {
 		return
 	}
@@ -1515,7 +1516,7 @@ func onPeerNegotiated(s *pluginserver.Server, encoder *format.JSONEncoder, peer 
 
 	peerAddr := peer.AddrStr()
 	negETID := events.LookupEventTypeID(bgpevents.EventNegotiated)
-	procs := s.PeerScopedProcs(bgpNS(), negETID, events.DirUnspecified, peerAddr, peer.Name)
+	procs := s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), negETID, events.DirUnspecified, peerAddr, peer.Name)
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
 		return
@@ -1552,7 +1553,7 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 
 	peerAddr := peer.AddrStr()
 	eorETID := events.LookupEventTypeID(bgpevents.EventEOR)
-	procs := s.PeerScopedProcs(bgpNS(), eorETID, events.DirReceived, peerAddr, peer.Name)
+	procs := s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), eorETID, events.DirReceived, peerAddr, peer.Name)
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
 		return
@@ -1771,7 +1772,7 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 	}
 	var procs []*process.Process
 	if publish {
-		procs = s.PeerScopedProcs(bgpNS(), sentETID, events.DirSent, peerAddr, peer.Name)
+		procs = s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), sentETID, events.DirSent, peerAddr, peer.Name)
 	}
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
@@ -1945,7 +1946,7 @@ func deliverPeerLine(s *pluginserver.Server, peer *plugin.PeerInfo, eventType st
 
 	peerAddr := peer.AddrStr()
 	typeID := events.LookupEventTypeID(eventType)
-	procs := s.PeerScopedProcs(bgpNS(), typeID, events.DirUnspecified, peerAddr, peer.Name)
+	procs := s.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), typeID, events.DirUnspecified, peerAddr, peer.Name)
 	hasMonitors := s.Monitors().HasMonitors()
 	if len(procs) == 0 && !hasMonitors {
 		return

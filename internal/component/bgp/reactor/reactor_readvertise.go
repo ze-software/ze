@@ -607,7 +607,7 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 		}
 		p.readvertiseStaticRoutesForFamily(passCtx, session, fam)
 		p.sendDefaultOriginateRoutesForFamily(passCtx, session, nc, fam)
-		if r.DeliveryGraph().PeerRIBFromDisabledAddr(p.addrString) {
+		if r.DeliveryGraph().PeerRIBFromDisabledAddrInInstance(p.networkInstance(), p.addrString) {
 			if err := p.rebuildDirectOriginsForFamily(passCtx, session, nc, fam); err != nil {
 				if errors.Is(err, errRecoveryDestinationClosed) {
 					return

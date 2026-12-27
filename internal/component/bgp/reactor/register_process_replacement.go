@@ -160,7 +160,7 @@ func (p *Peer) attachReplacedProcess(r *Reactor, name string) (replacedAttach, b
 		return replacedAttach{}, false
 	}
 	var tokens []string
-	for _, edges := range r.DeliveryGraph().PeerProcessEdges(p.addrString) {
+	for _, edges := range r.DeliveryGraph().PeerProcessEdgesInInstance(p.networkInstance(), p.addrString) {
 		if edges.Process == name {
 			tokens = edges.Receive
 		}

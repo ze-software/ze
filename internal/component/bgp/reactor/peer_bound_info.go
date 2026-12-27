@@ -16,7 +16,7 @@ func boundPeerInfo(peer *Peer, session *Session) plugin.PeerInfo {
 	settings := peer.settingsSnapshot()
 	// Own only the names, not the graph's read-only slice. A known empty
 	// capture differs from a synthetic PeerInfo that supplied no grant facts.
-	senders := peer.reactor.DeliveryGraph().SendersForPeer(peer.addrString, bgpevents.SendUpdate)
+	senders := peer.reactor.DeliveryGraph().SendersForPeerInInstance(peer.networkInstance(), peer.addrString, bgpevents.SendUpdate)
 	updateSendGrants := make([]string, len(senders))
 	copy(updateSendGrants, senders)
 	peerAS := peer.PeerAS()

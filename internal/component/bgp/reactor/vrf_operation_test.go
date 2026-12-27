@@ -91,3 +91,36 @@ func TestConfigOperationsScopedToNamedInstance(t *testing.T) {
 	assert.Equal(t, mustParseAddr("192.0.2.1"), redPeers[0].Settings().LocalAddress)
 	assert.Equal(t, mustParseAddr("192.0.2.1"), r.Peers()[0].Settings().LocalAddress)
 }
+
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-21 & AC-50 -- publishDeliveryGraphLocked
+// publishes named-instance peers (even with no default-instance peers) with
+// their NetworkInstance and /network/instance/<vrf>/bgp/peer/<name> paths so
+// MaySendInInstance permits redistribute-orchestrator to originate BGP routes
+// into overlapping peer IPs across VRFs.
+// PREVENTS: named-VRF peers missing from DeliveryGraph and send-permission
+// checks failing closed for redistribution and BGP plugins in VRFs.
+func TestDeliveryGraphPublishesNamedInstancePeers(t *testing.T) {
+	r := New(&Config{})
+	require.NoError(t, r.ConfigureInstance("red", 1001, "red", []string{"eth1"}, &Config{LocalAS: 65001, RouterID: 0xc0000201}))
+	require.NoError(t, r.ConfigureInstance("blue", 1002, "blue", []string{"eth2"}, &Config{LocalAS: 65002, RouterID: 0xc0000201}))
+
+	redPeer := NewPeerSettings(mustParseAddr("192.0.2.2"), 65001, 65010, 0)
+	redPeer.Name = "customer-red"
+	redPeer.NetworkInstance = "red"
+	require.NoError(t, r.AddPeerInInstance("red", redPeer))
+
+	bluePeer := NewPeerSettings(mustParseAddr("192.0.2.2"), 65002, 65020, 0)
+	bluePeer.Name = "customer-blue"
+	bluePeer.NetworkInstance = "blue"
+	require.NoError(t, r.AddPeerInInstance("blue", bluePeer))
+
+	r.mu.Lock()
+	r.publishDeliveryGraphLocked()
+	r.mu.Unlock()
+
+	g := r.DeliveryGraph()
+	require.NotNil(t, g)
+	assert.Equal(t, "/network/instance/red/bgp/peer/customer-red", g.ParticipantPathForAddrInInstance("red", "192.0.2.2"))
+	assert.Equal(t, "/network/instance/blue/bgp/peer/customer-blue", g.ParticipantPathForAddrInInstance("blue", "192.0.2.2"))
+	assert.Empty(t, g.ParticipantPathForAddrInInstance("", "192.0.2.2"), "default instance has no peer")
+}

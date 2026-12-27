@@ -51,7 +51,7 @@ func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Pe
 	if session == nil {
 		return 0, 0, nil
 	}
-	if !r.DeliveryGraph().PeerRIBFromDisabledAddr(peer.addrString) {
+	if !r.DeliveryGraph().PeerRIBFromDisabledAddrInInstance(peer.networkInstance(), peer.addrString) {
 		return 0, 0, nil
 	}
 	if peer.currentSession() != session {

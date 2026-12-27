@@ -119,7 +119,7 @@ func (d *EventDispatcher) policyEventProcess(peer *plugin.PeerInfo, owner plugin
 	if !current.SameIncarnation(owner) {
 		return nil, opererr.New("selecting policy event process incarnation changed", "Policy reconciliation requires the current ready process and its explicit peer attachment", "ze request reload")
 	}
-	if slices.Contains(d.server.PeerScopedProcs(bgpNS(), events.LookupEventTypeID(bgpevents.EventState),
+	if slices.Contains(d.server.PeerScopedProcsInInstance(normalizeEventNetworkInstance(peer.NetworkInstance), bgpNS(), events.LookupEventTypeID(bgpevents.EventState),
 		events.DirUnspecified, peer.AddrStr(), peer.Name), proc) {
 		return proc, nil
 	}

@@ -306,7 +306,11 @@ func RSRelaySendProcess(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSetti
 	if g == nil {
 		return ""
 	}
-	for _, name := range g.SendersForPeer(peerAddr, bgpevents.SendUpdate) {
+	inst := ""
+	if s != nil {
+		inst = canonicalInstance(s.NetworkInstance)
+	}
+	for _, name := range g.SendersForPeerInInstance(inst, peerAddr, bgpevents.SendUpdate) {
 		if rsRelayGrantee(registrationName(name), s, peerAS) {
 			return name
 		}
@@ -323,9 +327,13 @@ func RSRelayReceiveGranted(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSe
 	if g == nil {
 		return false
 	}
+	inst := ""
+	if s != nil {
+		inst = canonicalInstance(s.NetworkInstance)
+	}
 	bgpNS := events.LookupNamespaceID(bgpevents.Namespace)
 	updateET := events.LookupEventTypeID(bgpevents.EventUpdate)
-	for _, name := range g.ReceiversForPeer(peerAddr, bgpNS, updateET, events.DirReceived) {
+	for _, name := range g.ReceiversForPeerInInstance(inst, peerAddr, bgpNS, updateET, events.DirReceived) {
 		if rsRelayGrantee(registrationName(name), s, peerAS) {
 			return true
 		}
@@ -348,7 +356,11 @@ func rsRelayGrantee(regName string, s *PeerSettings, peerAS uint32) bool {
 // With no such endpoint, name the eligible registration to attach.
 func rsRelayProcessFor(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) string {
 	if g != nil {
-		for _, name := range g.ProcessListForPeer(peerAddr) {
+		inst := ""
+		if s != nil {
+			inst = canonicalInstance(s.NetworkInstance)
+		}
+		for _, name := range g.ProcessListForPeerInInstance(inst, peerAddr) {
 			if rsRelayGrantee(registrationName(name), s, peerAS) {
 				return name
 			}

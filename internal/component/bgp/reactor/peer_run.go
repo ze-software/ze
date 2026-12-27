@@ -1125,8 +1125,9 @@ func (p *Peer) initialUpdateReporters() []string {
 	if g == nil {
 		return nil
 	}
-	updateSenders := g.SendersForPeer(p.addrString, bgpevents.SendUpdate)
-	rawSenders := g.SendersForPeer(p.addrString, bgpevents.SendRaw)
+	inst := p.networkInstance()
+	updateSenders := g.SendersForPeerInInstance(inst, p.addrString, bgpevents.SendUpdate)
+	rawSenders := g.SendersForPeerInInstance(inst, p.addrString, bgpevents.SendRaw)
 	if len(updateSenders) == 0 && len(rawSenders) == 0 {
 		return nil
 	}
@@ -1146,7 +1147,7 @@ func (p *Peer) initialUpdateReporters() []string {
 
 	var reporters []string
 	for _, procName := range candidates {
-		if !g.ProcessReceivesState(p.addrString, procName) {
+		if !g.ProcessReceivesStateInInstance(inst, p.addrString, procName) {
 			continue
 		}
 		if !registry.SignalsSessionReady(procName) {

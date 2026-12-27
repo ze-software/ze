@@ -832,7 +832,7 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 	// scripts still received the refresh event via deliverReceivedMessage.
 	// RFC 2918 Section 4.
 	if p := s.drainPeer(); p != nil && p.reactor != nil {
-		if p.reactor.DeliveryGraph().PeerRIBFromDisabledAddr(p.addrString) {
+		if p.reactor.DeliveryGraph().PeerRIBFromDisabledAddrInInstance(p.networkInstance(), p.addrString) {
 			fam := family.Family{AFI: rr.AFI, SAFI: rr.SAFI}
 			if _, _, resendErr := p.reactor.ResendDirectAndConfiguredForPeer(context.Background(), p, s, fam); resendErr != nil {
 				sessionLogger().Warn("route-refresh answer for rib-from-disable peer failed",

@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
@@ -177,6 +178,9 @@ func deliveryPeerPathForSettings(s *PeerSettings) string {
 		return s.BusPath
 	}
 	var tb textbuf.Buffer
+	if inst := canonicalInstance(s.NetworkInstance); inst != "" {
+		tb.Str(busgraph.NetworkInstancePathPrefix).Str(inst)
+	}
 	if s.GroupName != "" {
 		if s.Name != "" {
 			return tb.Str("/bgp/group/").Str(s.GroupName).Str("/peer/").Str(s.Name).String()
@@ -207,7 +211,11 @@ func deliveryPeerParentPathForSettings(s *PeerSettings) string {
 	if s.GroupName == "" {
 		return ""
 	}
-	gPath := "/bgp/group/" + s.GroupName
+	var tb textbuf.Buffer
+	if inst := canonicalInstance(s.NetworkInstance); inst != "" {
+		tb.Str(busgraph.NetworkInstancePathPrefix).Str(inst)
+	}
+	gPath := tb.Str("/bgp/group/").Str(s.GroupName).String()
 	if deliveryPeerPathForSettings(s) == gPath {
 		return ""
 	}
@@ -255,15 +263,18 @@ func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) busgraph.D
 	if s == nil {
 		return busgraph.DeliveryPeer{}
 	}
+	inst := canonicalInstance(s.NetworkInstance)
 	pPath := deliveryPeerPathForSettings(s)
 	parentPath := deliveryPeerParentPathForSettings(s)
 	addr := ""
 	var secondary []string
 	if s.Address.IsValid() {
 		addr = s.Address.String()
-		ipPath := bgpSecondaryIPPrefix + addr
-		if pPath != ipPath {
-			secondary = []string{ipPath}
+		if inst == "" {
+			ipPath := bgpSecondaryIPPrefix + addr
+			if pPath != ipPath {
+				secondary = []string{ipPath}
+			}
 		}
 	}
 	source := s.BusSource
@@ -271,6 +282,7 @@ func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) busgraph.D
 		source = pPath + " > bus"
 	}
 	return busgraph.DeliveryPeer{
+		NetworkInstance: inst,
 		Addr:            addr,
 		Name:            s.Name,
 		Path:            pPath,
@@ -371,12 +383,30 @@ func DisseminationPeersFromSettings(peers []*PeerSettings) []busgraph.DeliveryPe
 // r.mu without p.mu is safe.
 func (r *Reactor) publishDeliveryGraphLocked() {
 	peers := make([]busgraph.DeliveryPeer, 0, len(r.peers)+len(r.dynamicGroups))
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peers = append(peers, r.publishedDeliveryPeerLocked(peer))
-	}
+	})
 	for _, group := range r.dynamicGroups {
 		if node, ok := dynamicGroupDeliveryPeer(group, true); ok {
 			peers = append(peers, node)
+		}
+	}
+	for _, inst := range r.activeInstancesLocked() {
+		if inst == "" {
+			continue
+		}
+		ic := r.instances[inst]
+		if ic == nil {
+			continue
+		}
+		for _, group := range ic.dynamicGroups {
+			if node, ok := dynamicGroupDeliveryPeer(group, true); ok {
+				node.NetworkInstance = inst
+				if !strings.HasPrefix(node.Path, busgraph.NetworkInstancePathPrefix) {
+					node.Path = busgraph.NetworkInstancePathPrefix + inst + node.Path
+				}
+				peers = append(peers, node)
+			}
 		}
 	}
 	dedupSecondaryPaths(peers)

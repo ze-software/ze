@@ -170,7 +170,7 @@ func (p *Peer) maySend(origin sendOrigin) bool {
 	if !ok {
 		return false
 	}
-	return p.reactor.DeliveryGraph().MaySend(p.addrString, name, origin.sendType)
+	return p.reactor.DeliveryGraph().MaySendInInstance(p.networkInstance(), p.addrString, name, origin.sendType)
 }
 
 // explicitDisseminationOwner returns the explicit dissemination owner (such as
@@ -197,7 +197,7 @@ func (p *Peer) explicitDisseminationOwner() (string, bool) {
 // processes) is refused so nothing writes outside the reactor's refresh
 // bracket.
 func (p *Peer) mayForwardOrRelay(origin sendOrigin) (permitted, blockedByRIBFromDisable bool) {
-	if !p.reactor.DeliveryGraph().PeerRIBFromDisabledAddr(p.addrString) {
+	if !p.reactor.DeliveryGraph().PeerRIBFromDisabledAddrInInstance(p.networkInstance(), p.addrString) {
 		if origin.sender.IsOperator() {
 			return true, false
 		}
