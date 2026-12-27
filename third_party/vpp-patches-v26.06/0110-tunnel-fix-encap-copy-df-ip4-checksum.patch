@@ -1,0 +1,47 @@
+From: Ze contributors
+Subject: [PATCH] tunnel: fix outer IPv4 checksum when copying DF bit
+
+Type: fix
+
+In tunnel_encap_fixup_4o4_w_chksum (src/vnet/tunnel/tunnel_dp.h), the
+TUNNEL_ENCAP_DECAP_FLAG_ENCAP_COPY_DF branch saves the previous
+outer->flags_and_fragment_offset, sets DF on outer, and then calls
+ip_csum_update passing outer->tos instead of outer->flags_and_fragment_offset
+as the new value.
+
+When the inner IPv4 packet has DF set and the outer header starts with
+flags_and_fragment_offset == 0 and tos == 0, ip_csum_update sees old == 0 and
+new == 0 and leaves outer->checksum unchanged even though the DF bit (0x4000
+in network byte order) was written into outer->flags_and_fragment_offset.
+Every downstream IPv4 stack validating the outer IPv4 header checksum (such
+as Linux ip_rcv_core, counted under Ip InHdrErrors) drops the encapsulated
+packet.
+
+Pass outer->flags_and_fragment_offset as the new value to ip_csum_update.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/vnet/tunnel/tunnel_dp.h b/src/vnet/tunnel/tunnel_dp.h
+--- a/src/vnet/tunnel/tunnel_dp.h
++++ b/src/vnet/tunnel/tunnel_dp.h
+@@ -49,13 +49,13 @@ tunnel_encap_fixup_4o4_w_chksum (tunnel_encap_decap_flags_t flags,
+ 		     ip4_header_get_df (inner)))
+     {
+       ip_csum_t sum = outer->checksum;
+-      u16 tos = outer->flags_and_fragment_offset;
++      u16 old_flags = outer->flags_and_fragment_offset;
+ 
+       ip4_header_set_df (outer);
+ 
+       sum =
+-	ip_csum_update (outer->checksum, tos, outer->tos, ip4_header_t,
+-			flags_and_fragment_offset);
++	ip_csum_update (sum, old_flags, outer->flags_and_fragment_offset,
++			ip4_header_t, flags_and_fragment_offset);
+       outer->checksum = ip_csum_fold (sum);
+     }
+ }

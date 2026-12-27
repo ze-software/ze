@@ -23,6 +23,7 @@ of the PPPoE image's cache key.
 | 0107 (Ze) | Never ask a DPDK driver for an MTU above its maximum, and log a refused device configuration. The image built here does not compile it (below) |
 | 0108 (Ze) | Keep addresses, neighbors and routes when linux-cp cannot read the complete kernel state again, and repeat the read |
 | 0109 (Ze) | Match protocol and L4 ports on inbound BYPASS and DISCARD entries in priority order, classify RFC 3948 UDP 4500 packets, and exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl` |
+| 0110 (Ze) | Update the outer IPv4 header checksum with `outer->flags_and_fragment_offset` (not `outer->tos`) in `tunnel_encap_fixup_4o4_w_chksum` when copying the DF bit |
 
 ## What 0106 changes
 
@@ -129,6 +130,22 @@ Not covered by the patch: fast-path SPDs (`ipv4-inbound-spd-fast-path`,
 `ipv6-inbound-spd-fast-path`, `single_rule_in_match_5tuple` in
 `src/vnet/ipsec/ipsec_spd_fp_lookup.h`) remain unsupported and unconfigured by
 Ze.
+
+## What 0110 changes
+
+`tunnel_encap_fixup_4o4_w_chksum` (`src/vnet/tunnel/tunnel_dp.h`), called by
+`esp4-encrypt` on IPv4-in-IPv4 tunnel-mode SAs with
+`TUNNEL_ENCAP_DECAP_FLAG_ENCAP_COPY_DF` set (RFC 4301 Section 8.1 `df-bit copy`,
+Ze's default), sets the DF bit on `outer->flags_and_fragment_offset` and then
+calls `ip_csum_update` with `outer->tos` instead of
+`outer->flags_and_fragment_offset` as the new value. Because `outer->tos` is
+zero for CS0 traffic, the outer IPv4 header checksum is never updated for the
+added DF bit, and receiving IPv4 stacks (such as Linux `ip_rcv_core`, counted
+under `/proc/net/snmp` `Ip: InHdrErrors`) drop every encrypted packet whose
+inner IPv4 header carried DF=1.
+
+With the patch, `ip_csum_update` receives `outer->flags_and_fragment_offset` as
+the new value so the outer IPv4 header checksum stays valid when DF is copied.
 
 ## Building and using it
 

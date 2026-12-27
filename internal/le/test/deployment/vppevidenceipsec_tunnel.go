@@ -641,8 +641,6 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 	established ipsecTunnelShowSA,
 	gwSeen, peerSeen *collector,
 ) (VPPCheck, error) {
-	_, _ = v.vppctl(container, "clear trace")
-	_, _ = v.vppctl(container, "trace add virtio-input 10")
 	pingOut, pingOK := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSLan,
 		pingProgram, "-c", ipsecTunnelPingCountStr, "-W", ipsecTunnelPingWaitSeconds, ipsecTunnelPeerDstIP)
 	// refuse-by-default: guards runIPsecVPPTunnel -- a non-zero ping exit is reported as a failed VPPCheck (VPPProofFail) rather than an operating error
@@ -757,9 +755,6 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 	}
 	if out, _ := v.vppctl(container, "show interface"); out != "" {
 		b.Str("== show interface ==\n").Str(strings.TrimSpace(out)).Byte('\n')
-	}
-	if out, _ := v.vppctl(container, "show trace max 2"); out != "" {
-		b.Str("== show trace ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
 	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "cat", "/proc/net/snmp"); out != "" {
 		b.Str("== peer snmp Ip ==\n")
