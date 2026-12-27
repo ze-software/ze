@@ -358,7 +358,7 @@ Filled at design from `./le spec design documents spec plan/release/fixes/spec-a
 | A-2 | Both REST/gRPC and gNMI daemon wiring construct `ConfigEditor` via `cli.NewEditorWithStorage` | `cmd/ze/hub/api.go` (`buildAPIShared`) and `cmd/ze/hub/service_gnmi.go` (`buildGNMISessionManager`) | Hub wiring would need adapter changes if another `ConfigEditor` implementation existed in production | Confirmed by reading both hub constructors and grepping all `ConfigEditor` implementers (only `*cli.Editor` in production plus test fakes) | confirmed |
 | A-3 | `internal/component/cli/contract` is a leaf package with zero component imports and passes `./le arch tier check` when imported by `internal/component/api` | `internal/component/cli/contract/contract.go` imports and existing import from `internal/component/config/confirm` | Would need a narrower error/conflict DTO in `internal/component/api` instead of importing `cli/contract` | Verified `contract.go` imports and ran `./le arch tier check` (exits 0); re-verify after adding the import during Phase 1 | confirmed |
 | A-4 | Shared-secret API callers use `aaa.ReservedSharedAPIUsername` (which contains a NUL prefix and fails `cli.ValidateUser`), so API sessions must not create `.change.<user>` files on disk | `internal/component/aaa/reserved.go` (`ReservedSharedAPIUsername`) and `internal/component/cli/editor_session.go` (`ValidateUser`) | On-disk session creation would fail for every shared-secret REST, gRPC, and gNMI caller | Confirmed by reading `reserved.go` and `ValidateUser`; in-memory delta tracking on `*cli.Editor` needs no filesystem username | confirmed |
-| A-5 | Updating `p05DriveRESTCommits` in `test/plugin/concurrent-config-commit.ci` to use disjoint paths preserves every property that test was written to prove (wait-its-turn queueing, commit overlap, and 3 history revisions) | `internal/test/fixture/plugin_fixture_05.go` (`p05DriveRESTCommits`) and `test/plugin/concurrent-config-commit.ci` | Changing the test could accidentally weaken queueing coverage if the two commits no longer overlap in flight | Requires independent `ze-test-judge` approval before editing the existing test fixture during implementation | unvalidated |
+| A-5 | Updating `p05DriveRESTCommits` in `test/plugin/concurrent-config-commit.ci` to use disjoint paths preserves every property that test was written to prove (wait-its-turn queueing, commit overlap, and 3 history revisions) | `internal/test/fixture/plugin_fixture_05.go` (`p05DriveRESTCommits`) and `test/plugin/concurrent-config-commit.ci` | Changing the test could accidentally weaken queueing coverage if the two commits no longer overlap in flight | Approved by independent `ze-test-judge` (`Test-judge:` and `Weakening-approved:` trailers in commit `dc9ec8b84e`) and passed live (`./le --name api-conflict test bgp plugin --pattern concurrent-config-commit`, 5.4s) with `hasFirst&&!hasSecond` hold, `verify.finished`/`hasFirst` overlap check, `verify.second` marker, dual active-config assertions, and 3-revision history check | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -484,6 +484,15 @@ Filled at design from `./le spec design documents spec plan/release/fixes/spec-a
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No registry entries changed |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Verified via `./le spec citation anchors`: update source anchors in `docs/architecture/api/architecture.md`, `docs/guide/api.md`, `docs/guide/gnmi.md`, and `docs/architecture/config/yang-config-design.md` if any anchored symbol name changes |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/api.md` ("Concurrent commits") currently describes same-leaf last-writer-wins; update to delta auto-merge + HTTP 409 conflict example |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/rest-grpc-api.md`, `features/gnmi.md` | Renew `Doc review` dates to `2026-12-27` after editing `docs/guide/api.md` and `docs/guide/gnmi.md` | Closure |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/api.md`, `docs/guide/gnmi.md` | Replaced stale whole-snapshot / last-writer-wins text with delta auto-merge, serialized merged validation/lockout, HTTP 409 Conflict JSON, gRPC/gNMI `Aborted`, and `force` non-bypass (commit `dc9ec8b84e`) | Phase 4 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: git grep -E "internal/component/(cli\|api\|gnmi)/" website/` found `website/project/index.md` linking `internal/component/api/rest/server.go -- registerRoutes`; read in full and confirmed still accurate (listed under `checked`) | None (verified accurate) | Closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: git grep -E "internal/component/(cli\|api\|gnmi)/" website/` found `website/compare/bgp/api.md`, `website/compare/bgp/projects.md`, and `website/compare/nos/management.md`; read all three plus `website/compare/bgp.md` and `website/compare/nos.md` in full and confirmed none discuss API session conflict/merge semantics (listed under `checked`) | None (verified accurate) | Closure |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | Pending main-thread `./le doc pages list spec api-config-session-commit-conflicts` (sandbox blocks `../wiki/.git`); `docs/guide/api.md` and `docs/guide/gnmi.md` mirror pages will sync with the next wiki sync | Synced from `docs/guide/api.md` and `docs/guide/gnmi.md` | wiki sync |
 
 ## Design presentation
 
@@ -646,3 +655,202 @@ The existing `force` parameter on REST (`body.Force`), gRPC (`req.GetForce()`), 
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-api-config-session-commit-conflicts.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`c7a66d5c7d` — wiring):** Allowed `internal/component/api` to import leaf `internal/component/cli/contract` in `docs/architecture/core-design.md` Section 19; added `contract.ConflictError` (`internal/component/cli/contract/contract.go`); added `Editor.EnableDeltaTracking`, `StageDeltaCandidate`, `CommitDelta`, and `ClearCandidate` (`internal/component/cli/editor_delta.go`); removed dead `Editor.RestoreOriginalContent` (`internal/component/cli/editor_commands.go`); updated `api.ConfigEditor` and `api.ConfigSessionManager` (`internal/component/api/config_session.go`) to serialize validation, lockout checks, and delta commits inside `confirm.WriteOutside` (with `commitMu` fallback when `confirm.Window == nil`), preserve `onCommitWithOrigin` ahead of `onCommit`, clear staged candidates on reload failure, and emit typed `*api.ConfigConflictError`; added HTTP `409 Conflict` JSON mapping in `writeSessionError` (`internal/component/api/rest/server.go`), gRPC `codes.Aborted` mapping in `sessionStatusError` (`internal/component/api/grpc/server.go`), and gNMI `codes.Aborted` conflict formatting in `Server.Set` (`internal/component/gnmi/set.go`); migrated test `ConfigEditor` fakes with independent `ze-test-judge` approval.
+- **Phase 2 (`b4417a4eca` — CLI delta engine):** Implemented in-memory delta recording against `deltaBaseTree`, `deltaMeta`, `deltaOps`, and `deltaSecrets` across all mutating `Editor` methods (`internal/component/cli/editor.go`, `editor_commands.go`, `editor_load.go`, `editor_delta_record.go`) with zero `.change.<user>` file writes; implemented `StageDeltaCandidate`, `CommitDelta`, and `prepareDeltaCommit` (`internal/component/cli/editor_delta.go`) plus `deltaStaleConflicts` (`internal/component/cli/editor_delta_conflicts.go`) checking STALE-only leaf, structural, ancestor/descendant, bcrypt-companion, copy, toggle, and list-entry-creation overlaps (ignoring `origin.Force`, masking secrets fail-closed via `config.DisplayValueAtPath`), replaying disjoint deltas onto the latest committed tree, running `RejectMaskedSecretLeaves`, `applyPasswordHashing`, caller `validate(committed, merged)`, and `sourceaccess.CheckCommitLockout` inside the lock; added 7 unit tests in `internal/component/cli/editor_delta_test.go`.
+- **Phase 3 (`23a8f3957e` — API/REST/gRPC/gNMI integration tests):** Hardened `mapCommitDeltaError` (`internal/component/api/config_session.go`) so `validationFailed` takes precedence over `*contract.ConflictError` and clones `ce.Conflicts`; added comprehensive integration tests in `internal/component/api/config_session_conflict_test.go`, `internal/component/api/rest/config_session_conflict_test.go`, `internal/component/api/grpc/config_session_conflict_test.go`, and `internal/component/gnmi/set_conflict_test.go`.
+- **Phase 4 (`dc9ec8b84e` — functional tests & docs):** Added live-daemon functional test `test/plugin/api-config-session-conflict.ci` and fixture `plugin/api-config-session-conflict` (`internal/test/fixture/register_api_config_session_conflict.go`, `api_config_session_conflict_fixture.go`), passing 80/80 under load; updated `test/plugin/concurrent-config-commit.ci` and `p05ConcurrentConfigCommit`/`p05DriveRESTCommits` (`internal/test/fixture/plugin_fixture_05.go`) for disjoint paths with independent `ze-test-judge` approval; updated `docs/guide/api.md`, `docs/guide/gnmi.md`, `docs/architecture/api/architecture.md`, and `internal/component/cli/README.md`.
+- **Closure:** Renewed `Doc review` in `features/rest-grpc-api.md` and `features/gnmi.md`, added operator news fragment `website/changes/fragments/api-config-session-commit-conflicts.md`, and completed the independent Review Gate.
+
+### Bugs Found/Fixed
+- **Validation error precedence in `api.mapCommitDeltaError` (`internal/component/api/config_session.go`, commit `23a8f3957e`):** Phase 1 checked `*contract.ConflictError` before `validationFailed` and aliased `ce.Conflicts`. Phase 3 moved `if validationFailed` first and cloned `ce.Conflicts` via `slices.Clone`; covered by `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, and `TestGRPCConfigSessionCommitConflictAndMerge`.
+
+### Documentation Updates
+- `docs/architecture/core-design.md` (Section 19, commit `c7a66d5c7d`): added `cli/contract` to `api`'s allowed imports (fulfilling the approved `departs` row).
+- `docs/guide/api.md` (commit `dc9ec8b84e`): replaced stale whole-snapshot/last-writer-wins paragraph with delta auto-merge, serialized merged validation/lockout, HTTP 409 Conflict JSON example, `force: true` non-bypass, and gRPC `CommitSession` `ABORTED` behavior (`<!-- source: internal/component/api/config_session.go -- ConfigSessionManager, ConfigConflictError, ConfigConflictItem -->`, `<!-- source: internal/component/cli/editor_delta.go -- StageDeltaCandidate, CommitDelta, ClearCandidate -->`, `<!-- source: internal/component/api/rest/server.go -- RESTServer.handleConfigCommit, writeSessionError, configConflictResponse -->`, `<!-- source: internal/component/api/grpc/server.go -- zeConfigServiceImpl.CommitSession, sessionStatusError -->`).
+- `docs/guide/gnmi.md` (commit `dc9ec8b84e`): documented delta auto-merge, stale `Aborted` conflict refusal with `Get` + retry `Set` recovery and automatic session discard, and `ze-commit-force=true` non-bypass under `### When Set is refused` (`<!-- source: internal/component/gnmi/set.go -- Server.Set, applyUpdate, updateRefusal, discardSession -->`, `<!-- source: internal/component/api/config_session.go -- ConfigSessionManager.Commit, ConfigConflictError -->`, `<!-- source: internal/component/cli/editor_delta.go -- StageDeltaCandidate, CommitDelta -->`).
+- `docs/architecture/api/architecture.md` (commit `dc9ec8b84e`): added `## API Config Session Delta Commits` and updated `## gNMI Transport` with full source anchors (`config_session.go`, `editor_delta.go`, `editor_delta_conflicts.go`, `editor_delta_record.go`, `contract.go`, `rest/server.go`, `grpc/server.go`, `gnmi/set.go`).
+- `internal/component/cli/README.md` (commit `dc9ec8b84e`): updated `contract` description to reflect `api` sharing `cli/contract`.
+- `features/rest-grpc-api.md` and `features/gnmi.md` (closure Commit A): renewed `Doc review` to `2026-12-27` after reading edited guides against source.
+- `./le doc check all` and `./le doc check links`: zero link, anchor, or doc-drift errors on any file touched by this spec (only unrelated pre-existing baseline/journal notices and sandbox `operation not permitted` on `../wiki` and `../gh-pages`).
+- Public pages answered in `website/changes/fragments/api-config-session-commit-conflicts.md`: `pages: docs/guide/api.md, docs/guide/gnmi.md` (commit `dc9ec8b84e`); `compare: none: no comparison table describes API config session merge or conflict semantics`; `checked: website/compare/bgp/api.md, website/compare/bgp/projects.md, website/compare/nos/management.md, website/project/index.md` (each read in full against the diff and confirmed accurate).
+- Wiki pages behind until next wiki sync: `docs/guide/api.md` and `docs/guide/gnmi.md` (exact `wiki=` list owed to main thread via `./le doc pages list spec api-config-session-commit-conflicts` outside sandbox).
+
+### Deviations from Plan
+- **Dedicated `*_conflict_test.go` files in Phase 3:** The TDD Test Plan listed the new `api`, `rest`, `grpc`, and `gnmi` unit tests inside existing `config_session_test.go`, `server_test.go`, and `set_test.go` files. They were placed in dedicated sibling test files (`internal/component/api/config_session_conflict_test.go`, `internal/component/api/rest/config_session_conflict_test.go`, `internal/component/api/grpc/config_session_conflict_test.go`, `internal/component/gnmi/set_conflict_test.go`) in the same packages with the exact planned function names to keep existing large test files clean (one concern per file per `docs/contributing/ze-go-style.md`).
+- **Protected `## Design decisions` row in `docs/architecture/api/architecture.md`:** Left untouched as historical provenance because `DecisionRow.key()` (`internal/le/doc/consistency/decisions.go`) includes all four cells and `judgeDecisionRows` refuses editing any decision-row cell without owner `decision-change` authorization; `plan/post-release/features/spec-config-list-entry-insert.md` does not cite this spec at `HEAD` (only in another session's uncommitted working-tree edits, which were left untouched).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 4 updated `docs/guide/api.md` and `docs/guide/gnmi.md` without renewing `Doc review` in `features/rest-grpc-api.md` and `features/gnmi.md` | Editing a feature declaration's `Docs` page owes a renewed `Doc review` in the feature declaration (`ai/skills/ze-close.md` Step 6, `internal/le/commit/newsowed.go`) | Closure Step 4 documentation review | Renewed `Doc review` to `2026-12-27` in `features/rest-grpc-api.md` and `features/gnmi.md` in closure Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Never commit whole configuration snapshot from API sessions; commit only recorded delta (leaf original + replacement/deletion + structural ops) | Done | `internal/component/cli/editor_delta.go` (`EnableDeltaTracking`, `prepareDeltaCommit`), `editor_delta_record.go` (`deltaSet`, `deltaDelete`, structural recorders), `internal/component/api/config_session.go` (`Enter`, `commitSession`) | `EnableDeltaTracking` on `Enter`; `StageDeltaCandidate`/`CommitDelta` replay only `deltaMeta` + `deltaOps` |
+| Auto-merge disjoint concurrent edits onto latest committed config, validate merged result, and apply | Done | `internal/component/cli/editor_delta.go` (`StageDeltaCandidate`, `CommitDelta`, `prepareDeltaCommit`), `internal/component/api/config_session.go` (`Commit`, `commitSession`) | Reloads latest committed config under lock, replays delta, runs `RejectMaskedSecretLeaves`, password hashing, `validate`, and `CheckCommitLockout` |
+| Refuse overlapping stale edits on REST (HTTP 409 + masked conflicts), gRPC (`codes.Aborted`), and gNMI (`codes.Aborted` + auto-discard) without forcing | Done | `internal/component/cli/editor_delta_conflicts.go` (`deltaStaleConflicts`), `internal/component/api/config_session.go` (`ConfigConflictError`, `mapCommitDeltaError`), `internal/component/api/rest/server.go` (`writeSessionError`), `internal/component/api/grpc/server.go` (`sessionStatusError`), `internal/component/gnmi/set.go` (`Server.Set`) | `Origin.Force` never bypasses `deltaStaleConflicts`; all conflict values pass through `config.DisplayValueAtPath` |
+| Preserve interactive SSH/Web UI stale-conflict diff and confirmation prompt; uncommitted interactive drafts never block automation | Done | `internal/component/cli/editor_delta.go` (`prepareDeltaCommit`), `internal/component/cli/editor_commit.go` (`entryStaleConflicts`, `CommitSessionCandidate`) | `deltaStaleConflicts` checks STALE committed overlaps only; SSH `CommitSessionCandidate` detects API commits |
+| Serialize validation, lockout check, staging, and candidate cleanup on reload failure (`onCommitWithOrigin` ahead of `onCommit`) | Done | `internal/component/api/config_session.go` (`Commit`, `commitSession`), `internal/component/cli/editor_delta.go` (`ClearCandidate`) | `confirm.WriteOutside` with `commitMu` fallback when `confirm.Window == nil`; `ClearCandidate()` on reload error |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestEditorDeltaDisjointAutoMerge`, `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge`, `test/plugin/api-config-session-conflict.ci`, `test/plugin/concurrent-config-commit.ci` | Stored, storeless, REST, gRPC, gNMI, and live daemon auto-merge proven |
+| AC-2 | Done | `TestEditorDeltaStaleLeafConflict`, `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `test/plugin/api-config-session-conflict.ci` | HTTP 409, 3-part `opererr`, kebab-case `conflicts`, R2 preserved, session open |
+| AC-3 | Done | `TestGRPCConfigSessionCommitConflictAndMerge` | gRPC `codes.Aborted`, 3-part `opererr` naming `DiscardSession`/`GetRunningConfig`/`EnterSession`, session open |
+| AC-4 | Done | `TestGNMISetCommitConflictAndMerge` | gNMI `codes.Aborted`, 3-part `opererr` naming `gNMI Get` + retry `Set`, ephemeral session auto-discarded |
+| AC-5 | Done | `TestEditorDeltaStructuralConflicts` | Deleted parent vs child edit, child edit vs parent delete, conflicting new list-entry creation, disjoint list-entry auto-merge |
+| AC-6 | Done | `TestCLISessionDetectsStaleConflictAfterAPIDeltaCommit` | Uncommitted SSH `.change.<user>` draft does not block API commit; SSH `CommitSessionCandidate` then detects `ConflictStale` |
+| AC-7 | Done | `TestEditorDeltaSecretMasking`, `TestRESTConfigSessionCommitConflictAndMerge/secret_leaf_conflict_masks_sensitive_and_bcrypt_values` | `ze:sensitive` and `ze:bcrypt` masked fail-closed via `config.DisplayValueAtPath`; resubmitted `SECRET-DATA` rejected |
+| AC-8 | Done | `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge` | Validation runs inside commit boundary on `(R2, merged R3)`; maps to HTTP 400 / `InvalidArgument` (never 409) |
+| AC-9 | Done | `TestConfigSessionManagerDeltaMergeAndConflict/onCommitWithOrigin_takes_precedence_over_onCommit_and_reload_failure_clears_candidate`, `TestConfigSessionCommitHookFailureDoesNotRestore` | `onCommitWithOrigin` preferred over `onCommit`; `ClearCandidate()` called on failure from either; session remains open |
+| AC-10 | Done | `TestEditorDeltaRepeatedMutationsAndLeafLists` | Repeated sets preserve opening `Previous`; set-then-delete existing vs new; delete+recreate; leaf-list member merge; no-op + `Discard` reset |
+| AC-11 | Done | `TestConfigSessionManagerDeltaMergeAndConflict` (`shared-secret user...`, `concurrent storeless commits...`), `TestEditorDeltaDisjointAutoMerge` (`assertNoChangeFiles`) | `-race` clean under `commitMu`; `aaa.ReservedSharedAPIUsername` writes zero `.change.*` files |
+| AC-12 | Done | `test/plugin/concurrent-config-commit.ci`, `test/plugin/api-config-session-conflict.ci` (80/80 stress-repro PASS) | Live daemon queueing + disjoint merge + overlapping HTTP 409 conflict proven |
+| AC-13 | Done | `TestEditorDeltaLockoutOnMergedCandidate`, `TestConfigSessionManagerDeltaMergeAndConflict/management_lockout_check_runs_inside_commit_serialization_against_merged_candidate` | Merged-candidate lockout refused inside lock before staging; R2 intact |
+| AC-14 | Done | `TestEditorDeltaStaleLeafConflict`, `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge`, `test/plugin/api-config-session-conflict.ci` | `Origin.Force` / `{"force":true}` / `Force: true` / `ze-commit-force: true` never bypass stale conflicts |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestEditorDeltaDisjointAutoMerge` | Done | `internal/component/cli/editor_delta_test.go` (`TestEditorDeltaDisjointAutoMerge`) | Exact planned name and file |
+| `TestEditorDeltaStaleLeafConflict` | Done | `internal/component/cli/editor_delta_test.go` (`TestEditorDeltaStaleLeafConflict`) | Exact planned name and file |
+| `TestEditorDeltaLockoutOnMergedCandidate` | Done | `internal/component/cli/editor_delta_test.go` (`TestEditorDeltaLockoutOnMergedCandidate`) | Exact planned name and file |
+| `TestEditorDeltaStructuralConflicts` | Done | `internal/component/cli/editor_delta_test.go` (`TestEditorDeltaStructuralConflicts`) | Exact planned name and file |
+| `TestEditorDeltaSecretMasking` | Done | `internal/component/cli/editor_delta_test.go` (`TestEditorDeltaSecretMasking`) | Exact planned name and file |
+| `TestEditorDeltaRepeatedMutationsAndLeafLists` | Done | `internal/component/cli/editor_delta_test.go` (`TestEditorDeltaRepeatedMutationsAndLeafLists`) | Exact planned name and file |
+| `TestCLISessionDetectsStaleConflictAfterAPIDeltaCommit` | Done | `internal/component/cli/editor_delta_test.go` (`TestCLISessionDetectsStaleConflictAfterAPIDeltaCommit`) | Exact planned name and file |
+| `TestConfigSessionManagerDeltaMergeAndConflict` | Done | `internal/component/api/config_session_conflict_test.go` (`TestConfigSessionManagerDeltaMergeAndConflict`) | Exact planned name; dedicated sibling file in `api` package (recorded in Deviations) |
+| `TestRESTConfigSessionCommitConflictAndMerge` | Done | `internal/component/api/rest/config_session_conflict_test.go` (`TestRESTConfigSessionCommitConflictAndMerge`) | Exact planned name; dedicated sibling file in `rest` package (recorded in Deviations) |
+| `TestGRPCConfigSessionCommitConflictAndMerge` | Done | `internal/component/api/grpc/config_session_conflict_test.go` (`TestGRPCConfigSessionCommitConflictAndMerge`) | Exact planned name; dedicated sibling file in `grpc` package (recorded in Deviations) |
+| `TestGNMISetCommitConflictAndMerge` | Done | `internal/component/gnmi/set_conflict_test.go` (`TestGNMISetCommitConflictAndMerge`) | Exact planned name; dedicated sibling file in `gnmi` package (recorded in Deviations) |
+| `test/plugin/concurrent-config-commit.ci` | Done | `test/plugin/concurrent-config-commit.ci` (`internal/test/fixture/plugin_fixture_05.go`, `p05DriveRESTCommits`) | Updated with independent `ze-test-judge` approval (`dc9ec8b84e`) |
+| `test/plugin/api-config-session-conflict.ci` | Done | `test/plugin/api-config-session-conflict.ci` (`internal/test/fixture/api_config_session_conflict_fixture.go`, `apiConfigSessionConflictFixture`) | Promoted after 80/80 load pass |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/cli` (`editor.go`, `editor_commands.go`, `editor_load.go`, `editor_delta.go`, `editor_delta_conflicts.go`, `editor_delta_record.go`, `editor_delta_test.go`, `contract/contract.go`, `README.md`) | Done | Declared under `## Subsystems changed` |
+| `internal/component/api` (`config_session.go`, `config_session_*test.go`, `rest/server.go`, `rest/*test.go`, `grpc/server.go`, `grpc/*test.go`) | Done | Declared under `## Subsystems changed` |
+| `internal/component/gnmi` (`set.go`, `set_test.go`, `set_conflict_test.go`, `commit_lockout_test.go`) | Done | Declared under `## Subsystems changed` |
+| `internal/test/fixture` & `test/plugin` (`register_api_config_session_conflict.go`, `api_config_session_conflict_fixture.go`, `plugin_fixture_05.go`, `api-config-session-conflict.ci`, `concurrent-config-commit.ci`) | Done | Planned functional tests |
+| Docs & closure (`docs/architecture/core-design.md`, `docs/architecture/api/architecture.md`, `docs/guide/api.md`, `docs/guide/gnmi.md`, `features/rest-grpc-api.md`, `features/gnmi.md`, `website/changes/fragments/api-config-session-commit-conflicts.md`) | Done | Planned documentation departure, guide updates, feature doc reviews, and closure news fragment |
+
+### Audit Summary
+- **Total items:** 31 (5 task requirements, 14 ACs, 13 tests including 2 functional tests, all 5 file groups)
+- **Done:** 31
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 4 unit-test file placements (dedicated `*_conflict_test.go` sibling files in the same planned packages, exact planned test function names; recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| API config sessions commit recorded deltas and auto-merge disjoint concurrent edits onto latest committed config across REST, gRPC, and gNMI | Unit (`-race`) + live-daemon functional tests | `TestEditorDeltaDisjointAutoMerge`, `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge` (all PASS `-race`); `./le --name api-conflict test bgp plugin --pattern api-config-session-conflict` (PASS 2.0s; 80/80 stress-repro PASS) and `concurrent-config-commit` (PASS 5.4s) confirming both disjoint edits survive in active config and zefs history |
+| Overlapping stale edits are refused on REST (HTTP 409 + structured masked conflicts), gRPC (`codes.Aborted`), and gNMI (`codes.Aborted` + auto-discard), never bypassed by `force=true` | Unit (`-race`) + live-daemon functional test + negative security tests | `TestEditorDeltaStaleLeafConflict`, `TestEditorDeltaStructuralConflicts`, `TestEditorDeltaSecretMasking`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge` (all PASS `-race`); `test/plugin/api-config-session-conflict.ci` verifies live HTTP 409 with `{"force":true}`, 3-part `opererr`, `conflicts` JSON, open session `diff`/`DELETE`, preserved winner commit, and exact 4-revision history |
+| Validation, management commit lockout protection, and reload-failure candidate cleanup run inside commit serialization against the actual merged candidate | Unit (`-race`) + negative security/fault tests | `TestEditorDeltaLockoutOnMergedCandidate` and `TestConfigSessionManagerDeltaMergeAndConflict` (PASS `-race`): merged validation refusal (HTTP 400 / `InvalidArgument`, never 409), merged lockout refusal before staging, `onCommitWithOrigin` precedence + `ClearCandidate()` on reload error, `commitMu` serialization (`maxInFlight == 1`) |
+| Interactive SSH/Web stale-conflict prompts stay intact and uncommitted interactive drafts never block automation | Unit (`-race`) | `TestCLISessionDetectsStaleConflictAfterAPIDeltaCommit` (PASS `-race`): API delta commits past open `.change.alice` draft, then SSH `CommitSessionCandidate` returns `ConflictStale` with exact opening/API/SSH values |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all 14 ACs, all 11 unit tests, both functional tests, all documentation updates, and the core-design departure are implemented and verified | N/A | N/A |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/api-config-session-commit-conflicts-7ac6227b-0a8b-4039-926e-a224b10d7773.md` |
+| `./le spec review check` | clean (31 code/test files + 4 closure files = 35 files, verdict=clean, rounds=1) |
+| Rounds | 1 (CLEAN: 0 BLOCKER, 0 ISSUE, 1 NOTE) |
+| Reviewer lenses used | logic+wiring+design-documents, security+edge-cases+ze-go-style, spec-completeness+public-pages |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `docs/guide/api.md` and `docs/guide/gnmi.md` were edited in commit `dc9ec8b84e` without renewing `Doc review` in `features/rest-grpc-api.md` and `features/gnmi.md` | `features/rest-grpc-api.md` (`Doc review`), `features/gnmi.md` (`Doc review`) | Renewed `Doc review` to `2026-12-27` in both feature declarations in closure Commit A (prose/metadata only; no Go code changed) |
+| style-1 | NOTE | Local variable `stampStr` in `stageDeltaCandidateStored` mirrors pre-existing `stageCandidate` naming (`editor_commands.go`) | `internal/component/cli/editor_delta.go` (`stageDeltaCandidateStored`) | NOTE only (no fix required) |
+
+### Run 1 (Independent Closing Review — CLEAN)
+- **Automated pre-checks:** `./le repo check` (0 issues on any spec file; 6 unrelated pre-existing issues in other packages); `./le test weakened check base origin/main` (CLEAN across 52 changed test files); `./le arch tier check` (exit 0); `./le doc check all` & `./le doc check links` (0 errors on any spec file).
+- **Wiring & removed-behavior audit:** Verified every new symbol (`contract.ConflictError`, `Editor.EnableDeltaTracking`, `StageDeltaCandidate`, `CommitDelta`, `ClearCandidate`, `api.ConfigConflictError`, `ConfigConflictItem`, `configConflictResponse`, `plugin/api-config-session-conflict`) has live callers; verified dead `RestoreOriginalContent` has zero remaining references; verified every `e.session != nil` mutation path in `editor_commands.go` and `editor_load.go` hooks `e.deltaTracking`.
+- **Design-documents lens:** Verified `docs/architecture/core-design.md` Section 19 departure is corrected in commit `c7a66d5c7d` (`cli/contract` added to `api` row); verified zero `agrees` decisions violated across all derived design pages; verified `## Design decisions` row in `docs/architecture/api/architecture.md` kept intact as protected provenance.
+- **Security & Ze Go Style pass (all 7 questions explicitly checked):** (1) Zero peer-reachable `panic()` (the two `panic("BUG: ...")` switches in `conflictTypeLabel` and `deltaMemberOp` are closed internal enums unreachable from sockets); (2) all loops, retries (`Poll` 50x200ms), and recursion (`treesEqual` bounded by finite YANG schema tree depth) are bounded; (3) names carry concepts rather than Go types (1 minor NOTE `stampStr`); (4) `AcquireLock`/`guard.Release` and `StageDeltaCandidate`/`ClearCandidate`/`MarkCommittedContent` obligations documented and paired; (5) no duplicated conflict struct (`api` reuses `cli/contract.Conflict`), deliberate clones on `deltaBaseTree`, `mergedTree`, and `slices.Clone(ce.Conflicts)`; (6) `StageDeltaCandidate`/`CommitDelta` guard `!deltaTracking`, `session != nil`, `unknownLinesRefusal`, `schema == nil`; (7) return types minimal. Secret redaction verified across `entryStaleConflicts`, `deltaBcryptCompanionConflicts`, and `deltaDeletedAncestorConflicts` via fail-closed `config.DisplayValueAtPath` + `RejectMaskedSecretLeaves`.
+- **Spec completeness (`/ze-review-spec`):** All 14 ACs, 11 TDD unit tests, 2 functional tests, 4 wiring rows, and 3 declared subsystems verified against producing code.
+- **Verdict:** CLEAN (0 BLOCKER, 0 ISSUE remaining; 1 NOTE).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/cli/editor_delta.go` | Yes | `-rw-r--r--@ 1 thomas staff 14065 27 Dec 10:27 internal/component/cli/editor_delta.go` |
+| `internal/component/cli/editor_delta_conflicts.go` | Yes | `-rw-r--r--@ 1 thomas staff 20153 27 Dec 10:27 internal/component/cli/editor_delta_conflicts.go` |
+| `internal/component/cli/editor_delta_record.go` | Yes | `-rw-r--r--@ 1 thomas staff 20261 27 Dec 10:29 internal/component/cli/editor_delta_record.go` |
+| `internal/component/cli/editor_delta_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 30193 27 Dec 10:26 internal/component/cli/editor_delta_test.go` |
+| `internal/component/api/config_session_conflict_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 23451 27 Dec 10:41 internal/component/api/config_session_conflict_test.go` |
+| `internal/component/api/rest/config_session_conflict_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 15058 27 Dec 10:41 internal/component/api/rest/config_session_conflict_test.go` |
+| `internal/component/api/grpc/config_session_conflict_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 11226 27 Dec 10:41 internal/component/api/grpc/config_session_conflict_test.go` |
+| `internal/component/gnmi/set_conflict_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 8720 27 Dec 10:41 internal/component/gnmi/set_conflict_test.go` |
+| `internal/test/fixture/register_api_config_session_conflict.go` | Yes | `-rw-r--r--@ 1 thomas staff 318 27 Dec 10:51 internal/test/fixture/register_api_config_session_conflict.go` |
+| `internal/test/fixture/api_config_session_conflict_fixture.go` | Yes | `-rw-r--r--@ 1 thomas staff 12153 27 Dec 10:51 internal/test/fixture/api_config_session_conflict_fixture.go` |
+| `test/plugin/api-config-session-conflict.ci` | Yes | `-rw-r--r--@ 1 thomas staff 3228 27 Dec 10:50 test/plugin/api-config-session-conflict.ci` |
+| `test/plugin/concurrent-config-commit.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2369 27 Dec 10:51 test/plugin/concurrent-config-commit.ci` |
+| `website/changes/fragments/api-config-session-commit-conflicts.md` | Yes | `-rw-r--r--@ 1 thomas staff 2690 27 Dec 11:19 website/changes/fragments/api-config-session-commit-conflicts.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Disjoint concurrent edits auto-merge onto latest committed config across REST, gRPC, gNMI | `prepareDeltaCommit` (`internal/component/cli/editor_delta.go`); `TestEditorDeltaDisjointAutoMerge`, `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge` (PASS `-race`); `api-config-session-conflict.ci` (PASS 80/80) |
+| AC-2 | REST stale overlap returns HTTP 409 + 3-part `opererr` + kebab-case `conflicts`, leaves R2 intact and session open | `writeSessionError` & `configConflictResponse` (`internal/component/api/rest/server.go`); `TestRESTConfigSessionCommitConflictAndMerge` (PASS `-race`); `api-config-session-conflict.ci` (PASS 2.0s) |
+| AC-3 | gRPC stale overlap returns `codes.Aborted` + 3-part `opererr` naming `DiscardSession`/`GetRunningConfig`/`EnterSession`, session open | `sessionStatusError` (`internal/component/api/grpc/server.go`); `TestGRPCConfigSessionCommitConflictAndMerge` (PASS `-race`) |
+| AC-4 | gNMI `Set` stale overlap returns `codes.Aborted` + 3-part `opererr` naming `gNMI Get`/retry `Set` and auto-discards session | `Server.Set` & `discardSession` (`internal/component/gnmi/set.go`); `TestGNMISetCommitConflictAndMerge` (PASS `-race`) |
+| AC-5 | Structural overlaps (delete vs child edit both ways, conflicting list-entry creation) refused as stale conflicts | `deltaStructuralDeleteConflicts`, `deltaDeletedAncestorConflicts`, `deltaCreatedEntryConflicts` (`internal/component/cli/editor_delta_conflicts.go`); `TestEditorDeltaStructuralConflicts` (PASS `-race`) |
+| AC-6 | Uncommitted SSH draft does not block API commit; SSH `CommitSessionCandidate` detects API commit as `ConflictStale` | `deltaStaleConflicts` (`editor_delta_conflicts.go`, STALE-only); `TestCLISessionDetectsStaleConflictAfterAPIDeltaCommit` (PASS `-race`) |
+| AC-7 | Secret leaf overlaps mask `ze:sensitive` and `ze:bcrypt` fail-closed via `config.DisplayValueAtPath`; `SECRET-DATA` rejected | `entryStaleConflicts` (`editor_commit.go`), `deltaBcryptCompanionConflicts` (`editor_delta_conflicts.go`), `RejectMaskedSecretLeaves` (`editor_delta.go`); `TestEditorDeltaSecretMasking`, `TestRESTConfigSessionCommitConflictAndMerge` (PASS `-race`) |
+| AC-8 | Validation runs inside commit serialization on `(R2, merged R3)`; maps to HTTP 400 / `InvalidArgument` (never 409) | `prepareDeltaCommit` (`editor_delta.go`), `mapCommitDeltaError` (`config_session.go`); `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge` (PASS `-race`) |
+| AC-9 | `onCommitWithOrigin` preferred over `onCommit`; reload error calls `ClearCandidate()` and keeps session open | `commitSession` (`config_session.go`), `Editor.ClearCandidate` (`editor_delta.go`); `TestConfigSessionManagerDeltaMergeAndConflict`, `TestConfigSessionCommitHookFailureDoesNotRestore` (PASS `-race`) |
+| AC-10 | Repeated sets, set-then-delete, delete+recreate, leaf-list member merge, and no-op + `Discard` reset work cleanly | `deltaSet`, `deltaDelete`, `deltaSetMember`, `deltaDeleteMember`, `deltaDeleteListEntry` (`editor_delta_record.go`), `resetDeltaState` (`editor_delta.go`); `TestEditorDeltaRepeatedMutationsAndLeafLists` (PASS `-race`) |
+| AC-11 | Storeless concurrent commits serialize under `commitMu` (`-race` clean); `ReservedSharedAPIUsername` writes no `.change.*` files | `ConfigSessionManager.Commit` (`config_session.go`), `deltaSessionUser` (`editor_delta.go`); `TestConfigSessionManagerDeltaMergeAndConflict` (`maxInFlight == 1`), `TestEditorDeltaDisjointAutoMerge` (`assertNoChangeFiles`) (PASS `-race`) |
+| AC-12 | End-to-end daemon functional tests `concurrent-config-commit.ci` and `api-config-session-conflict.ci` pass reliably | `./le --name api-conflict test bgp plugin --pattern concurrent-config-commit` (PASS 5.4s); `--pattern api-config-session-conflict` (PASS 2.0s); stress-repro 80/80 PASS |
+| AC-13 | Management commit lockout guard runs inside commit serialization on `(R2, merged R3)` before staging | `prepareDeltaCommit` (`editor_delta.go`, `sourceaccess.CheckCommitLockout`); `TestEditorDeltaLockoutOnMergedCandidate`, `TestConfigSessionManagerDeltaMergeAndConflict` (PASS `-race`) |
+| AC-14 | `Origin.Force` (`body.Force`, `req.GetForce()`, `ze-commit-force`) never bypasses stale conflicts | `prepareDeltaCommit` (`editor_delta.go`, unconditional `deltaStaleConflicts`); verified across `TestEditorDeltaStaleLeafConflict`, `TestConfigSessionManagerDeltaMergeAndConflict`, `TestRESTConfigSessionCommitConflictAndMerge`, `TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge`, and `api-config-session-conflict.ci` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| REST `POST /api/v1/config/sessions/{id}/commit` (disjoint auto-merge + overlapping HTTP 409 with `force=true`) | `test/plugin/api-config-session-conflict.ci` (drives `le test fixture plugin/api-config-session-conflict $PORT2` against live `ze start` + disk zefs storage) | Yes (read full `.ci` and fixture; PASS 2.0s; 80/80 stress-repro PASS) |
+| REST `POST /api/v1/config/sessions/{id}/commit` (wait-its-turn concurrent queueing with disjoint delta merge) | `test/plugin/concurrent-config-commit.ci` (drives `le test fixture plugin/concurrent-config-commit $PORT2` against live `ze start` + disk zefs storage) | Yes (read full `.ci` and `p05DriveRESTCommits`; PASS 5.4s; `ze-test-judge` approved) |
+| gRPC `ZeConfigService/CommitSession` & gNMI `Server.Set` & interactive SSH `CommitSessionCandidate` | Covered by unit/integration tests wired through `GRPCServer`, `gnmi.Server`, `api.ConfigSessionManager`, and `*cli.Editor` (`TestGRPCConfigSessionCommitConflictAndMerge`, `TestGNMISetCommitConflictAndMerge`, `TestCLISessionDetectsStaleConflictAfterAPIDeltaCommit`; hub wiring verified via `./le test unit pkg path ./cmd/ze/hub/ run TestBuildAPI`) | Yes (PASS `-race`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Whole-repo `git grep` confirmed REST (`handleConfigCommit`), gRPC (`CommitSession`), and gNMI (`Server.Set`) are the only API config writers and all commit through `api.ConfigSessionManager.Commit` |
+| A-2 | confirmed | Read `cmd/ze/hub/api.go` (`buildAPIShared`) and `cmd/ze/hub/service_gnmi.go` (`buildGNMISessionManager`); both construct `cli.NewEditorWithStorage` (`TestBuildAPI` compiled and passed) |
+| A-3 | confirmed | `internal/component/cli/contract/contract.go` imports only stdlib (`context`, `strings`, `time`); `./le arch tier check` exits 0 after `internal/component/api` imported `cli/contract` |
+| A-4 | confirmed | In-memory delta tracking uses `deltaSessionUser = "api"` with zero `.change.<user>` files; verified by `TestConfigSessionManagerDeltaMergeAndConflict` (`aaa.ReservedSharedAPIUsername`) and `assertNoChangeFiles` |
+| A-5 | confirmed | Independent `ze-test-judge` approved `p05DriveRESTCommits` / `concurrent-config-commit.ci` disjoint-path update (trailers in commit `dc9ec8b84e`), and `./le --name api-conflict test bgp plugin --pattern concurrent-config-commit` passed live (5.4s) preserving queueing, overlap, and 3-revision history proofs |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/core-design.md` Section 19 (`api` allowed imports) | Read Section 19 (`api` row includes `cli/contract`); `./le arch tier check` exits 0 | Yes |
+| `docs/guide/api.md` ("Config editing", HTTP 409 JSON example, gRPC `CommitSession`) | Read against `ConfigSessionManager`, `writeSessionError`, `sessionStatusError`, `StageDeltaCandidate`, `CommitDelta`; `features/rest-grpc-api.md` `Doc review` renewed to `2026-12-27` | Yes |
+| `docs/guide/gnmi.md` ("When Set is refused") | Read against `Server.Set` (`internal/component/gnmi/set.go`) and `ConfigSessionManager.Commit`; `features/gnmi.md` `Doc review` updated `2026-12-27` | Yes |
+| `docs/architecture/api/architecture.md` ("API Config Session Delta Commits", "gNMI Transport") | Read against `config_session.go`, `editor_delta.go`, `editor_delta_conflicts.go`, `editor_delta_record.go`, `contract.go`, `rest/server.go`, `grpc/server.go`, `gnmi/set.go` | Yes |
+| `internal/component/cli/README.md` (`contract` description) | Verified commit `dc9ec8b84e` diff lists `api` beside TUI and `web` | Yes |
+| Comparison & website-only pages (`website/compare/bgp/api.md`, `website/compare/bgp/projects.md`, `website/compare/nos/management.md`, `website/project/index.md`) | `git grep -E "internal/component/(cli\|api\|gnmi)/" website/` + read all 4 pages in full; none describe API commit conflict semantics; named under `checked:` in `website/changes/fragments/api-config-session-commit-conflicts.md` | Yes |
+| Non-applicable categories (config syntax, CLI commands, plugins, plugin SDK, RFC compliance, route metadata, Prometheus metrics, runtime registries) | Verified across `git show --name-only c7a66d5c7d b4417a4eca 23a8f3957e dc9ec8b84e`: zero YANG modules, CLI verbs, plugins, SDK types, RFC tags, route metadata, or metrics changed | Yes |

@@ -13,7 +13,7 @@
 | Components | internal/component/api |
 | Real-path tests | test/plugin/rest-execute.ci, test/plugin/grpc-execute.ci, test/plugin/rest-api-commands.ci, test/plugin/rest-no-auth-readonly.ci, test/parse/api-rest-multi-listener.ci, test/parse/api-grpc-multi-listener.ci |
 | Docs | docs/guide/api.md |
-| Doc review | 2026-11-28: Checked the guide’s listen restrictions against NewRESTServer in internal/component/api/rest/server.go and checkGRPCListenAddr in internal/component/api/grpc/server.go. Corrected the gRPC authentication requirement. |
+| Doc review | 2026-12-27: Checked `docs/guide/api.md` config editing, delta auto-merge, HTTP 409 Conflict response JSON, `force` non-bypass, and gRPC `CommitSession` `ABORTED` semantics against `ConfigSessionManager` (`internal/component/api/config_session.go`), `writeSessionError` (`internal/component/api/rest/server.go`), `sessionStatusError` (`internal/component/api/grpc/server.go`), and `StageDeltaCandidate`/`CommitDelta` (`internal/component/cli/editor_delta.go`). Listen restrictions and authentication remain verified against `NewRESTServer` and `checkGRPCListenAddr`. |
 | Defect review | 2026-10-07: spec-yang-rpc-declarations-with-no-handler (closed 2026-10-10) and journal 2026-09-03 name ze-bgp-api.yang handlers, not the transports |
 | Extra criteria | supported: SSE and gRPC streaming of monitor event = test/plugin/api-stream-monitor-event.ci |
 
