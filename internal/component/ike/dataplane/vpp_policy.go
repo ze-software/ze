@@ -560,7 +560,7 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 	// non-TCP/UDP/SCTP selector, icmp-error-check) leaves no empty SPD bound to
 	// an interface behind it. The add itself failing is the remaining path, and
 	// undoSPD below closes it.
-	entry, err := b.spdEntry(p)
+	entry, identity, err := b.spdEntry(p)
 	if err != nil {
 		return err
 	}
@@ -581,11 +581,13 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		return b.installSPDEntry(swIfIndex, wantAddrs, entry)
 	}
-	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local)
+	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local, identity)
 }
 
-// installSPDEntry creates and binds the SPD when needed, sends one entry that is not a
-// PROTECT entry, and records it. b.mu is held.
+// installSPDEntry creates and binds the SPD when needed, installs one
+// template-free (BYPASS or DISCARD) entry using add-before-delete upsert by
+// selector, records it without duplicating identical entries, and deletes any
+// superseded entries sharing the selector. b.mu is held.
 func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2) error {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
@@ -593,25 +595,54 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 	}
 	entry.SpdID = spdID
 
-	if err := b.sendSPDEntry(true, entry); err != nil {
-		rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
-		if rollbackErr != nil {
-			return errors.Join(err, rollbackErr)
+	needAdd := true
+	alreadyHeld := slices.Contains(b.spdEntries, entry)
+	if alreadyHeld {
+		present, dumpErr := b.spdEntryPresent(entry)
+		if dumpErr != nil {
+			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return errors.Join(dumpErr, rollbackErr)
+			}
+			return dumpErr
 		}
-		return err
+		needAdd = !present
+	}
+	if needAdd {
+		if err := b.sendSPDEntry(true, entry); err != nil {
+			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return errors.Join(err, rollbackErr)
+			}
+			return err
+		}
 	}
 	b.commitBoundWANSPD(swIfIndex, wantAddrs)
 	// VPP matches an SPD entry by its whole content, so the entry that was sent IS
 	// the handle Close sends back (removeInstalled, vpp.go).
-	b.spdEntries = append(b.spdEntries, entry)
-	return nil
+	if !alreadyHeld {
+		b.spdEntries = append(b.spdEntries, entry)
+	}
+	return b.deleteSupersededSPDEntries(entry)
 }
 
-// installProtectEntry is installSPDEntry for a PROTECT entry: the IKE BYPASS entries of
-// its local endpoint are in VPP BEFORE the entry is sent (ensureIKEBypass), so no
-// PROTECT entry is ever in force without them, and a failure takes back the ones this
-// call added before it undoes the SPD. b.mu is held.
-func (b *vppBackend) installProtectEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, local netip.Addr) error {
+// installProtectEntry is installSPDEntry for a PROTECT entry: the IKE BYPASS
+// entries of its local endpoint are in VPP BEFORE the entry is sent
+// (ensureIKEBypass), so no PROTECT entry is ever in force without them, and a
+// failure takes back the ones this call added before it undoes the SPD.
+//
+// Outbound PROTECT entries upsert by selector (add-before-delete so forwarding
+// never drops during make-before-break rekey, rollbackChildPolicies, or
+// adoptStrandedLocked). Inbound PROTECT entries coexist per (selector, SaID)
+// while the older SA stays live (RFC 7296 Section 2.8.1), while cleaning up any
+// superseded duplicate or dead-SA orphan on the same selector. b.mu is held.
+func (b *vppBackend) installProtectEntry(
+	swIfIndex uint32,
+	wantAddrs []netip.Addr,
+	entry ipsec_types.IpsecSpdEntryV2,
+	local netip.Addr,
+	identity saIdentity,
+) error {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
 		return err
@@ -627,20 +658,92 @@ func (b *vppBackend) installProtectEntry(swIfIndex uint32, wantAddrs []netip.Add
 		}
 		return err
 	}
-	if err := b.sendSPDEntry(true, entry); err != nil {
-		rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
-		if rollbackErr != nil {
-			return errors.Join(err, rollbackErr)
+	needAdd := true
+	alreadyHeld := slices.Contains(b.spdEntries, entry)
+	if alreadyHeld {
+		present, dumpErr := b.spdEntryPresent(entry)
+		if dumpErr != nil {
+			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return errors.Join(dumpErr, rollbackErr)
+			}
+			return dumpErr
 		}
-		return err
+		needAdd = !present
+	}
+	if needAdd {
+		if err := b.sendSPDEntry(true, entry); err != nil {
+			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return errors.Join(err, rollbackErr)
+			}
+			return err
+		}
 	}
 	b.commitBoundWANSPD(swIfIndex, wantAddrs)
-	b.spdEntries = append(b.spdEntries, entry)
+	if !alreadyHeld {
+		b.spdEntries = append(b.spdEntries, entry)
+	}
 	if b.protectLocal == nil {
 		b.protectLocal = make(map[ipsec_types.IpsecSpdEntryV2]netip.Addr)
 	}
 	b.protectLocal[entry] = local
-	return nil
+	if b.spdOrigin == nil {
+		b.spdOrigin = make(map[ipsec_types.IpsecSpdEntryV2]saIdentity)
+	}
+	b.spdOrigin[entry] = identity
+	return b.deleteSupersededSPDEntries(entry)
+}
+
+// supersededSPDEntries returns the recorded entries in b.spdEntries that
+// installing next supersedes.
+//
+//   - Outbound entries (any action) and template-free entries (BYPASS/DISCARD,
+//     inbound or outbound) upsert by selector: every distinct entry with the
+//     same selector (held != next) is superseded.
+//   - Inbound PROTECT entries coexist per (selector, SaID) while the older SA
+//     is still live (RFC 7296 Section 2.8.1: "When there are two SAs eligible
+//     to receive packets, a node MUST accept incoming packets through either
+//     SA"). An entry with the same selector whose SaID equals next.SaID (e.g.
+//     priority edit), whose SA is already gone (stranded orphan), or that is
+//     template-free is superseded.
+//
+// b.mu is held.
+func (b *vppBackend) supersededSPDEntries(next ipsec_types.IpsecSpdEntryV2) []ipsec_types.IpsecSpdEntryV2 {
+	inboundProtect := !next.IsOutbound && next.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT
+	var superseded []ipsec_types.IpsecSpdEntryV2
+	for _, held := range b.spdEntries {
+		if held == next {
+			continue
+		}
+		if !vppSameSPDSelector(held, next) {
+			continue
+		}
+		if inboundProtect {
+			if held.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+				if held.SaID != next.SaID {
+					if b.isLiveSADID(held.SaID) {
+						continue
+					}
+				}
+			}
+		}
+		superseded = append(superseded, held)
+	}
+	return superseded
+}
+
+// deleteSupersededSPDEntries removes every entry superseded by next after next
+// has already been added and recorded (add-before-delete). b.mu is held.
+func (b *vppBackend) deleteSupersededSPDEntries(next ipsec_types.IpsecSpdEntryV2) error {
+	superseded := b.supersededSPDEntries(next)
+	var errs []error
+	for _, old := range superseded {
+		if _, err := b.removeRecordedSPDEntry(old); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (b *vppBackend) commitBoundWANSPD(swIfIndex uint32, wantAddrs []netip.Addr) {
@@ -720,21 +823,17 @@ func vppIKEEndpoint(p SPParams) (netip.Addr, error) {
 // default if no match on PROTECT, BYPASS or DISCARD"). So once an SPD is bound to an
 // interface, the peer's IKE reaches Ze only through an inbound BYPASS entry.
 //
-// WHAT VPP IGNORES INBOUND. ipsec_input_policy_match and ipsec6_input_policy_match
-// (ipsec_input.c) compare an inbound BYPASS or DISCARD entry by its address ranges
-// alone: the entry's protocol and ports are never read. ESP and AH take the same path,
-// PROTECT then BYPASS then DISCARD. So the two inbound entries built here are not "UDP
-// 500 and 4500 only": they pass out of the SPD every ESP and AH packet addressed to the
-// local endpoint that no PROTECT entry matches, an SPI no SA holds or a live SPI from a
-// source its PROTECT entry does not name, and no DISCARD entry ever sees it.
-//
-// RFC 4301 Section 5.2: "If there is no match, discard the traffic."
-//
-// VPP does not discard it here. The packet goes on to ip-local, where in SPD mode
-// nothing registers IP protocol 50, so it is punted, to the Linux host under linux-cp.
-// Its discard therefore rests on the ip-local and punt path, and no test proves it.
-// The fix, Ze's VPP patch making inbound BYPASS and DISCARD honor protocol and ports,
-// is owned by plan/post-release/features/spec-ipsec-vpp-policy-interface.md (AC-10).
+// WHAT ZE'S VPP PATCH 0109 ENFORCES INBOUND. Upstream VPP v26.06
+// ipsec_input_policy_match and ipsec6_input_policy_match (ipsec_input.c) ignored
+// protocol and ports on inbound BYPASS and DISCARD entries, which let SA-less
+// ESP and AH addressed to the local endpoint match these UDP 500/4500 IKE bypass
+// entries. Ze's VPP patch
+// third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch
+// enforces L4 protocol and port matching on inbound BYPASS/DISCARD in priority
+// order, classifies RFC 3948 UDP 4500 IKE/keepalives separately from ESP-in-UDP,
+// and excludes BYPASS/DISCARD from ipsec4_in_spd_hash_tbl, so SA-less ESP and AH
+// cannot match these UDP 500/4500 IKE bypass entries and are discarded inside
+// ipsec4/6-input-feature (RFC 4301 Section 5.2).
 func vppIKEBypassEntries(spdID uint32, local netip.Addr) []ipsec_types.IpsecSpdEntryV2 {
 	host := ip_types.NewAddress(local.AsSlice())
 	first := make(net.IP, local.BitLen()/8)
@@ -885,9 +984,124 @@ func (b *vppBackend) forgetSPDEntry(entry ipsec_types.IpsecSpdEntryV2) {
 	for i, held := range b.spdEntries {
 		if held == entry {
 			b.spdEntries = append(b.spdEntries[:i], b.spdEntries[i+1:]...)
-			return
+			break
 		}
 	}
+	if !slices.Contains(b.spdEntries, entry) {
+		delete(b.spdOrigin, entry)
+	}
+}
+
+// vppSameAddress compares two VPP ip_types.Address values by their active
+// address-family bytes so unused union padding on IPv4 never causes a mismatch.
+func vppSameAddress(a, b ip_types.Address) bool {
+	if a.Af != b.Af {
+		return false
+	}
+	if a.Af == ip_types.ADDRESS_IP4 {
+		return a.Un.GetIP4() == b.Un.GetIP4()
+	}
+	return a.Un.GetIP6() == b.Un.GetIP6()
+}
+
+// vppSameSPDSelector reports whether a and b select the same flow in the same
+// SPD and direction (ignoring priority, action, and SaID).
+func vppSameSPDSelector(a, b ipsec_types.IpsecSpdEntryV2) bool {
+	if a.SpdID != b.SpdID {
+		return false
+	}
+	if a.IsOutbound != b.IsOutbound {
+		return false
+	}
+	if a.Protocol != b.Protocol {
+		return false
+	}
+	if a.LocalPortStart != b.LocalPortStart {
+		return false
+	}
+	if a.LocalPortStop != b.LocalPortStop {
+		return false
+	}
+	if a.RemotePortStart != b.RemotePortStart {
+		return false
+	}
+	if a.RemotePortStop != b.RemotePortStop {
+		return false
+	}
+	if !vppSameAddress(a.LocalAddressStart, b.LocalAddressStart) {
+		return false
+	}
+	if !vppSameAddress(a.LocalAddressStop, b.LocalAddressStop) {
+		return false
+	}
+	if !vppSameAddress(a.RemoteAddressStart, b.RemoteAddressStart) {
+		return false
+	}
+	return vppSameAddress(a.RemoteAddressStop, b.RemoteAddressStop)
+}
+
+// vppSPDEntryMatchesDump reports whether a VPP ipsec_spd_details entry matches
+// a recorded IpsecSpdEntryV2 on every field VPP compares for deletion.
+func vppSPDEntryMatchesDump(want ipsec_types.IpsecSpdEntryV2, got ipsec_types.IpsecSpdEntry) bool {
+	if want.Priority != got.Priority {
+		return false
+	}
+	if want.Policy != got.Policy {
+		return false
+	}
+	if want.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		if want.SaID != got.SaID {
+			return false
+		}
+	}
+	return vppSameSPDSelector(want, ipsec_types.IpsecSpdEntryV2(got))
+}
+
+// spdEntryPresent reports whether VPP's SPD still holds entry, read back via
+// ipsec_spd_dump. Every reply in the stream is drained before returning so the
+// GoVPP channel stays synchronized. b.mu is held.
+func (b *vppBackend) spdEntryPresent(entry ipsec_types.IpsecSpdEntryV2) (bool, error) {
+	present := false
+	req := b.ch.SendMultiRequest(&ipsec.IpsecSpdDump{
+		SpdID: entry.SpdID,
+		SaID:  math.MaxUint32, // ~0 dumps every policy in the SPD
+	})
+	for {
+		details := &ipsec.IpsecSpdDetails{}
+		stop, err := req.ReceiveReply(details)
+		if err != nil {
+			return false, fmt.Errorf("vpp: ipsec spd %d dump: %w", entry.SpdID, err)
+		}
+		if stop {
+			return present, nil
+		}
+		if vppSPDEntryMatchesDump(entry, details.Entry) {
+			present = true
+		}
+	}
+}
+
+// removeRecordedSPDEntry deletes one recorded entry from VPP, forgets it from
+// b.spdEntries and b.spdOrigin, and releases its protectLocal IKE bypass ref.
+//
+// When VPP refuses the delete (for example returning -1 on a fast-path SPD after
+// an operator already deleted the entry via `vppctl ipsec policy del`), it reads
+// the SPD back via ipsec_spd_dump: if VPP no longer holds the entry, it forgets
+// it locally and returns (true, nil) so retries clear stranded entries. If VPP
+// still holds the entry or the dump fails, it keeps the entry recorded and
+// returns (false, err). b.mu is held.
+func (b *vppBackend) removeRecordedSPDEntry(entry ipsec_types.IpsecSpdEntryV2) (removed bool, err error) {
+	if sendErr := b.sendSPDEntry(false, entry); sendErr != nil {
+		present, dumpErr := b.spdEntryPresent(entry)
+		if dumpErr != nil {
+			return false, errors.Join(sendErr, dumpErr)
+		}
+		if present {
+			return false, sendErr
+		}
+	}
+	b.forgetSPDEntry(entry)
+	return true, b.releaseProtectIKEBypass(entry)
 }
 
 // spdCreated records what one ensureSPD call CREATED in VPP.
@@ -1003,28 +1217,31 @@ func (b *vppBackend) RemovePolicyParams(p SPParams) error {
 		return err
 	}
 
-	if err := b.sendSPDEntry(false, entry); err != nil {
-		return err
-	}
-	b.forgetSPDEntry(entry)
-	return b.releaseProtectIKEBypass(entry)
+	_, err = b.removeRecordedSPDEntry(entry)
+	return err
 }
 
 // recordedEntry returns the SPD entry this backend recorded (spdEntries) for p, the
 // entry VPP matches a delete on. b.mu is held.
 //
-// A PROTECT entry carries its SA's SAD id, which p does not: p carries the SPI. While
-// this backend still holds p's SA, the entry is the one naming that SA's id, so two
-// Child SAs that share a selector during a make-before-break rekey are told apart. Once
-// the SA is removed (RemoveSA forgets its id), the entry is the one whose SA this
-// backend holds no longer. allocSadID never reuses an id, so such an entry belongs to
-// no live SA, and an entry naming a live SA is another Child SA's policy, never this
-// one. VPP keeps the removed SA while the entry references it, and frees it once the
-// entry goes (spdEntries, vpp.go).
+// Identical candidates are treated as one entry and deleted one per call, and
+// multiple stranded orphan PROTECT entries (whose SAs are already gone) are
+// deleted one by one rather than refused forever as ambiguous.
+//
+// For PROTECT entries, selection binds to the recorded entry's own SA rather
+// than blindly resolving a newly installed SA that reused a removed SA's
+// (SPI, dst, proto) identity:
+//  1. An orphaned PROTECT entry matching p's selector whose SA is no longer live
+//     and whose recorded origin (spdOrigin) equals p's SA identity.
+//  2. While p's SA identity names a live SA, the recorded entry naming that
+//     live sad_id.
+//  3. Any remaining orphaned PROTECT entry matching p's selector whose SA is no
+//     longer live (skipping entries whose recorded origin proves they belonged
+//     to a different identity while p's SA is live).
 //
 // None recorded means this backend holds no such policy: it never installed it, or a
 // removal already took it out. That is answered with ErrNotSupported, as a removal from
-// no SPD is. Two or more candidates would make the delete a guess, so they are refused.
+// no SPD is.
 func (b *vppBackend) recordedEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, error) {
 	probe, err := vppSPDSelector(p)
 	if err != nil {
@@ -1040,67 +1257,91 @@ func (b *vppBackend) recordedEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, err
 		return probe, err
 	}
 	probe.SpdID = b.spdID
-	liveID, live, err := b.liveSADID(&p, probe.Policy)
-	if err != nil {
-		return probe, err
-	}
-	var found []ipsec_types.IpsecSpdEntryV2
-	for _, held := range b.spdEntries {
-		match := held
-		match.SaID = 0
-		if match != probe {
-			continue
+	if probe.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		for _, held := range b.spdEntries {
+			if held == probe {
+				return held, nil
+			}
 		}
-		if !b.entryOfSA(&held, liveID, live) {
-			continue
-		}
-		found = append(found, held)
-	}
-	if len(found) == 0 {
 		return probe, fmt.Errorf(
 			"%w: vpp: this backend holds no SPD entry for this policy in SPD %d, so it never installed it or has removed it; list the SPD with 'vppctl show ipsec spd %d'",
 			ErrNotSupported, b.spdID, b.spdID)
 	}
-	if len(found) > 1 {
-		return probe, fmt.Errorf(
-			"vpp: %d SPD entries in SPD %d carry this selector under SAs this backend has removed, and VPP deletes one by its whole entry; find the one to remove with 'vppctl show ipsec spd %d'",
-			len(found), b.spdID, b.spdID)
-	}
-	return found[0], nil
-}
 
-// liveSADID returns the SAD id of the SA a PROTECT policy p names, and whether this
-// backend still holds that SA. An action other than PROTECT names no SA, so it answers
-// not held, and entryOfSA does not read the id then. b.mu is held.
-func (b *vppBackend) liveSADID(p *SPParams, action ipsec_types.IpsecSpdAction) (uint32, bool, error) {
-	// refuse-by-default: guards entryOfSA -- a bypass or discard entry carries no SA, so no SAD id is asked for
-	if action != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
-		return 0, false, nil
-	}
-	identity, err := saIdentityOf(p.SAID, p.TunnelDst, p.Proto)
+	identity, liveID, live, err := b.liveSADID(&p)
 	if err != nil {
-		return 0, false, err
+		return probe, err
 	}
-	id, ok := b.sadIDs[identity]
-	return id, ok, nil
-}
 
-// entryOfSA reports whether a recorded entry with p's selector is p's own: any bypass
-// or discard entry, a PROTECT entry naming p's live SA, or, once p's SA is removed, a
-// PROTECT entry naming an SA this backend no longer holds. b.mu is held.
-func (b *vppBackend) entryOfSA(held *ipsec_types.IpsecSpdEntryV2, liveID uint32, live bool) bool {
-	if held.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
-		return true
-	}
-	if live {
-		return held.SaID == liveID
-	}
-	for _, id := range b.sadIDs {
-		if id == held.SaID {
-			return false
+	// Priority 1: an orphaned PROTECT entry whose SA is gone and whose recorded
+	// origin matches identity. When a new SA reuses a removed SA's (SPI, dst,
+	// proto) with a fresh sad_id, this still targets the stranded entry instead
+	// of missing it or deleting the new SA's live entry.
+	for _, held := range b.spdEntries {
+		if !vppMatchesProbe(&held, probe) {
+			continue
+		}
+		if b.isLiveSADID(held.SaID) {
+			continue
+		}
+		origin, hasOrigin := b.spdOrigin[held]
+		if hasOrigin && origin == identity {
+			return held, nil
 		}
 	}
-	return true
+
+	// Priority 2: while identity names a live SA, match the entry for that exact
+	// sad_id (treating identical duplicates as one and deleting one per call).
+	if live {
+		for _, held := range b.spdEntries {
+			if !vppMatchesProbe(&held, probe) {
+				continue
+			}
+			if held.SaID == liveID {
+				return held, nil
+			}
+		}
+	}
+
+	// Priority 3: remaining orphaned PROTECT entries matching probe whose SA is
+	// no longer live, deleted one by one. Never selects an entry naming a live SA,
+	// and while p's SA is live never steals an orphan attributed to a different
+	// SA identity.
+	for _, held := range b.spdEntries {
+		if !vppMatchesProbe(&held, probe) {
+			continue
+		}
+		if b.isLiveSADID(held.SaID) {
+			continue
+		}
+		if live {
+			if origin, hasOrigin := b.spdOrigin[held]; hasOrigin && origin != identity {
+				continue
+			}
+		}
+		return held, nil
+	}
+
+	return probe, fmt.Errorf(
+		"%w: vpp: this backend holds no SPD entry for this policy in SPD %d, so it never installed it or has removed it; list the SPD with 'vppctl show ipsec spd %d'",
+		ErrNotSupported, b.spdID, b.spdID)
+}
+
+func vppMatchesProbe(held *ipsec_types.IpsecSpdEntryV2, probe ipsec_types.IpsecSpdEntryV2) bool {
+	match := *held
+	match.SaID = 0
+	return match == probe
+}
+
+// liveSADID returns the SA identity a PROTECT policy p names, the VPP sad_id
+// currently mapped to it in b.sadIDs, and whether that SA is live. b.mu is held.
+func (b *vppBackend) liveSADID(p *SPParams) (saIdentity, uint32, bool, error) {
+	identity, err := saIdentityOf(p.SAID, p.TunnelDst, p.Proto)
+	if err != nil {
+		return saIdentity{}, 0, false, err
+	}
+	id, ok := b.sadIDs[identity]
+	return identity, id, ok, nil
 }
 
 // PolicyDeleteCommand implements PolicyDeleteCommander with the VPP CLI command that
@@ -1343,18 +1584,20 @@ func (b *vppBackend) freeSPDID() (uint32, error) {
 }
 
 // spdEntry builds the SPD entry InstallPolicy sends, less its SpdID: the caller sets
-// that, so the entry can be validated before an SPD is created for it. A delete does
-// not rebuild it: RemovePolicyParams sends back the entry InstallPolicy recorded
+// that, so the entry can be validated before an SPD is created for it. For a PROTECT
+// entry it also returns the SA identity that resolved SaID. A delete does not
+// rebuild it: RemovePolicyParams sends back the entry InstallPolicy recorded
 // (recordedEntry), byte-identical to the add, which is what VPP needs to match it.
 // b.mu is held.
-func (b *vppBackend) spdEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, error) {
+func (b *vppBackend) spdEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, saIdentity, error) {
 	entry, err := vppSPDSelector(p)
 	if err != nil {
-		return entry, err
+		return entry, saIdentity{}, err
 	}
+	var identity saIdentity
 	if entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		if err := vppProtectMode(p.Mode); err != nil {
-			return entry, err
+			return entry, identity, err
 		}
 		// A PROTECT policy hands traffic to ONE SA, named by its SAD id. Zero is a
 		// valid SAD id in VPP. A policy sent with SaID 0 therefore protects with
@@ -1363,7 +1606,7 @@ func (b *vppBackend) spdEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, error) {
 		// VPP form of the empty XFRM template that left the Linux backend forwarding
 		// nothing.
 		if p.SAID == 0 {
-			return entry, fmt.Errorf(
+			return entry, identity, fmt.Errorf(
 				"%w: vpp: a protect policy must name the SA that protects it, and SPParams.SAID is 0; the policy would resolve to no SA",
 				ErrNotSupported)
 		}
@@ -1372,19 +1615,19 @@ func (b *vppBackend) spdEntry(p SPParams) (ipsec_types.IpsecSpdEntryV2, error) {
 		// tunnel destination is the address the protected packets are sent to, which is
 		// the SA's own destination for both directions (childPolicies reverses the
 		// pair with the direction, ike/engine/child.go).
-		identity, err := saIdentityOf(p.SAID, p.TunnelDst, p.Proto)
+		identity, err = saIdentityOf(p.SAID, p.TunnelDst, p.Proto)
 		if err != nil {
-			return entry, err
+			return entry, identity, err
 		}
 		got, ok := b.sadIDs[identity]
 		if !ok {
-			return entry, fmt.Errorf(
+			return entry, identity, fmt.Errorf(
 				"%w: vpp: a protect policy names SA spi=%d dst=%v proto=%d, and this backend has installed no such SA; the policy would resolve to an id it did not allocate",
 				ErrNotSupported, p.SAID, p.TunnelDst, p.Proto)
 		}
 		entry.SaID = got
 	}
-	return entry, nil
+	return entry, identity, nil
 }
 
 // vppSPDSelector builds every field of the SPD entry for p except its SpdID and its SA

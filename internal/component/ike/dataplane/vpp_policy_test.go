@@ -39,15 +39,16 @@ type policyBindChannel struct {
 
 func (c *policyBindChannel) SendRequest(msg api.Message) api.RequestCtx {
 	c.sent = append(c.sent, msg)
-	if add, ok := msg.(*ipsec.IpsecSpdAddDel); ok && add.IsAdd {
-		c.spds = append(c.spds, add.SpdID)
-	}
+	retval := c.refuse[msg.GetMessageName()]
 	if c.retvalFor != nil {
 		if rv := c.retvalFor(msg); rv != 0 {
-			return capturedRequest{retval: rv}
+			retval = rv
 		}
 	}
-	return capturedRequest{retval: c.refuse[msg.GetMessageName()]}
+	if retval == 0 {
+		c.applyRequest(msg)
+	}
+	return capturedRequest{retval: retval}
 }
 
 func newPolicyBindBackend(

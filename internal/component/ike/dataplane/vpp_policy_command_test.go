@@ -51,14 +51,10 @@ func TestVPPPolicyDeleteCommandAfterSAGone(t *testing.T) {
 }
 
 // TestVPPStrandedPolicyRetryDeletesRecordedEntry: method: install testSPParams over
-// testSAParams, make VPP refuse the SPD entry delete, remove the SA as the engine's
-// teardown does next (removeChildSAOutgoing), then retry the removal with VPP accepting.
-// The retry must send the delete of the entry the add sent, its SA id included, and
-// only then forget it; a third removal must answer that the backend holds no such entry.
-// PREVENTS: the retry rebuilding the entry, finding no SAD id for the removed SA, and
-// answering ErrNotSupported, which the engine reads as the policy gone (policyGone), so
-// the cross-peer record was released while VPP still held the PROTECT entry
-// (RFC 3948 Section 5.1).
+// testSAParams, make VPP refuse the SPD entry delete while VPP still holds the entry,
+// confirm RemoveSA also refuses while its referencing PROTECT entry cannot be deleted
+// (preventing a false-synchronization SA leak per AC-5), then clear the refusal and
+// retry RemovePolicyParams followed by RemoveSA.
 func TestVPPStrandedPolicyRetryDeletesRecordedEntry(t *testing.T) {
 	b, ch := installedPolicyBackend(t)
 	p := testSPParams()
@@ -75,15 +71,21 @@ func TestVPPStrandedPolicyRetryDeletesRecordedEntry(t *testing.T) {
 	if errors.Is(err, ErrNotSupported) {
 		t.Fatalf("a refused delete answered ErrNotSupported, which the engine reads as gone: %v", err)
 	}
-	ch.refuse = nil
 	sa := testSAParams()
-	if err := b.RemoveSA(sa.SPI, sa.Dst, sa.Proto); err != nil {
-		t.Fatalf("RemoveSA: %v", err)
+	if err := b.RemoveSA(sa.SPI, sa.Dst, sa.Proto); err == nil {
+		t.Fatal("RemoveSA succeeded while VPP refused deleting its referencing PROTECT entry")
+	}
+	if len(b.spdEntries) != 1 || b.spdEntries[0] != added {
+		t.Fatalf("recorded entries = %+v, want stranded entry %+v retained", b.spdEntries, added)
+	}
+	if len(b.sadIDs) != 1 {
+		t.Fatalf("recorded SAs = %d, want 1 retained until PROTECT entry can be removed", len(b.sadIDs))
 	}
 
+	ch.refuse = nil
 	ch.sent = nil
 	if err := b.RemovePolicyParams(p); err != nil {
-		t.Fatalf("the retry after the SA was removed failed: %v", err)
+		t.Fatalf("the retry once VPP accepts deletes failed: %v", err)
 	}
 	if req := sentSPD(t, ch); req.IsAdd || req.Entry != added {
 		t.Fatalf("the retry sent add=%v entry %+v, want the delete of the entry the add sent %+v", req.IsAdd, req.Entry, added)
@@ -94,23 +96,39 @@ func TestVPPStrandedPolicyRetryDeletesRecordedEntry(t *testing.T) {
 	if err := b.RemovePolicyParams(p); !errors.Is(err, ErrNotSupported) {
 		t.Fatalf("removing the deleted policy again answered %v, want ErrNotSupported (no such entry held)", err)
 	}
+	if err := b.RemoveSA(sa.SPI, sa.Dst, sa.Proto); err != nil {
+		t.Fatalf("RemoveSA after PROTECT retry failed: %v", err)
+	}
+	if len(b.sadIDs) != 0 {
+		t.Fatalf("recorded SAs = %d after RemoveSA, want 0", len(b.sadIDs))
+	}
 }
 
-// TestVPPRemovalSparesLiveSAEntry: method: install two PROTECT entries with one selector
-// over two SAs, as a make-before-break rekey does, remove the first SA, then remove the
-// first policy. The delete must name the first SA's id and the entry naming the live
-// second SA must stay recorded.
+// TestVPPRemovalSparesLiveSAEntry: method: install two INBOUND PROTECT entries with one
+// selector over two SAs, as a make-before-break rekey does under RFC 7296 Section 2.8.1
+// and C-3 (a), remove the first SA, and confirm RemoveSA deletes only the first SA's
+// entry while sparing the live second SA's entry, and a subsequent RemovePolicyParams
+// answers ErrNotSupported without touching the live entry.
 // PREVENTS: a removal matched on the selector alone deleting the live Child SA's entry.
 func TestVPPRemovalSparesLiveSAEntry(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
-	first := testSPParams()
-	second := testSPParams()
-	second.SAID = 0x55667788
-	sa := testSAParams()
-	sa.SPI = second.SAID
-	if err := b.InstallSA(sa); err != nil {
-		t.Fatalf("InstallSA: %v", err)
+	b, ch := newCapturingBackend()
+	firstSA := testSAParams()
+	firstSA.Dir = SADirIn
+	firstSA.Src, firstSA.Dst = firstSA.Dst, firstSA.Src
+	secondSA := firstSA
+	secondSA.SPI = 0x55667788
+	for _, sa := range []SAParams{firstSA, secondSA} {
+		if err := b.InstallSA(sa); err != nil {
+			t.Fatalf("InstallSA: %v", err)
+		}
 	}
+	bindTestWAN(t, b, ch)
+	first := testSPParams()
+	first.Dir = SADirIn
+	first.Src, first.Dst = first.Dst, first.Src
+	first.TunnelSrc, first.TunnelDst = first.TunnelDst, first.TunnelSrc
+	second := first
+	second.SAID = secondSA.SPI
 	for _, p := range []SPParams{first, second} {
 		if err := b.InstallPolicy(p); err != nil {
 			t.Fatalf("InstallPolicy: %v", err)
@@ -120,40 +138,51 @@ func TestVPPRemovalSparesLiveSAEntry(t *testing.T) {
 		t.Fatalf("setup: %d recorded entries, want 2", len(b.spdEntries))
 	}
 	live := b.spdEntries[1]
-	firstSA := testSAParams()
+
+	ch.sent = nil
 	if err := b.RemoveSA(firstSA.SPI, firstSA.Dst, firstSA.Proto); err != nil {
 		t.Fatalf("RemoveSA: %v", err)
 	}
-
-	ch.sent = nil
-	if err := b.RemovePolicyParams(first); err != nil {
-		t.Fatalf("RemovePolicyParams: %v", err)
-	}
-	if req := sentSPD(t, ch); req.Entry.SaID == live.SaID {
-		t.Fatalf("the removal deleted the entry of the live SA %d", live.SaID)
+	if req := sentSPD(t, ch); req.IsAdd || req.Entry.SaID == live.SaID {
+		t.Fatalf("RemoveSA sent add=%v SaID %d, want delete of retired SA entry sparing live SA %d", req.IsAdd, req.Entry.SaID, live.SaID)
 	}
 	if len(b.spdEntries) != 1 || b.spdEntries[0] != live {
 		t.Fatalf("recorded entries %+v, want only the live SA's %+v", b.spdEntries, live)
 	}
+	if err := b.RemovePolicyParams(first); !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("RemovePolicyParams after RemoveSA cleaned entry: err = %v, want ErrNotSupported", err)
+	}
+	if len(b.spdEntries) != 1 || b.spdEntries[0] != live {
+		t.Fatalf("recorded entries %+v after RemovePolicyParams, want only the live SA's %+v", b.spdEntries, live)
+	}
 }
 
-// TestVPPRemovalWhileBothSAsLive: method: install two PROTECT entries with one selector
-// over two SAs, as a make-before-break rekey does, keep both SAs installed, then remove
-// the first policy. The delete must name the first SA's SAD id, and the entry naming the
-// second SA must stay recorded.
+// TestVPPRemovalWhileBothSAsLive: method: install two INBOUND PROTECT entries with one
+// selector over two SAs, as a make-before-break rekey does under RFC 7296 Section 2.8.1
+// and C-3 (a), keep both SAs installed, then remove the first policy. The delete must
+// name the first SA's SAD id, and the entry naming the second SA must stay recorded.
 // PREVENTS: entryOfSA accepting every PROTECT entry while p's SA is live, which makes
 // both entries candidates, so the removal of the old Child SA's policy during a rekey
 // is refused as ambiguous, or deletes the new Child SA's entry.
 func TestVPPRemovalWhileBothSAsLive(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
-	first := testSPParams()
-	second := testSPParams()
-	second.SAID = 0x55667788
-	sa := testSAParams()
-	sa.SPI = second.SAID
-	if err := b.InstallSA(sa); err != nil {
-		t.Fatalf("InstallSA: %v", err)
+	b, ch := newCapturingBackend()
+	firstSA := testSAParams()
+	firstSA.Dir = SADirIn
+	firstSA.Src, firstSA.Dst = firstSA.Dst, firstSA.Src
+	secondSA := firstSA
+	secondSA.SPI = 0x55667788
+	for _, sa := range []SAParams{firstSA, secondSA} {
+		if err := b.InstallSA(sa); err != nil {
+			t.Fatalf("InstallSA: %v", err)
+		}
 	}
+	bindTestWAN(t, b, ch)
+	first := testSPParams()
+	first.Dir = SADirIn
+	first.Src, first.Dst = first.Dst, first.Src
+	first.TunnelSrc, first.TunnelDst = first.TunnelDst, first.TunnelSrc
+	second := first
+	second.SAID = secondSA.SPI
 	for _, p := range []SPParams{first, second} {
 		if err := b.InstallPolicy(p); err != nil {
 			t.Fatalf("InstallPolicy: %v", err)

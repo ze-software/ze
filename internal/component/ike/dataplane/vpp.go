@@ -107,6 +107,13 @@ type vppBackend struct {
 	// or bound WAN interface names it. See ensureIKEBypass (vpp_policy.go).
 	ikeBypass    map[netip.Addr][]ipsec_types.IpsecSpdEntryV2
 	protectLocal map[ipsec_types.IpsecSpdEntryV2]netip.Addr
+
+	// spdOrigin records the (SPI, dst, proto) identity that created each PROTECT
+	// entry in spdEntries. When a removed SA's identity is later reused by a new SA
+	// (allocating a fresh VPP sad_id), recordedEntry uses spdOrigin together with
+	// live SAD tracking to target the orphaned entry rather than missing it or
+	// deleting the new SA's live entry.
+	spdOrigin map[ipsec_types.IpsecSpdEntryV2]saIdentity
 }
 
 func newVPPBackend() (Dataplane, error) {
@@ -479,27 +486,18 @@ func (b *vppBackend) InstallSA(p SAParams) error {
 	return nil
 }
 
-// RemoveSA deletes the SAD entry this backend installed for the SA identity its three
-// arguments name (saIdentity). The SPI alone used to be the id, which deleted whatever
-// SA held that number.
+// RemoveSA deletes the SAD entry this backend installed for the SA identity its
+// three arguments name (saIdentity).
 //
-// A VPP SA is REFCOUNTED (vppBackend.spdEntries), so this releases the reference the
-// add took and the SA survives while a PROTECT entry still names it. Removing it
-// therefore needs the caller to send that entry back FIRST, and ONE CALLER DOES NOT:
-// removeChildSAExcept (ike/engine/child.go) passes dropPolicy=false on a
-// make-before-break rekey, because both Child SAs answer to one policy per direction.
-// It still calls RemoveSA.
-//
-// VPP then keeps the retired SA and deleteSAD still returns retval 0, the behavior
-// removeInstalled measured on v26.06. This function reads that as success and drops the
-// identity from b.sadIDs. removeInstalled iterates that map, so the delete is never
-// sent again and the retired SA OUTLIVES Close.
-//
-// Inert today: vppPolicyInterface (vpp_policy.go) refuses every policy the IKE engine
-// produces, so no rekey reaches this backend. Recorded in the Known Limitations of
-// plan/spec-fixit-vpp-ipsec-inoperable.md, in
-// plan/journal/false-synchronization-claim.md, and as AC-5 of
-// plan/post-release/features/spec-ipsec-vpp-policy-interface.md.
+// A VPP SA is refcounted by every PROTECT SPD entry that names its sad_id
+// (vppBackend.spdEntries). During make-before-break Child SA rekey,
+// removeChildSAExcept (ike/engine/child.go) passes dropPolicy=false while the
+// retired inbound PROTECT entry still references the retiring SA. Before calling
+// deleteSAD, RemoveSA deletes every recorded PROTECT entry referencing sadID
+// and releases its protectLocal IKE bypass ref. It then verifies via
+// ipsec_sa_v3_dump that VPP actually dropped the SA before removing identity
+// from b.sadIDs, so a retval-0 delete that left the SA installed is returned as
+// an error and remains tracked for Close.
 func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 	identity, err := saIdentityOf(spi, dst, proto)
 	if err != nil {
@@ -516,10 +514,87 @@ func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 			ErrNotSupported, spi, dst, proto)
 	}
 
-	if err := b.deleteSAD(sadID); err != nil {
-		return fmt.Errorf("vpp: ipsec sa del spi=%d: %w", spi, err)
+	var referencing []ipsec_types.IpsecSpdEntryV2
+	for _, held := range b.spdEntries {
+		if held.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+			continue
+		}
+		if held.SaID != sadID {
+			continue
+		}
+		referencing = append(referencing, held)
+	}
+	var protectErrs []error
+	var bypassErrs []error
+	for _, entry := range referencing {
+		removed, delErr := b.removeRecordedSPDEntry(entry)
+		if !removed {
+			protectErrs = append(protectErrs, delErr)
+			continue
+		}
+		if delErr != nil {
+			bypassErrs = append(bypassErrs, delErr)
+		}
+	}
+	if len(protectErrs) > 0 {
+		return fmt.Errorf("ipsec sa del spi=%d: referencing protect policies still held: %w",
+			spi, errors.Join(append(protectErrs, bypassErrs...)...))
+	}
+
+	if err := b.deleteSADAndVerify(sadID); err != nil {
+		return errors.Join(append(bypassErrs, fmt.Errorf("vpp: ipsec sa del spi=%d: %w", spi, err))...)
 	}
 	delete(b.sadIDs, identity)
+	return errors.Join(bypassErrs...)
+}
+
+// isLiveSADID reports whether sadID currently belongs to a live SA in b.sadIDs.
+// b.mu is held.
+func (b *vppBackend) isLiveSADID(sadID uint32) bool {
+	for _, id := range b.sadIDs {
+		if id == sadID {
+			return true
+		}
+	}
+	return false
+}
+
+// sadPresent reports whether VPP still holds an SA with sadID in its SAD.
+// Every reply in the dump stream is drained before returning so the GoVPP
+// channel stays synchronized. b.mu is held.
+func (b *vppBackend) sadPresent(sadID uint32) (bool, error) {
+	present := false
+	req := b.ch.SendMultiRequest(&ipsec.IpsecSaV3Dump{})
+	for {
+		details := &ipsec.IpsecSaV3Details{}
+		stop, err := req.ReceiveReply(details)
+		if err != nil {
+			return false, fmt.Errorf("ipsec sa dump: %w", err)
+		}
+		if stop {
+			return present, nil
+		}
+		if details.Entry.SadID == sadID {
+			present = true
+		}
+	}
+}
+
+// deleteSADAndVerify deletes sadID from VPP and reads the SAD back via
+// ipsec_sa_v3_dump to confirm VPP no longer holds it. A delete that returns
+// retval 0 while keeping the SA (for example while an SPD entry still holds a
+// reference) is returned as an error rather than read as success. b.mu is held.
+func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
+	if err := b.deleteSAD(sadID); err != nil {
+		return err
+	}
+	present, err := b.sadPresent(sadID)
+	if err != nil {
+		return fmt.Errorf("sad-id=%d: verify deletion: %w", sadID, err)
+	}
+	if present {
+		return fmt.Errorf("sad-id=%d: VPP returned retval 0 for delete while keeping the SA installed", sadID)
+	}
 	return nil
 }
 
@@ -595,14 +670,31 @@ func (b *vppBackend) removeInstalled() error {
 	}
 	var kept []ipsec_types.IpsecSpdEntryV2
 	for _, entry := range b.spdEntries {
-		if err := b.sendSPDEntry(false, entry); err != nil {
-			errs = append(errs, fmt.Errorf("vpp: close: %w", err))
-			kept = append(kept, entry)
-			continue
+		if sendErr := b.sendSPDEntry(false, entry); sendErr != nil {
+			present, dumpErr := b.spdEntryPresent(entry)
+			if dumpErr != nil {
+				errs = append(errs, fmt.Errorf("close: %w", errors.Join(sendErr, dumpErr)))
+				kept = append(kept, entry)
+				continue
+			}
+			if present {
+				errs = append(errs, fmt.Errorf("close: %w", sendErr))
+				kept = append(kept, entry)
+				continue
+			}
 		}
-		delete(b.protectLocal, entry)
 	}
 	b.spdEntries = kept
+	for entry := range b.protectLocal {
+		if !slices.Contains(b.spdEntries, entry) {
+			delete(b.protectLocal, entry)
+		}
+	}
+	for entry := range b.spdOrigin {
+		if !slices.Contains(b.spdEntries, entry) {
+			delete(b.spdOrigin, entry)
+		}
+	}
 	// An entry whose delete is refused stays in b.ikeBypass, as a refused policy
 	// entry stays in b.spdEntries.
 	for local, entries := range b.ikeBypass {
@@ -621,7 +713,7 @@ func (b *vppBackend) removeInstalled() error {
 		}
 	}
 	for identity, sadID := range b.sadIDs {
-		if err := b.deleteSAD(sadID); err != nil {
+		if err := b.deleteSADAndVerify(sadID); err != nil {
 			errs = append(errs, fmt.Errorf("vpp: close: ipsec sa del spi=%d: %w", identity.spi, err))
 			continue
 		}

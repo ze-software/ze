@@ -198,29 +198,40 @@ func TestVPPIKEBypassIPv6Endpoint(t *testing.T) {
 	}
 }
 
-// TestVPPIKEBypassLivesWithItsProtectEntries: method: install two protect policies that
-// share a local endpoint (a second SA to the same peer, the shape of a rekey), then
-// remove them one at a time. The second install must add no bypass entry; removing the
-// first policy must delete the policy alone; removing the last must delete the four
-// bypass entries AFTER the protect entry, and leave the backend recording none.
+// TestVPPIKEBypassLivesWithItsProtectEntries: method: install two INBOUND protect
+// policies that share a local endpoint (a second SA to the same peer, the make-before-
+// break rekey shape under RFC 7296 Section 2.8.1 and C-3 (a)), then remove them one at
+// a time. The second install must add no bypass entry; removing the first policy must
+// delete the policy alone; removing the last must delete the four bypass entries AFTER
+// the protect entry, and leave the backend recording none.
 // PREVENTS: a rekey stripping the bypass a live Child SA still needs, and a bypass
 // outliving every policy it was installed for.
 //
 // MUTATION: in releaseProtectIKEBypass, drop the loop over b.protectLocal: the first
 // removal sends 5 deletes. Drop the releaseIKEBypass call: the last removal sends 1.
 func TestVPPIKEBypassLivesWithItsProtectEntries(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
+	b, ch := newCapturingBackend()
+	firstSA := testSAParams()
+	firstSA.Dir = SADirIn
+	firstSA.Src, firstSA.Dst = firstSA.Dst, firstSA.Src
+	if err := b.InstallSA(firstSA); err != nil {
+		t.Fatalf("InstallSA of the first SA: %v", err)
+	}
+	bindTestWAN(t, b, ch)
 	first := testSPParams()
+	first.Dir = SADirIn
+	first.Src, first.Dst = first.Dst, first.Src
+	first.TunnelSrc, first.TunnelDst = first.TunnelDst, first.TunnelSrc
 	if err := b.InstallPolicy(first); err != nil {
 		t.Fatalf("InstallPolicy: %v", err)
 	}
 
-	rekeyed := testSAParams()
+	rekeyed := firstSA
 	rekeyed.SPI = 0x55667788
 	if err := b.InstallSA(rekeyed); err != nil {
 		t.Fatalf("InstallSA of the second SA: %v", err)
 	}
-	second := testSPParams()
+	second := first
 	second.SAID = rekeyed.SPI
 	ch.sent = nil
 	if err := b.InstallPolicy(second); err != nil {
@@ -250,7 +261,7 @@ func TestVPPIKEBypassLivesWithItsProtectEntries(t *testing.T) {
 		t.Errorf("the first delete is %+v, want the protect entry: the bypass must outlive it", got[0].Entry)
 	}
 	for i, req := range got[1:] {
-		if req.IsAdd || !isIKEBypassEntry(&req.Entry, first.TunnelSrc) {
+		if req.IsAdd || !isIKEBypassEntry(&req.Entry, first.TunnelDst) {
 			t.Errorf("delete %d is {IsAdd:%v %+v}, want the delete of an IKE bypass entry", i+1, req.IsAdd, req.Entry)
 		}
 	}

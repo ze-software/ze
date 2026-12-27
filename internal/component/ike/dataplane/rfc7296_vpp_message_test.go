@@ -16,10 +16,12 @@ package dataplane
 import (
 	"encoding/binary"
 	"errors"
+	"math"
 	"net"
 	"net/netip"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,8 +51,18 @@ type capturingChannel struct {
 	sent  []api.Message
 	dumps []api.Message
 
-	spds []uint32
-	sads []uint32
+	spds       []uint32
+	sads       []uint32
+	spdEntries []ipsec_types.IpsecSpdEntryV2
+
+	// keepSAD, when non-nil and returning true for a sadID, simulates VPP
+	// returning retval 0 for IpsecSadEntryAddDelV3 delete while keeping the SA
+	// in its SAD (for example while an SPD entry still holds a reference).
+	keepSAD func(uint32) bool
+
+	// dumpErr, when non-nil, makes SendMultiRequest return that error on
+	// ReceiveReply for the matching dump message name.
+	dumpErr map[string]error
 
 	refuse   map[string]int32
 	refuseIf func(api.Message) bool
@@ -58,19 +70,50 @@ type capturingChannel struct {
 
 func (c *capturingChannel) SendRequest(msg api.Message) api.RequestCtx {
 	c.sent = append(c.sent, msg)
-	if add, ok := msg.(*ipsec.IpsecSpdAddDel); ok && add.IsAdd {
-		c.spds = append(c.spds, add.SpdID)
-	}
+	retval := c.refuse[msg.GetMessageName()]
 	if c.refuseIf != nil && c.refuseIf(msg) {
-		return capturedRequest{retval: -1}
+		retval = -1
 	}
-	return capturedRequest{retval: c.refuse[msg.GetMessageName()]}
+	if retval == 0 {
+		c.applyRequest(msg)
+	}
+	return capturedRequest{retval: retval}
+}
+
+func (c *capturingChannel) applyRequest(msg api.Message) {
+	switch m := msg.(type) {
+	case *ipsec.IpsecSpdAddDel:
+		if m.IsAdd {
+			c.spds = append(c.spds, m.SpdID)
+		} else if i := slices.Index(c.spds, m.SpdID); i >= 0 {
+			c.spds = slices.Delete(c.spds, i, i+1)
+		}
+	case *ipsec.IpsecSpdEntryAddDelV2:
+		if m.IsAdd {
+			c.spdEntries = append(c.spdEntries, m.Entry)
+		} else if i := slices.Index(c.spdEntries, m.Entry); i >= 0 {
+			c.spdEntries = slices.Delete(c.spdEntries, i, i+1)
+		}
+	case *ipsec.IpsecSadEntryAddDelV3:
+		if m.IsAdd {
+			if !slices.Contains(c.sads, m.Entry.SadID) {
+				c.sads = append(c.sads, m.Entry.SadID)
+			}
+		} else if c.keepSAD == nil || !c.keepSAD(m.Entry.SadID) {
+			if i := slices.Index(c.sads, m.Entry.SadID); i >= 0 {
+				c.sads = slices.Delete(c.sads, i, i+1)
+			}
+		}
+	}
 }
 
 func (c *capturingChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	c.dumps = append(c.dumps, msg)
+	if err := c.dumpErr[msg.GetMessageName()]; err != nil {
+		return &capturedMulti{err: err}
+	}
 	var fills []func(api.Message)
-	switch msg.(type) {
+	switch m := msg.(type) {
 	case *ipsec.IpsecSpdsDump:
 		for _, id := range c.spds {
 			fills = append(fills, func(reply api.Message) {
@@ -91,6 +134,23 @@ func (c *capturingChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx
 				details.Entry.SadID = id
 			})
 		}
+	case *ipsec.IpsecSpdDump:
+		for _, entry := range c.spdEntries {
+			if entry.SpdID != m.SpdID {
+				continue
+			}
+			if m.SaID != math.MaxUint32 && entry.SaID != m.SaID {
+				continue
+			}
+			e := entry
+			fills = append(fills, func(reply api.Message) {
+				details, ok := reply.(*ipsec.IpsecSpdDetails)
+				if !ok {
+					panic("an ipsec_spd_dump reply must be ipsec_spd_details")
+				}
+				details.Entry = ipsec_types.IpsecSpdEntry(e)
+			})
+		}
 	default:
 		panic("unexpected multi-request " + msg.GetMessageName())
 	}
@@ -102,9 +162,13 @@ func (c *capturingChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx
 type capturedMulti struct {
 	fills []func(api.Message)
 	next  int
+	err   error
 }
 
 func (m *capturedMulti) ReceiveReply(msg api.Message) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
 	if m.next >= len(m.fills) {
 		return true, nil
 	}
@@ -948,10 +1012,25 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 		t.Errorf("entry SpdID = %d, want the SPD that was just created (%d)", got, add.SpdID)
 	}
 
-	// The SECOND policy on the same interface reuses both. An SPD created twice is a
-	// second database, and the entries would split between them.
+	// Re-installing the identical outbound policy is an idempotent no-op (C-3 (a):
+	// no duplicate VPP SPD entry).
 	ch.sent = nil
 	if err := b.InstallPolicy(p); err != nil {
+		t.Fatalf("identical InstallPolicy: %v", err)
+	}
+	if len(ch.sent) != 0 {
+		t.Fatalf("identical policy sent %d messages, want 0 (idempotent no-op)", len(ch.sent))
+	}
+	if len(b.spdEntries) != 1 {
+		t.Fatalf("recorded entries = %d after identical install, want 1", len(b.spdEntries))
+	}
+
+	// A SECOND distinct policy on the same interface reuses both the SPD and binding.
+	// An SPD created twice is a second database, and the entries would split between them.
+	p2 := testSPParams()
+	p2.Dst = &net.IPNet{IP: net.IPv4(198, 51, 101, 0).To4(), Mask: net.CIDRMask(24, 32)}
+	ch.sent = nil
+	if err := b.InstallPolicy(p2); err != nil {
 		t.Fatalf("second InstallPolicy: %v", err)
 	}
 	if len(ch.sent) != 1 {
@@ -1369,9 +1448,11 @@ func TestVPPInstallPolicyEntryRefusedKeepsAnSPDItDidNotCreate(t *testing.T) {
 	}
 	spdID := b.spdID
 
+	second := testSPParams()
+	second.Dst = &net.IPNet{IP: net.IPv4(198, 51, 101, 0).To4(), Mask: net.CIDRMask(24, 32)}
 	ch.sent = nil
 	ch.refuse = map[string]int32{(&ipsec.IpsecSpdEntryAddDelV2{}).GetMessageName(): -1}
-	if err := b.InstallPolicy(testSPParams()); err == nil {
+	if err := b.InstallPolicy(second); err == nil {
 		t.Fatal("InstallPolicy reported success for an entry VPP refused")
 	}
 	if b.spdID != spdID {
@@ -1382,6 +1463,9 @@ func TestVPPInstallPolicyEntryRefusedKeepsAnSPDItDidNotCreate(t *testing.T) {
 	}
 	if len(ch.sent) != 1 {
 		t.Errorf("sent %d messages, want 1 (the refused entry alone)", len(ch.sent))
+	}
+	if len(b.spdEntries) != 1 {
+		t.Errorf("recorded entries = %d after refused second entry, want 1 (earlier entry kept)", len(b.spdEntries))
 	}
 }
 

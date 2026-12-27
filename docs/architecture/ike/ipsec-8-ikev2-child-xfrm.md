@@ -2922,17 +2922,28 @@ backend's own (`dataplane.PolicyDeleteCommander`), named once when the record is
 stranded (`policyDeleteCommand`): `ip xfrm policy delete` with every selector field
 for XFRM, and `vppctl ipsec policy del` for VPP, written from the SPD entry the
 VPP backend recorded, because VPP matches a delete on the whole entry, SA id
-included, and the SA is already removed by then. The VPP backend's own retry
-deletes that same recorded entry (`vppBackend.recordedEntry`): while the policy's
-SA is held, the entry naming its SAD id; once the SA is removed, the entry with
-the selector whose SA the backend no longer holds, since SAD ids are never
-reused. A rebuilt entry would name no SA, and the removal used to answer
-`ErrNotSupported`, which `policyGone` reads as gone, so the record was released
-with the entry still in VPP's SPD. The engine keeps removing the SA after a
-failed policy removal: on XFRM the stranded policy's template then resolves no
-state and its traffic is not tunnelled, and on VPP the entry holds its own
-reference on the SA, which VPP frees once the retried delete lands (`spdEntries`,
-`vpp.go`). A backend that names no command
+included, and the SA is already removed by then. The VPP backend's own retry deletes that same recorded entry
+(`vppBackend.recordedEntry`): it prefers an orphaned PROTECT entry whose SA is
+no longer live and whose recorded `spdOrigin` matches the policy's SA identity
+(so a newly installed SA reusing a removed SA's `(SPI, dst, proto)` with a fresh
+VPP `sad_id` neither hides the stranded entry nor loses its own live PROTECT
+entry), then matches a live SA's exact `sad_id`, and drains identical duplicates
+and remaining orphaned PROTECT entries one per call rather than refusing them as
+ambiguous. When VPP refuses a delete (for example returning `-1` on a fast-path
+SPD after an operator already ran `vppctl ipsec policy del`),
+`removeRecordedSPDEntry` reads the SPD back via `ipsec_spd_dump`
+(`spdEntryPresent`): if VPP no longer holds the entry, it forgets the record and
+releases any `protectLocal` IKE bypass reference so the retry succeeds; if VPP
+still holds it or the dump fails, it keeps the record and returns the error.
+Outbound policies and template-free (BYPASS/DISCARD) policies upsert by selector
+add-before-delete (`supersededSPDEntries`, `deleteSupersededSPDEntries`) while
+inbound PROTECT entries coexist per `(selector, SaID)` during make-before-break
+Child SA rekey (`RFC7296-2.8.1-1`), and `RemoveSA` deletes recorded PROTECT
+entries referencing the retiring `sad_id` before calling `deleteSADAndVerify`
+(which confirms via `ipsec_sa_v3_dump` that VPP actually removed the SA before
+forgetting its identity). A rebuilt entry would name no SA, and the removal used
+to answer `ErrNotSupported`, which `policyGone` reads as gone, so the record was
+released with the entry still in VPP's SPD. A backend that names no command
 (the noop one, whose removal never fails) is said to name none, with the
 selector, rather than handed another backend's command. `retryStranded` removes
 them again before each narrowing, before each claim and on each
@@ -2956,7 +2967,8 @@ netlink request or VPP API request per stranded policy.
 <!-- source: internal/component/ike/dataplane/policy_owner.go -- policyOwners.claim, selectorsOverlap, PolicySelectorsOverlap, TransportSelectorConflictError -->
 <!-- source: internal/component/ike/engine/inner_selectors.go -- innerSelectorRegistry, retryStranded, claim, policyDeleteCommand, adoptStrandedLocked, innerSelectorStrandedConflict, conflictLocked, bothTransport, innerSelectorTransportConflict -->
 <!-- source: internal/component/ike/dataplane/policy_command.go -- PolicyDeleteCommander, XFRMPolicyDeleteCommand -->
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppBackend.PolicyDeleteCommand, vppBackend.RemovePolicyParams, vppBackend.recordedEntry, vppPolicyDelCommand -->
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppBackend.PolicyDeleteCommand, vppBackend.RemovePolicyParams, vppBackend.recordedEntry, vppBackend.removeRecordedSPDEntry, vppBackend.spdEntryPresent, vppBackend.supersededSPDEntries, vppPolicyDelCommand -->
+<!-- source: internal/component/ike/dataplane/vpp.go -- vppBackend.RemoveSA, vppBackend.deleteSADAndVerify, vppBackend.sadPresent -->
 <!-- source: internal/component/ike/engine/child.go -- removeChildSAExcept, releaseInnerRecord, policyGone, removeStrandedPolicies -->
 
 **A guard keyed on inequality is inert when both sides are empty.** The claim
@@ -3257,27 +3269,25 @@ and port on the local side and every address and port of the family on the remot
 side, so a NAT rebinding or a MOBIKE move still matches (`vppIKEBypassEntries`).
 They rank at `vppIKEBypassPriority`, the largest priority VPP holds, and the backend
 refuses any entry whose rank would reach it, so no PROTECT, DISCARD or BYPASS entry
-ties with them or outranks them. The first PROTECT entry that names an endpoint
-installs its entries, and the removal of the last one that names it, or the
-backend's close, removes them. An SPD bound by a BYPASS or DISCARD entry before any
-PROTECT entry exists has no IKE bypass yet, because nothing has told the backend
-which address to exempt, and VPP drops the peer's IKE on that interface. No path
-reaches that state today: `vppPolicyInterface` refuses every policy the engine and
-the operator SPD produce.
+ties with them or outranks them. The first PROTECT entry that names an endpoint installs its entries, and the
+removal of the last one that names it, or the backend's close, removes them
+unless `SetPolicyInterface` holds that endpoint in `wanIKEAddrs` for the bound
+WAN interface (binding Ze's SPD to `vpn ipsec interface` installs the WAN
+interface's UDP 500/4500 BYPASS entries before binding the interface, so peer
+IKE crosses the WAN even when only operator BYPASS or DISCARD entries exist and
+no PROTECT entry is installed yet).
 
-VPP's inbound matcher ignores protocol and ports. `ipsec_input_policy_match` and
-`ipsec6_input_policy_match` (`src/vnet/ipsec/ipsec_input.c`, v26.06) compare an
-inbound BYPASS or DISCARD entry by its addresses alone, and the ESP and AH lookup
-tries PROTECT, then BYPASS, then DISCARD. The inbound IKE BYPASS entries therefore
-pass out of the SPD every ESP and AH packet addressed to the tunnel end that no
-PROTECT entry matches: an SPI no SA holds, or a live SPI from the wrong source. No
-DISCARD entry sees it. RFC 4301 Section 5.2 owes a discard: "If there is no match,
-discard the traffic." The packet goes on to ip-local instead, where in SPD mode
-nothing registers IP protocol 50, so VPP punts it, to the Linux host under linux-cp.
-Its discard rests on that ip-local and punt path, and nothing proves it. The defect
-is latent while `vppPolicyInterface` refuses every policy, and its fix, a change to
-Ze's VPP patch so inbound BYPASS and DISCARD honour protocol and ports, is AC-10 of
-`plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
+Upstream VPP v26.06's inbound matcher ignored protocol and ports on inbound
+BYPASS and DISCARD entries (`ipsec_input_policy_match` and
+`ipsec6_input_policy_match`, `src/vnet/ipsec/ipsec_input.c`), which let SA-less
+ESP and AH addressed to the tunnel end match these UDP 500/4500 IKE BYPASS
+entries instead of being discarded per RFC 4301 Section 5.2. Ze's VPP patch
+`third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch`
+enforces L4 protocol and port matching on inbound BYPASS and DISCARD entries in
+priority order, classifies RFC 3948 UDP 4500 IKE and keepalives separately from
+ESP-in-UDP, and excludes BYPASS and DISCARD from `ipsec4_in_spd_hash_tbl`, so
+SA-less ESP and AH cannot match these IKE BYPASS entries and are discarded
+inside `ipsec4/6-input-feature`.
 
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- ensureIKEBypass, releaseIKEBypass, vppIKEBypassEntries, vppIKEBypassPriority, vppIKEEndpoint -->
 <!-- source: internal/component/ike/dataplane/ike_socket_bypass_linux.go -- BypassIKESocket, ikeSocketPolicy -->
