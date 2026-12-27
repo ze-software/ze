@@ -641,6 +641,8 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 	established ipsecTunnelShowSA,
 	gwSeen, peerSeen *collector,
 ) (VPPCheck, error) {
+	_, _ = v.vppctl(container, "clear trace")
+	_, _ = v.vppctl(container, "trace add virtio-input 10")
 	pingOut, pingOK := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSLan,
 		pingProgram, "-c", ipsecTunnelPingCountStr, "-W", ipsecTunnelPingWaitSeconds, ipsecTunnelPeerDstIP)
 	// refuse-by-default: guards runIPsecVPPTunnel -- a non-zero ping exit is reported as a failed VPPCheck (VPPProofFail) rather than an operating error
@@ -759,6 +761,21 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 				b.Str(t).Byte('\n')
 			}
 		}
+	}
+	if out, _ := v.containerText(container, "ip", "-n", ipsecTunnelNSPeer, "-s", ipLink, "show", ipsecTunnelWanHostIf); out != "" {
+		b.Str("== peer ipsec-wan0 ==\n").Str(strings.TrimSpace(out)).Byte('\n')
+	}
+	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "cat", "/proc/net/xfrm_stat"); out != "" {
+		b.Str("== peer xfrm_stat ==\n")
+		for line := range strings.SplitSeq(out, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[1] != "0" {
+				b.Str(fields[0]).Byte(' ').Str(fields[1]).Byte('\n')
+			}
+		}
+	}
+	if out, _ := v.vppctl(container, "show trace max 2"); out != "" {
+		b.Str("== show trace ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
 	return b.String()
 }
