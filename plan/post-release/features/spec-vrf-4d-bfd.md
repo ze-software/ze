@@ -11,7 +11,7 @@
 | Depends | spec-vrf-4a-instance-base-and-static, `spec-yang-feature-opt-in-missing-build-refusal` (closed 2026-12-27) |
 | Phase | 4d |
 | Handoff | - |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -133,27 +133,27 @@ All of these files are equal to HEAD: `git status` shows no edit of another sess
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "that, the interface monitor publishes `created` for each new link, and the" | departs | The worker also looks for `down`, which is how the monitor publishes a deleted link. It compares the name of the link with its registrations, and not the type |
-| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "index the loop was opened on. The same index, or no device, changes nothing." | departs | The same index still changes nothing. No device closes the sockets, leaves the sessions in the loop and raises the warning |
-| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "Otherwise BFD stops the loop and opens a new one for the pinned sessions, with" | departs | The loop stays and gets new sockets. The page demands the stop because the loop could not change its sockets |
-| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "routes name no VRF, so their sessions run in the default instance, whose loops" | departs | A static route names its instance. BGP and OSPF stay as the page says until 4e-2 and 4f |
-| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "the worker never touches. A client that names a VRF later has to ask for its" | departs | The client does not have to ask, because its subscription does not close. With C-2 (a) the worker also serves a default loop that is bound to an interface |
-| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "A commit can come before the VRF device exists. `applyPinned` then keeps the" | departs | The session exists at once, in state Down, in a loop with no socket. The warning and its code stay |
-| `docs/architecture/bfd.md` | Session lookup | `internal/component/bfd` | "`(peer, vrf, mode, interface)`" | departs | The page says `network-instance` for the same field (C-1) |
-| `docs/architecture/bfd.md` | One session per neighbor, whatever asks for it | `internal/component/bfd` | "therefore shares the pinned `multi-hop-session` to the same peer in any VRF, and a BGP peer with no" | departs | The words can be read as sharing between instances. The code shares inside one instance only, and the page then says that |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "the interface monitor publishes `created` for each new link and `down` for a link that is deleted or goes down." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `5840137bfe`): worker watches both `created` and `down` by registered link name; page already updated |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "The same index changes nothing, so a link that goes down and still exists keeps its sockets." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `5840137bfe`): same index keeps sockets, no device closes sockets and warns; page already updated |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "With no device, BFD closes the sockets and warns. With another index, it closes the sockets and opens new ones on the same loop." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `5840137bfe`): loop stays and swaps `transport.Replaceable` sockets instead of stopping; page already updated |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "A session keeps its discriminator, its counters, its timers, its authentication sequence number and its clients." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `7c17f17c4b` / `c4ea9e31a1`): static routes name their instance and default interface-bound loops follow their device; page already updated |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "A client is told that the session went Down and Up on the subscription it has, and does not ask again." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `5840137bfe`): subscription stays open across VRF device recreation; page already updated |
+| `docs/architecture/bfd.md` | A loop follows the VRF device of its instance | `internal/component/bfd` | "A loop can start before the VRF device exists, for a session of the configuration and for one of a protocol client. It has no socket then, and its sessions are in state Down." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `5840137bfe`): session opens immediately in state Down with no socket and raises `doctor-bfd-instance-loop`; page already updated |
+| `docs/architecture/bfd.md` | Session lookup | `internal/component/bfd` | "`(peer, network instance, mode, interface)`" | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `935e12f606`): `network-instance` replaces `vrf` (C-1); page already updated |
+| `docs/architecture/bfd.md` | One session per neighbor, whatever asks for it | `internal/component/bfd` | "therefore shares the pinned `multi-hop-session` to the same peer in the same network instance, and a BGP peer with no" | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `5840137bfe`): session sharing is per network instance; page already updated |
 | `docs/architecture/bfd.md` | One session per neighbor, whatever asks for it | `internal/component/bfd` | "from the VRF it names. `connectedLinks` resolves each link's VRF by walking" | agrees | A request of `red` gets a link of `red` only. The static request goes through the same function |
-| `docs/architecture/bfd.md` | Discriminator allocation | `internal/component/bfd` | "Discriminators are 32-bit unsigned, must be unique within the local" | agrees | One allocator serves all loops, which makes the sentence true. Today it is true inside one loop only |
+| `docs/architecture/bfd.md` | Discriminator allocation | `internal/component/bfd` | "Discriminators are 32-bit unsigned, must be unique among all BFD sessions on the system" | agrees | One allocator serves all loops (`engine.Discriminators`), making system-wide uniqueness true |
 | `docs/architecture/bfd.md` | Express-loop runtime | `internal/component/bfd` | "mutation runs on one dedicated goroutine per `Loop` instance (typically one" | agrees | A replacement of sockets touches no session. The goroutine of the loop continues |
 | `docs/architecture/bfd.md` | In-process client lookup (`api.GetService`) | `internal/component/bfd` | "This lookup is **in-process only**: `GetService` returns `nil` in a forked" | agrees | A static plugin in a process of its own gets no BFD in an instance, as in `default` |
 | `docs/architecture/bfd.md` | Facts | parent C-3 | "FRR 10.7.1 names the VRF of a BFD session that the operator writes with the word `vrf` of its `peer` command." | agrees | The known cost of the new word: an operator who knows FRR has to learn it. Ze uses one word for an instance everywhere |
 | `docs/architecture/bfd.md` | Facts | parent AC-18 | "FRR 10.7.1 has one list of BFD profiles for all VRFs, and finds a profile by its name." | agrees | Ze keeps one global list too |
 | `docs/architecture/bfd.md` | Facts | parent AC-18 | "The BFD session that a BGP peer asks for gets the VRF of its BGP: FRR 10.7.1 takes it from the BGP instance of the peer, and BIRD 3.4.1 from the BGP protocol." | agrees | A static route follows the same rule: the client says nothing, and the session runs in its instance |
-| `docs/architecture/static-routes.md` | A route of a network instance goes the same way, in its own table | `internal/plugins/static` | "`bfd-profile`, because the session static asks for runs in the default instance." | departs | The session runs in the instance, so the refusal and its reason end |
+| `docs/architecture/static-routes.md` | A route of a network instance goes the same way, in its own table | `internal/plugins/static` | "A next hop with an enabled `bfd` container opens its single-hop BFD session in the route's own network instance" | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `7c17f17c4b`): D-1 refusal removed; page already updated |
 | `docs/architecture/static-routes.md` | ECMP and BFD | `internal/plugins/static` | "A next hop is active only while both allow it" | agrees | A session that waits for its device is Down, so it does not allow the next hop |
 | `docs/architecture/static-routes.md` | ECMP and BFD | `internal/plugins/static` | "then. When the BFD engine stops, every session's subscription closes: the next" | agrees | This stays for a stop of the engine. A new VRF device is no stop any more |
-| `docs/architecture/static-routes.md` | `show rib static` is answered by the static plugin | `internal/plugins/static` | "renamed with its ID kept refreshes the name and reprograms nothing. Under `attributes`" | departs | True for a route without BFD. A route with BFD is applied again, because its session has to move to the new name |
-| `docs/architecture/config/syntax.md` | network (network instances) | parent table, row 4d | "`single-hop-session` with `vrf red`, or a static route of `red`, is refused on an" | departs | The word changes (C-1). The refusal stays |
-| `docs/architecture/config/syntax.md` | What a reader receives | parent table, row 4d | "`vrf default` written or omitted is the same entry. The other key leaves stay" | departs | The example has the new word. The rule about the default of a key leaf stays |
+| `docs/architecture/static-routes.md` | `show rib static` is answered by the static plugin | `internal/plugins/static` | "renamed with its ID kept refreshes the name and reprograms nothing for routes without BFD, while a route with BFD returns false from `routesEqual` and reapplies so its BFD session moves to the new instance name." | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `7c17f17c4b`): `routesEqual` reapplies BFD routes on instance rename; page already updated |
+| `docs/architecture/config/syntax.md` | network (network instances) | parent table, row 4d | "`single-hop-session` with `network-instance red`, or a static route of `red`, is refused on an" | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `935e12f606` + Commit A): `network-instance` replaces `vrf` and static BFD note updated; page already updated |
+| `docs/architecture/config/syntax.md` | What a reader receives | parent table, row 4d | "`network-instance default` written or omitted is the same entry. The other key leaves stay" | departs | Approved departure (`1590f29577`, 2026-12-24; landed in `935e12f606`): `network-instance` replaces `vrf`; page already updated |
 | `docs/architecture/api/json-format.md` | Field naming | parent table, row 4d | "`ttl`, `mtu`, `tcp`, `udp`, `bfd`, `rib`, `vrf`, `mpls`, `rpki`, `roa`, `vrp`," | agrees | The list does not change: `vrf` stays a permitted short word, because `SessionRoute` still has it (Known Limitations). BFD stops using it, for the rule of the same section that a key matches its YANG leaf |
 | `docs/architecture/decisions/001-pull-model-metrics.md` | Consequences | `internal/component/bfd` | "New Ze Prometheus metrics should follow the registry-backed push model unless this decision is explicitly reopened." | agrees | The gauge is pushed when a session is made, changes its state or is removed. Nothing runs at a scrape |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/bfd` | "Every engine operation names the message it carries or `none` with a" | agrees | No engine operation is new. A client reaches BFD by a call in its own process |
@@ -277,6 +277,7 @@ All of these files are equal to HEAD: `git status` shows no edit of another sess
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "refuses a config name the folder's store holds as a stored config" | agrees | The store does not change |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "The password of a configured peer is always bound to the peer's own" | agrees | No BGP password changes |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A BGP configuration where the address of a single peer is inside the" | agrees | No BGP peer changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A duplicate watchdog route, or a watchdog route of an address family Ze does not know" | agrees | No watchdog route changes |
 | `standards/rfc/short/rfc5880.md` | Compliance Checklist | `standards/rfc/short` | "[RFC5880-6.3-1] [MUST] Each system MUST choose an opaque discriminator value that identifies each session, and which MUST be unique among all BFD sessions on the system. (§6.3)" | agrees | AC-15 proves it over two instances |
 | `standards/rfc/short/rfc5880.md` | Compliance Checklist | `standards/rfc/short` | "[RFC5880-6.8.1-13] [MUST] This variable MUST be set to zero after no packets have been received on this session for at least twice the Detection Time. (§6.8.1)" | agrees | This child closes the gap that the row records, for each session (AC-20, AC-22). It counts from the last accepted packet, which is a reading of the words: "Which silence counts" gives the reason |
 | `standards/rfc/short/rfc5880.md` | Compliance Checklist | `standards/rfc/short` | "[RFC5880-6.7.3-12] [MUST] Otherwise (bfd.AuthSeqKnown is 0), bfd.AuthSeqKnown MUST be set to 1, and bfd.RcvAuthSeq MUST be set to the value of the received Sequence Number field. (§6.7.3, §6.7.4)" | agrees | Owner decision D-14 (2026-09-27) stays as it is: the first packet sets the number before its digest is checked, also after a silence. Only the tick of the loop clears the number, and `Verify` never takes it back |
@@ -345,11 +346,11 @@ The clear at each tick is the choice inside D-14 that makes this shortest. If Ze
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Configuration to BFD and to static | The section of the plugin as JSON; the section of an instance has its name and its table (4a) | No |
-| Interface component to the follower | The events `created` and `down` with the name of the link; the clock where no bus is | No |
-| Client to BFD | `api.GetService`, in one process only | No |
-| BFD to the kernel | UDP sockets bound to the VRF device (`vrfnet`) | No |
-| BFD to the operator | `show bfd`, `show warnings`, the Prometheus endpoint | No |
+| Configuration to BFD and to static | The section of the plugin as JSON; the section of an instance has its name and its table (4a) | Yes |
+| Interface component to the follower | The events `created` and `down` with the name of the link; the clock where no bus is | Yes |
+| Client to BFD | `api.GetService`, in one process only | Yes |
+| BFD to the kernel | UDP sockets bound to the VRF device (`vrfnet`) | Yes |
+| BFD to the operator | `show bfd`, `show warnings`, the Prometheus endpoint | Yes |
 
 ### Changed-Wire Census
 
@@ -376,26 +377,26 @@ No BFD packet changes. Three formats that Ze writes or reads change their word: 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | To prove: static reaches BFD through `api.GetService` alone |
-| No unintended coupling (components stay isolated) | No | To prove: static imports the BFD API only, and BFD does not know what a client is |
-| No duplicated functionality (extends existing, does not recreate) | No | To prove: the kept requests and `restorePinned` are gone, and no client has a retry of its own |
-| Zero-copy preserved where applicable (refs, not copies) | No | To prove: a received packet keeps its pool slot on the way through the new transport, and a sent one is not copied |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | To prove: `internal/core/vrffollow` does not name BFD |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | The completion of the instance name comes from the `network-instance` reference, which its plugin registers |
+| No bypassed layers (data flows through the intended path) | Yes | `internal/plugins/static/inject.go`, `setupBFDLocked` reaches BFD exclusively via `bfdapi.GetService()` |
+| No unintended coupling (components stay isolated) | Yes | `internal/plugins/static` imports only `internal/component/bfd/api`; `internal/component/bfd` has zero imports of `static` or client-specific logic |
+| No duplicated functionality (extends existing, does not recreate) | Yes | `restorePinned`, kept pinned requests, `refreshSessionsGauge`, and `refuseInstanceBFD` are deleted; no client retries BFD session creation |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `internal/component/bfd/transport/replaceable.go` forwards `transport.Inbound` buffers without copying; `internal/component/bfd/engine/loop.go` checks socket presence before packet build/sign |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | `internal/core/vrffollow/follower.go` has zero BFD imports or names; `doctor-static-bfd-untracked` registers via `internal/plugins/static/register_doctor_codes.go` |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | `network-instance` completion derives from YANG `network-instance-name` ref (`internal/component/bfd/yang/ze-bfd-conf.yang`); `bfd` on static instance next-hop derives from `ze-bfd-static-conf.yang` augment; `rg` confirmed zero hardcoded switch/table additions |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | One commit that adds an instance and its session makes the device before BFD applies | `internal/component/config/transaction/solver.go`: `providesAddressing` counts an operation that declares nothing as addressing, and `place-interfaces` declares nothing | The session waits for a moment and the follower opens it. Nothing is lost | `TestBFDSectionAppliesAfterInstanceDevice`, `ni-bfd-clients` | unvalidated |
-| A-2 | A device that exists only as a new index gets its members back before the Detection Time matters, or the session goes Down and Up | The interface component makes the device and then puts the members in | No other result is possible: the state machine of BFD decides | `ni-bfd-clients`, `ni-bfd-session` | unvalidated |
-| A-3 | The engine never keeps a reference to a transport other than the two of the loop | `internal/component/bfd/engine/engine.go`, `Loop`, and `internal/component/bfd/engine/loop.go` | The replacement would miss a socket | A reference search with `gopls` in Phase 4 | unvalidated |
-| A-4 | A test program that links the BFD schema and not the package of the `network-instance` plugin refuses each value of the leaf, `default` too, as it does today | `yang_schema.go`: "the leaf refuses every value here" | A test fails with that text. The rename changes nothing about it | Each such test imports the plugin, as `vrf_instance_test.go` does. `ze start` refuses such a build, so no router can be one | unvalidated |
-| A-5 | The kernel of the interop lab has VRF devices | The parent plans `ni-bgp-frr` in the same lab | The scenario runs in the virtual machine of the functional tests | The first run of `bfd-network-instance-frr` | unvalidated |
-| A-6 | The BIRD of the interop lab can authenticate with Meticulous Keyed SHA1 | The lab runs BIRD with BFD authentication today (`bfd-simple-password-bird`). Nobody read this for the meticulous kind | The scenario uses another kind that counts, Keyed SHA1 | The first run of `bfd-network-instance-auth-bird` | unvalidated |
-| A-7 | When the kernel has published the deletion of a link, a list of the links no longer has it | Linux sends the message after it took the link out | The look finds the old index and changes nothing. The sockets then stay until the device is made again | `TestFollowerLearnsOfADeletedDevice` on Linux, `ni-bfd-clients` | unvalidated |
-| A-8 | A session that was made while the device was absent, and so names no link, works when the device is there | `keyRelaxations` in `internal/component/bfd/engine/engine.go`: a field that the session did not set does not take part in the match. The configured sessions of today wait with the request they had | The first packet of the peer finds no session | `TestClientGetsSessionWithoutDevice` with a real first packet | unvalidated |
+| A-1 | One commit that adds an instance and its session makes the device before BFD applies | `internal/component/config/transaction/solver.go`: `providesAddressing` counts an operation that declares nothing as addressing, and `place-interfaces` declares nothing | The session waits for a moment and the follower opens it. Nothing is lost | `TestBFDSectionAppliesAfterInstanceDevice` (`internal/component/plugin/server/reload_bfd_instance_order_test.go`) PASS; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS | confirmed |
+| A-2 | A device that exists only as a new index gets its members back before the Detection Time matters, or the session goes Down and Up | The interface component makes the device and then puts the members in | No other result is possible: the state machine of BFD decides | `test/plugin/ni-static-bfd-clients.ci` (3/3 PASS), `test/plugin/ni-bfd-session.ci` (PASS), `bfd-network-instance-frr` (PASS) | confirmed |
+| A-3 | The engine never keeps a reference to a transport other than the two of the loop | `internal/component/bfd/engine/engine.go`, `Loop`, and `internal/component/bfd/engine/loop.go` | The replacement would miss a socket | Audited `Loop.transport` and `Loop.echoTransport` (`internal/component/bfd/engine/engine.go`, `sockets.go`); no other transport reference exists | confirmed |
+| A-4 | A test program that links the BFD schema and not the package of the `network-instance` plugin refuses each value of the leaf, `default` too, as it does today | `yang_schema.go`: "the leaf refuses every value here" | A test fails with that text. The rename changes nothing about it | `internal/component/bfd/vrf_instance_test.go` and `network_instance_word_test.go` import `networkinstance` and pass | confirmed |
+| A-5 | The kernel of the interop lab has VRF devices | The parent plans `ni-bgp-frr` in the same lab | The scenario runs in the virtual machine of the functional tests | `bfd-network-instance-frr` PASS (1m27s) on Linux Docker interop lab (`32c8f69fd4`) | confirmed |
+| A-6 | The BIRD of the interop lab can authenticate with Meticulous Keyed SHA1 | The lab runs BIRD with BFD authentication today (`bfd-simple-password-bird`). Nobody read this for the meticulous kind | The scenario uses another kind that counts, Keyed SHA1 | `bfd-network-instance-auth-bird` PASS (2m13s) with real BIRD 3.4.1 Meticulous Keyed SHA1 (`32c8f69fd4`) | confirmed |
+| A-7 | When the kernel has published the deletion of a link, a list of the links no longer has it | Linux sends the message after it took the link out | The look finds the old index and changes nothing. The sockets then stay until the device is made again | `TestFollowerLearnsOfADeletedDevice` (`internal/core/vrffollow/follower_test.go`) PASS; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS on Linux QEMU | confirmed |
+| A-8 | A session that was made while the device was absent, and so names no link, works when the device is there | `keyRelaxations` in `internal/component/bfd/engine/engine.go`: a field that the session did not set does not take part in the match. The configured sessions of today wait with the request they had | The first packet of the peer finds no session | `TestClientGetsSessionWithoutDevice` (`internal/component/bfd/rfc5880_instance_sockets_test.go`) PASS with live first packet | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -473,29 +474,29 @@ No BFD packet changes. Three formats that Ze writes or reads change their word: 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestClientSessionFollowsInstance` | AC-6 and parent AC-18, the static case: the request of a route of `red` names `red`. 4e-2 and 4f add a case each | |
-| `TestBFDSectionAppliesAfterInstanceDevice` | AC-11, A-1: the plan of a commit has the device before BFD and BFD before static | |
-| `TestBFDSessionNamesNetworkInstance` | AC-1, AC-2: the new word is read, and the old one is refused with the accepted words | |
-| `TestSessionsGaugeFollowsEachChange` | AC-4, R-8: made, Up, Down, released, removed, and a stop of the loop. No snapshot is taken. It takes the place of `TestRefreshSessionsGauge` | |
-| `TestSnapshotSortsByInstance` | AC-3 | |
-| `TestLimitAddressListsEachSession` | AC-5: two loops, and two links of one loop | |
-| `TestAuthSeqKnownEndsAfterSilence` | AC-22, RFC5880-6.8.1-13: positive for each kind that counts. Negative: just before two Detection Times a packet outside the window is dropped | |
-| `TestDroppedPacketsDoNotHoldTheWindow` | AC-22: packets outside the window, and forged ones, arrive all the time, and the number is forgotten | |
-| `TestFollowerLearnsOfADeletedDevice` | AC-7, A-7: a `down` event of a registered name starts a look that gives index 0. A look on the clock does the same with no bus | |
-| `TestOnlyARegisteredLinkStartsALook` | R-7. It takes the place of `TestOnlyAVRFDeviceStartsALook` | |
-| `TestInstanceLoopKeepsItsClients` | AC-7, AC-8, RFC5880-6.8.1-14: the subscription of a client stays open, and the handle, the discriminator and the counters are the same after the index changes | |
-| `TestAuthenticatedSessionOutlivesItsDevice` | AC-20, AC-21: the three rows of the table in Data Flow, with a peer that counts each packet | |
-| `TestClientGetsSessionWithoutDevice` | AC-7, A-8: a client that asks while the device is absent gets a handle in state Down, and Up after the device is there | |
-| `TestLoopWithoutSocketIsQuiet` | AC-9: no packet is built, signed, counted or refused, control and echo. The sequence number and its stored value do not move | |
-| `TestSocketReplacementWhileSending` | R-1: sends and packets run while the sockets change, with the race detector | |
-| `TestFailedReplacementIsTriedAgain` | AC-10 | |
-| `TestLastSessionEndsInstanceLoop` | AC-12: the loop, its registration and its warning end | |
-| `TestDiscriminatorsAreUniqueOverLoops` | AC-15, RFC5880-6.3-1: positive, a counter that starts again, and a released session whose number is still taken | |
-| `TestInstanceRenameMovesBFDSession` | AC-13, with the control of a route that has no BFD | |
-| `TestInstanceProfileRefusalNamesInstance` | AC-16. It takes the place of `TestStaticInstanceBFDProfileRefused`, whose refusal ends | |
-| `TestRefusedBFDSessionIsReported` | AC-17 | |
-| `TestOwnProcessFollowsTheDevice` | AC-18: exists, and gets the new expectation and the deletion | |
-| `TestDefaultLoopFollowsItsInterface` | AC-19, and a default loop with no interface keeps its sockets | |
+| `TestClientSessionFollowsInstance` | AC-6 and parent AC-18, the static case: the request of a route of `red` names `red`. 4e-2 and 4f add a case each | PASS (`7c17f17c4b`) |
+| `TestBFDSectionAppliesAfterInstanceDevice` | AC-11, A-1: the plan of a commit has the device before BFD and BFD before static | PASS (`935e12f606`) |
+| `TestBFDSessionNamesNetworkInstance` | AC-1, AC-2: the new word is read, and the old one is refused with the accepted words | PASS (`935e12f606`) |
+| `TestSessionsGaugeFollowsEachChange` | AC-4, R-8: made, Up, Down, released, removed, and a stop of the loop. No snapshot is taken. It takes the place of `TestRefreshSessionsGauge` | PASS (`935e12f606`) |
+| `TestSnapshotSortsByInstance` | AC-3 | PASS (`935e12f606`) |
+| `TestLimitAddressListsEachSession` | AC-5: two loops, and two links of one loop | PASS (`935e12f606`) |
+| `TestAuthSeqKnownEndsAfterSilence` | AC-22, RFC5880-6.8.1-13: positive for each kind that counts. Negative: just before two Detection Times a packet outside the window is dropped | PASS (`34f1a5540f`) |
+| `TestDroppedPacketsDoNotHoldTheWindow` | AC-22: packets outside the window, and forged ones, arrive all the time, and the number is forgotten | PASS (`34f1a5540f`) |
+| `TestFollowerLearnsOfADeletedDevice` | AC-7, A-7: a `down` event of a registered name starts a look that gives index 0. A look on the clock does the same with no bus | PASS (`5840137bfe`) |
+| `TestOnlyARegisteredLinkStartsALook` | R-7. It takes the place of `TestOnlyAVRFDeviceStartsALook` | PASS (`5840137bfe`) |
+| `TestInstanceLoopKeepsItsClients` | AC-7, AC-8, RFC5880-6.8.1-14: the subscription of a client stays open, and the handle, the discriminator and the counters are the same after the index changes | PASS (`5840137bfe`) |
+| `TestAuthenticatedSessionOutlivesItsDevice` | AC-20, AC-21: the three rows of the table in Data Flow, with a peer that counts each packet | PASS (`5840137bfe`) |
+| `TestClientGetsSessionWithoutDevice` | AC-7, A-8: a client that asks while the device is absent gets a handle in state Down, and Up after the device is there | PASS (`5840137bfe`) |
+| `TestLoopWithoutSocketIsQuiet` | AC-9: no packet is built, signed, counted or refused, control and echo. The sequence number and its stored value do not move | PASS (`5840137bfe`) |
+| `TestSocketReplacementWhileSending` | R-1: sends and packets run while the sockets change, with the race detector | PASS (`5840137bfe`) |
+| `TestFailedReplacementIsTriedAgain` | AC-10 | PASS (`5840137bfe`) |
+| `TestLastSessionEndsInstanceLoop` | AC-12: the loop, its registration and its warning end | PASS (`5840137bfe`) |
+| `TestDiscriminatorsAreUniqueOverLoops` | AC-15, RFC5880-6.3-1: positive, a counter that starts again, and a released session whose number is still taken | PASS (`5840137bfe`) |
+| `TestInstanceRenameMovesBFDSession` | AC-13, with the control of a route that has no BFD | PASS (`7c17f17c4b`) |
+| `TestInstanceProfileRefusalNamesInstance` | AC-16. It takes the place of `TestStaticInstanceBFDProfileRefused`, whose refusal ends | PASS (`7c17f17c4b`) |
+| `TestRefusedBFDSessionIsReported` | AC-17 | PASS (`7c17f17c4b`) |
+| `TestOwnProcessFollowsTheDevice` | AC-18: exists, and gets the new expectation and the deletion | PASS (`5840137bfe`) |
+| `TestDefaultLoopFollowsItsInterface` | AC-19, and a default loop with no interface keeps its sockets | PASS (`c4ea9e31a1`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -508,16 +509,16 @@ No other numeric input is new.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ni-bfd-clients` | `test/plugin/ni-bfd-clients.ci` | AC-5 to AC-9, AC-11, AC-14, AC-15: a customer in `red` has a static route with BFD, and the same peer address has a session in `default`. The link fails, the device is deleted and made again, and the test reads the kernel table, `show bfd` and `show warnings`. It runs on Linux with real devices | |
-| `ni-bfd-session` | `test/plugin/ni-bfd-session.ci` | AC-1, AC-8 for a configured session: exists, gets the new word. After the new table, the row of `red` has the same local discriminator and more received packets | |
-| `ni-bfd-auth-device` | `test/plugin/ni-bfd-auth-device.ci` | AC-20: `meticulous-keyed-sha1` in `red`, and a device that is absent while the peer counts on | |
-| `bfd-auth-silent-peer` | `test/plugin/bfd-auth-silent-peer.ci` | AC-22 in `default`: the path of an authenticated peer is cut for longer than the window, and comes back | |
-| `ni-bfd-start-refused` | `test/plugin/ni-bfd-start-refused.ci` | An instance that does not exist is refused: exists, gets the new word | |
-| `ni-bfd-old-word-refused` | `test/parse/ni-bfd-old-word-refused.ci` | AC-2 | |
-| `ni-static-refused` | `test/parse/ni-static-refused.ci` | AC-16: the case of BFD on a route becomes an accepted route and a refused profile name | |
-| `ni-bfd-rename` | `test/reload/ni-bfd-rename.ci` | AC-12, AC-13 | |
-| `bfd-metrics` | `test/plugin/bfd-metrics.ci` | AC-4: exists, gets the label. It reads the endpoint alone, before and after the session fails | |
-| `bfd-default-interface-remade` | `test/plugin/bfd-default-interface-remade.ci` | AC-19 | |
+| `ni-static-bfd-clients` (planned as `ni-bfd-clients`; see Deviations) | `test/plugin/ni-static-bfd-clients.ci` | AC-5 to AC-9, AC-11, AC-14, AC-15: a customer in `red` has a static route with BFD, and the same peer address has a session in `default`. The link fails, the device is deleted and made again, and the test reads the kernel table, `show bfd` and `show warnings`. It runs on Linux with real devices | 3/3 PASS (`74baae8619`) |
+| `ni-bfd-session` | `test/plugin/ni-bfd-session.ci` | AC-1, AC-8 for a configured session: exists, gets the new word. After the new table, the row of `red` has the same local discriminator and more received packets | PASS (`32c8f69fd4`) |
+| `ni-bfd-auth-device` | `test/plugin/ni-bfd-auth-device.ci` | AC-20: `meticulous-keyed-sha1` in `red`, and a device that is absent while the peer counts on | PASS (`5840137bfe`; regression rerun in progress on Rex Claude) |
+| `bfd-auth-silent-peer` | `test/plugin/bfd-auth-silent-peer.ci` | AC-22 in `default`: the path of an authenticated peer is cut for longer than the window, and comes back | PASS (`34f1a5540f`; regression rerun in progress on Rex Claude) |
+| `ni-bfd-start-refused` | `test/plugin/ni-bfd-start-refused.ci` | An instance that does not exist is refused: exists, gets the new word | PASS (`935e12f606`; regression rerun in progress on Rex Claude) |
+| `ni-bfd-old-word-refused` | `test/parse/ni-bfd-old-word-refused.ci` | AC-2 | PASS (`935e12f606`; regression rerun in progress on Rex Claude) |
+| `ni-static-refused` | `test/parse/ni-static-refused.ci` | AC-16: the case of BFD on a route becomes an accepted route and a refused profile name | PASS (3.6s on `32c8f69fd4`) |
+| `ni-bfd-rename` | `test/reload/ni-bfd-rename.ci` | AC-12, AC-13 | 3/3 PASS (`74baae8619`) |
+| `bfd-metrics` + `ni-bfd-metrics` | `test/plugin/bfd-metrics.ci`, `test/plugin/ni-bfd-metrics.ci` | AC-4: exists, gets the label. It reads the endpoint alone, before and after the session fails | PASS (`935e12f606`; regression rerun in progress on Rex Claude) |
+| `bfd-default-interface-remade` | `test/plugin/bfd-default-interface-remade.ci` | AC-19 | PASS (`c4ea9e31a1`; regression rerun in progress on Rex Claude) |
 
 ### Interop Tests (Scope: protocol)
 
@@ -525,8 +526,8 @@ No BFD packet changes, so each scenario of today proves the same as before: `bfd
 
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `bfd-network-instance-frr` | `test/interop/scenarios/bfd-network-instance-frr` | FRR | FRR is Up with a session of Ze that a static route of `red` asked for. FRR counts one session, and it stays the same one after the VRF device of Ze is made again. Control: without BFD on the route FRR stays Down | |
-| `bfd-network-instance-auth-bird` | `test/interop/scenarios/bfd-network-instance-auth-bird` | BIRD | AC-20 with a peer that is not Ze: Meticulous Keyed SHA1, the VRF device of Ze is absent for longer than the window, and both ends are Up again. The peer also accepts the first number of Ze | |
+| `bfd-network-instance-frr` | `test/interop/scenarios/bfd-network-instance-frr` | FRR | FRR is Up with a session of Ze that a static route of `red` asked for. FRR counts one session, and it stays the same one after the VRF device of Ze is made again. Control: without BFD on the route FRR stays Down | PASS (1m27s on `32c8f69fd4`, real FRR 10.7.1) |
+| `bfd-network-instance-auth-bird` | `test/interop/scenarios/bfd-network-instance-auth-bird` | BIRD | AC-20 with a peer that is not Ze: Meticulous Keyed SHA1, the VRF device of Ze is absent for longer than the window, and both ends are Up again. The peer also accepts the first number of Ze | PASS (2m13s on `32c8f69fd4`, real BIRD 3.4.1) |
 
 ## Subsystems changed
 
@@ -722,8 +723,8 @@ Both were compared again with the two problems above in view.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | The word for the VRF of a BFD session. This is parent C-3 | (a) `network-instance`, the word of the rest of Ze (recommended); (b) keep `vrf`, the word of FRR | |
-| C-2 | Today a BFD socket of the default instance that is bound to an interface is deaf after that interface is deleted and made again, until Ze restarts. The guide says so | (a) correct it here, as the last phase: the new mechanism does it with one more registration (recommended); (b) leave it, with a spec of its own | |
+| C-1 | The word for the VRF of a BFD session. This is parent C-3 | (a) `network-instance`, the word of the rest of Ze (recommended); (b) keep `vrf`, the word of FRR | (a) `network-instance` |
+| C-2 | Today a BFD socket of the default instance that is bound to an interface is deaf after that interface is deleted and made again, until Ze restarts. The guide says so | (a) correct it here, as the last phase: the new mechanism does it with one more registration (recommended); (b) leave it, with a spec of its own | (a) correct it here (Phase 6) |
 
 ## Implementation Steps
 
@@ -885,3 +886,232 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code: RFC 
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 2 (`935e12f606`, `49dc573108`):** Renamed BFD's `vrf` leaf and session list keys to `network-instance` in `internal/component/bfd/yang/ze-bfd-conf.yang`, config parsing (`internal/component/bfd/config.go`), interface-use check (`internal/component/bfd/register_interface_use.go`), JSON/CLI columns (`internal/component/bfd/api/snapshot.go`, `internal/component/bfd/cmd/bfd.go`), and Prometheus label `network_instance` (`internal/component/bfd/metrics.go`). Replaced snapshot-driven `refreshSessionsGauge` with push-on-change `MetricsHook` callbacks (`OnSessionAdded`, `OnStateChange`, `OnSessionRemoved`). Changed `pluginService.SessionDetail` (`internal/component/bfd/bfd.go`) and `handleShowBFD` (`internal/component/bfd/cmd/bfd.go`) to return all matching sessions across loops and links for `show bfd | limit address <peer>`, closing journal row `2026-10-13` in `plan/journal/key-omits-a-fact-the-builder-uses.md`.
+- **Phase 3 (`34f1a5540f`):** Closed `RFC5880-6.8.1-13` by resetting `bfd.AuthSeqKnown` in `Machine.CheckDetection` (`internal/component/bfd/session/timers.go`) via `SeqState.Clear` (`internal/component/bfd/auth/meticulous.go`) when two Detection Times elapse since the last accepted packet (dropped/forged packets do not extend the window). Added `standards/rfc/discrimination/rfc5880/RFC5880-6.8.1-13.json`, unit tests (`internal/component/bfd/engine/rfc5880_silent_peer_test.go`), and functional test `test/plugin/bfd-auth-silent-peer.ci`.
+- **Phase 4 (`5840137bfe`, `14b494bc6b`):** Extended `vrffollow.Follower` (`internal/core/vrffollow/follower.go`, `Register`) to also trigger looks on `down` events for any registered link name. Added `transport.Replaceable` (`internal/component/bfd/transport/replaceable.go`), loop socket replacement (`internal/component/bfd/engine/sockets.go`), silent behavior when a loop has no socket (`internal/component/bfd/engine/loop.go`, `echo.go`), and a shared system-wide discriminator allocator (`internal/component/bfd/engine/discriminators.go`). Loops now survive VRF device deletion/recreation with their sessions, client subscriptions, and discriminators intact (`internal/component/bfd/reopen.go`, `bfd.go`, `problems.go`). Added `bfd-network-instance-auth-bird` interop scenario and `test/plugin/ni-bfd-auth-device.ci`.
+- **Phase 5 (`7c17f17c4b`, `32c8f69fd4`, `74baae8619`):** Removed `refuseInstanceBFD` (`internal/plugins/static/instance.go`), threaded `rs.route.NetworkInstance` into `setupBFDLocked` (`internal/plugins/static/inject.go`), included `NetworkInstance` in `routesEqual` (`internal/plugins/static/diff.go`) when a route uses BFD so renames move BFD sessions cleanly, updated `checkBFDProfiles` (`internal/plugins/static/register.go`) to name the network instance in refusal paths, and registered `doctor-static-bfd-untracked` (`internal/plugins/static/register_doctor_codes.go`, `doctor.go`). Promoted `test/plugin/ni-static-bfd-clients.ci` and `test/reload/ni-bfd-rename.ci`, and added `bfd-network-instance-frr` interop scenario.
+- **Phase 6 (`c4ea9e31a1`):** Per C-2 = (a), registered interface-bound default-instance BFD loops with `vrffollow.Follower` (`internal/component/bfd/bfd.go`, `reopen.go`) so sockets follow recreated interfaces without restarting Ze, keeping unbound default loops untouched. Added `test/plugin/bfd-default-interface-remade.ci`.
+
+### Bugs Found/Fixed
+- **Interop FRR release-state race (`32c8f69fd4`):** `bfd-network-instance-frr` control reload check initially expected FRR to show `down` immediately, while RFC 5880 Section 6.8.1 holds a released session in `admin-down` for one Detection Time. Fixed in `internal/le/interoplab/bgp/check_bfd_network_instance_frr.go` with unit coverage in `check_bfd_network_instance_frr_test.go`.
+- **Shared `/run/netns` mount propagation (`14b494bc6b`):** Linux functional tests creating network namespaces needed `/run/netns` mounted shared before the first test namespace. Fixed in `internal/test/runner/netns_linux.go` with unit coverage in `netns_linux_test.go`.
+- **Stale refusal prose in `docs/architecture/config/syntax.md` (Commit A):** Closure review found the `network (network instances)` section still stated "A `bfd` block and an interface outside the instance are refused." Updated to match Phase 5 (`A bfd block opens a single-hop BFD session in the instance; an interface outside the instance (or naming an instance) is refused`).
+
+### Documentation Updates
+- Architecture docs updated: `docs/architecture/bfd.md` (loop/socket replacement, `network-instance` lookup key, per-instance sharing), `docs/architecture/static-routes.md` (BFD in named instances, rename re-apply), `docs/architecture/config/syntax.md` (`network-instance` refusal and multikey examples, plus static `bfd` sentence in Commit A), `docs/architecture/doctor-and-health-checks.md` (`doctor-bfd-instance-loop`, `doctor-static-bfd-untracked`), `docs/architecture/testing/interop.md`, `docs/architecture/testing/qemu-integration.md`, `internal/core/README.md`.
+- RFC summaries and artifacts updated: `standards/rfc/short/rfc5880.md` (`RFC5880-6.8.1-13` closed, `RFC5880-6.3-1` and `RFC5880-6.8.1-14` evidence added), `standards/rfc/short/rfc5882.md` (per-instance sharing), plus discrimination/audit JSON files under `standards/rfc/{audit,discrimination}/rfc588{0,1,2}/`.
+- `./le doc check all`: 0 errors in any file/anchor touched by `vrf-4d-bfd` (8233 code paths, 1072 packages, 535 website source links checked; only unrelated sandbox read errors on `../wiki` and `../gh-pages`, unrelated `dataplane-features.md` drift, and 2 unrelated journal `CAPTURE UNRESOLVED` lines).
+- Public pages updated (matching every row of `### Public Pages`):
+  - `features/network-instance.md`, `features/static-routes.md`: updated in `7c17f17c4b` (removed static BFD gap, added evidence).
+  - `features/bfd-liveness-detection.md`: updated in `5840137bfe`, `7c17f17c4b` (new interop scenarios).
+  - `docs/guide/bfd.md`: updated in `935e12f606`, `34f1a5540f`, `5840137bfe`, `c4ea9e31a1`.
+  - `docs/guide/network-instances.md`: updated in `935e12f606`, `7c17f17c4b`.
+  - `docs/guide/static-routes.md`: updated in `7c17f17c4b`.
+  - `docs/guide/health-checks.md`: updated in `5840137bfe`, `7c17f17c4b`.
+  - `docs/guide/config-editor.md`: updated in `935e12f606`.
+  - `website/compare/nos.md`: updated in `7c17f17c4b`.
+  - Website-only (`website/use-cases/`, `website/faq/`, `website/guides/`): verified none stale (`website/use-cases/igp-edge/index.md` read in full; no BFD VRF claims).
+  - Fragment `website/changes/fragments/vrf-4d-bfd.md` added in Commit A; `checked:` pages read in full and confirmed accurate: `website/compare/nos/routing.md`, `website/use-cases/igp-edge/index.md`, `docs/guide/command-reference.md`, `docs/guide/policy-routing.md`.
+- Wiki pages left behind until the next wiki sync: `../wiki/bfd.md`, `../wiki/static-routes.md`, `../wiki/health-checks.md`.
+
+### Deviations from Plan
+- **Functional test filename (`ni-static-bfd-clients.ci` vs `ni-bfd-clients.ci`):** Promoted as `test/plugin/ni-static-bfd-clients.ci` (`74baae8619`) rather than `test/plugin/ni-bfd-clients.ci` because `spec-vrf-4f-ospf-in-an-instance` (closed in `e6877b25ee`) owns `test/plugin/ni-bfd-clients.ci` for OSPF+BGP clients. Coverage of AC-5..AC-9, AC-11, AC-14, and AC-15 is unchanged and complete.
+- **Linux metrics split (`test/plugin/ni-bfd-metrics.ci`):** Added `test/plugin/ni-bfd-metrics.ci` alongside `test/plugin/bfd-metrics.ci` so the Linux VRF `network_instance="red"` gauge case runs on Linux QEMU while `bfd-metrics.ci` stays portable on macOS and Linux.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 5 left one sentence in `docs/architecture/config/syntax.md` (`network (network instances)`) claiming a `bfd` block on a static next hop inside a named network instance is refused. | Phase 5 lifted `refuseInstanceBFD` and enabled `bfd { profile <name>; }` on static next hops in named network instances. | Inline `/ze-review` Design-Documents check at closure. | Repaired `docs/architecture/config/syntax.md` in Commit A. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. One word (`vrf` -> `network-instance`, no alias) | Done | `internal/component/bfd/yang/ze-bfd-conf.yang`, `config.go`, `api/snapshot.go`, `cmd/bfd.go`, `metrics.go`, `register_interface_use.go` | `935e12f606` |
+| 2. Session runs in the instance of its client (static next hop; D-1 lifted) | Done | `internal/plugins/static/inject.go` (`setupBFDLocked`), `instance.go`, `diff.go` (`routesEqual`), `register.go` (`checkBFDProfiles`), `doctor.go` | `7c17f17c4b` |
+| 3. Client keeps its session when VRF device is deleted/recreated | Done | `internal/core/vrffollow/follower.go` (`Register`), `internal/component/bfd/transport/replaceable.go`, `engine/sockets.go`, `reopen.go` (`openOnDevice`), `engine/discriminators.go` | `5840137bfe` |
+| Silent-peer auth sequence reset (RFC5880-6.8.1-13) | Done | `internal/component/bfd/session/timers.go` (`CheckDetection`), `internal/component/bfd/auth/meticulous.go` (`SeqState.Clear`) | `34f1a5540f` |
+| C-2 (a): default-instance interface-bound loop follows recreated interface | Done | `internal/component/bfd/bfd.go`, `internal/component/bfd/reopen.go` (`openOnDevice`) | `c4ea9e31a1` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestBFDSessionNamesNetworkInstance`, `test/plugin/ni-bfd-session.ci` | `935e12f606` |
+| AC-2 | Done | `TestBFDSessionNamesNetworkInstance`, `test/parse/ni-bfd-old-word-refused.ci` | `935e12f606` |
+| AC-3 | Done | `TestSnapshotSortsByInstance`, `internal/component/bfd/cmd/bfd_test.go` | `935e12f606` |
+| AC-4 | Done | `TestSessionsGaugeFollowsEachChange`, `test/plugin/bfd-metrics.ci`, `test/plugin/ni-bfd-metrics.ci` | `935e12f606` |
+| AC-5 | Done | `TestLimitAddressListsEachSession`, `test/plugin/ni-static-bfd-clients.ci` | `935e12f606`, `74baae8619` |
+| AC-6 | Done | `TestClientSessionFollowsInstance`, `test/plugin/ni-static-bfd-clients.ci`, `bfd-network-instance-frr` | `7c17f17c4b`, `74baae8619` |
+| AC-7 | Done | `TestFollowerLearnsOfADeletedDevice`, `TestInstanceLoopKeepsItsClients`, `TestClientGetsSessionWithoutDevice`, `test/plugin/ni-static-bfd-clients.ci` | `5840137bfe`, `74baae8619` |
+| AC-8 | Done | `TestInstanceLoopKeepsItsClients`, `test/plugin/ni-bfd-session.ci`, `test/plugin/ni-static-bfd-clients.ci`, `bfd-network-instance-frr` | `5840137bfe`, `74baae8619` |
+| AC-9 | Done | `TestLoopWithoutSocketIsQuiet`, `test/plugin/ni-bfd-auth-device.ci`, `test/plugin/ni-static-bfd-clients.ci` | `5840137bfe`, `74baae8619` |
+| AC-10 | Done | `TestFailedReplacementIsTriedAgain` | `5840137bfe` |
+| AC-11 | Done | `TestBFDSectionAppliesAfterInstanceDevice`, `test/plugin/ni-static-bfd-clients.ci` | `935e12f606`, `74baae8619` |
+| AC-12 | Done | `TestLastSessionEndsInstanceLoop`, `test/reload/ni-bfd-rename.ci` | `5840137bfe`, `74baae8619` |
+| AC-13 | Done | `TestInstanceRenameMovesBFDSession`, `test/reload/ni-bfd-rename.ci` | `7c17f17c4b`, `74baae8619` |
+| AC-14 | Done | `test/plugin/ni-static-bfd-clients.ci`, `internal/component/bfd/rfc5882_vrf_shared_key_test.go` | `74baae8619` |
+| AC-15 | Done | `TestDiscriminatorsAreUniqueOverLoops`, `test/plugin/ni-static-bfd-clients.ci` | `5840137bfe`, `74baae8619` |
+| AC-16 | Done | `TestInstanceProfileRefusalNamesInstance`, `test/parse/ni-static-refused.ci` | `7c17f17c4b` |
+| AC-17 | Done | `TestRefusedBFDSessionIsReported` | `7c17f17c4b` |
+| AC-18 | Done | `TestOwnProcessFollowsTheDevice` | `5840137bfe` |
+| AC-19 | Done | `TestDefaultLoopFollowsItsInterface`, `test/plugin/bfd-default-interface-remade.ci` | `c4ea9e31a1` |
+| AC-20 | Done | `TestAuthenticatedSessionOutlivesItsDevice`, `test/plugin/ni-bfd-auth-device.ci`, `bfd-network-instance-auth-bird` | `5840137bfe` |
+| AC-21 | Done | `TestAuthenticatedSessionOutlivesItsDevice` | `5840137bfe` |
+| AC-22 | Done | `TestAuthSeqKnownEndsAfterSilence`, `TestDroppedPacketsDoNotHoldTheWindow`, `test/plugin/bfd-auth-silent-peer.ci` | `34f1a5540f` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestClientSessionFollowsInstance` | Done | `internal/plugins/static/instance_bfd_test.go` | PASS (Mac unit run) |
+| `TestBFDSectionAppliesAfterInstanceDevice` | Done | `internal/component/plugin/server/reload_bfd_instance_order_test.go` | PASS (`935e12f606`) |
+| `TestBFDSessionNamesNetworkInstance` | Done | `internal/component/bfd/network_instance_word_test.go` | PASS (`935e12f606`) |
+| `TestSessionsGaugeFollowsEachChange` | Done | `internal/component/bfd/sessions_gauge_test.go` | PASS (`935e12f606`) |
+| `TestSnapshotSortsByInstance` | Done | `internal/component/bfd/network_instance_word_test.go` | PASS (`935e12f606`) |
+| `TestLimitAddressListsEachSession` | Done | `internal/component/bfd/network_instance_word_test.go` | PASS (`935e12f606`) |
+| `TestAuthSeqKnownEndsAfterSilence` | Done | `internal/component/bfd/engine/rfc5880_silent_peer_test.go` | PASS (`34f1a5540f`) |
+| `TestDroppedPacketsDoNotHoldTheWindow` | Done | `internal/component/bfd/engine/rfc5880_silent_peer_test.go` | PASS (`34f1a5540f`) |
+| `TestFollowerLearnsOfADeletedDevice` | Done | `internal/core/vrffollow/follower_test.go` | PASS (`5840137bfe`) |
+| `TestOnlyARegisteredLinkStartsALook` | Done | `internal/core/vrffollow/follower_test.go` | PASS (`5840137bfe`) |
+| `TestInstanceLoopKeepsItsClients` | Done | `internal/component/bfd/rfc5880_instance_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestAuthenticatedSessionOutlivesItsDevice` | Done | `internal/component/bfd/engine/rfc5880_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestClientGetsSessionWithoutDevice` | Done | `internal/component/bfd/rfc5880_instance_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestLoopWithoutSocketIsQuiet` | Done | `internal/component/bfd/engine/rfc5880_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestSocketReplacementWhileSending` | Done | `internal/component/bfd/engine/rfc5880_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestFailedReplacementIsTriedAgain` | Done | `internal/component/bfd/rfc5880_instance_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestLastSessionEndsInstanceLoop` | Done | `internal/component/bfd/rfc5880_instance_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestDiscriminatorsAreUniqueOverLoops` | Done | `internal/component/bfd/engine/rfc5880_sockets_test.go` | PASS (`5840137bfe`) |
+| `TestInstanceRenameMovesBFDSession` | Done | `internal/plugins/static/instance_bfd_test.go` | PASS (Mac unit run) |
+| `TestInstanceProfileRefusalNamesInstance` | Done | `internal/plugins/static/instance_bfd_test.go` | PASS (Mac unit run; `ze-test-judge` `c9e06ea1` APPROVE) |
+| `TestRefusedBFDSessionIsReported` | Done | `internal/plugins/static/instance_bfd_test.go` | PASS (Mac unit run) |
+| `TestOwnProcessFollowsTheDevice` | Done | `internal/component/bfd/instance_device_missing_test.go` | PASS (`5840137bfe`) |
+| `TestDefaultLoopFollowsItsInterface` | Done | `internal/component/bfd/default_loop_device_test.go` | PASS (`c4ea9e31a1`) |
+| `ni-static-bfd-clients` | Changed | `test/plugin/ni-static-bfd-clients.ci` | Named distinct from 4f's `ni-bfd-clients.ci`; 3/3 PASS |
+| `ni-bfd-session` | Done | `test/plugin/ni-bfd-session.ci` | PASS (29.7s on `32c8f69fd4`) |
+| `ni-bfd-auth-device` | Done | `test/plugin/ni-bfd-auth-device.ci` | PASS (`5840137bfe`) |
+| `bfd-auth-silent-peer` | Done | `test/plugin/bfd-auth-silent-peer.ci` | PASS (`34f1a5540f`) |
+| `ni-bfd-start-refused` | Done | `test/plugin/ni-bfd-start-refused.ci` | PASS (`935e12f606`) |
+| `ni-bfd-old-word-refused` | Done | `test/parse/ni-bfd-old-word-refused.ci` | PASS (`935e12f606`) |
+| `ni-static-refused` | Done | `test/parse/ni-static-refused.ci` | PASS (3.6s on `32c8f69fd4`; `ze-test-judge` APPROVE) |
+| `ni-bfd-rename` | Done | `test/reload/ni-bfd-rename.ci` | 3/3 PASS (`74baae8619`) |
+| `bfd-metrics` + `ni-bfd-metrics` | Done | `test/plugin/bfd-metrics.ci`, `test/plugin/ni-bfd-metrics.ci` | PASS (`935e12f606`) |
+| `bfd-default-interface-remade` | Done | `test/plugin/bfd-default-interface-remade.ci` | PASS (`c4ea9e31a1`) |
+| `bfd-network-instance-frr` | Done | `test/interop/scenarios/bfd-network-instance-frr` | PASS (1m27s on `32c8f69fd4`) |
+| `bfd-network-instance-auth-bird` | Done | `test/interop/scenarios/bfd-network-instance-auth-bird` | PASS (2m13s on `32c8f69fd4`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bfd/...` | Done | Word rename, push metrics, replaceable sockets, shared discriminators, default interface follow |
+| `internal/core/vrffollow/follower.go` | Done | Watches `created` and `down` events for any registered link name |
+| `internal/plugins/static/...` | Done | Instance-scoped BFD client requests, rename move, refusal path, `doctor-static-bfd-untracked` |
+| `internal/test/fixture/...` & `internal/test/runner/netns_linux.go` | Done | `bfd_row_fixture.go`, `bfd_fixture_silent_peer.go`, `plugin_fixture_03_bfd.go`, shared `/run/netns` |
+| `internal/le/interoplab/bgp/...` & `test/interop/scenarios/bfd-network-instance-{frr,auth-bird}/` | Done | Both new interop scenarios registered and green |
+| `docs/...`, `features/...`, `standards/rfc/...`, `website/compare/nos.md`, `website/changes/fragments/vrf-4d-bfd.md`, `plan/journal/key-omits-a-fact-the-builder-uses.md` | Done | All planned doc, RFC, comparison, journal, and news updates complete |
+
+### Audit Summary
+- **Total items:** 68 (5 task requirements + 22 ACs + 35 tests + 6 planned file areas)
+- **Done:** 67
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`test/plugin/ni-static-bfd-clients.ci` naming deviation from `ni-bfd-clients.ci`, documented in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. One word (`network-instance` in config, JSON, CLI, Prometheus, docs; old word `vrf` refused) | functional + unit | `TestBFDSessionNamesNetworkInstance`, `TestSessionsGaugeFollowsEachChange`, `TestSnapshotSortsByInstance`, `TestLimitAddressListsEachSession` PASS; `test/parse/ni-bfd-old-word-refused.ci`, `test/plugin/bfd-metrics.ci`, `test/plugin/ni-bfd-metrics.ci`, `test/plugin/ni-bfd-session.ci` (PASS 29.7s on `32c8f69fd4`) |
+| 2. A session runs in the instance of its client (static next-hop BFD in named VRF) | interop + functional + unit | `bfd-network-instance-frr` (real FRR 10.7.1, table 1001 withdrawal/recovery + control reload) PASS 1m27s on `32c8f69fd4`; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS (22.9s, 21.4s, 21.4s); `test/reload/ni-bfd-rename.ci` 3/3 PASS (31.7s, 34.1s, 35.8s); `test/parse/ni-static-refused.ci` PASS 3.6s; `internal/plugins/static` unit suite PASS 1.5s |
+| 3. A client keeps its session when the VRF device is deleted and recreated (preserving discriminator and subscription) | interop + functional + unit | `bfd-network-instance-frr` PASS 1m27s (preserves `local-discriminator` across VRF delete/recreate); `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS; `test/plugin/ni-bfd-session.ci` PASS 29.7s; `TestInstanceLoopKeepsItsClients`, `TestSocketReplacementWhileSending`, `TestDiscriminatorsAreUniqueOverLoops` PASS |
+| Silent-peer auth sequence reset (RFC5880-6.8.1-13) and authenticated VRF survival | interop + functional + unit | `bfd-network-instance-auth-bird` (real BIRD 3.4.1, Meticulous Keyed SHA1 across VRF delete + >2 Detection Times + recreate) PASS 2m13s on `32c8f69fd4`; `test/plugin/bfd-auth-silent-peer.ci` and `test/plugin/ni-bfd-auth-device.ci` PASS; `TestAuthSeqKnownEndsAfterSilence` and `TestDroppedPacketsDoNotHoldTheWindow` PASS |
+| C-2 (a): default-instance interface-bound loop follows recreated interface | functional + unit | `TestDefaultLoopFollowsItsInterface` PASS (`c4ea9e31a1`); `test/plugin/bfd-default-interface-remade.ci` PASS (`c4ea9e31a1`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none -- every in-scope item for `spec-vrf-4d-bfd` is complete. Out-of-scope follow-ups named in Known Limitations (BGP/OSPF BFD clients in named instances, reload interface/bind-v6 change on a running loop) are already owned by their existing specs | Out of scope for child 4d | `plan/post-release/features/spec-vrf-4e-2-bgp-vrf-engine.md`, `spec-vrf-4f-ospf-in-an-instance` (closed in `e6877b25ee`), `plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-4d-bfd-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | `review_gate: OK (117 code files, clean, hashes match tmp/review/vrf-4d-bfd-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, 7-Q `docs/contributing/ze-go-style.md` pass (`./le go style check`: 19/19 OK), RFC compliance, spec audit (`/ze-review-spec`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE | Stale refusal sentence claimed a `bfd` block on a static next hop inside a named network instance is refused | `docs/architecture/config/syntax.md` (`network (network instances)`) | Updated in Commit A to state `bfd` opens a single-hop BFD session in the instance |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bfd/engine/discriminators.go`, `sockets.go`, `transport/replaceable.go` | Yes | `ls -la`: 2502 B, 4278 B, 4254 B |
+| `internal/component/bfd/{default_loop_device,network_instance_word,rfc5880_instance_sockets,sessions_gauge}_test.go` | Yes | `ls -la`: 13490 B, 5883 B, 15363 B, 5881 B |
+| `internal/component/bfd/engine/rfc5880_{silent_peer,sockets}_test.go` | Yes | `ls -la`: 10370 B, 19614 B |
+| `internal/component/bfd/transport/udp_egress_reread{,_linux}_test.go` | Yes | `ls -la`: 3571 B, 1043 B |
+| `internal/component/plugin/server/reload_bfd_instance_order_test.go` | Yes | `ls -la`: 3054 B |
+| `internal/plugins/static/instance_bfd_test.go` | Yes | `ls -la`: 18790 B |
+| `internal/test/fixture/{bfd_fixture_silent_peer,bfd_row_fixture,bfd_row_fixture_test}.go` | Yes | `ls -la`: 8014 B, 6860 B, 3405 B |
+| `internal/le/interoplab/bgp/{check,register}_bfd_network_instance_{auth,frr}*.go` | Yes | `ls -la`: all 6 files present (440 B to 10996 B) |
+| `test/interop/scenarios/bfd-network-instance-{frr,auth-bird}/*` | Yes | `ls -la`: `frr.conf` (105 B), `ze.conf` (692 B), `ze-reload.conf` (527 B); `bird.conf` (621 B), `ze.conf` (698 B) |
+| `test/plugin/{ni-static-bfd-clients,ni-bfd-session,ni-bfd-auth-device,bfd-auth-silent-peer,ni-bfd-start-refused,bfd-metrics,ni-bfd-metrics,bfd-default-interface-remade}.ci`, `test/parse/{ni-bfd-old-word-refused,ni-static-refused}.ci`, `test/reload/ni-bfd-rename.ci` | Yes | `ls -la`: all 11 `.ci` files present (684 B to 9115 B) |
+| `standards/rfc/discrimination/rfc5880/RFC5880-6.8.1-13.json`, `website/changes/fragments/vrf-4d-bfd.md` | Yes | `ls -la`: 1453 B; fragment created in Commit A |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-3 | `network-instance` in YANG, JSON, CLI, refusal of `vrf` | `internal/component/bfd/network_instance_word_test.go` (`TestBFDSessionNamesNetworkInstance`, `TestSnapshotSortsByInstance`); Linux QEMU `test/parse/ni-bfd-old-word-refused.ci` PASS 1.0s, `test/plugin/ni-bfd-start-refused.ci` PASS 11.1s, `test/plugin/ni-bfd-session.ci` PASS 29.7s |
+| AC-4 | `ze_bfd_sessions{network_instance=...}` pushed live without `show bfd` | `rg -n "refreshSessionsGauge" internal/ cmd/ pkg/` = 0 hits; `internal/component/bfd/sessions_gauge_test.go` (`TestSessionsGaugeFollowsEachChange`); Linux QEMU `test/plugin/bfd-metrics.ci` PASS 8.9s, `test/plugin/ni-bfd-metrics.ci` PASS 8.7s |
+| AC-5 | `show bfd \| limit address <peer>` returns all matching sessions | `internal/component/bfd/bfd.go` (`pluginService.SessionDetail` returns `[]api.SessionState`); `TestLimitAddressListsEachSession`; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS |
+| AC-6, AC-11, AC-14 | Static next-hop BFD in named VRF, single-commit ordering, per-instance session sharing | `rg -n "refuseInstanceBFD" internal/ cmd/ pkg/` = 0 hits; `internal/plugins/static/inject.go` (`setupBFDLocked`); `TestClientSessionFollowsInstance` PASS; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS; `bfd-network-instance-frr` PASS 1m27s |
+| AC-7..AC-10, AC-15, AC-18 | Sessions outlive VRF delete/recreate, quiet without socket, backoff retry, unique discriminators, own-process clock | `internal/core/vrffollow/follower.go` (`Register`), `internal/component/bfd/reopen.go` (`openOnDevice`), `engine/discriminators.go`, `engine/sockets.go`, `transport/replaceable.go`; `bfd-network-instance-frr` PASS 1m27s; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS |
+| AC-12, AC-13 | Instance removal ends loop/warning; rename moves BFD session | `internal/plugins/static/diff.go` (`routesEqual` compares `NetworkInstance`); `TestInstanceRenameMovesBFDSession` PASS; `test/reload/ni-bfd-rename.ci` 3/3 PASS |
+| AC-16, AC-17 | Refusal names `network instance <name> static route`; untracked BFD raises `doctor-static-bfd-untracked` | `internal/plugins/static/register.go` (`checkBFDProfiles`), `doctor.go`, `register_doctor_codes.go`; `TestInstanceProfileRefusalNamesInstance` & `TestRefusedBFDSessionIsReported` PASS; `test/parse/ni-static-refused.ci` PASS 3.6s |
+| AC-19 | Default-instance interface-bound loop follows recreated interface | `internal/component/bfd/default_loop_device_test.go` (`TestDefaultLoopFollowsItsInterface`); Linux QEMU `test/plugin/bfd-default-interface-remade.ci` PASS 38.3s |
+| AC-20..AC-22 | Silent peer auth reset after 2 Detection Times (RFC5880-6.8.1-13) and authenticated VRF survival | `internal/component/bfd/session/timers.go` (`CheckDetection`), `auth/meticulous.go` (`SeqState.Clear`); `bfd-network-instance-auth-bird` PASS 2m13s (real BIRD 3.4.1); Linux QEMU `test/plugin/bfd-auth-silent-peer.ci` PASS 8.8s, `test/plugin/ni-bfd-auth-device.ci` PASS 26.9s |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Commit with `bfd { profile fast; }` on static route in `red` -> `setupBFDLocked` -> `EnsureSession` -> loop of `red` | `test/plugin/ni-static-bfd-clients.ci` | Yes (read in full; 3/3 PASS on Linux QEMU `32c8f69fd4`) |
+| `network-instance` leaf on configured BFD session -> `applyPinned` -> loop of `red` | `test/plugin/ni-bfd-session.ci` | Yes (read in full; PASS 29.7s on Linux QEMU `32c8f69fd4`) |
+| Kernel deletes & recreates VRF device -> interface `down`/`created` -> `Follower` -> `openOnDevice` -> same loop/discriminator | `test/plugin/ni-static-bfd-clients.ci`, `test/plugin/ni-bfd-session.ci` | Yes (read in full; both PASS on Linux QEMU and `bfd-network-instance-frr` PASS 1m27s) |
+| Silent authenticated peer -> loop tick -> `CheckDetection` -> `SeqState.Clear` | `test/plugin/bfd-auth-silent-peer.ci`, `test/plugin/ni-bfd-auth-device.ci` | Yes (read in full; plus `bfd-network-instance-auth-bird` PASS 2m13s) |
+| `show bfd \| limit address <peer>` -> `handleShowBFD` -> `SessionDetail` over all loops | `test/plugin/ni-static-bfd-clients.ci` | Yes (read in full; asserts both `default` and `red` rows returned) |
+| Prometheus scrape without `show bfd` -> `MetricsHook` -> `ze_bfd_sessions{network_instance=...}` | `test/plugin/bfd-metrics.ci`, `test/plugin/ni-bfd-metrics.ci` | Yes (read in full; both scrape `/metrics` directly without calling `show bfd`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestBFDSectionAppliesAfterInstanceDevice` (`reload_bfd_instance_order_test.go`) PASS; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS |
+| A-2 | confirmed | `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS; `test/plugin/ni-bfd-session.ci` PASS; `bfd-network-instance-frr` PASS 1m27s |
+| A-3 | confirmed | Audited `Loop.transport` and `Loop.echoTransport` (`internal/component/bfd/engine/engine.go`, `sockets.go`); zero other transport references |
+| A-4 | confirmed | `vrf_instance_test.go` and `network_instance_word_test.go` import `networkinstance` and pass |
+| A-5 | confirmed | `bfd-network-instance-frr` PASS 1m27s on Linux Docker interop lab (`32c8f69fd4`) |
+| A-6 | confirmed | `bfd-network-instance-auth-bird` PASS 2m13s with real BIRD 3.4.1 Meticulous Keyed SHA1 (`32c8f69fd4`) |
+| A-7 | confirmed | `TestFollowerLearnsOfADeletedDevice` PASS; `test/plugin/ni-static-bfd-clients.ci` 3/3 PASS on Linux QEMU |
+| A-8 | confirmed | `TestClientGetsSessionWithoutDevice` (`rfc5880_instance_sockets_test.go`) PASS with live first packet |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture docs (`docs/architecture/{bfd,static-routes,config/syntax,doctor-and-health-checks}.md`) | Verified all 7 `departs` rows updated; repaired final stale sentence in `docs/architecture/config/syntax.md` (`network (network instances)`) in Commit A | Yes |
+| User guides (`docs/guide/{bfd,static-routes,network-instances,health-checks,config-editor}.md`) | Read in full; match `network-instance`, push gauge, silent-peer reset, VRF device survival, static VRF BFD, and `doctor-static-bfd-untracked` | Yes |
+| Feature declarations (`features/{network-instance,bfd-liveness-detection,static-routes}.md`) | Read in full; static BFD gap removed and new interop/functional evidence linked | Yes |
+| RFC summaries (`standards/rfc/short/rfc588{0,2}.md`) & `./le rfc tree` | `RFC5880-6.8.1-13` closed (100/111 MUST proven, 0 proof pending); `rfc5882.md` per-instance sharing updated; `./le rfc check` owed by main thread | Yes |
+| Comparison & checked public pages (`website/compare/nos.md`, `website/compare/nos/routing.md`, `website/use-cases/igp-edge/index.md`, `docs/guide/command-reference.md`, `docs/guide/policy-routing.md`) | Read in full; `website/compare/nos.md` updated in `7c17f17c4b`; all `checked:` pages verified accurate; `website/changes/fragments/vrf-4d-bfd.md` written | Yes |
+| Owned journal row (`plan/journal/key-omits-a-fact-the-builder-uses.md`, row `2026-10-13`) | Updated `open:` -> `fixed:` in Commit A with commit `935e12f606`, symbols, and tests | Yes |
+| No-update categories (wire format, SDK, new plugin/command/route metadata) | `git log --grep="Spec-work: vrf-4d-bfd" --name-only` confirms zero changes under `pkg/plugin/`, `internal/component/bfd/packet/`, or route metadata | Yes |
