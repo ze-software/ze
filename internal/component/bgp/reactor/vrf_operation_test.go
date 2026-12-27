@@ -5,12 +5,14 @@
 package reactor
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/bgp/configop"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -25,6 +27,8 @@ import (
 // peer name or IP address.
 func TestConfigOperationsScopedToNamedInstance(t *testing.T) {
 	r := New(&Config{ConfigPath: "ze.conf", LocalAS: 65000, RouterID: 0x0a000001})
+	bus := &operationEventBus{}
+	r.SetEventBus(bus)
 
 	defPeer := NewPeerSettings(mustParseAddr("192.0.2.2"), 65000, 65001, 0)
 	defPeer.Name = "edge"
@@ -76,8 +80,19 @@ func TestConfigOperationsScopedToNamedInstance(t *testing.T) {
 	require.Len(t, r.Peers(), 1, "default peer must remain untouched")
 	assert.Equal(t, mustParseAddr("192.0.2.1"), r.Peers()[0].Settings().LocalAddress)
 
-	_, err = r.ApplyConfigOperation(addOp, j)
+	addOut, err := r.ApplyConfigOperation(addOp, j)
 	require.NoError(t, err)
+	require.Len(t, addOut.Readiness, 1)
+	assert.Equal(t, "192.0.2.11", addOut.Readiness[0].Resource)
+	var ready bgpListenerReadyPayload
+	for _, ev := range bus.events {
+		if ev.EventType == bgpevents.EventListenerReady {
+			payload, ok := ev.Payload.(string)
+			require.True(t, ok)
+			require.NoError(t, json.Unmarshal([]byte(payload), &ready))
+		}
+	}
+	assert.Equal(t, bgpListenerReadyPayload{Address: "192.0.2.11", NetworkInstance: "red"}, ready)
 	redPeers := r.PeersInInstance("red")
 	require.Len(t, redPeers, 1)
 	assert.Equal(t, mustParseAddr("192.0.2.11"), redPeers[0].Settings().LocalAddress)

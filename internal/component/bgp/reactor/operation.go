@@ -261,7 +261,10 @@ func (a *reactorAPIAdapter) emitOperationListenerReady(settings *PeerSettings) {
 	if settings == nil || !settings.LocalAddress.IsValid() || a.r.eventBus == nil {
 		return
 	}
-	readyPayload, err := json.Marshal(bgpListenerReadyPayload{Address: settings.LocalAddress.String()})
+	readyPayload, err := json.Marshal(bgpListenerReadyPayload{
+		Address:         settings.LocalAddress.String(),
+		NetworkInstance: canonicalInstance(settings.NetworkInstance),
+	})
 	if err != nil {
 		return
 	}
