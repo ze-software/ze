@@ -1772,6 +1772,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		deadline = clk.Now().Add(rpc.CancellableRequestTimeout)
 	}
 	offerInput := rpc.CurrentExportOfferInput{
+		NetworkInstance:    peer.networkInstance(),
 		Destination:        peer.addrString,
 		DestinationOwner:   peer.sourceOwner,
 		DestinationSession: destSession,
@@ -1822,9 +1823,16 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 			return err
 		}
 		plan := replayForwardPlan{session: session}
-		relay := relayReplay{metadata: map[string]any{filterapi.MetaKeyRebuilt: true, metaKeyReplay: true}, plan: &plan}
+		metadata := map[string]any{filterapi.MetaKeyRebuilt: true, metaKeyReplay: true}
+		if ctrl.StaleLevel > 0 {
+			// The exporting process's copy of the route holds no level bgp-rib
+			// gave it, so the export chain reads the level of the request.
+			// RFC 9494 Section 4.3
+			metadata[metaStaleKey] = ctrl.StaleLevel
+		}
+		relay := relayReplay{metadata: metadata, plan: &plan}
 		bound := replayRetainedBoundRequest(ctx, peer, session, payload.SourceReceipt, srcRoute.SourceOwner, exportOwner)
-		if err := a.relayRoutesToPeers(ctx, sel, []*Peer{peer}, []rpc.StoredRoute{srcRoute}, sender, bound, relay); err != nil {
+		if err := a.relayRoutesToPeersInInstance(ctx, peer.networkInstance(), sel, []*Peer{peer}, []rpc.StoredRoute{srcRoute}, sender, bound, relay); err != nil {
 			if !errors.Is(err, errAllDestinationsSuppressed) {
 				return err
 			}
@@ -2223,7 +2231,7 @@ func (a *reactorAPIAdapter) planForwardReplay(
 	plan := replayForwardPlan{session: session}
 	relay := relayReplay{heldReceipt: working.SentOwnerMessage, metadata: metadata, plan: &plan}
 	bound := replayRetainedBoundRequest(ctx, peer, session, receipt, working.ReplaySource.Owner, callerOwner)
-	if err := a.relayRoutesToPeers(ctx, sel, []*Peer{peer}, routes, sender, bound, relay); err != nil {
+	if err := a.relayRoutesToPeersInInstance(ctx, peer.networkInstance(), sel, []*Peer{peer}, routes, sender, bound, relay); err != nil {
 		if errors.Is(err, errAllDestinationsSuppressed) {
 			plan.denied = true
 			return plan, nil

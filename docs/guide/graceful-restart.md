@@ -231,10 +231,13 @@ operation's arguments. `retain-routes` takes `on-down families <afi/safi>...`;
 further. `attach-community` and `delete-with-community` take both `family` and
 `community <eight-hex-digits>`. Attaching LLGR_STALE (`ffff0006`) also raises
 the stale routes to stale level 2, which makes them least preferred. Attaching
-any other community leaves their stale level as it was. These commands match
+any other community leaves their stale level as it was. `mark-stale` and
+`attach-community` also change a route that export policy withdrew from a
+neighbor and Ze keeps to restore there, so a restore sends it as stale as the
+copies other neighbors hold. These commands match
 received source references and sent provenance, so an old connection's cleanup
 cannot touch a new physical connection or a different configured Peer at the same address. When a stale
-route or one of its sent copies cannot take the community, `attach-community`
+route or one of its sent or withdrawn copies cannot take the community, `attach-community`
 still decorates the others, then answers an error that counts the routes left
 without it and names `request bgp rib source purge-stale` for that connection
 and family as the fix. The GR plugin reports that error under
@@ -730,7 +733,9 @@ declares `readvertise`, so the stale readvertise rail runs it too, and
 `judges-final`, so it runs again over a body the export chain rewrote: that is what
 keeps LLGR_STALE, its NO_EXPORT and its LOCAL_PREF 0 on a route whatever a member
 behind it did, unless that member also declares `judges-final`, whose answer then
-comes after it. A lone member on the stale rail has nothing behind it and runs once. Both members are required:
+comes after it. A lone member on the stale rail has nothing behind it and runs once.
+`llgr-egress` also adds LLGR_STALE to a route at stale level 2 that does not
+carry it yet, and never to one at level 1 or 0. Both members are required:
 a chain that names, moves or deactivates one is refused at commit with the
 RFC 9494 Section 4.3 reason. The decisions read the route's stale level, the
 destination's original runtime `peer-owner` and actual `ibgp` classification,
@@ -763,8 +768,8 @@ RFC 9494 Section 4.3 governs a route at the LLGR stale level (2), whether Ze mar
 
 | Destination | Action |
 |-------------|--------|
-| LLGR was received from it | Advertise unchanged |
-| Internal, LLGR not received | Advertise with NO_EXPORT and LOCAL_PREF 0 (Section 4.6) |
+| LLGR was received from it | Advertise with LLGR_STALE, added when the route lacks it |
+| Internal, LLGR not received | Advertise with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 (Section 4.6) |
 | External, LLGR not received | Withdraw the route (Section 4.3) |
 
 Internal means the session's reactor-supplied `ibgp` fact, including a session
@@ -790,7 +795,9 @@ Source exclusion still matches the exact owner. A previously
 policy-withdrawn auxiliary route has no SENT bytes and is included in the
 captured family only while its source lease and denial token W remain current.
 Full policy can restore it on that same session; continued denial sends no
-further withdrawal, and source or destination retirement removes it. An
+further withdrawal, and source or destination retirement removes it. When its
+source entered LLGR meanwhile, the restore sends it at stale level 2 with
+LLGR_STALE, or withholds it, as the table above says. An
 unchanged authenticated output cut permits a conditional restore; a cut gap
 refuses the old proof and requires a fresh current-owner offer. Continued churn, an overtaken row that does not settle within the command's
 30 s budget, or an unknown outcome withholds EoRR (RFC 7313 Section 4). On an

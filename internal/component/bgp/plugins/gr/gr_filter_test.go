@@ -146,8 +146,9 @@ func TestLLGRIngressVerdicts(t *testing.T) {
 // TestLLGREgressVerdicts proves the RFC 9494 Section 4.3 and 4.6 egress step
 // on both transports, with the plugin's own capability state: a long-lived
 // stale route is withdrawn toward an eBGP destination that did not send
-// LLGR, sent with NO_EXPORT and LOCAL_PREF 0 toward an iBGP one, and sent
-// unchanged toward one that did; a GR-stale (level 1) or fresh route is
+// LLGR, sent with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 toward an iBGP one,
+// and sent with LLGR_STALE alone toward one that did; a GR-stale (level 1) or
+// fresh route is
 // accepted; a rebuilt copy carries no level and is judged by its source's
 // llgr-advertised and its LLGR_STALE community. Method: one case list,
 // delivered as the engine's view and as a forked fields object.
@@ -170,7 +171,9 @@ func TestLLGREgressVerdicts(t *testing.T) {
 		return `{"connection-id":55,"peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) + `,"peer-as":` + strconv.FormatUint(uint64(dest.PeerAS), 10) +
 			`,"local-as":` + strconv.FormatUint(uint64(dest.LocalAS), 10) + `,"ibgp":` + strconv.FormatBool(dest.IsIBGP) + extra + `}`
 	}
+	addStale := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}
 	depreference := []rpc.FilterSet{
+		addStale,
 		{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")},
 		{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)},
 		{Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")},
@@ -182,7 +185,7 @@ func TestLLGREgressVerdicts(t *testing.T) {
 		{"stale toward iBGP non-LLGR", llgrEgressFilterName, plain, stale(ibgp, 2),
 			fields(ibgp, `,"stale":2`), rpc.FilterModify, depreference},
 		{"stale toward an LLGR peer", llgrEgressFilterName, plain, stale(llgrDest, 2),
-			fields(llgrDest, `,"stale":2`), rpc.FilterAccept, nil},
+			fields(llgrDest, `,"stale":2`), rpc.FilterModify, []rpc.FilterSet{addStale}},
 		{"GR-stale level 1", llgrEgressFilterName, plain, stale(ebgp, 1),
 			fields(ebgp, `,"stale":1`), rpc.FilterAccept, nil},
 		{"fresh live route", llgrEgressFilterName, marked, policyview.ExportSession(ebgp, source, true, filterapi.ExportExplicit),
@@ -199,10 +202,11 @@ func TestLLGREgressVerdicts(t *testing.T) {
 }
 
 // TestLLGREgressKeepsLLGRStale proves the egress step's answer over a body a member
-// rewrote: it puts LLGR_STALE back on a route RFC 9494 Section 4.3 binds, and on no
-// other. Method: raw is the route as the chain received it and the view or the
-// fields object the body it left, on both transports, as the engine's pass over a
-// rewritten body delivers them.
+// rewrote: a long-lived stale route leaves with LLGR_STALE, put back when a member
+// took it off (RFC 9494 Section 4.3) and attached when the route never carried it
+// (Section 4.2), and no other route gets it. Method: raw is the route as the chain
+// received it and the view or the fields object the body it left, on both
+// transports, as the engine's pass over a rewritten body delivers them.
 //
 // VALIDATES: RFC 9494 Section 4.3 "The LLGR_STALE community MUST NOT be removed when
 // the route is further advertised." under its opening condition, that Ze advertised
@@ -247,13 +251,13 @@ func TestLLGREgressKeepsLLGRStale(t *testing.T) {
 		{name: "live from a source Ze sent no LLGR, stripped", raw: marked, body: plain, dest: llgrDest, src: silent,
 			want: rpc.FilterAccept, sets: noRestore},
 		{name: "level 2 that never carried it", raw: plain, body: plain, dest: llgrDest, src: source, level: 2,
-			fields: `,"stale":2`, want: rpc.FilterAccept, sets: noRestore},
+			fields: `,"stale":2`, want: rpc.FilterModify, sets: restoreOnly},
 		{name: "level 1", raw: marked, body: plain, dest: llgrDest, src: source, level: 1,
 			fields: `,"stale":1`, want: rpc.FilterAccept, sets: noRestore},
 		{name: "stripped toward iBGP non-LLGR", raw: marked, body: plain, dest: ibgp, src: source, level: 2,
 			fields: `,"stale":2`, want: rpc.FilterModify, sets: []rpc.FilterSet{restore, attachNoExport, addNoExport, lpZero}},
 		{name: "own NO_EXPORT on the body, not asked twice", raw: plain, body: noExport, dest: ibgp, src: source, level: 2,
-			fields: `,"stale":2,"community":["65535:65281"]`, want: rpc.FilterModify, sets: []rpc.FilterSet{attachNoExport, lpZero}},
+			fields: `,"stale":2,"community":["65535:65281"]`, want: rpc.FilterModify, sets: []rpc.FilterSet{restore, attachNoExport, lpZero}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -310,16 +314,17 @@ func TestLLGREgressSetsAttachNoExportTreatment(t *testing.T) {
 		return `{"connection-id":55,"peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) +
 			`,"peer-as":65000,"local-as":65000,"ibgp":true` + extra + `}`
 	}
+	addStale := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}
 	attach := rpc.FilterSet{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")}
 	addNoExport := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}
 	lpZero := rpc.FilterSet{Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}
 	for _, tc := range []llgrCase{
 		{"stale toward iBGP without LLGR", llgrEgressFilterName, ingressTestPlainUpdate(), session(ibgp, 2),
-			fields(ibgp, `,"stale":2`), rpc.FilterModify, []rpc.FilterSet{attach, addNoExport, lpZero}},
+			fields(ibgp, `,"stale":2`), rpc.FilterModify, []rpc.FilterSet{addStale, attach, addNoExport, lpZero}},
 		{"the route already holds NO_EXPORT", llgrEgressFilterName, ingressTestUpdate(ingressNoExport), session(ibgp, 2),
-			fields(ibgp, `,"stale":2,"community":["65535:65281"]`), rpc.FilterModify, []rpc.FilterSet{attach, lpZero}},
+			fields(ibgp, `,"stale":2,"community":["65535:65281"]`), rpc.FilterModify, []rpc.FilterSet{addStale, attach, lpZero}},
 		{"stale toward iBGP with LLGR", llgrEgressFilterName, ingressTestPlainUpdate(), session(ibgpLLGR, 2),
-			fields(ibgpLLGR, `,"stale":2`), rpc.FilterAccept, nil},
+			fields(ibgpLLGR, `,"stale":2`), rpc.FilterModify, []rpc.FilterSet{addStale}},
 		{"level 1 toward iBGP without LLGR", llgrEgressFilterName, ingressTestPlainUpdate(), session(ibgp, 1),
 			fields(ibgp, `,"stale":1`), rpc.FilterAccept, nil},
 	} {

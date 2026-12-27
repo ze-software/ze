@@ -306,6 +306,7 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 		entry.StaleLevel = level
 		return true, false
 	})
+	r.markPendingSourceStaleLocked(source, filterFam, level)
 	r.stopGRExpiryLocked(state)
 	now := time.Now()
 	replacement := &peerGRState{
@@ -431,6 +432,8 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 		}
 		return true, false
 	})
+	// A copy export policy withdrew is owed the community on its restore.
+	missed.sent += r.attachPendingSourceCommunityLocked(source, selected, community[:], leastPreferred)
 	subject := r.physicalSourceSubjectLocked(source)
 	r.peerMu.Unlock()
 	// RFC 9494 Section 4.3. The decorated copies are reelected whether or not

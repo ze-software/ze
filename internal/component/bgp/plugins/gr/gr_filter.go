@@ -49,8 +49,8 @@ const (
 	localPrefZeroText     = "0"
 	// treatmentSetText is the one value a forwarding treatment takes.
 	treatmentSetText = "true"
-	// communityLLGRStaleText is LLGR_STALE in the same form, the community an
-	// export member took off a route RFC 9494 Section 4.3 binds.
+	// communityLLGRStaleText is LLGR_STALE in the same form, the community a
+	// route RFC 9494 Section 4.3 binds is owed when its body lacks it.
 	communityLLGRStaleText = `"65535:6"`
 )
 
@@ -70,7 +70,8 @@ var llgrConfig = []string{"session", "capability", grConfigName, grLongLivedNode
 // llgr-advertised. It opts into the stale readvertise rail (RFC 9494 Section
 // 4.3 governs the routes that rail re-advertises) and judges again whatever body
 // an export chain rewrote, so it answers last for what a member that does not
-// also judge the final body took off. It sets the treatment attach-no-export,
+// also judge the final body took off. A long-lived stale route it sends always
+// carries LLGR_STALE, whether or not the body it was given did. It sets the treatment attach-no-export,
 // which this plugin owns, for the NO_EXPORT of RFC 9494 Section 4.6. A failure
 // rejects: a route this plugin cannot judge is never sent on.
 func grFilterDecls() []sdk.FilterDecl {
@@ -196,12 +197,12 @@ func evaluateLLGREgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error)
 	session.dest.NetworkInstance = inst
 	src := filterapi.PeerFilterInfo{LLGRAdvertised: session.sourceLLGR, NetworkInstance: inst}
 	// RFC 9494 Section 4.3
-	lost := session.lostLLGRStale(advertisedStaleLevel(src, route.Raw(), meta), route.Raw())
+	attach := session.lacksLLGRStale(advertisedStaleLevel(src, route.Raw(), meta))
 	// RFC 9494 Section 4.3
 	keep := LLGREgressFilter(src, session.dest, route.Raw(), meta, &mods)
 	clear(meta)
 	llgrEgressMeta.Put(meta)
-	return llgrEgressVerdict(keep, lost, &session, &mods), nil
+	return llgrEgressVerdict(keep, attach, &session, &mods), nil
 }
 
 // llgrSession is what the LLGR filters read beside the UPDATE body: on
@@ -220,38 +221,35 @@ type llgrSession struct {
 	holdsNoExport       bool
 }
 
-// lostLLGRStale reports whether the chain took LLGR_STALE off a route the RFC
-// binds. The binding is the route's level, which llgrStaleFromSource decided at
-// ingress or decides here for a rebuilt copy, or the retention mark that goes with
-// attaching the community: a neighbor Ze sent no capability to reaches no such level,
-// so the operator's member may scrub the community it sent. raw is the route as the
-// chain received it, so a route that never carried the community is not given one.
+// lacksLLGRStale reports whether a route the RFC binds is about to leave without
+// LLGR_STALE: a member of the chain took it off, or the body never held it, which
+// is a route rebuilt from a process that did not see bgp-rib attach it, and one an
+// operator's mark-stale raised with no attach. The binding is the route's level,
+// which llgrStaleFromSource decided at ingress or decides here for a rebuilt copy,
+// or the retention mark. A community received from a neighbor Ze sent no capability
+// to sets no level, so the operator's member may scrub it.
 //
+// RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to
+// the stale routes being retained."
 // RFC 9494 Section 4.3: "A BGP speaker that has advertised the Long-Lived Graceful
 // Restart Capability to a neighbor MUST perform the following upon receiving a
 // route from that neighbor with the LLGR_STALE community or upon attaching the
 // LLGR_STALE community itself per Section 4.2:" and "The LLGR_STALE community MUST
 // NOT be removed when the route is further advertised."
-func (s *llgrSession) lostLLGRStale(level uint8, raw []byte) bool {
-	if level < llgrStaleLevel {
-		return false
-	}
-	if s.holdsLLGRStale {
-		return false
-	}
-	return payloadCarriesLLGRStale(raw)
+func (s *llgrSession) lacksLLGRStale(level uint8) bool {
+	return level >= llgrStaleLevel && !s.holdsLLGRStale
 }
 
 // llgrEgressVerdict turns LLGREgressFilter's decision into the filter's
 // answer: withdraw toward an eBGP destination that has not sent the
 // capability, NO_EXPORT and LOCAL_PREF 0 toward an iBGP one, unchanged
-// otherwise; and LLGR_STALE back on a route that lost it. It adds no community
+// otherwise; and LLGR_STALE on a route that lacks it. It adds no community
 // the route already holds, because it answers again over a rewritten body
 // (runFinalJudges), where its own NO_EXPORT is already there. The treatment
 // attach-no-export is set in both cases: the forward path applies the neighbor's
 // send-community after the chain, which would drop a NO_EXPORT the route brought
 // as well as one this step added.
-func llgrEgressVerdict(keep, lost bool, session *llgrSession, mods *filterapi.ModAccumulator) *sdk.FilterUpdateOutput {
+func llgrEgressVerdict(keep, attach bool, session *llgrSession, mods *filterapi.ModAccumulator) *sdk.FilterUpdateOutput {
 	if !keep {
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
 	}
@@ -261,8 +259,8 @@ func llgrEgressVerdict(keep, lost bool, session *llgrSession, mods *filterapi.Mo
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterWithdraw}
 	}
 	var sets []rpc.FilterSet
-	if lost {
-		// RFC 9494 Section 4.3
+	if attach {
+		// RFC 9494 Section 4.2, and Section 4.3 for one a member took off
 		sets = append(sets, rpc.FilterSet{Field: policy.FieldCommunity.String(),
 			Action: rpc.FilterSetActionAdd, Value: []byte(communityLLGRStaleText)})
 	}

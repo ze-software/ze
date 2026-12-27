@@ -68,6 +68,50 @@
   {
     "rid": "RFC9494-4.3-2",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel",
+    "unit-sha": "cfe95498ed9ad92c",
+    "claim-sha": "dd73f0fccb6a6a3e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_filter.go::lacksLLGRStale",
+    "producer-sha": "24122d2e2cc260a2",
+    "break": "line 240: \"\u003e=\" -\u003e \"\u003e\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel",
+    "unit-sha": "cfe95498ed9ad92c",
+    "claim-sha": "c365f8c57de19963",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_filter.go::lacksLLGRStale",
+    "producer-sha": "24122d2e2cc260a2",
+    "break": "line 240: \"!s.holdsLLGRStale\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale",
+    "unit-sha": "4105727fbe200d1d",
+    "claim-sha": "9a9c439c69c32093",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_replay_pending.go::attachPendingSourceCommunityLocked",
+    "producer-sha": "985b751ac0aaba2f",
+    "break": "line 759: \"==\" -\u003e \"!=\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale",
+    "unit-sha": "4105727fbe200d1d",
+    "claim-sha": "1c2f5447d470cfe1",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_replay_pending.go::eachPendingSourceLocked",
+    "producer-sha": "2a2668e938be8588",
+    "break": "line 731: \"!source.matchesSent(\u0026asSent)\" -\u003e \"!source.matchesSent(\u0026asSent) \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC9494-4.3-2",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc9494_raw_override_test.go::TestEgressRawOverrideRestoresPreservedCommunity",
     "unit-sha": "37445f7d641c8562",
     "claim-sha": "91e1d9d782a66c10",

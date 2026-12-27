@@ -3609,6 +3609,20 @@ path.
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- attachSentSourceCommunityLocked -->
 <!-- test: internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go TestAttachCommunityDepreferencesOnlyLLGRStale -->
 
+The source forms of `mark-stale` and `attach-community` also reach the pending
+desired store: a route export policy withdrew from a neighbor takes the level
+and the community its sent copies take, on the export input its restore sends.
+They match the exact owner and connection, as for a sent copy, and skip a fresh
+entry. An entry that cannot take the community keeps its input and level and is
+counted with the sent copies in the refusal. A restore that needs `renew` takes
+the route from the exporting process, whose copy lacks the community, so the
+reactor gives the export chain the requested stale level and `llgr-egress` adds
+LLGR_STALE.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- eachPendingSourceLocked, markPendingSourceStaleLocked, attachPendingSourceCommunityLocked -->
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- handleReplayRenew -->
+<!-- test: internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale -->
+<!-- test: internal/component/bgp/reactor/replay_renew_stale_level_test.go TestReplayRenewCarriesStaleLevel -->
+
 When the GR plugin stops during the handoff, DOWN removes fresh routes of
 the lost connection that the plugin never marked. A level 1 mark with zero
 Restart Time has a five-second safety margin if its LLGR mark never arrives,

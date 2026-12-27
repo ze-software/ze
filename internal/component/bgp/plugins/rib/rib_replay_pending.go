@@ -713,6 +713,85 @@ func (r *RIBManager) retirePendingSourceAffectedLocked(source uint64, affected [
 	}
 }
 
+// eachPendingSourceLocked calls fn for every pending desired entry that names
+// the exact original connection source, as matchesSent does for a sent copy, in
+// fam (zero = every family). fn may change the entry's stale level and export
+// input, which no index of the store reads. Caller MUST hold peerMu.
+func (r *RIBManager) eachPendingSourceLocked(source ribPhysicalSource, fam family.Family, fn func(*pendingDesiredEntry)) {
+	everyFam := fam == (family.Family{})
+	for pk := range r.replayPending.bySource[source.owner] {
+		if !everyFam && pk.family != fam {
+			continue
+		}
+		entry, found := r.lookupPendingDesiredLocked(pk)
+		if !found {
+			continue
+		}
+		asSent := entry.asRibOutEntry()
+		if !source.matchesSent(&asSent) {
+			continue
+		}
+		fn(entry)
+	}
+}
+
+// markPendingSourceStaleLocked gives every pending desired entry of source in
+// fam (zero = every family) the stale level its sent copies take. The entry is
+// a route policy withholds, not one the source took back, so a restore owes it
+// the level a never-withdrawn copy has. Caller MUST hold peerMu.
+//
+// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor
+// from which the Long-Lived Graceful Restart Capability has not been received."
+func (r *RIBManager) markPendingSourceStaleLocked(source ribPhysicalSource, fam family.Family, level uint8) {
+	r.eachPendingSourceLocked(source, fam, func(entry *pendingDesiredEntry) {
+		entry.staleLevel = level
+	})
+}
+
+// attachPendingSourceCommunityLocked attaches community to the export input of
+// every stale pending desired entry of source in fam, and with leastPreferred
+// raises each to the LLGR level. It answers how many entries could not take the
+// community; those keep their input and level. Caller MUST hold peerMu.
+//
+// RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to the stale routes being retained."
+func (r *RIBManager) attachPendingSourceCommunityLocked(source ribPhysicalSource, fam family.Family, community []byte, leastPreferred bool) (missed int) {
+	r.eachPendingSourceLocked(source, fam, func(entry *pendingDesiredEntry) {
+		if entry.staleLevel == storage.StaleLevelFresh {
+			return
+		}
+		if !entry.attachCommunity(community) {
+			missed++
+			return
+		}
+		if leastPreferred {
+			entry.staleLevel = storage.DepreferenceThreshold
+		}
+	})
+	return missed
+}
+
+// attachCommunity replaces the entry's export input with one that also holds
+// community. The new block is interned before the old reference is dropped, so
+// a false answer leaves the entry as it was. Snapshots taken by clone() own
+// their own reference and keep the bytes they were taken with.
+func (p *pendingDesiredEntry) attachCommunity(community []byte) bool {
+	block, changed, ok := p.asRibOutEntry().inputWithCommunity(community)
+	if !ok {
+		return false
+	}
+	if changed {
+		handle, err := pool.RibOut.Intern(block)
+		// refuse-by-default: guards attachPhysicalSourceCommunityCommand -- false is a route it counts into the operator error it answers the GR plugin
+		if err != nil {
+			return false
+		}
+		p.release()
+		p.inputKind = ribOutInputDistinct
+		p.inputHandle = handle
+	}
+	return true
+}
+
 // configuredRefreshEligible reports whether p belongs to the Configured phase
 // of a selected refresh: config-static or direct (non-selected) local origin.
 func (p *pendingDesiredEntry) configuredRefreshEligible() bool {

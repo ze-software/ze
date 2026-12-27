@@ -2415,7 +2415,8 @@ discard the rewrite. The field is separate from
 `readvertise`, so a filter that asks for the stale rail is not run twice on every
 rewritten forward. On that rail a lone member that judges and has nothing behind it
 runs once. `llgr-egress` uses the pass
-to put LLGR_STALE back on a route RFC 9494 Section 4.3 binds, and its LOCAL_PREF
+to put LLGR_STALE on a route RFC 9494 Section 4.3 binds, whether a member took it
+off or the body never held it, and its LOCAL_PREF
 zero and NO_EXPORT on a depreferenced one. LLGR_STALE on a route that arrives with it
 does not depend on the pass: no import or export member can remove it, because
 `bgp-gr` registers it as a preserved community. Without `bgp-gr` in the binary nothing

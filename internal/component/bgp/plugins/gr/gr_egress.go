@@ -192,7 +192,7 @@ func LLGREgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta m
 	}
 	if hasLLGR {
 		// RFC 9494: LLGR-capable peer receives the route as-is.
-		// LLGR_STALE community is already in wire bytes (attached by rib attach-community).
+		// evaluateLLGREgress adds LLGR_STALE when the body lacks it (lacksLLGRStale).
 		return true
 	}
 

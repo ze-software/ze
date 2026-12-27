@@ -26,15 +26,17 @@ func TestLLGREgressUsesCapturedDestinationOwner(t *testing.T) {
 	t.Cleanup(func() { setEgressState(previous) })
 	address := netip.MustParseAddr("192.0.2.81")
 	body := ingressTestPlainUpdate()
+	addStale := []rpc.FilterSet{{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}}
 	for _, row := range []struct {
 		name  string
 		owner uint64
 		want  rpc.FilterAction
+		sets  []rpc.FilterSet
 	}{
-		{"original capable", capable, rpc.FilterAccept},
-		{"same-address sibling", incapable, rpc.FilterWithdraw},
-		{"unrecorded owner", incapable + 1, rpc.FilterWithdraw},
-		{"missing owner", 0, rpc.FilterWithdraw},
+		{"original capable", capable, rpc.FilterModify, addStale},
+		{"same-address sibling", incapable, rpc.FilterWithdraw, nil},
+		{"unrecorded owner", incapable + 1, rpc.FilterWithdraw, nil},
+		{"missing owner", 0, rpc.FilterWithdraw, nil},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			dest := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: row.owner, Address: address, PeerAS: 65001, LocalAS: 65000}
@@ -55,7 +57,7 @@ func TestLLGREgressUsesCapturedDestinationOwner(t *testing.T) {
 				answer, err := evaluateGRFilter(route)
 				require.NoError(t, err, rail)
 				require.Equal(t, row.want, answer.Action, rail)
-				require.Empty(t, answer.Sets, rail)
+				require.Equal(t, row.sets, answer.Sets, rail)
 			}
 		})
 	}
@@ -93,7 +95,7 @@ func TestLLGREgressUsesActualMigrationSessionClassification(t *testing.T) {
 			require.NoError(t, err)
 			if internal {
 				require.Equal(t, rpc.FilterModify, answer.Action)
-				require.Equal(t, []rpc.FilterSet{{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")}, {Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}, {Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}}, answer.Sets)
+				require.Equal(t, []rpc.FilterSet{{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}, {Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")}, {Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}, {Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}}, answer.Sets)
 			} else {
 				require.Equal(t, rpc.FilterWithdraw, answer.Action)
 				require.Empty(t, answer.Sets)

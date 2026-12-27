@@ -7790,6 +7790,9 @@ carry the authenticated denial proof W and its unchanged output cut; after any
 cut gap, only the current owner may originate a fresh offer. The same bound
 `update-route` request carries `replay-action` controls (`renew`, `offer`,
 `commit`, `status`, `cancel`, and `ack`) under one monotonic transaction ID T.
+A `renew` names the destination's network instance to the current owner, and its
+`replay-stale-level` is the RIB's own level (0 fresh, 1 GR stale, 2 LLGR), at
+which the export chain judges the renewed route.
 A `prepared` `replay-result` owns zero completed counts and writes no wire
 bytes; `commit` joins physical output flush before reporting `committed` with
 the actual receipt or denial proof. A lost reply remains unknown until
