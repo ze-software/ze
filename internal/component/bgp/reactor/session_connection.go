@@ -72,6 +72,14 @@ func (s *Session) Connect(ctx context.Context) error {
 	return nil
 }
 
+// awaitInstallSettled blocks until any in-flight installConnection holding
+// openMu finishes transitioning the FSM (to OpenSent, DelayOpen, or teardown).
+// Callers MUST NOT hold s.openMu, s.mu, s.writeMu, or Peer.mu.
+func (s *Session) awaitInstallSettled() {
+	s.openMu.Lock()
+	s.unlockOpen()
+}
+
 // Accept accepts an incoming TCP connection.
 //
 // A sealed session is refused here rather than reused. The seal is one-way (see

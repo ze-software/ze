@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/gtsm"
@@ -968,4 +969,76 @@ func TestInstallConnectionRefusesOverwriteWhenAlreadyConnected(t *testing.T) {
 	err := s.installConnection(secondA, true)
 	assert.ErrorIs(t, err, ErrAlreadyConnected)
 	assert.Equal(t, firstA, s.Conn(), "existing winning connection must not be overwritten")
+}
+
+// VALIDATES: acceptOrReject routes an inbound connection arriving while an
+// outbound installConnection holds s.conn + s.openMu (before the FSM moves from
+// Connect to OpenSent) into RFC 4271 Section 6.8 collision tracking instead of
+// parking it in peer.inbound until the outbound session expires.
+// PREVENTS: symmetric simultaneous-open deadlock where two active/passive BGP
+// peers both park each other's inbound TCP socket in peer.inbound and hang in
+// OpenSent until openwait/hold-time expiry.
+func TestAcceptOrRejectTracksCollisionDuringConnectInstallWindow(t *testing.T) {
+	r := New(&Config{})
+	settings := &PeerSettings{
+		Address:    netip.MustParseAddr("192.0.2.2"),
+		Port:       DefaultBGPPort,
+		PeerAS:     65001,
+		LocalAS:    65000,
+		RouterID:   0x0a000001,
+		Connection: ConnectionBoth,
+	}
+	peer := NewPeer(settings)
+	session := peer.newSession()
+	require.NoError(t, session.Start())
+
+	outA, outB := net.Pipe()
+	defer func() { _ = outA.Close(); _ = outB.Close() }()
+	inA, inB := net.Pipe()
+	defer func() { _ = inA.Close(); _ = inB.Close() }()
+
+	// Simulate the exact installConnection race window: s.openMu is held and
+	// s.conn is published while the FSM is still in StateConnect.
+	session.openMu.Lock()
+	session.mu.Lock()
+	session.conn = outA
+	session.mu.Unlock()
+	peer.mu.Lock()
+	peer.session = session
+	peer.mu.Unlock()
+
+	acceptDone := make(chan bool, 1)
+	go func() {
+		acceptDone <- r.acceptOrReject(inA, peer, nil)
+	}()
+
+	// Let installConnection transition the FSM to OpenSent and release openMu.
+	require.NoError(t, session.fsm.Event(fsm.EventTCPConnectionConfirmed))
+	session.unlockOpen()
+
+	// Drain any OPEN written to the collision candidate socket so teardown is fast.
+	go func() {
+		buf := make([]byte, 512)
+		_, _ = inB.Read(buf)
+	}()
+
+	select {
+	case handled := <-acceptDone:
+		require.True(t, handled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("acceptOrReject timed out waiting for installConnection to settle")
+	}
+
+	peer.mu.RLock()
+	hasInbound := peer.inbound != nil
+	hasPending := peer.pending != nil
+	peer.mu.RUnlock()
+	assert.False(t, hasInbound, "inbound socket must not be parked in peer.inbound during a live Connect install")
+	assert.True(t, hasPending, "inbound socket must enter RFC 4271 Section 6.8 collision tracking")
+
+	peer.mu.Lock()
+	peer.stopping.Store(true)
+	peer.mu.Unlock()
+	_ = inB.Close()
+	peer.incomingWG.Wait()
 }

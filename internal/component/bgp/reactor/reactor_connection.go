@@ -459,6 +459,24 @@ func (r *Reactor) acceptOrReject(conn net.Conn, peer *Peer, cb connectionCallbac
 			r.refuseInbound(conn, peer, inboundRefusedHandoff, nil)
 			return true
 		}
+		// An outbound Connect installs s.conn under s.openMu before it
+		// transitions the FSM out of Connect into OpenSent or DelayOpen. If an
+		// inbound connection arrives in that window, acceptConnection returns
+		// ErrAlreadyConnected while the session is live, not tearing down.
+		// Wait for installConnection to release s.openMu and route the arrival
+		// through RFC 4271 Section 6.8 collision tracking instead of parking
+		// it in peer.inbound until the live session dies.
+		if errors.Is(err, ErrAlreadyConnected) {
+			if current := peer.currentSession(); current != nil && !current.tearingDown.Load() {
+				current.awaitInstallSettled()
+				if current.holdsOpen() {
+					return r.trackSecondConnection(conn, peer, settings)
+				}
+				if stateTracksCollision(current.State()) {
+					return r.trackSecondConnection(conn, peer, settings)
+				}
+			}
+		}
 		// If the session can't accept right now, buffer the connection for the
 		// next runOnce() cycle instead of closing it. This handles the race
 		// where the remote reconnects faster than our session teardown:
@@ -480,6 +498,20 @@ func (r *Reactor) acceptOrReject(conn net.Conn, peer *Peer, cb connectionCallbac
 		if !peer.reclaimInbound(conn, tried) {
 			return true
 		}
+	}
+}
+
+// stateTracksCollision reports whether an FSM state has passed the TCP
+// handshake so a second inbound connection must enter RFC 4271 Section 6.8
+// collision tracking rather than waiting in peer.inbound.
+func stateTracksCollision(state fsm.State) bool {
+	switch state {
+	case fsm.StateOpenSent, fsm.StateOpenConfirm, fsm.StateEstablished:
+		return true
+	case fsm.StateIdle, fsm.StateConnect, fsm.StateActive:
+		return false
+	default:
+		return false
 	}
 }
 
