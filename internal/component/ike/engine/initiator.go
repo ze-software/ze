@@ -174,6 +174,8 @@ func wireIKEOffer(ikeGroup ipsec.IKEGroup) ([]wire.Proposal, error) {
 			{Type: wire.TransformTypeENCR, ID: uint16(enc.ID), Attrs: encAttrs(enc)},
 			{Type: wire.TransformTypePRF, ID: uint16(prf.ID)},
 		}
+		// RFC 7296 Section 3.3.2: ESN transform MUST NOT appear in an IKE SA proposal.
+		// IKEProposal.ESN is stored for configuration symmetry only and stays inert here.
 		// RFC 5282 Section 8: "This document further updates [RFC4306] to require
 		// that if all of the encryption algorithms in any proposal are
 		// authenticated encryption algorithms, then the proposal MUST NOT propose
@@ -475,6 +477,9 @@ type acceptedOffer struct {
 	// derives the keys from it, and installChildSA (child.go) reads the dataplane
 	// algorithm names off it.
 	ESPConfig ipsec.ESPProposal
+	// ESPESN is the negotiated Transform Type 5 selection (true for ESN ID 1, false
+	// for No-ESN ID 0) extracted from the verified SAr2 proposal.
+	ESPESN bool
 }
 
 var (
@@ -491,9 +496,9 @@ var (
 	// answered with a zero proposal, which would key an SA with no cipher.
 	errAcceptedOfferUnmapped = errors.New("ike: the accepted ESP offer maps to no configured proposal")
 	// errAcceptedOfferESN reports an accepted ESP offer whose Extended Sequence Numbers
-	// selection is not the one this side offered: a value we did not offer, more than one
-	// value, or no value at all.
-	errAcceptedOfferESN = errors.New("ike: the accepted ESP offer does not select exactly the one Extended Sequence Numbers value we offered")
+	// selection is not one this side offered: a value we did not offer, an unknown ID,
+	// more than one value, or no value at all.
+	errAcceptedOfferESN = errors.New("ike: the accepted ESP offer does not select one offered Extended Sequence Numbers value")
 	// errAcceptedOfferRepeated reports an accepted offer that names two transforms of one
 	// type, which selects neither.
 	errAcceptedOfferRepeated = errors.New("ike: the accepted offer names more than one transform of a type")
@@ -522,43 +527,86 @@ func refuseRepeatedTransform(answer []wire.Proposal, types ...uint8) error {
 	return nil
 }
 
-// acceptedESPESNConsistent reports whether the Transform Type 5 selection in one accepted
-// ESP proposal is the selection this side offered.
+// parseAcceptedESPESN extracts the single agreed Transform Type 5 value from an
+// accepted ESP proposal.
 //
-// RFC 7296 Section 3.3.6: "The initiator of an exchange MUST check that the accepted
-// offer is consistent with one of its proposals, and if not MUST terminate the exchange"
-// (rfc/full/rfc7296.txt:4906-4909). espProposalWire offers exactly one value for the
-// type, espESNNotExtended, so a responder that answers Extended Sequence Numbers has
-// answered a suite this side never proposed. Section 2.7 allows the answer exactly one
-// transform of the type, so a second one is not a selection, and neither is none: an
-// answer that carries no Transform Type 5 is refused, never read as the No-ESN default.
+// RFC 7296 Section 2.7: "The accepted cryptographic suite MUST contain exactly one
+// transform of each type included in the proposal."
+// RFC 7296 Section 3.3.2: Transform Type 5 (ESN); value 0 = No ESN, value 1 = ESN.
+// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
 //
-// crypto.NegotiateESP does not reach this: crypto.ESPProposal carries no ESN field, and
-// wireProposalsToESP drops the transform on the way in. The check therefore reads the
-// wire proposal, where the value still exists.
-//
-// The failure it prevents is silent. Ze would install a 32-bit sequence space against a
-// peer keyed for 64, the tunnel would come up, and no packet would survive the peer's
-// anti-replay window.
-func acceptedESPESNConsistent(p wire.Proposal) bool {
+// Missing (0), duplicate (>=2), unrecognized attributes, or unknown IDs outside {0, 1}
+// are refused so no caller ever defaults a malformed answer to No-ESN.
+func parseAcceptedESPESN(p wire.Proposal) (useESN, ok bool) {
 	esns := 0
 	for _, t := range p.Transforms {
 		if t.Type != wire.TransformTypeESN {
 			continue
 		}
-		if t.ID != espESNNotExtended {
-			return false
+		if !t.AttrsUnderstood() {
+			return false, false
+		}
+		switch t.ID {
+		case espESNNotExtended:
+			useESN = false
+		case espESNExtended:
+			useESN = true
+		default:
+			return false, false
 		}
 		esns++
 	}
-	// RFC 7296 Section 2.7: "The accepted cryptographic suite MUST contain exactly one
-	// transform of each type included in the proposal."
-	return esns == 1
+	if esns != 1 {
+		return false, false
+	}
+	return useESN, true
+}
+
+// esnModeAllows reports whether a configured proposal ESN mode offered useESN.
+//
+// RFC 7296 Section 3.3.2: Transform Type 5 (ESN); value 0 = No ESN, value 1 = ESN.
+func esnModeAllows(mode ipsec.ESNMode, useESN bool) bool {
+	switch mode {
+	case ipsec.ESNDisabled:
+		return !useESN
+	case ipsec.ESNRequired:
+		return useESN
+	case ipsec.ESNOptional:
+		return true
+	default:
+		// Open config enum; refuse an unrecognized ESN mode instead of defaulting.
+		return false
+	}
+}
+
+// acceptedESPESNConsistent reports whether the Transform Type 5 selection in one accepted
+// ESP proposal carries exactly one valid ESN transform that mode offered.
+//
+// RFC 7296 Section 3.3.6: "The initiator of an exchange MUST check that the accepted
+// offer is consistent with one of its proposals, and if not MUST terminate the exchange"
+// (rfc/full/rfc7296.txt:4906-4909). Section 2.7 allows the answer exactly one transform
+// of the type, so a second one is not a selection, and neither is none: an answer that
+// carries no Transform Type 5 is refused, never read as the No-ESN default.
+//
+// crypto.NegotiateESP does not reach this: crypto.ESPProposal carries no ESN field, and
+// wireProposalsToESP drops the transform on the way in. The check therefore reads the
+// wire proposal, where the value still exists.
+//
+// The failure it prevents is silent. Installing a 32-bit sequence space against a peer
+// keyed for 64 (or vice versa) lets the tunnel come up while every packet fails ICV
+// verification and anti-replay.
+func acceptedESPESNConsistent(p wire.Proposal, mode ipsec.ESNMode) bool {
+	useESN, ok := parseAcceptedESPESN(p)
+	if !ok {
+		return false
+	}
+	return esnModeAllows(mode, useESN)
 }
 
 // espConfigForAccepted returns the configured ESP proposal that the accepted offer agrees
-// with. It reads the transforms rather than the Proposal Num. RFC 7296 Section 3.3.1 makes
-// that number the PEER's, so it names nothing in this node's configuration.
+// with in encryption, integrity, and Extended Sequence Numbers selection. It reads the
+// transforms rather than the Proposal Num. RFC 7296 Section 3.3.1 makes that number the
+// PEER's, so it names nothing in this node's configuration.
 //
 // The comparison is exact. The initiator check runs crypto.NegotiateESP under a key-length
 // rule that accepts only the length this side offered (RFC 7296 Section 3.3.5, "the Key
@@ -567,16 +615,28 @@ func acceptedESPESNConsistent(p wire.Proposal) bool {
 // offered is localESPProposals(espGroup): entry i holds the resolved transforms of
 // espGroup.Proposals[i], so the group is resolved once, where verifyAcceptedOffer can
 // return the error.
-func espConfigForAccepted(espGroup ipsec.ESPGroup, offered []crypto.ESPProposal, chosen crypto.ESPProposal) (ipsec.ESPProposal, bool) {
+func espConfigForAccepted(espGroup ipsec.ESPGroup, offered []crypto.ESPProposal, chosen crypto.ESPProposal, acceptedWire wire.Proposal) (ipsec.ESPProposal, error) {
+	matchedCrypto := false
 	for i, p := range espGroup.Proposals {
 		enc, integ := offered[i].Encryption, offered[i].Integrity
-		if enc.ID == chosen.Encryption.ID &&
-			enc.KeyLength == chosen.Encryption.KeyLength &&
-			integ.ID == chosen.Integrity.ID {
-			return p, true
+		if enc.ID != chosen.Encryption.ID {
+			continue
+		}
+		if enc.KeyLength != chosen.Encryption.KeyLength {
+			continue
+		}
+		if integ.ID != chosen.Integrity.ID {
+			continue
+		}
+		matchedCrypto = true
+		if acceptedESPESNConsistent(acceptedWire, p.ESN) {
+			return p, nil
 		}
 	}
-	return ipsec.ESPProposal{}, false
+	if matchedCrypto {
+		return ipsec.ESPProposal{}, errAcceptedOfferESN
+	}
+	return ipsec.ESPProposal{}, errAcceptedOfferUnmapped
 }
 
 // verifyAcceptedOffer checks a responder's accepted offer against the proposals this side
@@ -612,7 +672,7 @@ func verifyAcceptedOffer(accepted *wire.PayloadSA, ikeGroup ipsec.IKEGroup, espG
 		return acceptedOffer{Protocol: wire.ProtocolIKE, IKE: chosen}, nil
 	case wire.ProtocolESP:
 		for i := range accepted.Proposals {
-			if !acceptedESPESNConsistent(accepted.Proposals[i]) {
+			if _, ok := parseAcceptedESPESN(accepted.Proposals[i]); !ok {
 				return acceptedOffer{}, errAcceptedOfferESN
 			}
 		}
@@ -631,11 +691,22 @@ func verifyAcceptedOffer(accepted *wire.PayloadSA, ikeGroup ipsec.IKEGroup, espG
 		if err != nil {
 			return acceptedOffer{}, fmt.Errorf("%w: %w", errAcceptedOfferMismatch, err)
 		}
-		local, ok := espConfigForAccepted(espGroup, offered, chosen)
-		if !ok {
-			return acceptedOffer{}, errAcceptedOfferUnmapped
+		acceptedWire := accepted.Proposals[0]
+		for i := range accepted.Proposals {
+			if uint16(accepted.Proposals[i].Number) == chosen.Number {
+				acceptedWire = accepted.Proposals[i]
+				break
+			}
 		}
-		return acceptedOffer{Protocol: wire.ProtocolESP, ESP: chosen, ESPConfig: local}, nil
+		useESN, ok := parseAcceptedESPESN(acceptedWire)
+		if !ok {
+			return acceptedOffer{}, errAcceptedOfferESN
+		}
+		local, err := espConfigForAccepted(espGroup, offered, chosen, acceptedWire)
+		if err != nil {
+			return acceptedOffer{}, err
+		}
+		return acceptedOffer{Protocol: wire.ProtocolESP, ESP: chosen, ESPConfig: local, ESPESN: useESN}, nil
 	default:
 		return acceptedOffer{}, errAcceptedOfferProtocol
 	}
@@ -846,8 +917,9 @@ func buildChildSAResponsePayloads(sa *SA) (uint32, *wire.PayloadSA, *wire.Payloa
 	// IKE_AUTH runs no Diffie-Hellman exchange for the Child SA (RFC 7296 Section 2.17),
 	// so the answer names no group. RFC 7296 Section 2.7: "The accepted cryptographic
 	// suite MUST contain exactly one transform of each type included in the proposal." A
-	// type the peer offered as NONE is therefore answered as NONE (espAnswerWire).
-	accepted, err := espAnswerWire(sa.ESPGroup.Proposals[0], espSPI, sa.ChildProposalNum, dhGroupNone, sa.childNoneOffered)
+	// type the peer offered as NONE is therefore answered as NONE, and Transform Type 5
+	// carries the single negotiated ESN value (espAnswerWire).
+	accepted, err := espAnswerWire(sa.ESPGroup.Proposals[0], espSPI, sa.ChildProposalNum, dhGroupNone, sa.childNoneOffered, sa.ChildESN)
 	if err != nil {
 		return 0, nil, nil, nil, err
 	}
@@ -907,27 +979,15 @@ func wireESPOffer(espGroup ipsec.ESPGroup, spi uint32, dh crypto.DHGroupID) ([]w
 	return proposals, nil
 }
 
-// espESNNotExtended is the one Transform Type 5 value ze can key. RFC 7296
-// Section 3.3.2 defines 0 as "No Extended Sequence Numbers" and 1 as "Extended Sequence
-// Numbers", and RFC 4303 Section 3.3.3 gives the second a 64-bit sequence space whose
-// high-order half each peer maintains without transmitting it.
+// RFC 7296 Section 3.3.2: Transform Type 5 (ESN); value 0 = No ESN, value 1 = ESN.
+// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
 //
-// Ze maintains no such half. dataplane.SAParams carries no ESN field, so neither backend
-// can ask for one: xfrmStateFromParams (dataplane/xfrm_linux.go) builds the whole kernel
-// state and never sets netlink.XfrmState.ESN, and vppSAFlags (dataplane/vpp.go) builds
-// the whole flag word and never sets IPSEC_API_SAD_FLAG_USE_ESN. Every SA ze installs
-// therefore counts 32 bits, and a peer that counted 64 would see every packet fail
-// anti-replay.
-//
-// So this value is what ze OFFERS, what it ANSWERS with, and the only value it can
-// accept from a peer. espProposalMatches (responder.go) refuses an offer that includes
-// Transform Type 5 without it, and an offer with no Transform Type 5 at all, which
-// misses a type RFC 7296 Section 3.3.3 makes mandatory for ESP. acceptedESPESNConsistent
-// (above) refuses a response that selects anything else, or nothing. Adding ESN to the
-// datapath is
-// plan/post-release/features/spec-ipsec-12-esn.md; until it lands, honesty about the
-// absence is the conformant answer.
-const espESNNotExtended uint16 = 0
+// espProposalWire emits [0] for ESNDisabled, [1] for ESNRequired, and [0, 1] for
+// ESNOptional; espAnswerWire always emits the single negotiated transform (0 or 1).
+const (
+	espESNNotExtended uint16 = 0
+	espESNExtended    uint16 = 1
+)
 
 // espProposalWire encodes one configured ESP proposal under the given Proposal
 // Num. An offer derives that number from the position (offerProposalNum). A response
@@ -966,13 +1026,27 @@ func espProposalWire(p ipsec.ESPProposal, spi uint32, number uint8, dh crypto.DH
 			Type: wire.TransformTypeDH, ID: uint16(dh),
 		})
 	}
-	// RFC 7296 Section 3.3.3 makes Transform Type 5 mandatory in an ESP proposal, and
-	// espESNNotExtended is the only value ze can key. One transform therefore says both
-	// what ze offers as an initiator and what it answers with as a responder, and
-	// RFC 7296 Section 2.7 has the answer carry exactly one transform of the type.
-	transforms = append(transforms, wire.Transform{
-		Type: wire.TransformTypeESN, ID: espESNNotExtended,
-	})
+	// RFC 7296 Section 3.3.2: Transform Type 5 (ESN); value 0 = No ESN, value 1 = ESN.
+	// RFC 7296 Section 3.3.3 makes Transform Type 5 mandatory in an ESP proposal:
+	// disabled offers [0], required offers [1], and optional offers [0, 1] in one proposal.
+	switch p.ESN {
+	case ipsec.ESNDisabled:
+		transforms = append(transforms, wire.Transform{
+			Type: wire.TransformTypeESN, ID: espESNNotExtended,
+		})
+	case ipsec.ESNRequired:
+		transforms = append(transforms, wire.Transform{
+			Type: wire.TransformTypeESN, ID: espESNExtended,
+		})
+	case ipsec.ESNOptional:
+		transforms = append(transforms,
+			wire.Transform{Type: wire.TransformTypeESN, ID: espESNNotExtended},
+			wire.Transform{Type: wire.TransformTypeESN, ID: espESNExtended},
+		)
+	default:
+		// Open config enum; refuse an unrecognized ESN mode instead of defaulting.
+		return wire.Proposal{}, fmt.Errorf("esp proposal %d: unrecognized ESN mode %d", p.Number, p.ESN)
+	}
 	return wire.Proposal{
 		Number:     number,
 		ProtocolID: wire.ProtocolESP,

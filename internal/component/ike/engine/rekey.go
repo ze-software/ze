@@ -641,6 +641,8 @@ func applyChildRekeyResponse(sa *SA, pending *pendingRekey, inner []wire.Payload
 	// accepted one would make ze answer that rekey for an algorithm this pair
 	// never ran. Only the child's own copy changes. The retired SA keeps its group.
 	child.ESPGroup.Proposals = []ipsec.ESPProposal{prop}
+	// RFC 4303 Section 2.2.1: negotiated ESN derives from this rekey's verified SAr2.
+	child.ESN = offer.ESPESN
 	if err := installChildTolerant(child, prop, dp, log); err != nil {
 		keys.Clear()
 		// The peer's answer was good, and childRekeyRefusedFix tells this cause from a bad one.
@@ -790,13 +792,14 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 	// one is refused for the mirror reason: RFC 7296 Section 2.7 would make the answer
 	// carry a Type 4 transform this node is not running.
 	// A proposal whose SPI ESP cannot be sent on is passed over (withUsableESPSPI).
-	accepted, ok, err := matchOfferedESP(withUsableESPSPI(offer), old.ESPGroup.Proposals[0], espDHMatch{Want: group})
+	m, ok, err := matchOfferedESPWithESN(withUsableESPSPI(offer), old.ESPGroup.Proposals[0], espDHMatch{Want: group})
 	if err != nil {
 		return nil, nil, fmt.Errorf("child rekey request: %w", err)
 	}
 	if !ok {
 		return nil, nil, fmt.Errorf("child rekey request: %w", crypto.ErrNoProposalChosen)
 	}
+	accepted := m.proposal
 	// Each proposal carries its own SPI (RFC 7296 Section 3.3.1), and the replacement is
 	// sent on the SPI of the one accepted here. withUsableESPSPI left only usable ones.
 	peerSPI, _ := espProposalSPI(accepted)
@@ -861,8 +864,9 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 	}
 	// The answer is encoded before anything is keyed or installed, so a proposal that
 	// cannot be encoded leaves no Child SA behind. It carries every type the peer's
-	// proposal included, NONE for a type offered as NONE (RFC 7296 Section 2.7).
-	answer, err := espAnswerWire(prop, inSPI, accepted.Number, group, noneOffered(accepted))
+	// proposal included, NONE for a type offered as NONE, and the single negotiated
+	// ESN transform (RFC 7296 Section 2.7).
+	answer, err := espAnswerWire(prop, inSPI, accepted.Number, group, noneOffered(accepted), m.useESN)
 	if err != nil {
 		return nil, nil, fmt.Errorf("child rekey request: %w", err)
 	}
@@ -900,6 +904,8 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 	// The peer initiated this rekey (sent Ni); our KEYMAT role is responder, and the peer's
 	// side is TSi in the set narrowChildSelectorsIn recorded.
 	child := newRekeyedChild(old, inSPI, peerSPI, keys, false, sa.NegotiatedPairs, mode)
+	// RFC 4303 Section 2.2.1: negotiated ESN derives from this rekey's matched offer.
+	child.ESN = m.useESN
 	// RFC 4555 Section 3.3, RFC 3948 Section 2.1
 	child.takePeerTunnelAddress(sa)
 	if err := child.takeEncapPorts(sa); err != nil {
@@ -1044,6 +1050,7 @@ func newRekeyedChild(old *ChildSA, inSPI, outSPI uint32, keys *crypto.ChildSAKey
 		SelectorsLocalIsTSi: selectorsLocalIsTSi,
 		Mode:                mode,
 		LocalIsInitiator:    localIsInitiator,
+		ESN:                 old.ESN,
 	}
 	return child
 }

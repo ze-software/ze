@@ -423,6 +423,12 @@ type SA struct {
 	// and read with ChildProposalNum, the final EAP IKE_AUTH included.
 	childNoneOffered espNoneOffer
 
+	// ChildESN is the negotiated Extended Sequence Numbers choice for the IKE_AUTH
+	// piggybacked Child SA (RFC 7296 Section 3.3.2, RFC 4303 Section 3.3.3). Set by
+	// handleAuthResponse on the initiator (from SAr2) and by selectResponderESP on the
+	// responder (from SAi2, surviving across EAP rounds for buildAuthResponse).
+	ChildESN bool
+
 	// Negotiated Child SA parameters from IKE_AUTH piggybacked exchange.
 	ChildInboundSPI uint32 // our ESP SPI, sent in SAi2 as initiator and in SAr2 as responder
 	// ChildOutboundSPI is the peer's ESP SPI, which ze sends ESP on: the SPI of SAr2 as

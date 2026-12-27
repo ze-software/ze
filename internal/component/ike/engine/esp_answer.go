@@ -47,14 +47,16 @@ func noneOffered(accepted wire.Proposal) espNoneOffer {
 }
 
 // espAnswerWire encodes the ESP proposal of a RESPONSE: the suite p under the peer's own
-// Proposal Num, plus a NONE transform for each type the peer offered as NONE and the
-// suite leaves out.
+// Proposal Num, with exactly one Transform Type 5 reflecting the negotiated useESN choice,
+// plus a NONE transform for each optional type the peer offered as NONE and the suite
+// leaves out.
 //
 // RFC 7296 Section 2.7: "The accepted cryptographic suite MUST contain exactly one
 // transform of each type included in the proposal." A peer may offer an AEAD cipher with
 // one INTEG transform of value NONE (RFC 7634 Section 4), or name the Diffie-Hellman
-// group NONE. espProposalWire leaves both types out, which answers an offer that omitted
-// them and is one transform short for an offer that named them.
+// group NONE, or offer both ESN values [0, 1]. espProposalWire emits both ESN values for
+// ESNOptional offers, so this function pins the proposal's ESN mode to the single
+// negotiated value before encoding.
 //
 // A type the suite does fill keeps its one transform: a cipher with a separate integrity
 // algorithm answers that algorithm, and an exchange that runs a group answers the group,
@@ -63,7 +65,15 @@ func noneOffered(accepted wire.Proposal) espNoneOffer {
 // An offer never comes through here. RFC 7296 Section 1.2 has implementations "omit the
 // whole transform substructure instead of sending value NONE", which is what
 // espProposalWire does for the proposals ze sends as an initiator.
-func espAnswerWire(p ipsec.ESPProposal, spi uint32, number uint8, dh crypto.DHGroupID, none espNoneOffer) (wire.Proposal, error) {
+func espAnswerWire(p ipsec.ESPProposal, spi uint32, number uint8, dh crypto.DHGroupID, none espNoneOffer, useESN bool) (wire.Proposal, error) {
+	// RFC 7296 Section 2.7: "The accepted cryptographic suite MUST contain exactly one
+	// transform of each type included in the proposal."
+	// RFC 7296 Section 3.3.2: Transform Type 5 (ESN); value 0 = No ESN, value 1 = ESN.
+	if useESN {
+		p.ESN = ipsec.ESNRequired
+	} else {
+		p.ESN = ipsec.ESNDisabled
+	}
 	answer, err := espProposalWire(p, spi, number, dh)
 	if err != nil {
 		return wire.Proposal{}, err

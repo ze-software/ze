@@ -240,6 +240,12 @@ type ChildSA struct {
 	// the first Child SA this equals the IKE SA role (sa.IsInitiator).
 	LocalIsInitiator bool
 
+	// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+	// ESN records whether 64-bit Extended Sequence Numbers were negotiated for this
+	// Child SA (RFC 7296 Transform Type 5, value 1). Both inbound and outbound
+	// dataplane SAs receive this value so both peers' ICV computations agree.
+	ESN bool
+
 	// ESPInstalled records whether the initial install placed both states and every
 	// policy in the dataplane. It is immutable after publication: an installed Child
 	// still owns those resources even if a later replacement cannot restore a policy.
@@ -400,6 +406,7 @@ func createFirstChildSA(
 		selectorsLocalIsTSi: sa.IsInitiator,
 		mode:                mode,
 		localIsInitiator:    sa.IsInitiator,
+		esn:                 sa.ChildESN,
 	})
 	if err != nil {
 		keys.Clear()
@@ -568,6 +575,8 @@ func installChildDataplane(child, previous *ChildSA, prop ipsec.ESPProposal, dp 
 		AuthAlgo:  authAlgo,
 		AuthKey:   inInteg,
 		IsAEAD:    isAEAD,
+		// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+		ESN: child.ESN,
 	}
 
 	// RFC 4301 Sections 4.4.2 and 5.2: each state owns its complete directional
@@ -707,8 +716,10 @@ func installChildDataplane(child, previous *ChildSA, prop ipsec.ESPProposal, dp 
 		AuthAlgo: authAlgo,
 		AuthKey:  outInteg,
 		IsAEAD:   isAEAD,
-		Scope:    outboundScope,
-		Sel:      outboundSelector,
+		// RFC 4303 Section 3.3.3: 64-bit extended sequence number; high-order 32 bits not transmitted.
+		ESN:   child.ESN,
+		Scope: outboundScope,
+		Sel:   outboundSelector,
 	}
 	// RFC 4301 Section 8.1: the encapsulator applies the configured DF treatment to the
 	// tunnel header it emits. A transport-mode SA emits none, so it keeps the default.

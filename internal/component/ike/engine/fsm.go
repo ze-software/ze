@@ -1175,6 +1175,8 @@ func handleAuthResponse(sa *SA, msg *wire.Message, rawMsg []byte, _ *SATable, tr
 		// Child SA, the CREATE_CHILD_SA offer of each later rekey, and the
 		// accepted-offer check of its response.
 		sa.ESPGroup.Proposals = []ipsec.ESPProposal{offer.ESPConfig}
+		// RFC 4303 Section 2.2.1: negotiated ESN derives strictly from the verified SAr2.
+		sa.ChildESN = offer.ESPESN
 
 		// RFC 4303 Section 2.1: "The SPI value of zero (0) is reserved for local,
 		// implementation-specific use and MUST NOT be sent on the wire."

@@ -39,6 +39,8 @@ type childSpec struct {
 	// localIsInitiator is this node's role in THE EXCHANGE THAT KEYED the pair, which
 	// selects the ESP key halves (RFC 7296 Section 2.17), whatever its IKE SA role.
 	localIsInitiator bool
+	// esn is the negotiated Transform Type 5 selection (true for ESN ID 1, false for No-ESN ID 0).
+	esn bool
 }
 
 // newChildSA builds the Child SA one exchange negotiated, taking the tunnel endpoints,
@@ -111,6 +113,7 @@ func newChildSA(sa *SA, localAddr, remoteAddr string, spec *childSpec) (*ChildSA
 		NATDetected:         sa.NATDetected,
 		UDPEncap:            sa.NATDetected || sa.localPort == transport.NATTPort,
 		LocalIsInitiator:    spec.localIsInitiator,
+		ESN:                 spec.esn,
 	}
 	// RFC 3948 Section 2.1
 	if err := child.takeEncapPorts(sa); err != nil {
@@ -330,7 +333,7 @@ func selectNewChildESP(offer *wire.PayloadSA, espGroup ipsec.ESPGroup, group cry
 	offer = withUsableESPSPI(offer)
 	for i := range espGroup.Proposals {
 		our := espGroup.Proposals[i]
-		accepted, ok, err := matchOfferedESP(offer, our, espDHMatch{Want: group})
+		m, ok, err := matchOfferedESPWithESN(offer, our, espDHMatch{Want: group})
 		if err != nil {
 			return newChildESP{}, 0, err
 		}
@@ -339,19 +342,25 @@ func selectNewChildESP(offer *wire.PayloadSA, espGroup ipsec.ESPGroup, group cry
 		}
 		// Each proposal carries its own SPI (RFC 7296 Section 3.3.1), and ESP is sent on
 		// the SPI of the one accepted here. withUsableESPSPI left only usable ones.
-		outSPI, _ := espProposalSPI(accepted)
-		return newChildESP{proposal: our, none: noneOffered(accepted), outSPI: outSPI}, accepted.Number, nil
+		outSPI, _ := espProposalSPI(m.proposal)
+		return newChildESP{
+			proposal: our,
+			none:     noneOffered(m.proposal),
+			outSPI:   outSPI,
+			useESN:   m.useESN,
+		}, m.proposal.Number, nil
 	}
 	return newChildESP{}, 0, crypto.ErrNoProposalChosen
 }
 
 // newChildESP is the suite selectNewChildESP accepted: the configured proposal, the types
-// the peer's own proposal offered as NONE, which the answer carries (espAnswerWire), and
-// the SPI that proposal names, which ze sends ESP on.
+// the peer's own proposal offered as NONE, which the answer carries (espAnswerWire), the
+// SPI that proposal names, and the negotiated ESN choice.
 type newChildESP struct {
 	proposal ipsec.ESPProposal
 	none     espNoneOffer
 	outSPI   uint32
+	useESN   bool
 }
 
 // respondNewChild answers a peer CREATE_CHILD_SA request for a new Child SA on a
@@ -423,8 +432,9 @@ func respondNewChild(sa *SA, inner []wire.PayloadEntry, espGroup ipsec.ESPGroup,
 	}
 	// The answer is encoded before anything is keyed or installed, so a proposal that
 	// cannot be encoded leaves no Child SA behind. It carries every type the peer's
-	// proposal included, NONE for a type offered as NONE (RFC 7296 Section 2.7).
-	answer, err := espAnswerWire(prop, inSPI, proposalNum, group, selected.none)
+	// proposal included, NONE for a type offered as NONE, and the single negotiated
+	// ESN transform (RFC 7296 Section 2.7).
+	answer, err := espAnswerWire(prop, inSPI, proposalNum, group, selected.none, selected.useESN)
 	if err != nil {
 		return nil, nil, fmt.Errorf("new Child SA request: %w", err)
 	}
@@ -450,6 +460,7 @@ func respondNewChild(sa *SA, inner []wire.PayloadEntry, espGroup ipsec.ESPGroup,
 		selectorsLocalIsTSi: false,
 		mode:                mode,
 		localIsInitiator:    false,
+		esn:                 selected.useESN,
 	})
 	if err != nil {
 		keys.Clear()
@@ -1238,6 +1249,7 @@ func applyChildCreateResponse(sa *SA, pending *pendingRekey, inner []wire.Payloa
 		selectorsLocalIsTSi: true,
 		mode:                mode,
 		localIsInitiator:    true,
+		esn:                 offer.ESPESN,
 	})
 	if err != nil {
 		keys.Clear()

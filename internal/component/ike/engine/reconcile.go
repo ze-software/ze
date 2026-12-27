@@ -539,8 +539,10 @@ type PeerInfo struct {
 	ChildUDPEncap bool
 	// ChildOutboundUDPEncap is the form installed for packets this node sends.
 	ChildOutboundUDPEncap bool
-	TSLocal               string
-	TSRemote              string
+	// ChildESN is ChildSA.ESN: whether the installed Child SA uses 64-bit Extended Sequence Numbers.
+	ChildESN bool
+	TSLocal  string
+	TSRemote string
 	// ESPEncryption and ESPIntegrity name the NEGOTIATED transforms for display. The
 	// three typed fields beside them are the same transforms as the RFC 7296 Section
 	// 3.3.2 transform ids and the key length, for a reader that derives from the
@@ -598,6 +600,7 @@ func (ps *PeerSession) Info() PeerInfo {
 		info.ChildOutSPI = child.OutboundSPI
 		info.ChildIfID = child.IfID
 		info.ChildMode = child.Mode
+		info.ChildESN = child.ESN
 		if child.TSLocal != nil {
 			info.TSLocal = child.TSLocal.String()
 		}
