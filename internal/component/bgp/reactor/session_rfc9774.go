@@ -95,7 +95,7 @@ func (s *Session) writeUpdateAsWithdrawal(body []byte) error {
 		s.doctorPeer.asSetWithdrawn.Add(uint64(routes)) //nolint:gosec // The parsed NLRI count is nonnegative.
 	}
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.asSetWithdrawn.Add(float64(routes))
+		s.prefixMetrics.asSetWithdrawn.With(s.networkInstanceLabel()).Add(float64(routes))
 	}
 	if emit, suppressed := s.asSetSendLog.allow(s.clock.Now().UnixNano()); emit {
 		sessionLogger().Warn(asSetSendPhrase,

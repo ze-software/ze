@@ -63,9 +63,9 @@ func TestWriteUpdateBodySendsBridgeOriginatedSet(t *testing.T) {
 		assert.Equal(t, prefix, sections.NLRI(bodies[0]))
 		assert.True(t, bytes.Contains(sections.Attrs(bodies[0]), setPath), "AS_SET segment must survive on wire")
 
-		counter := registry.counters[bridgeASSetWithdrawnMetric]
-		require.NotNil(t, counter)
-		assert.Equal(t, float64(0), counter.Value(), "exempted bridge route must not increment withdrawn counter")
+		vec := registry.counterVec(bridgeASSetWithdrawnMetric)
+		require.NotNil(t, vec)
+		assert.Nil(t, vec.get("default"), "exempted bridge route must not increment withdrawn counter")
 	})
 
 	t.Run("AnnounceNLRIBatch with AllowASSet preserves multi-segment AS_SET on wire", func(t *testing.T) {
@@ -168,7 +168,7 @@ func TestWriteUpdateBodyWithdrawsOtherSet(t *testing.T) {
 		bodies := rfc9774SentBodies(t, conn.written())
 		require.Len(t, bodies, 2)
 		assert.Equal(t, makeUpdateBody(prefix, nil, nil), bodies[1], "unexempted AS_SET must leave as a withdrawal")
-		assert.Equal(t, float64(1), registry.counters[bridgeASSetWithdrawnMetric].Value())
+		assert.Equal(t, float64(1), registry.counterVec(bridgeASSetWithdrawnMetric).get("default").Value())
 	})
 
 	t.Run("relayed non-originated fwdItem cannot use allowASSet exemption", func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestWriteUpdateBodyWithdrawsOtherSet(t *testing.T) {
 			require.NoError(t, parseErr)
 			assert.Empty(t, sections.NLRI(body), "relayed route must never advertise an AS_SET")
 		}
-		assert.Equal(t, float64(1), registry.counters[bridgeASSetWithdrawnMetric].Value())
+		assert.Equal(t, float64(1), registry.counterVec(bridgeASSetWithdrawnMetric).get("default").Value())
 	})
 
 	t.Run("AnnounceNLRIBatch with AllowASSet false withdraws set and sends clean twin", func(t *testing.T) {
@@ -244,6 +244,6 @@ func TestWriteUpdateBodyWithdrawsOtherSet(t *testing.T) {
 		}
 		require.Len(t, advertised, 1, "only the clean twin batch may be advertised")
 		assert.Equal(t, []byte{24, 10, 97, 75}, advertised[0])
-		assert.Equal(t, float64(1), registry.counters[bridgeASSetWithdrawnMetric].Value())
+		assert.Equal(t, float64(1), registry.counterVec(bridgeASSetWithdrawnMetric).get("default").Value())
 	})
 }

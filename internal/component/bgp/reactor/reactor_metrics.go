@@ -122,7 +122,7 @@ type reactorMetrics struct {
 	// an AS_SET or AS_CONFED_SET, written to the peer as withdrawals instead
 	// (session_rfc9774.go). The guard is not configurable, so this counter and the
 	// rate-limited warning are the only places an operator sees it.
-	asSetWithdrawn metrics.Counter
+	asSetWithdrawn metrics.CounterVec // labels: network_instance
 
 	// Route-server control communities a client sent, as the rebuilt UPDATE a
 	// client is written applies them (recordRSCommunityEdits).
@@ -247,9 +247,10 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		adjOutHeldForRIB: reg.CounterVec("ze_bgp_adj_rib_out_held_for_rib_total",
 			"Direct route withdrawals held back from a peer because the RIB's selected route holds the prefix.", []string{metricLabelPeer, metricLabelNetworkInstance}),
 
-		asSetWithdrawn: reg.Counter(
+		asSetWithdrawn: reg.CounterVec(
 			"ze_bgp_as_set_withdrawn_total",
 			"Routes written as withdrawals because their AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET (RFC 9774 Section 3).",
+			[]string{metricLabelNetworkInstance},
 		),
 
 		rsPrependApplied: reg.CounterVec(
@@ -513,6 +514,7 @@ func (m *reactorMetrics) deleteInstanceSeries(instance string) {
 	m.peersConfigured.Delete(instLabel)
 	m.peersAddedTotal.Delete(instLabel)
 	m.peersRemovedTotal.Delete(instLabel)
+	m.asSetWithdrawn.Delete(instLabel)
 	m.rsPrependApplied.Delete(instLabel)
 	m.rsLargeControlStripped.Delete(instLabel)
 }

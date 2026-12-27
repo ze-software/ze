@@ -23,12 +23,17 @@ import (
 // multi-hop peer in VRF red joins the VRF red BFD session instead of landing in
 // the default VRF or another VRF.
 //
-// VALIDATES: a BGP multi-hop peer in network instance red produces an
-// api.SessionRequest carrying VRF="red" and Mode=MultiHop, whose canonical key
-// matches a pinned VRF red multi-hop session and differs from VRF blue and the
-// default instance (RFC5882-4.4-1 tag added once gomu generates its mutant
-// report on Linux).
-// PREVENTS: omitting applyBFDRequestVRF and landing VRF peers in the default VRF.
+// RFC requirement: RFC5882-4.4-1 positive -- "If multiple control protocols
+// wish to establish BFD sessions with the same remote system for the same data
+// protocol, all MUST share a single BFD session" (RFC 5882 sec 4.4). A BGP
+// multi-hop peer in network instance red produces an api.SessionRequest carrying
+// VRF="red" and Mode=MultiHop, whose canonical key matches a pinned VRF red
+// multi-hop session and differs from VRF blue and the default instance.
+//
+// MUTATION: omit req.VRF = canonicalInstance(s.NetworkInstance) in
+// applyBFDRequestVRF and the BGP peer's request lands in the default VRF ("")
+// instead of VRF "red", breaking session sharing in VRF red and making this
+// test fail.
 func TestMultiHopClientsInAVRFShareOneSession(t *testing.T) {
 	peerAddr := netip.MustParseAddr("203.0.113.9")
 

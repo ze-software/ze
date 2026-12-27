@@ -101,6 +101,17 @@
   {
     "rid": "RFC5882-4.4-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc5882_vrf_bfd_test.go::TestMultiHopClientsInAVRFShareOneSession",
+    "unit-sha": "2c7bb16515bcfdc3",
+    "claim-sha": "7c8dcc34516b3397",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_bfd_vrf.go::applyBFDRequestVRF",
+    "producer-sha": "da82381ff2662c6a",
+    "break": "line 12: \"s == nil\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC5882-4.4-1",
+    "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc5882_shared_key_test.go::TestOSPFNeighborRequestReachesTheSharedKey",
     "unit-sha": "0c6d0e3afcdd783b",
     "claim-sha": "136f3a0888189201",

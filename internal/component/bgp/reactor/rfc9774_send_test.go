@@ -78,7 +78,7 @@ func TestRFC9774SendASSetWrittenAsWithdrawal(t *testing.T) {
 				require.NoError(t, err)
 				assert.Empty(t, sections.NLRI(body), "the set routes must not be announced: %x", body)
 			}
-			counter := registry.counters["ze_bgp_as_set_withdrawn_total"]
+			counter := registry.counterVec("ze_bgp_as_set_withdrawn_total").get("default")
 			require.NotNil(t, counter, "ze_bgp_as_set_withdrawn_total is registered")
 			assert.Equal(t, float64(2), counter.Value(), "the counter grows by the route count (AC-9)")
 		})
@@ -282,7 +282,7 @@ func TestRFC9774SendGroupedStaticRoutesKeepCleanTwin(t *testing.T) {
 		}
 	}
 	assert.Equal(t, [][]byte{cleanNLRI}, announced, "only the clean route is advertised, alone; %x is not", setNLRI)
-	counter := registry.counters["ze_bgp_as_set_withdrawn_total"]
+	counter := registry.counterVec("ze_bgp_as_set_withdrawn_total").get("default")
 	require.NotNil(t, counter, "ze_bgp_as_set_withdrawn_total is registered")
 	assert.Equal(t, float64(1), counter.Value(), "the send guard withdraws the AS_SET route alone")
 }
