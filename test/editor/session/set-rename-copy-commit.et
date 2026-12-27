@@ -1,0 +1,47 @@
+# Test: an entry that set alone created is renamed and copied before the commit
+# VALIDATES: set a leaf of a new interface, save, rename the interface, copy it,
+#            then commit: both names hold the leaf and the first name is gone
+# PREVENTS: the rename or the copy being replayed before the entry exists, which
+#           refused the commit
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=set interface dummy alpha description created
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=status:contains=saved
+input=type:text=rename interface dummy alpha to bravo
+input=enter
+expect=error:none
+input=type:text=copy interface dummy bravo to charlie
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=set interface dummy bravo description created
+expect=key:path=file/active/test.conf:contains=set interface dummy charlie description created
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+restart=editor
+expect=content:contains=untouched
+expect=content:contains=bravo
+expect=content:contains=charlie
+expect=content:not-contains=alpha

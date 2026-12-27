@@ -575,6 +575,21 @@ existing ancestors are retained.
 <!-- source: internal/component/cli/editor_draft.go -- writeThroughCreate -->
 <!-- source: internal/component/cli/editor_create_entry.go -- pruneDiscardedCreations -->
 
+You can delete a list entry, a container or a whole list and then set parts of
+it again. The commit replaces the committed content with what you set after the
+delete, however many times you save in between. Discarding the deleted path
+brings the committed content back whole. After the delete you can also rename or
+copy another entry to the deleted name. The commit then puts that entry in place
+of the committed one.
+Discarding a saved rename or copy removes the new name and brings the old one
+back.
+<!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, restoreDeletedNodes, restoreMovedEntries -->
+
+An entry you created with `set` alone can be renamed or copied before you commit
+it, saved or not. `show | changes` then lists its creation as one more change,
+`set <entry path>`.
+<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation -->
+
 Saving an entry before renaming it does not leave a second, unowned copy at
 the old name. Copying an entry retains this session's pending leaf edits,
 including edits already saved to the draft, without copying another session's

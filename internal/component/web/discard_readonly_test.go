@@ -5,6 +5,7 @@ package web
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,11 +98,14 @@ func TestDiscardAuditSnapshotFollowsSavedRename(t *testing.T) {
 // TestDiscardAuditSnapshotStorageFailuresRemainErrors injects failures only in
 // the guarded snapshot, including its final release, while a cached editor is
 // available. Each failure must refuse the detail, preserve all bytes, and leave
-// the actual guard released so a repaired snapshot can complete.
+// the actual guard released so a repaired snapshot can complete. The renamed
+// group is a committed one: the snapshot lists the other sessions' files only to
+// replay a move, and renaming a group this session created replays none.
 func TestDiscardAuditSnapshotStorageFailuresRemainErrors(t *testing.T) {
+	committed := strings.Replace(windowCommittedConfig, "bgp {\n", "bgp {\n\tgroup saved {\n\t\tdescription committed-owner\n\t}\n", 1)
 	for _, stage := range []string{"draft", "change", "list", "release"} {
 		t.Run(stage, func(t *testing.T) {
-			mgr, _ := newPromotingEditorManagerOver(t, windowCommittedConfig)
+			mgr, _ := newPromotingEditorManagerOver(t, committed)
 			require.NoError(t, mgr.SetValue("alice", []string{"bgp", "group", "saved"}, "description", "saved-owner"))
 			us, err := mgr.GetOrCreate("alice")
 			require.NoError(t, err)

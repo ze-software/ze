@@ -517,7 +517,8 @@ func dropSessionMemberOps(ops []config.StructuralOp, sessionID string, path []st
 // a member delete after the rename finds and drops the ops naming that
 // member, which it could not while they kept the old path. On replay a
 // rebased op meets no list before the rename, so it waits for the entries
-// (memberOpWaitsForEntries), which run after the rename.
+// (memberOpWaitsForEntries), which run after the rename. An op from before the
+// session deleted oldPath stays there: that entry is not the one renamed.
 func rebaseSessionMemberOps(schema *config.Schema, ops []config.StructuralOp, rename config.StructuralOp) error {
 	source, err := structuralEntryTokens(schema, rename, rename.OldKey)
 	if err != nil {
@@ -527,7 +528,11 @@ func rebaseSessionMemberOps(schema *config.Schema, ops []config.StructuralOp, re
 	if err != nil {
 		return err
 	}
-	for i := range ops {
+	start, err := entryStart(schema, ops, source, rename.SessionKey())
+	if err != nil {
+		return err
+	}
+	for i := start; i < len(ops); i++ {
 		if !isMemberOp(ops[i]) || ops[i].SessionKey() != rename.SessionKey() {
 			continue
 		}
@@ -541,6 +546,7 @@ func rebaseSessionMemberOps(schema *config.Schema, ops []config.StructuralOp, re
 
 // copySessionMemberOps records the copy-time member program independently of
 // its source. Subsequent source rebases and deletes must not change this copy.
+// An operation from before the source was deleted belongs to an earlier entry.
 func copySessionMemberOps(schema *config.Schema, ops []config.StructuralOp, copyOp config.StructuralOp) ([]config.StructuralOp, error) {
 	source, err := structuralEntryTokens(schema, copyOp, copyOp.OldKey)
 	if err != nil {
@@ -550,8 +556,12 @@ func copySessionMemberOps(schema *config.Schema, ops []config.StructuralOp, copy
 	if err != nil {
 		return nil, err
 	}
+	start, err := entryStart(schema, ops, source, copyOp.SessionKey())
+	if err != nil {
+		return nil, err
+	}
 	var copied []config.StructuralOp
-	for i := range ops {
+	for i := start; i < len(ops); i++ {
 		op := ops[i] // A working copy: the body rewrites its parent path before appending it.
 		if !isMemberOp(op) || op.SessionKey() != copyOp.SessionKey() {
 			continue

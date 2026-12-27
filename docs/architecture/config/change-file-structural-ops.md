@@ -8,8 +8,9 @@ change file. It is not decomposed into leaf deletes and creates.
 A leaf or path activation whose target is created by pending assignments waits
 until those assignments are applied. Later activations of the same address
 keep their recorded order. The first missing ancestor is checked against the
-editor's original committed view: an ancestor that existed there is still a
-stale removal and is refused, so replay cannot resurrect another operator's
+editor's original committed view with the session's own deletions and moves
+applied: an ancestor that exists there is still a stale removal and is refused,
+so replay cannot resurrect another operator's
 deleted entry. Saved assignments and their metadata remain in the draft; the
 per-user change file retains the structural activation program.
 <!-- source: internal/component/cli/editor_draft.go -- applyReplayOpsAroundEntries, activationTargetPath, activationTargetWasNew, SaveDraft -->
@@ -34,7 +35,7 @@ it using the ordering above:
 
 | Line | Recorded by | Pending change |
 |------|-------------|----------------|
-| `create-entry <entry path>` | creating an entry or loading a new entry | `set <entry path>` |
+| `create-entry <entry path>` | creating an entry, loading a new entry, or renaming or copying one that `set` alone created | `set <entry path>` |
 | `copy-entry <parent> <list> <source> to <target>` | `copy` | `copy <source path> to <target path>` |
 | `deactivate-leaf <parent> <leaf>` | `deactivate` on a leaf | `deactivate <path>` |
 | `activate-leaf <parent> <leaf>` | `activate` on a leaf | `activate <path>` |
@@ -47,6 +48,17 @@ conflict, because the kinds differ even though neither carries a value. A
 toggle that finds its node already in the asked state applies as a no-op, so a
 replayed draft does not fail.
 <!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict -->
+
+An entry that `set` alone created has no `create-entry` record, and needs none
+while only its leaves are replayed. A rename or a copy is replayed before the
+leaves, so recording one first adds the missing `create-entry` for its source.
+The record goes after the last operation that removed the entry and ahead of the
+first later one that names it, so an entry deleted and set again is covered. An
+entry gets no record when the recorded operations already produce it from the
+committed configuration, when this session holds no change under it (another
+session's saved entry stays that session's), or when the session opened with it
+and another commit removed it since, which stays a stale conflict.
+<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex -->
 
 An entry with no leaf values still needs an owner. `create-entry` retains that
 intent in the user's change file across draft saves and candidate staging; a
@@ -65,8 +77,10 @@ default key leaves and key-pair order.
 An entry's complete map key is one identity boundary, so a multi-key sibling
 cannot be mistaken for an ancestor merely because its text has the same prefix.
 
-The replay plan normalizes renames and copies of explicitly created entries
-without changing the recorded intent. Creating, copying and then renaming an
+The replay plan normalizes renames and copies of entries with a creation record
+without changing the recorded intent. Operations up to the last deletion of the
+source keep their address, so a deletion recorded for a committed entry never
+follows the rename of the entry that replaced it. Creating, copying and then renaming an
 entry can therefore be saved repeatedly without recreating a move's source or
 losing a copy's source dependency. The complete ordered descendant program,
 including deletions and toggles, follows an ancestor rename or copy; replay
@@ -81,7 +95,9 @@ implicitly materialized parent never hides another session's deletion.
 The stale-rename scan follows prior entry-address operations on a copy of the
 committed tree. A rename may therefore consume an earlier copy's destination,
 while that copy still requires its original source and an unused destination.
-A foreign entry at the rename's destination is still refused. Explicit creations
+A foreign entry at the rename's destination is still refused. A destination the
+session itself deleted or renamed away earlier is free, also for an entry the
+session created. Explicit creations
 are handled by the creation plan; the scan never invents implicit ancestors.
 Within a creation program, committed replay collapses an existing entry's
 rename chain to its original source and final destination. Stale checks still
@@ -99,6 +115,8 @@ may have created a new entry there. Already materialized copies retain their
 earlier snapshot. A failed listing or read of the ownership records refuses
 replay; it never means that an address has no independent owner. This needs no
 saved replay cursor or new change-file syntax.
+A rename whose entry is gone from the draft, and which a later deletion of the
+same program covers, has nothing left to do and is skipped.
 <!-- source: internal/component/cli/editor_create_entry.go -- prepareDraftReplay, materializedEntrySource, entryHasIndependentOwner, copyBeforeRenames -->
 
 Stored CLI editors retain the shared materialized draft after a save or a
@@ -144,7 +162,8 @@ superseded sources, and implicitly created list-entry ancestors. Historical
 materializations remain eligible for pruning even when a later unsaved delete
 has removed their live creation intent; discard cannot resurrect a saved entry.
 It prunes otherwise unowned draft entries before consuming change-file ownership, so
-failed pruning can be retried. Committed entries and entries still owned by
+failed pruning can be retried. A failed listing of the change files refuses the
+save or discard; it never means that nobody else owns an entry. Committed entries and entries still owned by
 other pending edits survive. Per-user ownership replacement uses the
 config-scoped user identity, since storage listings and callers may spell the
 same file as a storage key or an absolute path. Staging a candidate does not
@@ -185,7 +204,8 @@ ownership. It also records the ordered member-operation program at the copy's
 address, independently of subsequent source rebasing or member deletion.
 A copied edit carries no previous value: the committed config holds
 nothing at the target, so keeping the source's previous value would read as
-stale at commit.
+stale at commit. When the session deleted or renamed away the target first, the
+committed config still holds it, and the copied edit records that value.
 <!-- source: internal/component/cli/editor_draft.go -- writeThroughCopy, copyPendingListEntry -->
 <!-- source: internal/component/cli/editor_leaflist.go -- copySessionMemberOps -->
 
@@ -202,13 +222,40 @@ unchanged.
 A user's change file can hold intent from several editing sessions. Saving one
 session moves only its leaf entries into the draft and retains its structural
 ops for commit. Other sessions' entries and ops remain owned by those sessions.
+
+A leaf entry at or under a path that the session deleted is written to the draft
+and also stays in the change file until publication. The delete is replayed at
+every save, and each commit begins with a save, so the second replay runs on a
+draft that already holds what the session set after the delete. Replayed alone,
+it would remove those leaves. This holds for the deletion of a list entry, a
+container and a whole list, at the recorded path and at the path a later rename
+gave it. A later rename of an entry made after the deletion does not move the
+deletion. A rename can also bring assignments under a deletion after a save
+consumed them at the old name. The next save writes them back to the change
+file, whole leaf by whole leaf. The inventory and the review identify a change by session, kind, path
+and member, so a leaf held in both files is one change. Publication and discard
+remove both copies.
+When a replayed delete removes a node that its session set again, the saved
+leaves of other sessions below that node are replayed too, with their owners.
+They stay pending and stay out of the deleting session's commit. A delete with
+nothing set after it still removes them from the draft.
+A delete takes the session's own assignments and earlier member operations
+below the node with it, so a later rename or copy of an entry made there again
+does not carry them.
+<!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, retainUnderDelete, dropDeletedAssignments, entryStart, otherOwnersUnderDelete -->
+<!-- source: internal/component/cli/editor_session_cleanup.go -- consumeChangeEntriesOf -->
+
 Accepted publication consumes only the committing session, on both the direct
 and staged-candidate paths. A failed cleanup is reported beside the commit that
 applied; it does not turn that publication into a refusal.
 Explicit discard also removes matching saved leaf metadata. Each affected leaf
 is restored from committed configuration, then its surviving saved owners are
 replayed in their stored order, so discarded values cannot remain unowned in the
-shared materialization or override another owner's saved value. The saved draft
+shared materialization or override another owner's saved value. Discarding a
+saved delete puts the whole committed node back in the draft, children nobody
+assigned included, and then replays the owners left below it. Discarding a
+saved rename or copy of a committed entry removes the new name, puts the entry
+back under its old one, and replays the owners left below both. The saved draft
 is written before the change-file records are consumed. Both full and path
 discard select the current session; another origin under the same account keeps
 its ownership.
@@ -216,6 +263,7 @@ A failed saved cleanup preserves its cause in a typed operator error, tells the
 operator to keep pending files and retry after repairing the reported problem,
 and names `run show doctor` as the next check in either configuration editor.
 <!-- source: internal/component/cli/editor_discard_saved.go -- discardSavedSessionPath, discardSavedFailure -->
+<!-- source: internal/component/cli/editor_saved_delete.go -- restoreDeletedNodes, restoreMovedEntries -->
 The cleanup warning keeps the cause and tells the operator to keep the session
 files, review retained changes with `show | changes all`, and repair the reported
 failure. Repeating the commit or discarding shared files is not a recovery step:

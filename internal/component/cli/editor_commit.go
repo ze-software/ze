@@ -573,7 +573,7 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		// The CLI retains its explicit escape from a corrupt change file.
 		// Browser callers refuse the unreadable audit snapshot before this
 		// point. Unknown ownership cannot be selectively retained here.
-		if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix); err != nil {
+		if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix, nil); err != nil {
 			return fmt.Errorf("discard saved changes: %w", err)
 		}
 		if err := guard.Remove(changePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -582,7 +582,7 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 		return e.reloadSessionView(guard)
 	}
 
-	if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix); err != nil {
+	if _, err := e.discardSavedSessionPath(guard, e.session.ID, pathPrefix, beforeOps); err != nil {
 		return fmt.Errorf("discard saved changes: %w", err)
 	}
 
@@ -696,7 +696,7 @@ func (e *Editor) reloadSessionView(guard storage.WriteGuard) error {
 	if err != nil {
 		return err
 	}
-	replay, err := e.prepareDraftReplay(guard, baseTree, baseMeta, changeOps)
+	replay, err := e.prepareDraftReplay(guard, baseTree, baseMeta, changeOps, e.allSessionEntries(changeMeta))
 	if err != nil {
 		return fmt.Errorf("reload prepare replay: %w", err)
 	}
@@ -1017,7 +1017,7 @@ func structuralOpUnderDiscard(schema *config.Schema, op config.StructuralOp, pat
 // sessions of the same account share the file and keep theirs. The caller
 // MUST hold guard, and tree, meta and ops MUST be changePath as read under it.
 func (e *Editor) dropChangeFileSession(guard storage.WriteGuard, sessionID, changePath string, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) error {
-	if err := e.consumeChangeEntriesOf(tree, meta, sessionID); err != nil {
+	if err := e.consumeChangeEntriesOf(tree, meta, sessionID, nil); err != nil {
 		return fmt.Errorf("discard session entries: %w", err)
 	}
 	kept := slices.DeleteFunc(slices.Clone(ops), func(op config.StructuralOp) bool {
@@ -1090,7 +1090,7 @@ func (e *Editor) DiscardOtherSession(sessionID string) error {
 	}
 	// The draft is read even when the change file holds the session: a session
 	// that saved keeps its saved changes there. A false answer wrote nothing.
-	saved, err := e.discardSavedSessionPath(guard, sessionID, "")
+	saved, err := e.discardSavedSessionPath(guard, sessionID, "", ops)
 	if err != nil {
 		return fmt.Errorf("discard session %s: %w", sessionID, err)
 	}

@@ -1,0 +1,46 @@
+# Test: a deleted entry that is set again keeps the new setting through a save
+# VALIDATES: delete a committed interface, set one leaf of it again, save, then
+#            commit: the interface holds the new leaf and nothing from before
+# PREVENTS: the commit's own save replaying the delete over the saved leaf, which
+#           committed a configuration without the interface
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; }
+	dummy target { description original; mtu 1400; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=delete interface dummy target
+input=enter
+expect=error:none
+input=type:text=set interface dummy target description replaced
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=status:contains=saved
+expect=key:path=file/active/test.conf.draft:contains=replaced
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf.change.thomas:absent
+
+# The committed file keeps earlier values as history lines, so the absences are
+# proven by what a fresh editor reads back from it.
+restart=editor
+expect=content:contains=untouched
+expect=content:contains=replaced
+expect=content:not-contains=original
+expect=content:not-contains=1400

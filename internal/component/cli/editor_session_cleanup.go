@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- session-owned consumption.
 // Related: editor_draft.go -- saving moves only the current session's leaves.
+// Related: editor_saved_delete.go -- the leaves a save leaves behind.
 // Related: editor_commit.go -- accepted publication consumes its structural ops too.
 
 package cli
@@ -26,20 +27,26 @@ func sessionCleanupWarning(err error) *opererr.Error {
 		"show | changes all")
 }
 
-// consumeSessionChangeEntries removes the current session's leaves from a
+// consumeSessionChangeEntries removes every leaf of the current session from a
 // parsed sparse change file (consumeChangeEntriesOf).
 func (e *Editor) consumeSessionChangeEntries(tree *config.Tree, meta *config.MetaTree) error {
-	return e.consumeChangeEntriesOf(tree, meta, e.session.ID)
+	return e.consumeChangeEntriesOf(tree, meta, e.session.ID, nil)
 }
 
 // consumeChangeEntriesOf removes the leaves of sessionID from a parsed sparse
 // change file. Rebuild each affected leaf from its surviving metadata using
 // the normal entry producer: another session can own another value or member
 // at that same path. The caller MUST hold the config guard.
+// keep, when not nil, answers true for a leaf that stays with its owner, value
+// and stored secret unchanged: SaveDraft keeps what a recorded delete removes
+// again at the next replay (assignmentsUnderDelete). Publication and discard
+// end the session's operations too, so they pass nil and nothing stays.
 // Loops are bounded by the parsed change file's entries and members.
-func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree, sessionID string) error {
+func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree, sessionID string, keep func(config.EditTokens) (bool, error)) error {
 	entries := meta.SessionEntriesOrdered(e.schema, sessionID, tree)
-	meta.RemoveSession(sessionID)
+	if keep == nil {
+		meta.RemoveSession(sessionID)
+	}
 	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		key := entry.Path.String()
@@ -50,6 +57,18 @@ func (e *Editor) consumeChangeEntriesOf(tree *config.Tree, meta *config.MetaTree
 		parts := entry.Path
 		leaf := parts[len(parts)-1]
 		parent := parts[:len(parts)-1]
+		if keep != nil {
+			stays, err := keep(parts)
+			if err != nil {
+				return err
+			}
+			if stays {
+				continue
+			}
+			if owned := walkMetaReadOnly(meta, e.schema, parent); owned != nil {
+				owned.RemoveSessionEntry(leaf, sessionID)
+			}
+		}
 		target, err := e.walkOrCreateIn(tree, parent)
 		if err != nil {
 			return err

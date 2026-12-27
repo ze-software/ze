@@ -85,8 +85,9 @@ func (e *Editor) discardOverridden(guard storage.WriteGuard, overlaps []liveOver
 // discardUserChanges removes the overridden changes from wherever the owner
 // holds them, then appends one notice line per change it removed: the
 // conflict path and who forced. A pending change lives in the owner's change
-// file until the owner saves, and in the shared draft after (SaveDraft), so
-// both are rewritten; a notice for a change found in neither would be false.
+// file until the owner saves, and in the shared draft after (SaveDraft). One
+// saved under the owner's own delete is in both. So both are rewritten; a notice
+// for a change found in neither would be false.
 // The owner's editor rebuilds its working tree from the rewritten files when
 // it reads the notice (TakeDiscardNotice).
 func (e *Editor) discardUserChanges(guard storage.WriteGuard, user string, owned []liveOverlap) error {

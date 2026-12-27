@@ -1020,10 +1020,13 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 		changeTarget.RemoveListEntry(listName, key)
 	}
 
+	e.dropDeletedAssignments(changeMeta, op)
+
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return err
 	}
 	target.RemoveListEntry(listName, key)
+	e.dropDeletedAssignments(e.meta, op)
 
 	e.dirty.Store(true)
 	e.draftSaved = false
@@ -1112,10 +1115,13 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 		remove(changeTarget, name)
 	}
 
+	e.dropDeletedAssignments(changeMeta, op)
+
 	if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
 		return err
 	}
 	remove(target, name)
+	e.dropDeletedAssignments(e.meta, op)
 
 	e.dirty.Store(true)
 	e.draftSaved = false

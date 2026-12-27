@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- saved discard ownership.
 // Related: editor_commit.go -- guarded discard before consuming change records.
 // Related: editor_discard_path.go -- complete committed leaf restoration.
+// Related: editor_saved_delete.go -- committed restoration of a deleted node.
 
 package cli
 
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -19,8 +21,12 @@ import (
 // prefix: false means it wrote nothing. The caller MUST hold the configuration
 // guard. Whole and path discard select that one session, preserving the other
 // owners of the same account; `discard session` names another session.
-// All loops are bounded by the parsed draft's saved entries.
-func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, prefix string) (bool, error) {
+// ops are the operations of that session's change file. A saved delete removed
+// its node from the draft, so discarding the delete puts the committed node back.
+// A saved rename or copy of a committed entry left the new name in the draft, so
+// discarding it removes that name and puts the old one back.
+// All loops are bounded by the parsed draft's saved entries and by ops.
+func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, prefix string, ops []config.StructuralOp) (bool, error) {
 	path := DraftPath(e.originalPath)
 	data, err := guard.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -54,7 +60,10 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, pr
 			affected[parts.String()] = parts
 		}
 	}
-	if len(affected) == 0 {
+	reshapes := slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
+		return op.SessionKey() == sessionID && (deletesNode(op) || movesEntry(op))
+	})
+	if len(affected) == 0 && !reshapes {
 		return false, nil
 	}
 	committedData, err := storage.ReadActiveConfigWithGuard(e.store, guard, e.originalPath)
@@ -65,7 +74,21 @@ func (e *Editor) discardSavedSessionPath(guard storage.WriteGuard, sessionID, pr
 	if err != nil {
 		return false, discardSavedFailure(err)
 	}
+	restored, err := e.restoreDeletedNodes(tree, committed, meta, ops, sessionID, prefix)
+	if err != nil {
+		return false, discardSavedFailure(err)
+	}
+	if len(affected) == 0 && len(restored) == 0 {
+		return false, nil
+	}
 	for _, parts := range affected {
+		complete, err := e.underAny(parts, restored)
+		if err != nil {
+			return false, discardSavedFailure(err)
+		}
+		if complete {
+			continue // The whole committed node is back, this leaf with it.
+		}
 		parent := parts[:len(parts)-1]
 		leaf := parts[len(parts)-1]
 		target, err := e.walkOrCreateIn(tree, parent)

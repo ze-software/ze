@@ -71,21 +71,31 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 				}
 			}
 		}
-		creation := -1
+		// Operations up to the last deletion of the source, or of an ancestor,
+		// acted on an earlier entry of that name. They keep their address: moved
+		// along, that deletion would spare the entry it was recorded for.
+		creation, current := -1, 0
 		for i := range plan.ops {
 			previous := &plan.ops[i]
 			if previous.Type == config.StructuralOpCreateEntry && previous.SourcePath(schema) == source {
 				creation = i
 			}
-			if previous.Type == config.StructuralOpDeleteEntry && previous.SourcePath(schema) == source {
-				creation = -1
+			if !deletesNode(*previous) {
+				continue
+			}
+			removed, err := config.EditPathHasPrefix(schema, source, previous.SourcePath(schema))
+			if err != nil {
+				continue // A deletion the schema cannot address removes no node.
+			}
+			if removed {
+				creation, current = -1, i+1
 			}
 		}
 		if op.Type == config.StructuralOpCopyEntry {
 			// Replay the complete copied program at copy time, after any
 			// earlier deletion of the destination. Positioning is separate.
 			// A deleted and recreated source retains only its latest program.
-			start := max(creation, 0)
+			start := max(creation, current)
 			var copied []config.StructuralOp
 			for i := start; i < len(plan.ops); i++ {
 				previous := &plan.ops[i]
@@ -126,6 +136,10 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 		kept := plan.ops[:0]
 		for i := range plan.ops {
 			previous := &plan.ops[i]
+			if i < current {
+				kept = append(kept, *previous)
+				continue
+			}
 			within, err := config.EditPathHasPrefix(schema, previous.SourcePath(schema), source)
 			if err != nil {
 				return creationPlan{}, err
@@ -151,6 +165,9 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 			merged := false
 			for i := range plan.ops {
 				previous := &plan.ops[i]
+				if i < current {
+					continue // That rename made the entry a later deletion removed.
+				}
 				if previous.Type != config.StructuralOpRename || previous.SessionKey() != op.SessionKey() {
 					continue
 				}
@@ -269,10 +286,24 @@ type entryMove struct {
 // prepareDraftReplay separates committed intent from effects still needed in
 // the shared draft. It never moves an entry back through an old address: that
 // address may now belong to another session.
-func (e *Editor) prepareDraftReplay(guard storage.WriteGuard, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp) (draftReplay, error) {
+// pending holds the assignments the caller replays after ops. The saved
+// assignments of other sessions below a node that ops delete and pending sets
+// again keep their metadata, and are answered as entries for the caller to
+// replay before its own (otherOwnersUnderDelete).
+func (e *Editor) prepareDraftReplay(guard storage.WriteGuard, tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp, pending []config.SessionEntry) (draftReplay, error) {
 	plan, err := planCreations(e.schema, ops)
 	if err != nil {
 		return draftReplay{}, err
+	}
+	others, err := e.otherOwnersUnderDelete(meta, ops, pending)
+	if err != nil {
+		return draftReplay{}, err
+	}
+	keepOthers := func() {
+		for _, entry := range others {
+			leaf := len(entry.Path) - 1
+			walkOrCreateMeta(meta, e.schema, entry.Path[:leaf]).SetEntry(entry.Path[leaf], entry.Entry)
+		}
 	}
 	var history []entryMove
 	nextCreated := 0
@@ -297,7 +328,11 @@ func (e *Editor) prepareDraftReplay(guard storage.WriteGuard, tree *config.Tree,
 	}
 	if len(history) == 0 {
 		saved, err := applyStructuralOpsToMeta(meta, e.schema, ops, true, e.tree)
-		return draftReplay{ops: plan.ops, entries: saved, positions: plan.positions}, err
+		if err != nil {
+			return draftReplay{}, err
+		}
+		keepOthers()
+		return draftReplay{ops: plan.ops, entries: append(others, saved...), positions: plan.positions}, nil
 	}
 	var owners []config.PendingChange
 	appendOwners := func(pending *config.MetaTree) {
@@ -339,6 +374,7 @@ func (e *Editor) prepareDraftReplay(guard storage.WriteGuard, tree *config.Tree,
 		if err != nil {
 			return draftReplay{}, err
 		}
+		absent := walkPath(tree, e.schema, source) == nil
 		// Copies already present retain their earlier snapshot, even when
 		// the original source has since moved or changed.
 		if op.Type == config.StructuralOpCopyEntry {
@@ -388,6 +424,15 @@ func (e *Editor) prepareDraftReplay(guard storage.WriteGuard, tree *config.Tree,
 			if op.OldKey == op.NewKey {
 				continue
 			}
+			if absent && !producesEntry(e.schema, replay, source) {
+				deleted, err := deletedLater(e.schema, plan.ops[i:])
+				if err != nil {
+					return draftReplay{}, err
+				}
+				if deleted {
+					continue // An earlier save moved the entry and then deleted it.
+				}
+			}
 			destination, err := structuralEntryTokens(e.schema, op, op.NewKey)
 			if err != nil {
 				return draftReplay{}, err
@@ -424,7 +469,64 @@ func (e *Editor) prepareDraftReplay(guard storage.WriteGuard, tree *config.Tree,
 	for sessionID := range movedSessions {
 		saved = append(saved, meta.SessionEntriesOrdered(e.schema, sessionID, e.tree)...)
 	}
-	return draftReplay{ops: replay, entries: saved, positions: plan.positions}, nil
+	keepOthers()
+	return draftReplay{ops: replay, entries: append(others, saved...), positions: plan.positions}, nil
+}
+
+// producesEntry reports whether an operation of ops puts entry in the tree: a
+// creation, a rename or a copy whose destination is the entry, an ancestor of
+// it, or, since a creation materializes its ancestors, a node below it.
+func producesEntry(schema *config.Schema, ops []config.StructuralOp, entry config.EditTokens) bool {
+	return slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
+		if op.Type != config.StructuralOpCreateEntry && !movesEntry(op) {
+			return false
+		}
+		related, err := pathOverlaps(schema, op.DestinationPath(schema), entry.String())
+		if err != nil {
+			return true // Unknown: the executor then judges the move, and nothing is skipped.
+		}
+		return related
+	})
+}
+
+// deletedLater reports whether a later operation of ops deletes the entry that
+// ops[0], a rename, moves. The entry is followed through the renames between.
+func deletedLater(schema *config.Schema, ops []config.StructuralOp) (bool, error) {
+	entry, err := structuralEntryTokens(schema, ops[0], ops[0].NewKey)
+	if err != nil {
+		return false, err
+	}
+	for i := 1; i < len(ops); i++ {
+		if ops[i].SessionKey() != ops[0].SessionKey() {
+			continue
+		}
+		if deletesNode(ops[i]) {
+			removed, err := config.EditPathHasPrefix(schema, entry.String(), ops[i].SourcePath(schema))
+			if err != nil {
+				continue // A deletion the schema cannot address removes no node.
+			}
+			if removed {
+				return true, nil
+			}
+			continue
+		}
+		if ops[i].Type != config.StructuralOpRename {
+			continue
+		}
+		source, err := structuralEntryTokens(schema, ops[i], ops[i].OldKey)
+		if err != nil {
+			return false, err
+		}
+		destination, err := structuralEntryTokens(schema, ops[i], ops[i].NewKey)
+		if err != nil {
+			return false, err
+		}
+		entry, err = config.RebaseEditTokens(schema, entry, source, destination)
+		if err != nil {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // positionCreatedEntries moves only operation-derived destinations. It runs
@@ -630,22 +732,40 @@ func structuralOpConflicts(tree *config.Tree, schema *config.Schema, ops []confi
 			}
 		}
 	}
-	for i := range plan.createdRenames {
-		rename := &plan.createdRenames[i]
-		op := rename.op
-		path, err := structuralEntryPath(schema, op, op.NewKey)
-		if err != nil {
-			return nil, err
+	return appendCreatedRenameConflicts(conflicts, tree, schema, ops, plan.createdRenames)
+}
+
+// appendCreatedRenameConflicts judges each rename of an entry this session
+// created against committed state as the operations recorded before it leave
+// it. A destination the session itself deleted or renamed away is free. One
+// that is still there belongs to somebody else. tree is not changed, and the
+// recorded operations bound the loop.
+func appendCreatedRenameConflicts(conflicts []Conflict, tree *config.Tree, schema *config.Schema, ops []config.StructuralOp, renames []createdRename) ([]Conflict, error) {
+	if len(renames) == 0 {
+		return conflicts, nil
+	}
+	working := tree.Clone()
+	next := 0
+	for i := range ops {
+		op := &ops[i]
+		if next < len(renames) && renames[next].index == i {
+			next++
+			destination, err := structuralEntryTokens(schema, *op, op.NewKey)
+			if err != nil {
+				return nil, err
+			}
+			if walkPath(working, schema, destination) != nil {
+				conflicts = append(conflicts, Conflict{
+					Path: destination.String(), Type: ConflictStale, MyValue: op.PendingChange(schema).Summary(schema),
+					OtherValue: "rename destination already exists",
+				})
+			}
 		}
-		tokens, err := config.ParseEditPath(path)
-		if err != nil {
-			return nil, err
+		if op.Type != config.StructuralOpCreateEntry && !movesEntry(*op) && !deletesNode(*op) {
+			continue
 		}
-		if walkPath(tree, schema, tokens) != nil {
-			conflicts = append(conflicts, Conflict{
-				Path: path, Type: ConflictStale, MyValue: op.PendingChange(schema).Summary(schema),
-				OtherValue: "rename destination already exists",
-			})
+		if err := applyStructuralOps(working, schema, ops[i:i+1], true); err != nil {
+			continue // Its own check reports this operation; it frees no destination.
 		}
 	}
 	return conflicts, nil
@@ -844,7 +964,13 @@ func (e *Editor) pruneCreationMaterializations(guard storage.WriteGuard, changeP
 	// List returns storage keys; ChangePath may use the original absolute
 	// spelling. Compare the existing config-scoped owner identity.
 	replacedUser := changeUser(e.originalPath, changePath)
-	for _, path := range e.listChangeFiles(guard) {
+	// A failed listing leaves the other owners unknown. Read as "no owner", it
+	// would remove an entry that another session created.
+	files, err := guard.List(filepath.Dir(e.originalPath))
+	if err != nil {
+		return false, fmt.Errorf("list pending changes before pruning created entries: %w", err)
+	}
+	for _, path := range e.selectChangeFiles(files) {
 		pending, ops := afterMeta, after
 		if changeUser(e.originalPath, path) == replacedUser {
 			plan, err := creationReplayPlan(e.schema, ops)

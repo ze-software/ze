@@ -280,7 +280,8 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 }
 
 // writeThroughRename records a structural rename in the per-user change file
-// and immediately rebases any pending subtree edits onto the new key.
+// and immediately rebases any pending subtree edits onto the new key. A source
+// only `set` created gets its creation record first (recordImplicitCreation).
 func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKey string) error {
 	guard, err := e.draftLock()
 	if err != nil {
@@ -324,6 +325,10 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 	}
 	if err := e.validateRenameLiveConflict(guard, proposedOp.PendingChange(e.schema)); err != nil {
 		return err
+	}
+	changeOps, err = e.recordImplicitCreation(guard, changeMeta, changeOps, proposedOp)
+	if err != nil {
+		return fmt.Errorf("rename source creation: %w", err)
 	}
 
 	var changeTarget *config.Tree
@@ -386,7 +391,8 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 // destination refuses before anything is written.
 //
 // The commit applies the copy-entry op to the committed source before this
-// session's leaf edits. Snapshot the source's session-owned edits from the
+// session's leaf edits, so a source only `set` created gets its creation record
+// first (recordImplicitCreation). Snapshot the source's session-owned edits from the
 // working metadata, which includes both saved and unsaved edits, into the
 // destination's change-file intent.
 func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targetKey string) error {
@@ -420,7 +426,15 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 	if err != nil {
 		return err
 	}
-	copied, err := e.copyPendingListEntry(changeTree, changeMeta, op)
+	changeOps, err = e.recordImplicitCreation(guard, changeMeta, changeOps, op)
+	if err != nil {
+		return fmt.Errorf("copy source creation: %w", err)
+	}
+	committed, err := e.readCommittedTree(guard)
+	if err != nil {
+		return err
+	}
+	copied, err := e.copyPendingListEntry(changeTree, changeMeta, committed, changeOps, op)
 	if err != nil {
 		return err
 	}
@@ -449,7 +463,11 @@ func (e *Editor) writeThroughCopy(parentPath []string, listName, sourceKey, targ
 // copyPendingListEntry snapshots only this session's source edits. Saved edits
 // live in e.meta rather than the change file, and an unrelated owner's metadata
 // must not acquire a second address merely because this session made a copy.
-func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, op config.StructuralOp) ([]config.SessionEntry, error) {
+// A copied edit has no previous value, because the committed configuration holds
+// nothing at the destination. The exception is a destination that ops, the
+// operations recorded before the copy, deleted or renamed away: committed still
+// holds it, and that value is the one the commit check compares with.
+func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, committed *config.Tree, ops []config.StructuralOp, op config.StructuralOp) ([]config.SessionEntry, error) {
 	source, err := structuralEntryTokens(e.schema, op, op.OldKey)
 	if err != nil {
 		return nil, err
@@ -458,6 +476,9 @@ func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, 
 	if err != nil {
 		return nil, err
 	}
+	reused := op
+	reused.OldKey = op.NewKey
+	vacated := !e.recordedOpsProduce(committed, ops, reused, destination.String())
 	var copied []config.SessionEntry
 	for _, entry := range e.meta.SessionEntriesOrdered(e.schema, e.session.ID, e.tree) {
 		path, err := config.RebaseEditTokens(e.schema, entry.Path, source, destination)
@@ -469,6 +490,13 @@ func (e *Editor) copyPendingListEntry(tree *config.Tree, meta *config.MetaTree, 
 		}
 		entry.Path = path
 		entry.Entry.Previous = ""
+		if vacated {
+			original, err := committedPathOf(e.schema, ops, path)
+			if err != nil {
+				return nil, err
+			}
+			entry.Entry.Previous = getValueAtPath(committed, e.schema, original)
+		}
 		parentPath := path[:len(path)-1]
 		leaf := path[len(path)-1]
 		if _, err := e.walkOrCreateIn(tree, parentPath); err != nil {
@@ -594,8 +622,10 @@ func (e *Editor) readChangeFile(guard storage.WriteGuard, changePath string) (*c
 var errChangeFileUnparsable = errors.New("does not parse, pending changes kept in it")
 
 // SaveDraft applies changes from the per-user change file to config.conf.draft.
-// It consumes only this session's leaf entries. Structural ops and every
-// other session's intent stay in the per-user change file until publication.
+// It consumes only this session's leaf entries. Structural ops, the leaf
+// entries one of its deletions would remove again (assignmentsUnderDelete), and
+// every other session's intent stay in the per-user change file until
+// publication.
 func (e *Editor) SaveDraft() error {
 	if e.session == nil {
 		return errNoSessionSet
@@ -629,7 +659,11 @@ func (e *Editor) SaveDraft() error {
 		return fmt.Errorf("save: %w", err)
 	}
 
-	replay, err := e.prepareDraftReplay(guard, baseTree, baseMeta, myOps)
+	underDelete, err := e.assignmentsUnderDelete(myOps)
+	if err != nil {
+		return fmt.Errorf("save find assignments under a delete: %w", err)
+	}
+	replay, err := e.prepareDraftReplay(guard, baseTree, baseMeta, myOps, myEntries)
 	if err != nil {
 		return fmt.Errorf("save prepare replay: %w", err)
 	}
@@ -695,8 +729,11 @@ func (e *Editor) SaveDraft() error {
 		}
 	}
 
+	if err := e.retainUnderDelete(changeTree, changeMeta, baseTree, baseMeta, underDelete); err != nil {
+		return fmt.Errorf("save retain assignments under a delete: %w", err)
+	}
 	// Write draft, tagging the modifier so CheckDraftChanged can identify the author.
-	if err := e.consumeSessionChangeEntries(changeTree, changeMeta); err != nil {
+	if err := e.consumeChangeEntriesOf(changeTree, changeMeta, e.session.ID, underDelete); err != nil {
 		return fmt.Errorf("save retain other sessions: %w", err)
 	}
 	guard.SetModifier(e.session.ID)
@@ -837,7 +874,8 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 // back, and every later member op on the same list: those are applied after
 // the entries, in recorded order. An activation of a genuinely new target
 // also waits for its assignment, keeping subsequent activations in order.
-// The original committed view distinguishes that creation from removal of a
+// The original committed view, with the session's own deletions and moves
+// applied, distinguishes that creation from another operator's removal of a
 // previously committed ancestor, which remains a strict refusal.
 // Committed replay uses strict operation checks; materialized drafts use the
 // prepared-plan helper below with their own replay policy.
@@ -872,6 +910,7 @@ func (e *Editor) applyReplayOpsAroundEntries(tree *config.Tree, ops []config.Str
 	heldLists := map[string]bool{}
 	heldActivations := map[string]bool{}
 	var original *config.Tree
+	followed := 0
 	for i := range ops {
 		// Once one member op on a list waits, every later one on that list
 		// waits too, so the list's ops keep the order the operator typed.
@@ -896,6 +935,16 @@ func (e *Editor) applyReplayOpsAroundEntries(tree *config.Tree, ops []config.Str
 					original, _, err = parseConfigWithFormat(e.originalContent, e.schema)
 					if err != nil {
 						return fmt.Errorf("read activation baseline: %w", err)
+					}
+				}
+				// What the session itself removed is no concurrent removal, so
+				// the baseline follows its own deletions and moves.
+				for ; followed < i; followed++ {
+					if !deletesNode(ops[followed]) && !movesEntry(ops[followed]) {
+						continue
+					}
+					if err := applyStructuralOps(original, e.schema, ops[followed:followed+1], true); err != nil {
+						continue // It found nothing to act on, so the baseline stays.
 					}
 				}
 				if activationTargetWasNew(tree, original, e.schema, target) {

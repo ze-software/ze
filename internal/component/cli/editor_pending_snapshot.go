@@ -76,7 +76,7 @@ func (e *Editor) readPendingDiscardChanges(guard storage.WriteGuard, username, o
 	if !guard.Has(DraftPath(e.originalPath)) {
 		draftTree = committedTree
 	}
-	if _, err := e.prepareDraftReplay(guard, draftTree, draftMeta, ops); err != nil {
+	if _, err := e.prepareDraftReplay(guard, draftTree, draftMeta, ops, e.allSessionEntries(changeMeta)); err != nil {
 		return nil, fmt.Errorf("prepare pending snapshot: %w", err)
 	}
 	// Unsaved entries replace the same session/member's saved assignment,
