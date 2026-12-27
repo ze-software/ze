@@ -1,13 +1,14 @@
 {
   "code": {
     "internal/component/ike/crypto/proposal.go::espProposalComplete": "6115e2d959de22bf",
-    "internal/component/ike/dataplane/vpp.go::vppCryptoAlg": "07b4aee22e82698d",
+    "internal/component/ike/dataplane/vpp.go::vppCryptoAlg": "018aa046301e4401",
     "internal/component/ike/dataplane/vpp.go::vppIntegAlg": "7bc4c149a758e1a6",
-    "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams": "3a70817ac9f487ff",
-    "internal/component/ike/engine/responder.go::espProposalMatches": "aef7af4dbb691c14",
+    "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams": "957f8520e7ebcb14",
+    "internal/component/ike/engine/responder.go::espProposalMatchESN": "29341fe5735b8724",
+    "internal/component/ike/engine/responder.go::espProposalMatches": "3d935eebcbb75532",
     "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface": "6e594509ae92d153"
   },
-  "note": "Rejudged 2026-12-20 after dd23aadc72 added only an enumeration-gate comment ('gated by TestVPPManualSACipherVocabularyMatchesModel') above the cipher switch in vppCryptoAlg (vpp.go); no branch changed. Re-read RFC 4301 Section 4.2: 'A compliant implementation MUST NOT allow instantiation of an ESP SA that employs both NULL encryption and no integrity algorithm.' planStateAlgos and xfrmAuthName still require an integrity transform on every non-AEAD ESP SA, refusing absent or 'none' integrity before a state is returned; the VPP path still refuses with ErrNotSupported. The tagged units are unchanged: TestRFC4301ESPNullEncryptionWithIntegrityIsInstantiated asserts the null cipher with HMAC-SHA-256 is installed, TestRFC4301ESPNullEncryptionWithoutIntegrityIsRefused requires an error and a nil state for absent and 'none' integrity, TestRFC4301VPPESPNullEncryptionWithoutIntegrityIsRefused requires ErrNotSupported and no SAD message beside a valid control, and TestIPsecESPRequiresIntegrity refuses absent integrity and accepts SHA-256.",
+  "note": "Re-judged 2026-12-27 after spec-ipsec-12-esn (commits f56d05c11b, 2b540551a2) and 84fe239224 touched xfrmStateFromParams, espProposalMatches, and vppCryptoAlg. Re-read RFC 4301 Section 4.2: \"Note: A compliant implementation MUST NOT allow instantiation of an ESP SA that employs both NULL encryption and no integrity algorithm.\" In xfrm_linux.go::xfrmStateFromParams, adding state.ESN = p.ESN does not bypass planStateAlgos or xfrmAuthName, which still refuse absent or \"none\" integrity on every non-AEAD ESP SA before returning a state. In vpp.go::vppCryptoAlg, replacing \"null\" with encAlgNull keeps the null cipher mapping identical and vppIntegAlg still refuses absent/\"none\" integrity with ErrNotSupported. In responder.go, espProposalMatches now delegates to espProposalMatchESN (added to code alongside espProposalMatches so edits to the matching body trigger staleness); matchOfferedESPWithESN still resolves non-AEAD integrity through lookupESPIntegrity and requires slices.Contains(integs, integID) for all ESN modes. All 5 tagged test assertions remain unchanged and enforce the prohibition across XFRM, VPP, and OSPF config.",
   "requirement_sha": "8977a7cc940a547b",
   "tests": {
     "internal/component/ike/dataplane/rfc4301_esp_null_linux_test.go::TestRFC4301ESPNullEncryptionWithIntegrityIsInstantiated": "4fb15cdf24d02bbb",

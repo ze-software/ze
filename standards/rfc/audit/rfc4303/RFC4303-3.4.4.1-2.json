@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/ike/dataplane/vpp.go::InstallSA": "b0c652e23d7fd98d",
-    "internal/component/ike/dataplane/vpp.go::vppSAFlags": "0bd04d589b269a4d",
-    "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams": "3a70817ac9f487ff"
+    "internal/component/ike/dataplane/vpp.go::InstallSA": "75b50d2dbb28bcf1",
+    "internal/component/ike/dataplane/vpp.go::vppSAFlags": "abe5535a74782b65",
+    "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams": "957f8520e7ebcb14"
   },
-  "note": "Re-judged 2026-11-25 by an independent agent after commit 1f82b2727d reworded comments in xfrmStateFromParams (netlink to netlink library); vpp.go::InstallSA and vpp.go::vppSAFlags were untouched. RFC 4303 Section 3.4.4.1: \"If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer.\" Neither xfrmStateFromParams nor vpp.go requests padding inspection or decrypts ESP, and nothing in the tree shows Linux XFRM or VPP inspecting the Padding bytes on the installed state, so the {gap} annotation is accurate and the requirement stays unmet.",
+  "note": "Re-judged 2026-12-27 after commits a5baf70aa1, f56d05c11b, and earlier DF/DSCP plumbing touched dataplane/vpp.go::InstallSA, dataplane/vpp.go::vppSAFlags (added IPSEC_API_SAD_FLAG_USE_ESN), and dataplane/xfrm_linux.go::xfrmStateFromParams (added state.ESN). Re-read RFC 4303 Section 3.4.4.1: \"If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer.\" Ze still performs no ESP decryption in Go, neither backend installs any attribute or flag requesting Padding-byte inspection on Linux XFRM or VPP ipsec_sad_entry_v3, and nothing in the repository proves either lower layer inspects default padding bytes before stripping them, so the {gap} annotation remains accurate.",
   "requirement_sha": "dea07385ec5c5f6a",
   "verdict": "unimplemented"
 }

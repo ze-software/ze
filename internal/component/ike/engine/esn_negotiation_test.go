@@ -5,7 +5,6 @@
 // transforms for optional proposals, initiator installing a Child SA on an unoffered or
 // malformed ESN answer, or inbound/outbound dataplane SAs disagreeing on the 64-bit
 // sequence number flag across initial establishment, new Child SA, or Child SA rekey.
-// RFC naming: untagged -- Phase 2 ESN unit tests; RFC-tagged refusal evidence lives in rfc7296_esn_test.go.
 
 package engine
 
