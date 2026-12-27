@@ -130,6 +130,17 @@ func observeTopicOSPF(stage string) error {
 	return fmt.Errorf("OSPF healthy: Full=%t BFD up=%t FRR Router-LSA=%t loopback-route=%t matching-timers=%t", full, bfd, routerLSA, route, timers)
 }
 
+// ospfBFDDownCount reads how many neighbors BFD has declared down. Ze publishes
+// the counter with the first one, so its name is unknown until then, and that
+// answer alone means zero.
+func ospfBFDDownCount() (float64, error) {
+	count, err := networkMetric(ospfBFDDowns)
+	if err != nil && strings.Contains(err.Error(), `show metrics holds no name "ze_ospf_bfd_session_down_total"`) {
+		return 0, nil
+	}
+	return count, err
+}
+
 func awaitTopicOSPF(stage string) error {
 	return awaitNetworkObservation("OSPF "+stage, 80*time.Second, func() error { return observeTopicOSPF(stage) })
 }
@@ -148,7 +159,7 @@ func checkTopicOSPF() error {
 	if err := awaitTopicOSPF(stageHealthy); err != nil {
 		return err
 	}
-	baseline, err := networkMetric(ospfBFDDowns)
+	baseline, err := ospfBFDDownCount()
 	if err != nil {
 		return err
 	}
