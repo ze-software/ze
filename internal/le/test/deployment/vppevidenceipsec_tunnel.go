@@ -1193,15 +1193,60 @@ func vppIPsecTunnelSPDFault(allOutput, iface string) string {
 }
 
 // defaultNetnsXFRMFault returns "" when Ze #1's default namespace holds zero
-// Linux XFRM states and zero Linux XFRM policies.
+// Linux XFRM states and zero Linux XFRM SPD policies (`dir in/out/fwd`,
+// templates, or non-wildcard selectors). Per-socket wildcard `socket in` /
+// `socket out` bypasses attached to Ze #1's own IKE UDP 500/4500 sockets by
+// BypassIKESocket (`setsockopt(IP_XFRM_POLICY)`) are expected and permitted;
+// every other policy block fails closed.
 func defaultNetnsXFRMFault(stateOutput, policyOutput string) string {
 	if strings.TrimSpace(stateOutput) != "" {
 		return "Ze #1 default namespace unexpectedly holds Linux XFRM state"
 	}
-	if strings.TrimSpace(policyOutput) != "" {
-		return "Ze #1 default namespace unexpectedly holds Linux XFRM policy"
+	if strings.TrimSpace(policyOutput) == "" {
+		return ""
+	}
+	awaitingSocket := false
+	for line := range strings.SplitSeq(policyOutput, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if isUnindentedLine(line) {
+			if awaitingSocket {
+				return "Ze #1 default namespace holds incomplete Linux XFRM policy entry"
+			}
+			if !isWildcardXFRMPolicyHeader(trimmed) {
+				return "Ze #1 default namespace unexpectedly holds non-wildcard Linux XFRM policy"
+			}
+			awaitingSocket = true
+			continue
+		}
+		if !awaitingSocket {
+			return "Ze #1 default namespace unexpectedly holds extra Linux XFRM policy detail line"
+		}
+		if !isSocketBypassXFRMPolicyLine(trimmed) {
+			return "Ze #1 default namespace unexpectedly holds Linux XFRM SPD policy"
+		}
+		awaitingSocket = false
+	}
+	if awaitingSocket {
+		return "Ze #1 default namespace holds incomplete Linux XFRM policy entry"
 	}
 	return ""
+}
+
+func isWildcardXFRMPolicyHeader(trimmed string) bool {
+	if trimmed == "src 0.0.0.0/0 dst 0.0.0.0/0" {
+		return true
+	}
+	return trimmed == "src ::/0 dst ::/0"
+}
+
+func isSocketBypassXFRMPolicyLine(trimmed string) bool {
+	if strings.HasPrefix(trimmed, "socket in ") {
+		return true
+	}
+	return strings.HasPrefix(trimmed, "socket out ")
 }
 
 func isUnindentedLine(line string) bool {

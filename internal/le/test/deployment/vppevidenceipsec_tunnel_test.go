@@ -515,11 +515,34 @@ SPD Bindings:
 	if fault := defaultNetnsXFRMFault(" \n\t ", ""); fault != "" {
 		t.Fatalf("defaultNetnsXFRMFault rejected empty XFRM: %s", fault)
 	}
+	socketOnlyPolicy := `src 0.0.0.0/0 dst 0.0.0.0/0 
+	socket in priority 4294967292 
+src 0.0.0.0/0 dst 0.0.0.0/0 
+	socket out priority 4294967292 
+src ::/0 dst ::/0 
+	socket in priority 4294967292 
+src ::/0 dst ::/0 
+	socket out priority 4294967292 
+`
+	if fault := defaultNetnsXFRMFault("", socketOnlyPolicy); fault != "" {
+		t.Fatalf("defaultNetnsXFRMFault rejected per-socket IKE bypass policies: %s", fault)
+	}
 	if fault := defaultNetnsXFRMFault("src 192.0.2.1 dst 192.0.2.2\n", ""); fault == "" {
 		t.Fatal("defaultNetnsXFRMFault accepted non-empty XFRM state")
 	}
-	if fault := defaultNetnsXFRMFault("", "src 10.151.1.0/24 dst 10.151.2.0/24\n"); fault == "" {
-		t.Fatal("defaultNetnsXFRMFault accepted non-empty XFRM policy")
+	for _, tc := range []struct {
+		name   string
+		policy string
+	}{
+		{"non-wildcard selector", "src 10.151.1.0/24 dst 10.151.2.0/24\n\tdir out priority 1000\n"},
+		{"wildcard SPD dir out", "src 0.0.0.0/0 dst 0.0.0.0/0\n\tdir out priority 1000\n"},
+		{"wildcard SPD dir in", "src 0.0.0.0/0 dst 0.0.0.0/0\n\tdir in action block priority 4294967295\n"},
+		{"socket with tmpl", "src 0.0.0.0/0 dst 0.0.0.0/0\n\tsocket out priority 4294967292\n\ttmpl src 192.0.2.1 dst 192.0.2.2 proto esp\n"},
+		{"header without detail", "src 0.0.0.0/0 dst 0.0.0.0/0\n"},
+	} {
+		if fault := defaultNetnsXFRMFault("", tc.policy); fault == "" {
+			t.Fatalf("defaultNetnsXFRMFault accepted %s", tc.name)
+		}
 	}
 
 	const (
