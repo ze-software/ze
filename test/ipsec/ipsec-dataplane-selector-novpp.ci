@@ -1,0 +1,30 @@
+# Test: `vpn ipsec backend vpp` is refused in a build compiled without `ze_vpp`.
+# Question: on a binary built without `ze_vpp`, does `ze config validate`
+#           refuse `vpn ipsec backend vpp` via `ike`'s `ConfigNeeds`, naming
+#           `vpn ipsec backend vpp`, `plugin vpp`, and the `ze_vpp` build tag?
+#           A unit test cannot prove the shipped `!ze_vpp` composition root
+#           excludes `vpp` and routes `ze config validate` through the real
+#           `refuseAbsentOptionalProviders` check.
+# VALIDATES: spec-ipsec-dataplane-selector AC-2, AC-5
+# PREVENTS: a `!ze_vpp` binary silently accepting `vpn ipsec backend vpp` or
+#           failing with an obscure unknown-backend message instead of naming
+#           `plugin vpp` and build tag `ze_vpp`.
+
+option=needs-build-tag:value=ze_vpp:state=absent
+option=needs-build-tag:value=ze_ike:state=present
+
+stdin=config:terminator=EOF_CONF
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched bypass;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec backend vpp
+expect=stdout:contains=plugin vpp
+expect=stdout:contains=ze_vpp

@@ -1,0 +1,374 @@
+# Test: `vpn ipsec backend` validates valid kernel/vpp configs, refuses retired/unknown/test-only names, refuses cross-plane mismatches, and enforces VPP static capabilities.
+# Question: does `ze config validate` accept valid `vpn ipsec backend vpp` and
+#           `vpn ipsec backend kernel` configs, refuse retired (`xfrm`),
+#           test-only (`noop`), and unknown (`bogus`) names with
+#           `set vpn ipsec backend kernel`, refuse `vpn ipsec backend vpp` under
+#           `interface backend kernel`, and refuse VPP-unsupported IPsec
+#           settings (`vpn ipsec interface` missing, `unmatched discard`,
+#           `icmp-error-check true`, `life-bytes`)?
+#           A unit test cannot prove `ze config validate` reaches the real
+#           composition root with `ike` and `vpp` linked together.
+# VALIDATES: spec-ipsec-dataplane-selector AC-1, AC-2, AC-3, AC-4, AC-5
+# PREVENTS: retired `"xfrm"` or test-only `"noop"` leaking into operator
+#           acceptance, cross-plane IPsec/interface configs validating, or
+#           VPP-unsupported IPsec options slipping past offline validation.
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_ike:state=present
+
+# 1. Valid VPP IPsec config.
+stdin=valid_vpp:terminator=EOF_VALID_VPP
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched bypass;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address auto;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VALID_VPP
+
+# 2. Retired `vpn ipsec backend xfrm` refused with no alias.
+stdin=retired_xfrm:terminator=EOF_RETIRED_XFRM
+interface {
+	backend kernel;
+}
+vpn {
+	ipsec {
+		backend xfrm;
+	}
+}
+EOF_RETIRED_XFRM
+
+# 3. Test-only `vpn ipsec backend noop` refused even in zetest builds.
+stdin=test_noop:terminator=EOF_TEST_NOOP
+interface {
+	backend kernel;
+}
+vpn {
+	ipsec {
+		backend noop;
+	}
+}
+EOF_TEST_NOOP
+
+# 4. Unknown `vpn ipsec backend bogus` refused.
+stdin=unknown_bogus:terminator=EOF_UNKNOWN_BOGUS
+interface {
+	backend kernel;
+}
+vpn {
+	ipsec {
+		backend bogus;
+	}
+}
+EOF_UNKNOWN_BOGUS
+
+# 5. Cross-plane mismatch: `interface backend kernel` with `vpn ipsec backend vpp`.
+stdin=cross_plane:terminator=EOF_CROSS_PLANE
+interface {
+	backend kernel;
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched bypass;
+	}
+}
+EOF_CROSS_PLANE
+
+# 6. VPP static capability refusal: missing `vpn ipsec interface`.
+stdin=vpp_no_interface:terminator=EOF_VPP_NO_IFACE
+interface {
+	backend vpp;
+}
+vpn {
+	ipsec {
+		backend vpp;
+		unmatched bypass;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address 192.0.2.1;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_NO_IFACE
+
+# 7. VPP static capability refusal: `unmatched discard`.
+stdin=vpp_unmatched_discard:terminator=EOF_VPP_DISCARD
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched discard;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address auto;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_DISCARD
+
+# 8. VPP static capability refusal: `icmp-error-check true`.
+stdin=vpp_icmp_error_check:terminator=EOF_VPP_ICMP
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched bypass;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address auto;
+				remote-address 203.0.113.2;
+				icmp-error-check true;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_ICMP
+
+# 9. VPP static capability refusal: `esp-group` `life-bytes`.
+stdin=vpp_life_bytes:terminator=EOF_VPP_LIFE_BYTES
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+vpn {
+	ipsec {
+		backend vpp;
+		interface wan0;
+		unmatched bypass;
+		ike-group IKE-VPP {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-VPP {
+			life-bytes 1048576;
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-VPP;
+				esp-group ESP-VPP;
+				local-address auto;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_LIFE_BYTES
+
+# 10. Valid explicit `vpn ipsec backend kernel` under `interface backend kernel`.
+stdin=valid_kernel:terminator=EOF_VALID_KERNEL
+interface {
+	backend kernel;
+}
+vpn {
+	ipsec {
+		backend kernel;
+		unmatched bypass;
+		ike-group IKE-KERN {
+			proposal 1 {
+				encryption aes256gcm;
+				hash sha256;
+				dh-group 14;
+			}
+		}
+		esp-group ESP-KERN {
+			proposal 1 {
+				encryption aes256gcm;
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-KERN;
+				esp-group ESP-KERN;
+				local-address 192.0.2.1;
+				remote-address 203.0.113.2;
+				icmp-error-check false;
+				authentication {
+					mode pre-shared-secret;
+					pre-shared-secret test-key-1234;
+				}
+			}
+		}
+	}
+}
+EOF_VALID_KERNEL
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid_vpp
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=retired_xfrm
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec backend "xfrm"
+expect=stdout:contains=the backends are kernel, vpp
+expect=stdout:contains=set vpn ipsec backend kernel
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=test_noop
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec backend "noop"
+expect=stdout:contains=set vpn ipsec backend kernel
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=unknown_bogus
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec backend "bogus"
+expect=stdout:contains=set vpn ipsec backend kernel
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=cross_plane
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec backend
+expect=stdout:contains=interface backend
+expect=stdout:contains=set vpn ipsec backend kernel
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=vpp_no_interface
+expect=exit:code=1
+expect=stdout:contains=vpn ipsec interface
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=vpp_unmatched_discard
+expect=exit:code=1
+expect=stdout:contains=unmatched bypass
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=vpp_icmp_error_check
+expect=exit:code=1
+expect=stdout:contains=icmp-error-check to false
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=vpp_life_bytes
+expect=exit:code=1
+expect=stdout:contains=life-bytes
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=valid_kernel
+expect=exit:code=0
+expect=stdout:contains=configuration valid
