@@ -513,7 +513,7 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 		body.Str("interface {\n\tbackend vpp;\n\tdummy lo0 {\n\t\tunit 0 {\n\t\t\tipv4 {\n\t\t\t\taddress [ 10.10.1.1/24 ];\n\t\t\t}\n\t\t\tipv6 {\n\t\t\t\taddress [ 2001:db8:1::1/64 ];\n\t\t\t}\n\t\t}\n\t}\n")
 		body.Str("\twireguard wg0 {\n\t\tsource-address 10.10.1.1;\n\t\tlisten-port 51820;\n\t\tprivate-key ").
 			Quoted(vppStubWGPrivateKey).Str(";\n\t\tpeer p1 {\n\t\t\tpublic-key ").
-			Quoted(vppStubWGPeerPublicKey).Str(";\n\t\t\tendpoint {\n\t\t\t\tip 192.0.2.2;\n\t\t\t\tport 51820;\n\t\t\t}\n\t\t\tallowed-ips [ 10.99.0.0/24 ];\n\t\t}\n\t\tunit 0 {\n\t\t\tipv4 {\n\t\t\t\taddress [ 10.50.0.1/30 ];\n\t\t\t}\n\t\t}\n\t}\n}\n").
+			Quoted(vppStubWGPeerPublicKey).Str(";\n\t\t\tendpoint {\n\t\t\t\tip 192.0.2.2;\n\t\t\t\tport 51820;\n\t\t\t}\n\t\t\tallowed-ips [ 10.50.0.2/32 ];\n\t\t}\n\t\tunit 0 {\n\t\t\tipv4 {\n\t\t\t\taddress [ 10.50.0.1/30 ];\n\t\t\t}\n\t\t}\n\t}\n}\n").
 			Str(netBlock)
 		return vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, body.String())
 	}
