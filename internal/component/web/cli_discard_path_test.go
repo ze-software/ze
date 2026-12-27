@@ -124,7 +124,7 @@ func TestWebTerminalDiscardPathAudited(t *testing.T) {
 // PREVENTS: the row naming a change the path discard kept (round-8 ISSUE 1).
 func TestWebCLIBarDiscardAudited(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
@@ -160,7 +160,7 @@ func TestWebCLIBarDiscardAudited(t *testing.T) {
 // PREVENTS: handleCLIDiscard ignoring its arguments.
 func TestWebCLIBarDiscardPath(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp"}, "router-id", "5.6.7.8"))
 	require.NoError(t, mgr.SetValue("testuser", []string{"interface", "ethernet", "eth0"}, "description", "changed"))
@@ -202,7 +202,7 @@ func TestWebTerminalMemberConflictFixLine(t *testing.T) {
 // no command that resolves the conflict.
 func TestWebCommitButtonMemberConflictFixLine(t *testing.T) {
 	mgr, _ := memberConflictManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigCommitWithAuthorizerAndAudit(mgr, renderer, nil, nil, nil)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/config/commit/", http.NoBody)

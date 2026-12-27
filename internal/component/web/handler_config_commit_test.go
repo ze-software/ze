@@ -199,7 +199,7 @@ func TestBackToRefererOrShowKeepsLegitimatePath(t *testing.T) {
 // #commit-bar, and the swap replaces what the page drew, so a flag on the page
 // half alone is a flag the swap undoes.
 func TestCommitBarHalvesAgreeOnReadOnly(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	page := func(readOnly bool) string {
@@ -229,7 +229,7 @@ func TestCommitBarHalvesAgreeOnReadOnly(t *testing.T) {
 func TestConfigChangesHidesTheCommitBarFromAReadOnlySession(t *testing.T) {
 	mgr := newTestEditorManager(t)
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	for _, tc := range []struct {

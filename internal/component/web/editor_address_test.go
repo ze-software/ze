@@ -487,6 +487,7 @@ func TestOneManagerServesOneMount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			parts := env.parts
 			parts.Manager = newOtherManager(t, parts.Schema)
+			parts.OtherEditors = otherEditorsPresent()
 			c.first(parts)
 			if c.at == nil {
 				assert.NotPanics(t, func() { c.second(parts) })
@@ -563,7 +564,8 @@ func serveMountAt(t *testing.T, prefix string, mgr *EditorManager, schema *confi
 		Authenticate: func(next http.Handler) http.Handler { return AccountMiddleware("alice", next) }}
 	mux := http.NewServeMux()
 	if prefix != "" {
-		mux.Handle(prefix+"/", NewFileEditorMount(otherAddress(), parts))
+		parts.OtherEditors = otherEditorsPresent()
+		mux.Handle(prefix+"/", namedBy(prefix+"/", NewFileEditorMount(otherAddress(), parts)))
 		return mux
 	}
 	for _, route := range NewGeneralEditorMount(parts, everyHubHandler()).Routes() {
@@ -653,6 +655,7 @@ func TestEveryRenderKnowsItsMount(t *testing.T) {
 	general := NewGeneralEditorMount(parts, everyHubHandler())
 	otherParts := parts
 	otherParts.Manager = newOtherManager(t, parts.Schema)
+	otherParts.OtherEditors = otherEditorsPresent()
 	other := newFileEditorMount(otherAddress(), otherParts)
 	assert.Same(t, general, general.parts.Renderer.mount)
 	assert.Same(t, other, other.parts.Renderer.mount)

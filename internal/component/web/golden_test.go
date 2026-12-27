@@ -1520,7 +1520,7 @@ func TestWebGoldenOutput(t *testing.T) {
 			}
 
 			var buf bytes.Buffer
-			err := component.Render(context.Background(), &buf)
+			err := component.Render(hubContext(), &buf)
 
 			return buf.Bytes(), err
 		})

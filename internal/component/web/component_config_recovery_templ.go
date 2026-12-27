@@ -41,20 +41,33 @@ func configRecovery(v configRecoveryData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</strong> cannot be read. Normal review and discard cannot safely select its changes.</p><p>This action discards the entire unreadable pending change file for this account. It can include browser, SSH and console changes, and structural instructions retained after Save draft. Individual changes cannot be selected because their ownership cannot be read.</p><p>The separate saved draft file is kept, and running configuration stays unchanged. Saved draft changes can still depend on structural instructions in this unreadable pending change file; those instructions will be discarded. Other accounts' change files are kept.</p><form method=\"post\" action=\"/config/recover\"><input type=\"hidden\" name=\"fingerprint\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</strong> cannot be read. Normal review and discard cannot safely select its changes.</p><p>This action discards the entire unreadable pending change file for this account. It can include browser, SSH and console changes, and structural instructions retained after Save draft. Individual changes cannot be selected because their ownership cannot be read.</p><p>The separate saved draft file is kept, and running configuration stays unchanged. Saved draft changes can still depend on structural instructions in this unreadable pending change file; those instructions will be discarded. Other accounts' change files are kept.</p><form method=\"post\" action=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var3 string
-		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(v.Fingerprint).Resolve(ctx)
+		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(formAddress(ctx, configRecoveryPath)).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_config_recovery.templ`, Line: 12, Col: 64}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_config_recovery.templ`, Line: 11, Col: 67}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\"> <label><input type=\"checkbox\" id=\"config-recovery-confirm\" name=\"confirm\" value=\"discard\" required> I understand that all changes and structural instructions in this unreadable file will be lost.</label><div class=\"diff-actions\"><button class=\"commit-discard-btn\" id=\"config-recovery-submit\" type=\"submit\">Discard unreadable pending change file</button> <a href=\"/show/\" id=\"config-recovery-cancel\">Cancel and keep changes</a></div></form></section>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "\"><input type=\"hidden\" name=\"fingerprint\" value=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var4 string
+		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(v.Fingerprint).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_config_recovery.templ`, Line: 12, Col: 64}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "\"> <label><input type=\"checkbox\" id=\"config-recovery-confirm\" name=\"confirm\" value=\"discard\" required> I understand that all changes and structural instructions in this unreadable file will be lost.</label><div class=\"diff-actions\"><button class=\"commit-discard-btn\" id=\"config-recovery-submit\" type=\"submit\">Discard unreadable pending change file</button> <a href=\"/show/\" id=\"config-recovery-cancel\">Cancel and keep changes</a></div></form></section>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -79,20 +92,20 @@ func configRecoveryError(v configRecoveryErrorData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<section class=\"wb-panel\" id=\"config-recovery-error\"><h1>Your pending changes cannot be opened</h1><p>Your account's pending change file <strong>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<section class=\"wb-panel\" id=\"config-recovery-error\"><h1>Your pending changes cannot be opened</h1><p>Your account's pending change file <strong>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var5 string
-		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(v.ChangeName)
+		var templ_7745c5c3_Var6 string
+		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(v.ChangeName)
 		if templ_7745c5c3_Err != nil {
 			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_config_recovery.templ`, Line: 28, Col: 62}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</strong> cannot be parsed. The file has been kept, and running configuration has not changed.</p><p>An authorized operator can review the recovery action before discarding this account's unreadable pending change file.</p><a href=\"/config/recover\" id=\"config-recovery-link\">Review pending-change recovery</a></section>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</strong> cannot be parsed. The file has been kept, and running configuration has not changed.</p><p>An authorized operator can review the recovery action before discarding this account's unreadable pending change file.</p><a href=\"/config/recover\" id=\"config-recovery-link\">Review pending-change recovery</a></section>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

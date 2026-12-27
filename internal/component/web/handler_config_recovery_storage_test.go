@@ -29,7 +29,7 @@ func TestConfigRecoveryStorageOutcome(t *testing.T) {
 			path := cli.ChangePath(mgr.configPath, "testuser")
 			require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
 			mgr.store = &configRecoveryFailureStore{Storage: mgr.store, failure: failure}
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			recorder, err := audit.NewMemory(100)
 			require.NoError(t, err)
@@ -68,7 +68,7 @@ func TestConfigRecoveryUncertainRemovalDoesNotParseUnknownFile(t *testing.T) {
 	const broken = "set unknown-private-recovery-sentinel value\n"
 	require.NoError(t, mgr.store.WriteFile(path, []byte(broken), 0o600))
 	mgr.store = &configRecoveryFailureStore{Storage: mgr.store, failure: "unknown-kept"}
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	response := httptest.NewRecorder()
 	HandleConfigRecovery(mgr, renderer, fakeAuthorizer{allowEdit: true}, nil)(response,
@@ -98,7 +98,7 @@ func TestConfigRecoveryReplacementParseFailureHidesContent(t *testing.T) {
 	const replacement = "set unknown-private-replacement-sentinel value\n"
 	us.editor = replacingRecoveryEditor{Editor: us.editor, store: mgr.store, path: path, replacement: replacement}
 	require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)

@@ -15,7 +15,7 @@ templ commandForm(v *FragmentData) {
 		}
 		<form
 			method="post"
-			action={ v.CommandForm.ActionURL }
+			action={ formAddress(ctx, v.CommandForm.ActionURL) }
 			hx-post={ v.CommandForm.ActionURL }
 			hx-target="#detail"
 			hx-swap="innerHTML"

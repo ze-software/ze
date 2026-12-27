@@ -8,7 +8,7 @@ templ graphicalImportPanel(v *GraphicalActions) {
 	<details>
 		<summary id="graphical-import-toggle">Import into candidate</summary>
 		<p>Merge retains settings omitted from the import. Replace removes omitted settings in the chosen scope. Review and commit the candidate separately to apply it. The complete form must fit within 4 MiB.</p>
-		<form method="post" action="/config/import" enctype="multipart/form-data" hx-post="/config/import" hx-encoding="multipart/form-data" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+		<form method="post" action={ formAddress(ctx, "/config/import") } enctype="multipart/form-data" hx-post="/config/import" hx-encoding="multipart/form-data" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 			<fieldset>
 				<legend>Import a local file</legend>
 				<input type="hidden" name="source" value="file">
@@ -18,7 +18,7 @@ templ graphicalImportPanel(v *GraphicalActions) {
 				<button class="config-btn" id="graphical-import-file-submit">Import file into candidate</button>
 			</fieldset>
 		</form>
-		<form method="post" action="/config/import" hx-post="/config/import" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+		<form method="post" action={ formAddress(ctx, "/config/import") } hx-post="/config/import" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 			<fieldset>
 				<legend>Paste configuration</legend>
 				<input type="hidden" name="source" value="terminal">

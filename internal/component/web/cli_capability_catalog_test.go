@@ -23,7 +23,7 @@ import (
 // prove download execution, output completeness, authorization or cancellation;
 // those require browser journeys over actual command results.
 func TestWebCapabilityLocalOperatorsReachPrimaryCLI(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	response := httptest.NewRecorder()
 	HandleCLIPageHTTP(renderer, false, nil)(response, authedRequest(t, http.MethodGet, "/cli", nil))

@@ -98,18 +98,19 @@ func newGeneralMountMux(t *testing.T, env *webGoldenEnv) (*http.ServeMux, http.H
 	t.Helper()
 
 	p := env.parts
+	hubPages := p.Renderer.OnHubEditor(p.OtherEditors)
 	terminal := HandleCLITerminalWithDispatchAuthorizerAndAudit(p.Manager, p.Schema, p.Tree, p.Dispatch, p.Authorizer, nil)
 	mount := NewGeneralEditorMount(p, HubHandlers{
 		Events: p.Broker,
 		Admin: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost {
-				HandleAdminExecute(p.Renderer, p.Dispatch, StaticCommandTree(nil))(w, r)
+				HandleAdminExecute(hubPages, p.Dispatch, StaticCommandTree(nil))(w, r)
 				return
 			}
-			HandleAdminView(p.Renderer, StaticCommandTree(webGoldenCommandTree()))(w, r)
+			HandleAdminView(hubPages, StaticCommandTree(webGoldenCommandTree()))(w, r)
 		}),
-		CLIPage:    HandleCLIPageHTTP(p.Renderer, false, p.Manager),
-		CLICommand: HandleCLICommandWithAuthorizer(p.Manager, p.Schema, p.Renderer, p.Authorizer),
+		CLIPage:    HandleCLIPageHTTP(hubPages, false, p.Manager),
+		CLICommand: HandleCLICommandWithAuthorizer(p.Manager, p.Schema, hubPages, p.Authorizer),
 		CLIComplete: HandleCLICompleteWithCommandCompleter(
 			newCompleter(t), cli.NewCommandCompleter(webGoldenCommandTree()), p.Manager, p.Schema),
 		CLITerminal: terminal,
@@ -122,12 +123,12 @@ func newGeneralMountMux(t *testing.T, env *webGoldenEnv) (*http.ServeMux, http.H
 				return true, err
 			}),
 		CLIViewAction: http.HandlerFunc(NewCLIViewTransport(nil, nil).Action),
-		CLIMode:       HandleCLIModeToggle(p.Manager, p.Schema, p.Renderer),
+		CLIMode:       HandleCLIModeToggle(p.Manager, p.Schema, hubPages),
 		Download:      HandleConfigDownload(p.Manager, nil),
 		Upload:        HandleConfigUpload(p.Manager, webGoldenValidate, p.Manager.configPath, p.Authorizer, nil),
-		InspectForm:   HandleSuppliedInspectionForm(p.Renderer, p.CommandTrees),
-		Inspect:       HandleSuppliedInspection(p.Renderer, p.Manager, env.inspect, p.CommandTrees, p.Authorizer),
-		RelatedTool:   HandleRelatedToolRun(p.Renderer, p.Schema, p.Tree, p.Manager, p.Dispatch),
+		InspectForm:   HandleSuppliedInspectionForm(hubPages, p.CommandTrees),
+		Inspect:       HandleSuppliedInspection(hubPages, p.Manager, env.inspect, p.CommandTrees, p.Authorizer),
+		RelatedTool:   HandleRelatedToolRun(hubPages, p.Schema, p.Tree, p.Manager, p.Dispatch),
 	})
 
 	mux := http.NewServeMux()

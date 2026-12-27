@@ -29,7 +29,7 @@ func TestAddPeerFormFields(t *testing.T) {
 		mgr, _ := newCommitTestManager(t)
 		schema, err := config.YANGSchema()
 		require.NoError(t, err)
-		renderer, err := NewRenderer()
+		renderer, err := newHubRenderer()
 		require.NoError(t, err)
 		handler := handleConfigAdd(mgr, schema, renderer)
 
@@ -74,7 +74,7 @@ func TestAddPeerFormFields(t *testing.T) {
 		mgr, _ := newCommitTestManager(t)
 		schema, err := config.YANGSchema()
 		require.NoError(t, err)
-		renderer, err := NewRenderer()
+		renderer, err := newHubRenderer()
 		require.NoError(t, err)
 
 		require.NoError(t, mgr.CreateEntry("alice", []string{"bgp", "group", "edge"}))

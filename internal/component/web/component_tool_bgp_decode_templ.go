@@ -30,7 +30,20 @@ func toolBGPDecode(v toolPageData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">BGP Decode</h2><form class=\"wb-tool-form\" method=\"post\" action=\"/show/tools/bgp-decode/\" hx-post=\"/show/tools/bgp-decode/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-hex\" class=\"wb-form-label wb-form-label--required\">Hex Input</label> <textarea id=\"field-hex\" name=\"hex\" class=\"wb-form-input wb-form-textarea\" rows=\"6\" placeholder=\"FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF ...\" required></textarea> <span class=\"wb-form-description\">BGP UPDATE message in hexadecimal</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Decode</button></div></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">BGP Decode</h2><form class=\"wb-tool-form\" method=\"post\" action=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var2 string
+		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(formAddress(ctx, "/show/tools/bgp-decode/")).ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_bgp_decode.templ`, Line: 10, Col: 95}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" hx-post=\"/show/tools/bgp-decode/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-hex\" class=\"wb-form-label wb-form-label--required\">Hex Input</label> <textarea id=\"field-hex\" name=\"hex\" class=\"wb-form-input wb-form-textarea\" rows=\"6\" placeholder=\"FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF ...\" required></textarea> <span class=\"wb-form-description\">BGP UPDATE message in hexadecimal</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Decode</button></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -38,7 +51,7 @@ func toolBGPDecode(v toolPageData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

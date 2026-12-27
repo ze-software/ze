@@ -41,7 +41,7 @@ func TestWebCommitOriginCarriesLocalAddr(t *testing.T) {
 	t.Run("dialog", func(t *testing.T) {
 		got = sourceaccess.CommitOrigin{}
 		mgr, _, _ := newWindowEditorManager(t)
-		renderer, err := NewRenderer()
+		renderer, err := newHubRenderer()
 		require.NoError(t, err)
 		require.NoError(t, mgr.SetValue("alice", []string{"environment", "web"}, "allow-from", "198.51.100.7"))
 		req := httptest.NewRequestWithContext(reached(t.Context()), http.MethodPost, "/config/commit/", http.NoBody)

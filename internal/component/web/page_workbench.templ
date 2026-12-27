@@ -19,7 +19,7 @@ templ pageWorkbench(v workbenchData) {
 			<script src="/assets/notification.js"></script>
 			<script defer src="/assets/log-live.js"></script>
 		</head>
-		<body class="ui-workbench">
+		<body class="ui-workbench" { editorNameAttributes(ctx)... }>
 			<div class="workbench-shell" id="workbench-shell" data-ui-mode="workbench">
 				<header class="workbench-topbar" id="workbench-topbar">
 					@workbenchTopbar(v.LayoutData)

@@ -14,7 +14,7 @@ import (
 // the interface table page for /show/iface/ instead of the YANG detail view.
 // No iface backend is loaded, so the page shows an empty table gracefully.
 func TestWorkbench_InterfacesPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -39,7 +39,7 @@ func TestWorkbench_InterfacesPageDispatch(t *testing.T) {
 // the filter type. The page renders inside the workbench shell with the
 // Interfaces section selected in the left nav.
 func TestWorkbench_InterfacesFilteredDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -64,7 +64,7 @@ func TestWorkbench_InterfacesFilteredDispatch(t *testing.T) {
 
 // TestWorkbench_TrafficPageDispatch verifies the traffic page renders.
 func TestWorkbench_TrafficPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -85,7 +85,7 @@ func TestWorkbench_TrafficPageDispatch(t *testing.T) {
 
 // TestWorkbench_AddressesPageDispatch verifies the addresses page renders.
 func TestWorkbench_AddressesPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -109,7 +109,7 @@ func TestWorkbench_AddressesPageDispatch(t *testing.T) {
 //
 // MUTATION: take the test of err out of HandleRoutesPage.
 func TestWorkbench_RoutesPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -131,7 +131,7 @@ func TestWorkbench_RoutesPageDispatch(t *testing.T) {
 
 // TestWorkbench_DNSPageDispatch verifies the DNS form page renders.
 func TestWorkbench_DNSPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -153,7 +153,7 @@ func TestWorkbench_DNSPageDispatch(t *testing.T) {
 // TestWorkbench_HTMXPartialForInterfacesPage verifies HTMX partial returns
 // just the content fragment, not the full workbench shell.
 func TestWorkbench_HTMXPartialForInterfacesPage(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -176,7 +176,7 @@ func TestWorkbench_HTMXPartialForInterfacesPage(t *testing.T) {
 // TestWorkbench_ExistingYANGPathStillWorks verifies that non-page paths
 // (e.g., /show/bgp/) still fall through to the YANG detail view.
 func TestWorkbench_ExistingYANGPathStillWorks(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()

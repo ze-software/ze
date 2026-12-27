@@ -14,7 +14,7 @@ templ workbenchForm(v WorkbenchFormData) {
 		if v.Title != "" {
 			<h2 class="wb-form-title">{ v.Title }</h2>
 		}
-		<form class="wb-form-post" method="post" action={ v.SaveURL } hx-post={ v.SaveURL } hx-swap="none">
+		<form class="wb-form-post" method="post" action={ formAddress(ctx, v.SaveURL) } hx-post={ v.SaveURL } hx-swap="none">
 			for _, f := range v.Fields {
 				<div class="wb-form-field">
 					if f.Type == "list" {

@@ -16,7 +16,7 @@ templ configCommandForm(v CommandFormData) {
 		}
 		<form
 			method="post"
-			action={ v.ActionURL }
+			action={ formAddress(ctx, v.ActionURL) }
 			hx-post={ v.ActionURL }
 			hx-target="#command-results"
 			hx-swap="afterbegin"

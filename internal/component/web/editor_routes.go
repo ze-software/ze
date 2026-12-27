@@ -20,8 +20,9 @@ const (
 )
 
 // editorRouteAccess names the checks a row takes after authentication, which
-// every row takes. EditorMount.protect applies them, so a row states its access
-// and wraps nothing itself.
+// every row takes, and before the name of the editor, which every row takes too
+// (EditorMount.requireName). EditorMount.protect applies them, so a row states
+// its access and wraps nothing itself.
 type editorRouteAccess int
 
 const (
@@ -37,6 +38,11 @@ const (
 	// editorRouteEditChange asks for the permission to edit configuration, and
 	// then refuses a changing request from another origin.
 	editorRouteEditChange
+	// editorRouteEditForm asks for the permission to edit configuration, on a
+	// route that only reads. A page puts the form it answers in itself, so a form
+	// of another editor would show the values of another configuration, and post
+	// to it. So a request must name its editor as a change does.
+	editorRouteEditForm
 )
 
 // editorRoute is one row of the table.
@@ -81,7 +87,7 @@ func editorRoutes() []editorRoute {
 		{pattern: "POST /config/add/", scope: editorRouteEveryMount, access: editorRouteChange, build: func(m *EditorMount) http.Handler {
 			return HandleConfigAddWithAuthorizer(m.parts.Manager, m.parts.Schema, m.parts.Renderer, m.parts.Authorizer)
 		}},
-		{pattern: "GET /config/add-form/", scope: editorRouteEveryMount, access: editorRouteEdit, build: func(m *EditorMount) http.Handler {
+		{pattern: "GET /config/add-form/", scope: editorRouteEveryMount, access: editorRouteEditForm, build: func(m *EditorMount) http.Handler {
 			return HandleConfigAddForm(m.parts.Manager, m.parts.Schema, m.parts.Renderer)
 		}},
 		{pattern: "POST /config/rename/", scope: editorRouteEveryMount, access: editorRouteChange, build: func(m *EditorMount) http.Handler {

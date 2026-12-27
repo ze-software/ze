@@ -17,7 +17,7 @@ func TestGraphicalFieldSaveAfterAbortedStructuralWindow(t *testing.T) {
 	mgr, schema, _ := newWindowEditorManager(t)
 	path := []string{"bgp", "group", "actions-source"}
 	require.NoError(t, mgr.SetValue("testuser", path, "description", "original"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	actions := HandleGraphicalAction(mgr, schema, renderer, nil, nil, nil)
 	requireStatus(t, http.StatusOK, graphicalActionRequest(t, actions, "now", "", nil))

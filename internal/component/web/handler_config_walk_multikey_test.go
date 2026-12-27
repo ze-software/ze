@@ -104,7 +104,7 @@ func TestWebWalkAddressesMultiLeafKeyEntry(t *testing.T) {
 		keyURLs[link.Name] = link.URL
 	}
 	assert.Equal(t, urls, keyURLs, "the CLI view carries the same complete entry addresses")
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	html := renderer.renderComponent("multi-key CLI links", configViewBody(view))
 	for _, link := range view.KeyLinks {
@@ -270,7 +270,7 @@ func TestWebRenameAndTerminalRefuseAKeylessListEntry(t *testing.T) {
 // and a multi-leaf entry being created under its first value alone.
 func TestWebAddKeepsTheCaseOfTheFirstKeyValue(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := handleConfigAdd(mgr, schema, renderer)
 	add := func(urlPath string, form url.Values) *httptest.ResponseRecorder {
@@ -318,7 +318,7 @@ func TestWebAddKeepsTheCaseOfTheFirstKeyValue(t *testing.T) {
 // read as a new entry, or silently editing the existing one.
 func TestWebAddRefusesASecondCreateOfOneMultiLeafAddress(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := handleConfigAdd(mgr, schema, renderer)
 	add := func(form url.Values) *httptest.ResponseRecorder {

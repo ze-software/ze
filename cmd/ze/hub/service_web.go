@@ -531,6 +531,11 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// in-process registry; no external resolver needed.
 	decorators.Register(zeweb.NewCommunityNameDecorator())
 	renderer.SetDecorators(decorators)
+	// A feature route that serves another configuration editor registers here
+	// while the routes are built, before the server serves. Each page and each
+	// request then names its editor. With nothing registered no page changes.
+	otherEditors := &zeweb.OtherEditors{}
+	renderer = renderer.OnHubEditor(otherEditors)
 
 	srv, err := zeweb.NewWebServer(zeweb.WebConfig{
 		Listeners:     endpoints,
@@ -744,6 +749,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		UIMode:       uiMode,
 		Insecure:     insecureWeb,
 		Authenticate: authWrap,
+		OtherEditors: otherEditors,
 	}, zeweb.HubHandlers{
 		Events: broker,
 		Admin: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -784,7 +790,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		zeweb.WrapMutation: mutationWrap,
 	}
 	routeDeps := zeweb.RouteDeps{Renderer: renderer, Dispatch: dispatch, Authorizer: authorizer,
-		EditorManager: editorMgr, Recorder: recorder}
+		EditorManager: editorMgr, Recorder: recorder, OtherEditors: otherEditors}
 	for _, route := range zeweb.RegisteredWebRoutes() {
 		if route.Enabled != nil && !route.Enabled() {
 			continue

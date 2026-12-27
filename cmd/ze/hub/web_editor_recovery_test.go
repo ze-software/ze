@@ -231,6 +231,7 @@ func (f *webEditorRecoveryFixture) serve(t *testing.T, manager *zeweb.EditorMana
 	t.Helper()
 	renderer, err := zeweb.NewRenderer()
 	require.NoError(t, err)
+	renderer = renderer.OnHubEditor(nil)
 	show := zeweb.HandleFragment(renderer, f.schema, f.startup, manager, false, nil)
 	if mode == "workbench" {
 		show = zeweb.HandleWorkbench(renderer, f.schema, f.startup, manager, false)

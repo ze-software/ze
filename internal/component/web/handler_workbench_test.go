@@ -21,7 +21,7 @@ import (
 // PREVENTS: Silent regressions where the shell template parses but a region
 // drops out at runtime (e.g., template name mismatch in {{template ...}}).
 func TestHandleWorkbench_RootRendersShell(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -52,7 +52,7 @@ func TestHandleWorkbench_RootRendersShell(t *testing.T) {
 // PREVENTS: A workbench-specific OOB protocol diverging from Finder's, which
 // would break HTMX-driven navigation under the workbench.
 func TestHandleWorkbench_HTMXPartialReusesOOBResponse(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -79,7 +79,7 @@ func TestHandleWorkbench_HTMXPartialReusesOOBResponse(t *testing.T) {
 // PREVENTS: Dashboard template not wired into the handler, or root path
 // still rendering the detail fragment.
 func TestHandleWorkbench_DashboardRendersOverview(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -111,7 +111,7 @@ func TestHandleWorkbench_DashboardRendersOverview(t *testing.T) {
 // VALIDATES: AC-5 -- Services > Web nav link renders content, not "bad request".
 // PREVENTS: a nav entry with a working handler left unrouted.
 func TestWorkbenchWebServiceRoute(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	assert.NoError(t, schemaErr)
@@ -135,7 +135,7 @@ func TestWorkbenchWebServiceRoute(t *testing.T) {
 // VALIDATES: AC-6 -- peer row Edit opens that peer, not the table.
 // PREVENTS: bgp/peer/<name> matching the table handler regardless of depth.
 func TestBGPPeerDetailRoute(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	assert.NoError(t, schemaErr)
@@ -172,7 +172,7 @@ func TestBGPPeerDetailRoute(t *testing.T) {
 // VALIDATES: AC-5 -- every nav link returns 200 + non-empty content.
 // PREVENTS: a nav entry pointing at a path with no page handler or YANG target.
 func TestWorkbenchNavAllRoutes(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	assert.NoError(t, schemaErr)
@@ -203,7 +203,7 @@ func TestWorkbenchNavAllRoutes(t *testing.T) {
 // a 200 and an image content type, instead of falling through the catch-all to
 // an error redirect on every page view (F14/AC-15).
 func TestFaviconHandlerServesAsset(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/favicon.ico", http.NoBody)
@@ -224,7 +224,7 @@ func TestFaviconHandlerServesAsset(t *testing.T) {
 // PREVENTS: Workbench paths bypassing the path-traversal/character checks
 // that the Finder handler enforces.
 func TestHandleWorkbench_BadPathReturns400(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -247,7 +247,7 @@ func TestHandleWorkbench_BadPathReturns400(t *testing.T) {
 // complementing the route-gate 403 enforcement (already shipped).
 // PREVENTS: showing a commit button that would 403 on click.
 func TestWorkbenchHidesCommitBarForReadOnly(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	assert.NoError(t, schemaErr)
@@ -280,7 +280,7 @@ func TestWorkbenchHidesCommitBarForReadOnly(t *testing.T) {
 // VALIDATES: AC-1 tail -- config-form (list table) edit controls gated on ReadOnly.
 // PREVENTS: read-only users seeing set/delete/add affordances that 403 on use.
 func TestListTableHidesEditControlsForReadOnly(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	render := func(readOnly bool) string {

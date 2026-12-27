@@ -762,7 +762,7 @@ func TestRegisteredNamesMatchWireValues(t *testing.T) {
 // TestWebLoginPageNeedsNoSessionAndChecksReturnTo verifies GET /login behavior
 // (AC-26) and HTMX HX-Current-URL return_to handling in AuthMiddlewareWithAudit.
 func TestWebLoginPageNeedsNoSessionAndChecksReturnTo(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	users := testUsers(t)
 	localUsers := func() ([]authz.UserConfig, error) { return users, nil }

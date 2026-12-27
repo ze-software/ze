@@ -45,6 +45,10 @@ type RouteDeps struct {
 	// that carries none of its own (authorizerForRequest). Nil when no
 	// authorization is configured, and in insecure mode.
 	Authorizer aaa.Authorizer
+	// OtherEditors is where a route that serves another configuration editor
+	// (NewFileEditorMount) registers it, in Build. The hub's own editor holds
+	// the same one. No route of today registers there.
+	OtherEditors *OtherEditors
 }
 
 // WebRoute is a self-registered HTTP route for an in-tree web feature. Feature

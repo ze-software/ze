@@ -48,7 +48,8 @@ same TLS rule.
 | `editor_mount.go` | `EditorMount`: serves the table at one address prefix, with the checks of each row around its handler |
 | `editor_mount_file.go` | `NewFileEditorMount`: the mount of one other configuration file, with its prefix, its 404 answers and its permission names |
 | `editor_address.go` | The addresses a mount answers with: the prefix on a redirect or a fix, and the page address of a browser held to the mount |
-| `render.go` | `Renderer`: embedded assets, decorators, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
+| `editor_name.go` | How a request names its editor once the server has more than one: `OtherEditors`, the check of a mount, and the two functions the templates write the name with |
+| `render.go` | `Renderer`: embedded assets, decorators, `OnHubEditor`, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
 | `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status and forced-commit discard notices the SSH status line shows |
 | `ui_mode.go` | `UIMode` selector: graphical YANG editor by default, experimental Workbench by explicit selection |
@@ -493,7 +494,8 @@ the hub's own editor, and its prefix is empty. It is the only mount the hub
 registers now. A row states its access and wraps nothing itself. The mount
 applies the checks, and a request meets them in this order: authentication, the
 removal of the prefix, the mount in the request's context, the edit permission,
-the origin, the handler. A row that states no access stops the server at start.
+the origin, the name of the editor it comes from, the handler. A row that states
+no access stops the server at start.
 
 The table marks the page addresses as catch-all rows. The general mount does
 not register them: the hub's `/` passes them to `EditorMount.CatchAll`. A
@@ -552,10 +554,13 @@ carries it:
   `SetDecorators` MUST therefore be called before a mount is built.
 - The renderer that `NewRenderer` answers holds no mount. The hub's CLI page,
   its admin console, its inspection and tool answers and the feature routes
-  draw with it. A template that needs an address MUST fail when it finds no
-  mount, and MUST NOT write the hub's address instead. No template reads the
-  mount yet, so no render fails for that reason today. The first one that does
-  must also give those hub pages the hub's mount.
+  draw with the one that `OnHubEditor` answers, which holds the hub's own
+  address and name. A template that needs an address MUST fail when it finds no
+  mount, and MUST NOT write the hub's address instead. A plain form that posts
+  to an editor therefore fails to render with no mount (`formAddress`). A whole
+  page fails too: `RenderLayout` and `RenderWorkbench` answer an error and write
+  nothing (`writePage`), because the attributes of the body that hold the name
+  of the editor cannot answer one.
 
 A component that fails to render inside a page leaves a notice in its place,
 which says that this part could not be drawn. The cause goes to the server log.
@@ -563,17 +568,77 @@ which says that this part could not be drawn. The cause goes to the server log.
 The login page and `/assets/` belong to no editor and get no prefix. On the
 hub's own editor the prefix is empty.
 
+#### A request names its editor
+
+With two editors on one server, a page of one must not change the configuration
+of the other. An address that lost its prefix would do that, because it reaches
+the hub's own editor. So every request says which editor its page belongs to,
+and the mount compares that name with its own.
+
+The name of an editor is the address of its mount: `/` for the hub's own, the
+prefix and a final slash for another. It travels in one of two ways:
+
+| Request | Where the name is | Who writes it |
+|---------|-------------------|---------------|
+| Sent by htmx | The header `X-Ze-Editor`, from `hx-headers:inherited` on the page body | `editorNameAttributes` |
+| Sent by a plain form that posts | The key `X-Ze-Editor` in the query of its address | `formAddress` |
+
+While the server has another editor, the mount checks the name after the origin
+and before the handler:
+
+- A name that is not the mount's own is refused, for every method. A request may
+  hold more than one name, and each must be right. A name is decoded and
+  compared one segment at a time, as the prefix of an address is. An empty name
+  is a wrong one.
+- A request with no name is accepted when its method is GET or HEAD, so a
+  bookmark, a new tab, a reload, the back button and the return from the login
+  page all work. Any other method is refused. `GET /config/add-form/` is refused
+  too (`editorRouteEditForm`). It only reads, but a page puts the form it answers
+  in itself. A form of another editor would show the values of another
+  configuration, and post to it.
+- The check never reads the address of the page. A browser may hide it, and
+  `RequireSameOrigin` accepts a request that states none.
+- The handler sees no trace of the name: neither the header nor the key.
+
+A refusal is a 403 that states the problem, the reason and the fix. The handler
+does not run, so nothing changes.
+
+`OtherEditors` turns the check on. The hub makes one and gives it to its own
+editor, to `OnHubEditor` and to the feature routes. The feature that serves
+another editor calls `Register` while the routes are built, before the server
+serves, with a function that answers whether it has an editor now. The function
+is asked while requests are served and pages are drawn, so a reload that adds the
+first other editor starts the full check at once. The hub's editor is in one of
+three states:
+
+| State | A wrong name | No name | New pages hold a name |
+|-------|--------------|---------|-----------------------|
+| Nobody registered | Not looked at. The request reaches the handler as it was sent | Accepted | No |
+| Registered, and the answer is no | Refused | Accepted | No |
+| Registered, and the answer is yes | Refused | Refused for a change and for `GET /config/add-form/` | Yes |
+
+The second state exists because a page stays open in a browser after its editor
+is gone. An address on that page that lost its prefix reaches the hub, and the
+name is all that shows it was meant for another configuration. A page of the hub
+drawn while there was another editor sends the right name, which the mount
+removes, so that page still works.
+
+The mount of another file always asks for the name, and `NewFileEditorMount`
+panics when nobody registered.
+
 The hub registers no such mount yet, because three things are missing:
 
-- The addresses in the markup carry no prefix. The templates and `cli.js` still
-  write the hub's own.
+- Most addresses in the markup carry no prefix. The plain forms that post have
+  it. The links, the htmx addresses and `cli.js` still write the hub's own, and
+  the requests `cli.js` makes itself send no name.
 - The mount does not check the right to read. An account that logged in can read
   its pages with no `config enter other.conf` permission.
 - The audit entries of its changes do not name the file.
 
 <!-- source: internal/component/web/editor_mount_file.go -- NewFileEditorMount, fileMux, belowPrefix, permission -->
 <!-- source: internal/component/web/editor_address.go -- mountedAddress, pagePath, parentPage, claim, mountedRefusal -->
-<!-- source: internal/component/web/render.go -- Renderer.onMount, Renderer.context, Renderer.renderComponent -->
+<!-- source: internal/component/web/editor_name.go -- OtherEditors, requireName, editorNameAttributes, formAddress -->
+<!-- source: internal/component/web/render.go -- Renderer.onMount, Renderer.OnHubEditor, Renderer.context, Renderer.renderComponent, Renderer.writePage -->
 <!-- source: internal/component/web/rbac.go -- mountPermission, refusedOnFileMount -->
 <!-- source: internal/component/web/ui_mode.go -- workbenchAsked -->
 <!-- source: internal/component/web/editor_routes.go -- editorRoutes, EditorRoutePatterns -->

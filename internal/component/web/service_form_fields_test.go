@@ -57,7 +57,7 @@ var workbenchFormCallers = []workbenchFormCaller{
 func TestServiceFormFieldsResolve(t *testing.T) {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err, "the YANG schema must load")
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	// 1. Every caller of workbenchForm or renderConfigForm must be in workbenchFormCallers.

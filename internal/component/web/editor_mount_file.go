@@ -21,10 +21,13 @@ import (
 // of that prefix as plain text.
 //
 // The caller MUST register the handler for the prefix and for everything below
-// it, and MUST set Manager, Renderer, Schema and Authenticate. The mount always
-// serves the YANG editor and none of the "hub only" rows. So it does not read
-// parts.UIMode, nor the fields that serve the hub alone: Tree, Broker,
-// Dispatch, CommandTrees and PowerUsers.
+// it, and MUST set Manager, Renderer, Schema and Authenticate. It MUST set the
+// OtherEditors that the hub's own editor holds, and register in it first, so
+// that the hub's editor refuses what a page of this mount posts to it.
+//
+// The mount always serves the YANG editor and none of the "hub only" rows. So
+// it does not read parts.UIMode, nor the fields that serve the hub alone: Tree,
+// Broker, Dispatch, CommandTrees and PowerUsers.
 func NewFileEditorMount(address []string, parts EditorParts) http.Handler {
 	m := newFileEditorMount(address, parts)
 	return m.enter(m.fileMux())
@@ -41,6 +44,8 @@ func newFileEditorMount(address []string, parts EditorParts) *EditorMount {
 		panic("BUG: web: the mount of a configuration file has no schema")
 	case parts.Authenticate == nil:
 		panic("BUG: web: the mount of a configuration file has no authentication")
+	case !parts.OtherEditors.registered():
+		panic("BUG: web: the mount of a configuration file is not registered beside the hub's own editor")
 	}
 	file, err := parts.Manager.storedName()
 	if err != nil {

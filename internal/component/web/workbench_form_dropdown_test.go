@@ -115,7 +115,7 @@ func newWorkbenchFormSession(t *testing.T) workbenchFormSession {
 	t.Helper()
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	configPath := filepath.Join(t.TempDir(), "test.conf")
 	require.NoError(t, os.WriteFile(configPath, []byte(""), 0o600))
@@ -276,7 +276,7 @@ func TestWorkbenchToggleHasThreeStates(t *testing.T) {
 // refuses, so an operator could not return the leaf to its default.
 func TestEnumEditorBlankClearsTheSetting(t *testing.T) {
 	session := newWorkbenchFormSession(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := handleConfigSet(session.mgr, session.schema, renderer)
 	post := func(value string) *httptest.ResponseRecorder {
@@ -308,7 +308,7 @@ func TestEnumEditorBlankClearsTheSetting(t *testing.T) {
 // PREVENTS: the blank choice standing in for it, so that saving another field
 // deletes the setting.
 func TestWorkbenchDropdownKeepsAValueTheSchemaDoesNotOffer(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	page := string(renderer.renderComponent("workbench_form", workbenchForm(WorkbenchFormData{

@@ -327,7 +327,7 @@ func newDownloadBrowser(t *testing.T, dispatch CommandDispatcher, stream ...down
 	_, err := exec.LookPath("agent-browser")
 	require.NoError(t, err, "real result-download acceptance requires agent-browser")
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	store := NewSessionStore(nil)
 	session, err := store.createSession("alice", authz.AuthResult{Authorizer: fakeAuthorizer{allowEdit: true}})

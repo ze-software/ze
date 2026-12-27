@@ -22,7 +22,7 @@ func TestGraphicalMultiWordLeafHasWholeSettingActivation(t *testing.T) {
 	schema.Define("words", &config.MultiLeafNode{Type: config.TypeString})
 	tree := config.NewTree()
 	tree.SetSlice("words", []string{"first", "second"})
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	data := buildFragmentData(schema, tree, []string{"words"})
 	data.Actions = buildGraphicalActions(schema, tree, []string{"words"})

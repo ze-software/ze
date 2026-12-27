@@ -28,7 +28,7 @@ func TestExtractPortalKey(t *testing.T) {
 }
 
 func TestHandlePortal_UnknownService(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestHandlePortal_RegisteredService(t *testing.T) {
 		portalMu.Unlock()
 	}()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestHandlePortal_RegisteredService(t *testing.T) {
 }
 
 func TestHandlePortal_EmptyKey_Redirects(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}

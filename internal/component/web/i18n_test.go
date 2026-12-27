@@ -68,7 +68,7 @@ func TestLocaleFromAcceptLanguage(t *testing.T) {
 // template tier: the login page renders French strings under the French locale
 // and English otherwise, with the html lang attribute reflecting the locale.
 func TestLoginTemplateRendersLocale(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	// French.

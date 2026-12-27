@@ -28,7 +28,7 @@ import (
 // PREVENTS: the form refusing a filled field as a missing selector.
 // MUTATION: return nil at the top of placeSelector (plugin/server).
 func TestAdminExecuteSelectorFieldReachesTheCommand(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	selector := commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))
 	tree := &command.Node{Children: map[string]*command.Node{

@@ -20,7 +20,7 @@ func TestCLIBarLoadHandoffKeepsCommandAndContext(t *testing.T) {
 	mgr, _ := newYANGTerminal(t)
 	_, err := mgr.GetOrCreate("testuser")
 	require.NoError(t, err)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleCLICommand(mgr, mgr.schema, renderer)
 	before := config.Serialize(mgr.snapshotTree("testuser"), mgr.schema)
@@ -40,7 +40,7 @@ func TestCLIBarLoadHandoffKeepsCommandAndContext(t *testing.T) {
 
 // VALIDATES: GET can open a content request, but cannot auto-run other verbs.
 func TestCLIPageLoadHandoffIsContentOnly(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleCLIPageHTTP(renderer, false, newTestEditorManager(t))
 	rec := httptest.NewRecorder()

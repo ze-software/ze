@@ -8,7 +8,7 @@ templ configRecovery(v configRecoveryData) {
 		<p>The pending change file for account <strong>{ v.Username }</strong> cannot be read. Normal review and discard cannot safely select its changes.</p>
 		<p>This action discards the entire unreadable pending change file for this account. It can include browser, SSH and console changes, and structural instructions retained after Save draft. Individual changes cannot be selected because their ownership cannot be read.</p>
 		<p>The separate saved draft file is kept, and running configuration stays unchanged. Saved draft changes can still depend on structural instructions in this unreadable pending change file; those instructions will be discarded. Other accounts' change files are kept.</p>
-		<form method="post" action="/config/recover">
+		<form method="post" action={ formAddress(ctx, configRecoveryPath) }>
 			<input type="hidden" name="fingerprint" value={ v.Fingerprint }>
 			<label>
 				<input type="checkbox" id="config-recovery-confirm" name="confirm" value="discard" required>

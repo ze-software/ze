@@ -168,9 +168,9 @@ func TestHandleCLIPageAvoidsInlineStyle(t *testing.T) {
 // navigation, content, and notification areas without the retired bottom CLI.
 // VALIDATES: normal pages do not expose the CLI input outside /cli.
 func TestRenderLayout(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	data := LayoutData{
@@ -255,9 +255,9 @@ func TestRenderLayout(t *testing.T) {
 // password fields and a POST action to /login.
 // VALIDATES: Login page renders correctly.
 func TestRenderLogin(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	data := LoginData{
@@ -312,9 +312,9 @@ func TestRenderLogin(t *testing.T) {
 // VALIDATES: AC-1, AC-9 -- annotation appears wherever the decorated leaf is rendered.
 // PREVENTS: Decoration silently dropped during template rendering.
 func TestRenderDecoratedLeaf(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	field := FieldMeta{
@@ -350,9 +350,9 @@ func TestRenderDecoratedLeaf(t *testing.T) {
 // VALIDATES: AC-2 -- no regression for undecorated leaves.
 // PREVENTS: Empty decoration span appearing on all leaves.
 func TestRenderUnDecoratedLeaf(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	field := FieldMeta{
@@ -432,9 +432,9 @@ func TestDecoratorRegistryResolveField(t *testing.T) {
 // VALIDATES: AC-1 -- renderer resolves decoration from registry during RenderField.
 // PREVENTS: Decoration only working with pre-set values, not via registry lookup.
 func TestRenderFieldResolvesDecoration(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	reg := NewDecoratorRegistry()
@@ -469,9 +469,9 @@ func TestRenderFieldResolvesDecoration(t *testing.T) {
 // VALIDATES: AC-9 -- renderer resolves decorations for field slices.
 // PREVENTS: ResolveDecorations silently broken or panicking on nil registry.
 func TestResolveDecorationsOnRenderer(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	// Nil decorators -- should not panic.
@@ -499,9 +499,9 @@ func TestResolveDecorationsOnRenderer(t *testing.T) {
 // VALIDATES: Security -- XSS prevention in decoration output.
 // PREVENTS: Malicious DNS TXT records injecting HTML/JS into rendered page.
 func TestDecorationHTMLEscaped(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	field := FieldMeta{
@@ -532,9 +532,9 @@ func TestAssetHandlerServesTheHtmxLicence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the vendored licence: %v", err)
 	}
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/htmx.LICENSE", http.NoBody)
 	rec := httptest.NewRecorder()
@@ -550,9 +550,9 @@ func TestAssetHandlerServesTheHtmxLicence(t *testing.T) {
 // TestAssetHandler verifies that embedded static assets are served correctly.
 // VALIDATES: Embedded assets are served.
 func TestAssetHandler(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
+		t.Fatalf("newHubRenderer() error: %v", err)
 	}
 
 	handler := r.AssetHandler()

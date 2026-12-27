@@ -143,7 +143,7 @@ func TestWebCLIBarDeleteRemovesListEntry(t *testing.T) {
 	require.NotNil(t, peerEntries(t, mgr, "alice")["london"], "precondition: peer exists")
 
 	rec := httptest.NewRecorder()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	req := postConfigRequest(t, "/cli", url.Values{"command": {"delete peer london"}, "path": {"bgp"}}, "alice")
 	HandleCLICommand(mgr, mgr.schema, renderer).ServeHTTP(rec, req)

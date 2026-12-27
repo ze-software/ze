@@ -57,7 +57,7 @@ func TestWorkbenchInterfaceLinksKeepKeyTokens(t *testing.T) {
 func TestGraphicalDotKeyThroughWebMux(t *testing.T) {
 	mgr, terminal := newYANGTerminal(t)
 	webTerminalLine(t, terminal, "", `set bgp group . description original`)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	path := []string{"bgp", "group", "."}
 	listing := buildFragmentData(mgr.schema, mgr.snapshotTree("testuser"), path[:2])
@@ -94,7 +94,7 @@ func TestGraphicalDotKeyThroughWebMux(t *testing.T) {
 // TestWorkbenchPeerPathsKeepKeyTokens checks producer-built grouped peer links
 // and related-tool context against the canonical path consumer.
 func TestWorkbenchPeerPathsKeepKeyTokens(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	peer := config.NewTree()
 	peer.Set("remote", "192.0.2.1")
@@ -196,7 +196,7 @@ func TestWorkbenchGroupedPeerOpensEditor(t *testing.T) {
 	outside, present := other.Get("description")
 	require.True(t, present)
 	require.Equal(t, "outside-group", outside)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleWorkbench(renderer, mgr.schema, mgr.snapshotTree("testuser"), mgr, false)
 	listPath := []string{"bgp", "group", "group/100%", "peer"}

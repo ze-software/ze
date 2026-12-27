@@ -30,7 +30,20 @@ func toolPing(v toolPageData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">Ping</h2><form class=\"wb-tool-form\" method=\"post\" action=\"/show/tools/ping/\" hx-post=\"/show/tools/ping/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-destination\" class=\"wb-form-label wb-form-label--required\">Destination</label> <input type=\"text\" id=\"field-destination\" name=\"destination\" class=\"wb-form-input\" placeholder=\"192.0.2.1\" required> <span class=\"wb-form-description\">IP address to ping</span></div><div class=\"wb-form-field\"><label for=\"field-count\" class=\"wb-form-label\">Count</label> <input type=\"number\" id=\"field-count\" name=\"count\" class=\"wb-form-input\" value=\"5\" min=\"1\" max=\"100\"> <span class=\"wb-form-description\">Number of probes (1-100, default 5)</span></div><div class=\"wb-form-field\"><label for=\"field-size\" class=\"wb-form-label\">Packet Size</label> <input type=\"number\" id=\"field-size\" name=\"size\" class=\"wb-form-input\" value=\"64\" min=\"1\" max=\"65507\"> <span class=\"wb-form-description\">ICMP payload size in bytes (1-65507, default 64)</span></div><div class=\"wb-form-field\"><label for=\"field-timeout\" class=\"wb-form-label\">Timeout</label> <input type=\"number\" id=\"field-timeout\" name=\"timeout\" class=\"wb-form-input\" value=\"5\" min=\"1\" max=\"30\"> <span class=\"wb-form-description\">Timeout in seconds (1-30, default 5)</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Run</button></div></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">Ping</h2><form class=\"wb-tool-form\" method=\"post\" action=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var2 string
+		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(formAddress(ctx, "/show/tools/ping/")).ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_ping.templ`, Line: 10, Col: 89}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" hx-post=\"/show/tools/ping/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-destination\" class=\"wb-form-label wb-form-label--required\">Destination</label> <input type=\"text\" id=\"field-destination\" name=\"destination\" class=\"wb-form-input\" placeholder=\"192.0.2.1\" required> <span class=\"wb-form-description\">IP address to ping</span></div><div class=\"wb-form-field\"><label for=\"field-count\" class=\"wb-form-label\">Count</label> <input type=\"number\" id=\"field-count\" name=\"count\" class=\"wb-form-input\" value=\"5\" min=\"1\" max=\"100\"> <span class=\"wb-form-description\">Number of probes (1-100, default 5)</span></div><div class=\"wb-form-field\"><label for=\"field-size\" class=\"wb-form-label\">Packet Size</label> <input type=\"number\" id=\"field-size\" name=\"size\" class=\"wb-form-input\" value=\"64\" min=\"1\" max=\"65507\"> <span class=\"wb-form-description\">ICMP payload size in bytes (1-65507, default 64)</span></div><div class=\"wb-form-field\"><label for=\"field-timeout\" class=\"wb-form-label\">Timeout</label> <input type=\"number\" id=\"field-timeout\" name=\"timeout\" class=\"wb-form-input\" value=\"5\" min=\"1\" max=\"30\"> <span class=\"wb-form-description\">Timeout in seconds (1-30, default 5)</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Run</button></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -38,7 +51,7 @@ func toolPing(v toolPageData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -65,49 +78,49 @@ func toolResult(v toolPageData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<div id=\"tool-result\" class=\"wb-tool-result\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div id=\"tool-result\" class=\"wb-tool-result\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if v.Error != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div class=\"wb-tool-error\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var3 string
-			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(v.Error)
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_ping.templ`, Line: 44, Col: 39}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-		}
-		if v.Output != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<pre class=\"wb-tool-output\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<div class=\"wb-tool-error\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var4 string
-			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(v.Output)
+			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(v.Error)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_ping.templ`, Line: 47, Col: 41}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_ping.templ`, Line: 44, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</pre>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</div>")
+		if v.Output != "" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<pre class=\"wb-tool-output\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var5 string
+			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(v.Output)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_ping.templ`, Line: 47, Col: 41}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</pre>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -31,7 +31,7 @@ func TestWebNewUserViewsReadCurrentCommit(t *testing.T) {
 				_, err = mgr.CommitNow("writer")
 				require.NoError(t, err)
 				require.Nil(t, mgr.snapshotTree("reader"))
-				renderer, err := NewRenderer()
+				renderer, err := newHubRenderer()
 				require.NoError(t, err)
 				auth := fakeAuthorizer{allowEdit: !readOnly}
 				view := HandleFragment(renderer, schema, startup, mgr, true, auth)
@@ -77,7 +77,7 @@ func TestWebDiscardHistoryRestorationReopensCurrentView(t *testing.T) {
 			committed, err := mgr.committedConfig()
 			require.NoError(t, err)
 			require.Contains(t, string(committed), "description accepted")
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			actions := HandleGraphicalAction(mgr, schema, renderer, nil, nil, nil)
 			restored := graphicalActionRequest(t, actions, "rollback", "", url.Values{"revision": {selected}})
@@ -118,7 +118,7 @@ func TestWebViewStoreFailureCannotRenderStartupSnapshot(t *testing.T) {
 			mgr, schema := newPromotingEditorManagerOver(t, windowCommittedConfig)
 			startup, err := config.NewParser(schema).Parse(windowCommittedConfig)
 			require.NoError(t, err)
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			view := HandleFragment(renderer, schema, startup, mgr, true, nil)
 			if mode == "workbench" {

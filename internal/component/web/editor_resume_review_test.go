@@ -36,7 +36,7 @@ func stageResumeReview(t *testing.T) *EditorManager {
 // configChangesFor answers GET /config/changes for alice.
 func configChangesFor(t *testing.T, mgr *EditorManager) *httptest.ResponseRecorder {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/config/changes", http.NoBody)
 	request = request.WithContext(context.WithValue(request.Context(), ctxKeyUsername, "alice"))

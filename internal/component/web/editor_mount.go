@@ -2,6 +2,7 @@
 // Detail: editor_routes.go -- the table of the editor's routes
 // Detail: editor_mount_file.go -- the mount of a configuration file other than the hub's own
 // Detail: editor_address.go -- the addresses a mount answers with
+// Detail: editor_name.go -- the name of its editor that a request carries
 // Related: rbac.go -- RequireEditAuthz, one of the checks a row takes
 // Related: ui_mode.go -- the UI mode the view handler reads
 
@@ -43,6 +44,10 @@ type EditorParts struct {
 	Insecure bool
 	// Authenticate is the outermost wrap of every route. MUST be set.
 	Authenticate func(http.Handler) http.Handler
+	// OtherEditors says whether the server has an editor beside the hub's own.
+	// Every editor of one server MUST hold the same one. Nil means that the
+	// hub's editor is the only one.
+	OtherEditors *OtherEditors
 }
 
 // HubHandlers holds the bare handlers of the "hub only" rows. They read the
@@ -170,19 +175,22 @@ func (m *EditorMount) mounted(serves func(editorRoute) bool, wrap func(editorRou
 
 // protect puts every check of one row around its handler. A request meets them
 // in this order: authentication, the removal of the prefix, the mount in its
-// context, the edit permission, the origin, the handler.
+// context, the edit permission, the origin, the name of the editor it comes
+// from, the handler.
 func (m *EditorMount) protect(access editorRouteAccess, handler http.Handler) http.Handler {
 	return m.enter(m.checks(access, handler))
 }
 
 // checks puts the edit permission and the origin around handler, as access
-// asks. It authenticates nobody, so the result MUST be served behind enter.
+// asks, and the name of the editor around every handler. It authenticates
+// nobody, so the result MUST be served behind enter.
 func (m *EditorMount) checks(access editorRouteAccess, handler http.Handler) http.Handler {
+	handler = m.requireName(access == editorRouteEditForm, handler)
 	switch access {
 	case editorRouteRead:
 	case editorRouteChange:
 		handler = RequireSameOrigin(handler)
-	case editorRouteEdit:
+	case editorRouteEdit, editorRouteEditForm:
 		handler = RequireEditAuthz(m.parts.Authorizer, handler)
 	case editorRouteEditChange:
 		handler = RequireEditAuthz(m.parts.Authorizer, RequireSameOrigin(handler))

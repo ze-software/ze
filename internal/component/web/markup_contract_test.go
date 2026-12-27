@@ -136,7 +136,7 @@ func TestRenderedPageCarriesNoDuplicateDOMID(t *testing.T) {
 	second.NamedItems = []ColumnItem{{Name: finderAddItemName, IsList: true, AddURL: "/config/add/bgp/peer/london/import/"}}
 	data.Columns = append(data.Columns, second)
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	// The workbench shell wraps whatever a page rendered. A table page is the
@@ -156,7 +156,7 @@ func TestRenderedPageCarriesNoDuplicateDOMID(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf strings.Builder
-			require.NoError(t, tc.comp.Render(context.Background(), &buf))
+			require.NoError(t, tc.comp.Render(hubContext(), &buf))
 
 			seen := make(map[string]bool)
 			total := 0
@@ -320,7 +320,7 @@ func TestCapturedLabelsNameAnIDTheSameDocumentCarries(t *testing.T) {
 // and can still disagree with it about the id. Both derive it from
 // fieldInputID, and this is what holds them to that.
 func TestEveryLeafEditorIsNamedByItsLabel(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	for name := range fieldInputs {
@@ -361,7 +361,7 @@ func TestEveryLeafEditorIsNamedByItsLabel(t *testing.T) {
 // on every visit to the field. Hiding the two spans is what moves the
 // description to aria-describedby, where a reader takes it once and on request.
 func TestALeafEditorIsNamedByItsLeafAlone(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	field := FieldMeta{

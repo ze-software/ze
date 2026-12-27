@@ -30,7 +30,7 @@ func routesPageAs(t *testing.T, authorizer aaa.Authorizer, username, query strin
 // A nil session brings none.
 func routesPageOfSession(t *testing.T, authorizer, session aaa.Authorizer, username, query string) string {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -570,6 +570,7 @@ sibling.
 | `TestTemplatesAvoidInlineScriptAndStyle` | `internal/test/markupcheck`, `AssertNoInlineScriptOrStyle` | An inline `<script>` block, an inline `style=`, an `on*` handler, an `hx-on` attribute |
 | `TestTemplAssetsResolve` | `internal/test/markupcheck`, `AssertAssetsResolve` and `AssertAssetsResolveIn` | A `src` or `href` the served filesystem does not hold, and one naming an asset tree the package does not serve. A package whose pages load another package's assets beside its own names each served tree with its filesystem (`AssertAssetsResolveIn`), so a path under either resolves and a path under neither is still refused |
 | `TestWebViewDataIsTyped`, `TestLGViewDataIsTyped` | `internal/test/templcheck`, `AssertTyped` | A component parameter that is a map, a named map, a bare `any`, or a struct wrapping any of them |
+| `TestEveryPlainFormTakesItsAddressFromFormAddress` | `internal/component/web`, `editor_name_test.go` | A form with `method="post"` that posts to an editor and writes its `action` without `formAddress`. Such a form sends no header, so `formAddress` puts the name of its editor in the address. The page body holds that name for htmx (`editorNameAttributes`). See [A request names its editor](web-interface.md#a-request-names-its-editor) |
 | `./le doc check templ-output` | `internal/le/doc/check` and `internal/le/doc/wiring` | A `*_templ.go` its `.templ` source no longer produces |
 | `go test ./internal/component/web ./internal/component/lg` | `internal/test/golden` and the package capture tests | A rendered byte that moved with no fixture behind it |
 
@@ -577,6 +578,7 @@ sibling.
 <!-- source: internal/test/markupcheck/inline.go -- AssertNoInlineScriptOrStyle -->
 <!-- source: internal/test/markupcheck/assets.go -- AssertAssetsResolve -->
 <!-- source: internal/test/templcheck/templcheck.go -- AssertTyped -->
+<!-- source: internal/component/web/editor_name.go -- formAddress, editorNameAttributes -->
 
 A package nested under another carries its own guards. The asset guard and the
 typed-data guard read the directory they are given and no directory under it,

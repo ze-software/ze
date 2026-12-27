@@ -51,7 +51,7 @@ func TestGraphicalLeafListsHaveMemberControls(t *testing.T) {
 		peer upstream { session { community { send [ standard large ]; } } }
 	}`)
 	require.NoError(t, err)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	for _, path := range [][]string{
 		{"bgp", "filter", "import"},
@@ -82,7 +82,7 @@ func TestGraphicalLeafListReplacementUsesCandidate(t *testing.T) {
 	mgr, schema := newPromotingEditorManagerOver(t, windowCommittedConfig)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "filter", "import"}, "filters", "old"))
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "filter", "import"}, "final", "deny"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigSetWithAuthorizer(mgr, schema, renderer, nil)
 	form := url.Values{"leaf": {"filters"}, "collection": {"true"}, "operation": {"save"}, "member": {"second", "first"}}
@@ -116,7 +116,7 @@ func TestGraphicalTerminalKindsRenderRows(t *testing.T) {
 	route := config.NewTree()
 	route.Set("description", "route description")
 	tree.AddListEntry("routes", "lab", route)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		path []string
@@ -182,7 +182,7 @@ func TestGraphicalMemberActivationPreservesOrder(t *testing.T) {
 	mgr, schema := newPromotingEditorManagerOver(t, windowCommittedConfig)
 	path := []string{"bgp", "filter", "import"}
 	require.NoError(t, mgr.SetValue("testuser", path, "filters", "first second third"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigSetWithAuthorizer(mgr, schema, renderer, nil)
 	for _, tc := range []struct {

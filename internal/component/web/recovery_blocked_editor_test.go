@@ -26,7 +26,7 @@ func TestConfigRecoveryFailedRefreshFencesAdmittedEditor(t *testing.T) {
 	admitted.editor = failedRecoveryResumeEditor{Editor: admitted.editor}
 	path := cli.ChangePath(mgr.configPath, "testuser")
 	require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)

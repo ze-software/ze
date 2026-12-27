@@ -33,7 +33,7 @@ templ graphicalSuppliedInputs(v *GraphicalSuppliedInputs) {
 			<details><summary>About this inspection</summary><p>{ v.Description }</p></details>
 		}
 		<p>The complete input is limited to { v.Limit } bytes. Multiple inputs share this limit.</p>
-		<form method="post" action="/config/inspect" enctype="multipart/form-data" hx-post="/config/inspect" hx-encoding="multipart/form-data" hx-target="#graphical-supplied-answer" hx-swap="innerHTML" hx-sync="#graphical-supplied-inputs:replace">
+		<form method="post" action={ formAddress(ctx, "/config/inspect") } enctype="multipart/form-data" hx-post="/config/inspect" hx-encoding="multipart/form-data" hx-target="#graphical-supplied-answer" hx-swap="innerHTML" hx-sync="#graphical-supplied-inputs:replace">
 			<input type="hidden" name="command" value={ v.Command }>
 			<div class="config-fields">
 				for _, source := range v.Sources {

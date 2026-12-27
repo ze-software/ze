@@ -184,6 +184,7 @@ func TestWebFinderHandlerBehavior(t *testing.T) {
 func TestWebFinderEscapesFieldValues(t *testing.T) {
 	const value = `"><img src=x onerror=alert(1)> & 'quoted'`
 	renderer, _, _, _ := webGoldenParts(t)
+	renderer = renderer.OnHubEditor(nil)
 	schema := config.NewSchema()
 	schema.Define("example", config.Container(config.Field("description", config.Leaf(config.TypeString))))
 	tree := config.NewTree()

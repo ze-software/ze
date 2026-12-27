@@ -115,7 +115,7 @@ func TestUsersIncludesPowerUser(t *testing.T) {
 	auth := sys.GetOrCreateContainer("authentication")
 	auth.AddListEntry("user", "operator", config.NewTree())
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	html := string(handleUsersPage(renderer, tree, []string{"admin"}))

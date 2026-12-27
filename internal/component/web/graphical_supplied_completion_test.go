@@ -54,6 +54,7 @@ func TestSuppliedCompletionHTTPInputs(t *testing.T) {
 // response so field metadata alone cannot stand in for usable rendered inputs.
 func TestSuppliedCompletionGeneratedControls(t *testing.T) {
 	renderer, _, _, _ := webGoldenParts(t)
+	renderer = renderer.OnHubEditor(nil)
 	trees, _ := webGoldenInspectionParts(t)
 	query := url.Values{webCommandField: {"show config supplied completion"}}
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/config/inspect?"+query.Encode(), http.NoBody)

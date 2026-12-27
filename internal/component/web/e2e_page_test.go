@@ -12,7 +12,7 @@ import (
 )
 
 func TestE2E_FragmentHandlerRendersHTMX(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatalf("NewRenderer: %v", err)
 	}

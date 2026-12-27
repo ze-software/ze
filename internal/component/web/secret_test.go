@@ -136,7 +136,7 @@ func secretSchemaAndTree(sensitive bool) (*config.Schema, *config.Tree) {
 func secretRenders(t *testing.T, schema *config.Schema, tree *config.Tree) map[string]string {
 	t.Helper()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	out := make(map[string]string)
@@ -322,7 +322,7 @@ func renderComponentString(t *testing.T, c templ.Component) string {
 	t.Helper()
 
 	var buf strings.Builder
-	require.NoError(t, c.Render(context.Background(), &buf))
+	require.NoError(t, c.Render(hubContext(), &buf))
 
 	return buf.String()
 }
@@ -505,7 +505,7 @@ func TestAnUntouchedSecretIsNeitherRewrittenNorDeleted(t *testing.T) {
 	mgr := NewEditorManager(testConfigStore(t, configPath), configPath, schema,
 		testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := HandleConfigSetWithAuthorizer(mgr, schema, renderer, nil)

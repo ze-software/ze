@@ -33,7 +33,7 @@ func TestBrowserConfigRecoveryFromBrokenFinder(t *testing.T) {
 	require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
 	committedBefore, err := mgr.committedConfig()
 	require.NoError(t, err)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	sessions := NewSessionStore(nil)
 	session, err := sessions.createSession("alice", authz.AuthResult{Authorizer: fakeAuthorizer{allowEdit: true}})

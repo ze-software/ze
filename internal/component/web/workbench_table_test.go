@@ -11,7 +11,7 @@ import (
 // TestRenderWorkbenchTable renders a table with columns, rows, and actions,
 // then verifies toolbar, headers, flag column, cells, and action buttons.
 func TestRenderWorkbenchTable(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := WorkbenchTableData{
@@ -85,7 +85,7 @@ func TestRenderWorkbenchTable(t *testing.T) {
 // TestRenderWorkbenchTable_EmptyState renders a table with zero rows and
 // verifies the empty message and add button appear.
 func TestRenderWorkbenchTable_EmptyState(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := WorkbenchTableData{
@@ -115,7 +115,7 @@ func TestRenderWorkbenchTable_EmptyState(t *testing.T) {
 // TestRenderWorkbenchTable_FlagColors renders rows with different FlagClass
 // values and verifies the correct CSS classes are applied.
 func TestRenderWorkbenchTable_FlagColors(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := WorkbenchTableData{
@@ -155,7 +155,7 @@ func TestRenderWorkbenchTable_FlagColors(t *testing.T) {
 // 0 as "to the end of the column group", so the empty message sat under the flag
 // column instead of across the table.
 func TestWorkbenchTableEmptyRowSpansEveryColumn(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	// The count is derived, so two column counts discriminate: a fixed number

@@ -34,7 +34,7 @@ func warningDispatcher() CommandDispatcher {
 // first on stderr.
 // PREVENTS: the web admin dropping a warning the other surfaces show.
 func TestAdminCommandShowsTheWarning(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleAdminExecute(renderer, warningDispatcher(), StaticCommandTree(nil))
 

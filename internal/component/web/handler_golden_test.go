@@ -654,7 +654,8 @@ func webGoldenCommandTree() *command.Node {
 func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *webGoldenEnv {
 	t.Helper()
 
-	renderer, schema, tree, commandTree := webGoldenParts(t)
+	noMount, schema, tree, commandTree := webGoldenParts(t)
+	renderer := noMount.OnHubEditor(nil)
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "ze.conf")
@@ -809,7 +810,7 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 	return &webGoldenEnv{
 		mux: mux, handler: serverHandler(mux), session: session.Token, editors: editorMgr,
 		parts: EditorParts{
-			Renderer: renderer, Schema: schema, Tree: tree, Manager: editorMgr, Broker: broker,
+			Renderer: noMount, Schema: schema, Tree: tree, Manager: editorMgr, Broker: broker,
 			Authorizer: authorizer, Dispatch: dispatch, CommandTrees: inspectionTrees,
 			PowerUsers: []string{webGoldenUser}, UIMode: uiMode, Authenticate: authWrap,
 		},

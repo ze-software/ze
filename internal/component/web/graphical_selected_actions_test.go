@@ -20,7 +20,7 @@ func TestGraphicalSelectedItemOffersDeleteAndDiscard(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
 	path := []string{"bgp", "group", "selected/key"}
 	require.NoError(t, mgr.SetValue("testuser", path, "description", "selected"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{allowEdit: true})
 	response := httptest.NewRecorder()
@@ -36,7 +36,7 @@ func TestGraphicalSelectedItemOffersDeleteAndDiscard(t *testing.T) {
 func TestGraphicalSelectedWholeListOffersDelete(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "group", "one"}, "description", "configured"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{allowEdit: true})
 	response := httptest.NewRecorder()
@@ -87,7 +87,7 @@ func TestGraphicalSelectedPathDiscardRefreshesRemovedEntry(t *testing.T) {
 	path := []string{"bgp", "group", "discard/key"}
 	require.NoError(t, mgr.SetValue("testuser", path, "description", "temporary"))
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "group", "retained"}, "description", "kept"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleGraphicalAction(mgr, schema, renderer, nil, nil, nil)
 	response := graphicalActionRequest(t, handler, "discard-path", encodeConfigPath(path), nil)
@@ -123,7 +123,7 @@ func TestGraphicalSelectedItemReadOnlyHidesAndRefusesMutations(t *testing.T) {
 	path := []string{"bgp", "group", "selected"}
 	require.NoError(t, mgr.SetValue("testuser", path, "description", "retained"))
 	before := config.Serialize(mgr.snapshotTree("testuser"), schema)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	view := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{})
 	response := httptest.NewRecorder()

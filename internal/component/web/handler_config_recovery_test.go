@@ -45,7 +45,7 @@ func recoveryFingerprint(content string) string {
 
 func recoveryHandlerForTest(t *testing.T, mgr *EditorManager) http.HandlerFunc {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	return HandleConfigRecovery(mgr, renderer, fakeAuthorizer{allowEdit: true}, nil)
 }
@@ -127,7 +127,7 @@ func TestConfigRecoveryDiscardsOnlyConfirmedAccountFile(t *testing.T) {
 	require.NoError(t, err)
 	committedBefore, err := mgr.committedConfig()
 	require.NoError(t, err)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestConfigRecoveryAuthorization(t *testing.T) {
 			mgr := newTestEditorManager(t)
 			path := cli.ChangePath(mgr.configPath, "alice")
 			require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			recorder, err := audit.NewMemory(100)
 			require.NoError(t, err)
@@ -302,7 +302,7 @@ func TestConfigRecoveryAuditsRemovalBeforeRefreshFailure(t *testing.T) {
 	path := cli.ChangePath(mgr.configPath, "testuser")
 	require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
 	require.NoError(t, mgr.store.WriteFile(cli.DraftPath(mgr.configPath), []byte("set bgp { malformed-saved-draft"), 0o600))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
@@ -325,7 +325,7 @@ func TestConfigRecoveryErrorPagesLinkToIndependentForm(t *testing.T) {
 			mgr := newTestEditorManager(t)
 			path := cli.ChangePath(mgr.configPath, "testuser")
 			require.NoError(t, mgr.store.WriteFile(path, []byte(corruptRecoveryContent), 0o600))
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			handler := HandleFragment(renderer, mgr.schema, config.NewTree(), mgr, false, fakeAuthorizer{allowEdit: true})
 			if shell == "workbench" {

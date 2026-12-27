@@ -66,7 +66,7 @@ func testDispatcher() CommandDispatcher {
 // VALIDATES: AC-2 (peer admin tree with sub-commands as links).
 // PREVENTS: Missing children in admin container view.
 func TestAdminRouteDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tree := testCommandTree()
@@ -179,7 +179,7 @@ func TestCommandFormRendering(t *testing.T) {
 // VALIDATES: AC-5 (result card has titled header with command name and output in body).
 // PREVENTS: Command not dispatched, result card missing output.
 func TestAdminCommandExecution(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	dispatch := testDispatcher()
@@ -222,7 +222,7 @@ func TestCommandResultCard(t *testing.T) {
 // VALIDATES: AC-6 (new card appears above previous one via hx-swap="afterbegin").
 // PREVENTS: Server-side accumulation of results (each POST is stateless).
 func TestCommandResultCardStack(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	dispatch := testDispatcher()
@@ -260,7 +260,7 @@ func TestCommandResultCardStack(t *testing.T) {
 // VALIDATES: AC-11 (command execution error renders error in result card).
 // PREVENTS: Errors silently swallowed, missing error styling.
 func TestCommandErrorCard(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	dispatch := testDispatcher()
@@ -285,7 +285,7 @@ func TestCommandErrorCard(t *testing.T) {
 // VALIDATES: AC-7 (format=json returns JSON command output).
 // PREVENTS: JSON negotiation ignored for admin commands.
 func TestAdminContentNegotiation(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	dispatch := testDispatcher()
@@ -316,7 +316,7 @@ func TestAdminContentNegotiation(t *testing.T) {
 // VALIDATES: AC-7 (JSON content negotiation for admin views).
 // PREVENTS: JSON negotiation only working for POST, not GET.
 func TestAdminContentNegotiationView(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tree := testCommandTree()
@@ -342,7 +342,7 @@ func TestAdminContentNegotiationView(t *testing.T) {
 // VALIDATES: web command completion follows the response writer.
 // PREVENTS: accepted lifecycle teardown running during text rendering.
 func TestAdminExecuteCompletesAfterResponseWrite(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	recorder := httptest.NewRecorder()
@@ -369,7 +369,7 @@ func TestAdminExecuteCompletesAfterResponseWrite(t *testing.T) {
 // VALIDATES: handler enforces POST-only for command execution.
 // PREVENTS: Commands executed via GET (browser navigation).
 func TestAdminExecuteMethodNotAllowed(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	dispatch := testDispatcher()
@@ -389,7 +389,7 @@ func TestAdminExecuteMethodNotAllowed(t *testing.T) {
 // VALIDATES: nil dispatcher guard prevents panic.
 // PREVENTS: nil pointer dereference on command execution.
 func TestAdminExecuteNilDispatcher(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := HandleAdminExecute(renderer, nil, StaticCommandTree(nil))
@@ -438,7 +438,7 @@ func TestAdminRootView(t *testing.T) {
 // VALIDATES: AC-7 + AC-11 (JSON error response for failed commands).
 // PREVENTS: Error lost in JSON content negotiation.
 func TestAdminErrorContentNegotiation(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	dispatch := testDispatcher()
@@ -471,7 +471,7 @@ func TestAdminErrorContentNegotiation(t *testing.T) {
 // PREVENTS: the form losing its help text again, and the explanation reaching
 // the page unescaped.
 func TestAdminCommandFormShowsHelp(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tree := testCommandTree()
@@ -515,7 +515,7 @@ func TestAdminCommandFormShowsHelp(t *testing.T) {
 // PREVENTS: a plugin injecting markup or script into the admin console through
 // a command description or explanation.
 func TestAdminCommandFormEscapesHelp(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tree := &command.Node{Children: map[string]*command.Node{
@@ -565,7 +565,7 @@ func TestCommandFormPrintsArgumentTexts(t *testing.T) {
 	assert.Empty(t, fragData.CommandForm.Parameters[1].Description, "an undeclared explanation stays empty")
 
 	var buf bytes.Buffer
-	require.NoError(t, commandForm(fragData).Render(context.Background(), &buf))
+	require.NoError(t, commandForm(fragData).Render(hubContext(), &buf))
 	body := buf.String()
 	assert.Contains(t, body, `name="port"`)
 	assert.Contains(t, body, "The TCP port to listen on")
@@ -582,7 +582,7 @@ func TestCommandFormPrintsArgumentTexts(t *testing.T) {
 // PREVENTS: HandleAdminExecute building the command from the URL path alone,
 // dropping a typed value in silence.
 func TestAdminExecuteAppendsPostedArguments(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	tree := &command.Node{Children: map[string]*command.Node{
 		"socket": {Name: "socket", Children: map[string]*command.Node{
@@ -635,7 +635,7 @@ func TestAdminExecuteAppendsPostedArguments(t *testing.T) {
 // matchCommandTokens does not bind it (anchoredDef). A stub dispatcher binds
 // nothing, so this test runs the dispatcher itself.
 func TestAdminExecuteBindsAnAnchoredValueThroughTheDispatcher(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	selector := commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "bgp"}))
@@ -683,7 +683,7 @@ func TestAdminExecuteBindsAnAnchoredValueThroughTheDispatcher(t *testing.T) {
 // TestAdminExecutePreservesAQuoteInAValue proves the form's quoted value
 // reaches the real dispatcher as one exact argument under invocation escaping.
 func TestAdminExecutePreservesAQuoteInAValue(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	label := commandtest.Must(command.NewStringArg("label", nil, nil, command.ArgOptions{}))
 	tree := &command.Node{Children: map[string]*command.Node{

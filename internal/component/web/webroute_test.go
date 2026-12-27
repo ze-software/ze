@@ -76,7 +76,7 @@ func TestPluginWebRouteRegistration(t *testing.T) {
 	assert.Equal(t, "gokrazy", gok.Portal.Key)
 
 	// A real registered route builds a handler that serves without panicking.
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	l2tp, ok := lookupWebRoute(routes, "GET /l2tp")
 	require.True(t, ok)

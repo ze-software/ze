@@ -46,7 +46,7 @@ func TestBrowserCommandCommitAudit(t *testing.T) {
 			if surface == "terminal confirmed" {
 				handler = HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, nil, nil, authorizer, recorder)
 			} else {
-				renderer, err := NewRenderer()
+				renderer, err := newHubRenderer()
 				require.NoError(t, err)
 				handler = HandleCLICommandWithAuthorizerAndAudit(mgr, schema, renderer, authorizer, recorder)
 				command, route = "commit now", "/cli"

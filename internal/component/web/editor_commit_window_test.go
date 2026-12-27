@@ -282,7 +282,7 @@ func TestWebTerminalCommitNothingPending(t *testing.T) {
 // its pending change.
 func TestWebReviewCommitObeysDaemonWindow(t *testing.T) {
 	mgr, schema, _ := newWindowEditorManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	commitHandler := handleConfigCommit(mgr, renderer)
 

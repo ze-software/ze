@@ -34,7 +34,7 @@ func TestPendingReviewSnapshotFailureRefusesHTTP(t *testing.T) {
 			require.NoError(t, err)
 			pendingBefore, err := store.ReadFile(cli.ChangePath(mgr.configPath, "testuser"))
 			require.NoError(t, err)
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			recorder, err := audit.NewMemory(100)
 			require.NoError(t, err)

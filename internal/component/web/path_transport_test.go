@@ -106,7 +106,7 @@ func TestGraphicalPrefixKeyURLSaveReadback(t *testing.T) {
 	mgr, terminal := newYANGTerminal(t)
 	webTerminalLine(t, terminal, "", `set ospf areas area 0.0.0.1 ranges range 192.0.2.0/24 advertise advertise`)
 	path := []string{"ospf", "areas", "area", "0.0.0.1", "ranges", "range", "192.0.2.0/24"}
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	list := buildFragmentData(mgr.schema, mgr.snapshotTree("testuser"), path[:len(path)-1])
 	require.NotEmpty(t, list.Columns)

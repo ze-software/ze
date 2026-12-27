@@ -211,7 +211,7 @@ func newBackupBrowser(t *testing.T, live *EditorManager) *downloadBrowser {
 	t.Helper()
 	_, err := exec.LookPath("agent-browser")
 	require.NoError(t, err, "backup workspace acceptance requires agent-browser and Chromium")
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	route, ok := lookupWebRoute(RegisteredWebRoutes(), backupWorkspacePath)
 	require.True(t, ok, "backup editing must be registered on the production surface")

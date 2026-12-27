@@ -30,7 +30,7 @@ func TestHumanizeFieldLabel(t *testing.T) {
 // TestRenderWorkbenchForm renders a form with multiple field types and verifies
 // the form structure, field labels, Save and Discard buttons.
 func TestRenderWorkbenchForm(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := WorkbenchFormData{
@@ -80,7 +80,7 @@ func TestRenderWorkbenchForm(t *testing.T) {
 // TestRenderWorkbenchForm_FieldTypes verifies that each field type renders
 // the correct HTML element.
 func TestRenderWorkbenchForm_FieldTypes(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -143,7 +143,7 @@ func TestRenderWorkbenchForm_FieldTypes(t *testing.T) {
 // TestRenderWorkbenchForm_DisabledField verifies that disabled fields render
 // the disabled attribute.
 func TestRenderWorkbenchForm_DisabledField(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := WorkbenchFormData{
@@ -172,7 +172,7 @@ func TestRenderWorkbenchForm_DisabledField(t *testing.T) {
 // text went out in the clear underneath a green bar here. The producer is
 // renderPageContent (workbench_pages.go), so the producer is what runs now.
 func TestWorkbenchFormNeverRendersAStoredSecret(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, tree := secretSchemaAndTree(true)
@@ -196,7 +196,7 @@ func TestWorkbenchFormNeverRendersAStoredSecret(t *testing.T) {
 // PREVENTS: an operator reading the placeholder as evidence that a password is
 // set, and a save writing the placeholder into a leaf that had no value.
 func TestWorkbenchFormRendersAnEmptySecretAsEmpty(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, _ := secretSchemaAndTree(true)

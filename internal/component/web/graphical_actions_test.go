@@ -86,7 +86,7 @@ func TestGraphicalActionsConfirmedCommitUsesDaemonWindow(t *testing.T) {
 func TestGraphicalSavedStructuralChangesOpenConfirmedCommit(t *testing.T) {
 	mgr, schema, window := newWindowEditorManager(t)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "group", "actions-source"}, "description", "original"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleGraphicalAction(mgr, schema, renderer, nil, nil, nil)
 	requireStatus(t, http.StatusOK, graphicalActionRequest(t, handler, "now", "", nil))
@@ -132,7 +132,7 @@ func graphicalActionRequest(t *testing.T, handler http.Handler, action, path str
 // then adds another revision before restoring. Only the candidate changes.
 func TestGraphicalActionsRestoreAStableRevision(t *testing.T) {
 	mgr, schema, _ := newWindowEditorManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleGraphicalAction(mgr, schema, renderer, nil, nil, nil)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp"}, "router-id", "10.0.0.10"))
@@ -174,7 +174,7 @@ func TestGraphicalActionsRestoreAStableRevision(t *testing.T) {
 func TestGraphicalActionsRefreshEntryNavigation(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "group", "source"}, "description", "original"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleGraphicalAction(mgr, schema, renderer, nil, nil, nil)
 	for _, action := range []string{"copy", "rename"} {
@@ -191,7 +191,7 @@ func TestGraphicalActionsRefreshEntryNavigation(t *testing.T) {
 // and its configured read-only fallback, not only a component fixture.
 func TestGraphicalActionsAppearWithoutPendingChanges(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	for _, writable := range []bool{false, true} {
 		handler := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{allowEdit: writable})

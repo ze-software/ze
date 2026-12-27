@@ -78,7 +78,7 @@ func checkGraphicalCommitAppliedResponse(t *testing.T, failCleanup bool) {
 				store.failNextLock = failCleanup
 				return nil
 			})
-			renderer, err := NewRenderer()
+			renderer, err := newHubRenderer()
 			require.NoError(t, err)
 			recorder, err := audit.NewMemory(100)
 			require.NoError(t, err)

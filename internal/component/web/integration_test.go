@@ -50,7 +50,7 @@ func setupTestServer(t *testing.T) (baseURL string, client *http.Client, cleanup
 	store := NewSessionStore(func() ([]authz.UserConfig, error) { return users, nil })
 
 	// Create a renderer for the login page.
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err, "NewRenderer must succeed")
 
 	// Test content handler that responds based on content negotiation.

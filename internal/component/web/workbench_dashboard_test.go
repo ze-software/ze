@@ -109,7 +109,7 @@ func TestBuildDashboardData_NilTree(t *testing.T) {
 
 // TestRenderDashboard verifies the dashboard template renders all panels.
 func TestRenderDashboard(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := dashboardData{
@@ -174,7 +174,7 @@ func TestDashboardStatValueAlignmentCSS(t *testing.T) {
 // TestRenderDashboard_EmptyState verifies the dashboard template renders
 // empty hints when panels have no data.
 func TestRenderDashboard_EmptyState(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := dashboardData{

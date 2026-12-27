@@ -116,7 +116,8 @@ type Renderer struct {
 
 // NewRenderer returns a ready Renderer. It returns an error if the embedded
 // asset tree cannot be opened. It draws for no editor. Each editor mount, the
-// hub's own among them, draws with the copy that onMount answers.
+// hub's own among them, draws with the copy that onMount answers, and the other
+// pages of the hub with the one that OnHubEditor answers.
 func NewRenderer() (*Renderer, error) {
 	assets, err := fs.Sub(assetsFS, "assets")
 	if err != nil {
@@ -136,6 +137,14 @@ func (r *Renderer) onMount(mount *EditorMount) *Renderer {
 	mounted := *r
 	mounted.mount = mount
 	return &mounted
+}
+
+// OnHubEditor answers a renderer for the pages of the hub that no editor mount
+// draws: its command line, its admin console, the portal and the feature
+// routes. Their forms post to the hub's own editor, so they carry its address
+// and its name. others MUST be the OtherEditors the hub's editor holds.
+func (r *Renderer) OnHubEditor(others *OtherEditors) *Renderer {
+	return r.onMount(&EditorMount{parts: EditorParts{OtherEditors: others}})
 }
 
 // context answers the context every render of r has. It is not the context of
@@ -205,6 +214,18 @@ func (r *Renderer) writeComponent(w http.ResponseWriter, what string, c templ.Co
 	return writeComponentIn(r.context(), w, what, c)
 }
 
+// writePage renders a whole page of the editor r draws. It answers
+// errNoEditorMount, and writes nothing, when r draws for no editor. The body of
+// such a page could not name its editor, and the attributes of a body have no
+// way to answer an error (editorNameAttributes).
+func (r *Renderer) writePage(w http.ResponseWriter, what string, page templ.Component) error {
+	if _, mounted := editorMountFrom(r.context()); !mounted {
+		return fmt.Errorf("render %s: %w", what, errNoEditorMount)
+	}
+
+	return r.writeComponent(w, what, page)
+}
+
 func writeComponentIn(ctx context.Context, w http.ResponseWriter, what string, c templ.Component) error {
 	var buf bytes.Buffer
 
@@ -223,14 +244,14 @@ func writeComponentIn(ctx context.Context, w http.ResponseWriter, what string, c
 func (r *Renderer) RenderWorkbench(w http.ResponseWriter, data workbenchData) error {
 	data.Services = PortalServices()
 
-	return r.writeComponent(w, "workbench", pageWorkbench(data))
+	return r.writePage(w, "workbench", pageWorkbench(data))
 }
 
 // SetDecorators sets the decorator registry used to resolve display-time
 // annotations for leaves with ze:decorate. Optional; nil disables decoration.
-// MUST be called before an editor mount is built from this renderer, because a
-// mount keeps a copy, and before the HTTP server starts serving (not
-// concurrent-safe).
+// MUST be called before OnHubEditor and before an editor mount is built from
+// this renderer, because each keeps a copy, and before the HTTP server starts
+// serving (not concurrent-safe).
 func (r *Renderer) SetDecorators(reg *DecoratorRegistry) {
 	r.decorators = reg
 }
@@ -263,7 +284,7 @@ func (r *Renderer) RenderField(field FieldMeta) template.HTML {
 func (r *Renderer) RenderLayout(w http.ResponseWriter, data LayoutData) error {
 	data.Services = PortalServices()
 
-	return r.writeComponent(w, "layout", pageLayout(data))
+	return r.writePage(w, "layout", pageLayout(data))
 }
 
 // RenderLogin renders the sign-in page to the response writer.

@@ -6,7 +6,7 @@ package web
 templ toolCapture(v toolPageData) {
 	<div class="wb-tool-page">
 		<h2 class="wb-form-title">Capture</h2>
-		<form class="wb-tool-form" method="post" action="/show/tools/capture/" hx-post="/show/tools/capture/" hx-target="#tool-result" hx-swap="innerHTML">
+		<form class="wb-tool-form" method="post" action={ formAddress(ctx, "/show/tools/capture/") } hx-post="/show/tools/capture/" hx-target="#tool-result" hx-swap="innerHTML">
 			<div class="wb-form-field">
 				<label for="field-tunnel-id" class="wb-form-label">Tunnel ID</label>
 				<input type="number" id="field-tunnel-id" name="tunnel-id" class="wb-form-input" placeholder="0" min="0" max="65535">

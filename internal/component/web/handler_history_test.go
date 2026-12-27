@@ -34,7 +34,7 @@ const pushedURLFloor = 50
 func TestPushedURLsAnswerAFullPage(t *testing.T) {
 	t.Parallel()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatalf("NewRenderer: %v", err)
 	}

@@ -34,7 +34,7 @@ const webLockoutGroupConfig = "policy {\n\taddress-group ops {\n\t\tcidr [ 198.5
 // the web management commit lockout guard.
 func TestWebCommitModalUsesCurrentRemoteAddrIgnoresForwardedHeader(t *testing.T) {
 	mgr, _, _ := newWindowEditorManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigCommitWithAuthorizerAndAudit(mgr, renderer, nil, adminWebAuthorizer(), nil)
 

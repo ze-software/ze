@@ -42,7 +42,7 @@ func TestWorkbenchHTTPPendingMarkerBelongsToTheEditingAccount(t *testing.T) {
 	store := testConfigStore(t, configPath)
 	manager := NewEditorManager(store, configPath, schema, testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, manager.Close()) })
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleWorkbench(renderer, schema, tree, manager, false)
 

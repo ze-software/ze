@@ -82,7 +82,7 @@ func TestWebTerminalLoadChangesCandidateOnly(t *testing.T) {
 // integrated bar and verifies the renamed candidate, not a success message.
 func TestWebCLIBarRunsStructuralCommands(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	bar := HandleCLICommandWithAuthorizerAndAudit(mgr, schema, renderer, nil, nil)
 	webBarLine(t, bar, "", "set bgp group original description marker")

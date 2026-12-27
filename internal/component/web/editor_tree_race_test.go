@@ -30,7 +30,7 @@ import (
 func TestEditorManagerConcurrentReadAndMutation(t *testing.T) {
 	mgr := newTestEditorManager(t)
 	schema := mgr.schema
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "10.0.0.1"))

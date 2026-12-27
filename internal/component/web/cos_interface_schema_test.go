@@ -26,7 +26,7 @@ import (
 func TestCoSWebInterfaceViewKeepsOwnerMetadata(t *testing.T) {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tree := config.NewTree()

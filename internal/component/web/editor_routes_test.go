@@ -59,9 +59,20 @@ func serveFileMount(t *testing.T, env *webGoldenEnv) (http.Handler, *EditorManag
 }
 
 // serveMountOf registers a mount built from parts on a mux of the hub's kind.
-// No request of a test may reach "/", which is where the hub's own editor is.
+// No request of a test may reach "/", which is where the hub's own editor is. A
+// request with no name gets the name of this mount, which its pages send.
 func serveMountOf(t *testing.T, parts EditorParts) http.Handler {
 	t.Helper()
+	return namedBy(otherPrefix+"/", serveUnnamedMountOf(t, parts))
+}
+
+// serveUnnamedMountOf is serveMountOf for a test that states the name of the
+// editor itself.
+func serveUnnamedMountOf(t *testing.T, parts EditorParts) http.Handler {
+	t.Helper()
+	if parts.OtherEditors == nil {
+		parts.OtherEditors = otherEditorsPresent()
+	}
 	mount := NewFileEditorMount(otherAddress(), parts)
 	mux := http.NewServeMux()
 	mux.Handle(otherPrefix, mount)
@@ -510,7 +521,8 @@ func TestFileMountLeavesTheHubsPagesAlone(t *testing.T) {
 			target, mux := "/config/commit", http.NewServeMux()
 			if c.file {
 				target = otherPrefix + target
-				mux.Handle(otherPrefix+"/", NewFileEditorMount(otherAddress(), parts))
+				parts.OtherEditors = otherEditorsPresent()
+				mux.Handle(otherPrefix+"/", namedBy(otherPrefix+"/", NewFileEditorMount(otherAddress(), parts)))
 			} else {
 				for _, route := range NewGeneralEditorMount(parts, everyHubHandler()).Routes() {
 					mux.Handle(route.Pattern, route.Handler)
@@ -561,6 +573,7 @@ func TestFileMountDrawsNoInspectionPanel(t *testing.T) {
 func TestFileMountRefusesAnIncompleteDeclaration(t *testing.T) {
 	complete := newWebGoldenEnv(t, false).parts
 	complete.Manager = newOtherManager(t, complete.Schema)
+	complete.OtherEditors = otherEditorsPresent()
 	require.NotPanics(t, func() { NewFileEditorMount(otherAddress(), complete) })
 
 	for _, c := range []struct {
@@ -571,6 +584,10 @@ func TestFileMountRefusesAnIncompleteDeclaration(t *testing.T) {
 		{"BUG: web: the mount of a configuration file has no renderer", func(p *EditorParts) { p.Renderer = nil }},
 		{"BUG: web: the mount of a configuration file has no schema", func(p *EditorParts) { p.Schema = nil }},
 		{"BUG: web: the mount of a configuration file has no authentication", func(p *EditorParts) { p.Authenticate = nil }},
+		{"BUG: web: the mount of a configuration file is not registered beside the hub's own editor",
+			func(p *EditorParts) { p.OtherEditors = nil }},
+		{"BUG: web: the mount of a configuration file is not registered beside the hub's own editor",
+			func(p *EditorParts) { p.OtherEditors = &OtherEditors{} }},
 	} {
 		parts := complete
 		c.remove(&parts)
@@ -585,5 +602,157 @@ func TestFileMountRefusesAnIncompleteDeclaration(t *testing.T) {
 
 	for _, address := range [][]string{nil, {""}, {"elsewhere", "."}, {"elsewhere", ".."}} {
 		assert.Panics(t, func() { NewFileEditorMount(address, complete) }, strings.Join(address, "/"))
+	}
+}
+
+// TestEditorRoutesRefuseAnotherMountsPage sends each row of the table the
+// requests of a page that belongs to another editor.
+//
+// VALIDATES: AC-10, AC-21: the hub refuses a page of another file, a file
+// refuses a page of the hub and one of a third editor, with the name in the
+// header, in the query, in both, and in two that differ. A request with no name
+// is refused when it can change something. Each refusal leaves the candidate
+// and the stored file as they were. The right name passes with no page address,
+// in the header and in the query.
+// PREVENTS: a change meant for one configuration that lands in another one.
+// MUTATION: drop requireName from EditorMount.checks, state editorRouteEdit in
+// the row of "GET /config/add-form/", or answer true from onlyReads for DELETE.
+// A row that is added to the table with no case here also turns it red.
+func TestEditorRoutesRefuseAnotherMountsPage(t *testing.T) {
+	const own, file, third = "/", otherPrefix + "/", "/elsewhere/third/"
+	cases := namedCases()
+	for _, row := range editorRoutes() {
+		rowCases := cases[row.pattern]
+		delete(cases, row.pattern)
+		if !assert.NotEmpty(t, rowCases, "the row %q has no case: add a request for each method it answers", row.pattern) {
+			continue
+		}
+		for _, target := range []struct {
+			name, prefix, right string
+			wrong               []string
+		}{
+			{name: "the hub", right: own, wrong: []string{file}},
+			{name: "a file", prefix: otherPrefix, right: file, wrong: []string{own, third}},
+		} {
+			if target.prefix != "" && row.scope != editorRouteEveryMount {
+				continue
+			}
+			for _, c := range rowCases {
+				t.Run(target.name+" "+row.pattern+" by "+c.Method, func(t *testing.T) {
+					path, _, _ := strings.Cut(c.Target, "?")
+					require.True(t, catchAllTakes(patternPath(row.pattern), path), "the case asks another row")
+
+					env := newWebGoldenEnv(t, false)
+					env.parts.OtherEditors = otherEditorsPresent()
+					_, handler := newGeneralMountMux(t, env)
+					mgr := env.editors
+					if target.prefix != "" {
+						parts := env.parts
+						parts.Manager = newOtherManager(t, parts.Schema)
+						handler, mgr = serveUnnamedMountOf(t, parts), parts.Manager
+					}
+
+					send := func(query string, headers ...string) *httptest.ResponseRecorder {
+						asked := c.webHandlerCase
+						asked.Target = target.prefix + asked.Target
+						if query != "" {
+							asked.Target = withQuery(asked.Target, query)
+						}
+						req := webGoldenRequest(t, env, asked)
+						req.Header.Del("Origin")
+						for _, name := range headers {
+							req.Header.Add(editorNameKey, name)
+						}
+						rec := httptest.NewRecorder()
+						handler.ServeHTTP(rec, req)
+						return rec
+					}
+					refused := func(rec *httptest.ResponseRecorder, problem string) {
+						t.Helper()
+						assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+						assert.Contains(t, rec.Body.String(), problem)
+						assert.Contains(t, rec.Body.String(), "Nothing was changed.")
+						assert.Contains(t, rec.Body.String(), "\nfix: ")
+					}
+
+					before := editorState(t, mgr)
+					for _, wrong := range target.wrong {
+						for _, rec := range []*httptest.ResponseRecorder{
+							send("", wrong), send(nameQuery(wrong)), send(nameQuery(wrong), wrong),
+							send(nameQuery(target.right), wrong), send(nameQuery(wrong), target.right), send("", target.right, wrong),
+						} {
+							refused(rec, otherEditorText)
+							assert.Contains(t, rec.Body.String(), `"`+wrong+`"`, "the editor the page belongs to")
+							assert.Contains(t, rec.Body.String(), `"`+target.right+`"`, "the editor of the address")
+						}
+					}
+					if c.needsName {
+						refused(send(""), unnamedText)
+					}
+					require.Equal(t, before, editorState(t, mgr), "a refused request must change nothing")
+
+					passes := []*httptest.ResponseRecorder{send("", target.right), send(nameQuery(target.right))}
+					if !c.needsName {
+						passes = append(passes, send(""))
+					}
+					for _, rec := range passes {
+						assert.NotContains(t, rec.Body.String(), unnamedText)
+						assert.NotContains(t, rec.Body.String(), otherEditorText)
+					}
+				})
+			}
+		}
+	}
+	assert.Empty(t, cases, "these cases have no row in the table")
+}
+
+// TestEditorAcceptsFormWithoutPageAddress posts one change to the hub's editor,
+// with no page address, no Origin and no name, as a script does.
+//
+// VALIDATES: AC-10: with one editor the change is made. Beside another editor
+// it is refused, with a message that says how a script names the editor, for a
+// plain request and for htmx, and the same change with a name is made.
+// PREVENTS: a check on a server with one editor, and a check that reads the
+// page address, which a browser may hide.
+// MUTATION: answer true from presentNow with nobody registered, or refuse a
+// request with no Referer.
+func TestEditorAcceptsFormWithoutPageAddress(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		others   *OtherEditors
+		query    string
+		htmx     bool
+		accepted bool
+	}{
+		{name: "one editor", accepted: true},
+		{name: "one editor, nobody registered", others: &OtherEditors{}, accepted: true},
+		{name: "two editors", others: otherEditorsPresent()},
+		{name: "two editors, by htmx", others: otherEditorsPresent(), htmx: true},
+		{name: "two editors, with a name", others: otherEditorsPresent(), query: "?" + nameQuery("/"), accepted: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env := newWebGoldenEnv(t, false)
+			env.parts.OtherEditors = c.others
+			_, handler := newGeneralMountMux(t, env)
+			before := editorState(t, env.editors)
+			req := webGoldenRequest(t, env, webHandlerCase{Method: http.MethodPost, Target: "/config/set/bgp/" + c.query,
+				Form: "leaf=router-id&value=9.9.9.9", HTMX: c.htmx})
+			req.Header.Del("Origin")
+			require.Empty(t, req.Header.Get("Referer"))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if c.accepted {
+				assert.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+				assert.Contains(t, editorState(t, env.editors), "9.9.9.9")
+				return
+			}
+			assert.Equal(t, http.StatusForbidden, rec.Code)
+			for _, part := range []string{unnamedText, "Nothing was changed.", "A script must send the header X-Ze-Editor: / to this editor"} {
+				assert.Contains(t, rec.Body.String(), part)
+			}
+			assert.Equal(t, c.htmx, strings.Contains(rec.Body.String(), "error-fragment"), rec.Body.String())
+			assert.Equal(t, before, editorState(t, env.editors))
+		})
 	}
 }

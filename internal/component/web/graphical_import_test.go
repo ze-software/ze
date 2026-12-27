@@ -16,7 +16,7 @@ import (
 func TestGraphicalImportControlsReachFinder(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
 	require.NoError(t, mgr.SetValue("testuser", []string{"bgp", "group", "selected/key"}, "description", "selected"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{allowEdit: true})
 	for _, path := range []string{"", "bgp/group/selected%2Fkey"} {
@@ -47,7 +47,7 @@ func TestGraphicalImportControlsReachFinder(t *testing.T) {
 // excluding both ways to submit candidate-changing content.
 func TestGraphicalImportReadOnlyHidesControls(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{})
 	response := httptest.NewRecorder()

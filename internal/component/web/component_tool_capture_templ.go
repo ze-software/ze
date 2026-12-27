@@ -29,7 +29,20 @@ func toolCapture(v toolPageData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">Capture</h2><form class=\"wb-tool-form\" method=\"post\" action=\"/show/tools/capture/\" hx-post=\"/show/tools/capture/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-tunnel-id\" class=\"wb-form-label\">Tunnel ID</label> <input type=\"number\" id=\"field-tunnel-id\" name=\"tunnel-id\" class=\"wb-form-input\" placeholder=\"0\" min=\"0\" max=\"65535\"> <span class=\"wb-form-description\">L2TP tunnel ID filter (0-65535, 0 means no filter)</span></div><div class=\"wb-form-field\"><label for=\"field-peer\" class=\"wb-form-label\">Peer</label> <input type=\"text\" id=\"field-peer\" name=\"peer\" class=\"wb-form-input\" placeholder=\"192.0.2.1\"> <span class=\"wb-form-description\">Peer IP address filter</span></div><div class=\"wb-form-field\"><label for=\"field-count\" class=\"wb-form-label\">Count</label> <input type=\"number\" id=\"field-count\" name=\"count\" class=\"wb-form-input\" value=\"100\" min=\"1\" max=\"10000\"> <span class=\"wb-form-description\">Number of packets to capture (1-10000, default 100)</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Run</button></div></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">Capture</h2><form class=\"wb-tool-form\" method=\"post\" action=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var2 string
+		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(formAddress(ctx, "/show/tools/capture/")).ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_capture.templ`, Line: 9, Col: 92}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" hx-post=\"/show/tools/capture/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-tunnel-id\" class=\"wb-form-label\">Tunnel ID</label> <input type=\"number\" id=\"field-tunnel-id\" name=\"tunnel-id\" class=\"wb-form-input\" placeholder=\"0\" min=\"0\" max=\"65535\"> <span class=\"wb-form-description\">L2TP tunnel ID filter (0-65535, 0 means no filter)</span></div><div class=\"wb-form-field\"><label for=\"field-peer\" class=\"wb-form-label\">Peer</label> <input type=\"text\" id=\"field-peer\" name=\"peer\" class=\"wb-form-input\" placeholder=\"192.0.2.1\"> <span class=\"wb-form-description\">Peer IP address filter</span></div><div class=\"wb-form-field\"><label for=\"field-count\" class=\"wb-form-label\">Count</label> <input type=\"number\" id=\"field-count\" name=\"count\" class=\"wb-form-input\" value=\"100\" min=\"1\" max=\"10000\"> <span class=\"wb-form-description\">Number of packets to capture (1-10000, default 100)</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Run</button></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -37,7 +50,7 @@ func toolCapture(v toolPageData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

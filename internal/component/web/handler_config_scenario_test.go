@@ -15,7 +15,7 @@ import (
 
 func TestScenario_BGPPeerCreateAndCommit(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	addHandler := handleConfigAdd(mgr, schema, renderer)
@@ -66,7 +66,7 @@ func TestScenario_BGPPeerCreateAndCommit(t *testing.T) {
 
 func TestScenario_InterfaceCreateWithUnit(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	addHandler := handleConfigAdd(mgr, schema, renderer)
@@ -120,7 +120,7 @@ func TestScenario_InterfaceCreateWithUnit(t *testing.T) {
 
 func TestScenario_FirewallChainAndMatchLeaves(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	addHandler := handleConfigAdd(mgr, schema, renderer)
@@ -190,7 +190,7 @@ func TestScenario_FirewallChainAndMatchLeaves(t *testing.T) {
 
 func TestScenario_NATChainWithSourceLeaf(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	addHandler := handleConfigAdd(mgr, schema, renderer)
@@ -246,7 +246,7 @@ func TestScenario_NATChainWithSourceLeaf(t *testing.T) {
 
 func TestScenario_FullRouterSetup(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	addHandler := handleConfigAdd(mgr, schema, renderer)

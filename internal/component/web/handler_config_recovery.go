@@ -70,14 +70,14 @@ func handleConfigRecoveryGet(w http.ResponseWriter, r *http.Request, mgr *Editor
 		http.Error(w, mgr.mountedRefusal(err).Error(), http.StatusInternalServerError)
 		return
 	}
-	var content bytes.Buffer
-	if err := configRecovery(configRecoveryData{Username: username, Fingerprint: recovery.Fingerprint()}).Render(r.Context(), &content); err != nil {
+	content, err := renderer.draw(configRecovery(configRecoveryData{Username: username, Fingerprint: recovery.Fingerprint()}))
+	if err != nil {
 		writeConfigRecoveryDisplayFailure(w, r, err)
 		return
 	}
 	if err := renderer.RenderLayout(w, LayoutData{
 		Title: "Recover pending changes", Username: username, HasSession: true,
-		Content: template.HTML(content.String()), ReadOnly: true, ActiveUI: uiModeTokenFinder, //nolint:gosec // trusted templ output
+		Content: content, ReadOnly: true, ActiveUI: uiModeTokenFinder,
 	}); err != nil {
 		writeConfigRecoveryDisplayFailure(w, r, err)
 	}

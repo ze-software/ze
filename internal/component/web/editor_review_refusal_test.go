@@ -92,7 +92,7 @@ func TestPendingReviewFailureProtectsCachedCorruptIntent(t *testing.T) {
 	require.NoError(t, err)
 	corrupt := []byte("set unknown-path private-review-corruption-sentinel\n")
 	require.NoError(t, mgr.store.WriteFile(path, corrupt, 0o600))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigCommitWithAuthorizerAndAudit(mgr, renderer, nil, nil, nil)
 	request := func() *http.Request {

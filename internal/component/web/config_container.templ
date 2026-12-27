@@ -25,7 +25,7 @@ templ configContainer(v *ConfigViewData) {
 				<h3 class="config-section-title">Fields</h3>
 				<div class="config-fields">
 					for _, f := range v.LeafFields {
-						<form class="config-set-form" method="POST" action={ "/config/set/" + v.CurrentPath }>
+						<form class="config-set-form" method="POST" action={ formAddress(ctx, "/config/set/"+v.CurrentPath) }>
 							@leafInput(f)
 							<button type="submit" class="config-btn-set">Set</button>
 						</form>

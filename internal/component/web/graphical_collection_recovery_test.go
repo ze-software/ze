@@ -23,7 +23,7 @@ func TestGraphicalCollectionRefusalAllowsCorrection(t *testing.T) {
 	sibling := []string{"bgp", "peer", "upstream", "session"}
 	require.NoError(t, mgr.SetValue("testuser", sibling, "router-id", "10.0.0.77"))
 	changes := mgr.ChangeCount("testuser")
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleConfigSetWithAuthorizer(mgr, schema, renderer, nil)
 	form := url.Values{"leaf": {"send"}, "collection": {"true"}, "operation": {"add"}, "member": {"standard"}, "new-member": {""}}

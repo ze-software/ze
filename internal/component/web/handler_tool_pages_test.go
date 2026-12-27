@@ -33,7 +33,7 @@ func mockDispatcher(output string) (CommandDispatcher, *string) {
 // workbenchForTools creates a workbench handler with a mock dispatcher for testing.
 func workbenchForTools(t *testing.T, dispatch CommandDispatcher) http.HandlerFunc {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	require.NoError(t, schemaErr)
@@ -46,7 +46,7 @@ func workbenchForTools(t *testing.T, dispatch CommandDispatcher) http.HandlerFun
 // the editor manager (EditorManager.SetLineResolver).
 func workbenchForToolsResolving(t *testing.T, dispatch CommandDispatcher, resolve command.CommandResolver) http.HandlerFunc {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	require.NoError(t, schemaErr)

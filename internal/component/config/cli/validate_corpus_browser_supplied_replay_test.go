@@ -252,6 +252,7 @@ func (b *browserCorpus) inspectionRequest(method, target string, body io.Reader,
 	if err != nil {
 		return nil, err
 	}
+	renderer = renderer.OnHubEditor(nil)
 	dispatcher := plugindispatch.NewDispatcher()
 	if err := plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), tree); err != nil {

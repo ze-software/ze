@@ -20,7 +20,7 @@ import (
 // editor response, including inspection controls outside the mutation branch.
 func TestGraphicalInspectionReadOnlyControlsReachFinder(t *testing.T) {
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{})
 	response := httptest.NewRecorder()
@@ -173,7 +173,7 @@ func TestGraphicalInspectionSessionsRetainExactID(t *testing.T) {
 	require.NoError(t, err)
 	sid := us.editor.SessionID()
 	require.NotEmpty(t, sid)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	readOnly := HandleGraphicalAction(mgr, schema, renderer, fakeAuthorizer{}, nil, nil)
 	response := graphicalActionRequest(t, readOnly, "sessions", "bgp", nil)
@@ -220,7 +220,7 @@ func TestGraphicalInspectionUserCompareKeepsExactMetadataOwner(t *testing.T) {
 	shared, err := mgr.ConfigCommand(username, contract.ConfigCommandRequest{Line: `show | compare "operator-east.team" | format config`, Path: []string{"bgp"}})
 	require.NoError(t, err)
 	require.Contains(t, shared.Output, "192.0.2.61")
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	view := HandleFragment(renderer, schema, mgr.snapshotTree(username), mgr, false, fakeAuthorizer{})
 	viewRequest := authedRequest(t, http.MethodGet, "/show/bgp/", nil)

@@ -117,7 +117,7 @@ func TestHandleL2TPList_RendersSessions(t *testing.T) {
 		},
 	})
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestHandleL2TPDetail_RendersTimeline(t *testing.T) {
 		},
 	})
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	if err != nil {
 		t.Fatal(err)
 	}

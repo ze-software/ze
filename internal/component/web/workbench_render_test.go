@@ -18,7 +18,7 @@ import (
 // PREVENTS: Removing or renaming a region without updating the contract that
 // downstream tests rely on.
 func TestRenderWorkbench(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{
@@ -63,7 +63,7 @@ func TestRenderWorkbench(t *testing.T) {
 // VALIDATES: Workbench chrome has the same control surface as Finder and CLI.
 // PREVENTS: Reintroducing the old "Ze ze WORKBENCH" brand stack.
 func TestRenderWorkbenchTopbarUsesSharedChrome(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{
@@ -92,7 +92,7 @@ func TestRenderWorkbenchTopbarUsesSharedChrome(t *testing.T) {
 // TestRenderWorkbenchTopbarShowsConfiguredIdentity keeps the non-default
 // router identity visible while suppressing only the fallback "ze" duplicate.
 func TestRenderWorkbenchTopbarShowsConfiguredIdentity(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{
@@ -115,7 +115,7 @@ func TestRenderWorkbenchTopbarShowsConfiguredIdentity(t *testing.T) {
 // VALIDATES: AC-1a (workbench markers are absent from Finder, and vice versa).
 // PREVENTS: Accidental Finder column reuse leaking into the workbench chrome.
 func TestRenderWorkbench_NoFinderMarkers(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{
@@ -148,7 +148,7 @@ func TestRenderWorkbench_NoFinderMarkers(t *testing.T) {
 // PREVENTS: A future shared template change accidentally bleeding workbench
 // markers into the rollback path, which would silently break Phase 7 cleanup.
 func TestRenderLayout_NoWorkbenchMarkers(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := LayoutData{
@@ -233,7 +233,7 @@ func TestWorkbenchSectionModel_BGP(t *testing.T) {
 
 // TestRenderWorkbenchNav_TwoLevel verifies the nav renders nested sub-lists.
 func TestRenderWorkbenchNav_TwoLevel(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{
@@ -255,7 +255,7 @@ func TestRenderWorkbenchNav_TwoLevel(t *testing.T) {
 // TestRenderWorkbenchNav_ActiveHighlight verifies the active sub-page has the
 // correct CSS class for highlighting.
 func TestRenderWorkbenchNav_ActiveHighlight(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{
@@ -275,7 +275,7 @@ func TestRenderWorkbenchNav_ActiveHighlight(t *testing.T) {
 // TestRenderWorkbenchNav_ExpandedSection verifies that the active section's
 // details element has the open attribute.
 func TestRenderWorkbenchNav_ExpandedSection(t *testing.T) {
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	assert.NoError(t, err)
 
 	data := newWorkbenchData(LayoutData{

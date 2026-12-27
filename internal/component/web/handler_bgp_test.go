@@ -572,7 +572,7 @@ var peerDetailButton = regexp.MustCompile(`<button class="wb-action wb-action--i
 // PREVENTS: a Detail button that posts no tool_id or context_path, which the
 // runner refuses with "missing tool_id", so no operator ever saw a peer's detail.
 func TestWorkbench_BGPPeerDetailButtonRunsPeerDetail(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
@@ -603,7 +603,7 @@ func TestWorkbench_BGPPeerDetailButtonRunsPeerDetail(t *testing.T) {
 // --- Workbench integration tests ---
 
 func TestWorkbench_BGPPeersPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -624,7 +624,7 @@ func TestWorkbench_BGPPeersPageDispatch(t *testing.T) {
 }
 
 func TestWorkbench_BGPPeersHTMXPartial(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -645,7 +645,7 @@ func TestWorkbench_BGPPeersHTMXPartial(t *testing.T) {
 }
 
 func TestWorkbench_BGPGroupsPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -665,7 +665,7 @@ func TestWorkbench_BGPGroupsPageDispatch(t *testing.T) {
 }
 
 func TestWorkbench_BGPSummaryPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -686,7 +686,7 @@ func TestWorkbench_BGPSummaryPageDispatch(t *testing.T) {
 }
 
 func TestWorkbench_BGPFamiliesPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -707,7 +707,7 @@ func TestWorkbench_BGPFamiliesPageDispatch(t *testing.T) {
 }
 
 func TestWorkbench_BGPPolicyPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -728,7 +728,7 @@ func TestWorkbench_BGPPolicyPageDispatch(t *testing.T) {
 
 func TestWorkbench_BGPRootStillYANG(t *testing.T) {
 	// /show/bgp/ must still fall through to generic YANG detail view.
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -748,7 +748,7 @@ func TestWorkbench_BGPRootStillYANG(t *testing.T) {
 }
 
 func TestWorkbench_BGPPeersEmptyPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()

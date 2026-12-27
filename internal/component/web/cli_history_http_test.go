@@ -23,7 +23,7 @@ import (
 // and CLI GET, so a disconnected projection cannot pretend recall is durable.
 func TestCLIHistoryHTTPProjectsSubmittedCommands(t *testing.T) {
 	mgr := newTestEditorManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	terminalAsUser(t, mgr, "alice", nil, "set bgp router-id 192.0.2.77")
 	w := httptest.NewRecorder()
@@ -42,7 +42,7 @@ func TestCLIHistoryHTTPProjectsSubmittedCommands(t *testing.T) {
 // spellings and ignores a query username while returning useful own-user recall.
 func TestCLIHistoryHTTPKeepsTrustedIdentityAndExactModes(t *testing.T) {
 	mgr := newTestEditorManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	require.NoError(t, mgr.RecordHistory("testuser", cli.ModeOperational, nil, "show own", "one"))
 	require.NoError(t, mgr.RecordHistory("other", cli.ModeOperational, nil, "show other", "two"))
@@ -90,7 +90,7 @@ func TestCLIHistoryStreamFallbackUsesOneFrozenSubmission(t *testing.T) {
 // handlers and proves the uploaded body is absent from recall and persistence.
 func TestCLIHistoryHTTPRecordsBarAndContentContinuation(t *testing.T) {
 	mgr := newTestEditorManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	bar := HandleCLICommandWithAuthorizerAndAudit(mgr, mgr.schema, renderer, nil, nil)
 	bar(httptest.NewRecorder(), authedRequest(t, http.MethodPost, "/cli", url.Values{"command": {"show"}, "submission": {"bar"}}))
@@ -127,7 +127,7 @@ func TestCLIHistoryFailureWarnsWithoutBlockingExecution(t *testing.T) {
 	require.Contains(t, answer.Output, "useful diagnostic answer")
 	require.Contains(t, answer.HistoryWarning, "history read unavailable")
 	require.Contains(t, w.Header().Get(historyWarningHeader), "history read unavailable")
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	w = httptest.NewRecorder()
 	HandleCLIPageHTTP(renderer, false, mgr)(w, authedRequest(t, http.MethodGet, "/cli?history=1&mode=operational", nil))

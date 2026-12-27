@@ -55,15 +55,17 @@ unmarshal it back into a `map[string]any` for template rendering.
    `Reconfigure`.
 4. **Auth gate.** `EditorMount.protect` puts the checks a row's access names
    around its handler: authentication always, then `RequireEditAuthz`, then
-   `RequireSameOrigin`. `NewFileEditorMount`
+   `RequireSameOrigin`, then `requireName`
+   (`internal/component/web/editor_name.go`), which does nothing until a feature
+   route registers another editor in `OtherEditors`. `NewFileEditorMount`
    (`internal/component/web/editor_mount_file.go`) builds the mount of another
    configuration file, which authenticates once in front of a mux of its own and
    asks for permissions that end with the name of its manager's file
    (`mountPermission`,
    `internal/component/web/rbac.go`). Handlers write addresses without the
    prefix: `htmxRedirect` and `mountedAddress`
-   (`internal/component/web/editor_address.go`) add it, and the markup does not
-   have it yet. The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
+   (`internal/component/web/editor_address.go`) add it. In the markup only the
+   plain forms that post have it (`formAddress`). The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
    their `WrapKind`. Authentication is `authWrap`, built on
    `AuthMiddlewareWithAudit` (`internal/component/web/auth.go`): a valid
    `ze-session` cookie wins, else Basic Auth. An `Authorization` header that is

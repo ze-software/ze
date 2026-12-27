@@ -29,7 +29,20 @@ func toolMetrics(v toolPageData) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">Metrics Query</h2><form class=\"wb-tool-form\" method=\"post\" action=\"/show/tools/metrics/\" hx-post=\"/show/tools/metrics/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-name\" class=\"wb-form-label wb-form-label--required\">Metric Name</label> <input type=\"text\" id=\"field-name\" name=\"name\" class=\"wb-form-input\" placeholder=\"bgp_peer_up\" required> <span class=\"wb-form-description\">Prometheus metric name (alphanumeric, underscore, colon)</span></div><div class=\"wb-form-field\"><label for=\"field-label\" class=\"wb-form-label\">Label Filter</label> <input type=\"text\" id=\"field-label\" name=\"label\" class=\"wb-form-input\" placeholder=\"instance=peer1\"> <span class=\"wb-form-description\">Optional label=value filter</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Query</button></div></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"wb-tool-page\"><h2 class=\"wb-form-title\">Metrics Query</h2><form class=\"wb-tool-form\" method=\"post\" action=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var2 string
+		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(formAddress(ctx, "/show/tools/metrics/")).ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/component_tool_metrics.templ`, Line: 9, Col: 92}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" hx-post=\"/show/tools/metrics/\" hx-target=\"#tool-result\" hx-swap=\"innerHTML\"><div class=\"wb-form-field\"><label for=\"field-name\" class=\"wb-form-label wb-form-label--required\">Metric Name</label> <input type=\"text\" id=\"field-name\" name=\"name\" class=\"wb-form-input\" placeholder=\"bgp_peer_up\" required> <span class=\"wb-form-description\">Prometheus metric name (alphanumeric, underscore, colon)</span></div><div class=\"wb-form-field\"><label for=\"field-label\" class=\"wb-form-label\">Label Filter</label> <input type=\"text\" id=\"field-label\" name=\"label\" class=\"wb-form-input\" placeholder=\"instance=peer1\"> <span class=\"wb-form-description\">Optional label=value filter</span></div><div class=\"wb-form-actions\"><button type=\"submit\" class=\"wb-form-save\">Query</button></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -37,7 +50,7 @@ func toolMetrics(v toolPageData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

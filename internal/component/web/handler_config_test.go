@@ -114,7 +114,7 @@ func buildTestSchemaAndTree() (*config.Schema, *config.Tree) {
 // resolves and then renders an empty frame is the same blank panel with a
 // wrapper on it. The class on its own would call that fixed.
 func TestConfigViewComponentResolvesEachKind(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -461,7 +461,7 @@ func TestConfigViewRendersEnumSelect(t *testing.T) {
 	data, err := buildConfigViewData(schema, tree, []string{"environment", "log"})
 	require.NoError(t, err)
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	html := string(renderConfigContent(renderer, data))
@@ -493,7 +493,7 @@ func TestEnumSelectPlaceholderWhenUnconfigured(t *testing.T) {
 	data, err := buildConfigViewData(schema, tree, []string{"environment", "log"})
 	require.NoError(t, err)
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	html := string(renderConfigContent(renderer, data))
@@ -616,7 +616,7 @@ func TestWebConfigSetRBACDeny(t *testing.T) {
 // PREVENTS: Web config add bypassing profile-based RBAC.
 func TestWebConfigAddRBACDeny(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	authorizer := readOnlyWebAuthorizer()
 	handler := HandleConfigAddWithAuthorizer(mgr, schema, renderer, authorizer)
@@ -680,7 +680,7 @@ func TestWebConfigRenameRBACDeny(t *testing.T) {
 // PREVENTS: Web config commit bypassing profile-based RBAC.
 func TestWebConfigCommitRBACDeny(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "9.9.9.9"))
 	authorizer := readOnlyWebAuthorizer()
@@ -699,7 +699,7 @@ func TestWebConfigCommitRBACDeny(t *testing.T) {
 // PREVENTS: Web config commits bypassing the unified audit trail.
 func TestWebConfigCommitAuditRecord(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
@@ -787,7 +787,7 @@ func TestWebConfigSetAdminAllowed(t *testing.T) {
 // PREVENTS: Mutation RBAC enforcement blocking read-only show pages.
 func TestWebShowUnaffectedByRBAC(t *testing.T) {
 	_, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	handler := handleConfigViewForTest(renderer, schema, config.NewTree())
 
@@ -1136,7 +1136,7 @@ func TestBoolCheckboxConversion(t *testing.T) {
 // PREVENTS: Commit page returning error or empty when user has changes.
 func TestHandleConfigCommitGET(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err, "NewRenderer must succeed")
 
 	// Set a value so the user has pending changes to diff.
@@ -1169,7 +1169,7 @@ func TestHandleConfigCommitGET(t *testing.T) {
 // PREVENTS: Commit not calling mgr.Commit, wrong redirect after commit.
 func TestHandleConfigCommitPOST(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err, "NewRenderer must succeed")
 
 	// Set a value so there are pending changes to commit.
@@ -1192,7 +1192,7 @@ func TestHandleConfigCommitPOST(t *testing.T) {
 
 func TestHandleConfigCommitPOST_HookCalled(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err, "NewRenderer must succeed")
 
 	var hookCalled bool
@@ -1224,7 +1224,7 @@ func TestHandleConfigCommitPOST_HookCalled(t *testing.T) {
 
 func TestHandleConfigCommitPOST_HookError(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err, "NewRenderer must succeed")
 
 	mgr.SetCommitHook(func() error {
@@ -1258,7 +1258,7 @@ func commitErrManager(t *testing.T, commitErr error) (*EditorManager, *Renderer)
 	require.NoError(t, schemaErr)
 	mgr := NewEditorManager(store, configPath, schema, testEditorFactoryCommitErr(commitErr), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	return mgr, renderer
 }
@@ -1354,7 +1354,7 @@ func TestResolveInheritedDefaults_BGPLevel(t *testing.T) {
 // PREVENTS: Peers created without required fields through the web UI.
 func TestAddFormRejectsIncompleteRequired(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := handleConfigAdd(mgr, schema, renderer)
@@ -1380,7 +1380,7 @@ func TestAddFormRejectsIncompleteRequired(t *testing.T) {
 // PREVENTS: Required check rejecting entries when all fields are filled.
 func TestAddFormAcceptsRequiredFromForm(t *testing.T) {
 	mgr, schema := newHandlerTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := handleConfigAdd(mgr, schema, renderer)
@@ -1418,7 +1418,7 @@ func TestConfigFormIgnoresEmptyUnconfiguredLeaves(t *testing.T) {
 	require.NoError(t, schemaErr)
 	mgr := NewEditorManager(store, configPath, schema, testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
-	renderer, renderErr := NewRenderer()
+	renderer, renderErr := newHubRenderer()
 	require.NoError(t, renderErr)
 
 	handler := HandleConfigFormWithAuthorizer(mgr, schema, renderer, nil)
@@ -1472,7 +1472,7 @@ func TestConfigFormSaveIsOneEdit(t *testing.T) {
 	require.NoError(t, schemaErr)
 	mgr := NewEditorManager(store, configPath, schema, testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
-	renderer, renderErr := NewRenderer()
+	renderer, renderErr := newHubRenderer()
 	require.NoError(t, renderErr)
 	handler := HandleConfigFormWithAuthorizer(mgr, schema, renderer, nil)
 
@@ -1597,7 +1597,7 @@ func TestConfigFormKeepsASecretTheOperatorDidNotTouch(t *testing.T) {
 
 	mgr := NewEditorManager(store, configPath, schema, testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := HandleConfigFormWithAuthorizer(mgr, schema, renderer, nil)

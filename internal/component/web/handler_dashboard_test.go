@@ -78,7 +78,7 @@ func TestComponentHealthRowUnknownProbeKeepsFallback(t *testing.T) {
 // workbenchForDashboard creates a workbench handler for dashboard testing.
 func workbenchForDashboard(t *testing.T, tree *config.Tree, dispatch CommandDispatcher) http.HandlerFunc {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	require.NoError(t, schemaErr)
@@ -234,7 +234,7 @@ func TestDashboardEventsNamespaceFilter(t *testing.T) {
 // rather than one bad line. A four-column header also drew a column with no
 // cell under it.
 func TestDashboardHealthRendersEveryCellOfEveryRow(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := dashboardHealthData{
@@ -289,7 +289,7 @@ func healthRowCellCounts(html string) []int {
 // the one producer. A zero-cell row drew an empty tr. A longer row drew a cell
 // under no header, which reads as the value of the column beside it.
 func TestDashboardHealthDrawsOneCellPerHeaderColumn(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	data := dashboardHealthData{

@@ -811,7 +811,7 @@ func TestFirewallSetsRowActions(t *testing.T) {
 // TestFirewallConnectionsUnavailableDoesNotClaimEmpty pins the distinction
 // between missing tuple data and an observed empty connection table.
 func TestFirewallConnectionsUnavailableDoesNotClaimEmpty(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	data := buildFirewallConnectionsTableData()
 	assert.Contains(t, data.EmptyMessage, "unavailable")
@@ -914,7 +914,7 @@ func TestWorkbench_FirewallTablesPageDispatch(t *testing.T) {
 	cleanup := storeTestFirewallState(buildTestFirewallTables())
 	defer cleanup()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -938,7 +938,7 @@ func TestWorkbench_FirewallTablesHTMXPartial(t *testing.T) {
 	cleanup := storeTestFirewallState(buildTestFirewallTables())
 	defer cleanup()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -962,7 +962,7 @@ func TestWorkbench_FirewallChainsPageDispatch(t *testing.T) {
 	cleanup := storeTestFirewallState(buildTestFirewallTables())
 	defer cleanup()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -985,7 +985,7 @@ func TestWorkbench_FirewallRulesPageDispatch(t *testing.T) {
 	cleanup := storeTestFirewallState(buildTestFirewallTables())
 	defer cleanup()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -1008,7 +1008,7 @@ func TestWorkbench_FirewallSetsPageDispatch(t *testing.T) {
 	cleanup := storeTestFirewallState(buildTestFirewallTables())
 	defer cleanup()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -1028,7 +1028,7 @@ func TestWorkbench_FirewallSetsPageDispatch(t *testing.T) {
 }
 
 func TestWorkbench_FirewallConnectionsPageDispatch(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()
@@ -1051,7 +1051,7 @@ func TestWorkbench_FirewallTablesEmptyPageDispatch(t *testing.T) {
 	cleanup := storeTestFirewallState(nil)
 	defer cleanup()
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	schema, schemaErr := config.YANGSchema()

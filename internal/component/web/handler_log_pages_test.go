@@ -16,7 +16,7 @@ import (
 // workbenchForLogs creates a workbench handler with optional dispatch and broker.
 func workbenchForLogs(t *testing.T, dispatch CommandDispatcher, broker *EventBroker) http.HandlerFunc {
 	t.Helper()
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	assert.NoError(t, err)
 	schema, schemaErr := config.YANGSchema()
 	assert.NoError(t, schemaErr)

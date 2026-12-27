@@ -21,7 +21,7 @@ import (
 // actual admin HTTP endpoint and native dispatcher, then compares the owner's
 // complete frame. Empty permitted content must survive blank-control admission.
 func TestAdminExecuteKeepsModeledEmptyBytes(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	trees, dispatch := webGoldenInspectionParts(t)
 	server := httptest.NewServer(HandleAdminExecute(renderer, dispatch, trees))

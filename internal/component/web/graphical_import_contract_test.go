@@ -20,7 +20,7 @@ import (
 func TestGraphicalImportDefaultsRenderNativeChoices(t *testing.T) {
 	location, operation := GraphicalImportDefaults()
 	var body bytes.Buffer
-	if err := graphicalImportPanel(&GraphicalActions{}).Render(context.Background(), &body); err != nil {
+	if err := graphicalImportPanel(&GraphicalActions{}).Render(hubContext(), &body); err != nil {
 		t.Fatal(err)
 	}
 	tokens := html.NewTokenizer(&body)

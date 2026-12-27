@@ -18,7 +18,7 @@ templ pageLayout(v LayoutData) {
 			<script src="/assets/sse-client.js"></script>
 			<script src="/assets/notification.js"></script>
 		</head>
-		<body>
+		<body { editorNameAttributes(ctx)... }>
 			<div class="layout">
 				<nav class="breadcrumb-bar" id="breadcrumb">
 					@breadcrumbInner(v.chrome())

@@ -112,7 +112,7 @@ func TestGraphicalInspectionWordsImplied(t *testing.T) {
 	require.Error(t, err)
 
 	// Rendered inspection panel exposes both implied controls.
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	panelHTML := string(renderer.renderComponent("graphical_inspection", graphicalInspectionPanel(&GraphicalActions{Path: "bgp"}, true)))
 	assert.Contains(t, panelHTML, `id="graphical-inspect-implied"`)
@@ -233,7 +233,7 @@ func TestEnrichWorkbenchTableImpliedBusRows(t *testing.T) {
 // PREVENTS: rendering edit/delete/rename controls on implied rows that do not
 // exist as written configuration entries.
 func TestRenderImpliedRowsReadOnlyWithBadge(t *testing.T) {
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	// 1. listTable with an editable written row and an implied row.

@@ -116,7 +116,7 @@ func newCommitNotificationBrowser(t *testing.T, graphicalHandler bool) (*downloa
 		return nil
 	})
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "10.0.0.9"))
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	sessions := NewSessionStore(nil)
 	session, err := sessions.createSession("alice", authz.AuthResult{Authorizer: fakeAuthorizer{allowEdit: true}})

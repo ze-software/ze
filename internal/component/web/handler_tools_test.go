@@ -613,7 +613,7 @@ func TestRequireSameOriginAllowsReadOnlyGET(t *testing.T) {
 // testRenderer returns a renderer for handler tests.
 func testRenderer(t *testing.T) *Renderer {
 	t.Helper()
-	r, err := NewRenderer()
+	r, err := newHubRenderer()
 	require.NoError(t, err)
 	return r
 }

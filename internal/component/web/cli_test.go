@@ -180,7 +180,7 @@ func setupCLITest(t *testing.T) (*EditorManager, *config.Schema, *config.Tree, *
 	mgr := NewEditorManager(store, configPath, schema, testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
 
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	return mgr, schema, tree, renderer
@@ -271,7 +271,7 @@ func authedRequest(t *testing.T, method, target string, body url.Values) *http.R
 // PREVENTS: Edit command returns error for valid schema path.
 func TestCLIBarEditUpdatesContext(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := HandleCLICommand(mgr, schema, renderer)
@@ -362,7 +362,7 @@ func TestCLIBarTopClearsContext(t *testing.T) {
 // PREVENTS: Up command does not change path.
 func TestCLIBarUpNavigates(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := HandleCLICommand(mgr, schema, renderer)
@@ -1218,7 +1218,7 @@ func TestCLIBarCommitRefusalIsAnError(t *testing.T) {
 // PREVENTS: Discard command fails or does not redirect.
 func TestCLIBarDiscard(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 
 	handler := HandleCLICommand(mgr, schema, renderer)

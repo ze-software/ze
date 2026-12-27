@@ -225,7 +225,7 @@ func TestTopIsAuthorizedAsItsCommand(t *testing.T) {
 // PREVENTS: text 14: handleCLITop ignored its arguments and dropped the line.
 func TestCLIBarTopRunsTheRestOfTheLine(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	bar := HandleCLICommandWithAuthorizerAndAudit(mgr, schema, renderer, nil, nil)
 
@@ -241,7 +241,7 @@ func TestCLIBarTopRunsTheRestOfTheLine(t *testing.T) {
 // PREVENTS: the bar storing what the terminal refuses.
 func TestCLIBarSetRefusesEnum(t *testing.T) {
 	mgr, schema, _, _ := setupCLITerminalYANGTest(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	bar := HandleCLICommandWithAuthorizerAndAudit(mgr, schema, renderer, nil, nil)
 	// The refusal comes before the editor session is opened, so open it here:
@@ -328,7 +328,7 @@ func TestWebTerminalCommitShowsEnumRefusal(t *testing.T) {
 func TestCLIBarCommitFramesTheFixWithThePosition(t *testing.T) {
 	installPeerValidator(t, func(*config.Tree) error { return nil })
 	mgr, _ := newCommitTestManager(t)
-	renderer, err := NewRenderer()
+	renderer, err := newHubRenderer()
 	require.NoError(t, err)
 	bar := HandleCLICommandWithAuthorizerAndAudit(mgr, mgr.schema, renderer, nil, nil)
 	storeRefusedRouteRefresh(t, mgr, "testuser")

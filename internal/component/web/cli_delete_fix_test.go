@@ -66,7 +66,7 @@ func TestWebPrintedDeleteFixKeepsAcceptedMembers(t *testing.T) {
 						assert.Equal(t, "deleted member-repair "+memberKind+" bogus", replayed.Feedback)
 						assert.Equal(t, position, replayed.Path)
 					} else {
-						renderer, err := NewRenderer()
+						renderer, err := newHubRenderer()
 						require.NoError(t, err)
 						bar := HandleCLICommandWithAuthorizerAndAudit(mgr, mgr.schema, renderer, nil, nil)
 						require.NotContains(t, webBarLine(t, bar, position, fix), "delete error:")
