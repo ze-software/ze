@@ -76,6 +76,10 @@ One hub-side resolver answers the effective configuration of a device. Fetch, ch
 - [ ] `docs/architecture/config/environment.md` -- how an environment variable or an option overrides a configuration path
   -> Constraint: a variable that cannot override a setting gives a warning at start and is never ignored in silence
 - [ ] `docs/architecture/system-architecture.md` -- the page `cmd/ze/ze_core_dispatch.go` names. It is a legacy page about separate plugin processes, and nothing in it binds this design
+- [ ] `docs/architecture/appliance/remote-operations.md` -- "Live configuration upload", the page `cmd/ze/hub/config_upload.go` names
+  -> Constraint: the upload is authorized for the identity the SSH connection accepted, so that identity is the account of its commit
+- [ ] `docs/guide/config-editor.md` -- the surfaces that reach the editor of a running daemon: SSH, the web and the attached console
+  -> Constraint: a commit from each of them reloads the daemon, so each passes its account
 
 ### Source Files
 - [ ] `internal/component/managed/hub/managed.go` -- `ConfigReader`, `HandleConfigFetch`, `ExpectedChainHash`, `BuildConfigChanged`
@@ -181,7 +185,8 @@ One hub-side resolver answers the effective configuration of a device. Fetch, ch
 | Held row that cannot be read | `internal/component/managed/cmd_divergence_show.go`, `unservedDivergenceRow`, `readDivergenceDetail` | The list keeps its `unreadable` cell and the detail its `diff-unavailable` field; both now also carry a render failure. |
 | Notice that cannot be built | `internal/component/managed/hub/managed_serve.go`, `pushConfigChanged`, `notifyDropped` | Unchanged: the failure of one client is recorded for that client, and the workers go on with the others. |
 | Doctor | `internal/component/managed/doctor.go`, `hubVersionOf`; `internal/component/managed/hub/doctor_codes.go` | `hubVersionOf` reads the resolver. One new code reports each device whose template does not render. |
-| Audit trail | `internal/component/managed/hub/audit.go`, `ManagedAuditStore`, `ValidFleetAuditEventType`, `auditEntryAuthorized` | The store accepts further producers. A published template change adds one entry. An entry that names no device is shown only to a caller who may see every device. |
+| Audit trail | `internal/component/managed/hub/audit.go`, `ManagedAuditStore`, `ValidFleetAuditEventType`, `auditEntryAuthorized` | The store accepts further producers. A published template change adds one entry, and the push and the fetch of a device served from a template name the same template and text ("Who changed what a device was sent"). An entry that names no device is shown only to a caller who may see every device. |
+| Account of a commit | `internal/core/sourceaccess/commit_guard.go`, `CommitOrigin`, `RemoteCommitOrigin`, `WithCommitOrigin` and `CommitOriginFromContext` | It reaches the reload with the surface and the addresses of the commit, and holds no account today. This spec extends it with the authenticated account. A second carrier beside it could disagree with it about who commits. |
 | Device visibility | `internal/component/managed/hub/fleet_visibility.go`, `ResolveFleetDeviceScope`, `FleetDeviceScope.AllowsDevice` | Every row, count and single answer is filtered through it. No new authorization check. |
 | Command declaration | `internal/component/managed/register.go`, `internal/component/managed/limit_keys.go`, `internal/component/managed/yang/ze-managed-cmd.yang` | The new reads register as the existing fleet commands do: `RegisterRPCs`, a `limit` pipe filter with a `name` key of kind `ValueKindName`, and a default selector. |
 | Target permission for raw bytes | `internal/component/cli/config_permission.go`; `internal/component/plugin/dispatch/handler.go`, `RPCRegistration.NotReadOnly` | The raw-text command requires edit authorization for itself and the `config set` permission for the named client file. |
@@ -661,7 +666,7 @@ A line whose verb the display code knows is read by the schema, and everything a
 | Element | Rule |
 |---------|------|
 | Catalogue | Immutable: templates, groups, the schema, and for each declared client its group and labels, with the refusals the two checks gave ("Refused entries" below). Built from one accepted or started configuration. Rebuilt from the configuration at restart; no rendered bytes are stored |
-| Resolver | Given a device name, answers bytes, version and source (`direct` or `template`), or why there are none. It is the `ConfigReader` of the managed service |
+| Resolver | Given a device name, answers bytes, version and source (`direct` or `template`), or why there are none. For the source `template` it also answers the template name and the hash of the template text. It is the `ConfigReader` of the managed service |
 | Previous catalogue | The one replaced by the last publication is kept in memory, for diff bases only |
 | Guarded use | `revertHeldLocked` reads the client file through the storage guard it holds. The resolver takes the direct-file read as an input, so revert passes the guard's read and every other caller passes the store's |
 | Store-only use | A command that runs on a stopped hub loads the hub configuration through `ReadConfigForStart`, which joins the schemas of external plugins first, and builds the same resolver from it and the store. It therefore answers what a start would serve, a refused template included. When that configuration cannot be read, a device with a direct file is still answered, and each other device carries the problem |
@@ -806,7 +811,7 @@ Bytes are used only when their hash is the version the device named. When none m
 
 1. `prepareManagedReload` puts the candidate catalogue in the managed listener plan and finds the affected clients, as the two tables below state. A client whose candidate render fails has no version and a `problem`; it does not refuse the reload, for the reason under "Validation". This runs before promotion and outside the server lock.
 2. A refused or rolled-back candidate drops the plan. Nothing is published and no notice is sent.
-3. After acceptance, `ApplyManagedListeners` publishes the catalogue and raises the generation of each affected client in one critical section, then releases the lock. No storage or rendering runs under the lock.
+3. After acceptance, `ApplyManagedListeners` publishes the catalogue, raises the generation of each affected client and puts the `template.changed` entries in the audit queue in one critical section, then releases the lock. The plan holds these entries ready, with the account of the commit. No storage or rendering runs under the lock.
 4. Outside the lock, each affected client that has a rendered version and no direct file is notified through `NotifyConfigChanged`, and its configuration alarm is refreshed. A client with a direct file gets no notice. The file is looked for at this point and not during preparation, and a direct write raises its own notice through `observeClientConfigWrite`, so a direct write that races the reload is not lost.
 5. A reader takes the catalogue and the generation together, and stores a version in the cache only when the generation is unchanged after the read.
 6. Notices are coalesced per device as today, and the version in a notice comes from the same resolver as the next fetch.
@@ -866,9 +871,48 @@ Authorization:
 
 The commands need a running hub, as `show fleet device` does. They are the same handlers on the CLI, SSH, REST, gRPC, MCP and the web command line.
 
+### Who changed what a device was sent
+
+This section owns AC-4 of `plan/post-release/features/spec-fleet-0-umbrella.md`: the audit trail records who changed a template, when, which template, which devices were sent the result, and what each device answered.
+
+A published catalogue that changes a template adds one entry of type `template.changed` for each template that is new, has another text, or is removed. The entries of the devices then name the same text:
+
+| Entry | Actor | What it names |
+|-------|-------|---------------|
+| `template.changed` | The account of the commit. `system` for a reload without one, such as a SIGHUP or an automatic revert | `template`, `text-hash` (absent for a removed template) and the count of affected devices |
+| `config.push` | The hub, as today | Device and version, as today. For a device served from a template also `template` and `text-hash` |
+| `config.fetch` that serves a configuration | The hub, as today | The same two fields |
+| `config.ack`, `config.reject` | The hub, as today | Device and version, unchanged |
+
+`template` and `text-hash` are metadata of the entry. `text-hash` is `fleet.VersionHash` of the template's source.
+
+| Rule | Detail |
+|------|--------|
+| What the hash is of | The text the sent bytes were rendered from. The resolver answers the bytes, the template name and the hash together, from one catalogue. Nothing looks the template up a second time, so an entry never names a text that a later commit brought |
+| A direct configuration | Neither field, also for a member of a group |
+| A reader in front of the resolver | It answers the name and the hash of the text it served, or neither field. It never answers those of the present template for bytes that came from another text. This binds the released text and the admission records of fleet-5, and the NetBox provider |
+| Order | The `template.changed` entry enters the audit queue inside the critical section that publishes the catalogue. Entering the queue never waits, writes nothing to storage and takes no lock of the server. So the entry stands before every push and fetch of the new text |
+| No text | An entry holds names, hashes, versions and counts. It never holds template text, a rendered line, a label value or a secret |
+| Visibility | The existing rule. A `template.changed` entry names no device, so only a caller who may see every device reads the account. A restricted caller still reads the pushes of his own devices |
+
+How a reader finds the account of a push:
+
+1. `show fleet audit | limit device edge-01` gives the push or the fetch, with `template`, `text-hash` and the version.
+2. `show fleet audit | limit type template.changed` gives the newest earlier entry with the same template and hash. Its actor is the account that brought that text.
+3. The answer of the device is the next `config.ack` or `config.reject` of that device with the same version.
+
+A device that was away gets no push. Its fetch at the reconnect names the same fields, so it is found in the same way.
+
+Two limits follow:
+
+- The account is that of the text. A device can also be sent another configuration because its group, its label or the template of its group changed. The template text is then not new, and the account of that commit is in the `config-commit` entry of `show audit`.
+- A text that was edited while the hub was stopped has no `template.changed` entry, because no reload published it. The reader then finds no earlier entry with that hash.
+
+**The account of a commit.** No reload carries an account today. `sourceaccess.CommitOrigin` already reaches the reload from every surface where an operator commits, and it holds the surface and the addresses. It gains the account that logged in. The account is a parameter of `RemoteCommitOrigin`, so no network surface can leave it out without saying so. It comes from the authenticated session, as the addresses do, and never from a header or from the account that opened the editor session. `prepareManagedReload` reads it from the context of the reload and puts it in the plan with the surface. The lockout check does not read it.
+
 ### Audit and doctor
 
-A published catalogue that changes a template adds one entry of type `template.changed` with the template name, the count of affected devices and the account when the reload carries one. The existing `config.fetch` entries record what each device then took. Today only a successful fetch adds one. A fetch answered without a configuration because the template does not render adds one with the existing outcome `error`. It names the reason, the template and the missing label or refused leaf (AC-8). The device record holds the reason and the problem text last recorded. An entry is added only when one of them changes. A repeat adds none, after a reconnect or a hub restart too, and an error in between does not change that. The session stays open, so it adds no pair of connect and disconnect entries. `TestTemplateRenderUndefinedVar` checks the entry and that a repeat adds none.
+The existing `config.fetch` entries record what each device then took. Today only a successful fetch adds one. A fetch answered without a configuration because the template does not render adds one with the existing outcome `error`. It names the reason, the template and the missing label or refused leaf (AC-8). The device record holds the reason and the problem text last recorded. An entry is added only when one of them changes. A repeat adds none, after a reconnect or a hub restart too, and an error in between does not change that. The session stays open, so it adds no pair of connect and disconnect entries. `TestTemplateRenderUndefinedVar` checks the entry and that a repeat adds none.
 
 A device that waits has a warning of its own, `doctor-managed-config-waiting`, on the device.
 
@@ -904,6 +948,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 ### Integration Points
 - `ManagedServerConfig.ReadConfig` and `ReadBaseVersion`, installed in `cmd/ze/hub/managed_server.go`
 - `ManagedListenerPlan`, `ApplyManagedListeners` and `NotifyConfigChanged`
+- `CommitOrigin`, from each surface that commits to `prepareManagedReload`
 - `ResolveFleetDeviceScope` for every command
 - fleet-ui-2's three registration slots, for package 11 only
 
@@ -946,6 +991,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 | Config with template and group assignment | -> | Template stored, group linked | `test/managed/fleet-template-fetch.ci` |
 | Device in group sends config-fetch | -> | Template rendered with device vars | `test/managed/fleet-template-fetch.ci` |
 | Template source edited | -> | config-changed sent to group members | `test/managed/fleet-template-change.ci` |
+| Template committed by a logged-in account | -> | The account in `CommitOrigin`, the `template.changed` entry, and the template and hash in each push and fetch entry | `test/managed/fleet-template-audit.ci` |
 | Device with direct blob (no group) | -> | Blob returned as before | `test/managed/fleet-template-fetch.ci` |
 | `update fleet divergence name <device> adopt` on a template device | -> | Direct override for one device | `test/managed/fleet-template-adopt.ci` |
 | `show fleet template`, `show fleet group`, `show fleet assignment`, `show fleet device config` | -> | Command handlers | `test/managed/fleet-template-show.ci` |
@@ -1064,6 +1110,10 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 | `TestBackoffResetsOnAnsweredFetch` | `internal/component/managed/reconnect_test.go` | AC-29: each row of the backoff table | |
 | `TestTemplateNoConfigAnswer` | `internal/component/managed/hub/managed_template_test.go` | AC-8, AC-27: the answer, the stored result and the metric for both reasons; a storage failure stays an error; one audit entry for each reason and problem, kept over an error and a restart, and none for `nothing-assigned` | |
 | `TestTemplateEndsTheWait` | `internal/component/managed/hub/managed_template_test.go` | AC-27: a publication, a direct file and an adopt each notify a device that waits | |
+| `TestTemplatePushAuditJoins` | `internal/component/managed/hub/managed_template_test.go` | AC-4 of the umbrella. One account changes the template of a group of two connected devices. Starting from the push entry of either device, the reader finds that account by template and hash, and the device's answer by version; one device applies and one refuses. The `template.changed` entry has a lower sequence number than both pushes. A third device was away: its fetch entry gives the same account. A device with a direct file has neither field. A second change by another account gives another hash, and the first push still leads to the first account. A template with a secret leaf: no entry holds any part of its text | |
+| `TestManagedReloadCarriesAccount` | `cmd/ze/hub/managed_server_test.go` | The account and the surface of the commit reach the `template.changed` entry; a reload without an origin gives the actor `system` | |
+| `TestRemoteCommitOriginAccount` | `internal/core/sourceaccess/commit_guard_test.go` | The account is kept over each `With` function, and the lockout verdict is the same with and without it | |
+| `TestWebCommitOriginCarriesLocalAddr`, `TestSSHCommitOriginCarriesLocalAddr`, `TestRESTCommitOriginCarriesLocalAddr`, `TestGRPCCommitOriginCarriesLocalAddr`, `TestSurfaceCommitOriginPlumbing`, `TestExecuteCarriesLocalAddr`, `TestSessionEditorCommitCarriesLocalAddr`, `TestCommandCommitOriginCarriesLocalAddr` | the test files of web, SSH, REST, gRPC, gNMI, the API engine, the hub session and the store commands | Extended: each surface also passes the account that logged in | |
 | `TestFirstStartWaits` | `cmd/ze/ze_core_start_bootstrap_test.go` | AC-28: both reasons, the root stored before the wait, a second connection, the stop signal, and nothing written | |
 | `TestTemplateNameRule` | `internal/component/config/loader_extract_template_test.go` | AC-12: the name rule for templates and groups, at 1, 64 and 65 characters and for each refused character class | |
 | `TestCompareAtTemplateLeaf` | `internal/component/cli/editor_mask_test.go` | AC-20: a compare at the leaf itself reports a changed hidden secret | |
@@ -1076,6 +1126,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 |------|----------|-------------------|--------|
 | `fleet-template-fetch` | `test/managed/fleet-template-fetch.ci` | Device in group gets rendered config; direct blob device gets blob; a restart gives the same version | |
 | `fleet-template-change` | `test/managed/fleet-template-change.ci` | Template edit triggers config-changed, device re-fetches | |
+| `fleet-template-audit` | `test/managed/fleet-template-audit.ci` | A logged-in operator changes the template of a group of two devices. `show fleet audit` leads from the push of one device to the operator's account, and shows what each device answered (AC-4 of the umbrella) | |
 | `fleet-template-refused` | `test/managed/fleet-template-refused.ci` | Validate and commit refuse a malformed template and a group disagreement; served versions stay | |
 | `fleet-template-adopt` | `test/managed/fleet-template-adopt.ci` | A held edit on a template device is adopted; removing the direct file returns it to the template (AC-13, AC-18) | |
 | `fleet-template-show` | `test/managed/fleet-template-show.ci` | The four reads, their default selector and the refusal of raw text to a read-only user | |
@@ -1116,7 +1167,11 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 - `internal/component/managed/hub/managed_registry_versions.go` and `internal/component/managed/hub/managed_registry.go` -- cache effective versions for devices with no direct file, carry the problem of a device that cannot be rendered, and store the result `no-config` with its reason and problem text
 - `internal/component/managed/cmd_devices.go` -- the `problem` column
 - `internal/component/managed/hub/audit.go` and `internal/component/managed/hub/doctor_codes.go` -- the audit type and the doctor code
-- `cmd/ze/hub/managed_server.go` and `cmd/ze/hub/main_reload.go` -- install the resolver, prepare and publish the catalogue
+- `internal/component/managed/hub/managed.go` and `internal/component/managed/hub/managed_serve.go` also name the template and its hash: in the `config.fetch` entry (package 5) and in the `config.push` entry of `pushConfigChanged` (package 7)
+- `cmd/ze/hub/managed_server.go` and `cmd/ze/hub/main_reload.go` -- install the resolver, prepare and publish the catalogue, and hand the account of the commit to the plan
+- `cmd/ze/hub/managed_server_test.go` -- `TestManagedReloadCarriesAccount` (package 7)
+- `internal/core/sourceaccess/commit_guard.go` and `internal/core/sourceaccess/commit_guard_test.go` -- the account in `CommitOrigin`, a parameter of `RemoteCommitOrigin` (package 17)
+- `cmd/ze/hub/session_factory.go`, `cmd/ze/hub/config_upload.go`, `internal/component/gnmi/set.go`, `internal/component/config/storage/cli/data_rpc.go`, `internal/component/config/cli/artifact_restore.go`, `internal/component/web/handler_config_transfer.go`, `internal/component/web/editor_commit_window.go`, `internal/component/web/cli_terminal.go`, `internal/component/cli/model.go`, `internal/component/ssh/ssh.go`, `internal/component/api/rest/server.go`, `internal/component/api/grpc/server.go` and `internal/component/api/engine.go` -- every caller of `RemoteCommitOrigin` passes the account it authenticated, and an empty one where it has no session. The tests that call it, and the per-surface tests named under "Unit Tests", change with them (package 17)
 - `cmd/ze/hub/confirm_window_test.go` -- `TestRevertToRefusedTemplate`, added here only when item 7 of `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` is done before package 7 ("A confirmed commit that corrects it")
 - `internal/component/managed/cmd_divergence.go`, `internal/component/managed/cmd_divergence_show.go` and `internal/component/managed/doctor.go` -- read effective bytes
 - `internal/component/managed/register.go`, `internal/component/managed/limit_keys.go` and `internal/component/managed/yang/ze-managed-cmd.yang` -- the four reads
@@ -1127,9 +1182,9 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 - `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` -- the template mask, by path and in the commit guard (package 2); the map-shaped surfaces that also ask the schema for a template source (package 3)
 - `docs/guide/gnmi.md` -- "Sensitive values" covers a secret inside a template source (package 2)
 - `docs/architecture/diagnostics/production-diagnostics.md` and `docs/guide/health-checks.md` -- the support bundle masks by the schema and then by name (package 3)
-- `docs/architecture/fleet-config.md` -- the YANG table (package 4); the resolver, the template source, a failed `config.fetch` entry and a template refused at start, with the limit of a confirmed commit that corrects it, the way out, and the four points item 7 must meet while it is open (package 5); diff bases, a device that cannot be rendered and a hub upgrade (package 6); publication, notices, `template.changed` and the measured figure (package 7); adopt, revert and return (package 8)
+- `docs/architecture/fleet-config.md` -- the YANG table (package 4); the resolver, the template source, a failed `config.fetch` entry and a template refused at start, with the limit of a confirmed commit that corrects it, the way out, and the four points item 7 must meet while it is open (package 5); diff bases, a device that cannot be rendered and a hub upgrade (package 6); publication, notices, the measured figure, and in "Fleet audit trail" `template.changed`, the template and hash of a push and a fetch, and how a reader finds the account (package 7); adopt, revert and return (package 8)
 - `docs/guide/fleet-config.md` -- the row that says Ze builds no configuration from a template, how to write and assign one, and the `config.fetch` row (package 5); how to correct a template that a start refused: in a plain commit of its own, never with a change of hub access, because Ze cannot revert that commit, and `commit accept` or a restart as the way out (package 5); the `problem` column and the check before a hub upgrade (package 6); the audit event count and table (package 7); the hold and the troubleshooting table (package 8); "Inspect the Fleet" (package 9)
-- `docs/guide/audit.md` -- the `config.fetch` row covers a failed render (package 5); the `template.changed` row (package 7)
+- `docs/guide/audit.md` -- the `config.fetch` row covers a failed render (package 5); the `template.changed` row, the two fields of the `config.push` and `config.fetch` rows, and the three steps from a push to its account, with the two limits (package 7)
 - `docs/features/fleet-management.md` -- the count and list of audit event types (package 7); a bullet for templates and groups (package 10)
 - `docs/architecture/doctor-and-health-checks.md` -- the table of what a start leaves out gains the template, the group, the template of a group and the group of a client (package 4); the managed checks table and the counts above it gain the template check (package 8)
 - `docs/architecture/api/commands.md` -- the device list has a `problem` column (package 6); the divergence paragraphs read effective bytes (package 8); the count and table of "Managed Config RPCs" gain the four reads (package 9)
@@ -1152,7 +1207,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 - `internal/component/managed/cmd_templates_test.go`, `internal/component/managed/cmd_divergence_template_test.go`, `internal/component/managed/doctor_template_test.go` -- unit tests
 - `internal/component/web/fleetui/templates/register.go`, `internal/component/web/fleetui/templates/source.go` and `cmd/ze/hub/register_fleet_ui_templates.go` -- implement and link the three operational parts under fleet web tags
 - `internal/component/web/fleetui/templates/source_test.go` -- dispatch the correct command per part, check bounds, scope and unavailable states
-- `test/managed/fleet-template-fetch.ci`, `test/managed/fleet-template-change.ci`, `test/managed/fleet-template-refused.ci`, `test/managed/fleet-template-adopt.ci`, `test/managed/fleet-template-show.ci`, `test/managed/fleet-template-wait.ci`, `test/managed/fleet-template-first-start.ci`, `test/managed/fleet-template-confirm.ci` -- functional tests
+- `test/managed/fleet-template-fetch.ci`, `test/managed/fleet-template-change.ci`, `test/managed/fleet-template-audit.ci`, `test/managed/fleet-template-refused.ci`, `test/managed/fleet-template-adopt.ci`, `test/managed/fleet-template-show.ci`, `test/managed/fleet-template-wait.ci`, `test/managed/fleet-template-first-start.ci`, `test/managed/fleet-template-confirm.ci` -- functional tests
 - `internal/component/managed/first_wait.go` -- the session of a first start that waits (package 15)
 - `internal/component/managed/client_wait_test.go` -- unit tests of a client that waits (package 14)
 - `internal/component/web/input_config_text.templ` -- the multi-line field (package 16)
@@ -1166,7 +1221,7 @@ The managed wire gains one status of the fetch answer, `no-config`, with its rea
 | CLI commands | Yes | The four reads under "Commands" |
 | CLI grammar | Yes | Singular subjects, chosen with `limit name <name>` |
 | Editor autocomplete | Yes | Leafrefs in the configuration. The `name` keys of the reads offer none, so Tab reveals no hidden device |
-| Functional test | Yes | The eleven `test/managed/fleet-template-*.ci` files |
+| Functional test | Yes | The twelve `test/managed/fleet-template-*.ci` files |
 | Pipe completeness | Yes | The reads register as the existing fleet commands do |
 | Env var registration | N-A | No leaf is under `environment/`. The variables derived from the paths of the template and group lists are refused, as "Overrides" states |
 | Doctor check for runtime dependencies | N-A | No new file path, socket, service or binary |
@@ -1271,7 +1326,7 @@ The singular command names follow the 2026-12-14 ruling, and rendering follows Q
 
 ### Work packages
 
-Each package is one agent run of at most about 60 tool calls. Package 11 waits for fleet-ui-2. Every other package needs nothing from it and can start now. Package 12 runs after package 2, package 13 after package 1, package 16 after package 12, and all three before package 4. Package 14 needs nothing and runs before package 5. Package 15 runs after package 14 and before package 7.
+Each package is one agent run of at most about 60 tool calls. Package 11 waits for fleet-ui-2. Every other package needs nothing from it and can start now. Package 12 runs after package 2, package 13 after package 1, package 16 after package 12, and all three before package 4. Package 14 needs nothing and runs before package 5. Package 15 runs after package 14 and before package 7. Package 17 needs nothing and runs before package 7.
 
 | # | Package | Owns | Tests | Needs |
 |---|---------|------|-------|-------|
@@ -1283,13 +1338,14 @@ Each package is one agent run of at most about 60 tool calls. Package 11 waits f
 | 16 | A template in a web form: the multi-line field, the body bound, the comparison with the masked source, and a masked source that was edited | AC-20 and AC-25 (web), AC-30 | web `secret_test.go` | 12; independent of 3 |
 | 14 | The answer without a configuration in `pkg/fleet`, and the running client: session, upload, warning, chain and backoff | AC-27 (client), AC-29 | `envelope_test.go`, `client_wait_test.go`, `reconnect_test.go` | nothing |
 | 15 | First start that waits | AC-28 (against a test hub) | `ze_core_start_bootstrap_test.go` | 14 |
+| 17 | The account of a commit reaches the reload: `CommitOrigin`, its constructor and every caller | AC-4 of the umbrella (who) | `TestRemoteCommitOriginAccount` and the eight per-surface tests | nothing |
 | 4 | Model and validation: YANG lists and leaf, `HubConfig` types, extraction, the model check with the name rule, and the four closed blocks with their start report | AC-1, AC-12 (validate and commit verdict, the hub starts), AC-19 and AC-22 (commit refusal), AC-23 (real configuration) | `loader_extract_template_test.go`, `fleet-template-refused.ci`, `fleet-template-mask.ci` | 3, 12, 13 and 16 |
-| 5 | Catalogue and resolver: refused entries kept with their refusal, render, precedence, start wiring, fetch, the problem of a device whose template a start refused, and the hub half of the answer without a configuration with its record, metric and audit entry | AC-2, AC-3, AC-4, AC-5, AC-6, AC-8, AC-12 (devices at start), AC-16 (render), AC-26 (real hub), AC-27 (hub) | render, reader, determinism, no-config and refused-at-start tests, `fleet-template-fetch.ci`, `fleet-template-start.ci` (hub, log, doctor and fetch, option forms) | 4 and 14 |
+| 5 | Catalogue and resolver: refused entries kept with their refusal, render, precedence, start wiring, fetch, the problem of a device whose template a start refused, the template name and text hash in the resolver's answer and in the fetch entry, and the hub half of the answer without a configuration with its record, metric and audit entry | AC-2, AC-3, AC-4, AC-5, AC-6, AC-8, AC-12 (devices at start), AC-16 (render), AC-26 (real hub), AC-27 (hub) | render, reader, determinism, no-config and refused-at-start tests, `fleet-template-fetch.ci`, `fleet-template-start.ci` (hub, log, doctor and fetch, option forms) | 4 and 14 |
 | 6 | Versions: cache, diff bases, a device that cannot be rendered in the registry and the device reads, and a hub upgrade | AC-11, AC-17, AC-21 (device and health reads), AC-24 | diff-base, schema-change, registry, device-row and health tests, `fleet-template-problem.ci` and `fleet-template-start.ci` (device list) | 5 |
-| 7 | Reload and notices: catalogue in the plan, affected clients with the comparison of refusals, publication, the notice that ends a wait, alarm refresh, audit entry | AC-7, AC-12 (reload, and the reload that clears a start's refusal), AC-21 (notices), AC-27 (one session, both reasons), AC-28 (real hub), AC-31, AC-32 | notification, one-failure, rejected-candidate and race tests, `TestTemplateEndsTheWait` (publication and direct file), the reload half of `TestTemplateRefusedAtStart`, `fleet-template-change.ci`, `fleet-template-wait.ci`, `fleet-template-first-start.ci`, `fleet-template-confirm.ci`, and `TestRevertToRefusedTemplate` when item 7 of the hub runtime spec is done | 6 and 15 |
+| 7 | Reload and notices: catalogue in the plan, affected clients with the comparison of refusals, publication, the notice that ends a wait, alarm refresh, the `template.changed` entry with its account, and the template and hash in the push entry | AC-7, AC-12 (reload, and the reload that clears a start's refusal), AC-21 (notices), AC-27 (one session, both reasons), AC-28 (real hub), AC-31, AC-32, and AC-4 of the umbrella | `TestTemplatePushAuditJoins`, `TestManagedReloadCarriesAccount`, `fleet-template-audit.ci`, notification, one-failure, rejected-candidate and race tests, `TestTemplateEndsTheWait` (publication and direct file), the reload half of `TestTemplateRefusedAtStart`, `fleet-template-change.ci`, `fleet-template-wait.ci`, `fleet-template-first-start.ci`, `fleet-template-confirm.ci`, and `TestRevertToRefusedTemplate` when item 7 of the hub runtime spec is done | 6, 15 and 17 |
 | 8 | Divergence and doctor: show, revert, adopt, stopped hub, doctor code | AC-13, AC-18, AC-21 (divergence and doctor), AC-27 (adopt) | `cmd_divergence_template_test.go`, `doctor_template_test.go`, `TestTemplateEndsTheWait` (adopt), `fleet-template-adopt.ci`, `fleet-template-problem.ci` (doctor), `fleet-template-wait.ci` (adopt) | 7 |
 | 9 | Commands: the four reads, keys, authorization | AC-9, AC-10, AC-14 (commands), AC-21 (assignment) | `cmd_templates_test.go`, `fleet-template-show.ci` | 7; independent of 8 |
-| 10 | Documentation that needs the whole feature: the feature entry, the templates bullet of `docs/features/fleet-management.md`, and a check that the pages of packages 1 to 9 and 12 to 16 agree with each other and the code | the feature entry covers every AC above | none | 8 and 9 |
+| 10 | Documentation that needs the whole feature: the feature entry, the templates bullet of `docs/features/fleet-management.md`, and a check that the pages of packages 1 to 9 and 12 to 17 agree with each other and the code | the feature entry covers every AC above | none | 8 and 9 |
 | 11 | Web parts: register `AssignmentPart`, `DeviceConfigPart` and `TemplatePart` over the commands of package 9 | AC-14 (web parts) | `source_test.go` | 9, and the part slots of fleet-ui-2 |
 
 The masks come before the model on purpose: no build ever accepts a template that a display would print with its secrets.
@@ -1309,6 +1365,7 @@ The spec closes only when package 11 is done.
 | Naming | YANG template/group uses kebab-case |
 | Data flow | Config-fetch -> direct file or group lookup -> template render -> response |
 | Rule: exact-or-reject | Missing template variable rejects, does not silently substitute empty |
+| One text, one hash | The template and hash of an audit entry come from the catalogue the sent bytes were rendered from, and nothing reads the present template to fill them |
 | Locking | No rendering and no storage read under the managed server's lock |
 | One failure, one device | Every loop and read over devices goes on after a render failure, as the table under "One device that cannot be rendered" states |
 | Every surface | Each row of "Every surface that prints a template" was observed, and `SecretKeys` and `SensitiveKeys` hold the names they held before |
@@ -1319,7 +1376,8 @@ The spec closes only when package 11 is done.
 | Template injection | A value stays inside its token; only the three placeholder names exist; nothing is executed |
 | Input validation | Template source at most 64 KiB and fully rendered configuration at most 1 MiB. Values come from the validated name, group and labels. |
 | Resource exhaustion | Bounds on templates, groups, source and output are checked before allocation. Only clients whose inputs changed are rendered at a reload |
-| Secrets | No secret in a refusal, a log, an audit entry, a masked display of the source or a report of an override |
+| Secrets | No secret in a refusal, a log, an audit entry, a masked display of the source or a report of an override. An audit entry holds no template text at all |
+| Account | The account of a commit comes from the authenticated session, never from a header, and no access decision reads it from `CommitOrigin` |
 | Authorization | Rows, counts, refusals and completion reveal no hidden device; raw text needs both permissions |
 
 ## Review Gate
