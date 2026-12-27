@@ -2,7 +2,7 @@
 spec: ipsec-dataplane-selector
 topic: IPsec
 feature: ikev2-engine
-pages: docs/guide/ipsec.md, docs/guide/vpp.md, docs/guide/dataplane-features.md, features/ikev2-engine.md
+pages: docs/guide/ipsec.md, docs/guide/vpp.md, docs/guide/dataplane-features.md
 compare: none: no comparison page covers IPsec backend selection
 checked: website/use-cases/site-to-site-vpn/index.md, website/compare/nos/security.md
 ---
