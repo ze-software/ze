@@ -149,6 +149,11 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
 		},
 		{
+			fileContains: "cmd/ze/hub/log_syslog_pending.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
 			fileContains: "internal/plugins/dnsresolver/config.go",
 			lineContains: "port 53",
 			skipReason:   "corrects port on an existing dns-resolver forward server entry",
