@@ -9,6 +9,7 @@
 // Detail: vppevidencefirewallwait.go -- the firewall-links-wait producer
 // Detail: vppevidencelimitrate.go -- the firewall-limit-rate producer
 // Detail: vppevidencetelemetry.go -- the telemetry-stat-groups producer
+// Detail: vppevidenceipsec_tunnel.go -- the opt-in ipsec-vpp-tunnel producer
 // Detail: vppevidencereport.go -- the structured result of each scenario
 // Related: vppiface.go -- the shared VPP container and command machinery
 //
@@ -52,6 +53,7 @@ const (
 	vppDaemonReadyLine    = "Ze running."
 	vppReloadCompleteLine = "sighup reload complete"
 	vppReloadErrorLine    = "reload error:"
+	zeStartSubcmd         = "start"
 )
 
 // vppStaleSweepWait bounds the stale IP route sweep wait: fib-vpp fires its
@@ -110,9 +112,11 @@ func (v *VPP) Run(ctx context.Context) (report VPPReport, err error) {
 	if err := look("docker", "go"); err != nil {
 		return report, err
 	}
-	// VPP userspace proofs need no special host kernel capabilities and run on
-	// stock Linux or older ze kernels (plan/records/ruling-interop-scoped-kernel-capabilities.md).
-	if err := buildCheckedDaemon(ctx, v.Tree, v.Goarch, interoplab.KernelCapabilitiesNone(), func() error {
+	// Pure-VPP userspace scenarios require no special host kernel capabilities
+	// and skip the host kernel probe on stock Linux; opt-in scenarios that pair
+	// VPP with a kernel XFRM peer declare their required IPsec capabilities via
+	// evidenceKernelCapabilities (plan/records/ruling-interop-scoped-kernel-capabilities.md).
+	if err := buildCheckedDaemon(ctx, v.Tree, v.Goarch, evidenceKernelCapabilities(steps), func() error {
 		return v.buildBinaries(steps)
 	}); err != nil {
 		return report, err
@@ -203,11 +207,12 @@ func (v *VPP) scenarioRuns() []vppEvidenceRunStep {
 }
 
 // optInScenarioRuns lists VPP evidence scenarios selectable explicitly via
-// `scenario <name>` that are not part of the default run until their VPP
-// deployment image prerequisites land.
+// `scenario <name>` that stay outside the sixteen default pure-VPP runs
+// because they require additional image or host kernel prerequisites.
 func (v *VPP) optInScenarioRuns() []vppEvidenceRunStep {
 	return []vppEvidenceRunStep{
 		{name: VPPScenarioFirewallLinksWaitPPPoE, run: v.runFirewallLinksWaitPPPoE},
+		{name: VPPScenarioIPsecVPPTunnel, run: v.runIPsecVPPTunnel},
 	}
 }
 
@@ -277,18 +282,42 @@ func needsFirewallWaitProbe(steps []vppEvidenceRunStep) bool {
 	return false
 }
 
+func needsIPsecVPPTunnel(steps []vppEvidenceRunStep) bool {
+	for _, step := range steps {
+		if step.name == VPPScenarioIPsecVPPTunnel {
+			return true
+		}
+	}
+	return false
+}
+
+// evidenceKernelCapabilities returns the host kernel capabilities required by
+// the selected VPP evidence scenarios. Pure-VPP scenarios return
+// KernelCapabilitiesNone so stock Linux hosts skip the probe; selecting
+// ipsec-vpp-tunnel requires Linux IPsec XFRM capabilities for its kernel peer.
+func evidenceKernelCapabilities(steps []vppEvidenceRunStep) interoplab.KernelCapabilities {
+	if needsIPsecVPPTunnel(steps) {
+		return interoplab.KernelCapabilitiesRequired("ipsec", "ipsec-esp-*", "ipsec-transform-*")
+	}
+	return interoplab.KernelCapabilitiesNone()
+}
+
 func needsNetns(steps []vppEvidenceRunStep) bool {
 	if needsNAT44Probe(steps) {
 		return true
 	}
-	return needsFirewallWaitProbe(steps)
+	if needsFirewallWaitProbe(steps) {
+		return true
+	}
+	return needsIPsecVPPTunnel(steps)
 }
 
 // evidenceContainerSpec builds the detached container specification for VPP
 // evidence runs. It adds SYS_ADMIN only when withNetns is true (required by
-// firewall-nat44, firewall-links-wait, and firewall-limit-rate to run
-// `ip netns add` inside the container), never --privileged, and leaves
-// vppIface.containerSpec unchanged with NET_ADMIN alone.
+// firewall-nat44, firewall-links-wait, firewall-limit-rate, and
+// ipsec-vpp-tunnel to run `ip netns add` inside the container), never
+// --privileged, and leaves vppIface.containerSpec unchanged with NET_ADMIN
+// alone.
 func (v *VPP) evidenceContainerSpec(name, work string, withNetns bool) interoplab.DetachedContainer {
 	spec := v.containerSpec(name, work)
 	if withNetns {
@@ -622,7 +651,7 @@ func (v *VPP) evidenceDaemonExec(container, configFile string, port int) interop
 		environ = append(environ, interoplab.EnvironmentVariable{Name: "ZE_TEST_BGP_PORT", Value: strconv.Itoa(port)})
 	}
 	return interoplab.ContainerExec{
-		Container: container, Command: []string{binary, "start", config},
+		Container: container, Command: []string{binary, zeStartSubcmd, config},
 		Environment: environ, Interactive: true,
 	}
 }

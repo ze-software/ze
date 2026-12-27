@@ -1,0 +1,606 @@
+package testdeployment
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/le/interoplab"
+)
+
+// ipsecTunnelMissingCapsDocker is a docker stub that records every invocation
+// and refuses kernel-capabilities with an absent IPsec capability, while
+// failing image inspect so any run reaching readyImage is caught.
+const ipsecTunnelMissingCapsDocker = `#!/bin/sh
+echo "$*" >> "$DOCKER_RECORD"
+case "$*" in
+*KernelVersion*) echo 6.8.0-117-generic ;;
+*SecurityOptions*) echo '["name=seccomp,profile=builtin","name=cgroupns"]' ;;
+*kernel-capabilities*)
+  echo '{"ready": false, "capabilities": [{"subsystem": "ipsec", "kernel": "CONFIG_XFRM_USER", "state": "absent", "reason": "NETLINK_XFRM: protocol not supported"}]}'
+  exit 1 ;;
+"image inspect"*) exit 1 ;;
+esac
+exit 0
+`
+
+// TestVPPIPsecTunnelScenarioWiringAndCapabilities validates opt-in registration
+// of ipsec-vpp-tunnel, scenario-scoped kernel capabilities, netns/CAP_SYS_ADMIN
+// scoping, and pre-flight refusal on a stub Docker host lacking IPsec kernel
+// capabilities.
+//
+// VALIDATES: scenarioRuns stays 16 pure-VPP scenarios with
+// KernelCapabilitiesNone; optInScenarioRuns registers ipsec-vpp-tunnel;
+// selecting ipsec-vpp-tunnel requests KernelCapabilitiesRequired("ipsec",
+// "ipsec-esp-*", "ipsec-transform-*") and needsNetns (CAP_SYS_ADMIN, never
+// --privileged), drops unrelated probes, and refuses a host lacking IPsec
+// capabilities before image inspect.
+// PREVENTS: turning the default pure-VPP run kernel-dependent, granting
+// --privileged, or letting ipsec-vpp-tunnel start VPP on a host without Linux
+// IPsec support.
+func TestVPPIPsecTunnelScenarioWiringAndCapabilities(t *testing.T) {
+	v := newVPP(t.TempDir())
+	defaultSteps := v.scenarioRuns()
+	if len(defaultSteps) != 16 {
+		t.Fatalf("scenarioRuns() count = %d, want 16", len(defaultSteps))
+	}
+	for _, step := range defaultSteps {
+		if step.name == VPPScenarioIPsecVPPTunnel {
+			t.Fatalf("default scenarioRuns() must not include opt-in scenario %q", VPPScenarioIPsecVPPTunnel)
+		}
+	}
+	if got := evidenceKernelCapabilities(defaultSteps); !reflect.DeepEqual(got, interoplab.KernelCapabilitiesNone()) {
+		t.Fatalf("evidenceKernelCapabilities(default) = %#v, want KernelCapabilitiesNone", got)
+	}
+
+	optIn := v.optInScenarioRuns()
+	foundOptIn := false
+	for _, step := range optIn {
+		if step.name == VPPScenarioIPsecVPPTunnel {
+			foundOptIn = true
+			break
+		}
+	}
+	if !foundOptIn {
+		t.Fatalf("optInScenarioRuns() does not include %q", VPPScenarioIPsecVPPTunnel)
+	}
+
+	v.Scenarios = []string{VPPScenarioIPsecVPPTunnel}
+	tunnelSteps, err := v.selectedScenarioRuns()
+	if err != nil {
+		t.Fatalf("selectedScenarioRuns(%q) failed: %v", VPPScenarioIPsecVPPTunnel, err)
+	}
+	if len(tunnelSteps) != 1 || tunnelSteps[0].name != VPPScenarioIPsecVPPTunnel {
+		t.Fatalf("selectedScenarioRuns = %v, want [%s]", tunnelSteps, VPPScenarioIPsecVPPTunnel)
+	}
+	if needsIPsecProbe(tunnelSteps) {
+		t.Fatal("ipsec-vpp-tunnel unexpectedly requested the GoVPP ipsec probe binary")
+	}
+	if needsNAT44Probe(tunnelSteps) {
+		t.Fatal("ipsec-vpp-tunnel unexpectedly requested the NAT44 probe binary")
+	}
+	if needsFirewallWaitProbe(tunnelSteps) {
+		t.Fatal("ipsec-vpp-tunnel unexpectedly requested the firewall-wait probe binary")
+	}
+
+	wantCaps := interoplab.KernelCapabilitiesRequired("ipsec", "ipsec-esp-*", "ipsec-transform-*")
+	if got := evidenceKernelCapabilities(tunnelSteps); !reflect.DeepEqual(got, wantCaps) {
+		t.Fatalf("evidenceKernelCapabilities(tunnel) = %#v, want %#v", got, wantCaps)
+	}
+	if !needsNetns(tunnelSteps) {
+		t.Fatal("needsNetns(ipsec-vpp-tunnel) = false, want true")
+	}
+
+	v.Scenarios = []string{VPPScenarioIPsec, VPPScenarioIPv4FIB}
+	pureSteps, err := v.selectedScenarioRuns()
+	if err != nil {
+		t.Fatalf("selectedScenarioRuns(pure) failed: %v", err)
+	}
+	if needsNetns(pureSteps) {
+		t.Fatal("needsNetns(ipsec, ipv4-fib) = true, want false")
+	}
+	if got := evidenceKernelCapabilities(pureSteps); !reflect.DeepEqual(got, interoplab.KernelCapabilitiesNone()) {
+		t.Fatalf("evidenceKernelCapabilities(pure) = %#v, want KernelCapabilitiesNone", got)
+	}
+
+	work := filepath.Join(v.Tree, "tmp", "evidence", "vpp-real-ipsec-tunnel")
+	spec := v.evidenceContainerSpec("ze-vpp-evidence-ipsec-tunnel", work, needsNetns(tunnelSteps))
+	if !slices.Contains(spec.Capabilities, capabilityNetAdmin) {
+		t.Fatalf("container spec missing %s: %v", capabilityNetAdmin, spec.Capabilities)
+	}
+	if !slices.Contains(spec.Capabilities, bgpCapabilitySysAdmin) {
+		t.Fatalf("container spec missing %s: %v", bgpCapabilitySysAdmin, spec.Capabilities)
+	}
+	if line := strings.Join(detachedArgv(t, spec), " "); strings.Contains(line, "--privileged") {
+		t.Fatalf("container spec passed --privileged: %s", line)
+	}
+
+	// Pre-flight refusal on a stub Docker host missing IPsec kernel capabilities.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(ipsecTunnelMissingCapsDocker), 0o755); err != nil { //nolint:gosec // test stub executable on isolated PATH
+		t.Fatalf("write docker stub: %v", err)
+	}
+	record := filepath.Join(bin, "record")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DOCKER_RECORD", record)
+	t.Setenv("DOCKER_HOST", stubDaemon)
+	t.Setenv("NO_BUILD", "1")
+
+	tree := t.TempDir()
+	run := newVPP(tree)
+	run.Progress = nil
+	run.Scenarios = []string{VPPScenarioIPsecVPPTunnel}
+	daemon := filepath.Join(tree, daemonRel(run.Goarch))
+	if err := os.MkdirAll(filepath.Dir(daemon), 0o750); err != nil {
+		t.Fatalf("mkdir daemon dir: %v", err)
+	}
+	if err := os.WriteFile(daemon, []byte("stand-in"), 0o600); err != nil {
+		t.Fatalf("write stand-in daemon: %v", err)
+	}
+
+	_, runErr := run.Run(t.Context())
+	if runErr == nil {
+		t.Fatal("ipsec-vpp-tunnel proceeded on a host lacking IPsec kernel capabilities")
+	}
+	for _, want := range []string{"ipsec", "CONFIG_XFRM_USER", "6.8.0-117-generic"} {
+		if !strings.Contains(runErr.Error(), want) {
+			t.Errorf("pre-flight refusal does not name %q: %v", want, runErr)
+		}
+	}
+	recorded, readErr := os.ReadFile(record) //nolint:gosec // test's own temp record file
+	if readErr != nil {
+		t.Fatalf("read docker record: %v", readErr)
+	}
+	log := string(recorded)
+	for _, want := range []string{"kernel-capabilities", "ipsec", "ipsec-esp-*", "ipsec-transform-*"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("docker record missing %q:\n%s", want, log)
+		}
+	}
+	for line := range strings.SplitSeq(log, "\n") {
+		if strings.HasPrefix(line, "image inspect ") || strings.HasPrefix(line, "pull ") {
+			t.Errorf("ipsec-vpp-tunnel reached image lookup before kernel refusal: %s", line)
+		}
+	}
+}
+
+// TestVPPIPsecTunnelConfigs validates the rendered Ze #1 (VPP gateway) and
+// Ze #2 (kernel peer) configurations for ipsec-vpp-tunnel.
+//
+// VALIDATES: both configs contain exact plane-matched VPP/kernel leaves,
+// unmatched bypass, application-override allow, icmp-error-check false,
+// mirrored traffic-selector 1 prefixes, and zero test override hooks.
+// PREVENTS: config drift, mixed-plane settings, or test override shortcuts.
+func TestVPPIPsecTunnelConfigs(t *testing.T) {
+	gw := vppIPsecTunnelGWConfig(vppShowLoginConfig("test-hash"))
+	for _, want := range []string{
+		"enabled true;",
+		"external true;",
+		"api-socket /run/vpp/api.sock;",
+		"stats { socket-path /run/vpp/stats.sock; }",
+		"lcp { enabled false; }",
+		"backend vpp;",
+		"interface tap52;",
+		"unmatched bypass;",
+		"application-override allow;",
+		"peer branch-1 {",
+		"connection-type initiate;",
+		"local-address 192.0.2.1;",
+		"remote-address 192.0.2.2;",
+		"icmp-error-check false;",
+		"traffic-selector 1 {",
+		"prefix 10.151.1.0/24;",
+		"prefix 10.151.2.0/24;",
+		`password "test-hash"`,
+	} {
+		if !strings.Contains(gw, want) {
+			t.Fatalf("Ze #1 config missing %q:\n%s", want, gw)
+		}
+	}
+	if strings.Contains(gw, "ze.test.ike") {
+		t.Fatalf("Ze #1 config unexpectedly contains a test override:\n%s", gw)
+	}
+
+	peer := vppIPsecTunnelPeerConfig()
+	for _, want := range []string{
+		"backend kernel;",
+		"unmatched bypass;",
+		"application-override allow;",
+		"peer vpp-gw {",
+		"connection-type respond;",
+		"local-address 192.0.2.2;",
+		"remote-address 192.0.2.1;",
+		"icmp-error-check false;",
+		"traffic-selector 1 {",
+		"prefix 10.151.2.0/24;",
+		"prefix 10.151.1.0/24;",
+	} {
+		if !strings.Contains(peer, want) {
+			t.Fatalf("Ze #2 config missing %q:\n%s", want, peer)
+		}
+	}
+	if strings.Contains(peer, "backend vpp") {
+		t.Fatalf("Ze #2 config unexpectedly references VPP backend:\n%s", peer)
+	}
+	if strings.Contains(peer, "ze.test.ike") {
+		t.Fatalf("Ze #2 config unexpectedly contains a test override:\n%s", peer)
+	}
+}
+
+// TestParseIPsecTunnelShowJSON validates strict parsing of
+// `show vpn ipsec | json` for both AC-12a establishment and AC-12c counter
+// readback, including numeric SPI and packet boundaries.
+//
+// VALIDATES: established peer with valid non-zero SPIs (including boundaries 1
+// and 4294967295) and counters >= 5 passes; missing peer, non-established
+// state, missing child-sa, zero SPI, counters-known=false, null counters, or
+// counters below threshold fail.
+// PREVENTS: accepting half-open tunnels, zero SPIs, or unmeasured counters.
+func TestParseIPsecTunnelShowJSON(t *testing.T) {
+	validEstablish := `{
+		"sas": [{
+			"peer-name": "branch-1",
+			"state": "established",
+			"child-sa": {
+				"inbound-spi": 1,
+				"outbound-spi": 4294967295,
+				"counters-known": false,
+				"packets-in": null,
+				"packets-out": null,
+				"bytes-in": null,
+				"bytes-out": null
+			}
+		}]
+	}`
+	got, err := parseIPsecTunnelShowJSON([]byte(validEstablish), ipsecTunnelGWPeerName, false, 0)
+	if err != nil {
+		t.Fatalf("parse established show JSON: %v", err)
+	}
+	if got.InboundSPI != 1 || got.OutboundSPI != 4294967295 {
+		t.Fatalf("parsed SPIs = (%d, %d), want (1, 4294967295)", got.InboundSPI, got.OutboundSPI)
+	}
+
+	validCounters := `{
+		"sas": [{
+			"peer-name": "branch-1",
+			"state": "established",
+			"child-sa": {
+				"inbound-spi": 305419896,
+				"outbound-spi": 2271560481,
+				"counters-known": true,
+				"packets-in": 5,
+				"packets-out": 5,
+				"bytes-in": 1,
+				"bytes-out": 1
+			}
+		}]
+	}`
+	got, err = parseIPsecTunnelShowJSON([]byte(validCounters), ipsecTunnelGWPeerName, true, ipsecTunnelPingCount)
+	if err != nil {
+		t.Fatalf("parse counter show JSON: %v", err)
+	}
+	if !got.CountersKnown || got.PacketsIn != 5 || got.PacketsOut != 5 || got.BytesIn != 1 || got.BytesOut != 1 {
+		t.Fatalf("parsed counters = %+v", got)
+	}
+	if _, err := parseIPsecTunnelShowJSON([]byte(validEstablish), "other-peer", false, 0); err == nil {
+		t.Fatal("parseIPsecTunnelShowJSON matched wrong peerName \"other-peer\"")
+	}
+
+	invalidCases := []struct {
+		name            string
+		raw             string
+		requireCounters bool
+	}{
+		{"malformed JSON", "{not-json", false},
+		{"null sas", `{"sas": null}`, false},
+		{"missing peer", `{"sas": []}`, false},
+		{"non-established", `{"sas": [{"peer-name": "branch-1", "state": "auth-sent", "child-sa": {"inbound-spi": 1, "outbound-spi": 2}}]}`, false},
+		{"missing child-sa", `{"sas": [{"peer-name": "branch-1", "state": "established"}]}`, false},
+		{"zero inbound spi", `{"sas": [{"peer-name": "branch-1", "state": "established", "child-sa": {"inbound-spi": 0, "outbound-spi": 2}}]}`, false},
+		{"zero outbound spi", `{"sas": [{"peer-name": "branch-1", "state": "established", "child-sa": {"inbound-spi": 1, "outbound-spi": 0}}]}`, false},
+		{"counters-known false", strings.Replace(validCounters, `"counters-known": true`, `"counters-known": false`, 1), true},
+		{"packets-in below 5", strings.Replace(validCounters, `"packets-in": 5`, `"packets-in": 4`, 1), true},
+		{"packets-out below 5", strings.Replace(validCounters, `"packets-out": 5`, `"packets-out": 4`, 1), true},
+		{"bytes-in zero", strings.Replace(validCounters, `"bytes-in": 1`, `"bytes-in": 0`, 1), true},
+		{"bytes-out zero", strings.Replace(validCounters, `"bytes-out": 1`, `"bytes-out": 0`, 1), true},
+		{"null packets-in", strings.Replace(validCounters, `"packets-in": 5`, `"packets-in": null`, 1), true},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if res, err := parseIPsecTunnelShowJSON([]byte(tc.raw), ipsecTunnelGWPeerName, tc.requireCounters, ipsecTunnelPingCount); err == nil {
+				t.Fatalf("%s accepted %+v, want error", tc.name, res)
+			}
+		})
+	}
+}
+
+// TestParseIPsecTunnelDataplaneJSON validates strict parsing of
+// `show vpn ipsec dataplane sa | json`, `policy | json`, and `drift | json`.
+//
+// VALIDATES: VPP dataplane SA rows require exact negotiated SPIs, if-id=0,
+// proto=esp, mode=tunnel, null bytes-hard/packets-hard, packets>=5, bytes>0;
+// policy rows require spd=tap52, positive matching if-index, PROTECT pair, and
+// UDP 500/4500 IKE BYPASS rows with zero foreign roles; drift requires an
+// explicit empty array.
+// PREVENTS: accepting Linux XFRM rows (non-null hard limits), wrong SPD/index,
+// leftover probe SAs, missing IKE bypass policies, or non-empty drift.
+func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
+	const (
+		outSPI uint32 = 0x11223344
+		inSPI  uint32 = 0x55667788
+	)
+
+	validSA := `{
+		"sas": [
+			{
+				"spi": 287454020,
+				"src": "192.0.2.1",
+				"dst": "192.0.2.2",
+				"if-id": 0,
+				"proto": "esp",
+				"mode": "tunnel",
+				"direction": "out",
+				"bytes": 1,
+				"packets": 5,
+				"bytes-hard": null,
+				"packets-hard": null
+			},
+			{
+				"spi": 1432778632,
+				"src": "192.0.2.2",
+				"dst": "192.0.2.1",
+				"if-id": 0,
+				"proto": "esp",
+				"mode": "tunnel",
+				"direction": "in",
+				"bytes": 1,
+				"packets": 5,
+				"bytes-hard": null,
+				"packets-hard": null
+			}
+		]
+	}`
+	if sas, err := parseIPsecTunnelDataplaneSAJSON([]byte(validSA), outSPI, inSPI, ipsecTunnelPingCount); err != nil || len(sas) != 2 {
+		t.Fatalf("parse valid dataplane SA JSON = (%d, %v), want (2, nil)", len(sas), err)
+	}
+	if sas, err := parseIPsecTunnelDataplaneSAJSON([]byte(validSA), outSPI, inSPI, 1); err != nil || len(sas) != 2 {
+		t.Fatalf("parse valid dataplane SA JSON with minPackets=1 = (%d, %v), want (2, nil)", len(sas), err)
+	}
+
+	badSAs := []struct {
+		name string
+		raw  string
+	}{
+		{"null sas", `{"sas": null}`},
+		{"missing one SA", `{"sas": [{"spi": 287454020, "src": "192.0.2.1", "dst": "192.0.2.2", "if-id": 0, "proto": "esp", "mode": "tunnel", "direction": "out", "bytes": 1, "packets": 5, "bytes-hard": null, "packets-hard": null}]}`},
+		{"non-zero if-id", strings.Replace(validSA, `"if-id": 0`, `"if-id": 1`, 1)},
+		{"non-null bytes-hard", strings.Replace(validSA, `"bytes-hard": null`, `"bytes-hard": 0`, 1)},
+		{"omitted bytes-hard", strings.Replace(validSA, `"bytes-hard": null,`, "", 1)},
+		{"non-null packets-hard", strings.Replace(validSA, `"packets-hard": null`, `"packets-hard": 0`, 1)},
+		{"omitted packets-hard", strings.Replace(validSA, "\"bytes-hard\": null,\n\t\t\t\t\"packets-hard\": null", "\"bytes-hard\": null", 1)},
+		{"packets below 5", strings.Replace(validSA, `"packets": 5`, `"packets": 4`, 1)},
+		{"bytes zero", strings.Replace(validSA, `"bytes": 1`, `"bytes": 0`, 1)},
+		{"wrong proto", strings.Replace(validSA, `"proto": "esp"`, `"proto": "ah"`, 1)},
+		{"wrong mode", strings.Replace(validSA, `"mode": "tunnel"`, `"mode": "transport"`, 1)},
+		{"wrong SPI", strings.Replace(validSA, `"spi": 287454020`, `"spi": 999`, 1)},
+		{"wrong direction", strings.Replace(validSA, `"direction": "out"`, `"direction": "in"`, 1)},
+	}
+	for _, tc := range badSAs {
+		t.Run("sa/"+tc.name, func(t *testing.T) {
+			if _, err := parseIPsecTunnelDataplaneSAJSON([]byte(tc.raw), outSPI, inSPI, ipsecTunnelPingCount); err == nil {
+				t.Fatalf("dataplane SA case %q succeeded, want error", tc.name)
+			}
+		})
+	}
+	if _, err := parseIPsecTunnelDataplaneSAJSON([]byte(validSA), 0, inSPI, ipsecTunnelPingCount); err == nil {
+		t.Fatal("dataplane SA accepted zero outbound SPI")
+	}
+
+	validPolicy := `{
+		"policies": [
+			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "out", "src": "10.151.1.0/24", "dst": "10.151.2.0/24", "tunnel-src": "192.0.2.1", "tunnel-dst": "192.0.2.2", "src-port": "any", "dst-port": "any", "upper-proto": 0},
+			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "in", "src": "10.151.2.0/24", "dst": "10.151.1.0/24", "tunnel-src": "192.0.2.2", "tunnel-dst": "192.0.2.1", "src-port": "any", "dst-port": "any", "upper-proto": 0},
+			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "500", "dst-port": "any", "upper-proto": 17},
+			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "500", "upper-proto": 17},
+			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "4500", "dst-port": "any", "upper-proto": 17},
+			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "4500", "upper-proto": 17}
+		]
+	}`
+	if policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 1); err != nil || len(policies) != 6 {
+		t.Fatalf("parse valid dataplane policy JSON = (%d, %v), want (6, nil)", len(policies), err)
+	}
+	if _, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 0); err == nil {
+		t.Fatal("dataplane policy accepted wantIfIndex=0 (local0)")
+	}
+	const ipsecTunnelAltIface = "tap99"
+	if _, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelAltIface, 1); err == nil {
+		t.Fatal("dataplane policy accepted mismatched wantSPD \"tap99\"")
+	}
+
+	badPolicies := []struct {
+		name string
+		raw  string
+	}{
+		{"empty policies", `{"policies": []}`},
+		{"wrong spd", strings.Replace(validPolicy, `"spd": "tap52"`, `"spd": "node"`, 1)},
+		{"wrong if-index", strings.Replace(validPolicy, `"if-index": 1`, `"if-index": 9`, 1)},
+		{"non-zero if-id", strings.Replace(validPolicy, `"if-id": 0`, `"if-id": 2`, 1)},
+		{"foreign role", strings.Replace(validPolicy, `"role": "ike-bypass"`, `"role": "unknown"`, 1)},
+		{"missing outbound protect", strings.Replace(validPolicy, `"src": "10.151.1.0/24"`, `"src": "10.99.0.0/24"`, 1)},
+		{"missing inbound protect", strings.Replace(validPolicy, `"src": "10.151.2.0/24"`, `"src": "10.99.0.0/24"`, 1)},
+		{"missing UDP 500 bypass", strings.Replace(validPolicy, `"src-port": "500"`, `"src-port": "501"`, 1)},
+		{"missing UDP 4500 bypass", strings.Replace(validPolicy, `"dst-port": "4500"`, `"dst-port": "4501"`, 1)},
+	}
+	for _, tc := range badPolicies {
+		t.Run("policy/"+tc.name, func(t *testing.T) {
+			if _, err := parseIPsecTunnelDataplanePolicyJSON([]byte(tc.raw), ipsecTunnelWanVPPIf, 1); err == nil {
+				t.Fatalf("dataplane policy case %q succeeded, want error", tc.name)
+			}
+		})
+	}
+
+	if err := parseIPsecTunnelDataplaneDriftJSON([]byte(`{"drift": []}`)); err != nil {
+		t.Fatalf("empty drift rejected: %v", err)
+	}
+	for _, raw := range []string{`{}`, `{"drift": null}`, `{"drift": [{"peer": "branch-1"}]}`, `{bad`} {
+		if err := parseIPsecTunnelDataplaneDriftJSON([]byte(raw)); err == nil {
+			t.Fatalf("parseIPsecTunnelDataplaneDriftJSON(%s) succeeded, want error", raw)
+		}
+	}
+}
+
+// TestParseIPsecTunnelVPPAndXFRMOutputs validates the VPP SPD presence check,
+// VPP teardown cleanliness check, default-netns empty-XFRM check, and
+// ipsec-peer `ip -s xfrm state` directional counter verification.
+//
+// VALIDATES: clean VPP/XFRM states pass and every residual SA, SPD binding,
+// policy, non-empty default-netns XFRM line, missing peer SPI, or counter
+// below threshold fails closed.
+// PREVENTS: silent cleartext-bypass passes or overlooked residual VPP state.
+func TestParseIPsecTunnelVPPAndXFRMOutputs(t *testing.T) {
+	validAll := `spd 1
+ ip4-outbound:
+   [0] priority 2147483647 action bypass type ip4-outbound protocol UDP
+   [1] priority -2000 action protect type ip4-outbound protocol any sa 1
+ ip4-inbound-protect:
+   [2] priority -2000 action protect type ip4-inbound-protect protocol any sa 2
+SPD Bindings:
+  1 -> tap52
+`
+	if fault := vppIPsecTunnelSPDFault(validAll, ipsecTunnelWanVPPIf); fault != "" {
+		t.Fatalf("vppIPsecTunnelSPDFault rejected valid output: %s", fault)
+	}
+	const ipsecTunnelAltIface = "tap99"
+	if fault := vppIPsecTunnelSPDFault(validAll, ipsecTunnelAltIface); fault == "" {
+		t.Fatal("vppIPsecTunnelSPDFault accepted output missing binding for tap99")
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"missing binding", strings.Replace(validAll, "1 -> tap52", "1 -> tap42", 1)},
+		{"missing ike bypass", strings.Replace(validAll, vppIKEBypassHead, "priority -10 action bypass", 1)},
+		{"missing outbound protect", strings.Replace(validAll, "action protect type ip4-outbound", "action bypass type ip4-outbound", 1)},
+		{"missing inbound protect", strings.Replace(validAll, "action protect type ip4-inbound-protect", "action discard type ip4-inbound-protect", 1)},
+	} {
+		t.Run("spd/"+tc.name, func(t *testing.T) {
+			if fault := vppIPsecTunnelSPDFault(tc.raw, ipsecTunnelWanVPPIf); fault == "" {
+				t.Fatalf("vppIPsecTunnelSPDFault accepted %s", tc.name)
+			}
+		})
+	}
+
+	cleanAll := "SPD Bindings:\nTunnel interfaces\nIPSec async mode: off\n"
+	if fault := vppIPsecCleanFault("", cleanAll, ipsecTunnelWanVPPIf); fault != "" {
+		t.Fatalf("vppIPsecCleanFault rejected clean VPP state: %s", fault)
+	}
+	if fault := vppIPsecCleanFault("[0] sa 1 (0x1) spi 1 (0x1) protocol:esp\n", cleanAll, ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual SA in show ipsec sa")
+	}
+	if fault := vppIPsecCleanFault("", "[0] sa 1 (0x1) spi 1 (0x1) protocol:esp\n"+cleanAll, ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual SA in show ipsec all")
+	}
+	if fault := vppIPsecCleanFault("", "SPD Bindings:\n  1 -> tap52\n", ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual tap52 SPD binding")
+	}
+	if fault := vppIPsecCleanFault("", "SPD Bindings:\n  1 -> tap99\n", ipsecTunnelAltIface); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual tap99 SPD binding")
+	}
+	if fault := vppIPsecCleanFault("", "spd 1\n", ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual spd header")
+	}
+	if fault := vppIPsecCleanFault("", "priority -2000 action protect type ip4-outbound\n", ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual PROTECT policy")
+	}
+
+	if fault := defaultNetnsXFRMFault(" \n\t ", ""); fault != "" {
+		t.Fatalf("defaultNetnsXFRMFault rejected empty XFRM: %s", fault)
+	}
+	if fault := defaultNetnsXFRMFault("src 192.0.2.1 dst 192.0.2.2\n", ""); fault == "" {
+		t.Fatal("defaultNetnsXFRMFault accepted non-empty XFRM state")
+	}
+	if fault := defaultNetnsXFRMFault("", "src 10.151.1.0/24 dst 10.151.2.0/24\n"); fault == "" {
+		t.Fatal("defaultNetnsXFRMFault accepted non-empty XFRM policy")
+	}
+
+	const (
+		gwOutSPI uint32 = 1
+		gwInSPI  uint32 = 0xffffffff
+	)
+	peerXFRM := `src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000001 reqid 1 mode tunnel
+	lifetime config:
+	  limit: soft (INF)(bytes), hard (INF)(bytes)
+	lifetime current:
+	  1(bytes), 5(packets)
+src 192.0.2.2 dst 192.0.2.1
+	proto esp spi 0xffffffff reqid 1 mode tunnel
+	lifetime current:
+	  420(bytes), 5(packets)
+`
+	if err := verifyPeerXFRMCounters(peerXFRM, gwOutSPI, gwInSPI, ipsecTunnelPingCount); err != nil {
+		t.Fatalf("verifyPeerXFRMCounters rejected valid state: %v", err)
+	}
+	if err := verifyPeerXFRMCounters(peerXFRM, gwOutSPI, gwInSPI, 1); err != nil {
+		t.Fatalf("verifyPeerXFRMCounters rejected valid state with minPackets=1: %v", err)
+	}
+	badXFRM := []struct {
+		name string
+		raw  string
+	}{
+		{"empty output", ""},
+		{"missing inbound SPI", strings.Replace(peerXFRM, "0x00000001", "0x00000002", 1)},
+		{"missing outbound SPI", strings.Replace(peerXFRM, "0xffffffff", "0xfffffffe", 1)},
+		{"inbound packets below 5", strings.Replace(peerXFRM, "1(bytes), 5(packets)", "1(bytes), 4(packets)", 1)},
+		{"outbound packets below 5", strings.Replace(peerXFRM, "420(bytes), 5(packets)", "420(bytes), 4(packets)", 1)},
+		{"inbound bytes zero", strings.Replace(peerXFRM, "1(bytes), 5(packets)", "0(bytes), 5(packets)", 1)},
+		{"spi without src/dst", "\tproto esp spi 0x00000001 reqid 1\n\tlifetime current:\n\t  420(bytes), 5(packets)\n"},
+		{"zero spi", strings.Replace(peerXFRM, "0x00000001", "0x00000000", 1)},
+	}
+	for _, tc := range badXFRM {
+		t.Run("xfrm/"+tc.name, func(t *testing.T) {
+			if err := verifyPeerXFRMCounters(tc.raw, gwOutSPI, gwInSPI, ipsecTunnelPingCount); err == nil {
+				t.Fatalf("verifyPeerXFRMCounters accepted %s", tc.name)
+			}
+		})
+	}
+}
+
+// TestParsePingReceivedCount validates Linux ping summary parsing.
+//
+// VALIDATES: iputils ping summary lines yield the exact received count (5) and
+// partial loss or missing summary lines are rejected rather than defaulted.
+// PREVENTS: treating an unreadable or partial ping run as 5/5 delivery.
+func TestParsePingReceivedCount(t *testing.T) {
+	iputilsOut := `PING 10.151.2.2 (10.151.2.2) 56(84) bytes of data.
+64 bytes from 10.151.2.2: icmp_seq=1 ttl=63 time=0.45 ms
+
+--- 10.151.2.2 ping statistics ---
+5 packets transmitted, 5 received, 0% packet loss, time 4005ms
+`
+	got, err := parsePingReceivedCount(iputilsOut)
+	if err != nil || got != 5 {
+		t.Fatalf("parsePingReceivedCount(iputils) = (%d, %v), want (5, nil)", got, err)
+	}
+
+	busyboxOut := "5 packets transmitted, 5 packets received, 0% packet loss\n"
+	got, err = parsePingReceivedCount(busyboxOut)
+	if err != nil || got != 5 {
+		t.Fatalf("parsePingReceivedCount(busybox) = (%d, %v), want (5, nil)", got, err)
+	}
+
+	partialOut := "5 packets transmitted, 4 received, 20% packet loss, time 4010ms\n"
+	got, err = parsePingReceivedCount(partialOut)
+	if err != nil || got != 4 {
+		t.Fatalf("parsePingReceivedCount(partial) = (%d, %v), want (4, nil)", got, err)
+	}
+
+	for _, bad := range []string{"", "PING 10.151.2.2: Network is unreachable\n", "no summary here"} {
+		if _, err := parsePingReceivedCount(bad); err == nil {
+			t.Fatalf("parsePingReceivedCount(%q) succeeded, want error", bad)
+		}
+	}
+}

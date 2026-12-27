@@ -1,0 +1,1419 @@
+// Design: docs/architecture/testing/interop.md -- end-to-end real VPP IPsec tunnel proof (AC-12)
+// Overview: vppevidence.go -- the shared container and opt-in scenario dispatch
+//
+// ipsec-vpp-tunnel proves umbrella AC-12 end to end through two unmodified ze
+// daemons running concurrently inside the shared VPP v26.06 evidence container:
+// Ze #1 (backend vpp, WAN SPD bound to tap52 via LCP mirror ipsec-rtr0) in the
+// root namespace and Ze #2 (backend kernel) in netns ipsec-peer. It verifies
+// real IKEv2 establishment over UDP 500/4500 IKE bypass, GoVPP SA/SPD install
+// with zero default-netns Linux XFRM state, bidirectional ESP encryption and
+// decryption across VPP and Linux XFRM on 5/5 ICMP echoes, live operator CLI
+// readback (`show vpn ipsec` and `show vpn ipsec dataplane sa/policy/drift`),
+// and zero residual VPP SAs or SPD bindings after Ze #1 stops.
+package testdeployment
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/interoplab"
+)
+
+const (
+	ipsecTunnelGWConfigFile   = "ipsec-vpp-tunnel-gw.conf"
+	ipsecTunnelPeerConfigFile = "ipsec-vpp-tunnel-peer.conf"
+	ipsecTunnelGWSSHAddrFile  = zeRunDir + "/" + ipsecTunnelGWConfigFile + "/ssh.addr"
+
+	ipsecTunnelNSLan      = "ipsec-lan"
+	ipsecTunnelNSPeer     = "ipsec-peer"
+	ipsecTunnelLanHostIf  = "ipsec-lan0"
+	ipsecTunnelWanHostIf  = "ipsec-wan0"
+	ipsecTunnelRtrHostIf  = "ipsec-rtr0"
+	ipsecTunnelDstHostIf  = "ipsec-dst0"
+	ipsecTunnelLanVPPIf   = "tap51"
+	ipsecTunnelWanVPPIf   = "tap52"
+	ipsecTunnelLanSubnet  = "10.151.1.0/24"
+	ipsecTunnelLanVPPAddr = "10.151.1.1"
+	ipsecTunnelLanHostIP  = "10.151.1.2"
+	ipsecTunnelPeerSubnet = "10.151.2.0/24"
+	ipsecTunnelPeerDstIP  = "10.151.2.2"
+	ipsecTunnelGWAddr     = "192.0.2.1"
+	ipsecTunnelPeerAddr   = "192.0.2.2"
+
+	ipsecTunnelGWPeerName     = "branch-1"
+	ipsecTunnelRemotePeerName = "vpp-gw"
+	ipsecTunnelPSK            = "vpp-tunnel-evidence-psk" //nolint:gosec // G101: synthetic test fixture PSK for an isolated container tunnel (secret-scan: allow)
+
+	ipsecTunnelPingCount       = 5
+	ipsecTunnelPingCountStr    = "5"
+	ipsecTunnelPingWaitSeconds = "2"
+	ipsecTunnelEstablishWait   = 30 * time.Second
+	ipsecTunnelEnvLogIKE       = "ZE_LOG_IKE"
+
+	ipsecTunnelShowCmd                = "show vpn ipsec | json"
+	ipsecTunnelShowDataplaneSACmd     = "show vpn ipsec dataplane sa | json"
+	ipsecTunnelShowDataplanePolicyCmd = "show vpn ipsec dataplane policy | json"
+	ipsecTunnelShowDataplaneDriftCmd  = "show vpn ipsec dataplane drift | json"
+	ipsecTunnelShowIPsecAllCmd        = "show ipsec all"
+
+	ipsecTunnelCheckInstall  = "ikev2-vpp-sa-install"
+	ipsecTunnelCheckZeroXFRM = "zero-kernel-xfrm"
+	ipsecTunnelCheckTraffic  = "vpp-esp-traffic"
+	ipsecTunnelCheckReadback = "cli-dataplane-readback"
+	ipsecTunnelCheckTeardown = "teardown-clean"
+
+	ipsecTunnelDirOut        = "out"
+	ipsecTunnelDirIn         = "in"
+	ipsecTunnelActionProtect = "protect"
+	ipsecTunnelActionBypass  = "bypass"
+	ipsecTunnelRoleChildSA   = "child-sa"
+	ipsecTunnelRoleIKEBypass = "ike-bypass"
+	ipsecTunnelProtoESP      = "esp"
+	ipsecTunnelModeTunnel    = "tunnel"
+	ipsecTunnelPort500       = "500"
+	ipsecTunnelPort4500      = "4500"
+	ipsecTunnelPortAny       = "any"
+	ipsecTunnelJSONNull      = "null"
+	ipsecTunnelXFRMWord      = "xfrm"
+	ipsecTunnelStateWord     = "state"
+	ipsecTunnelPolicyWord    = "policy"
+	ipsecTunnelActionProtStr = "action protect"
+	ipsecTunnelActionBypStr  = "action bypass"
+)
+
+var (
+	ipsecTunnelXFRMSrcDstRe  = regexp.MustCompile(`^src\s+(\S+)\s+dst\s+(\S+)`)
+	ipsecTunnelXFRMSPIRe     = regexp.MustCompile(`\bspi\s+0x([0-9a-fA-F]+)\b`)
+	ipsecTunnelXFRMBytesRe   = regexp.MustCompile(`(\d+)\(bytes\)`)
+	ipsecTunnelXFRMPacketsRe = regexp.MustCompile(`(\d+)\(packets\)`)
+	ipsecTunnelPingRecvRe    = regexp.MustCompile(`(\d+)\s+packets transmitted,\s+(\d+)\s+(?:packets\s+)?received`)
+)
+
+// ipsecTunnelShowSA holds the parsed established peer and Child SA summary from
+// `show vpn ipsec | json`.
+type ipsecTunnelShowSA struct {
+	PeerName      string
+	State         string
+	InboundSPI    uint32
+	OutboundSPI   uint32
+	CountersKnown bool
+	PacketsIn     uint64
+	PacketsOut    uint64
+	BytesIn       uint64
+	BytesOut      uint64
+}
+
+// ipsecTunnelDataplaneSA holds one decoded SA row from
+// `show vpn ipsec dataplane sa | json`.
+type ipsecTunnelDataplaneSA struct {
+	SPI         uint32          `json:"spi"`
+	Src         string          `json:"src"`
+	Dst         string          `json:"dst"`
+	IfID        uint32          `json:"if-id"`
+	Proto       string          `json:"proto"`
+	Mode        string          `json:"mode"`
+	Direction   string          `json:"direction"`
+	Bytes       *uint64         `json:"bytes"`
+	Packets     *uint64         `json:"packets"`
+	BytesHard   json.RawMessage `json:"bytes-hard"`
+	PacketsHard json.RawMessage `json:"packets-hard"`
+}
+
+// ipsecTunnelDataplanePolicy holds one decoded policy row from
+// `show vpn ipsec dataplane policy | json`.
+type ipsecTunnelDataplanePolicy struct {
+	Src        string `json:"src"`
+	Dst        string `json:"dst"`
+	SrcPort    string `json:"src-port"`
+	DstPort    string `json:"dst-port"`
+	Direction  string `json:"direction"`
+	UpperProto uint8  `json:"upper-proto"`
+	IfID       uint32 `json:"if-id"`
+	IfIndex    int    `json:"if-index"`
+	SPD        string `json:"spd"`
+	Role       string `json:"role"`
+	Action     string `json:"action"`
+	Mode       string `json:"mode"`
+	TunnelSrc  string `json:"tunnel-src"`
+	TunnelDst  string `json:"tunnel-dst"`
+}
+
+type peerXFRMSAKey struct {
+	src string
+	dst string
+	spi uint32
+}
+
+type peerXFRMCounters struct {
+	bytes   uint64
+	packets uint64
+}
+
+// vppIPsecTunnelGWConfig renders the Ze #1 (VPP gateway initiator)
+// configuration for ipsec-vpp-tunnel with zero test override hooks.
+func vppIPsecTunnelGWConfig(loginBlock string) string {
+	var tb textbuf.Buffer
+	tb.Str(`vpp {
+    enabled true;
+    external true;
+    api-socket /run/vpp/api.sock;
+    stats { socket-path /run/vpp/stats.sock; }
+    lcp { enabled false; }
+}
+
+interface {
+    backend vpp;
+}
+
+vpn {
+    ipsec {
+        backend vpp;
+        interface `).Str(ipsecTunnelWanVPPIf).Str(`;
+        unmatched bypass;
+        application-override allow;
+        ike-group IKE-VPP {
+            key-exchange ikev2;
+            lifetime 28800;
+            proposal 1 {
+                encryption aes256gcm;
+                hash sha256;
+                dh-group 14;
+            }
+        }
+        esp-group ESP-VPP {
+            lifetime 3600;
+            pfs disable;
+            proposal 1 {
+                encryption aes256gcm;
+            }
+        }
+        site-to-site {
+            peer `).Str(ipsecTunnelGWPeerName).Str(` {
+                ike-group IKE-VPP;
+                esp-group ESP-VPP;
+                connection-type initiate;
+                local-address `).Str(ipsecTunnelGWAddr).Str(`;
+                remote-address `).Str(ipsecTunnelPeerAddr).Str(`;
+                icmp-error-check false;
+                authentication {
+                    mode pre-shared-secret;
+                    local-id `).Quoted(ipsecTunnelGWAddr).Str(`;
+                    remote-id `).Quoted(ipsecTunnelPeerAddr).Str(`;
+                    pre-shared-secret `).Quoted(ipsecTunnelPSK).Str(`;
+                }
+                traffic-selector 1 {
+                    local {
+                        prefix `).Str(ipsecTunnelLanSubnet).Str(`;
+                    }
+                    remote {
+                        prefix `).Str(ipsecTunnelPeerSubnet).Str(`;
+                    }
+                }
+            }
+        }
+    }
+}
+`).Str(loginBlock)
+	return tb.String()
+}
+
+// vppIPsecTunnelPeerConfig renders the Ze #2 (kernel XFRM responder in
+// ipsec-peer netns) configuration for ipsec-vpp-tunnel with zero test overrides.
+func vppIPsecTunnelPeerConfig() string {
+	var tb textbuf.Buffer
+	tb.Str(`interface {
+    backend kernel;
+}
+
+vpn {
+    ipsec {
+        backend kernel;
+        unmatched bypass;
+        application-override allow;
+        ike-group IKE-PEER {
+            key-exchange ikev2;
+            lifetime 28800;
+            proposal 1 {
+                encryption aes256gcm;
+                hash sha256;
+                dh-group 14;
+            }
+        }
+        esp-group ESP-PEER {
+            lifetime 3600;
+            pfs disable;
+            proposal 1 {
+                encryption aes256gcm;
+            }
+        }
+        site-to-site {
+            peer `).Str(ipsecTunnelRemotePeerName).Str(` {
+                ike-group IKE-PEER;
+                esp-group ESP-PEER;
+                connection-type respond;
+                local-address `).Str(ipsecTunnelPeerAddr).Str(`;
+                remote-address `).Str(ipsecTunnelGWAddr).Str(`;
+                icmp-error-check false;
+                authentication {
+                    mode pre-shared-secret;
+                    local-id `).Quoted(ipsecTunnelPeerAddr).Str(`;
+                    remote-id `).Quoted(ipsecTunnelGWAddr).Str(`;
+                    pre-shared-secret `).Quoted(ipsecTunnelPSK).Str(`;
+                }
+                traffic-selector 1 {
+                    local {
+                        prefix `).Str(ipsecTunnelPeerSubnet).Str(`;
+                    }
+                    remote {
+                        prefix `).Str(ipsecTunnelLanSubnet).Str(`;
+                    }
+                }
+            }
+        }
+    }
+}
+`)
+	return tb.String()
+}
+
+// runIPsecVPPTunnel executes AC-12a through AC-12d against real VPP v26.06 and
+// two concurrent real ze daemons inside the shared evidence container.
+func (v *VPP) runIPsecVPPTunnel(container, work string) (VPPScenarioReport, error) {
+	tap52Index, err := v.setupIPsecVPPTunnelTopology(container, work)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	defer v.teardownIPsecVPPTunnelTopology(container)
+
+	if err := v.writeConfig(work, ipsecTunnelPeerConfigFile, vppIPsecTunnelPeerConfig()); err != nil {
+		return VPPScenarioReport{}, err
+	}
+	peerDaemon, peerSeen, err := v.startNetnsEvidenceDaemon(container, ipsecTunnelNSPeer, ipsecTunnelPeerConfigFile, nil)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	defer func() {
+		if peerDaemon != nil {
+			v.stopVPPProcess(peerDaemon, peerSeen)
+		}
+	}()
+
+	login, err := v.vppShowLogin(container)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	if err := v.writeConfig(work, ipsecTunnelGWConfigFile, vppIPsecTunnelGWConfig(login)); err != nil {
+		return VPPScenarioReport{}, err
+	}
+	_, _ = v.containerText(container, "rm", "-f", ipsecTunnelGWSSHAddrFile)
+
+	gwDaemon, gwSeen, err := v.startEvidenceDaemonWithEnv(container, ipsecTunnelGWConfigFile, 0, []interoplab.EnvironmentVariable{
+		{Name: vppSSHEphemeralEnv, Value: ipsecTunnelGWSSHAddrFile},
+		{Name: ipsecTunnelEnvLogIKE, Value: zeLogDebug},
+		{Name: fwWaitEnvLogIface, Value: zeLogDebug},
+	})
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	defer func() {
+		if gwDaemon != nil {
+			v.stopVPPProcess(gwDaemon, gwSeen)
+		}
+	}()
+
+	host, port, err := v.awaitContainerAddress(container, ipsecTunnelGWSSHAddrFile, vppQueryWait)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+
+	checks := make([]VPPCheck, 0, 5)
+
+	// AC-12a (part 1): real IKEv2 establishes and programs VPP SAD + tap52 SPD.
+	established, installCheck, err := v.verifyIPsecTunnelInstall(container, host, port, gwSeen, peerSeen)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	checks = append(checks, installCheck)
+	if installCheck.Verdict != VPPProofPass {
+		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+	}
+
+	// AC-12a (part 2): zero Linux XFRM state or policy in Ze #1's default netns.
+	zeroXFRMCheck, err := v.verifyIPsecTunnelZeroDefaultXFRM(container, gwSeen)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	checks = append(checks, zeroXFRMCheck)
+	if zeroXFRMCheck.Verdict != VPPProofPass {
+		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+	}
+
+	// AC-12b: 5/5 encrypted ICMP echoes advance both VPP SAs and both peer XFRM SAs.
+	trafficCheck, err := v.verifyIPsecTunnelTraffic(container, established, gwSeen, peerSeen)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	checks = append(checks, trafficCheck)
+	if trafficCheck.Verdict != VPPProofPass {
+		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+	}
+
+	// AC-12c: live Ze #1 CLI readback of show vpn ipsec and dataplane sa/policy/drift.
+	readbackCheck := v.verifyIPsecTunnelReadback(container, host, port, established, tap52Index, gwSeen)
+	checks = append(checks, readbackCheck)
+	if readbackCheck.Verdict != VPPProofPass {
+		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+	}
+
+	// AC-12d: clean stop of Ze #1 removes every VPP SA and tap52 SPD entry.
+	v.stopVPPProcess(gwDaemon, gwSeen)
+	gwDaemon = nil
+	if stopErr := v.checkDaemonsStopped(); stopErr != nil {
+		return VPPScenarioReport{}, stopErr
+	}
+	teardownCheck, err := v.verifyIPsecTunnelTeardown(container, gwSeen)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	checks = append(checks, teardownCheck)
+	return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+}
+
+// setupIPsecVPPTunnelTopology restarts VPP with linux-cp enabled and creates
+// tap51 (ipsec-lan), tap52 (ipsec-peer + ipsec-rtr0 LCP mirror), routes, and
+// addresses, returning tap52's VPP sw_if_index.
+func (v *VPP) setupIPsecVPPTunnelTopology(container, work string) (int, error) {
+	if err := v.restartVPPWithConfig(container, work, vppIfaceStartupConfig); err != nil {
+		return 0, err
+	}
+	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSLan)
+	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSPeer)
+	_, _ = v.containerText(container, "ip", ipLink, fwWaitIPDel, ipsecTunnelRtrHostIf)
+
+	for _, cmd := range [][]string{
+		{"ip", ipNetns, ipAdd, ipsecTunnelNSLan},
+		{"ip", ipNetns, ipAdd, ipsecTunnelNSPeer},
+	} {
+		if out, ok := v.containerText(container, cmd...); !ok {
+			return 0, errors.New(tbDetail("create IPsec tunnel netns failed: ", out))
+		}
+	}
+
+	for _, query := range []string{
+		vppCommand("create tap id 51 host-if-name", ipsecTunnelLanHostIf),
+		vppCommand("set interface state", ipsecTunnelLanVPPIf, "up"),
+		vppCommand("set interface ip address", ipsecTunnelLanVPPIf, ipsecTunnelLanVPPAddr+"/24"),
+		vppCommand("create tap id 52 host-if-name", ipsecTunnelWanHostIf),
+		vppCommand("set interface state", ipsecTunnelWanVPPIf, "up"),
+		vppCommand("lcp create", ipsecTunnelWanVPPIf, "host-if", ipsecTunnelRtrHostIf),
+		vppCommand("set interface ip address", ipsecTunnelWanVPPIf, ipsecTunnelGWAddr+"/24"),
+		vppCommand("ip route add", ipsecTunnelPeerSubnet, "via", ipsecTunnelPeerAddr, ipsecTunnelWanVPPIf),
+	} {
+		if _, err := v.query(container, query); err != nil {
+			return 0, err
+		}
+	}
+
+	ifaces, err := v.query(container, "show interface")
+	if err != nil {
+		return 0, err
+	}
+	tap52Index, err := parseVPPInterfaceIndex(ifaces, ipsecTunnelWanVPPIf)
+	if err != nil {
+		return 0, err
+	}
+	if tap52Index <= 0 {
+		var tb textbuf.Buffer
+		return 0, errors.New(tb.Str("invalid VPP sw_if_index for ").Str(ipsecTunnelWanVPPIf).
+			Str(": ").Int(int64(tap52Index)).String())
+	}
+
+	for _, cmd := range [][]string{
+		{"ip", ipLink, ipSet, ipsecTunnelLanHostIf, ipNetns, ipsecTunnelNSLan},
+		{"ip", "-n", ipsecTunnelNSLan, ipLink, ipSet, "lo", "up"},
+		{"ip", "-n", ipsecTunnelNSLan, ipAddr, fwWaitIPReplace, ipsecTunnelLanHostIP + "/24", ipDev, ipsecTunnelLanHostIf},
+		{"ip", "-n", ipsecTunnelNSLan, ipLink, ipSet, ipsecTunnelLanHostIf, "up"},
+		{"ip", "-n", ipsecTunnelNSLan, fwWaitIPRoute, fwWaitIPReplace, "0.0.0.0/0", fwWaitIPVia, ipsecTunnelLanVPPAddr, ipDev, ipsecTunnelLanHostIf},
+
+		{"ip", ipLink, ipSet, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSPeer},
+		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipSet, "lo", "up"},
+		{"ip", "-n", ipsecTunnelNSPeer, ipAddr, fwWaitIPReplace, ipsecTunnelPeerAddr + "/24", ipDev, ipsecTunnelWanHostIf},
+		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipSet, ipsecTunnelWanHostIf, "up"},
+		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipAdd, ipsecTunnelDstHostIf, ipType, "dummy"},
+		{"ip", "-n", ipsecTunnelNSPeer, ipAddr, fwWaitIPReplace, ipsecTunnelPeerDstIP + "/24", ipDev, ipsecTunnelDstHostIf},
+		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipSet, ipsecTunnelDstHostIf, "up"},
+		{"ip", "-n", ipsecTunnelNSPeer, fwWaitIPRoute, fwWaitIPReplace, ipsecTunnelLanSubnet, fwWaitIPVia, ipsecTunnelGWAddr, ipDev, ipsecTunnelWanHostIf},
+
+		{"ip", ipAddr, fwWaitIPReplace, ipsecTunnelGWAddr + "/24", ipDev, ipsecTunnelRtrHostIf},
+		{"ip", ipLink, ipSet, ipsecTunnelRtrHostIf, "up"},
+		{"sh", "-c", "printf 1 > /proc/sys/net/ipv4/conf/" + ipsecTunnelRtrHostIf + "/promote_secondaries"},
+	} {
+		if out, ok := v.containerText(container, cmd...); !ok {
+			return 0, errors.New(tbDetail("configure IPsec tunnel link (", strings.Join(cmd, " "), "): ", out))
+		}
+	}
+	return tap52Index, nil
+}
+
+// teardownIPsecVPPTunnelTopology removes the LCP mirror, VPP TAPs, and Linux
+// namespaces created by setupIPsecVPPTunnelTopology.
+func (v *VPP) teardownIPsecVPPTunnelTopology(container string) {
+	_, _ = v.vppctl(container, vppCommand("lcp delete", ipsecTunnelWanVPPIf))
+	_, _ = v.vppctl(container, vppCommand("delete tap", ipsecTunnelWanVPPIf))
+	_, _ = v.vppctl(container, vppCommand("delete tap", ipsecTunnelLanVPPIf))
+	_, _ = v.containerText(container, "ip", ipLink, fwWaitIPDel, ipsecTunnelRtrHostIf)
+	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSLan)
+	_, _ = v.containerText(container, "ip", ipNetns, fwWaitIPDel, ipsecTunnelNSPeer)
+}
+
+// startNetnsEvidenceDaemon starts a ze evidence daemon inside netns with its
+// own private ZE_CONFIG_DIR and an anchored pkill signal hook so stopping it
+// never matches any sibling daemon in another namespace.
+func (v *VPP) startNetnsEvidenceDaemon(
+	container, netns, configFile string,
+	extra []interoplab.EnvironmentVariable,
+) (*running, *collector, error) {
+	if err := v.checkDaemonsStopped(); err != nil {
+		return nil, nil, err
+	}
+	if err := v.stageConfig(container, configFile); err != nil {
+		return nil, nil, err
+	}
+	seen := newCollector(vppDaemonReadyLine, vppReloadCompleteLine, vppReloadErrorLine)
+	config := filepath.Join(zeRunDir, configFile, "ze.conf")
+	zeCmd := []string{v.daemonBinary(), zeStartSubcmd, config}
+	execCmd := make([]string, 0, 4+len(zeCmd))
+	execCmd = append(execCmd, "ip", ipNetns, fwWaitIPExec, netns)
+	execCmd = append(execCmd, zeCmd...)
+
+	environ := make([]interoplab.EnvironmentVariable, 0, 3+len(extra))
+	environ = append(environ,
+		interoplab.EnvironmentVariable{Name: ipsecTunnelEnvLogIKE, Value: zeLogDebug},
+		interoplab.EnvironmentVariable{Name: fwWaitEnvLogIface, Value: zeLogDebug},
+		interoplab.EnvironmentVariable{Name: zeConfigDirVariable, Value: filepath.Dir(config)},
+	)
+	environ = append(environ, extra...)
+
+	spec := interoplab.ContainerExec{
+		Container:   container,
+		Command:     execCmd,
+		Environment: environ,
+		Interactive: true,
+	}
+	daemon, err := startWatchedExec(v.ctx, v.Docker, spec, "ze-peer> ", seen, v.Progress)
+	if err != nil {
+		return nil, nil, err
+	}
+	// ip netns exec calls execvp directly, so /proc/<pid>/cmdline of the running
+	// daemon is zeCmd (distinct from Ze #1 by its private configFile path).
+	pattern := "^" + regexp.QuoteMeta(strings.Join(zeCmd, " ")) + "$"
+	daemon.signal = func(signal syscall.Signal) error {
+		var sigBuf textbuf.Buffer
+		_, err := v.Docker.ExecAttached(context.WithoutCancel(v.ctx), interoplab.ContainerExec{
+			Container: container,
+			Command:   []string{pkillProgram, sigBuf.Byte('-').Int(int64(signal)).String(), "-f", pattern},
+			Timeout:   stopGrace,
+		})
+		return err
+	}
+	if !await(seen, vppDaemonReadyLine, daemon, v.vppApplyWait()) {
+		v.stopVPPProcess(daemon, seen)
+		return nil, nil, errors.New("netns VPP evidence daemon did not become ready: " + strings.Join(seen.tailLines(), "\n"))
+	}
+	return daemon, seen, nil
+}
+
+// queryIPsecTunnelCLI executes one `ze cli -c <cmd>` query against Ze #1 over
+// its ephemeral SSH listener and returns trimmed stdout.
+func (v *VPP) queryIPsecTunnelCLI(container, host, port, cmd string) (string, error) {
+	var stdout, stderr textbuf.Buffer
+	_, err := v.Docker.ExecAttached(v.ctx, interoplab.ContainerExec{
+		Container: container,
+		Command:   []string{v.daemonBinary(), telCLISubcmd, "-c", cmd},
+		Environment: []interoplab.EnvironmentVariable{
+			{Name: fwWaitEnvSSHHost, Value: host},
+			{Name: fwWaitEnvSSHPort, Value: port},
+			{Name: fwWaitEnvSSHUser, Value: vppShowUser},
+			{Name: fwWaitEnvSSHPass, Value: vppShowCredential},
+			{Name: zeConfigDirVariable, Value: filepath.Join(zeRunDir, ipsecTunnelGWConfigFile)},
+		},
+		Stdout:  &stdout,
+		Stderr:  &stderr,
+		Timeout: vppctlTimeout,
+	})
+	raw := strings.TrimSpace(stdout.String())
+	if err != nil {
+		return raw, fmt.Errorf("ze cli %q: %w: %s %s", cmd, err, raw, strings.TrimSpace(stderr.String()))
+	}
+	return raw, nil
+}
+
+func (v *VPP) verifyIPsecTunnelInstall(
+	container, host, port string,
+	gwSeen, peerSeen *collector,
+) (ipsecTunnelShowSA, VPPCheck, error) {
+	deadline := time.Now().Add(ipsecTunnelEstablishWait)
+	var established ipsecTunnelShowSA
+	var lastRaw, lastErr string
+	for {
+		raw, err := v.queryIPsecTunnelCLI(container, host, port, ipsecTunnelShowCmd)
+		if err != nil {
+			lastRaw = raw
+			lastErr = err.Error()
+		} else {
+			parsed, parseErr := parseIPsecTunnelShowJSON([]byte(raw), ipsecTunnelGWPeerName, false, 0)
+			if parseErr == nil {
+				established = parsed
+				break
+			}
+			lastRaw = raw
+			lastErr = parseErr.Error()
+		}
+		if !time.Now().Before(deadline) {
+			evidence := tbDetail(lastRaw, "\n--- ze-peer log tail ---\n", strings.Join(peerSeen.tailLines(), "\n"))
+			return ipsecTunnelShowSA{}, failVPPCheck(ipsecTunnelCheckInstall,
+				tbDetail("peer ", ipsecTunnelGWPeerName, " did not establish Child SA within ",
+					ipsecTunnelEstablishWait.String(), ": ", lastErr),
+				evidence, gwSeen), nil
+		}
+		time.Sleep(vppQueryPoll)
+	}
+
+	saSummary, err := v.query(container, vppShowIPsecSACmd)
+	if err != nil {
+		return ipsecTunnelShowSA{}, VPPCheck{}, err
+	}
+	outIdx, err := findVPPSAIndexBySPI(saSummary, established.OutboundSPI)
+	if err != nil {
+		return ipsecTunnelShowSA{}, failVPPCheck(ipsecTunnelCheckInstall,
+			tbDetail("outbound VPP SA lookup failed: ", err.Error()), saSummary, gwSeen), nil
+	}
+	inIdx, err := findVPPSAIndexBySPI(saSummary, established.InboundSPI)
+	if err != nil {
+		return ipsecTunnelShowSA{}, failVPPCheck(ipsecTunnelCheckInstall,
+			tbDetail("inbound VPP SA lookup failed: ", err.Error()), saSummary, gwSeen), nil
+	}
+
+	allOut, err := v.query(container, ipsecTunnelShowIPsecAllCmd)
+	if err != nil {
+		return ipsecTunnelShowSA{}, VPPCheck{}, err
+	}
+	if fault := vppIPsecTunnelSPDFault(allOut, ipsecTunnelWanVPPIf); fault != "" {
+		return ipsecTunnelShowSA{}, failVPPCheck(ipsecTunnelCheckInstall, fault, allOut, gwSeen), nil
+	}
+
+	var detail textbuf.Buffer
+	detail.Str("IKEv2 established ").Str(ipsecTunnelGWPeerName).
+		Str(" and installed VPP outbound SA [").Str(outIdx).Str("] spi ").Uint32(established.OutboundSPI).
+		Str(" and inbound SA [").Str(inIdx).Str("] spi ").Uint32(established.InboundSPI).
+		Str(" with ").Str(ipsecTunnelWanVPPIf).Str(" SPD PROTECT and IKE BYPASS policies")
+	return established, passVPPCheck(ipsecTunnelCheckInstall, detail.String(), tailLines(saSummary)...), nil
+}
+
+func (v *VPP) verifyIPsecTunnelZeroDefaultXFRM(container string, gwSeen *collector) (VPPCheck, error) {
+	stateOut, ok := v.containerText(container, "ip", ipsecTunnelXFRMWord, ipsecTunnelStateWord)
+	if !ok {
+		return VPPCheck{}, errors.New(tbDetail("query default-netns ip xfrm state failed: ", stateOut))
+	}
+	policyOut, ok := v.containerText(container, "ip", ipsecTunnelXFRMWord, ipsecTunnelPolicyWord)
+	if !ok {
+		return VPPCheck{}, errors.New(tbDetail("query default-netns ip xfrm policy failed: ", policyOut))
+	}
+	if fault := defaultNetnsXFRMFault(stateOut, policyOut); fault != "" {
+		return failVPPCheck(ipsecTunnelCheckZeroXFRM, fault, tbDetail("state:\n", stateOut, "\npolicy:\n", policyOut), gwSeen), nil
+	}
+	return passVPPCheck(ipsecTunnelCheckZeroXFRM,
+		"Ze #1 default namespace holds zero Linux XFRM states and zero Linux XFRM policies"), nil
+}
+
+func (v *VPP) verifyIPsecTunnelTraffic(
+	container string,
+	established ipsecTunnelShowSA,
+	gwSeen, peerSeen *collector,
+) (VPPCheck, error) {
+	pingOut, pingOK := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSLan,
+		pingProgram, "-c", ipsecTunnelPingCountStr, "-W", ipsecTunnelPingWaitSeconds, ipsecTunnelPeerDstIP)
+	// refuse-by-default: guards runIPsecVPPTunnel -- a non-zero ping exit is reported as a failed VPPCheck (VPPProofFail) rather than an operating error
+	if !pingOK {
+		evidence := tbDetail(pingOut, "\n--- ze-peer log tail ---\n", strings.Join(peerSeen.tailLines(), "\n"))
+		return failVPPCheck(ipsecTunnelCheckTraffic,
+			tbDetail("encrypted ping from ", ipsecTunnelLanHostIP, " to ", ipsecTunnelPeerDstIP, " failed"),
+			evidence, gwSeen), nil
+	}
+	received, err := parsePingReceivedCount(pingOut)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckTraffic, err.Error(), pingOut, gwSeen), nil
+	}
+	if received != ipsecTunnelPingCount {
+		var tb textbuf.Buffer
+		return failVPPCheck(ipsecTunnelCheckTraffic,
+			tb.Str("encrypted ping received ").Int(int64(received)).Str(" replies, want ").Int(ipsecTunnelPingCount).String(),
+			pingOut, gwSeen), nil
+	}
+
+	saSummary, err := v.query(container, vppShowIPsecSACmd)
+	if err != nil {
+		return VPPCheck{}, err
+	}
+	outIdx, err := findVPPSAIndexBySPI(saSummary, established.OutboundSPI)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckTraffic,
+			tbDetail("post-traffic outbound VPP SA lookup failed: ", err.Error()), saSummary, gwSeen), nil
+	}
+	inIdx, err := findVPPSAIndexBySPI(saSummary, established.InboundSPI)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckTraffic,
+			tbDetail("post-traffic inbound VPP SA lookup failed: ", err.Error()), saSummary, gwSeen), nil
+	}
+	outCounters, outDetail, err := v.readVPPSACounters(container, outIdx)
+	if err != nil {
+		if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
+			return failVPPCheck(ipsecTunnelCheckTraffic,
+				tbDetail("outbound VPP SA counters unreadable: ", err.Error()), outDetail, gwSeen), nil
+		}
+		return VPPCheck{}, err
+	}
+	if outCounters.Packets < ipsecTunnelPingCount {
+		var tb textbuf.Buffer
+		return failVPPCheck(ipsecTunnelCheckTraffic,
+			tb.Str("outbound VPP SA packets=").Uint(outCounters.Packets).Str(", want >= ").Int(ipsecTunnelPingCount).String(),
+			outDetail, gwSeen), nil
+	}
+	if outCounters.Bytes == 0 {
+		return failVPPCheck(ipsecTunnelCheckTraffic, "outbound VPP SA bytes counter is 0 after ping", outDetail, gwSeen), nil
+	}
+	inCounters, inDetail, err := v.readVPPSACounters(container, inIdx)
+	if err != nil {
+		if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
+			return failVPPCheck(ipsecTunnelCheckTraffic,
+				tbDetail("inbound VPP SA counters unreadable: ", err.Error()), inDetail, gwSeen), nil
+		}
+		return VPPCheck{}, err
+	}
+	if inCounters.Packets < ipsecTunnelPingCount {
+		var tb textbuf.Buffer
+		return failVPPCheck(ipsecTunnelCheckTraffic,
+			tb.Str("inbound VPP SA packets=").Uint(inCounters.Packets).Str(", want >= ").Int(ipsecTunnelPingCount).String(),
+			inDetail, gwSeen), nil
+	}
+	if inCounters.Bytes == 0 {
+		return failVPPCheck(ipsecTunnelCheckTraffic, "inbound VPP SA bytes counter is 0 after ping", inDetail, gwSeen), nil
+	}
+
+	peerXFRMOut, ok := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer,
+		"ip", "-s", ipsecTunnelXFRMWord, ipsecTunnelStateWord)
+	if !ok {
+		return VPPCheck{}, errors.New(tbDetail("query ipsec-peer ip -s xfrm state failed: ", peerXFRMOut))
+	}
+	if err := verifyPeerXFRMCounters(peerXFRMOut, established.OutboundSPI, established.InboundSPI, ipsecTunnelPingCount); err != nil {
+		return failVPPCheck(ipsecTunnelCheckTraffic, err.Error(), peerXFRMOut, peerSeen), nil
+	}
+
+	var detail textbuf.Buffer
+	detail.Str("5/5 encrypted ICMP echoes passed across VPP (out packets=").Uint(outCounters.Packets).
+		Str(" bytes=").Uint(outCounters.Bytes).
+		Str(", in packets=").Uint(inCounters.Packets).
+		Str(" bytes=").Uint(inCounters.Bytes).
+		Str(") and ipsec-peer Linux XFRM states")
+	return passVPPCheck(ipsecTunnelCheckTraffic, detail.String(), tailLines(peerXFRMOut)...), nil
+}
+
+func (v *VPP) verifyIPsecTunnelReadback(
+	container, host, port string,
+	established ipsecTunnelShowSA,
+	tap52Index int,
+	gwSeen *collector,
+) VPPCheck {
+	rawShow, err := v.queryIPsecTunnelCLI(container, host, port, ipsecTunnelShowCmd)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback, err.Error(), rawShow, gwSeen)
+	}
+	showSA, err := parseIPsecTunnelShowJSON([]byte(rawShow), ipsecTunnelGWPeerName, true, ipsecTunnelPingCount)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback,
+			tbDetail("show vpn ipsec readback failed: ", err.Error()), rawShow, gwSeen)
+	}
+	if showSA.OutboundSPI != established.OutboundSPI {
+		return failVPPCheck(ipsecTunnelCheckReadback,
+			"show vpn ipsec outbound-spi changed unexpectedly during readback", rawShow, gwSeen)
+	}
+	if showSA.InboundSPI != established.InboundSPI {
+		return failVPPCheck(ipsecTunnelCheckReadback,
+			"show vpn ipsec inbound-spi changed unexpectedly during readback", rawShow, gwSeen)
+	}
+
+	rawSA, err := v.queryIPsecTunnelCLI(container, host, port, ipsecTunnelShowDataplaneSACmd)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback, err.Error(), rawSA, gwSeen)
+	}
+	if _, err := parseIPsecTunnelDataplaneSAJSON([]byte(rawSA), established.OutboundSPI, established.InboundSPI, ipsecTunnelPingCount); err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback,
+			tbDetail("show vpn ipsec dataplane sa failed: ", err.Error()), rawSA, gwSeen)
+	}
+
+	rawPolicy, err := v.queryIPsecTunnelCLI(container, host, port, ipsecTunnelShowDataplanePolicyCmd)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback, err.Error(), rawPolicy, gwSeen)
+	}
+	policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(rawPolicy), ipsecTunnelWanVPPIf, tap52Index)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback,
+			tbDetail("show vpn ipsec dataplane policy failed: ", err.Error()), rawPolicy, gwSeen)
+	}
+
+	rawDrift, err := v.queryIPsecTunnelCLI(container, host, port, ipsecTunnelShowDataplaneDriftCmd)
+	if err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback, err.Error(), rawDrift, gwSeen)
+	}
+	if err := parseIPsecTunnelDataplaneDriftJSON([]byte(rawDrift)); err != nil {
+		return failVPPCheck(ipsecTunnelCheckReadback,
+			tbDetail("show vpn ipsec dataplane drift failed: ", err.Error()), rawDrift, gwSeen)
+	}
+
+	var detail textbuf.Buffer
+	detail.Str("live Ze #1 CLI readback verified: show vpn ipsec counters-known=true (in=").
+		Uint(showSA.PacketsIn).Str("pkts/").Uint(showSA.BytesIn).
+		Str("B, out=").Uint(showSA.PacketsOut).Str("pkts/").Uint(showSA.BytesOut).
+		Str("B), dataplane sa reported both VPP SAs with null hard limits, dataplane policy reported ").
+		Int(int64(len(policies))).Str(" entries on ").Str(ipsecTunnelWanVPPIf).
+		Str(" (if-index ").Int(int64(tap52Index)).Str("), and drift is empty")
+	return passVPPCheck(ipsecTunnelCheckReadback, detail.String())
+}
+
+func (v *VPP) verifyIPsecTunnelTeardown(container string, gwSeen *collector) (VPPCheck, error) {
+	saAfter, err := v.query(container, vppShowIPsecSACmd)
+	if err != nil {
+		return VPPCheck{}, err
+	}
+	allAfter, err := v.query(container, ipsecTunnelShowIPsecAllCmd)
+	if err != nil {
+		return VPPCheck{}, err
+	}
+	if fault := vppIPsecCleanFault(saAfter, allAfter, ipsecTunnelWanVPPIf); fault != "" {
+		return failVPPCheck(ipsecTunnelCheckTeardown, fault,
+			tbDetail("show ipsec sa:\n", saAfter, "\nshow ipsec all:\n", allAfter), gwSeen), nil
+	}
+	return passVPPCheck(ipsecTunnelCheckTeardown,
+		tbDetail("stopping Ze #1 removed every VPP SA and every SPD binding/entry on ", ipsecTunnelWanVPPIf)), nil
+}
+
+// parseIPsecTunnelShowJSON decodes `show vpn ipsec | json` and validates that
+// peerName is established with non-zero inbound and outbound Child SA SPIs.
+// When requireCounters is true, counters-known must be true, packets-in and
+// packets-out must be >= minPackets, and bytes-in and bytes-out must be > 0.
+func parseIPsecTunnelShowJSON(data []byte, peerName string, requireCounters bool, minPackets uint64) (ipsecTunnelShowSA, error) {
+	type childPayload struct {
+		InboundSPI    uint32  `json:"inbound-spi"`
+		OutboundSPI   uint32  `json:"outbound-spi"`
+		CountersKnown bool    `json:"counters-known"`
+		PacketsIn     *uint64 `json:"packets-in"`
+		PacketsOut    *uint64 `json:"packets-out"`
+		BytesIn       *uint64 `json:"bytes-in"`
+		BytesOut      *uint64 `json:"bytes-out"`
+	}
+	type saPayload struct {
+		PeerName string        `json:"peer-name"`
+		State    string        `json:"state"`
+		ChildSA  *childPayload `json:"child-sa"`
+	}
+	type envelope struct {
+		SAs []saPayload `json:"sas"`
+	}
+
+	var env envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return ipsecTunnelShowSA{}, fmt.Errorf("decode show vpn ipsec JSON: %w", err)
+	}
+	if env.SAs == nil {
+		return ipsecTunnelShowSA{}, errors.New("show vpn ipsec JSON missing sas array")
+	}
+
+	var matched *saPayload
+	for i := range env.SAs {
+		if env.SAs[i].PeerName != peerName {
+			continue
+		}
+		if matched != nil {
+			return ipsecTunnelShowSA{}, errors.New(tbDetail("show vpn ipsec JSON lists multiple entries for peer ", peerName))
+		}
+		matched = &env.SAs[i]
+	}
+	if matched == nil {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("show vpn ipsec JSON has no entry for peer ", peerName))
+	}
+	if matched.State != "established" {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " state is ", matched.State, ", want established"))
+	}
+	if matched.ChildSA == nil {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " has no child-sa object"))
+	}
+	if matched.ChildSA.InboundSPI == 0 {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " child-sa has zero inbound-spi"))
+	}
+	if matched.ChildSA.OutboundSPI == 0 {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " child-sa has zero outbound-spi"))
+	}
+
+	out := ipsecTunnelShowSA{
+		PeerName:      matched.PeerName,
+		State:         matched.State,
+		InboundSPI:    matched.ChildSA.InboundSPI,
+		OutboundSPI:   matched.ChildSA.OutboundSPI,
+		CountersKnown: matched.ChildSA.CountersKnown,
+	}
+	if matched.ChildSA.PacketsIn != nil {
+		out.PacketsIn = *matched.ChildSA.PacketsIn
+	}
+	if matched.ChildSA.PacketsOut != nil {
+		out.PacketsOut = *matched.ChildSA.PacketsOut
+	}
+	if matched.ChildSA.BytesIn != nil {
+		out.BytesIn = *matched.ChildSA.BytesIn
+	}
+	if matched.ChildSA.BytesOut != nil {
+		out.BytesOut = *matched.ChildSA.BytesOut
+	}
+
+	if !requireCounters {
+		return out, nil
+	}
+	if !matched.ChildSA.CountersKnown {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " reports counters-known=false"))
+	}
+	if matched.ChildSA.PacketsIn == nil {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " reports null packets-in"))
+	}
+	if matched.ChildSA.PacketsOut == nil {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " reports null packets-out"))
+	}
+	if matched.ChildSA.BytesIn == nil {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " reports null bytes-in"))
+	}
+	if matched.ChildSA.BytesOut == nil {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " reports null bytes-out"))
+	}
+	if out.PacketsIn < minPackets {
+		var tb textbuf.Buffer
+		return ipsecTunnelShowSA{}, errors.New(tb.Str("peer ").Str(peerName).
+			Str(" packets-in=").Uint(out.PacketsIn).Str(", want >= ").Uint(minPackets).String())
+	}
+	if out.PacketsOut < minPackets {
+		var tb textbuf.Buffer
+		return ipsecTunnelShowSA{}, errors.New(tb.Str("peer ").Str(peerName).
+			Str(" packets-out=").Uint(out.PacketsOut).Str(", want >= ").Uint(minPackets).String())
+	}
+	if out.BytesIn == 0 {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " bytes-in is 0"))
+	}
+	if out.BytesOut == 0 {
+		return ipsecTunnelShowSA{}, errors.New(tbDetail("peer ", peerName, " bytes-out is 0"))
+	}
+	return out, nil
+}
+
+// parseIPsecTunnelDataplaneSAJSON decodes `show vpn ipsec dataplane sa | json`
+// and verifies exact isolation (exactly the two negotiated VPP SAs), VPP null
+// hard limits, zero XFRM if-id, tunnel ESP mode, endpoints, and live counters.
+func parseIPsecTunnelDataplaneSAJSON(data []byte, outboundSPI, inboundSPI uint32, minPackets uint64) ([]ipsecTunnelDataplaneSA, error) {
+	if outboundSPI == 0 {
+		return nil, errors.New("outbound SPI must be non-zero")
+	}
+	if inboundSPI == 0 {
+		return nil, errors.New("inbound SPI must be non-zero")
+	}
+	type envelope struct {
+		SAs []ipsecTunnelDataplaneSA `json:"sas"`
+	}
+	var env envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return nil, fmt.Errorf("decode show vpn ipsec dataplane sa JSON: %w", err)
+	}
+	if env.SAs == nil {
+		return nil, errors.New("show vpn ipsec dataplane sa JSON missing sas array")
+	}
+	if len(env.SAs) != 2 {
+		var tb textbuf.Buffer
+		return nil, errors.New(tb.Str("show vpn ipsec dataplane sa returned ").Int(int64(len(env.SAs))).
+			Str(" SAs, want exactly 2 (outbound and inbound)").String())
+	}
+
+	var sawOut, sawIn bool
+	for i := range env.SAs {
+		row := &env.SAs[i]
+		if err := validateIPsecTunnelDataplaneSARow(row, minPackets); err != nil {
+			return nil, err
+		}
+		if row.SPI == outboundSPI && row.Direction == ipsecTunnelDirOut {
+			if row.Src != ipsecTunnelGWAddr {
+				return nil, errors.New(tbDetail("outbound dataplane SA src=", row.Src, ", want ", ipsecTunnelGWAddr))
+			}
+			if row.Dst != ipsecTunnelPeerAddr {
+				return nil, errors.New(tbDetail("outbound dataplane SA dst=", row.Dst, ", want ", ipsecTunnelPeerAddr))
+			}
+			if sawOut {
+				return nil, errors.New("duplicate outbound dataplane SA row")
+			}
+			sawOut = true
+			continue
+		}
+		if row.SPI == inboundSPI && row.Direction == ipsecTunnelDirIn {
+			if row.Src != ipsecTunnelPeerAddr {
+				return nil, errors.New(tbDetail("inbound dataplane SA src=", row.Src, ", want ", ipsecTunnelPeerAddr))
+			}
+			if row.Dst != ipsecTunnelGWAddr {
+				return nil, errors.New(tbDetail("inbound dataplane SA dst=", row.Dst, ", want ", ipsecTunnelGWAddr))
+			}
+			if sawIn {
+				return nil, errors.New("duplicate inbound dataplane SA row")
+			}
+			sawIn = true
+			continue
+		}
+		var tb textbuf.Buffer
+		return nil, errors.New(tb.Str("unexpected dataplane SA row spi=").Uint32(row.SPI).
+			Str(" direction=").Str(row.Direction).String())
+	}
+	if !sawOut {
+		return nil, errors.New("show vpn ipsec dataplane sa missing outbound negotiated SPI")
+	}
+	if !sawIn {
+		return nil, errors.New("show vpn ipsec dataplane sa missing inbound negotiated SPI")
+	}
+	return env.SAs, nil
+}
+
+func validateIPsecTunnelDataplaneSARow(row *ipsecTunnelDataplaneSA, minPackets uint64) error {
+	if row.IfID != 0 {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("VPP dataplane SA spi=").Uint32(row.SPI).
+			Str(" has if-id=").Uint32(row.IfID).Str(", want 0").String())
+	}
+	if row.Proto != ipsecTunnelProtoESP {
+		return errors.New(tbDetail("VPP dataplane SA proto=", row.Proto, ", want ", ipsecTunnelProtoESP))
+	}
+	if row.Mode != ipsecTunnelModeTunnel {
+		return errors.New(tbDetail("VPP dataplane SA mode=", row.Mode, ", want ", ipsecTunnelModeTunnel))
+	}
+	if !isJSONNull(row.BytesHard) {
+		return errors.New(tbDetail("VPP dataplane SA bytes-hard=", strings.TrimSpace(string(row.BytesHard)), ", want null"))
+	}
+	if !isJSONNull(row.PacketsHard) {
+		return errors.New(tbDetail("VPP dataplane SA packets-hard=", strings.TrimSpace(string(row.PacketsHard)), ", want null"))
+	}
+	if row.Packets == nil {
+		return errors.New("VPP dataplane SA reports null packets")
+	}
+	if *row.Packets < minPackets {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("VPP dataplane SA packets=").Uint(*row.Packets).
+			Str(", want >= ").Uint(minPackets).String())
+	}
+	if row.Bytes == nil {
+		return errors.New("VPP dataplane SA reports null bytes")
+	}
+	if *row.Bytes == 0 {
+		return errors.New("VPP dataplane SA reports bytes=0")
+	}
+	return nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return strings.TrimSpace(string(raw)) == ipsecTunnelJSONNull
+}
+
+// parseIPsecTunnelDataplanePolicyJSON decodes
+// `show vpn ipsec dataplane policy | json` and verifies that every row sits on
+// wantSPD with if-id 0 and if-index wantIfIndex, holds no foreign roles, and
+// contains both tunnel PROTECT policies and all four UDP 500/4500 IKE BYPASS
+// policies.
+func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfIndex int) ([]ipsecTunnelDataplanePolicy, error) {
+	if wantIfIndex <= 0 {
+		return nil, errors.New("expected VPP interface index must be positive")
+	}
+	type envelope struct {
+		Policies []ipsecTunnelDataplanePolicy `json:"policies"`
+	}
+	var env envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return nil, fmt.Errorf("decode show vpn ipsec dataplane policy JSON: %w", err)
+	}
+	if len(env.Policies) == 0 {
+		return nil, errors.New("show vpn ipsec dataplane policy JSON returned no policies")
+	}
+
+	var sawOutProtect, sawInProtect bool
+	var sawIKE500Out, sawIKE500In, sawIKE4500Out, sawIKE4500In bool
+
+	for i := range env.Policies {
+		row := &env.Policies[i]
+		if row.SPD != wantSPD {
+			return nil, errors.New(tbDetail("dataplane policy row has spd=", row.SPD, ", want ", wantSPD))
+		}
+		if row.IfID != 0 {
+			var tb textbuf.Buffer
+			return nil, errors.New(tb.Str("dataplane policy row has if-id=").Uint32(row.IfID).Str(", want 0").String())
+		}
+		if row.IfIndex != wantIfIndex {
+			var tb textbuf.Buffer
+			return nil, errors.New(tb.Str("dataplane policy row has if-index=").Int(int64(row.IfIndex)).
+				Str(", want ").Int(int64(wantIfIndex)).String())
+		}
+		switch row.Role {
+		case ipsecTunnelRoleChildSA:
+			if row.Action != ipsecTunnelActionProtect {
+				return nil, errors.New(tbDetail("child-sa policy row has action=", row.Action, ", want ", ipsecTunnelActionProtect))
+			}
+			if row.Mode != ipsecTunnelModeTunnel {
+				return nil, errors.New(tbDetail("child-sa policy row has mode=", row.Mode, ", want ", ipsecTunnelModeTunnel))
+			}
+			if isTunnelProtectRow(row, ipsecTunnelDirOut, ipsecTunnelLanSubnet, ipsecTunnelPeerSubnet, ipsecTunnelGWAddr, ipsecTunnelPeerAddr) {
+				sawOutProtect = true
+			}
+			if isTunnelProtectRow(row, ipsecTunnelDirIn, ipsecTunnelPeerSubnet, ipsecTunnelLanSubnet, ipsecTunnelPeerAddr, ipsecTunnelGWAddr) {
+				sawInProtect = true
+			}
+		case ipsecTunnelRoleIKEBypass:
+			if row.Action != ipsecTunnelActionBypass {
+				return nil, errors.New(tbDetail("ike-bypass policy row has action=", row.Action, ", want ", ipsecTunnelActionBypass))
+			}
+			if row.UpperProto != 17 {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str("ike-bypass policy row has upper-proto=").Uint8(row.UpperProto).Str(", want 17").String())
+			}
+			if isTunnelIKEBypassRow(row, ipsecTunnelDirOut, ipsecTunnelPort500, ipsecTunnelPortAny) {
+				sawIKE500Out = true
+			}
+			if isTunnelIKEBypassRow(row, ipsecTunnelDirOut, ipsecTunnelPort4500, ipsecTunnelPortAny) {
+				sawIKE4500Out = true
+			}
+			if isTunnelIKEBypassRow(row, ipsecTunnelDirIn, ipsecTunnelPortAny, ipsecTunnelPort500) {
+				sawIKE500In = true
+			}
+			if isTunnelIKEBypassRow(row, ipsecTunnelDirIn, ipsecTunnelPortAny, ipsecTunnelPort4500) {
+				sawIKE4500In = true
+			}
+		default:
+			return nil, errors.New(tbDetail("unexpected policy role ", row.Role, " in clean VPP SPD"))
+		}
+	}
+
+	if !sawOutProtect {
+		return nil, errors.New("show vpn ipsec dataplane policy missing outbound child-sa PROTECT for 10.151.1.0/24 -> 10.151.2.0/24")
+	}
+	if !sawInProtect {
+		return nil, errors.New("show vpn ipsec dataplane policy missing inbound child-sa PROTECT for 10.151.2.0/24 -> 10.151.1.0/24")
+	}
+	if !sawIKE500Out {
+		return nil, errors.New("show vpn ipsec dataplane policy missing outbound UDP 500 ike-bypass policy")
+	}
+	if !sawIKE500In {
+		return nil, errors.New("show vpn ipsec dataplane policy missing inbound UDP 500 ike-bypass policy")
+	}
+	if !sawIKE4500Out {
+		return nil, errors.New("show vpn ipsec dataplane policy missing outbound UDP 4500 ike-bypass policy")
+	}
+	if !sawIKE4500In {
+		return nil, errors.New("show vpn ipsec dataplane policy missing inbound UDP 4500 ike-bypass policy")
+	}
+	return env.Policies, nil
+}
+
+func isTunnelProtectRow(row *ipsecTunnelDataplanePolicy, dir, src, dst, tunSrc, tunDst string) bool {
+	if row.Direction != dir {
+		return false
+	}
+	if row.Src != src {
+		return false
+	}
+	if row.Dst != dst {
+		return false
+	}
+	if row.TunnelSrc != tunSrc {
+		return false
+	}
+	return row.TunnelDst == tunDst
+}
+
+func isTunnelIKEBypassRow(row *ipsecTunnelDataplanePolicy, dir, srcPort, dstPort string) bool {
+	if row.Direction != dir {
+		return false
+	}
+	if row.SrcPort != srcPort {
+		return false
+	}
+	return row.DstPort == dstPort
+}
+
+// parseIPsecTunnelDataplaneDriftJSON decodes
+// `show vpn ipsec dataplane drift | json` and requires an explicit empty
+// `drift: []` array.
+func parseIPsecTunnelDataplaneDriftJSON(data []byte) error {
+	type envelope struct {
+		Drift []json.RawMessage `json:"drift"`
+	}
+	var env envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return fmt.Errorf("decode show vpn ipsec dataplane drift JSON: %w", err)
+	}
+	if env.Drift == nil {
+		return errors.New("show vpn ipsec dataplane drift JSON missing drift array")
+	}
+	if len(env.Drift) != 0 {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("show vpn ipsec dataplane drift reported ").Int(int64(len(env.Drift))).Str(" drifting SA(s)").String())
+	}
+	return nil
+}
+
+// vppIPsecTunnelSPDFault validates that `vppctl show ipsec all` binds an SPD
+// to iface and holds pre-PROTECT IKE bypass plus outbound and inbound PROTECT
+// entries.
+func vppIPsecTunnelSPDFault(allOutput, iface string) string {
+	if !strings.Contains(allOutput, tbDetail(" -> ", iface)) {
+		return tbDetail("vppctl show ipsec all has no SPD binding for ", iface)
+	}
+	if !strings.Contains(allOutput, vppIKEBypassHead) {
+		return "vppctl show ipsec all is missing pre-PROTECT IKE bypass entries"
+	}
+	var hasOutProtect, hasInProtect bool
+	for line := range strings.SplitSeq(allOutput, "\n") {
+		if !strings.Contains(line, ipsecTunnelActionProtStr) {
+			continue
+		}
+		if strings.Contains(line, "type ip4-outbound") {
+			hasOutProtect = true
+		}
+		if strings.Contains(line, "type ip4-inbound-protect") {
+			hasInProtect = true
+		}
+	}
+	if !hasOutProtect {
+		return "vppctl show ipsec all is missing outbound PROTECT policy"
+	}
+	if !hasInProtect {
+		return "vppctl show ipsec all is missing inbound PROTECT policy"
+	}
+	return ""
+}
+
+// defaultNetnsXFRMFault returns "" when Ze #1's default namespace holds zero
+// Linux XFRM states and zero Linux XFRM policies.
+func defaultNetnsXFRMFault(stateOutput, policyOutput string) string {
+	if strings.TrimSpace(stateOutput) != "" {
+		return "Ze #1 default namespace unexpectedly holds Linux XFRM state"
+	}
+	if strings.TrimSpace(policyOutput) != "" {
+		return "Ze #1 default namespace unexpectedly holds Linux XFRM policy"
+	}
+	return ""
+}
+
+func isUnindentedLine(line string) bool {
+	if line == "" {
+		return false
+	}
+	if line[0] == ' ' {
+		return false
+	}
+	return line[0] != '\t'
+}
+
+// parsePeerXFRMStateCounters parses `ip -s xfrm state` output into per-SA
+// byte and packet counters keyed by (src, dst, spi).
+func parsePeerXFRMStateCounters(output string) (map[peerXFRMSAKey]peerXFRMCounters, error) {
+	counters := make(map[peerXFRMSAKey]peerXFRMCounters)
+	var key peerXFRMSAKey
+	var inCurrent bool
+	for line := range strings.SplitSeq(output, "\n") {
+		if isUnindentedLine(line) {
+			key = peerXFRMSAKey{}
+			inCurrent = false
+			if match := ipsecTunnelXFRMSrcDstRe.FindStringSubmatch(line); match != nil {
+				key.src = match[1]
+				key.dst = match[2]
+			}
+			continue
+		}
+		if match := ipsecTunnelXFRMSPIRe.FindStringSubmatch(line); match != nil {
+			if key.src == "" {
+				return nil, errors.New(tbDetail("ip -s xfrm state printed spi 0x", match[1], " without src/dst header"))
+			}
+			if key.dst == "" {
+				return nil, errors.New(tbDetail("ip -s xfrm state printed spi 0x", match[1], " without src/dst header"))
+			}
+			parsed, err := strconv.ParseUint(match[1], 16, 32)
+			if err != nil {
+				return nil, fmt.Errorf("parse ip -s xfrm state spi 0x%s: %w", match[1], err)
+			}
+			if parsed == 0 {
+				return nil, errors.New("ip -s xfrm state printed zero SPI")
+			}
+			key.spi = uint32(parsed)
+			inCurrent = false
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "lifetime current:") {
+			inCurrent = true
+			if err := applyPeerXFRMCurrentLine(trimmed, key, counters); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "lifetime config:") {
+			inCurrent = false
+			continue
+		}
+		if strings.HasPrefix(trimmed, "stats:") {
+			inCurrent = false
+			continue
+		}
+		if !inCurrent {
+			continue
+		}
+		if key.spi == 0 {
+			continue
+		}
+		if err := applyPeerXFRMCurrentLine(trimmed, key, counters); err != nil {
+			return nil, err
+		}
+	}
+	return counters, nil
+}
+
+func applyPeerXFRMCurrentLine(trimmed string, key peerXFRMSAKey, counters map[peerXFRMSAKey]peerXFRMCounters) error {
+	if key.spi == 0 {
+		return nil
+	}
+	bMatch := ipsecTunnelXFRMBytesRe.FindStringSubmatch(trimmed)
+	pMatch := ipsecTunnelXFRMPacketsRe.FindStringSubmatch(trimmed)
+	if bMatch == nil {
+		if pMatch == nil {
+			return nil
+		}
+	}
+	entry := counters[key]
+	if bMatch != nil {
+		v, err := strconv.ParseUint(bMatch[1], 10, 64)
+		if err != nil {
+			return fmt.Errorf("parse ip -s xfrm state bytes %q: %w", bMatch[1], err)
+		}
+		entry.bytes = v
+	}
+	if pMatch != nil {
+		v, err := strconv.ParseUint(pMatch[1], 10, 64)
+		if err != nil {
+			return fmt.Errorf("parse ip -s xfrm state packets %q: %w", pMatch[1], err)
+		}
+		entry.packets = v
+	}
+	counters[key] = entry
+	return nil
+}
+
+// verifyPeerXFRMCounters verifies that Ze #2's Linux XFRM state table in
+// ipsec-peer holds both negotiated SPIs in their matching directions with at
+// least minPackets packets and > 0 bytes each.
+func verifyPeerXFRMCounters(output string, gwOutboundSPI, gwInboundSPI uint32, minPackets uint64) error {
+	if gwOutboundSPI == 0 {
+		return errors.New("gateway outbound SPI must be non-zero")
+	}
+	if gwInboundSPI == 0 {
+		return errors.New("gateway inbound SPI must be non-zero")
+	}
+	counters, err := parsePeerXFRMStateCounters(output)
+	if err != nil {
+		return err
+	}
+	peerInKey := peerXFRMSAKey{src: ipsecTunnelGWAddr, dst: ipsecTunnelPeerAddr, spi: gwOutboundSPI}
+	peerIn, ok := counters[peerInKey]
+	if !ok {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("ipsec-peer ip -s xfrm state missing inbound SA spi ").Uint32(gwOutboundSPI).
+			Str(" (").Str(ipsecTunnelGWAddr).Str(" -> ").Str(ipsecTunnelPeerAddr).Byte(')').String())
+	}
+	if peerIn.packets < minPackets {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("ipsec-peer inbound XFRM SA packets=").Uint(peerIn.packets).
+			Str(", want >= ").Uint(minPackets).String())
+	}
+	if peerIn.bytes == 0 {
+		return errors.New("ipsec-peer inbound XFRM SA bytes=0")
+	}
+
+	peerOutKey := peerXFRMSAKey{src: ipsecTunnelPeerAddr, dst: ipsecTunnelGWAddr, spi: gwInboundSPI}
+	peerOut, ok := counters[peerOutKey]
+	if !ok {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("ipsec-peer ip -s xfrm state missing outbound SA spi ").Uint32(gwInboundSPI).
+			Str(" (").Str(ipsecTunnelPeerAddr).Str(" -> ").Str(ipsecTunnelGWAddr).Byte(')').String())
+	}
+	if peerOut.packets < minPackets {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("ipsec-peer outbound XFRM SA packets=").Uint(peerOut.packets).
+			Str(", want >= ").Uint(minPackets).String())
+	}
+	if peerOut.bytes == 0 {
+		return errors.New("ipsec-peer outbound XFRM SA bytes=0")
+	}
+	return nil
+}
+
+// parsePingReceivedCount extracts the received echo reply count from Linux ping
+// summary output and fails closed when missing or unparseable.
+func parsePingReceivedCount(output string) (int, error) {
+	match := ipsecTunnelPingRecvRe.FindStringSubmatch(output)
+	if match == nil {
+		return 0, errors.New("ping output missing packets transmitted/received summary line")
+	}
+	received, err := strconv.Atoi(match[2])
+	if err != nil {
+		return 0, fmt.Errorf("parse ping received count %q: %w", match[2], err)
+	}
+	return received, nil
+}
+
+// vppIPsecCleanFault returns "" when `show ipsec sa` holds zero SAs and
+// `show ipsec all` holds zero SAs, zero SPD entries, and zero bindings on
+// iface after Ze #1 stops.
+func vppIPsecCleanFault(saOutput, allOutput, iface string) string {
+	if strings.TrimSpace(saOutput) != "" {
+		return "vppctl show ipsec sa still holds residual SA entries after Ze #1 stopped"
+	}
+	if strings.Contains(allOutput, tbDetail(" -> ", iface)) {
+		return tbDetail("vppctl show ipsec all still binds an SPD to ", iface, " after Ze #1 stopped")
+	}
+	for line := range strings.SplitSeq(allOutput, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "[") {
+			if strings.Contains(trimmed, " spi ") {
+				return "vppctl show ipsec all still lists a residual SA after Ze #1 stopped"
+			}
+		}
+		if strings.HasPrefix(trimmed, "spd ") {
+			return "vppctl show ipsec all still lists a residual SPD after Ze #1 stopped"
+		}
+		if strings.Contains(trimmed, ipsecTunnelActionProtStr) {
+			return "vppctl show ipsec all still holds a residual PROTECT policy after Ze #1 stopped"
+		}
+		if strings.Contains(trimmed, ipsecTunnelActionBypStr) {
+			return "vppctl show ipsec all still holds a residual BYPASS policy after Ze #1 stopped"
+		}
+		if strings.Contains(trimmed, "action discard") {
+			return "vppctl show ipsec all still holds a residual DISCARD policy after Ze #1 stopped"
+		}
+	}
+	return ""
+}
