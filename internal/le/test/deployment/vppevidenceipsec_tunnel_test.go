@@ -240,21 +240,19 @@ func TestVPPIPsecTunnelConfigs(t *testing.T) {
 // counters below threshold fail.
 // PREVENTS: accepting half-open tunnels, zero SPIs, or unmeasured counters.
 func TestParseIPsecTunnelShowJSON(t *testing.T) {
-	validEstablish := `{
-		"sas": [{
-			"peer-name": "branch-1",
-			"state": "established",
-			"child-sa": {
-				"inbound-spi": 1,
-				"outbound-spi": 4294967295,
-				"counters-known": false,
-				"packets-in": null,
-				"packets-out": null,
-				"bytes-in": null,
-				"bytes-out": null
-			}
-		}]
-	}`
+	validEstablish := `[{
+		"peer-name": "branch-1",
+		"state": "established",
+		"child-sa": {
+			"inbound-spi": 1,
+			"outbound-spi": 4294967295,
+			"counters-known": false,
+			"packets-in": null,
+			"packets-out": null,
+			"bytes-in": null,
+			"bytes-out": null
+		}
+	}]`
 	got, err := parseIPsecTunnelShowJSON([]byte(validEstablish), ipsecTunnelGWPeerName, false, 0)
 	if err != nil {
 		t.Fatalf("parse established show JSON: %v", err)
@@ -263,21 +261,19 @@ func TestParseIPsecTunnelShowJSON(t *testing.T) {
 		t.Fatalf("parsed SPIs = (%d, %d), want (1, 4294967295)", got.InboundSPI, got.OutboundSPI)
 	}
 
-	validCounters := `{
-		"sas": [{
-			"peer-name": "branch-1",
-			"state": "established",
-			"child-sa": {
-				"inbound-spi": 305419896,
-				"outbound-spi": 2271560481,
-				"counters-known": true,
-				"packets-in": 5,
-				"packets-out": 5,
-				"bytes-in": 1,
-				"bytes-out": 1
-			}
-		}]
-	}`
+	validCounters := `[{
+		"peer-name": "branch-1",
+		"state": "established",
+		"child-sa": {
+			"inbound-spi": 305419896,
+			"outbound-spi": 2271560481,
+			"counters-known": true,
+			"packets-in": 5,
+			"packets-out": 5,
+			"bytes-in": 1,
+			"bytes-out": 1
+		}
+	}]`
 	got, err = parseIPsecTunnelShowJSON([]byte(validCounters), ipsecTunnelGWPeerName, true, ipsecTunnelPingCount)
 	if err != nil {
 		t.Fatalf("parse counter show JSON: %v", err)
@@ -295,12 +291,13 @@ func TestParseIPsecTunnelShowJSON(t *testing.T) {
 		requireCounters bool
 	}{
 		{"malformed JSON", "{not-json", false},
-		{"null sas", `{"sas": null}`, false},
-		{"missing peer", `{"sas": []}`, false},
-		{"non-established", `{"sas": [{"peer-name": "branch-1", "state": "auth-sent", "child-sa": {"inbound-spi": 1, "outbound-spi": 2}}]}`, false},
-		{"missing child-sa", `{"sas": [{"peer-name": "branch-1", "state": "established"}]}`, false},
-		{"zero inbound spi", `{"sas": [{"peer-name": "branch-1", "state": "established", "child-sa": {"inbound-spi": 0, "outbound-spi": 2}}]}`, false},
-		{"zero outbound spi", `{"sas": [{"peer-name": "branch-1", "state": "established", "child-sa": {"inbound-spi": 1, "outbound-spi": 0}}]}`, false},
+		{"wrapped object", `{"sas": []}`, false},
+		{"null array", `null`, false},
+		{"missing peer", `[]`, false},
+		{"non-established", `[{"peer-name": "branch-1", "state": "auth-sent", "child-sa": {"inbound-spi": 1, "outbound-spi": 2}}]`, false},
+		{"missing child-sa", `[{"peer-name": "branch-1", "state": "established"}]`, false},
+		{"zero inbound spi", `[{"peer-name": "branch-1", "state": "established", "child-sa": {"inbound-spi": 0, "outbound-spi": 2}}]`, false},
+		{"zero outbound spi", `[{"peer-name": "branch-1", "state": "established", "child-sa": {"inbound-spi": 1, "outbound-spi": 0}}]`, false},
 		{"counters-known false", strings.Replace(validCounters, `"counters-known": true`, `"counters-known": false`, 1), true},
 		{"packets-in below 5", strings.Replace(validCounters, `"packets-in": 5`, `"packets-in": 4`, 1), true},
 		{"packets-out below 5", strings.Replace(validCounters, `"packets-out": 5`, `"packets-out": 4`, 1), true},
@@ -333,36 +330,34 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		inSPI  uint32 = 0x55667788
 	)
 
-	validSA := `{
-		"sas": [
-			{
-				"spi": 287454020,
-				"src": "192.0.2.1",
-				"dst": "192.0.2.2",
-				"if-id": 0,
-				"proto": "esp",
-				"mode": "tunnel",
-				"direction": "out",
-				"bytes": 1,
-				"packets": 5,
-				"bytes-hard": null,
-				"packets-hard": null
-			},
-			{
-				"spi": 1432778632,
-				"src": "192.0.2.2",
-				"dst": "192.0.2.1",
-				"if-id": 0,
-				"proto": "esp",
-				"mode": "tunnel",
-				"direction": "in",
-				"bytes": 1,
-				"packets": 5,
-				"bytes-hard": null,
-				"packets-hard": null
-			}
-		]
-	}`
+	validSA := `[
+		{
+			"spi": 287454020,
+			"src": "192.0.2.1",
+			"dst": "192.0.2.2",
+			"if-id": 0,
+			"proto": "esp",
+			"mode": "tunnel",
+			"direction": "out",
+			"bytes": 1,
+			"packets": 5,
+			"bytes-hard": null,
+			"packets-hard": null
+		},
+		{
+			"spi": 1432778632,
+			"src": "192.0.2.2",
+			"dst": "192.0.2.1",
+			"if-id": 0,
+			"proto": "esp",
+			"mode": "tunnel",
+			"direction": "in",
+			"bytes": 1,
+			"packets": 5,
+			"bytes-hard": null,
+			"packets-hard": null
+		}
+	]`
 	if sas, err := parseIPsecTunnelDataplaneSAJSON([]byte(validSA), outSPI, inSPI, ipsecTunnelPingCount); err != nil || len(sas) != 2 {
 		t.Fatalf("parse valid dataplane SA JSON = (%d, %v), want (2, nil)", len(sas), err)
 	}
@@ -374,13 +369,14 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		name string
 		raw  string
 	}{
-		{"null sas", `{"sas": null}`},
-		{"missing one SA", `{"sas": [{"spi": 287454020, "src": "192.0.2.1", "dst": "192.0.2.2", "if-id": 0, "proto": "esp", "mode": "tunnel", "direction": "out", "bytes": 1, "packets": 5, "bytes-hard": null, "packets-hard": null}]}`},
+		{"null array", `null`},
+		{"wrapped object", `{"sas": []}`},
+		{"missing one SA", `[{"spi": 287454020, "src": "192.0.2.1", "dst": "192.0.2.2", "if-id": 0, "proto": "esp", "mode": "tunnel", "direction": "out", "bytes": 1, "packets": 5, "bytes-hard": null, "packets-hard": null}]`},
 		{"non-zero if-id", strings.Replace(validSA, `"if-id": 0`, `"if-id": 1`, 1)},
 		{"non-null bytes-hard", strings.Replace(validSA, `"bytes-hard": null`, `"bytes-hard": 0`, 1)},
 		{"omitted bytes-hard", strings.Replace(validSA, `"bytes-hard": null,`, "", 1)},
 		{"non-null packets-hard", strings.Replace(validSA, `"packets-hard": null`, `"packets-hard": 0`, 1)},
-		{"omitted packets-hard", strings.Replace(validSA, "\"bytes-hard\": null,\n\t\t\t\t\"packets-hard\": null", "\"bytes-hard\": null", 1)},
+		{"omitted packets-hard", strings.Replace(validSA, "\"bytes-hard\": null,\n\t\t\t\"packets-hard\": null", "\"bytes-hard\": null", 1)},
 		{"packets below 5", strings.Replace(validSA, `"packets": 5`, `"packets": 4`, 1)},
 		{"bytes zero", strings.Replace(validSA, `"bytes": 1`, `"bytes": 0`, 1)},
 		{"wrong proto", strings.Replace(validSA, `"proto": "esp"`, `"proto": "ah"`, 1)},
@@ -399,16 +395,14 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		t.Fatal("dataplane SA accepted zero outbound SPI")
 	}
 
-	validPolicy := `{
-		"policies": [
-			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "out", "src": "10.151.1.0/24", "dst": "10.151.2.0/24", "tunnel-src": "192.0.2.1", "tunnel-dst": "192.0.2.2", "src-port": "any", "dst-port": "any", "upper-proto": 0},
-			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "in", "src": "10.151.2.0/24", "dst": "10.151.1.0/24", "tunnel-src": "192.0.2.2", "tunnel-dst": "192.0.2.1", "src-port": "any", "dst-port": "any", "upper-proto": 0},
-			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "500", "dst-port": "any", "upper-proto": 17},
-			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "500", "upper-proto": 17},
-			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "4500", "dst-port": "any", "upper-proto": 17},
-			{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "4500", "upper-proto": 17}
-		]
-	}`
+	validPolicy := `[
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "out", "src": "10.151.1.0/24", "dst": "10.151.2.0/24", "tunnel-src": "192.0.2.1", "tunnel-dst": "192.0.2.2", "src-port": "any", "dst-port": "any", "upper-proto": 0},
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "child-sa", "action": "protect", "mode": "tunnel", "direction": "in", "src": "10.151.2.0/24", "dst": "10.151.1.0/24", "tunnel-src": "192.0.2.2", "tunnel-dst": "192.0.2.1", "src-port": "any", "dst-port": "any", "upper-proto": 0},
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "500", "dst-port": "any", "upper-proto": 17},
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "500", "upper-proto": 17},
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "4500", "dst-port": "any", "upper-proto": 17},
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "4500", "upper-proto": 17}
+	]`
 	if policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 1); err != nil || len(policies) != 6 {
 		t.Fatalf("parse valid dataplane policy JSON = (%d, %v), want (6, nil)", len(policies), err)
 	}
@@ -424,7 +418,9 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		name string
 		raw  string
 	}{
-		{"empty policies", `{"policies": []}`},
+		{"empty policies", `[]`},
+		{"null policies", `null`},
+		{"wrapped object", `{"policies": []}`},
 		{"wrong spd", strings.Replace(validPolicy, `"spd": "tap52"`, `"spd": "node"`, 1)},
 		{"wrong if-index", strings.Replace(validPolicy, `"if-index": 1`, `"if-index": 9`, 1)},
 		{"non-zero if-id", strings.Replace(validPolicy, `"if-id": 0`, `"if-id": 2`, 1)},
@@ -442,10 +438,10 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		})
 	}
 
-	if err := parseIPsecTunnelDataplaneDriftJSON([]byte(`{"drift": []}`)); err != nil {
+	if err := parseIPsecTunnelDataplaneDriftJSON([]byte(`[]`)); err != nil {
 		t.Fatalf("empty drift rejected: %v", err)
 	}
-	for _, raw := range []string{`{}`, `{"drift": null}`, `{"drift": [{"peer": "branch-1"}]}`, `{bad`} {
+	for _, raw := range []string{`{}`, `null`, `{"drift": []}`, `[{"peer": "branch-1"}]`, `{bad`} {
 		if err := parseIPsecTunnelDataplaneDriftJSON([]byte(raw)); err == nil {
 			t.Fatalf("parseIPsecTunnelDataplaneDriftJSON(%s) succeeded, want error", raw)
 		}

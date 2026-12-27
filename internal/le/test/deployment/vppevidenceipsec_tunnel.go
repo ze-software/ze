@@ -825,27 +825,23 @@ func parseIPsecTunnelShowJSON(data []byte, peerName string, requireCounters bool
 		State    string        `json:"state"`
 		ChildSA  *childPayload `json:"child-sa"`
 	}
-	type envelope struct {
-		SAs []saPayload `json:"sas"`
-	}
-
-	var env envelope
-	if err := json.Unmarshal(data, &env); err != nil {
+	var rows []saPayload
+	if err := json.Unmarshal(data, &rows); err != nil {
 		return ipsecTunnelShowSA{}, fmt.Errorf("decode show vpn ipsec JSON: %w", err)
 	}
-	if env.SAs == nil {
-		return ipsecTunnelShowSA{}, errors.New("show vpn ipsec JSON missing sas array")
+	if rows == nil {
+		return ipsecTunnelShowSA{}, errors.New("show vpn ipsec JSON must be an array, not null")
 	}
 
 	var matched *saPayload
-	for i := range env.SAs {
-		if env.SAs[i].PeerName != peerName {
+	for i := range rows {
+		if rows[i].PeerName != peerName {
 			continue
 		}
 		if matched != nil {
 			return ipsecTunnelShowSA{}, errors.New(tbDetail("show vpn ipsec JSON lists multiple entries for peer ", peerName))
 		}
-		matched = &env.SAs[i]
+		matched = &rows[i]
 	}
 	if matched == nil {
 		return ipsecTunnelShowSA{}, errors.New(tbDetail("show vpn ipsec JSON has no entry for peer ", peerName))
@@ -930,25 +926,22 @@ func parseIPsecTunnelDataplaneSAJSON(data []byte, outboundSPI, inboundSPI uint32
 	if inboundSPI == 0 {
 		return nil, errors.New("inbound SPI must be non-zero")
 	}
-	type envelope struct {
-		SAs []ipsecTunnelDataplaneSA `json:"sas"`
-	}
-	var env envelope
-	if err := json.Unmarshal(data, &env); err != nil {
+	var rows []ipsecTunnelDataplaneSA
+	if err := json.Unmarshal(data, &rows); err != nil {
 		return nil, fmt.Errorf("decode show vpn ipsec dataplane sa JSON: %w", err)
 	}
-	if env.SAs == nil {
-		return nil, errors.New("show vpn ipsec dataplane sa JSON missing sas array")
+	if rows == nil {
+		return nil, errors.New("show vpn ipsec dataplane sa JSON must be an array, not null")
 	}
-	if len(env.SAs) != 2 {
+	if len(rows) != 2 {
 		var tb textbuf.Buffer
-		return nil, errors.New(tb.Str("show vpn ipsec dataplane sa returned ").Int(int64(len(env.SAs))).
+		return nil, errors.New(tb.Str("show vpn ipsec dataplane sa returned ").Int(int64(len(rows))).
 			Str(" SAs, want exactly 2 (outbound and inbound)").String())
 	}
 
 	var sawOut, sawIn bool
-	for i := range env.SAs {
-		row := &env.SAs[i]
+	for i := range rows {
+		row := &rows[i]
 		if err := validateIPsecTunnelDataplaneSARow(row, minPackets); err != nil {
 			return nil, err
 		}
@@ -988,7 +981,7 @@ func parseIPsecTunnelDataplaneSAJSON(data []byte, outboundSPI, inboundSPI uint32
 	if !sawIn {
 		return nil, errors.New("show vpn ipsec dataplane sa missing inbound negotiated SPI")
 	}
-	return env.SAs, nil
+	return rows, nil
 }
 
 func validateIPsecTunnelDataplaneSARow(row *ipsecTunnelDataplaneSA, minPackets uint64) error {
@@ -1039,22 +1032,19 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 	if wantIfIndex <= 0 {
 		return nil, errors.New("expected VPP interface index must be positive")
 	}
-	type envelope struct {
-		Policies []ipsecTunnelDataplanePolicy `json:"policies"`
-	}
-	var env envelope
-	if err := json.Unmarshal(data, &env); err != nil {
+	var rows []ipsecTunnelDataplanePolicy
+	if err := json.Unmarshal(data, &rows); err != nil {
 		return nil, fmt.Errorf("decode show vpn ipsec dataplane policy JSON: %w", err)
 	}
-	if len(env.Policies) == 0 {
+	if len(rows) == 0 {
 		return nil, errors.New("show vpn ipsec dataplane policy JSON returned no policies")
 	}
 
 	var sawOutProtect, sawInProtect bool
 	var sawIKE500Out, sawIKE500In, sawIKE4500Out, sawIKE4500In bool
 
-	for i := range env.Policies {
-		row := &env.Policies[i]
+	for i := range rows {
+		row := &rows[i]
 		if row.SPD != wantSPD {
 			return nil, errors.New(tbDetail("dataplane policy row has spd=", row.SPD, ", want ", wantSPD))
 		}
@@ -1124,7 +1114,7 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 	if !sawIKE4500In {
 		return nil, errors.New("show vpn ipsec dataplane policy missing inbound UDP 4500 ike-bypass policy")
 	}
-	return env.Policies, nil
+	return rows, nil
 }
 
 func isTunnelProtectRow(row *ipsecTunnelDataplanePolicy, dir, src, dst, tunSrc, tunDst string) bool {
@@ -1155,21 +1145,18 @@ func isTunnelIKEBypassRow(row *ipsecTunnelDataplanePolicy, dir, srcPort, dstPort
 
 // parseIPsecTunnelDataplaneDriftJSON decodes
 // `show vpn ipsec dataplane drift | json` and requires an explicit empty
-// `drift: []` array.
+// JSON array `[]`.
 func parseIPsecTunnelDataplaneDriftJSON(data []byte) error {
-	type envelope struct {
-		Drift []json.RawMessage `json:"drift"`
-	}
-	var env envelope
-	if err := json.Unmarshal(data, &env); err != nil {
+	var rows []json.RawMessage
+	if err := json.Unmarshal(data, &rows); err != nil {
 		return fmt.Errorf("decode show vpn ipsec dataplane drift JSON: %w", err)
 	}
-	if env.Drift == nil {
-		return errors.New("show vpn ipsec dataplane drift JSON missing drift array")
+	if rows == nil {
+		return errors.New("show vpn ipsec dataplane drift JSON must be an array, not null")
 	}
-	if len(env.Drift) != 0 {
+	if len(rows) != 0 {
 		var tb textbuf.Buffer
-		return errors.New(tb.Str("show vpn ipsec dataplane drift reported ").Int(int64(len(env.Drift))).Str(" drifting SA(s)").String())
+		return errors.New(tb.Str("show vpn ipsec dataplane drift reported ").Int(int64(len(rows))).Str(" drifting SA(s)").String())
 	}
 	return nil
 }
