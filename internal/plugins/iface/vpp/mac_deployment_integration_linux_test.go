@@ -184,12 +184,13 @@ func TestVPPMACChangeCapabilityDeployment(t *testing.T) {
 
 	// (b) Zero-L2Address built-in local0 (AC-1, AC-3).
 	const localName = "local0"
+	const localDevClass = "(VPP local)"
 	verifyErr := b.VerifyMACChange(localName, vppMACTarget, "interface ethernet "+localName)
-	assertMACVerifyRefusal(t, verifyErr, localName, "", vppMACTarget, "delete interface ethernet local0 mac address")
+	assertMACVerifyRefusal(t, verifyErr, localName, localDevClass, vppMACTarget, "delete interface ethernet local0 mac address")
 	t.Logf("local0 VerifyMACChange refusal:\n%s", verifyErr)
 
 	applyErr := b.SetMACAddress(localName, vppMACTarget)
-	assertMACApplyUnimplemented(t, applyErr, localName, "", vppMACTarget, "ze show interface | limit name local0 | extensive")
+	assertMACApplyUnimplemented(t, applyErr, localName, localDevClass, vppMACTarget, "ze show interface | limit name local0 | extensive")
 	t.Logf("local0 SetMACAddress refusal:\n%s", applyErr)
 
 	// (c) Zero-L2Address IPIP tunnel (AC-1, AC-3).
@@ -290,7 +291,7 @@ func assertMACApplyUnimplemented(t *testing.T, err error, ifaceName, wantDevClas
 		t.Fatalf("SetMACAddress(%q): expected *opererr.Error, got %T: %v", ifaceName, err, err)
 	}
 	rendered := opErr.Error()
-	for _, want := range []string{ifaceName, wantMAC, "UNIMPLEMENTED"} {
+	for _, want := range []string{ifaceName, wantMAC, api.UNIMPLEMENTED.Error()} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("SetMACAddress(%q) error missing %q:\n%s", ifaceName, want, rendered)
 		}
