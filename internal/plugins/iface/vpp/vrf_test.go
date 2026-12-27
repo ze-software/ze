@@ -24,8 +24,15 @@ type vrfMockChannel struct {
 	tables      map[vrfTableKey]ip.IPTable
 	ifTables    map[vrfIfKey]uint32
 	ifAddrs     map[interface_types.InterfaceIndex][]netip.Prefix
+	addrAddErr  map[vrfAddrAddKey]api.VPPApiError
 	setTableErr api.VPPApiError
 	rpcSeq      []string
+}
+
+type vrfAddrAddKey struct {
+	swIfIndex interface_types.InterfaceIndex
+	tableID   uint32
+	prefix    netip.Prefix
 }
 
 type vrfTableKey struct {
@@ -91,6 +98,10 @@ func (c *vrfMockChannel) SendRequest(msg api.Message) api.RequestCtx {
 		pfx := netip.PrefixFrom(addr, int(m.Prefix.Len))
 		if m.IsAdd {
 			c.rpcSeq = append(c.rpcSeq, "addr_add")
+			tbl := c.ifTables[vrfIfKey{swIfIndex: m.SwIfIndex, isIP6: pfx.Addr().Is6()}]
+			if code := c.addrAddErr[vrfAddrAddKey{swIfIndex: m.SwIfIndex, tableID: tbl, prefix: pfx}]; code != 0 {
+				return &vrfReqCtx{reply: &interfaces.SwInterfaceAddDelAddressReply{Retval: int32(code)}}
+			}
 			c.ifAddrs[m.SwIfIndex] = append(c.ifAddrs[m.SwIfIndex], pfx)
 		} else {
 			c.rpcSeq = append(c.rpcSeq, "addr_del")
@@ -385,5 +396,48 @@ func TestVPPFIBReadbacksMappedTables(t *testing.T) {
 		t.Fatal("expected refusal when VPP lacks fib.vpp.table-id table 105")
 	} else if _, ok := errors.AsType[*opererr.Error](err); !ok {
 		t.Fatalf("expected *opererr.Error for missing main table 105, got %T (%v)", err, err)
+	}
+}
+
+// VALIDATES: spec-vrf (Phase 4 live VPP bugfix): when restoring addresses after
+// sw_interface_set_table fails (for example -105 ADDRESS_IN_USE),
+// SetInterfaceTable reverts partial re-adds, restores both AF table bindings,
+// and re-adds removed addresses into the original tables.
+// PREVENTS: stranded interface table bindings or lost addresses on re-add error.
+func TestVPPSetInterfaceTableRevertsOnReaddError(t *testing.T) {
+	ch := newVRFMockChannel()
+	ch.swDetails = []interfaces.SwInterfaceDetails{
+		{SwIfIndex: 1, SupSwIfIndex: 1, InterfaceName: "xe0"},
+	}
+	ch.tables[vrfTableKey{tableID: 1001, isIP6: false}] = ip.IPTable{TableID: 1001, IsIP6: false, Name: "red"}
+	ch.tables[vrfTableKey{tableID: 1001, isIP6: true}] = ip.IPTable{TableID: 1001, IsIP6: true, Name: "red"}
+
+	p4 := netip.MustParsePrefix("192.0.2.1/24")
+	p6LL := netip.MustParsePrefix("fe80::1/64")
+	ch.ifAddrs[1] = []netip.Prefix{p4, p6LL}
+	ch.addrAddErr = map[vrfAddrAddKey]api.VPPApiError{
+		{swIfIndex: 1, tableID: 1001, prefix: p4}: api.ADDRESS_IN_USE,
+	}
+
+	names := newNameMap()
+	names.learnNativeName(1, "xe0")
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: names}}
+	b.populate.Do(func() {})
+
+	err := b.SetInterfaceTable("xe0", 1001)
+	if !errors.Is(err, api.ADDRESS_IN_USE) {
+		t.Fatalf("expected error wrapping api.ADDRESS_IN_USE, got %v", err)
+	}
+	if ch.ifTables[vrfIfKey{1, false}] != 0 || ch.ifTables[vrfIfKey{1, true}] != 0 {
+		t.Fatalf("expected xe0 reverted to table 0 in both AFs, got %+v", ch.ifTables)
+	}
+	if len(ch.ifAddrs[1]) != 2 {
+		t.Fatalf("expected 2 addresses restored on xe0 after revert, got %v", ch.ifAddrs[1])
+	}
+	b.ifTablesMu.RLock()
+	_, recorded := b.ifTables[1]
+	b.ifTablesMu.RUnlock()
+	if recorded {
+		t.Fatalf("expected reverted xe0 removed from ifTables cache")
 	}
 }

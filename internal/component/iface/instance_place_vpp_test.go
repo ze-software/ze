@@ -5,6 +5,7 @@ package iface
 import (
 	"cmp"
 	"maps"
+	"net/netip"
 	"slices"
 	"testing"
 
@@ -137,10 +138,55 @@ func (v *vppTableFakeBackend) SetInterfaceTable(ifaceName string, tableID uint32
 	if _, ok6 := v.tables6[tableID]; !ok6 {
 		return &fakeRefError{msg: "no IPv6 FIB table"}
 	}
+	// Simulate VPP VNET_API_ERROR_ADDRESS_IN_USE (-105) when moving an interface
+	// holding non-link-local prefixes into a table where another interface
+	// already holds an overlapping subnet in that address family.
+	if err := v.checkTableAddressOverlap(ifaceName, tableID); err != nil {
+		return err
+	}
 	v.ifTable4[ifaceName] = tableID
 	v.ifTable6[ifaceName] = tableID
 	v.ops = append(v.ops, "set-table:"+ifaceName)
 	return nil
+}
+
+func (v *vppTableFakeBackend) checkTableAddressOverlap(ifaceName string, targetTable uint32) error {
+	myPrefixes := parsedNonLinkLocalPrefixes(v.addrs[ifaceName])
+	if len(myPrefixes) == 0 {
+		return nil
+	}
+	for other, cidrs := range v.addrs {
+		if other == ifaceName {
+			continue
+		}
+		for _, op := range parsedNonLinkLocalPrefixes(cidrs) {
+			if op.Addr().Is6() {
+				if v.ifTable6[other] != targetTable {
+					continue
+				}
+			} else if v.ifTable4[other] != targetTable {
+				continue
+			}
+			for _, mp := range myPrefixes {
+				if mp.Addr().Is6() == op.Addr().Is6() && mp.Masked().Overlaps(op.Masked()) {
+					return &fakeRefError{msg: "SetInterfaceTable-readd: VPPApiError: Address in use (-105)"}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func parsedNonLinkLocalPrefixes(cidrs []string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, c := range cidrs {
+		p, err := netip.ParsePrefix(c)
+		if err != nil || p.Addr().IsLinkLocalUnicast() {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func (v *vppTableFakeBackend) TableCreatorIn(mainTableID uint32, tableOf func(string) uint32) DeviceCreator {
@@ -379,4 +425,87 @@ func TestVPPNewWireguardBindsTableAfterConfigure(t *testing.T) {
 	assert.Equal(t, uint32(1001), tb.ifTable6["wg0"])
 	assert.Contains(t, tb.addrs["wg0"], "10.50.0.1/30")
 	assert.Contains(t, tb.ops, "set-table:wg0")
+}
+
+// VALIDATES: spec-vrf (Phase 4 live VPP bugfix): placeTableInstances clears
+// stale addresses on unconfigured interfaces leaving VRFs BEFORE calling
+// SetInterfaceTable so retiring two interfaces holding overlapping subnets
+// (e.g. a deleted pipe cross-connect) into MainTableID does not trigger -105
+// ADDRESS_IN_USE, and rolls back cleanly across all steps.
+// PREVENTS: Phase 4 boot/reload failure with SetInterfaceTable-readd (-105).
+func TestVPPTableInstancePlacementClearsStaleOverlappingAddressesBeforeDetach(t *testing.T) {
+	setup := func() *vppTableFakeBackend {
+		tb := newVPPTableFakeBackend()
+		tb.tables4[7] = "main-7"
+		tb.tables6[7] = "main-7"
+		tb.tables4[1001] = "red"
+		tb.tables6[1001] = "red"
+		tb.tables4[1002] = "blue"
+		tb.tables6[1002] = "blue"
+
+		tb.ifaces["eth0"] = fakeIface{name: "eth0", index: 2, linkType: zeTypeEthernet, state: LinkStateUp}
+		tb.ifaces["eth1"] = fakeIface{name: "eth1", index: 3, linkType: zeTypeEthernet, state: LinkStateUp}
+		tb.ifaces["xc-a"] = fakeIface{name: "xc-a", index: 4, linkType: TypeVeth, state: LinkStateUp}
+		tb.ifaces["xc-b"] = fakeIface{name: "xc-b", index: 5, linkType: TypeVeth, state: LinkStateUp}
+
+		tb.ifTable4["eth0"], tb.ifTable6["eth0"] = 1001, 1001
+		tb.ifTable4["eth1"], tb.ifTable6["eth1"] = 1002, 1002
+		tb.ifTable4["xc-a"], tb.ifTable6["xc-a"] = 1001, 1001
+		tb.ifTable4["xc-b"], tb.ifTable6["xc-b"] = 1002, 1002
+
+		tb.addrs = map[string][]string{
+			"eth0": {"198.18.10.2/24"},
+			"eth1": {"198.18.20.2/24"},
+			"xc-a": {"10.254.0.1/30"},
+			"xc-b": {"10.254.0.2/30"},
+		}
+		return tb
+	}
+
+	redOnlyReg, err := networkinstance.NewRegistry([]networkinstance.Instance{
+		{Name: "red", TableID: 1001},
+	})
+	require.NoError(t, err)
+	cfg := &ifaceConfig{
+		Backend:        vppBackendName,
+		VPPMainTableID: 7,
+		Ethernet: []ifaceEntry{
+			{Name: "eth0", Units: []unitEntry{{Label: "0", Addresses: []string{"198.18.10.2/24"}}}},
+		},
+		Instances: redOnlyReg,
+	}
+
+	// Boot/restart apply with previous == nil: clears stale addresses on eth1,
+	// xc-a, and xc-b BEFORE moving them into table 7 while preserving eth0's
+	// configured address across its move into table 7.
+	tb := setup()
+	errs, deferred := applyConfigPass(cfg, nil, tb)
+	require.False(t, deferred)
+	require.Empty(t, errs)
+
+	assert.Equal(t, uint32(7), tb.ifTable4["eth0"])
+	assert.Equal(t, uint32(7), tb.ifTable4["eth1"])
+	assert.Equal(t, uint32(7), tb.ifTable4["xc-a"])
+	assert.Equal(t, uint32(7), tb.ifTable4["xc-b"])
+	assert.Equal(t, []string{"198.18.10.2/24"}, tb.addrs["eth0"])
+	assert.Empty(t, tb.addrs["eth1"])
+	assert.Empty(t, tb.addrs["xc-a"])
+	assert.Empty(t, tb.addrs["xc-b"])
+	_, blueExists := tb.tables4[1002]
+	assert.False(t, blueExists)
+
+	// Failure during retired-table deletion rolls back cleanly: moves xc-a back
+	// to 1001 and xc-b back to 1002 BEFORE re-adding their overlapping addresses.
+	rb := setup()
+	rb.failOn["delete-table"] = &fakeRefError{msg: "injected delete failure"}
+	journal := sdk.NewJournal()
+	_, placeErr := placeInterfaces(cfg, nil, rb, journal)
+	require.Error(t, placeErr)
+	assert.Equal(t, uint32(1001), rb.ifTable4["eth0"])
+	assert.Equal(t, uint32(1002), rb.ifTable4["eth1"])
+	assert.Equal(t, uint32(1001), rb.ifTable4["xc-a"])
+	assert.Equal(t, uint32(1002), rb.ifTable4["xc-b"])
+	assert.Equal(t, []string{"10.254.0.1/30"}, rb.addrs["xc-a"])
+	assert.Equal(t, []string{"10.254.0.2/30"}, rb.addrs["xc-b"])
+	assert.Equal(t, []string{"198.18.20.2/24"}, rb.addrs["eth1"])
 }

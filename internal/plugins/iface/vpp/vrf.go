@@ -296,16 +296,20 @@ func (b *vppBackendImpl) SetInterfaceTable(ifaceName string, tableID uint32) err
 	}
 	removalOrder := slices.Concat(globals, linkLocals)
 	removed := make([]netip.Prefix, 0, len(removalOrder))
+	restoreRemoved := func() error {
+		_, err := b.restoreRebindAddresses(idx, removed)
+		return err
+	}
 	for _, p := range removalOrder {
 		if err := b.withdrawAddressRoutes(ifaceName, idx, p); err != nil {
-			return errors.Join(err, b.restoreRebindAddresses(idx, removed))
+			return errors.Join(err, restoreRemoved())
 		}
 		if err := b.sendAddress("SetInterfaceTable-remove", idx, p, false); err != nil {
 			if errors.Is(err, api.ADDRESS_NOT_FOUND_FOR_INTERFACE) {
 				b.dad.clearAddr(idx, p.Addr())
 				continue
 			}
-			return errors.Join(err, b.restoreRebindAddresses(idx, removed))
+			return errors.Join(err, restoreRemoved())
 		}
 		b.dad.clearAddr(idx, p.Addr())
 		removed = append(removed, p)
@@ -313,7 +317,7 @@ func (b *vppBackendImpl) SetInterfaceTable(ifaceName string, tableID uint32) err
 
 	if change4 {
 		if err := b.sendSetInterfaceTable(ifaceName, idx, false, tableID); err != nil {
-			return errors.Join(err, b.restoreRebindAddresses(idx, removed))
+			return errors.Join(err, restoreRemoved())
 		}
 	}
 	if change6 {
@@ -322,13 +326,14 @@ func (b *vppBackendImpl) SetInterfaceTable(ifaceName string, tableID uint32) err
 			if change4 {
 				revertErr = b.sendSetInterfaceTable(ifaceName, idx, false, cur4)
 			}
-			return errors.Join(err, revertErr, b.restoreRebindAddresses(idx, removed))
+			return errors.Join(err, revertErr, restoreRemoved())
 		}
 	}
 
 	b.recordInterfaceTable(idx, tableID)
-	if readdErr := b.restoreRebindAddresses(idx, removed); readdErr != nil {
-		return readdErr
+	readded, readdErr := b.restoreRebindAddresses(idx, removed)
+	if readdErr != nil {
+		return errors.Join(readdErr, b.revertRebindTable(ifaceName, idx, change4, cur4, change6, cur6, removed, readded))
 	}
 	if wgErr := b.settleWireguardRoutes(ifaceName, idx); wgErr != nil {
 		return wgErr
@@ -366,8 +371,9 @@ func (b *vppBackendImpl) sendSetInterfaceTable(ifaceName string, idx interface_t
 	return nil
 }
 
-// restoreRebindAddresses installs link-local prefixes first and then globals.
-func (b *vppBackendImpl) restoreRebindAddresses(idx interface_types.InterfaceIndex, removed []netip.Prefix) error {
+// restoreRebindAddresses installs link-local prefixes first and then globals,
+// returning the subset of prefixes that were newly added alongside any failure.
+func (b *vppBackendImpl) restoreRebindAddresses(idx interface_types.InterfaceIndex, removed []netip.Prefix) ([]netip.Prefix, error) {
 	var first, rest []netip.Prefix
 	for _, p := range removed {
 		if p.Addr().IsLinkLocalUnicast() {
@@ -377,6 +383,7 @@ func (b *vppBackendImpl) restoreRebindAddresses(idx interface_types.InterfaceInd
 		}
 	}
 	ordered := slices.Concat(first, rest)
+	added := make([]netip.Prefix, 0, len(ordered))
 	var errs []error
 	for _, p := range ordered {
 		addr := p.Addr().Unmap()
@@ -393,7 +400,52 @@ func (b *vppBackendImpl) restoreRebindAddresses(idx interface_types.InterfaceInd
 				b.dad.clearAddr(idx, addr)
 			}
 			errs = append(errs, err)
+			continue
 		}
+		added = append(added, p)
+	}
+	return added, errors.Join(errs...)
+}
+
+// revertRebindTable rolls back partial post-rebind address additions, restores
+// the interface's previous VPP IPv4/IPv6 table bindings, and re-adds removed
+// addresses into their original tables.
+func (b *vppBackendImpl) revertRebindTable(
+	ifaceName string,
+	idx interface_types.InterfaceIndex,
+	change4 bool, cur4 uint32,
+	change6 bool, cur6 uint32,
+	removed, readded []netip.Prefix,
+) error {
+	var errs []error
+	for _, p := range slices.Backward(readded) {
+		if err := b.sendAddress("SetInterfaceTable-revert-remove", idx, p, false); err != nil &&
+			!errors.Is(err, api.ADDRESS_NOT_FOUND_FOR_INTERFACE) {
+			errs = append(errs, err)
+		} else {
+			b.dad.clearAddr(idx, p.Addr())
+		}
+	}
+	if change6 {
+		if err := b.sendSetInterfaceTable(ifaceName, idx, true, cur6); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if change4 {
+		if err := b.sendSetInterfaceTable(ifaceName, idx, false, cur4); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if cur4 == cur6 {
+		b.recordInterfaceTable(idx, cur4)
+	} else {
+		b.recordInterfaceTable(idx, 0)
+	}
+	if _, restoreErr := b.restoreRebindAddresses(idx, removed); restoreErr != nil {
+		errs = append(errs, restoreErr)
+	}
+	if wgErr := b.settleWireguardRoutes(ifaceName, idx); wgErr != nil {
+		errs = append(errs, wgErr)
 	}
 	return errors.Join(errs...)
 }

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -298,6 +299,12 @@ func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstance
 			bondMembers[member] = true
 		}
 	}
+	type tableMove struct {
+		name        string
+		prevTable   uint32
+		targetTable uint32
+	}
+	var moves []tableMove
 	kept := cfg.configuredDevices(devices)
 	slices.SortFunc(bindings, func(x, y InterfaceTableBinding) int {
 		return cmp.Compare(x.Name, y.Name)
@@ -332,8 +339,61 @@ func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstance
 		if prevTable == desired {
 			prevTable = bind.Table6
 		}
-		ifaceName := bind.Name
-		targetTable := desired
+		moves = append(moves, tableMove{
+			name:        bind.Name,
+			prevTable:   prevTable,
+			targetTable: desired,
+		})
+	}
+
+	// Clear stale addresses before rebinding any interface so retiring two VRF
+	// interfaces holding overlapping subnets (for instance two ends of a removed
+	// pipe cross-connect) into MainTableID does not trigger ADDRESS_IN_USE (-105).
+	if len(moves) > 0 {
+		desiredAddrs, _, _ := cfg.desiredState(devices)
+		currentAddrs := currentAddrLists(infos)
+		var previousDesired map[string][]string
+		if previous != nil {
+			previousDesired, _, _ = previous.desiredState(previousDevices)
+		}
+		for _, m := range moves {
+			ifaceName := m.name
+			for _, cidr := range currentAddrs[ifaceName] {
+				if slices.Contains(desiredAddrs[ifaceName], cidr) {
+					continue
+				}
+				if prefix, err := netip.ParsePrefix(cidr); err == nil &&
+					prefix.Addr().Is6() && prefix.Addr().IsLinkLocalUnicast() &&
+					!slices.Contains(previousDesired[ifaceName], cidr) {
+					continue
+				}
+				staleCIDR := cidr
+				removed := false
+				if err := runStep(
+					func() error {
+						var applyErr error
+						removed, applyErr = removeAddress(b, ifaceName, staleCIDR)
+						removed = removed || isMissingAnswer(applyErr)
+						return applyErr
+					},
+					func() error {
+						if !removed {
+							return nil
+						}
+						return unlessUndone(b.AddAddress(ifaceName, staleCIDR),
+							func() (bool, error) { return deviceHolds(b, ifaceName, staleCIDR) })
+					},
+				); err != nil {
+					return nil, errors.Join(err, undoAll())
+				}
+			}
+		}
+	}
+
+	for _, m := range moves {
+		ifaceName := m.name
+		prevTable := m.prevTable
+		targetTable := m.targetTable
 		if err := runStep(
 			func() error { return tb.SetInterfaceTable(ifaceName, targetTable) },
 			func() error { return tb.SetInterfaceTable(ifaceName, prevTable) },
