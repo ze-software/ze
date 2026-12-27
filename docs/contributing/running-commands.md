@@ -365,7 +365,9 @@ trigger rebuilds of everyday developer tools:
   `chaos fuzz|run`, `cli catalog|dispatch|grammar|list`, `config claims|ports`,
   `doc check|coverage|wiring|yang-contract`, `feature`, `push`, `rfc record`,
   `setup docker`, `site`, `verify`, the in-process `mock/*` and `test/*`
-  harnesses, `test deployment`, `test qemu`, and `test smoke`). Each zone's
+  harnesses, `test deployment`, `test qemu`, and `test smoke`), and each command
+  that runs one `.ci` suite (`test managed`, `test ui` and the rest), because
+  its tests start `le test fixture` with the build that runs them. Each zone's
   input key hashes `zone_inputs_<zone>` (falling back to `all_zone_inputs`:
   `internal cmd pkg api vendor go.mod go.sum feature-gates.txt feature-tags`).
   Adding a new zone adds `register_<zone>.go` gated on

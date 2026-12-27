@@ -284,6 +284,7 @@ le_command_zone() {
 		rfc:record | \
 		setup:docker | \
 		site:* | \
+		test:appliance | test:bfd | test:container | test:dhcp | test:firewall | test:flow-export | test:install | test:ipsec | test:isis | test:l2tp | test:ldp | test:managed | test:ospf | test:ospfv3 | test:policy | test:pppoe | test:rsvpte | test:runner | test:static | test:traffic | test:ui | test:vrrp | \
 		test:bgp | test:deployment | test:editor | test:exabgp | test:fixture | test:http-get | test:integration | test:interop-bgp | test:json-ip-bytes | test:local-data-coverage | test:mcp | test:peer | test:qemu | test:redwalk | test:replay | test:scale | test:smoke | test:stress-repro | test:vpp | test:web | \
 		verify:*)
 		le_zone=ze
