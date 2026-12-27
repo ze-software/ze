@@ -22,9 +22,7 @@ Signed-off-by: Andrii Melnychenko <a.melnychenko@vyos.io>
 diff --git a/src/plugins/policer/policer_node.c b/src/plugins/policer/policer_node.c
 --- a/src/plugins/policer/policer_node.c
 +++ b/src/plugins/policer/policer_node.c
-@@ -365,8 +365,24 @@ VNET_FEATURE_INIT (policer_ip6_unicast, static) = {
-   .arc_name = "ip6-unicast",
-   .node_name = "policer-input",
+@@ -367,6 +367,22 @@ VNET_FEATURE_INIT (policer_ip6_unicast, static) = {
    .runs_before = VNET_FEATURES ("ip6-lookup"),
  };
  
