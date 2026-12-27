@@ -59,7 +59,7 @@ func vrfNetworkInstanceBlock(name string, table uint32, interfaces []string, sta
 
 func vrfStaticRouteLine(prefix, nextHop string) string {
 	var tb textbuf.Buffer
-	return tb.Str("            route ").Str(prefix).Str(" { next-hop ").Str(nextHop).Str("; }\n").String()
+	return tb.Str("            route ").Str(prefix).Str(" { next { hop ").Str(nextHop).Str(" { } } }\n").String()
 }
 
 func vrfSplitPortsConfig(oob bool) string {

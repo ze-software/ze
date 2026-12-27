@@ -35,8 +35,8 @@ func TestVPPVRFDeploymentConfigs(t *testing.T) {
 		"port xc-b {",
 		"interface [ port0 xc-a ];",
 		"interface [ side0 xc-b ];",
-		"route 198.18.78.0/24 { next-hop 10.254.0.2; }",
-		"route 198.18.77.0/24 { next-hop 10.254.0.1; }",
+		"route 198.18.78.0/24 { next { hop 10.254.0.2 { } } }",
+		"route 198.18.77.0/24 { next { hop 10.254.0.1 { } } }",
 	} {
 		if !strings.Contains(pipeCfg, want) {
 			t.Errorf("vrfPipeAcrossVRFsConfig missing %q:\n%s", want, pipeCfg)
