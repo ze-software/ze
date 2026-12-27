@@ -6058,7 +6058,7 @@ service {
 | `allow-from` | (none) | client hosts, prefixes and `@group` references |
 | `deny-from` | (none) | refused sources. The longest match wins and a tie denies access |
 | `mode` | `forward` | the only mode |
-| `forward server <ip>`, `port`, `source-address`, `source-listener` | port `53` | upstream resolvers, at most 8, tried in order; each requires `source-address` (`<ip>`, `auto`, or `listener`) or mutually exclusive `source-listener <name>` |
+| `forward server <ip>`, `port`, `network-instance`, `source-address`, `source-listener` | port `53`, `network-instance default` | upstream resolvers, at most 8, tried in order; each binds via `network-instance` and requires `source-address` (`<ip>`, `auto`, or `listener`) or mutually exclusive `source-listener <name>` scoped to that same `network-instance` |
 | `cache size`, `max-ttl`, `max-negative-ttl` | `100000`, `86400`, `3600` | entries per cache, and TTL caps in seconds |
 | `timeout` | `10` | seconds for one whole resolution, 1-60 |
 | `limit outstanding`, `per-client-rate` | `2048`, `0` | resolutions in flight, and queries per second per source (0 for none) |
@@ -6094,6 +6094,7 @@ environment {
 | `slew-threshold` | uint32 | `128` | Largest offset, in milliseconds, that Ze corrects gradually. Ze steps the clock for a larger one. Range: 0-1000. `0` always steps. |
 | `server <name>.address` | string | (none) | NTP server hostname or IP address. No built-in NTP server is contacted by default; tab completion offers `pool.ntp.org` with a comment. Configured servers take priority over DHCP option 42 servers, and `ze doctor`'s `doctor-clock-skew` check queries only configured `environment ntp server` entries (even when `enabled false`), contacting nobody when none is configured. |
 | `server <name>.source-address` | `auto` or IP address | (required) | Outbound source address for NTP queries to this server. |
+| `server <name>.network-instance` | string | `default` | Network instance whose VRF device sends NTP queries to this server (`SO_BINDTODEVICE` without falling back to `default`). Determines which instance owns `source-address` and any link-local `%<iface>` zone in `address`. |
 
 NTP responses are validated and timestamps outside years 2020-2100 are
 rejected. `max-step` is checked before `settimeofday`; responses whose clock
@@ -6254,6 +6255,13 @@ so an unprivileged developer host keeps its clock and the QEMU guest
 
 <!-- source: internal/plugins/ntp/yang/ze-ntp-conf.yang -- NTP config schema -->
 <!-- source: internal/plugins/ntp/ntp.go -- parseNTPConfig, doSync -->
+<!-- source: internal/plugins/ntp/register_server_zone.go -- serverZoneUses, serverZoneInInstanceUses -->
+
+For servers in a named `network-instance`, `vrffollow` cancels in-flight queries
+when the VRF device disappears, raises `doctor-listener-instance-device` while
+the device is absent, and wakes the sync worker immediately when the device
+appears or is recreated.
+<!-- source: internal/plugins/ntp/vrf_follow.go -- syncWorker.vrfQueryContext, vrfFollowEntry.waitingReport -->
 
 To check the client, use `show system ntp` for the synchronization state and
 `show system ntp peers` for each server. See
@@ -6832,7 +6840,14 @@ Services that bind their own listeners (`service dns-resolver`,
 `environment mcp`, and `l2tp auth radius`) also accept `source-address listener`
 to send from their single non-wildcard listener binding address of the target
 family, or a mutually exclusive `source-listener <name>` when multiple listeners
-match. Outbound-only services accept `<ip | auto>` only.
+match. Outbound-only services accept `<ip | auto>` only. Nine outbound
+management clients (`RADIUS login`, `TACACS+`, `Router DNS`, `LAN DNS resolver`,
+`NTP`, `RPKI/RTR`, `BMP`, `Syslog`, and `IRR (whois)`) also accept
+`network-instance <name>` (default `"default"`) to bind outbound sockets to that
+VRF's device (`SO_BINDTODEVICE`) without falling back to `default`, validating
+`source-address` (`SupportsNetworkInstance`), any link-local target zone, and
+(`service dns-resolver forward server` only) `source-address listener` /
+`source-listener` strictly within that instance.
 
 At `ze start`, a server entry with a missing or unusable source stays in the
 configuration closed and is not contacted (reported in logs and `ze doctor`

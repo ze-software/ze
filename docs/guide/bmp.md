@@ -32,7 +32,10 @@ web, looking glass). Sender config lives under `bgp { bmp { ... } }`.
 The BMP receiver runs in the default instance only. Outbound BMP sender
 collectors default to the `"default"` instance, or name a `network-instance`
 whose VRF device dials that collector without falling back to the default
-router if the device is absent. Each collector entry requires
+router if the device is absent. When a named VRF device is missing or recreated,
+`vrffollow` tears down active sender collector sessions on that instance, raises
+`doctor-listener-instance-device` while waiting, and wakes and reconnects
+immediately once the VRF device returns. Each collector entry requires
 `source-address`: an IP address on the router, or `auto` to let the operating
 system choose (`0.0.0.0` and `::` are refused). Ze refuses a receiver `ip` that
 only an interface of a named [network instance](network-instances.md) has, and
@@ -45,6 +48,8 @@ name and the address, without dialing from another address. `ze doctor` probes
 each collector from its written `source-address` and `network-instance` and reports a missing or
 invalid source without sending a probe.
 <!-- source: internal/component/bgp/plugins/bmp/register.go -- init -->
+<!-- source: internal/component/bgp/plugins/bmp/vrf_follow.go -- reconcileVRFFollower -->
+<!-- source: internal/core/vrffollow/report.go -- ReportWaiting, CodeListenerInstanceDevice -->
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
 
 ### Receiver

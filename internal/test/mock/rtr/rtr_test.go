@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,4 +166,30 @@ func rtrMockQueryForTest(t *testing.T, address string) uint32 {
 		t.Fatalf("second PDU type %d, want End of Data", eod[1])
 	}
 	return binary.BigEndian.Uint32(eod[8:12])
+}
+
+// VALIDATES: rtrMockCache.logConn records accepted client IPs to connLog without blocking queries.
+// PREVENTS: silent loss of client source IP visibility in VRF RTR functional tests.
+func TestRTRMockConnLog(t *testing.T) {
+	t.Parallel()
+	ln, err := rtrMockListen(netip.MustParseAddrPort("127.0.0.1:0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	connLog := filepath.Join(t.TempDir(), "rtr-conn.log")
+	cache := &rtrMockCache{serial: 11, refresh: 60, retry: 10, connLog: connLog}
+	go rtrMockServe(ln, cache)
+
+	if serial := rtrMockQueryForTest(t, ln.Addr().String()); serial != 11 {
+		t.Fatalf("End of Data serial = %d, want 11", serial)
+	}
+	data, err := os.ReadFile(connLog) //nolint:gosec // temp dir path created by test
+	if err != nil {
+		t.Fatalf("read connLog: %v", err)
+	}
+	if !strings.Contains(string(data), "CONN FROM 127.0.0.1\n") {
+		t.Fatalf("connLog = %q, want CONN FROM 127.0.0.1", string(data))
+	}
 }

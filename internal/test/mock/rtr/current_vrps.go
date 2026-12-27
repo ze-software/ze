@@ -79,8 +79,14 @@ func rtrMockFileQuery(conn io.Writer, cache *rtrMockCache, version, pduType uint
 		}
 		vrps = nil // An unchanged serial has an empty delta, never a full-set merge.
 	}
-	snapshot := *cache
-	snapshot.serial = serial
-	snapshot.vrps = vrps
+	snapshot := rtrMockCache{
+		vrps:        vrps,
+		aspas:       cache.aspas,
+		serial:      serial,
+		refresh:     cache.refresh,
+		retry:       cache.retry,
+		syncRelease: cache.syncRelease,
+		vrpFile:     cache.vrpFile,
+	}
 	return rtrMockSendResponse(conn, &snapshot, version)
 }

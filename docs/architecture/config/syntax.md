@@ -1638,10 +1638,22 @@ setting, the interface and its instance:
 
 A feature that runs in a named instance is judged the other way round: a BFD
 `single-hop-session` with `network-instance red`, or a static route of `red`, is refused on an
-interface outside `red`.
+interface outside `red`. The same per-instance check applies to outbound management clients
+that carry `network-instance` (RADIUS, TACACS+, NTP, syslog, `system name-server`,
+`system irr`, `dns-resolver forward`, RPKI `cache-server`, and BMP sender `collector`): when
+`network-instance` is omitted or `default`, local `source-address` values and `%<iface>`
+link-local zones must belong to `default`; when `network-instance` names a VRF, both
+`source-address` (`SourceAddressRegistration.SupportsNetworkInstance`), any `%<iface>`
+link-local zone on `system log syslog host`, `environment ntp server`, or
+`bgp rpki cache-server`, and (`dns-resolver forward` only) `source-address listener` /
+`source-listener` must belong to that instance.
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse.InInstance, ValidateInterfaceUses -->
-- An interface that the address of a server names after a `%`, such as `eth0` in
-  `system log syslog host "[fe80::1%eth0]"`, or after `%25` in a URL.
+<!-- source: internal/component/config/source_address.go -- SourceAddressRegistration.SupportsNetworkInstance -->
+<!-- source: internal/component/config/register_syslog_zone.go -- syslogZoneUses, syslogZoneInInstanceUses -->
+<!-- source: internal/plugins/ntp/register_server_zone.go -- serverZoneUses, serverZoneInInstanceUses -->
+<!-- source: internal/component/bgp/plugins/rpki/register_cache_zone.go -- cacheZoneUses, cacheZoneInInstanceUses -->
+- An interface that a default-instance server address names after a `%` (when its
+  entry has no named `network-instance`), or after `%25` in a URL.
 
 Every entry of a `ze:listener` list that uses `zt:listener` has the leaf
 `network-instance`, for example `environment ssh server oob network-instance mgmt`. A

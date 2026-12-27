@@ -73,6 +73,18 @@ bgp {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
+Set `network-instance <name>` under `system { irr { ... } }` (default `"default"`)
+when the IRR whois server is reached through a named VRF. Ze checks
+`system irr source-address` against that instance (`SupportsNetworkInstance`)
+and binds outbound whois TCP connections to that instance's VRF device via
+`SO_BINDTODEVICE` without falling back to `default` if the device is absent.
+The stored prefix datasets are shared across every consumer, including BGP
+peers in named network instances (`bgp-filter-irr`); `system peeringdb` stays
+in the default instance.
+<!-- source: internal/plugins/irr/yang/ze-irr-conf.yang -- system irr network-instance -->
+<!-- source: internal/plugins/irr/register.go -- init -->
+<!-- source: internal/component/resolve/irr/client.go -- IRR.SetNetworkInstance -->
+
 The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides `show rib bgp | adj-rib-in` so you can verify which routes passed. By default, Adj-RIB-In sees peer state changes and incoming UPDATEs, including the separate `bgp:update-filtered` events for filtered routes from route server clients. No per-peer bus settings are required.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/register.go -- adjRIBInBusReceives -->
 

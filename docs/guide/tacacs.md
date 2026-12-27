@@ -46,6 +46,7 @@ system {
 | `tacacs.server <ip>.port` | uint16 | 49 | TCP |
 | `tacacs.server <ip>.key` | string (`ze:sensitive`) | required | Shared secret. A configuration with a server that has no key is refused |
 | `tacacs.server <ip>.source-address` | ip-address \| `auto` | required | Local source IP for outbound TACACS+ TCP to this server, or `auto` to let the kernel choose. `0.0.0.0` and `::` are refused; use `auto` instead. At `ze start`, a server without a usable source stays in the config and is never contacted |
+| `tacacs.server <ip>.network-instance` | string | `default` | Network instance whose VRF device connects to this server (`SO_BINDTODEVICE` without falling back to `default`). Determines which instance owns `source-address` |
 | `tacacs.timeout` | uint16 (1-300) | 5 | Per-server connection timeout in seconds |
 | `tacacs.authorization` | boolean | false | Enable per-command TACACS+ authorization |
 | `tacacs.strict-fallback` | boolean | false | Deny authorization when TACACS+ is unavailable instead of falling back to local RBAC |
@@ -54,6 +55,8 @@ system {
 | `tacacs-profile <N>.login-service` | leafref | none | Optional `system authorization login-service` set restricting which doors this privilege level can use |
 
 <!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- system.authentication.tacacs -->
+<!-- source: internal/component/tacacs/config.go -- ExtractConfig, normalizeNetworkInstance -->
+<!-- source: internal/component/tacacs/register_interface_use.go -- init -->
 
 Enabling authorization or accounting requires at least one server. A selected
 capability with no destination is refused at build, rather than silently omitted.
@@ -464,9 +467,13 @@ local bcrypt user accepted the credentials.
 - **Shared secrets** are sensitive data. A committed configuration holds them as
   `$9$` values, which are obfuscated, not encrypted.
   `ze config dump --strip-private` replaces secrets with `/* SECRET-DATA */`.
-- **VRF**: SSH and TACACS+ work in the default [network instance](network-instances.md)
-  only. A TACACS+ server must be reachable from there. `source-address` sets the source
-  IP address only.
+- **VRF**: Both SSH listeners and TACACS+ servers support `network-instance` (default
+  `"default"`). A TACACS+ server entry with a named `network-instance` binds its
+  TCP socket to that VRF's device via `SO_BINDTODEVICE` without falling back to
+  `default`; when the VRF device is absent, that server counts as unreachable and
+  fails over to the next configured server, including servers in other network
+  instances. `source-address` is validated against that server's
+  `network-instance`.
   <!-- source: internal/component/tacacs/client.go -- TacacsClient.dialContext -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
 - **Operational tooling**: `ze tacacs show <config>` probes every TACACS+ server the config names from that server's configured `source-address` and reports whether it answers, with no daemon running. Runtime `ze show aaa accounting` counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.

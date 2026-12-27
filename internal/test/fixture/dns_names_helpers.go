@@ -386,20 +386,28 @@ func runDNSTCPSink(ctx context.Context, args []string, stdout, stderr io.Writer,
 // --- 3. dns/udp-sink ---
 
 type dnsUDPSink struct {
-	log *helperLogWriter
-	wg  sync.WaitGroup
+	log       *helperLogWriter
+	logRemote bool
+	wg        sync.WaitGroup
 }
 
 func (s *dnsUDPSink) readLoop(conn net.PacketConn) {
 	defer s.wg.Done()
 	buf := make([]byte, helperUDPBufBytes)
 	for {
-		n, _, err := conn.ReadFrom(buf)
+		n, remote, err := conn.ReadFrom(buf)
 		if err != nil {
 			return
 		}
 		payload := strings.TrimRight(string(buf[:n]), "\r\n")
 		var tb textbuf.Buffer
+		if s.logRemote && remote != nil {
+			remoteIP := remote.String()
+			if ap, parseErr := netip.ParseAddrPort(remoteIP); parseErr == nil {
+				remoteIP = ap.Addr().Unmap().String()
+			}
+			tb.Str("FROM ").Str(remoteIP).Byte(' ')
+		}
 		tb.Str(payload).Byte('\n')
 		s.log.writeLine(tb.String())
 	}
@@ -416,6 +424,7 @@ func runDNSUDPSink(ctx context.Context, args []string, stdout, stderr io.Writer,
 	flags.SetOutput(stderr)
 	listen := flags.String("listen", "", "UDP host:port to bind")
 	logFile := flags.String("log-file", "", "optional file to append datagram lines to")
+	logRemote := flags.Bool("log-remote", false, "prefix logged lines with FROM <remoteIP>")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -434,7 +443,10 @@ func runDNSUDPSink(ctx context.Context, args []string, stdout, stderr io.Writer,
 		return fmt.Errorf("dns/udp-sink: parse bound addr %q: %w", conn.LocalAddr(), err)
 	}
 
-	sink := &dnsUDPSink{log: &helperLogWriter{stdout: stdout, logPath: *logFile}}
+	sink := &dnsUDPSink{
+		log:       &helperLogWriter{stdout: stdout, logPath: *logFile},
+		logRemote: *logRemote,
+	}
 	sink.wg.Add(1)
 	go sink.readLoop(conn)
 
@@ -456,6 +468,8 @@ type dnsCheckFileOptions struct {
 	nonEmpty    string
 	tarGlob     string
 	tarMember   string
+	afterMarker string
+	inOrder     bool
 	contains    []string
 	notContains []string
 }
@@ -472,6 +486,8 @@ func runDNSCheckFile(ctx context.Context, args []string, stdout, stderr io.Write
 	awaitSec := flags.Int("await", 0, "maximum seconds to poll until checks pass")
 	tarGlob := flags.String("tar-glob", "", "glob matching a .tar.gz archive in CWD")
 	tarMember := flags.String("tar-member", "", "member name inside the archive matched by --tar-glob")
+	afterMarker := flags.String("after", "", "only evaluate content after the last occurrence of this marker")
+	inOrder := flags.Bool("in-order", false, "require --contains substrings to appear strictly in argument order")
 	var contains stringSliceFlag
 	var notContains stringSliceFlag
 	flags.Var(&contains, "contains", "substring that must appear in the checked content (repeatable)")
@@ -485,6 +501,8 @@ func runDNSCheckFile(ctx context.Context, args []string, stdout, stderr io.Write
 		nonEmpty:    *nonEmpty,
 		tarGlob:     *tarGlob,
 		tarMember:   *tarMember,
+		afterMarker: *afterMarker,
+		inOrder:     *inOrder,
 		contains:    contains,
 		notContains: notContains,
 	}
@@ -559,10 +577,16 @@ func evaluateCheckFile(opts dnsCheckFileOptions) (string, bool, error) {
 		emitContent = true
 	}
 
-	for _, needle := range opts.contains {
-		if !strings.Contains(content, needle) {
-			return "", false, fmt.Errorf("dns/check-file: content does not contain %q", needle)
+	if opts.afterMarker != "" {
+		idx := strings.LastIndex(content, opts.afterMarker)
+		if idx < 0 {
+			return "", false, fmt.Errorf("dns/check-file: --after marker %q not found", opts.afterMarker)
 		}
+		content = content[idx+len(opts.afterMarker):]
+	}
+
+	if err := checkContains(content, opts.contains, opts.inOrder); err != nil {
+		return "", false, err
 	}
 	for _, needle := range opts.notContains {
 		if strings.Contains(content, needle) {
@@ -570,6 +594,29 @@ func evaluateCheckFile(opts dnsCheckFileOptions) (string, bool, error) {
 		}
 	}
 	return content, emitContent, nil
+}
+
+func checkContains(content string, needles []string, inOrder bool) error {
+	if !inOrder {
+		for _, needle := range needles {
+			if !strings.Contains(content, needle) {
+				return fmt.Errorf("dns/check-file: content does not contain %q", needle)
+			}
+		}
+		return nil
+	}
+	searchFrom := 0
+	for _, needle := range needles {
+		rel := strings.Index(content[searchFrom:], needle)
+		if rel < 0 {
+			if !strings.Contains(content, needle) {
+				return fmt.Errorf("dns/check-file: content does not contain %q", needle)
+			}
+			return fmt.Errorf("dns/check-file: %q does not appear after previous --contains substring", needle)
+		}
+		searchFrom += rel + len(needle)
+	}
+	return nil
 }
 
 func readTarGzMember(globPattern, memberName string) ([]byte, error) {

@@ -292,7 +292,7 @@ ignored and the read continues until the attempt's deadline. On TCP the stream
 carries one reply, so a mismatch fails the exchange and the next upstream is
 tried.
 
-<!-- source: internal/plugins/dnsresolver/forward.go -- exchange, exchangeWire, replyMatches -->
+<!-- source: internal/plugins/dnsresolver/forward.go -- exchangeInDevice, exchangeWireInDevice, replyMatches -->
 <!-- test: internal/plugins/dnsresolver/forward_test.go -- TestReplyMatching -->
 
 ## The work budget
@@ -510,7 +510,7 @@ port, and hide both. The upstream
 probe sends the query the resolver itself sends, through the same exchange, and
 any reply counts, whatever its RCODE.
 
-<!-- source: internal/plugins/dnsresolver/doctor.go -- doctorChecks, listenerDiagnostics, upstreamDiagnostics, probeUpstream -->
+<!-- source: internal/plugins/dnsresolver/doctor.go -- doctorChecks, listenerDiagnostics, upstreamDiagnostics, probeUpstreamInDevice -->
 <!-- source: internal/plugins/dnsresolver/register.go -- RegisterListenerProtocols, RegisterListenerFreebind -->
 <!-- source: internal/plugins/dnsresolver/doctor.go -- probeBindable -->
 <!-- source: internal/component/doctor/checks_listener.go -- probeListener, bindProbe -->

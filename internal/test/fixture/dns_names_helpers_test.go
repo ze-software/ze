@@ -184,6 +184,7 @@ func TestDNSUDPSinkFixture(t *testing.T) {
 		doneCh <- runDNSUDPSink(ctx, []string{
 			"--listen", testLoopbackEphemeral,
 			"--log-file", logPath,
+			"--log-remote",
 		}, &stdout, &stderr, func(ap netip.AddrPort) { boundCh <- ap })
 	}
 	go runner()
@@ -209,6 +210,7 @@ func TestDNSUDPSinkFixture(t *testing.T) {
 
 	if err := runDNSCheckFile(ctx, []string{
 		"--non-empty", logPath,
+		"--contains", "FROM 127.0.0.1 ",
 		"--contains", "ze test syslog line",
 		"--await", "3",
 	}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
@@ -274,6 +276,37 @@ func TestDNSCheckFileFixture(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "origin: configured") {
 		t.Errorf("tar member stdout missing contents: %q", out.String())
+	}
+
+	orderedPath := filepath.Join(dir, "ordered.log")
+	if err := os.WriteFile(orderedPath, []byte("seq3 before\nMARK\nseq1\nseq2\nseq3\n"), 0o600); err != nil {
+		t.Fatalf("write ordered file: %v", err)
+	}
+	if err := runDNSCheckFile(context.Background(), []string{
+		"--non-empty", orderedPath,
+		"--after", "MARK",
+		"--in-order",
+		"--contains", "seq1",
+		"--contains", "seq2",
+		"--contains", "seq3",
+	}, &out, &errBuf); err != nil {
+		t.Fatalf("--after/--in-order failed: %v", err)
+	}
+	if err := runDNSCheckFile(context.Background(), []string{
+		"--non-empty", orderedPath,
+		"--after", "MARK",
+		"--in-order",
+		"--contains", "seq2",
+		"--contains", "seq1",
+	}, &out, &errBuf); err == nil {
+		t.Error("--in-order unexpectedly accepted reversed order")
+	}
+	if err := runDNSCheckFile(context.Background(), []string{
+		"--non-empty", orderedPath,
+		"--after", "MISSING_MARK",
+		"--contains", "seq1",
+	}, &out, &errBuf); err == nil {
+		t.Error("--after unexpectedly succeeded when marker missing")
 	}
 }
 

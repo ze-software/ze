@@ -59,6 +59,7 @@ system {
 | `radius.server <ip>.key` | string, length 1..max (`ze:sensitive`) | required | Shared secret. Ze writes it as a `$9$` value, which is reversible obfuscation (see [Operational notes](#operational-notes)). RFC 2865 §3 forbids an empty secret, so a zero-length key is refused at config load and the RADIUS backend is not built |
 | `radius.server <ip>.require-message-authenticator` | boolean | `true` | Discard an answer from this server that carries no Message-Authenticator. Set `false` only for a server that cannot sign its answers |
 | `radius.server <ip>.source-address` | ipv4-address or `auto` | required | Local IPv4 source address for outbound RADIUS UDP to this server, or `auto` to let the OS choose. An explicit address is sent as `NAS-IP-Address`; `auto` sends `NAS-Identifier` alone. Unspecified (`0.0.0.0`), IPv6, and `listener` are refused |
+| `radius.server <ip>.network-instance` | string | `default` | Network instance whose VRF device sends packets to this server (`SO_BINDTODEVICE` without falling back to `default`). Determines which instance owns `source-address` |
 | `radius.timeout` | uint16 (1-60) | 3 | Per-server request timeout in seconds |
 | `radius.retries` | uint8 (0-10) | 3 | Transmit attempts per server before failover |
 | `radius.auth-method` | enum `pap`, `chap`, `eap-md5`, `eap-mschapv2` | `pap` | Credential the Access-Request carries. `chap` and `eap-md5` need the server to hold the password in cleartext; `eap-mschapv2` needs the NT hash (see below) |
@@ -68,6 +69,7 @@ system {
 
 <!-- source: internal/component/radius/yang/ze-radius-conf.yang -- system.authentication.radius -->
 <!-- source: internal/component/radius/config.go -- ExtractConfig -->
+<!-- source: internal/component/radius/register_interface_use.go -- init -->
 
 ## Authentication flow
 
@@ -202,11 +204,17 @@ columns.
 ## Shared UDP transport
 
 Admin and subscriber RADIUS use the same IPv4 UDP client, which opens one
-`udp4` socket per distinct server `source-address` and keys pending requests by
-socket, server address, and Identifier so an answer matches only the socket that
-sent its request. A server entry whose `source-address` is missing or unusable
+`udp4` socket per distinct `(network-instance, source-address)` pair and keys
+pending requests by socket, server address, and Identifier so an answer matches
+only the socket that sent its request. Admin `system.authentication.radius`
+server entries default to `"default"`, or name a `network-instance` whose VRF
+device binds the socket via `SO_BINDTODEVICE` without falling back to
+`default` when the device is absent; `source-address` is validated against that
+same instance. A server entry whose `source-address` is missing or unusable
 stays in the configured list at startup without opening a socket, is never
-contacted, and is never checked in the background as silent.
+contacted, and is never checked in the background as silent; a server whose
+named VRF device is absent counts as unreachable and fails over to the next
+configured server, including servers in other network instances.
 `Client.Exchange` retries one server, and `Client.SendToServers` tries the
 servers in the [server order](#server-order) until one gives a usable response.
 The request context controls hostname resolution and response waits.
@@ -227,7 +235,7 @@ An Accounting-Request completes only with an authenticated
 Accounting-Response (Code 5) for its pending request. A reply with another
 code is discarded even when its authenticator is valid. The original
 response wait and retry timer remain active.
-<!-- source: internal/component/radius/client.go -- Client.exchange, Client.sendToServers -->
+<!-- source: internal/component/radius/client.go -- Client.exchange, Client.sendToServers, vrfBindError -->
 <!-- source: internal/component/radius/client_write.go -- resolveRequestAddress -->
 <!-- source: internal/component/radius/aaa.go -- radiusBackend.Build -->
 <!-- source: internal/component/l2tp/plugins/authradius/register.go -- activateRadiusConfig, runCoARefreshLoop, resolveCoAServers -->

@@ -17,12 +17,17 @@ caching forwarder that answers recursive queries from customer LANs
 ([LAN DNS resolver guide](../guide/dns-resolver.md)).
 <!-- source: internal/plugins/dnsresolver/server.go -- newResolverServer -->
 The client side shares no configuration and no cache with any of them. On the
-LAN resolver (`service dns-resolver`), each `forward server` entry states
-either `source-address <ip|auto|listener>` or `source-listener <name>` (reusing
-a non-wildcard `service dns-resolver listener` binding IP); at `ze start`, an
-entry without a usable source stays in the configuration, is never contacted,
-and holds the `configured` class under `first-usable` so queries get `SERVFAIL`
-rather than falling back to DHCP-learned servers.
+LAN resolver (`service dns-resolver`), each `forward server` entry accepts an
+optional `network-instance <name>` (default `"default"`), binding forwarded UDP
+and TCP queries to that VRF's device without falling back to `default`, and
+states either `source-address <ip|auto|listener>` or `source-listener <name>`
+(reusing a non-wildcard `service dns-resolver listener` binding IP scoped to
+that same `network-instance`); at `ze start`, an entry without a usable source
+stays in the configuration, is never contacted, and holds the `configured` class
+under `first-usable` so queries get `SERVFAIL` rather than falling back to
+DHCP-learned servers.
+<!-- source: internal/plugins/dnsresolver/config.go -- parseUpstream -->
+<!-- source: internal/plugins/dnsresolver/forward.go -- exchangeInDevice -->
 
 | Feature | Description |
 |---------|-------------|
@@ -79,7 +84,7 @@ refuse nothing: any valid IP address can be entered.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `name-server` | (none) | Static DNS servers (each keyed by `address` with an explicit `source-address`): the `configured` source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and `resolv-conf-path` lists them all when configured off the appliance. |
+| `name-server` | (none) | Static DNS servers (each keyed by `address` with an explicit `source-address` and optional `network-instance`, default `"default"`): the `configured` source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order (binding each entry to its `network-instance` VRF device via `SO_BINDTODEVICE` without falling back to `default`), and `resolv-conf-path` lists them all when configured off the appliance. |
 | `dns-source` | `source [ configured received ]`, `mode first-usable` | The ordered sources of the router's servers and how they combine (next section). |
 | `resolv-conf-path` | `""` (disabled) | Path for `resolv.conf` output written for other programs on non-appliance Linux hosts. Empty disables writing (the default). Set `/etc/resolv.conf` on a standard Linux distribution when Ze should manage it for other programs. Ze itself never reads or uses `resolv.conf`, and writing is compiled out on the appliance. Any non-empty value must be an absolute path in clean form (no `..` or repeated `/`): `ze config validate` and commit refuse it otherwise, and the refusal names the path to write. |
 | `timeout` | 5 | Query timeout in seconds for each server asked (1-60) |
@@ -127,7 +132,12 @@ supplied. So Ze keeps no record for an interface, a PPPoE client or a Router Adv
 of a named instance, and `system dns-source` cannot select one. `show interface pppoe-client`
 still lists the servers of such a client. When an interface joins an instance, the
 commit withdraws its Router Advertisement record. A DHCP record goes when its client
-withdraws it, or when its validity ends.
+withdraws it, or when its validity ends. By contrast, a static `system name-server` entry
+written by the operator accepts `network-instance <name>` (default `"default"`), validating
+its `source-address` against that instance and binding queries to that instance's VRF device
+without falling back to `default`.
+<!-- source: internal/component/config/system/register.go -- init -->
+<!-- source: internal/component/resolve/dns/resolver.go -- Resolver.queryServer -->
 <!-- source: internal/component/iface/ra_rdnss.go -- raRDNSS.handle, raRDNSS.setTargets, raServerList.apply, raRDNSS.withdrawPPPoESession -->
 <!-- source: internal/plugins/iface/dhcp/resolv_linux.go -- serversOfInstance -->
 <!-- test: internal/plugins/iface/dhcp/resolv_instance_linux_test.go TestServersOfMemberNotLeased, TestServersOfMemberWithdrawn -->

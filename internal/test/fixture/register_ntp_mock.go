@@ -9,7 +9,9 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -26,16 +28,21 @@ func init() {
 
 func runNTPMockServer(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("ntp/mock-server", flag.ContinueOnError)
-	port := fs.Int("port", 0, "UDP listen port on 127.0.0.1")
+	bind := fs.String("bind", "127.0.0.1", "UDP bind IP address")
+	port := fs.Int("port", 0, "UDP listen port")
 	offset := fs.Duration("offset", 0, "clock offset added to current host time in NTP replies")
 	logPath := fs.String("log", "", "optional file path to append one line per received NTP request")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	parsedBind, err := netip.ParseAddr(*bind)
+	if err != nil {
+		return fmt.Errorf("parse --bind %q: %w", *bind, err)
+	}
 
 	var lc net.ListenConfig
-	addr := textbuf.StrInt("127.0.0.1:", int64(*port))
-	pc, err := lc.ListenPacket(ctx, "udp4", addr)
+	addr := net.JoinHostPort(parsedBind.Unmap().String(), strconv.Itoa(*port))
+	pc, err := lc.ListenPacket(ctx, "udp", addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)
 	}

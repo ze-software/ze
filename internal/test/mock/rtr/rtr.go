@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/stringsx"
@@ -137,6 +138,7 @@ func Run(args []string) int {
 	// closes once the start file exists, and listens again once the release file exists.
 	outageStart := fs.String("outage-start", "", "close the listener once this file exists")
 	outageRelease := fs.String("outage-release", "", "listen again once this file exists")
+	connLog := fs.String("conn-log", "", "optional file path to append one line per accepted client connection")
 
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), "Usage: le mock rtr [flags]\n\n"+ //nolint:errcheck // help text: a failed terminal write has no one to report to
@@ -198,6 +200,7 @@ func Run(args []string) int {
 		retry:       uint32(*retry),      //nolint:gosec // an interval in seconds fits uint32
 		syncRelease: *syncRelease,
 		vrpFile:     *vrpFile,
+		connLog:     *connLog,
 	}
 
 	ln, err := rtrMockListen(netip.AddrPortFrom(address, uint16(port))) //nolint:gosec // a port flag outside 0-65535 fails to bind
@@ -247,7 +250,7 @@ func rtrMockOutage(ln net.Listener, cache *rtrMockCache, start, release string) 
 }
 
 // rtrMockCache is what the mock answers every query with. Safe for concurrent use: the
-// handlers only read it.
+// handlers only read configuration fields and serialize writes to connLog via connLogMu.
 type rtrMockCache struct {
 	vrps        vrpList
 	aspas       aspaList
@@ -256,6 +259,32 @@ type rtrMockCache struct {
 	retry       uint32
 	syncRelease string
 	vrpFile     string // Optional complete current snapshot; all handlers only read this path.
+	connLog     string
+	connLogMu   sync.Mutex
+}
+
+func (c *rtrMockCache) logConn(remote net.Addr) {
+	if c.connLog == "" {
+		return
+	}
+	if remote == nil {
+		return
+	}
+	remoteIP := remote.String()
+	if ap, err := netip.ParseAddrPort(remoteIP); err == nil {
+		remoteIP = ap.Addr().Unmap().String()
+	}
+	var line textbuf.Buffer
+	line.Str("CONN FROM ").Str(remoteIP).Byte('\n')
+
+	c.connLogMu.Lock()
+	defer c.connLogMu.Unlock()
+	f, err := os.OpenFile(c.connLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // test mock log path from CLI flag
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = f.WriteString(line.String())
 }
 
 func rtrMockListen(addrPort netip.AddrPort) (net.Listener, error) {
@@ -271,6 +300,7 @@ func rtrMockServe(ln net.Listener, cache *rtrMockCache) {
 		if err != nil {
 			return
 		}
+		cache.logConn(conn.RemoteAddr())
 		go rtrMockHandleConn(conn, cache)
 	}
 }

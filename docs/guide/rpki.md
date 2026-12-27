@@ -179,7 +179,10 @@ Multiple cache servers are supported for redundancy. Ze tries them in preference
 RTR `cache-server` connections populate one shared VRP and ASPA cache inside
 the single `bgp-rpki` process. Each `cache-server` defaults to `"default"`, or
 names a `network-instance` whose VRF device dials that cache without falling
-back to the default router if the device is absent. Named
+back to the default router if the device is absent. When a named VRF device is
+missing or recreated, `vrffollow` tears down active RTR sessions on that
+instance, raises `doctor-listener-instance-device` while waiting, and wakes and
+reconnects immediately once the VRF device returns. Named
 [network instances](network-instances.md#bgp-in-a-network-instance) validate their
 own BGP peers against that shared cache without duplicating VRP memory, keeping
 per-instance validation trackers, retention verdicts, and per-peer or per-group
@@ -200,6 +203,8 @@ sending a probe.
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/rpki/register_cache_zone.go -- init -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki_instance.go -- rpkiInstanceState, metricInstanceLabel -->
+<!-- source: internal/component/bgp/plugins/rpki/vrf_follow.go -- startVRFFollower -->
+<!-- source: internal/core/vrffollow/report.go -- ReportWaiting, CodeListenerInstanceDevice -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- SetMetricsRegistry -->
 
 #### Per-peer and per-group actions

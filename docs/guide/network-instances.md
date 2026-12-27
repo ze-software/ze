@@ -7,10 +7,13 @@ same addresses.
 
 Every router has the instance `default`. You do not configure it, and every interface that
 no instance lists is in it. All seven remote management services (SSH, web, looking glass,
-gRPC, gNMI, MCP, and Prometheus) can listen in named network instances, BFD can run
-sessions in another instance, and static routes, IS-IS, OSPF, and unicast BGP can run
-inside named instances. Default-only services (REST, bus hub, DNS, DHCP, TFTP) and
-outbound connections still run in `default`.
+gRPC, gNMI, MCP, and Prometheus) can listen in named network instances, outbound
+management clients (RADIUS, TACACS+, NTP, syslog, `system name-server`, `system irr`,
+`dns-resolver forward`, RPKI `cache-server`, and BMP sender `collector`) bind to named
+instances via `network-instance`, BFD can run sessions in another instance, and static
+routes, IS-IS, OSPF, and unicast BGP can run inside named instances. Default-only services
+(REST, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners, `l2tp`, BMP receiver, DHCP,
+and TFTP) still run in `default`.
 
 Network instances need Linux with VRF support and the `kernel` backend.
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
@@ -61,7 +64,8 @@ network {
 | `isis` | [IS-IS](isis.md#is-is-in-a-network-instance) (Level 1 and Level 2, IPv4 and IPv6) inside the instance |
 | `ospf` | [OSPF](ospf.md#ospf-in-a-network-instance) (OSPFv2 and OSPFv3, including single-hop BFD) inside the instance |
 | `bgp` | Unicast [BGP](#bgp-in-a-network-instance) (`ipv4/unicast` and `ipv6/unicast`, filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, and Graceful Restart) inside the instance |
-| `redistribute` | The [redistribution rules](redistribution.md#rules-in-a-network-instance) of the instance, such as `destination bgp { import static; }`, `destination ospf { import static; }`, or `destination isis { import static; }` |
+| `redistribute` | The [redistribution rules](redistribution.md#rules-in-a-network-instance) of the instance, such as `destination bgp { import static; }`, `destination ospf { import kernel; }`, or `destination isis { import static; }` |
+| `import` | Cross-instance [route leaking](#cross-instance-route-leaking), such as `from default { ipv4 { filters [ ALLOW ]; final deny; } }` |
 
 After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
 `eth2`. A packet to a network that `red` has no route for gets the answer "unreachable". It
@@ -407,7 +411,12 @@ apply with a reload, so use `commit confirmed` for this change every time.
   `bgp-filter-path-asn`, `bgp-filter-family`, `bgp-rpki-decorator`, `bgp-aigp`, and
   capability plugins).
 - [Policy routing](policy-routing.md#interfaces-of-a-network-instance). A policy names the
-  interfaces, and its next hop is on a network of the same instance.
+  interfaces, its next hop is on a network of the same instance, or its action steers into
+  another instance with `then { network-instance <name>; accept|continue; }`.
+- [Static routes `next-table`](static-routes.md#next-table-lookup-across-instances) pointing
+  into another instance (`default` or a named instance).
+- Cross-instance [route leaking](#cross-instance-route-leaking) (`import { from <instance> ... }`),
+  plus per-instance `redistribute` importing `kernel` routes from that instance's own table.
 - A [cross-connect](configuration.md#join-two-network-instances) to another instance.
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
   the tunnel itself runs over the default instance.
@@ -420,6 +429,30 @@ apply with a reload, so use `commit confirmed` for this change every time.
   [Network instance of a listener](configuration.md#network-instance-of-a-listener).
 <!-- source: internal/core/selfcert/selfcert.go -- WebCertHostsInInstance, LoadOrGenerateCertInInstance -->
 <!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners -->
+- Outbound management clients (`system authentication radius server`,
+  `system authentication tacacs server`, `environment ntp server`,
+  `system log syslog host`, `system name-server`, `system irr`,
+  `service dns-resolver forward server`, `bgp rpki cache-server`, and
+  `bgp bmp sender collector`) with `network-instance red` (omitted or `default`
+  uses the default instance): each binds its outbound socket to the VRF device
+  of `red` via `SO_BINDTODEVICE` without falling back to `default` when that
+  device is absent. Local `source-address` values, link-local `%<iface>` target
+  zones, and (`dns-resolver forward` only) `source-address listener` /
+  `source-listener` must belong to that same `network-instance`. When the VRF
+  device is absent or recreated, `vrffollow` tears down active NTP, RPKI, and
+  BMP sender sessions, raises `doctor-listener-instance-device` while waiting,
+  and wakes immediately on device return; remote syslog collectors buffer log
+  lines in chronological order in `LogRing` (`SyslogPendingDevice` /
+  `doctor-log-syslog-pending`) and flush on `vrffollow` wake; and RADIUS and
+  TACACS+ count an absent VRF device as an unreachable server so failover across
+  servers and instances keeps working.
+<!-- source: internal/component/config/source_address.go -- SourceAddressRegistration.SupportsNetworkInstance, ResolveListenerSourceInInstance -->
+<!-- source: internal/core/vrffollow/report.go -- ReportWaiting, CodeListenerInstanceDevice -->
+<!-- source: internal/core/slogutil/syslog.go -- SyslogPendingDevice, syslogDispatcher.wakeInstance -->
+<!-- source: cmd/ze/hub/log_syslog_pending.go -- syncSyslogPendingReports -->
+<!-- source: internal/plugins/ntp/vrf_follow.go -- syncWorker.vrfQueryContext -->
+<!-- source: internal/component/bgp/plugins/rpki/vrf_follow.go -- startVRFFollower -->
+<!-- source: internal/component/bgp/plugins/bmp/vrf_follow.go -- reconcileVRFFollower -->
 - An external plugin or ExaBGP script pinned to a declared instance through
   `bus { endpoint <name> { network-instance red; external { ... } } }`: the
   daemon delivers only `red` events (with `network-instance` omitted so
@@ -450,19 +483,70 @@ bus {
 <!-- source: internal/component/iface/instance_config.go -- instanceMembers -->
 <!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces -->
 
+## Cross-instance route leaking
+
+Two instances stay isolated until you explicitly leak routes between them or steer traffic with
+`static ... next-table` or `policy route ... then { network-instance <name>; }`. Configure
+cross-instance imports under `network { instance <name> { import { ... } } }` to leak into a named
+instance, or under `network { import { ... } }` to leak into `default`:
+
+```ze
+network {
+    import {
+        from red {
+            ipv4 {
+                filters [ FROM-RED ];
+                final deny;
+            }
+        }
+    }
+    instance red {
+        table 1001;
+        import {
+            from default {
+                ipv4;
+                ipv6 {
+                    filters [ DEFAULT-V6 ];
+                    final deny;
+                }
+            }
+        }
+    }
+}
+```
+
+- Routes in `default` and named instances carry per-family `ipv4` and `ipv6` import containers. An
+  empty family container (`ipv4;`) imports all routes of that family without filtering; naming
+  `filters` requires an explicit `final accept` or `final deny`.
+- Cross-instance leaking is direct only (`source -> target`). Routes already leaked from one
+  instance are never re-leaked into a third instance (`default -> red -> blue` is blocked).
+- When both source and target run BGP, BGP-to-BGP leaking shares pooled BGP path attributes
+  zero-copy inside `bgp-rib` and stamps the source table on the target Loc-RIB path. Non-BGP
+  protocols (and BGP into instances without BGP) leak through the `redistribute` orchestrator as
+  non-redistributable `vrf-leak` entries preserving source administrative distance.
+- Naming an unknown instance or self-importing (`from red` inside `red`) is refused at validation
+  and commit time.
+<!-- source: internal/component/config/redistribute/yang/ze-instance-import-conf.yang -- grouping instance-import -->
+<!-- source: internal/component/config/redistribute/instance_import.go -- ExtractInstanceImportRules -->
+<!-- source: internal/plugins/redistribute/instance_import.go -- leakManager -->
+<!-- source: internal/component/bgp/plugins/rib/rib_leak.go -- vrfLeakStore -->
+<!-- source: internal/plugins/kernel/kernel.go -- applyConfiguredTables -->
+<!-- source: internal/plugins/static/validate.go -- resolveAndValidateNextTables -->
+<!-- source: internal/plugins/policyroute/placement.go -- placePolicies -->
+
 ## What runs in the default instance only
 
 - Non-unicast BGP families (`l2vpn/evpn`, VPNv4/VPNv6, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, SR Policy), default-only BGP plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), and router-global `bgp as-notation`
 - LDP, RSVP-TE and VRRP
 - IS-IS `filter import`, SRv6 locator publication (`locator-origin`), and BGP-LS export
 - OSPF `filter import`, Segment Routing (`segment-routing` and `fast-reroute mode ti-lfa`), opaque consumers (`opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`), `ldp-sync`, and OSPFv3 `ipsec`
-- default-only services: the REST API, `bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`,
-  the BMP receiver, DHCP, and TFTP (and loopback-bound listeners — `127.0.0.1`, `::1`,
-  `web insecure true`, or `mcp` without `bind-remote true` — because Ze gives a VRF device
-  no loopback address)
-- the connections that the router makes itself, such as those to RADIUS, TACACS+, NTP,
-  syslog, RPKI cache servers (the shared VRP/ASPA cache still validates peers in every named
-  instance), BMP and flow collectors
+- default-only services: the REST API, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners
+  (outbound `forward server` queries can bind a named instance), `l2tp`, the BMP receiver,
+  DHCP, and TFTP (and loopback-bound listeners — `127.0.0.1`, `::1`, `web insecure true`, or
+  `mcp` without `bind-remote true` — because Ze gives a VRF device no loopback address)
+- other outbound clients without `network-instance`, such as `flow-export` collectors,
+  `system peeringdb`, `system rir delegation-source`, `system update-check`, `system archive`,
+  `policy address-group` URLs, `ddos flowtriq`, `container registry`, and `environment mcp oauth`
 - IPsec, and the outer packets of a tunnel
 - your own [`routing rule`](policy-routing.md#standalone-routing-rules-routing-rule) entries.
   Use a policy route for an interface of an instance
@@ -487,14 +571,15 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |
 | A service, default-instance BGP peer, or default-only protocol that uses an interface of a named instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it. Configure the peer inside `network { instance <name> { bgp { ... } } }` instead |
+| An outbound management client (`RADIUS`, `TACACS+`, `NTP`, `syslog`, `system name-server`, `system irr`, `dns-resolver forward`, `RPKI cache-server`, or `BMP sender collector`) whose `source-address`, `%<iface>` link-local target zone, or `source-listener` belongs to a different `network-instance` | Every outbound connection must originate from and target interfaces within its own configured `network-instance` |
 | A non-unicast family (`l2vpn/evpn`, FlowSpec, VPNv4/VPNv6, and others), a default-only plugin (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, or a missing `router-id` inside `network { instance <name> { bgp { ... } } }` | Named-instance BGP supports `ipv4/unicast`, `ipv6/unicast`, filters, AIGP, and VRF-capable plugins (plus external endpoints pinned to that instance), and requires its own `router-id`. Each refusal prints the exact `delete` or `set` fix |
 | A commit that deletes an interface address bound by a BGP peer in that instance | The peer's local address would disappear from its instance. Remove the peer or change its `local ip` (both can happen in one commit) |
 | A listener entry with `network-instance` for a default-only service (`bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`, BMP receiver, REST), or a loopback-bound listener in a named instance (`127.0.0.1`, `::1`, `web insecure true`, or `mcp` without `bind-remote true`) | Only the seven VRF-capable management services (SSH, web, looking glass, gRPC, gNMI, MCP, Prometheus) can listen in a named instance, and Ze gives a VRF device no loopback address. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
 | A commit that opens a management listener in an instance whose Linux device does not exist | Nobody could reach that listener |
 | A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
-| A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
+| A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance without `next-table` handling. Use `next-table blue` to redirect the lookup cleanly (requires Ze's kernel on Linux), or join two instances with a [cross-connect](configuration.md#join-two-network-instances) |
 | A `redistribute` rule of an instance whose destination has no block in that instance | A rule gives routes only to a protocol that runs in the same instance. See [Rules in a network instance](redistribution.md#rules-in-a-network-instance) |
-| A `redistribute` rule of an instance that imports another source than `connected`, `static`, `isis`, `ospf`, `bgp`, `ebgp`, or `ibgp` | The other sources have routes in the default instance only |
+| A `redistribute` rule of an instance that imports another source than `connected`, `static`, `kernel`, `isis`, `ospf`, `bgp`, `ebgp`, or `ibgp` | The other sources have routes in the default instance only |
 | An `isis` circuit or `ospf` interface in a named instance naming an interface outside that instance, or a top-level `isis`/`ospf` block naming a VRF master device | IS-IS and OSPF open sockets strictly on interfaces belonging to their own instance |
 | Default-only OSPF extensions (`segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`, `ldp-sync`, OSPFv3 `ipsec`) inside a named instance | MPLS label spaces, opaque consumers, LDP, and OSPFv3 XFRM IPsec stay in the default instance |
 | `ipv4 dhcp` or `ipv6 dhcpv6` on an interface of the instance | The DHCP client works in the default instance only |

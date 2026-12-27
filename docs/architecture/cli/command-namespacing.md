@@ -148,13 +148,17 @@ root outright.
 
 ### Why the shipped CLI isn't `router`-rooted, and what VRF changes
 
-Most routing protocols of Ze that remain default-only (non-unicast BGP
-families, BMP, and firewall rules) still run in the default instance only,
-while all seven remote management services (SSH, web, looking glass, gRPC,
-gNMI, MCP, and Prometheus) can listen in named network instances, BFD can run
-single-hop sessions in a named one, and IS-IS, OSPF, and unicast BGP run
-inside named network instances (`network { instance <name> { isis | ospf | bgp } }`)
-within single VRF-aware processes (Option B2).
+Most routing protocols and services of Ze that remain default-only (non-unicast
+BGP families, the BMP receiver, firewall rules, and default-only services such
+as REST, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners, DHCP, TFTP,
+and L2TP) still run in the default instance only, while all seven remote
+management services (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus)
+can listen in named network instances, outbound management clients (RADIUS,
+TACACS+, NTP, syslog, `system name-server`, `system irr`, `dns-resolver forward`,
+RPKI `cache-server`, and BMP sender `collector`) bind to named instances via
+`network-instance`, BFD can run single-hop sessions in a named one, and IS-IS,
+OSPF, and unicast BGP run inside named network instances (`network { instance
+<name> { isis | ospf | bgp } }`) within single VRF-aware processes (Option B2).
 An instance-rooted namespace (`show router ...`) would still tax the single-
 instance default path with verbosity on every command, so the default instance
 keeps the bare object-rooted form (`show route`, `show bgp peer`, `show isis neighbor`, `show ospf neighbor`) while
@@ -163,6 +167,7 @@ named instances use the instance-first prefix (`show network instance <name>
 <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
 <!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
 <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
+<!-- source: internal/component/config/source_address.go -- SourceAddressRegistration.SupportsNetworkInstance -->
 
 VRF / network-instance support is designed in
 [`plan/post-release/features/spec-vrf-0-umbrella.md`](../../../plan/post-release/features/spec-vrf-0-umbrella.md) (agreed
@@ -252,7 +257,12 @@ configured server registers the interface that the server address names, `eth0` 
 `fe80::1%eth0`, and `ServerInterfaceUse` reads it from an address, a host with a
 port or a URL. `InterfaceUse.InInstance` lists the interfaces that a feature uses
 in a named instance, and the check refuses one that is outside it, or that is the name
-of an instance, its own included. A static route
+of an instance, its own included. Outbound management clients that take `network-instance`
+(RADIUS, TACACS+, NTP, syslog, `system name-server`, `system irr`, `dns-resolver forward`,
+RPKI `cache-server`, and BMP sender `collector`) split both their local `source-address`
+(`SourceAddressRegistration.SupportsNetworkInstance`) and any link-local `%<iface>` target
+zone into `Values` for `default` and `InInstance` for named instances, so a local address
+or link-local zone must belong to the client entry's own `network-instance`. A static route
 uses both: `Values` for the default instance, `InInstance` for the `static` block of
 each named one. A feature that
 sends packets out of the interface it names, as a static route does, sets

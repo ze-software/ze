@@ -177,7 +177,7 @@ enabled simultaneously:
 | `stderr` | `stderr { enabled true; color auto; }` | Standard error (enabled by default). `color` is `auto`, `true`, or `false` (`NO_COLOR`, `TERM=dumb`, and `ze.log.color` / `--color` / `--no-color` override). |
 | `stdout` | `stdout { enabled false; color auto; }` | Standard output (disabled by default). Independent color mode from `stderr`. |
 | `kmsg` | `kmsg { enabled false; }` | Linux `/dev/kmsg` kernel log. Falls back to `stderr` with a warning if `/dev/kmsg` cannot be opened for writing. |
-| `syslog` | `syslog { enabled true; ... }` | Local syslog daemon (`local;`), one or more Unix sockets (`socket "/dev/log";`), and one or more remote UDP collectors (`host <addr> { port 514; source-address <ip \| auto>; facility ...; }`). |
+| `syslog` | `syslog { enabled true; ... }` | Local syslog daemon (`local;`), one or more Unix sockets (`socket "/dev/log";`), and one or more remote UDP collectors (`host <addr> { port 514; source-address <ip \| auto>; facility ...; network-instance <name>; }`). |
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system log outputs -->
 <!-- source: internal/core/slogutil/system_config.go -- ApplySystemLogConfig, dynamicOutputHandler -->
 <!-- source: internal/core/slogutil/slogutil.go -- createHandler, openKmsg -->
@@ -218,19 +218,27 @@ system {
 ```
 
 Every `syslog host` entry requires an explicit `source-address` (an IP address
-or `auto`). `local` and `socket` entries need no `source-address`. Remote
-syslog hostnames resolve strictly through Ze's shared DNS client
+or `auto`) and accepts an optional `network-instance` (default `"default"`).
+`local` and `socket` entries need neither. When `network-instance` names a VRF,
+Ze binds the collector's UDP socket to that VRF's device via `SO_BINDTODEVICE`
+without falling back to `default`, and validates both `source-address` and any
+link-local `%<iface>` zone in the collector address against that instance.
+Remote syslog hostnames resolve strictly through Ze's shared DNS client
 (`network/source.LookupHost` and `network/source.DialUDPContext`), never
-through `/etc/resolv.conf`. An unreachable or unresolved syslog host never
-stops `ze start`: records accumulate in the bounded `LogRing` (evicting
-`debug`/`info` before `warn`/`err` faults under `max-entries` and
+through `/etc/resolv.conf`. An unreachable, unresolved, or device-less syslog
+host never stops `ze start`: records accumulate in the bounded `LogRing`
+(evicting `debug`/`info` before `warn`/`err` faults under `max-entries` and
 `max-memory`), raise `doctor-log-syslog-pending` on the report bus and in
-`ze show doctor` naming the host, whether it awaits DNS or connection, the
-buffered count, and the `system name-server` fix when no DNS server is
-configured or learned, and flush in chronological order with exponential
-backoff once the collector resolves and connects (automatically clearing
-`doctor-log-syslog-pending`).
-<!-- source: internal/core/slogutil/syslog.go -- dialSyslogUDPConn, PendingSyslogTargets, WakePendingSyslogDNS -->
+`ze show doctor` naming the host, whether it awaits DNS, a missing
+`network-instance` device (`SyslogPendingDevice`), or connection, the buffered
+count, and the `system name-server` or missing-device fix, and flush in
+chronological order with exponential backoff once the collector resolves, its
+VRF device arrives (`vrffollow` / `WakePendingSyslogInstance`), and the socket
+connects (automatically clearing `doctor-log-syslog-pending`).
+<!-- source: internal/core/slogutil/syslog.go -- dialSyslogUDPConn, dialSyslogUDPConnInDeviceWith, PendingSyslogTargets, WakePendingSyslogDNS, WakePendingSyslogInstance, SyslogPendingDevice -->
+<!-- source: internal/component/config/register_syslog_zone.go -- syslogZoneUses, syslogZoneInInstanceUses -->
+<!-- source: internal/core/network/register_syslog_vrf.go -- init -->
+<!-- source: cmd/ze/hub/listener_follow.go -- registerSyslogVRFFollower -->
 <!-- source: cmd/ze/hub/log_syslog_pending.go -- syncSyslogPendingReports, checkLogSyslogPending -->
 
 For early-boot `crashlog` and single-destination bootstrap overrides before
