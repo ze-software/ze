@@ -370,7 +370,7 @@ func (l *bgpLab) proveVPPVRF() error {
 		bgpStep{
 			name: "Phase 1b: ze-fib-vpp (0x10) overrides lcp-rt-dynamic (0x11) inside VPP table 1001",
 			act: func() error {
-				return l.ip(l.ze, joined("route replace ", vrfPriorityNet, " via ", bgpNeighbor4, " dev ", bgpPort, " table ", "1001", " metric 50"))
+				return l.ip(l.ze, joined("route replace ", vrfPriorityNet, " via ", bgpNeighbor4, " dev ", bgpPort, " table ", "1001", " proto 186 metric 50"))
 			},
 			states: []bgpState{
 				l.vppTableRouteWins(vrfRedTable, vrfPriorityNet, fibSourceVPP),
