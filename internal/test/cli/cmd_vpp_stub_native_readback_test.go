@@ -360,12 +360,21 @@ func vppStubNativeExchange(t *testing.T, state *vppStubState, requests ...vppStu
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(frame) < 6 {
-			t.Fatalf("short reply frame: %d", len(frame))
+		msgID := binary.BigEndian.Uint16(frame)
+		headerLen := state.requestHeader(msgID)
+		if len(frame) < headerLen {
+			t.Fatalf("short reply frame: %d < %d", len(frame), headerLen)
+		}
+		var ctxID uint32
+		switch headerLen {
+		case 10:
+			ctxID = binary.BigEndian.Uint32(frame[6:10])
+		case 6:
+			ctxID = binary.BigEndian.Uint32(frame[2:6])
 		}
 		frames = append(frames, vppStubNativeFrame{
-			name:    state.names[binary.BigEndian.Uint16(frame)],
-			context: binary.BigEndian.Uint32(frame[2:6]), body: frame[6:],
+			name:    state.names[msgID],
+			context: ctxID, body: frame[headerLen:],
 		})
 	}
 }

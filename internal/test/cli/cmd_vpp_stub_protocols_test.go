@@ -37,6 +37,7 @@ import (
 	"go.fd.io/govpp/binapi/vrrp"
 	"go.fd.io/govpp/binapi/vxlan"
 	"go.fd.io/govpp/binapi/wireguard"
+	"go.fd.io/govpp/codec"
 
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/feature"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/pppoe"
@@ -219,6 +220,28 @@ func TestVPPStubTunnelsWireguardTrafficNAT44Protocols(t *testing.T) {
 	}
 	if !featOn.IsEnabled || featOff.IsEnabled {
 		t.Fatalf("feature transition = (%v -> %v), want (true -> false)", featOn.IsEnabled, featOff.IsEnabled)
+	}
+	encodedFeat, err := featOn.Marshal(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawFeat, err := state.reply("feature_is_enabled_reply", 35, encodedFeat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotCtx, err := codec.DefaultCodec.DecodeMsgContext(rawFeat, featOn.GetMessageType())
+	if err != nil {
+		t.Fatalf("decode feature_is_enabled_reply context: %v", err)
+	}
+	if gotCtx != 35 {
+		t.Fatalf("feature_is_enabled_reply decoded context = %d, want 35", gotCtx)
+	}
+	var decodedFeat feature.FeatureIsEnabledReply
+	if err := codec.DefaultCodec.DecodeMsg(rawFeat, &decodedFeat); err != nil {
+		t.Fatalf("decode feature_is_enabled_reply via govpp codec: %v", err)
+	}
+	if !decodedFeat.IsEnabled {
+		t.Fatalf("decoded feature_is_enabled_reply.IsEnabled = false, want true")
 	}
 	var staleOut policer.PolicerOutputReply
 	if err := staleOut.Unmarshal(trafFrames[8].body); err != nil {

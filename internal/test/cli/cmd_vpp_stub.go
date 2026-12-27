@@ -473,12 +473,7 @@ func (state *vppStubState) reply(name string, context uint32, body []byte) ([]by
 	var offset int
 	switch message.kind {
 	case api.RequestMessage:
-		if name == "feature_is_enabled_reply" {
-			// Generated feature_is_enabled_reply declares RequestMessage despite being a 6-byte reply.
-			offset = 6
-		} else {
-			offset = 10
-		}
+		offset = 10
 	case api.ReplyMessage, api.EventMessage:
 		offset = 6
 	case api.OtherMessage:
