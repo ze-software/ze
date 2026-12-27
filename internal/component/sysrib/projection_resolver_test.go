@@ -50,7 +50,7 @@ func TestSelectedProjectionResolverParity(t *testing.T) {
 				reader := resolver.rib
 				got := resolver.Resolve(root)
 				want := ResolvedNH{DirectNH: terminal.Prefix.Addr().Next(), Interface: "terminal0", Metric: 105, Resolved: true}
-				if got != want {
+				if !got.Equal(want) {
 					t.Fatalf("%T resolution: got %+v, want %+v", reader, got, want)
 				}
 				metric := resolver.IGPMetric(root)

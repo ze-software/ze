@@ -178,9 +178,10 @@ func (s *sysRIB) ldpLabelForNextHop(prefix netip.Prefix, nextHop netip.Addr) (ui
 }
 
 // applyLabelBindings mutates s.ldpBindings for every batch in batches, then
-// re-evaluates each affected programmed prefix present in s.best through
-// fibStateChange and returns the resulting forwarding changes grouped by
-// family.
+// re-evaluates each affected programmed prefix present in s.best (and any
+// transitively dependent routes, such as VRF L3VPN routes resolving via table
+// 254) through fibStateChange / cascadeRecompute, returning the resulting
+// forwarding changes grouped by family.
 //
 // Safe for concurrent use. Caller MUST NOT hold s.mu.
 func (s *sysRIB) applyLabelBindings(batches []mplsfib.LabelBindingBatch) map[family.Family][]outgoingChange {
@@ -198,8 +199,10 @@ func (s *sysRIB) applyLabelBindings(batches []mplsfib.LabelBindingBatch) map[fam
 	}
 
 	changesByFamily := make(map[family.Family][]outgoingChange)
+	seen := make(map[prefixKey]bool, len(affected))
 	for fec := range affected {
 		key := prefixKey{table: networkinstance.DefaultTableID, family: familyForPrefix(fec), prefix: fec}
+		seen[key] = true
 		route := s.best[key]
 		if route == nil {
 			continue
@@ -219,6 +222,35 @@ func (s *sysRIB) applyLabelBindings(batches []mplsfib.LabelBindingBatch) map[fam
 			changesByFamily[key.family] = append(changesByFamily[key.family], *change)
 		}
 	}
+
+	if r := s.resolvers.Load(); r != nil {
+		var workList []prefixKey
+		addDependents := func(hop trackedHop) {
+			for _, dep := range r.dependents(hop) {
+				depKey := prefixKey{table: dep.table, family: familyForPrefix(dep.prefix), prefix: dep.prefix}
+				if !seen[depKey] {
+					seen[depKey] = true
+					workList = append(workList, depKey)
+				}
+			}
+		}
+		for fec := range affected {
+			for _, hop := range r.covered(networkinstance.DefaultTableID, fec, nil) {
+				addDependents(hop)
+			}
+		}
+		for len(workList) > 0 {
+			depKey := workList[0]
+			workList = workList[1:]
+			if change := s.cascadeRecompute(depKey); change != nil {
+				changesByFamily[depKey.family] = append(changesByFamily[depKey.family], *change)
+			}
+			for _, hop := range r.covered(depKey.table, depKey.prefix, nil) {
+				addDependents(hop)
+			}
+		}
+	}
+
 	return changesByFamily
 }
 

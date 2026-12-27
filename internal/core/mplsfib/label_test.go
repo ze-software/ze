@@ -3,6 +3,7 @@ package mplsfib
 
 import (
 	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -223,5 +224,87 @@ func TestValidateEntryRefusesTableZeroPush(t *testing.T) {
 				t.Fatalf("ValidateEntry(%+v) = %v, want nil", tc.entry, err)
 			}
 		})
+	}
+}
+
+// VALIDATES: spec-vrf-8a AC-4 -- OpPop accepts ActionAdd and ActionRemove for
+// TableID {0, 254, 1000, 1999} when NextHop is invalid (and TableID 0 with a
+// valid PHP NextHop), while refusing OpPop with TableID != 0 + valid NextHop,
+// invalid TableIDs {7, 999, 2000, 0x5a000001}, in-labels > MaxLabel, out-labels
+// on add, and OpSwap with any nonzero TableID.
+// PREVENTS: VRF egress OpPop entries being rejected by mplsfib or leaking into
+// invalid tables or next-hop-addressed pops.
+func TestValidateEntryKeyVRFPop(t *testing.T) {
+	v4NH := netip.MustParseAddr("192.0.2.1")
+	v6NH := netip.MustParseAddr("2001:db8::1")
+
+	for _, action := range []Action{ActionAdd, ActionRemove} {
+		for _, tableID := range []uint32{0, 254, 1000, 1999} {
+			entry := Entry{Action: action, Op: OpPop, InLabel: 80000, TableID: tableID}
+			if err := ValidateEntry(&entry); err != nil {
+				t.Errorf("ValidateEntry(action=%d, OpPop, TableID=%d) = %v, want nil", action, tableID, err)
+			}
+		}
+
+		// PHP OpPop with TableID == 0 and a valid NextHop remains accepted.
+		phpEntry := Entry{Action: action, Op: OpPop, InLabel: 80000, TableID: 0, NextHop: v4NH}
+		if err := ValidateEntry(&phpEntry); err != nil {
+			t.Errorf("ValidateEntry(action=%d, OpPop, TableID=0, NextHop=%s) = %v, want nil", action, v4NH, err)
+		}
+
+		// Nonzero TableID with a valid NextHop is refused.
+		for _, nh := range []netip.Addr{v4NH, v6NH} {
+			for _, tableID := range []uint32{254, 1000} {
+				entry := Entry{Action: action, Op: OpPop, InLabel: 80000, TableID: tableID, NextHop: nh}
+				err := ValidateEntry(&entry)
+				if err == nil {
+					t.Errorf("ValidateEntry(action=%d, OpPop, TableID=%d, NextHop=%s) accepted, want refusal", action, tableID, nh)
+					continue
+				}
+				if !strings.Contains(err.Error(), "no next-hop") {
+					t.Errorf("ValidateEntry(action=%d, OpPop, TableID=%d, NextHop=%s) = %v, want error naming no next-hop", action, tableID, nh, err)
+				}
+			}
+		}
+
+		// Invalid route tables for OpPop are refused.
+		for _, badTable := range []uint32{7, 999, 2000, 0x5a000001} {
+			entry := Entry{Action: action, Op: OpPop, InLabel: 80000, TableID: badTable}
+			if err := ValidateEntry(&entry); err == nil {
+				t.Errorf("ValidateEntry(action=%d, OpPop, TableID=%d) accepted, want refusal", action, badTable)
+			}
+		}
+
+		// InLabel > MaxLabel is refused even for valid VRF TableID.
+		badLabel := Entry{Action: action, Op: OpPop, InLabel: MaxLabel + 1, TableID: 1000}
+		if err := ValidateEntry(&badLabel); err == nil {
+			t.Errorf("ValidateEntry(action=%d, OpPop, InLabel=MaxLabel+1, TableID=1000) accepted, want refusal", action)
+		}
+
+		// OpSwap still refuses every nonzero TableID.
+		for _, tableID := range []uint32{7, 254, 1000, 1999, 0x5a000001} {
+			swapEntry := Entry{
+				Action:    action,
+				Op:        OpSwap,
+				InLabel:   80000,
+				TableID:   tableID,
+				OutLabels: []uint32{90000},
+				NextHop:   v4NH,
+			}
+			err := ValidateEntry(&swapEntry)
+			if err == nil {
+				t.Errorf("ValidateEntry(action=%d, OpSwap, TableID=%d) accepted, want refusal", action, tableID)
+				continue
+			}
+			if !strings.Contains(err.Error(), "swap requires table zero") {
+				t.Errorf("ValidateEntry(action=%d, OpSwap, TableID=%d) = %v, want swap requires table zero", action, tableID, err)
+			}
+		}
+	}
+
+	// OpPop add with VRF TableID and non-empty OutLabels is still refused.
+	withOut := Entry{Action: ActionAdd, Op: OpPop, InLabel: 80000, TableID: 1000, OutLabels: []uint32{200}}
+	if err := ValidateEntry(&withOut); err == nil {
+		t.Errorf("ValidateEntry(OpPop, TableID=1000, OutLabels=[200]) accepted, want refusal")
 	}
 }

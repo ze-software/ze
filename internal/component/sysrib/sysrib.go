@@ -22,6 +22,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
@@ -667,15 +668,18 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollectResolved(key.table, protocols, best, r)), fibProved
 	}
 
-	path, reachable := resolveMember(routePath(best, best.nextHop), key.table, r)
-	if reachable {
-		return s.fibChange(key, best, path, s.ecmpCollectResolved(key.table, protocols, best, r)), fibProved
+	path, status := resolveMemberChecked(routePath(best, best.nextHop), key.table, r, s.ldpLabelForNextHop)
+	if status == resolveOK {
+		return s.fibChange(key, best, path, s.ecmpCollectResolvedWithLDP(key.table, protocols, best, r, s.ldpLabelForNextHop)), fibProved
 	}
 
-	// The winner's gateway is unreachable, so an equal-cost member that still
-	// resolves carries the prefix.
-	paths := finishECMP(s.ecmpCollectResolved(key.table, protocols, best, r), programmedTarget)
+	// The winner's gateway is unreachable (or exceeded MaxLabelStack), so an
+	// equal-cost member that still resolves carries the prefix.
+	paths := finishECMP(s.ecmpCollectResolvedWithLDP(key.table, protocols, best, r, s.ldpLabelForNextHop), programmedTarget)
 	if len(paths) == 0 {
+		if status == resolveStackOverflow {
+			return outgoingChange{}, fibForbidden
+		}
 		// The resolver covers nothing for this prefix. The entry is the group
 		// SELECTION over the producers' own targets, which is what Ze programs
 		// for a prefix it has never resolved, and what a replay must hand back
@@ -830,6 +834,10 @@ func (s *sysRIB) fibInstall(key prefixKey, entry outgoingChange, verdict fibVerd
 //
 // REQUIRES: the caller holds s.mu.
 func (s *sysRIB) ecmpCollectResolved(table uint32, protocols map[string]*protocolRoute, winner *protocolRoute, r *nhResolvers) []forwardingPath {
+	return s.ecmpCollectResolvedWithLDP(table, protocols, winner, r, nil)
+}
+
+func (s *sysRIB) ecmpCollectResolvedWithLDP(table uint32, protocols map[string]*protocolRoute, winner *protocolRoute, r *nhResolvers, ldpLookup func(netip.Prefix, netip.Addr) (uint32, bool)) []forwardingPath {
 	var paths []forwardingPath
 	for _, route := range protocols {
 		if route == winner {
@@ -844,7 +852,7 @@ func (s *sysRIB) ecmpCollectResolved(table uint32, protocols map[string]*protoco
 		if !s.fibPermitted(route.protocol) {
 			continue
 		}
-		path, reachable := resolveECMPMember(memberPath(route, route.nextHop, route.nextHopInterface, route.nextHopWeight, route.nextHopOnLink), table, r)
+		path, reachable := resolveECMPMemberWithLDP(memberPath(route, route.nextHop, route.nextHopInterface, route.nextHopWeight, route.nextHopOnLink), table, r, ldpLookup)
 		if !reachable {
 			continue
 		}
@@ -864,7 +872,7 @@ func (s *sysRIB) ecmpCollectResolved(table uint32, protocols map[string]*protoco
 		if !s.fibPermitted(siblingProtocol(winner, i)) {
 			continue
 		}
-		path, reachable := resolveECMPMember(siblingPath(winner, i), table, r)
+		path, reachable := resolveECMPMemberWithLDP(siblingPath(winner, i), table, r, ldpLookup)
 		if !reachable {
 			continue
 		}
@@ -874,46 +882,84 @@ func (s *sysRIB) ecmpCollectResolved(table uint32, protocols map[string]*protoco
 	return paths
 }
 
-// resolveECMPMember requires the member's own SID to resolve as well as its
-// gateway. A surviving gateway cannot carry a promoted SID that reaches
+// resolveECMPMemberWithLDP requires the member's own SID to resolve as well as
+// its gateway. A surviving gateway cannot carry a promoted SID that reaches
 // nothing. The SID is resolved in the main table, as srv6SIDResolvable does for
 // the route's own. SID dependencies remain tracked so a cover can restore the
 // member.
-func resolveECMPMember(path forwardingPath, table uint32, r *nhResolvers) (forwardingPath, bool) {
+func resolveECMPMemberWithLDP(path forwardingPath, table uint32, r *nhResolvers, ldpLookup func(netip.Prefix, netip.Addr) (uint32, bool)) (forwardingPath, bool) {
 	if path.srv6SID.IsValid() {
 		if !r.held(networkinstance.DefaultTableID).Resolve(path.srv6SID).Resolved {
 			return forwardingPath{}, false
 		}
 	}
-	return resolveMember(path, table, r)
+	return resolveMemberWithLDP(path, table, r, ldpLookup)
 }
 
-// resolveMember resolves one multipath member's gateway to the directly-reachable
-// address the FIB programs, and reports whether the member is usable. The
-// gateway is looked up in the table the path names for it, or in table, the
-// route's own, when the path names none.
+type resolveStatus uint8
+
+const (
+	resolveUnreachable resolveStatus = iota
+	resolveOK
+	resolveStackOverflow
+)
+
+// resolveMemberWithLDP resolves one multipath member's gateway to the
+// directly-reachable address the FIB programs, and reports whether the member
+// is usable. The gateway is looked up in the table the path names for it, or
+// in table, the route's own, when the path names none.
 //
-// A member named by a DEVICE alone is already direct: there is no address to
-// look up, so it is kept as it stands. Running it through the resolver would
-// report it unreachable and drop it, which is how a device-only next-hop
-// disappears from a group that names both kinds.
-func resolveMember(path forwardingPath, table uint32, r *nhResolvers) (forwardingPath, bool) {
+// A member named by a DEVICE alone or by a next-hop table redirect is already
+// direct: there is no gateway address to look up, so it is kept as it stands.
+// Running it through the resolver would report it unreachable and drop it, which
+// is how a device-only or next-table next-hop disappears from a group.
+func resolveMemberWithLDP(path forwardingPath, table uint32, r *nhResolvers, ldpLookup func(netip.Prefix, netip.Addr) (uint32, bool)) (forwardingPath, bool) {
+	resolved, status := resolveMemberChecked(path, table, r, ldpLookup)
+	return resolved, status == resolveOK
+}
+
+func crossTableL3VPNTransport(path forwardingPath, routeTable, gwTable uint32) bool {
+	return len(path.Labels) > 0 && routeTable != gwTable && gwTable == networkinstance.DefaultTableID
+}
+
+func resolveMemberChecked(path forwardingPath, table uint32, r *nhResolvers, ldpLookup func(netip.Prefix, netip.Addr) (uint32, bool)) (forwardingPath, resolveStatus) {
 	if !path.NextHop.IsValid() {
-		return path, path.Interface != ""
+		if path.Interface != "" {
+			return path, resolveOK
+		}
+		return path, resolveUnreachable
 	}
 	if path.OnLink {
-		return path, true
+		return path, resolveOK
 	}
-	resolved := r.of(gatewayTable(table, path.NextHopTableID)).Resolve(path.NextHop)
+	gt := gatewayTable(table, path.NextHopTableID)
+	var resolved ResolvedNH
+	if crossTableL3VPNTransport(path, table, gt) {
+		resolved = r.of(gt).ResolveWithTransport(path.NextHop, ldpLookup)
+	} else {
+		resolved = r.of(gt).Resolve(path.NextHop)
+	}
 	if !resolved.Resolved {
-		return forwardingPath{}, false
+		return forwardingPath{}, resolveUnreachable
+	}
+	if crossTableL3VPNTransport(path, table, gt) && len(resolved.TransportLabels) > 0 {
+		vpnLabels := imposedLabels(path.Labels)
+		stacked := make([]uint32, 0, len(resolved.TransportLabels)+len(vpnLabels))
+		stacked = append(stacked, resolved.TransportLabels...)
+		stacked = append(stacked, vpnLabels...)
+		if len(stacked) > mplsfib.MaxLabelStack {
+			logger().Warn("sysrib: stacked MPLS label depth exceeds limit, dropping unusable path",
+				"code", routeViewDoctorCode, "table", table, "next_hop", path.NextHop, "stack_len", len(stacked), "max", mplsfib.MaxLabelStack)
+			return forwardingPath{}, resolveStackOverflow
+		}
+		path.Labels = stacked
 	}
 	path.NextHop = resolved.DirectNH
 	if path.Interface == "" {
 		path.Interface = resolved.Interface
 	}
 	path.OnLink = resolved.OnLink
-	return path, true
+	return path, resolveOK
 }
 
 // cascadeChanges re-evaluates every prefix that depends on the given NHs and

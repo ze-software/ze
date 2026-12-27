@@ -33,11 +33,13 @@ const labelImplicitNull = 3
 // whose traffic gets the label stack imposed) and has no InLabel. A reader
 // hands it across no pointer into its own state.
 //
-// TableID is the IP routing table a push entry's FEC is in, by the number the
-// data plane gives it: the kernel's main table is 254, VPP's default is 0. A
-// reader MUST set it on every push row, 0 included, because one FEC can have a
-// row in several tables. It is nil on a swap or pop row: a label is looked up
-// in the label table, which is no IP routing table.
+// TableID is the IP routing table a push entry's FEC is in or a VRF pop
+// terminates into, by the number the data plane gives it: the kernel's main
+// table is 254 (VRF tables 1000..1999), VPP's default is 0. A reader MUST set
+// it on every push row, 0 included, because one FEC can have a row in several
+// tables. It is nil on a default-table swap or pop row (whose lookup stays in
+// the global label / default IP table), and set on a VRF pop row to the
+// target VRF IP routing table.
 type ForwardingEntry struct {
 	InLabel   int     `json:"in-label,omitempty"`
 	FEC       string  `json:"fec,omitempty"`

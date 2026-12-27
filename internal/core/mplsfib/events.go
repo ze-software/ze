@@ -81,10 +81,11 @@ type Entry struct {
 	// packet's network layer protocol." fib-kernel ignores it on a swap or a
 	// pop.
 	FEC netip.Prefix
-	// TableID isolates a private push forwarding context: nonzero installs a
-	// private table selected by an equal packet mark. Zero is refused for
-	// OpPush (table-0 IP pushes flow through sysrib) and required for
-	// in-label-keyed swap/pop entries.
+	// TableID isolates a private push forwarding context (nonzero installs a
+	// private table selected by an equal packet mark) or names the target IP
+	// routing table for an unaddressed egress OpPop (254 for the main table, or
+	// a VRF table 1000..1999). Zero is refused for OpPush (table-0 IP pushes
+	// flow through sysrib) and required for OpSwap.
 	TableID uint32
 
 	// OutLabels is the outgoing label stack for push/swap. Empty for pop. An

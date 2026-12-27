@@ -9,6 +9,8 @@ package mplsfib
 import (
 	"errors"
 	"fmt"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // MaxLabel is the largest label value a label stack entry can carry.
@@ -85,11 +87,13 @@ func ValidateEntry(e *Entry) error {
 	}
 }
 
-// validateEntryKey judges what identifies an entry: a swap or pop is keyed by
-// its incoming label in the one label space, so it carries no table and a
-// label within 20 bits. A push is keyed by its FEC and a nonzero private table
-// (such as an RSVP-TE facility-backup context); table-0 IP pushes flow through
-// sysrib rather than (mpls-fib, entry).
+// validateEntryKey judges what identifies an entry: a swap is keyed by its
+// incoming label in the global label space, so it requires table zero and a
+// label within 20 bits. A pop carries a 20-bit incoming label and either table
+// zero (default lookup) or, with no next-hop, a valid IP route table (254 or a
+// VRF table 1000..1999) for VRF termination. A push is keyed by its FEC and a
+// nonzero private table (such as an RSVP-TE facility-backup context); table-0 IP
+// pushes flow through sysrib rather than (mpls-fib, entry).
 func validateEntryKey(e *Entry) error {
 	switch e.Op {
 	case OpPush:
@@ -97,12 +101,26 @@ func validateEntryKey(e *Entry) error {
 			return errors.New("mpls-fib: table-0 push is refused; table-0 MPLS pushes flow through sysrib")
 		}
 		return nil
-	case OpSwap, OpPop:
+	case OpSwap:
 		if e.TableID != 0 {
-			return errors.New("mpls-fib: swap/pop require table zero")
+			return errors.New("mpls-fib: swap requires table zero")
 		}
 		if e.InLabel > MaxLabel {
 			return fmt.Errorf("mpls-fib: in-label %d exceeds 20 bits", e.InLabel)
+		}
+		return nil
+	case OpPop:
+		if e.InLabel > MaxLabel {
+			return fmt.Errorf("mpls-fib: in-label %d exceeds 20 bits", e.InLabel)
+		}
+		if e.TableID == 0 {
+			return nil
+		}
+		if e.NextHop.IsValid() {
+			return errors.New("mpls-fib: pop with table requires no next-hop")
+		}
+		if err := networkinstance.ValidateRouteTable(e.TableID); err != nil {
+			return fmt.Errorf("mpls-fib: pop table %d invalid: %w", e.TableID, err)
 		}
 		return nil
 	case OpUnspecified:

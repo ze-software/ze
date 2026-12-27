@@ -95,7 +95,7 @@ func TestSelectedProjectionOnLinkParity(t *testing.T) {
 	}
 	want := ResolvedNH{DirectNH: entry.Path.NextHop, Interface: "adjacency0", OnLink: true, Metric: 7, Resolved: true}
 	for _, reader := range []igpcost.Reader{local, projection} {
-		if got := newNHResolver(reader).Resolve(netip.MustParseAddr("192.0.2.1")); got != want {
+		if got := newNHResolver(reader).Resolve(netip.MustParseAddr("192.0.2.1")); !got.Equal(want) {
 			t.Fatalf("%T got %+v, want %+v", reader, got, want)
 		}
 	}
@@ -127,7 +127,7 @@ func TestSelectedProjectionWholeBatchBeforeResolution(t *testing.T) {
 		t.Fatalf("changed keys: %v", keys)
 	}
 	want := ResolvedNH{DirectNH: terminal.Prefix.Addr().Next(), Interface: "new0", Metric: 111, Resolved: true}
-	if got := resolver.Resolve(netip.MustParseAddr("192.0.2.1")); got != want {
+	if got := resolver.Resolve(netip.MustParseAddr("192.0.2.1")); !got.Equal(want) {
 		t.Fatalf("batch result %+v, want %+v", got, want)
 	}
 	if _, _, found := projection.LPM(familyForPrefix(old.Prefix), old.Prefix.Addr()); found {
