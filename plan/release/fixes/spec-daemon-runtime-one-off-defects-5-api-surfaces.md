@@ -27,29 +27,29 @@ Fix four external-API-surface defects, verified open at HEAD on 2026-11-26 and r
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/system.md` - platform contracts, one command registry behind every interface
+- [x] `ai/doors/system.md` - platform contracts, one command registry behind every interface
   → Constraint: MCP derives its tools from the command registry at call time; the fix sorts what the derivation reads and hardcodes no tool.
-- [ ] `internal/component/mcp/README.md` & `internal/component/lg/README.md` - MCP and Looking Glass subsystem boundaries, primary design docs, and test placement
+- [x] `internal/component/mcp/README.md` & `internal/component/lg/README.md` - MCP and Looking Glass subsystem boundaries, primary design docs, and test placement
   → Constraint: MCP and the looking glass are thin adapters; LG `.ci` tests stay in `test/plugin/` because they drive a real `bgp-rib`.
-- [ ] `docs/architecture/mcp/overview.md` - Streamable HTTP transport, tool derivation, caching
+- [x] `docs/architecture/mcp/overview.md` - Streamable HTTP transport, tool derivation, caching
   → Constraint: the `2026-07-28` profile is the only one accepted; header validation answers `-32020` and stays unchanged.
-- [ ] `docs/guide/mcp/overview.md` - MCP tool auto-generation from command registry
+- [x] `docs/guide/mcp/overview.md` - MCP tool auto-generation from command registry
   → Constraint: no operator-visible MCP option changes.
-- [ ] `docs/architecture/api/commands.md` - command registry, pipe list schema, `## Design decisions`
+- [x] `docs/architecture/api/commands.md` - command registry, pipe list schema, `## Design decisions`
   → Constraint: the pipe list parameter of every derived tool is preserved; only its serialization order is made stable.
-- [ ] `docs/architecture/api/birdwatcher-compat.md` - LG JSON contract and BMP-LG route keys
+- [x] `docs/architecture/api/birdwatcher-compat.md` - LG JSON contract and BMP-LG route keys
   → Constraint: any LG fix found by reproducing the seven tests keeps the birdwatcher envelope and keys of this normative page.
-- [ ] `docs/architecture/core-design.md` - `## Design decisions`, the rows of 2026-11-26 and 2026-11-29 that ze always starts and that only the essential services hold the boot
+- [x] `docs/architecture/core-design.md` - `## Design decisions`, the rows of 2026-11-26 and 2026-11-29 that ze always starts and that only the essential services hold the boot
   → Constraint: MCP is an additional service; a readiness change keeps `startMCPServer`'s non-fatal disable (logged, `nil` handle) and never makes `ze start` exit or wait on MCP.
 
 ## Current Behavior (MANDATORY)
 
-Re-verified at the source at HEAD on 2026-12-27 (no test was run in this design-refresh phase; reproduction is Implementation Step 1):
+Re-verified at the source at HEAD on 2026-12-27 (and fixed/verified in `c902afa801` + closure runs):
 
-- [ ] `internal/component/mcp/tools.go`, `internal/component/mcp/streamable_tools.go`, & `internal/component/mcp/tools_determinism_test.go` - `allTools` (L233) calls `s.cfg.Commands()`, `groupCommands(infos)` (L172) and `generateTools`; `groupCommands` sorts its groups and actions (L256, L263, L271) but builds them from Go maps, and `addYANGParams` (L533) appends `requiredParams` in parameter-slice order without sorting `required`. `tools_determinism_test.go` currently has `TestToolOrderDeterministic` (generation-level JSON check on `orderProbeCommands`) and `TestToolsListOrderStableAcrossRequests` (which checks tool names across requests, not full JSON bytes or YANG parameter slices). `ze_execute` is a handcrafted tool, so `tools/list` omits it only when `allTools` returns an error (`command metadata unavailable`, or a `generateTools` failure), never by leaving it out of a successful list.
-- [ ] `cmd/ze/hub/command_meta.go` - `buildParamMeta` (L299) ranges over the `wireToPaths` map (L307) and the `pathToWire` map (L332) to build its result; `buildCommandMeta` (L150) sorts `infos` by name, while `test/plugin/mcp-tools-list-deterministic-order.ci` failed after that sort landed (`695447fec7`).
-- [ ] `cmd/ze/hub/service_mcp.go` & `test/plugin/mcp-header-mismatch-rejected.ci` - the test runs `wait-tool ze_execute` (L28) against `ze --mcp $PORT -` without waiting on a daemon-emitted MCP readiness signal; the runner's own `waitReady` (`internal/test/cli/cmd_mcp_client.go` L251) waits only for a TCP accept, and `waitTool` (`internal/test/cli/cmd_mcp_calls.go` L123) treats an error answer as absence and polls every 200 ms until its deadline. `startMCPServer` (L370) binds all listeners or none and prints `MCP server listening on ...` after each `serveMCP` goroutine starts (L464-465).
-- [ ] `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` - all seven `.ci` files exist under `test/plugin/` and must be run at HEAD, with root causes documented and repaired if still red.
+- [x] `internal/component/mcp/tools.go`, `internal/component/mcp/streamable_tools.go`, & `internal/component/mcp/tools_determinism_test.go` - `allTools` (L233) calls `s.cfg.Commands()`, `groupCommands(infos)` (L172) and `generateTools`; `groupCommands` sorts its groups and actions (L256, L263, L271) but builds them from Go maps, and `addYANGParams` (L533) appends `requiredParams` in parameter-slice order without sorting `required`. `tools_determinism_test.go` currently has `TestToolOrderDeterministic` (generation-level JSON check on `orderProbeCommands`) and `TestToolsListOrderStableAcrossRequests` (which checks tool names across requests, not full JSON bytes or YANG parameter slices). `ze_execute` is a handcrafted tool, so `tools/list` omits it only when `allTools` returns an error (`command metadata unavailable`, or a `generateTools` failure), never by leaving it out of a successful list.
+- [x] `cmd/ze/hub/command_meta.go` - `buildParamMeta` (L299) ranges over the `wireToPaths` map (L307) and the `pathToWire` map (L332) to build its result; `buildCommandMeta` (L150) sorts `infos` by name, while `test/plugin/mcp-tools-list-deterministic-order.ci` failed after that sort landed (`695447fec7`).
+- [x] `cmd/ze/hub/service_mcp.go` & `test/plugin/mcp-header-mismatch-rejected.ci` - the test runs `wait-tool ze_execute` (L28) against `ze --mcp $PORT -` without waiting on a daemon-emitted MCP readiness signal; the runner's own `waitReady` (`internal/test/cli/cmd_mcp_client.go` L251) waits only for a TCP accept, and `waitTool` (`internal/test/cli/cmd_mcp_calls.go` L123) treats an error answer as absence and polls every 200 ms until its deadline. `startMCPServer` (L370) binds all listeners or none and prints `MCP server listening on ...` after each `serveMCP` goroutine starts (L464-465).
+- [x] `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` - all seven `.ci` files exist under `test/plugin/` and must be run at HEAD, with root causes documented and repaired if still red.
 
 **Behavior to preserve:**
 - MCP 2026-07-28 Streamable HTTP header validation (`Mcp-Method`, `Mcp-Name`, `MCP-Protocol-Version`) continues to reject every mismatch with HTTP 400 and JSON-RPC `-32020`.
@@ -310,9 +310,9 @@ Verified at HEAD on 2026-12-27.
 | `mcp:tools/list` | reader | External MCP `2026-07-28` Streamable HTTP clients (outside repository) | `internal/component/mcp/README.md` and `docs/architecture/mcp/overview.md` define the external `2026-07-28` Streamable HTTP client contract | Preserve: wire schema and JSON-RPC envelope stay unchanged; response bytes become deterministically ordered as MCP `2026-07-28` recommends |
 
 ### Architectural Verification
-- [ ] `tools/list` produces byte-identical JSON across 100 consecutive calls under randomized Go map iteration
-- [ ] `mcp-header-mismatch-rejected.ci` awaits a daemon-emitted readiness signal and passes 3/3 consecutive runs
-- [ ] All seven named `test/plugin/*.ci` tests pass serially and in the plugin suite, with all LG `.ci` tests kept under `test/plugin/`
+- [x] `tools/list` produces byte-identical JSON across 100 consecutive calls under randomized Go map iteration
+- [x] `mcp-header-mismatch-rejected.ci` awaits a daemon-emitted readiness signal and passes 3/3 consecutive runs
+- [x] All seven named `test/plugin/*.ci` tests pass serially and in the plugin suite, with all LG `.ci` tests kept under `test/plugin/`
 
 ## Risks & Assumptions
 
@@ -368,22 +368,23 @@ Verified at HEAD on 2026-12-27.
 The `.ci` tests named in the TDD Test Plan, and a change to the MCP `.ci` runner's `wait-tool` step should the readiness wait need one (`internal/test/cli`, test infrastructure only), carry no bullet here. A reproduced cause that lies in another directory (the `bgp-rib` or BMP plugin) widens this list by its directory before that fix is written.
 
 ### Integration Checklist
-- [ ] `mcp-tools-list-deterministic-order.ci` green 3/3
-- [ ] `mcp-header-mismatch-rejected.ci` green 3/3 with readiness signal
-- [ ] All seven `test/plugin/*.ci` tests green under `./le test functional plugin`
+- [x] `mcp-tools-list-deterministic-order.ci` green 3/3
+- [x] `mcp-header-mismatch-rejected.ci` green 3/3 with readiness signal
+- [x] All seven `test/plugin/*.ci` tests green under `./le test functional plugin`
 
 ### Documentation Update Checklist (BLOCKING)
 - [x] `docs/architecture/mcp/overview.md` - confirm deterministic `tools/list` ordering and readiness behavior are accurately described (updated Mount Point and Auto-Generated Tools sections)
+- [x] `features/mcp-integration.md` - updated `Defect review` row to close the 2026-08-15 `tools/list` readiness race and note `c902afa801`
 
 ### Public Pages (BLOCKING when an operator sees the change)
 
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `features/mcp-integration.md`, `features/looking-glass.md` | None if AC-1..AC-3 change no operator-visible behavior; update if any AC-3 fix changes looking-glass or MCP output | Phase 2-3 |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/mcp/overview.md`, `docs/guide/mcp/tasks.md`, `docs/guide/looking-glass.md`, `docs/features/mcp-integration.md`, `docs/features/looking-glass.md` | Verify no example or readiness description disagrees after AC-1..AC-3 fixes | Phase 2-3 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -l "mcp\|looking-glass" website/` (only general labs/use-cases, not `tools/list` ordering or startup readiness) | None | - |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `docs/comparison.md`, `website/compare/nos.md`, `website/compare/nos/management.md`, `website/compare/nos/services.md` | Unaffected unless an AC-3 fix alters looking-glass or MCP tool behavior | Phase 3 |
-| Wiki (`grep -il "<subject>" ../wiki/*.md`) | Follows `docs/guide/mcp/overview.md`, `docs/guide/looking-glass.md`, `docs/features/` | Syncs from `docs/` via wiki sync | wiki sync |
+| Feature declaration (`features/`) | `features/mcp-integration.md`, `features/looking-glass.md` | Updated `features/mcp-integration.md` `Defect review` in Commit A (`c902afa801` closed the 2026-08-15 readiness race); `features/looking-glass.md` untouched and verified accurate | Closure |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/mcp/overview.md`, `docs/guide/mcp/tasks.md`, `docs/guide/looking-glass.md`, `docs/features/mcp-integration.md`, `docs/features/looking-glass.md` | Read and verified accurate against `c902afa801`; `docs/guide/mcp/overview.md` already instructs waiting on `MCP server listening on` | Closure |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/faq/faq.md`, `website/project/index.md` (tied to `internal/component/mcp/tools.go`) | Both read against `c902afa801` and verified accurate (`checked` in news fragment) | Closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `website/compare/nos/management.md` (tied to `internal/component/mcp/tools.go`); `docs/comparison.md`, `website/compare/nos.md`, `website/compare/nos/services.md` | Read and verified accurate (`checked` in news fragment) | Closure |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | Follows `docs/guide/mcp/overview.md`, `docs/guide/looking-glass.md`, `docs/features/` | Syncs from `docs/` via wiki sync (`../wiki` unreadable from sandbox; listed in Owed commands/report) | wiki sync |
 
 ## Design presentation
 
@@ -415,30 +416,30 @@ none
 
 | Done | Check | What to verify for this spec |
 |------|-------|------------------------------|
-| [ ] | Completeness (AC-1..AC-3) | Every AC-1..AC-3 requirement has a producer fix at `file:line` or a recorded green run at HEAD |
-| [ ] | Byte determinism (`tools/list`) | Every map-derived slice in `buildParamMeta`, `groupCommands`, `addYANGParams`, and `buildToolDef` is canonically sorted; `TestToolsListByteIdenticalAcrossMapOrders` tests randomized map/input order across 100 calls |
-| [ ] | Startup readiness (`startMCPServer`) | Command lister and `Streamable` are wired before binding/announcing MCP readiness; `ze start` never exits or blocks essential services if MCP fails to bind or load TLS |
-| [ ] | Test integrity (AC-2, AC-3) | No `.ci` assertion was weakened or deleted; any fixture expectation update has a recorded `ze-test-judge` approval |
-| [ ] | Looking-glass contract (`birdwatcher-compat.md`) | Any AC-3 looking-glass fix preserves `/api/looking-glass/` `snake_case` keys, JSend envelopes, and `test/plugin/` placement |
+| [x] | Completeness (AC-1..AC-3) | Every AC-1..AC-3 requirement has a producer fix at `file:line` or a recorded green run at HEAD |
+| [x] | Byte determinism (`tools/list`) | Every map-derived slice in `buildParamMeta`, `groupCommands`, `addYANGParams`, and `buildToolDef` is canonically sorted; `TestToolsListByteIdenticalAcrossMapOrders` tests randomized map/input order across 100 calls |
+| [x] | Startup readiness (`startMCPServer`) | Command lister and `Streamable` are wired before binding/announcing MCP readiness; `ze start` never exits or blocks essential services if MCP fails to bind or load TLS |
+| [x] | Test integrity (AC-2, AC-3) | No `.ci` assertion was weakened or deleted; any fixture expectation update has a recorded `ze-test-judge` approval |
+| [x] | Looking-glass contract (`birdwatcher-compat.md`) | Any AC-3 looking-glass fix preserves `/api/looking-glass/` `snake_case` keys, JSend envelopes, and `test/plugin/` placement |
 
 ## Deliverables Checklist
 
 | Done | Deliverable | Verification method |
 |------|-------------|---------------------|
-| [ ] | Canonical MCP metadata & tool schema ordering | `go test -race -run TestToolsListByteIdenticalAcrossMapOrders ./internal/component/mcp/...` |
-| [ ] | Deterministic MCP `tools/list` functional proof | `./le test mcp-tools-list-deterministic-order` (3/3 consecutive passes) |
-| [ ] | Deterministic MCP startup readiness & header check | `go test -race -run TestStreamableToolsListServesExecuteOnFirstCall ./internal/component/mcp/...` and `./le test mcp-header-mismatch-rejected` (3/3 passes) |
-| [ ] | Seven `test/plugin/*.ci` LG/BMP/RIB tests green | `./le test functional plugin` covering all seven named `.ci` files |
-| [ ] | Journal bookkeeping | Four owned rows in `plan/journal/` marked `fixed:` before closure |
+| [x] | Canonical MCP metadata & tool schema ordering | `go test -race -run TestToolsListByteIdenticalAcrossMapOrders ./internal/component/mcp/...` |
+| [x] | Deterministic MCP `tools/list` functional proof | `./le test mcp-tools-list-deterministic-order` (3/3 consecutive passes) |
+| [x] | Deterministic MCP startup readiness & header check | `go test -race -run TestStreamableToolsListServesExecuteOnFirstCall ./internal/component/mcp/...` and `./le test mcp-header-mismatch-rejected` (3/3 passes) |
+| [x] | Seven `test/plugin/*.ci` LG/BMP/RIB tests green | `./le test functional plugin` covering all seven named `.ci` files |
+| [x] | Journal bookkeeping | Four owned rows in `plan/journal/` marked `fixed:` before closure |
 
 ## Security Review Checklist
 
 | Done | Check | What to look for |
 |------|-------|------------------|
-| [ ] | Header validation fail-closed (`-32020`) | `Mcp-Method`, `Mcp-Name`, and `MCP-Protocol-Version` mismatches still reject with HTTP 400 / JSON-RPC `-32020` before dispatch and never reflect unvalidated header values |
-| [ ] | Mandatory MCP & LG authentication | MCP `tools/list` readiness and any AC-3 LG fixes keep auth required (`auth-mode none` stays absent on MCP; LG keeps configured `auth-mode` and RBAC dispatch) |
-| [ ] | Error and schema integrity | `Streamable.allTools` still returns an error (never a partial tool list missing `ze_execute` or generated tools) when command metadata or schema encoding fails |
-| [ ] | Non-fatal service isolation | MCP startup failure continues returning `nil` handle with warning without exposing half-bound listeners or blocking `ze start` |
+| [x] | Header validation fail-closed (`-32020`) | `Mcp-Method`, `Mcp-Name`, and `MCP-Protocol-Version` mismatches still reject with HTTP 400 / JSON-RPC `-32020` before dispatch and never reflect unvalidated header values |
+| [x] | Mandatory MCP & LG authentication | MCP `tools/list` readiness and any AC-3 LG fixes keep auth required (`auth-mode none` stays absent on MCP; LG keeps configured `auth-mode` and RBAC dispatch) |
+| [x] | Error and schema integrity | `Streamable.allTools` still returns an error (never a partial tool list missing `ze_execute` or generated tools) when command metadata or schema encoding fails |
+| [x] | Non-fatal service isolation | MCP startup failure continues returning `nil` handle with warning without exposing half-bound listeners or blocking `ze start` |
 
 ## Owned journal rows
 
@@ -455,17 +456,17 @@ Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-
 
 ## Review Gate
 
-- [ ] Code review clean (`/ze-review`)
-- [ ] Spec compliance verified (`/ze-review-spec`)
-- [ ] All four owned journal rows marked `fixed:` in `plan/journal/`
+- [x] Code review clean (`/ze-review`)
+- [x] Spec compliance verified (`/ze-review-spec`)
+- [x] All four owned journal rows marked `fixed:` in `plan/journal/`
 
 ## Checklist
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (red recorded per AC)
-- [ ] Tests PASS
-- [ ] Scoped runs: `./le job run label api-surfaces-fixes command go test -race ./internal/component/mcp/... ./internal/component/lg/... ./cmd/ze/hub/...`, `./le test functional plugin`
+- [x] Tests written
+- [x] Tests FAIL (red recorded per AC)
+- [x] Tests PASS
+- [x] Scoped runs: `./le test unit pkg path ./internal/component/mcp/`, `./le test unit pkg path ./cmd/ze/hub/ run "TestBuildParamMeta|TestBuildCommandMeta|TestServicesBindAfterCommandRegistryFreeze"`, `./le test unit pkg path ./internal/component/config/yang/ run "TestCommand|TestWireMethod|TestBuildCommand"`, `./le test bgp plugin -v -p 1 -c 3 mcp-tools-list-deterministic-order mcp-header-mismatch-rejected`, `./le test bgp plugin -v -p 1 bmp-lg-bestpath-isolation bmp-lg-disconnect bmp-lg-ingest show-rib-under-load task-no-extension task-rib-routes`, `./le test qemu ci test test/plugin/lg-graph-lab.ci`
 
 ## Disposition
 
@@ -482,3 +483,151 @@ Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-
 The producers named by the first two defects are unchanged at HEAD, so both stay open. The third defect is a set of test runs that only the main thread can make; this phase runs no test, so the verdict for it rests on no fix having landed, and Implementation Step 1 records each test's state at HEAD before any code changes. Line numbers and census controls are updated, the stale decision rows of `commands.md` are replaced with the current ones, and the `silent` row of a page with no decision is dropped.
 
 The same day, `## Files to Modify` and `## Files to Create` were replaced by `## Subsystems changed` (`ai/META-DECISIONS.md`, "A spec does not name the files its implementation will change"); the wider directories derive the decision rows of `core-design.md`, `fleet-config.md`, `web-interface.md`, `config/syntax.md`, `storage-backends.md`, `process-protocol.md`, `pki/tls-listeners.md` and `fleet-interface.md`, each given its verdict, and the `silent` row of `docs/guide/mcp/overview.md` is dropped.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `c902afa801` (`internal/component/config/yang/command.go:collectPaths`): iterates `node.Children` in sorted key order (`slices.Sorted(maps.Keys(node.Children))`) so `WireMethodToPaths` alias slices stay deterministic across runs.
+- `c902afa801` (`cmd/ze/hub/command_meta.go:buildParamMeta`): iterates `wireToPaths` in sorted key order, sorts a cloned `paths` slice before assigning `pathToWire`, and iterates `pathToWire` in sorted key order while preserving YANG AST leaf declaration order within each command's `params` slice.
+- `c902afa801` (`internal/component/mcp/tools.go:groupCommands,sortActions,addYANGParams`): iterates `byOne` and `byTwo` in sorted key order, sorts `groups` with `slices.SortStableFunc`, breaks ties in `sortActions` by `a.full`, and sorts `requiredParams` via `slices.Sort` while `buildToolDef` keeps `"action"` first in multi-action `required` lists.
+- `c902afa801` (`test/plugin/mcp-header-mismatch-rejected.ci`, `cmd=background:seq=1`): added `:ready=MCP server listening on` to the `ze --mcp` line matching `cmd/ze/hub/service_mcp.go:startMCPServer` emission after `WaitForStartupComplete` + `NewStreamable` + bind, without altering `wait-tool ze_execute` or any assertion.
+- `c902afa801` (unit tests): added `TestBuildParamMetaDeterministic` (`cmd/ze/hub/command_meta_test.go`), `TestToolsListByteIdenticalAcrossMapOrders` (`internal/component/mcp/tools_determinism_test.go`), and `TestStreamableToolsListServesExecuteOnFirstCall` (`internal/component/mcp/streamable_test.go`).
+- Closure updates (Commit A): updated `features/mcp-integration.md` (`Defect review` row), cleared stale spec path citers in `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`, `plan/release/fixes/spec-daemon-runtime-one-off-defects-1-core.md`, and `plan/records/release-user-defects-by-impact.md`, marked all four owned rows `fixed:` in `plan/journal/{output-not-byte-stable,test-against-broken-path,unwired-feature}.md`, and added `website/changes/fragments/daemon-runtime-one-off-defects-5-api-surfaces.md`.
+
+### Bugs Found/Fixed
+- Stale `features/mcp-integration.md` `Defect review` row still stated `tools/list readiness race fails mcp-header-mismatch-rejected.ci, unfixed` after `c902afa801` landed; repaired in Commit A and recorded in the Mistake Log below.
+
+### Documentation Updates
+- `docs/architecture/mcp/overview.md` (`Mount Point`, `Auto-Generated Tools`): updated in `c902afa801` with `<!-- source: ... -->` anchors for `startMCPServer`, `collectPaths`, `buildParamMeta`, `groupCommands`, `sortActions`, and `addYANGParams`; `./le doc ste check` passed (`OK -- no habit grew in 1 changed document(s)`).
+- `features/mcp-integration.md` (`Defect review`): updated in Commit A to close the 2026-08-15 `tools/list` readiness race and cite `c902afa801`.
+- `./le doc check all`: verified zero stale references or symbol anchor errors in any MCP/LG doc (checked 8262 code paths, 1076 packages, 535 website source links; 15 pre-existing unrelated anchor issues and 1 unrelated `catalog.go` row mismatch for `show fleet audit` remain outside this spec).
+- Public pages (`docreach` / `git grep` over `docs/`, `features/`, `website/`): `docs/features/mcp-integration.md`, `website/compare/nos/management.md`, `website/faq/faq.md`, and `website/project/index.md` read against `c902afa801` and verified accurate (`checked` in news fragment). `./le doc pages list` failed inside sandbox on `stat .../wiki/.git: operation not permitted` and is listed under `Owed commands` for main-thread verification.
+- Wiki pages behind until next wiki sync: pages following `docs/features/mcp-integration.md` and `docs/guide/mcp/overview.md` (unverified from sandbox due to `../wiki` sandbox boundary).
+
+### Deviations from Plan
+- All seven `test/plugin/*.ci` tests named in AC-3 (`lg-graph-lab`, `task-no-extension`, `task-rib-routes`, `show-rib-under-load`, `bmp-lg-disconnect`, `bmp-lg-ingest`, `bmp-lg-bestpath-isolation`) passed as-is at HEAD (`c902afa801` / `16476a1bf5` verification on `Rex Claude`), confirming earlier repairs (`b1eba99cf9`, `b243c9221b`, `ba35271b64`) already resolved their root causes with zero new code edits required in `internal/component/lg/`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 2-3 updated `docs/architecture/mcp/overview.md` but left `features/mcp-integration.md` `Defect review` stating the 2026-08-15 `tools/list` readiness race was `unfixed` | `c902afa801` fixed the readiness race in `mcp-header-mismatch-rejected.ci` and `features/mcp-integration.md` needed its `Defect review` row reconciled | Step 4 documentation and public-page audit during `/ze-close` | Repaired `features/mcp-integration.md` in Commit A before closing |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Req 1: MCP `tools/list` byte-for-byte determinism (`output-not-byte-stable`, 2026-08-10) | Done | `internal/component/config/yang/command.go:collectPaths`, `cmd/ze/hub/command_meta.go:buildParamMeta`, `internal/component/mcp/tools.go:groupCommands,sortActions,addYANGParams` | Sorted map keys and derived slices while keeping AST leaf order and `"action"` first |
+| Req 2: MCP `tools/list` readiness race (`unwired-feature`, 2026-08-15 x2) | Done | `cmd/ze/hub/service_mcp.go:startMCPServer`, `test/plugin/mcp-header-mismatch-rejected.ci` (`cmd=background:seq=1`) | Awaits `:ready=MCP server listening on` emitted after `WaitForStartupComplete` -> `NewStreamable` -> bind |
+| Req 3: Seven `test/plugin` LG/BMP/RIB functional tests (`test-against-broken-path`, 2026-08-23) | Done | `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` | All 7 verified green on Linux `Rex Claude`; LG `.ci` tests remain in `test/plugin/` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestToolsListByteIdenticalAcrossMapOrders`, `TestBuildParamMetaDeterministic`, `./le test bgp plugin -v -p 1 -c 3 mcp-tools-list-deterministic-order` | 100-call unit HTTP byte equality + 50-run metadata check + 3/3 Linux `.ci` PASS (`1042`, 946ms-971ms) |
+| AC-2 | Done | `TestStreamableToolsListServesExecuteOnFirstCall`, `./le test bgp plugin -v -p 1 -c 3 mcp-header-mismatch-rejected` | First `tools/list` serves `ze_execute`; `-32020` rejections preserved; 3/3 Linux `.ci` PASS (`1025`, 736ms-1.2s) |
+| AC-3 | Done | `./le test bgp plugin -v -p 1 bmp-lg-bestpath-isolation bmp-lg-disconnect bmp-lg-ingest show-rib-under-load task-no-extension task-rib-routes` + `./le test qemu ci test test/plugin/lg-graph-lab.ci` | 6/6 PASS (`15.4s`) + QEMU `942 lg-graph-lab` PASS (`9.0s`, `ALL PHASES PASSED`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestToolsListByteIdenticalAcrossMapOrders` | Done | `internal/component/mcp/tools_determinism_test.go`, `TestToolsListByteIdenticalAcrossMapOrders` | 100 consecutive `tools/list` calls byte-identical under shuffled inputs |
+| `TestBuildParamMetaDeterministic` | Done | `cmd/ze/hub/command_meta_test.go`, `TestBuildParamMetaDeterministic` | 50 consecutive `WireMethodToPaths` + `buildParamMeta` calls preserving AST leaf order |
+| `TestStreamableToolsListServesExecuteOnFirstCall` | Done | `internal/component/mcp/streamable_test.go`, `TestStreamableToolsListServesExecuteOnFirstCall` | First `tools/list` serves `ze_execute` + 3 `-32020` mismatch subtests |
+| `test/plugin/mcp-tools-list-deterministic-order.ci` | Done | `test/plugin/mcp-tools-list-deterministic-order.ci` | 3/3 PASS on Linux `Rex Claude` |
+| `test/plugin/mcp-header-mismatch-rejected.ci` | Done | `test/plugin/mcp-header-mismatch-rejected.ci` | 3/3 PASS on Linux `Rex Claude` |
+| Seven `test/plugin/*.ci` LG/BMP/RIB tests | Done | `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` | 6/6 plugin + 1/1 QEMU PASS on Linux `Rex Claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config/yang/command.go` | Done | `collectPaths` sorts `node.Children` keys (`c902afa801`) |
+| `cmd/ze/hub/command_meta.go` | Done | `buildParamMeta` sorts `wireToPaths`/`pathToWire` iteration (`c902afa801`) |
+| `cmd/ze/hub/command_meta_test.go` | Done | `TestBuildParamMetaDeterministic` (`c902afa801`) |
+| `internal/component/mcp/tools.go` | Done | `groupCommands`, `sortActions`, `addYANGParams` sorted (`c902afa801`) |
+| `internal/component/mcp/tools_determinism_test.go` | Done | `TestToolsListByteIdenticalAcrossMapOrders` (`c902afa801`) |
+| `internal/component/mcp/streamable_test.go` | Done | `TestStreamableToolsListServesExecuteOnFirstCall` (`c902afa801`) |
+| `test/plugin/mcp-header-mismatch-rejected.ci` | Done | Added `:ready=MCP server listening on` (`c902afa801`) |
+| `docs/architecture/mcp/overview.md` | Done | Updated `Mount Point` and `Auto-Generated Tools` (`c902afa801`) |
+| `features/mcp-integration.md` | Done | Updated `Defect review` row (Commit A) |
+| `website/changes/fragments/daemon-runtime-one-off-defects-5-api-surfaces.md` | Done | Added closure news fragment (Commit A) |
+
+### Audit Summary
+- **Total items:** 10 requirements/ACs/tests/files groups
+- **Done:** 10
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Goal 1: Byte-identical MCP `tools/list` JSON across repeated calls (`output-not-byte-stable`, 2026-08-10) | Unit + functional test | `TestToolsListByteIdenticalAcrossMapOrders` (`internal/component/mcp/` unit suite PASS), `TestBuildParamMetaDeterministic` (`cmd/ze/hub/` PASS), and `./le test bgp plugin -v -p 1 -c 3 mcp-tools-list-deterministic-order` on `Rex Claude`: `3/3` PASS (`1042`, `946ms-971ms`) |
+| Goal 2: Race-free MCP startup readiness for `wait-tool ze_execute` (`unwired-feature`, 2026-08-15 x2) | Unit + functional test | `TestStreamableToolsListServesExecuteOnFirstCall` (`internal/component/mcp/` PASS) and `./le test bgp plugin -v -p 1 -c 3 mcp-header-mismatch-rejected` on `Rex Claude`: `3/3` PASS (`1025`, `736ms-1.2s`) with all four `-32020` probes + `ze_execute` control intact |
+| Goal 3: Verify/repair the seven `test/plugin` LG/BMP/RIB tests (`test-against-broken-path`, 2026-08-23) | Functional + QEMU guest test | `./le test bgp plugin -v -p 1 bmp-lg-bestpath-isolation bmp-lg-disconnect bmp-lg-ingest show-rib-under-load task-no-extension task-rib-routes` on `Rex Claude`: `6/6` PASS (`15.4s`); `./le test qemu ci test test/plugin/lg-graph-lab.ci` on `Rex Claude`: `PASS` (`942 lg-graph-lab 9.0s`, `ALL PHASES PASSED`) |
+
+## Work Not Done
+
+Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-off-defects.md` live in Children 1 through 4 and 6:
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Core logging, Loc-RIB metrics, `textbuf`, and `resolve.StoreDir` defects | Routed to Child 1 in the umbrella split | `plan/release/fixes/spec-daemon-runtime-one-off-defects-1-core.md` |
+| `TreeFromPluginMap` unordered multi-entry list defect | Routed to Child 2 in the umbrella split | `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md` |
+| Plugin dispatch error preservation, SDK goroutines, `Completable` RPC, `ipc.Authenticate` removal | Routed to Child 3 in the umbrella split | `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md` |
+| Hub `ze.mcp.enabled`, managed `readLine`, SIGHUP queueing, `ServesClient` data RPC readiness | Routed to Child 4 in the umbrella split | `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` |
+| `provision` iPXE 28-byte placeholder refusal | Routed to Child 6 in the umbrella split | `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/daemon-runtime-one-off-defects-5-api-surfaces-7ac6227b-0a8b-4039-926e-a224b10d7773.md` |
+| `./le spec review check` | `review_gate: OK (7 code files, clean, hashes match tmp/review/daemon-runtime-one-off-defects-5-api-surfaces-7ac6227b-0a8b-4039-926e-a224b10d7773.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | `logic+wiring+style`, `security+edge-cases`, `docs+design-documents`, `spec-completeness` (independent `/ze-close` pass over `c902afa801` + working tree) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `Defect review` row still said 2026-08-15 `tools/list` readiness race fails `mcp-header-mismatch-rejected.ci`, `unfixed` | `features/mcp-integration.md`, `Defect review` | Updated `Defect review` in Commit A to cite `c902afa801` and closed race |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/{mcp-tools-list-deterministic-order,mcp-header-mismatch-rejected,lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` | Yes | `ls -la` verified all 9 `.ci` files present in `test/plugin/` |
+| `website/changes/fragments/daemon-runtime-one-off-defects-5-api-surfaces.md` | Yes | Written and verified in Commit A |
+| `tmp/review/daemon-runtime-one-off-defects-5-api-surfaces-7ac6227b-0a8b-4039-926e-a224b10d7773.md` | Yes | `./le spec review record` + `./le spec review check` verified 17 files, 7 code files clean |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Sorted map keys & required slice produce byte-identical `tools/list` | Inspected `collectPaths`, `buildParamMeta`, `groupCommands`, `sortActions`, `addYANGParams`; `TestToolsListByteIdenticalAcrossMapOrders` + `TestBuildParamMetaDeterministic` + `3/3` Linux `.ci` PASS (`1042`) |
+| AC-2 | Explicit MCP readiness line before `wait-tool ze_execute` | Inspected `service_mcp.go:startMCPServer` + `mcp-header-mismatch-rejected.ci` `cmd=background:seq=1`; `TestStreamableToolsListServesExecuteOnFirstCall` + `3/3` Linux `.ci` PASS (`1025`) |
+| AC-3 | Seven `test/plugin/*.ci` tests green without weakening | `./le test weakened check base origin/main` clean (174 files); Linux `Rex Claude` `6/6` plugin PASS (`15.4s`) + QEMU `lg-graph-lab` PASS (`9.0s`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `POST /mcp` (`tools/list` x8) -> `Streamable.allTools` -> `groupCommands` / `buildParamMeta` | `test/plugin/mcp-tools-list-deterministic-order.ci` | Yes — verified `tools-order-stable 8` asserts raw JSON byte digest stability; 3/3 PASS |
+| `ze --mcp $PORT` -> `startMCPServer` (`MCP server listening on`) -> `wait-tool ze_execute` -> `-32020` probes | `test/plugin/mcp-header-mismatch-rejected.ci` | Yes — verified `:ready=MCP server listening on` gates `seq=2` `le test mcp`; 3/3 PASS |
+| Looking Glass + BMP + RIB + MCP Tasks end-to-end | `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` | Yes — verified all 7 `.ci` files present in `test/plugin/` and green on Linux `Rex Claude` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 (`tools/list` divergence cause) | confirmed | Divergence stemmed from unsorted map iteration across `collectPaths`, `buildParamMeta`, `groupCommands`, `sortActions`, and `requiredParams` in `addYANGParams`; fixed in `c902afa801` |
+| A-2 (seven `test/plugin/*.ci` status at HEAD) | confirmed | All 7 passed at HEAD (`6/6` via `./le test bgp plugin -v -p 1` in `15.4s` + `lg-graph-lab.ci` PASS `9.0s` in QEMU) due to earlier `b1eba99cf9`, `b243c9221b`, `ba35271b64` fixes |
+| A-3 (`wait-tool ze_execute` startup failure) | confirmed | Startup race before `MCP server listening on`; awaiting `:ready=MCP server listening on` in `mcp-header-mismatch-rejected.ci` resolved the race cleanly (`3/3` PASS, `736ms-1.2s`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/mcp/overview.md` (`Mount Point`, `Auto-Generated Tools`) | Anchored to `startMCPServer`, `collectPaths`, `buildParamMeta`, `groupCommands`, `sortActions`, `addYANGParams`; `./le doc ste check` OK; `./le doc check all` 0 MCP/LG anchor errors | Yes |
+| `features/mcp-integration.md` (`Defect review`) | Updated `Defect review` row in Commit A to close the 2026-08-15 readiness race (`c902afa801`) | Yes |
+| Tied public pages (`docs/features/mcp-integration.md`, `website/compare/nos/management.md`, `website/faq/faq.md`, `website/project/index.md`) | Read all 4 pages against `c902afa801`; all remain accurate (`checked` in news fragment) | Yes |

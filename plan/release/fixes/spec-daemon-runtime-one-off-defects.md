@@ -35,7 +35,7 @@ Set: this file is the umbrella of `spec-daemon-runtime-one-off-defects-<N>-<name
 | 2 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md` | Populates deterministic `listOrder` in `TreeFromPluginMap` for multi-entry keyed lists missing `@<list>` order metadata so `GetListOrdered` never silently loads zero peers | config-yang | design |
 | 3 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md` | Preserves non-nil `*plugin.Response` beside `dispatchErr` in `dispatchCommandPeerResponse`, adds a recovered goroutine starter to `pkg/plugin/sdk` and guards remaining raw plugin goroutines, exposes `Completable` in `commandRows` and adds a dedicated `complete-command` callback RPC, and deletes test-only `ipc.Authenticate` and `authenticateWithName` | plugin-infra | design |
 | 4 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` | Honors dormant `mcp` block settings under `ze.mcp.enabled` gated by per-listener exposure checks without exiting `ze start`, stops stripping `\r` in `managed` `readLine`, queues SIGHUP behind `storage.ErrCandidateExists` and fixes the `-race` wakeup, and gates managed `ServesClient` data RPC readiness at boot | hub-engine | design |
-| 5 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md` | Fixes MCP `tools/list` byte stability, wires an explicit MCP readiness signal for `mcp-header-mismatch-rejected.ci`, and repairs the seven `test/plugin` functional tests (keeping LG `.ci` tests in `test/plugin/`) | api-surfaces | design |
+| 5 | Child 5 (`spec-daemon-runtime-one-off-defects-5-api-surfaces`, `c902afa801`) | Canonical ordering in `collectPaths`, `buildParamMeta`, `groupCommands`, `sortActions`, and `addYANGParams` stabilizes `tools/list` bytes; `:ready=MCP server listening on` closes the `mcp-header-mismatch-rejected.ci` readiness race; all seven `test/plugin` LG/BMP/RIB tests verified green | api-surfaces | closed |
 | 6 | `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md` | Refuses to stage the 28-byte ASCII iPXE placeholders in `internal/plugins/provision/staging.go` with an actionable `opererr.Error` naming the placeholder file and fetch instructions | system-plugins | design |
 | 7 | Child 7, approved design `8bf2ae6d61` | Seven mock and eight CLI parsers now return through the stderr drain. `TestHarnessFlagHandlersReturn` verifies all fifteen, and `TestMockHelpAtProcessExit` verifies the native PeeringDB output. | le-tooling | implemented and verified |
 
@@ -310,12 +310,11 @@ Held here solely until umbrella closure flips their `plan/journal/` markers from
 
 ## Work Not Done
 
-Children 1 through 6 carry the remaining implementation work:
+Children 1 through 4 and 6 carry the remaining implementation work:
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-1-core.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md`
 
 ## Review Gate

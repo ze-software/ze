@@ -373,14 +373,13 @@ none
 
 ## Work Not Done
 
-Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-off-defects.md` remain in Children 2 through 6:
+Sibling runtime defects routed from `plan/release/fixes/spec-daemon-runtime-one-off-defects.md` remain in Children 2 through 4 and 6:
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-2-config-plugin-map.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`
-- `plan/release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md`
 - `plan/release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md`
 
-Child 7’s mock and test help repair is verified by `TestHarnessFlagHandlersReturn` and `TestMockHelpAtProcessExit`. The original design is preserved at `8bf2ae6d61`.
+Child 5 (`spec-daemon-runtime-one-off-defects-5-api-surfaces`, `c902afa801`) and Child 7 (`8bf2ae6d61`) are closed.
 
 ## Review Gate
 
