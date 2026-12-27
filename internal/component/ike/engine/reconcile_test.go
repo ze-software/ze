@@ -162,7 +162,10 @@ func TestTerminateAllSAsReinitiates(t *testing.T) {
 	reEstablishFn.Store(&reEst)
 	t.Cleanup(func() { reEstablishFn.Store(nil) })
 
-	count := TerminateAllSAs()
+	count, err := TerminateAllSAs()
+	if err != nil {
+		t.Fatalf("TerminateAllSAs error = %v, want nil", err)
+	}
 	if count != 1 {
 		t.Fatalf("TerminateAllSAs terminated %d, want 1", count)
 	}
@@ -774,5 +777,72 @@ func TestPeerInfoReportsNegotiatedTransform(t *testing.T) {
 	}
 	if want := netip.MustParseAddr("198.51.100.7"); info.ChildRemoteAddr != want {
 		t.Errorf("child remote address = %v, want the installed %v", info.ChildRemoteAddr, want)
+	}
+}
+
+// VALIDATES: spec-ipsec-show-engine-down-reads-as-empty AC-2, AC-3, AC-5, AC-6 --
+// TerminateAllSAs and TerminatePeerSA return ErrEngineNotRunning when no engine
+// is active, distinguish an empty running engine from engine-down, and
+// clearActivePeers clears activePeersMap only for its matching owner token.
+// PREVENTS: a stopped engine collapsing into terminated: 0 / peer not found, or
+// an exiting engine clobbering a newer engine's published peer map.
+func TestTerminateNoEngineReturnsError(t *testing.T) {
+	peersMu.RLock()
+	origPeers := activePeersMap
+	origOwner := activePeersOwner
+	peersMu.RUnlock()
+	t.Cleanup(func() { setActivePeersFor(origOwner, origPeers) })
+
+	setActivePeers(nil)
+
+	count, err := TerminateAllSAs()
+	if !errors.Is(err, ErrEngineNotRunning) {
+		t.Fatalf("TerminateAllSAs() error = %v, want ErrEngineNotRunning", err)
+	}
+	if count != 0 {
+		t.Errorf("TerminateAllSAs() count = %d, want 0", count)
+	}
+
+	found, err := TerminatePeerSA("site-b")
+	if !errors.Is(err, ErrEngineNotRunning) {
+		t.Fatalf("TerminatePeerSA() error = %v, want ErrEngineNotRunning", err)
+	}
+	if found {
+		t.Error("TerminatePeerSA() found = true, want false")
+	}
+
+	// Running engine with zero peers returns (0, nil) / (false, nil).
+	ownerA := NewSATable()
+	ownerB := NewSATable()
+	setActivePeersFor(ownerA, map[string]*PeerSession{})
+
+	count, err = TerminateAllSAs()
+	if err != nil {
+		t.Fatalf("TerminateAllSAs() on empty running engine error = %v, want nil", err)
+	}
+	if count != 0 {
+		t.Errorf("TerminateAllSAs() on empty running engine count = %d, want 0", count)
+	}
+
+	found, err = TerminatePeerSA("nonexistent")
+	if err != nil {
+		t.Fatalf("TerminatePeerSA() on empty running engine error = %v, want nil", err)
+	}
+	if found {
+		t.Error("TerminatePeerSA() on empty running engine found = true, want false")
+	}
+
+	// Ownership guard: a non-matching owner leaves activePeersMap untouched;
+	// the matching owner clears it to nil so teardown calls return ErrEngineNotRunning.
+	clearActivePeers(ownerB)
+	if ActivePeers() == nil {
+		t.Fatal("clearActivePeers with wrong owner cleared activePeersMap")
+	}
+	clearActivePeers(ownerA)
+	if ActivePeers() != nil {
+		t.Fatal("clearActivePeers with matching owner left activePeersMap non-nil")
+	}
+	if _, err := TerminateAllSAs(); !errors.Is(err, ErrEngineNotRunning) {
+		t.Errorf("TerminateAllSAs() after clearActivePeers error = %v, want ErrEngineNotRunning", err)
 	}
 }

@@ -30,6 +30,9 @@ const (
 	cmdShowVPNIPsec  = "show vpn ipsec"
 	wireShowVPNIPsec = "ze-ike:show-vpn-ipsec"
 
+	cmdClearVPNIPsecSAAll  = "clear vpn ipsec sa all"
+	cmdClearVPNIPsecSAPeer = "clear vpn ipsec sa peer"
+
 	pipeOpLimit   = "limit"
 	pipeOpStatus  = "status"
 	pipeOpSummary = "summary"
@@ -39,6 +42,9 @@ const (
 	fixShowVPNIPsecLimit  = "show vpn ipsec | limit peer <name>"
 	fixShowVPNIPsecStatus = "show vpn ipsec | status"
 
+	msgIPsecEngineNotRunning = "ipsec engine not running"
+	whyIPsecEngineNotRunning = "the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured"
+
 	jsonKeyPeerName = "peer-name"
 	jsonKeySAs      = "sas"
 	// The Child SA keys the row and its column order share.
@@ -47,6 +53,23 @@ const (
 	fieldOriginalTSr = "original-tsr"
 	jsonKeyIKESAs    = "ike-sas"
 )
+
+// ipsecEngineNotRunningFailure is the shared operational failure declared for
+// IPsec SA show/clear commands and returned at runtime when no IKEv2 engine is
+// running.
+var ipsecEngineNotRunningFailure = command.CommandFailure{
+	Message: msgIPsecEngineNotRunning,
+	Why:     whyIPsecEngineNotRunning,
+	Fix:     fixShowVPNIPsecStatus,
+}
+
+func ipsecEngineNotRunningResponse() *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(
+		msgIPsecEngineNotRunning,
+		whyIPsecEngineNotRunning,
+		fixShowVPNIPsecStatus,
+	))
+}
 
 func init() {
 	// Confine `show vpn ipsec` shape, columns, address-fields, and pipes so
@@ -91,6 +114,7 @@ func init() {
 	)
 
 	registerShowVPNIPsecSelector()
+	command.RegisterFailures([]string{cmdShowVPNIPsec}, ipsecEngineNotRunningFailure)
 
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{
@@ -147,7 +171,7 @@ func handleShowVPNIPsec(_ *plugindispatch.CommandContext, validated command.Vali
 func showVPNIPsecAllSAs() *plugin.Response {
 	table := engine.ActiveTable()
 	if table == nil {
-		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{jsonKeySAs: []map[string]any{}}}
+		return ipsecEngineNotRunningResponse()
 	}
 
 	allSAs := table.All()
@@ -165,17 +189,15 @@ func showVPNIPsecAllSAs() *plugin.Response {
 
 func showVPNIPsecStatus() *plugin.Response {
 	table := engine.ActiveTable()
-	peers := engine.ActivePeers()
-
 	running := table != nil
 	configuredPeers := 0
 	activeSAs := 0
 	establishedSAs := 0
 
-	if peers != nil {
-		configuredPeers = len(peers)
-	}
-	if table != nil {
+	if running {
+		if peers := engine.ActivePeers(); peers != nil {
+			configuredPeers = len(peers)
+		}
 		allSAs := table.All()
 		activeSAs = len(allSAs)
 		for _, sa := range allSAs {
@@ -198,18 +220,16 @@ func showVPNIPsecStatus() *plugin.Response {
 
 func showVPNIPsecSummary() *plugin.Response {
 	table := engine.ActiveTable()
-	peers := engine.ActivePeers()
-
 	running := table != nil
 	configuredPeers := 0
 	activeSAs := 0
 	establishedSAs := 0
 	childSAs := 0
 
-	if peers != nil {
-		configuredPeers = len(peers)
-	}
-	if table != nil {
+	if running {
+		if peers := engine.ActivePeers(); peers != nil {
+			configuredPeers = len(peers)
+		}
 		allSAs := table.All()
 		activeSAs = len(allSAs)
 		for _, sa := range allSAs {
@@ -243,11 +263,7 @@ func showVPNIPsecSummary() *plugin.Response {
 func showVPNIPsecPeerDetail(peerName string) *plugin.Response {
 	table := engine.ActiveTable()
 	if table == nil {
-		return plugin.OperatorErrorResponse(opererr.New(
-			"ipsec engine not running",
-			"the IKE engine has not published an active SA table",
-			fixShowVPNIPsecStatus,
-		))
+		return ipsecEngineNotRunningResponse()
 	}
 
 	allSAs := table.All()

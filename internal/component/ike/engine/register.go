@@ -221,14 +221,20 @@ func (s *ikeConfigStaging) rollback() error {
 // told the commit landed.
 var errIKEApplyWithoutVerify = errors.New("ike config apply: no verified config staged (config-apply arrived without config-verify); refusing to report success over the previous config")
 
+// ErrEngineNotRunning is returned by SA teardown functions when no IKEv2 engine
+// is active, so callers can distinguish a stopped engine from zero active peers
+// or an unknown peer name.
+var ErrEngineNotRunning = errors.New("ipsec engine not running")
+
 var (
 	loggerPtr      atomic.Pointer[slog.Logger]
 	eventBusPtr    atomic.Pointer[ze.EventBus]
 	activeTablePtr atomic.Pointer[SATable]
 	ikeIssueQueue  atomic.Pointer[issuequeue.Queue]
 
-	peersMu        sync.RWMutex
-	activePeersMap map[string]*PeerSession
+	peersMu          sync.RWMutex
+	activePeersMap   map[string]*PeerSession
+	activePeersOwner *SATable
 
 	reEstablishFn atomic.Pointer[func()]
 )
@@ -263,17 +269,37 @@ func peerInfoMap() map[string]PeerInfo {
 }
 
 func setActivePeers(m map[string]*PeerSession) {
+	setActivePeersFor(nil, m)
+}
+
+func setActivePeersFor(owner *SATable, m map[string]*PeerSession) {
 	peersMu.Lock()
 	activePeersMap = m
+	activePeersOwner = owner
 	dataplaneChanged()
 	peersMu.Unlock()
 }
 
-func TerminateAllSAs() int {
+func clearActivePeers(owner *SATable) {
+	if owner == nil {
+		return
+	}
+	peersMu.Lock()
+	if activePeersOwner == owner {
+		activePeersMap = nil
+		activePeersOwner = nil
+		dataplaneChanged()
+	}
+	peersMu.Unlock()
+}
+
+// TerminateAllSAs stops every active peer session and triggers re-establishment.
+// Returns ErrEngineNotRunning when no IKEv2 engine is active.
+func TerminateAllSAs() (int, error) {
 	peersMu.Lock()
 	if activePeersMap == nil {
 		peersMu.Unlock()
-		return 0
+		return 0, ErrEngineNotRunning
 	}
 	snapshot := make(map[string]*PeerSession, len(activePeersMap))
 	maps.Copy(snapshot, activePeersMap)
@@ -308,19 +334,21 @@ func TerminateAllSAs() int {
 	if fn := reEstablishFn.Load(); fn != nil {
 		(*fn)()
 	}
-	return count
+	return count, nil
 }
 
-func TerminatePeerSA(name string) bool {
+// TerminatePeerSA stops one active peer session by name and triggers
+// re-establishment. Returns ErrEngineNotRunning when no IKEv2 engine is active.
+func TerminatePeerSA(name string) (bool, error) {
 	peersMu.Lock()
 	if activePeersMap == nil {
 		peersMu.Unlock()
-		return false
+		return false, ErrEngineNotRunning
 	}
 	ps, ok := activePeersMap[name]
 	if !ok {
 		peersMu.Unlock()
-		return false
+		return false, nil
 	}
 	delete(activePeersMap, name)
 	dataplaneChanged()
@@ -341,7 +369,7 @@ func TerminatePeerSA(name string) bool {
 	if fn := reEstablishFn.Load(); fn != nil {
 		(*fn)()
 	}
-	return true
+	return true, nil
 }
 
 func setLogger(l *slog.Logger)   { loggerPtr.Store(l) }
@@ -613,6 +641,7 @@ func runEngine(conn net.Conn) int {
 			reEstablishFn.CompareAndSwap(reEstablishPtr, nil)
 		}
 		state.shutdown(log)
+		clearActivePeers(table)
 		activeTablePtr.CompareAndSwap(table, nil)
 		if state.loadedBackend != "" {
 			if err := dataplane.CloseBackend(); err != nil {
@@ -645,7 +674,7 @@ func runEngine(conn net.Conn) int {
 		}
 
 		activeTablePtr.Store(table)
-		setActivePeers(state.peers)
+		setActivePeersFor(table, state.peers)
 
 		// Start the plugin-owned non-blocking report queue before the engine runs
 		// and stop it AFTER engine shutdown and dataplane close (before p.Close),

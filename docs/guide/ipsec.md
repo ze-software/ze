@@ -3491,15 +3491,27 @@ and carries no traffic.
 
 | Command | Description |
 |---|---|
-| `show vpn ipsec \| status` | Tunnel and peer status summary |
-| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, negotiated ESN (`child-sa.esn`), kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
-| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA |
+| `show vpn ipsec \| status`, `show vpn ipsec \| summary` | Engine running state, peer counts, and SA totals. Returns `engine-running: false` with zero counts when no IKEv2 engine is running |
+| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, negotiated ESN (`child-sa.esn`), kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role. Refuses when no IKEv2 engine is running |
+| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA. Refuses when no IKEv2 engine is running |
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
-| `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms |
-| `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events |
+| `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms. Both forms refuse when no IKEv2 engine is running |
+| `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events. Subscribes before `vpn ipsec` starts so operators can capture initial `sa-up` events |
 | `show pki certificates` | List loaded certificates with expiry information |
+
+When no IKEv2 engine is running (for example, before `vpn ipsec` is configured,
+after a commit removes `vpn`, or when `vpn` is left off at boot), `show vpn ipsec`,
+`show vpn ipsec | limit peer <name>`, `clear vpn ipsec sa all`, and
+`clear vpn ipsec sa peer <name>` return an error naming `ipsec engine not running`
+with `fix: show vpn ipsec | status`. None of those commands collapses a stopped
+engine into an empty SA list, `terminated: 0`, or `peer not found`. Use
+`show vpn ipsec | status` or `show vpn ipsec | summary` to check `engine-running`
+state directly.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- ipsecEngineNotRunningResponse, showVPNIPsecAllSAs, showVPNIPsecPeerDetail, showVPNIPsecStatus, showVPNIPsecSummary -->
+<!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAAll, handleClearIPsecSAPeer -->
+<!-- source: internal/component/ike/cmd/monitor_ipsec.go -- streamIPsecMonitor -->
 
 The pipe form is the canonical spelling. One word after `show vpn ipsec` is a
 short form of it: `show vpn ipsec site-b` runs as
@@ -3518,7 +3530,8 @@ object whose value is an array:
 
 | Command with `\| json` | JSON shape |
 |---|---|
-| `show vpn ipsec` | Array of SA records; `[]` when none exist |
+| `show vpn ipsec` | Array of SA records (`[]` while the engine runs with no SAs, or a command error when stopped) |
+| `show vpn ipsec \| status` | Object with `engine-running`, `configured-peers`, `active-ike-sas`, and `established-sas` |
 | `show vpn ipsec dataplane sa` | Array of kernel SA records; `[]` when none exist |
 | `show vpn ipsec dataplane drift` | `[]` when there is no drift; drift is a command error |
 | `show vpn ipsec \| limit peer <name>` | Object with `peer-name` and the `ike-sas` array |
@@ -3528,11 +3541,11 @@ object whose value is an array:
 The live demonstration validator uses these same rendered shapes for its absence,
 negotiation, kernel and refusal-log checks.
 <!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecAllSAs, showVPNIPsecPeerDetail -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecAllSAs, showVPNIPsecStatus, showVPNIPsecPeerDetail -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplaneDrift -->
 <!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAPeer -->
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent -->
-<!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- requireTopicIPsecAbsent, requireTopicIPsecState, requireTopicIPsecKernel -->
+<!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- requireTopicIPsecAbsent, checkTopicIPsecAbsentStatus, requireTopicIPsecState, requireTopicIPsecKernel -->
 
 `show vpn ipsec` also reports `peer-window-size`, the number of outstanding requests
 the peer promised in its SET_WINDOW_SIZE notification. Zero means the peer sent none, which

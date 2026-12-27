@@ -126,6 +126,7 @@ func TestRunIKEEngineInertOnStage1Abort(t *testing.T) {
 			origQueue := ikeIssueQueue.Swap(sentinelQueue)
 			peersMu.RLock()
 			origPeers := activePeersMap
+			origOwner := activePeersOwner
 			peersMu.RUnlock()
 
 			ikeDataplaneFn = func() string { return configuredName }
@@ -140,7 +141,7 @@ func TestRunIKEEngineInertOnStage1Abort(t *testing.T) {
 				activeTablePtr.Store(origTable)
 				reEstablishFn.Store(origReEst)
 				ikeIssueQueue.Store(origQueue)
-				setActivePeers(origPeers)
+				setActivePeersFor(origOwner, origPeers)
 				_ = dataplane.CloseBackend() //nolint:errcheck // best-effort test cleanup
 			})
 
@@ -203,6 +204,7 @@ func TestRunIKEEngineInertOnStage1Abort(t *testing.T) {
 		origQueue := ikeIssueQueue.Swap(nil)
 		peersMu.RLock()
 		origPeers := activePeersMap
+		origOwner := activePeersOwner
 		peersMu.RUnlock()
 
 		ikeDataplaneFn = func() string { return dpName }
@@ -217,7 +219,7 @@ func TestRunIKEEngineInertOnStage1Abort(t *testing.T) {
 			activeTablePtr.Store(origTable)
 			reEstablishFn.Store(origReEst)
 			ikeIssueQueue.Store(origQueue)
-			setActivePeers(origPeers)
+			setActivePeersFor(origOwner, origPeers)
 			_ = dataplane.CloseBackend() //nolint:errcheck // best-effort test cleanup
 		})
 
@@ -296,6 +298,9 @@ func TestRunIKEEngineInertOnStage1Abort(t *testing.T) {
 		if activeTablePtr.Load() == nil {
 			t.Error("activeTablePtr is nil after startup")
 		}
+		if ActivePeers() == nil {
+			t.Error("ActivePeers() is nil after startup")
+		}
 		if reEstablishFn.Load() == nil {
 			t.Error("reEstablishFn is nil after startup")
 		}
@@ -342,6 +347,9 @@ func TestRunIKEEngineInertOnStage1Abort(t *testing.T) {
 		}
 		if got := activeTablePtr.Load(); got != nil {
 			t.Errorf("activeTablePtr = %p after shutdown, want nil", got)
+		}
+		if got := ActivePeers(); got != nil {
+			t.Errorf("ActivePeers() = %v after shutdown, want nil", got)
 		}
 		if got := reEstablishFn.Load(); got != nil {
 			t.Errorf("reEstablishFn = %p after shutdown, want nil", got)

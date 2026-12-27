@@ -65,6 +65,35 @@ func validateTopicIPsec() error {
 	return requireShowcasePID(pid)
 }
 
+type topicIPsecStatus struct {
+	EngineRunning *bool `json:"engine-running"`
+	ActiveIKESAs  *int  `json:"active-ike-sas"`
+}
+
+// checkTopicIPsecAbsentStatus checks the JSON payload of
+// `show vpn ipsec | status | json | no-more` before the IPsec topic commits:
+// both engine-running and active-ike-sas must be present, with engine-running
+// false and active-ike-sas zero.
+func checkTopicIPsecAbsentStatus(answer string) error {
+	var status topicIPsecStatus
+	if err := json.Unmarshal([]byte(answer), &status); err != nil {
+		return fmt.Errorf("decode IPsec status: %w; %s", err, answer)
+	}
+	if status.EngineRunning == nil {
+		return fmt.Errorf("IPsec status omits engine-running: %s", answer)
+	}
+	if *status.EngineRunning {
+		return fmt.Errorf("IPsec engine is already running before the topic commit: %s", answer)
+	}
+	if status.ActiveIKESAs == nil {
+		return fmt.Errorf("IPsec status omits active-ike-sas: %s", answer)
+	}
+	if *status.ActiveIKESAs != 0 {
+		return fmt.Errorf("IPsec SAs exist before the topic commit: %s", answer)
+	}
+	return nil
+}
+
 func requireTopicIPsecAbsent() error {
 	active, err := runZe([]string{commandConfig, commandCat, zeConfigFile}, scenarioEnv(showcaseLabID, demoPassword), nil)
 	if err != nil {
@@ -77,16 +106,12 @@ func requireTopicIPsecAbsent() error {
 	if tree.GetContainer("vpn") != nil {
 		return fmt.Errorf("IPsec is configured before the topic commit")
 	}
-	answer, err := showcaseCLI("show vpn ipsec | json | no-more")
+	answer, err := showcaseCLI("show vpn ipsec | status | json | no-more")
 	if err != nil {
 		return err
 	}
-	var peers []json.RawMessage
-	if err := json.Unmarshal([]byte(answer), &peers); err != nil {
+	if err := checkTopicIPsecAbsentStatus(answer); err != nil {
 		return err
-	}
-	if len(peers) != 0 {
-		return fmt.Errorf("IPsec SAs exist before the topic commit: %s", answer)
 	}
 	return requireTopicIPsecPingFailure()
 }

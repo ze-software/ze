@@ -4,6 +4,8 @@
 package cmd
 
 import (
+	"errors"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -17,6 +19,10 @@ import (
 const responseKeyAction = "action"
 
 func init() {
+	command.RegisterFailures(
+		[]string{cmdClearVPNIPsecSAAll, cmdClearVPNIPsecSAPeer},
+		ipsecEngineNotRunningFailure,
+	)
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa", Handler: handleClearIPsecSAAll},
 		plugindispatch.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa-peer", Handler: handleClearIPsecSAPeer, Complete: completeConfiguredPeers},
@@ -30,7 +36,18 @@ func handleClearIPsecSAAll(_ *plugindispatch.CommandContext, validated command.V
 	if len(validated.Tokens()) != 0 {
 		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa all: unexpected arguments; to clear one peer type clear vpn ipsec sa peer <name>"}, nil
 	}
-	count := engine.TerminateAllSAs()
+	count, err := engine.TerminateAllSAs()
+	if errors.Is(err, engine.ErrEngineNotRunning) {
+		return ipsecEngineNotRunningResponse(), nil
+	}
+	if err != nil {
+		return plugin.OperatorErrorResponse(opererr.Wrap(
+			err,
+			"clear vpn ipsec sa all failed",
+			"the IKEv2 engine could not clear active security associations",
+			fixShowVPNIPsecStatus,
+		)), nil
+	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{responseKeyAction: "clear-all", "terminated": count},
@@ -56,11 +73,23 @@ func handleClearIPsecSAPeer(_ *plugindispatch.CommandContext, validated command.
 	if len(name) > 255 {
 		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa peer: name must be 1-255 characters"}, nil
 	}
-	if !engine.TerminatePeerSA(name) {
+	terminated, err := engine.TerminatePeerSA(name)
+	if errors.Is(err, engine.ErrEngineNotRunning) {
+		return ipsecEngineNotRunningResponse(), nil
+	}
+	if err != nil {
+		return plugin.OperatorErrorResponse(opererr.Wrap(
+			err,
+			"clear vpn ipsec sa peer failed",
+			"the IKEv2 engine could not clear the peer security association",
+			fixShowVPNIPsecStatus,
+		)), nil
+	}
+	if !terminated {
 		return plugin.OperatorErrorResponse(opererr.New(
 			"clear vpn ipsec sa peer: peer not found: "+name,
 			"no active IPsec peer has that name, so no SA was cleared; show vpn ipsec lists the peers",
-			"show vpn ipsec")), nil
+			cmdShowVPNIPsec)), nil
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,

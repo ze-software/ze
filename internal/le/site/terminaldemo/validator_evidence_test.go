@@ -668,3 +668,64 @@ func TestShowcaseTopicOrderRefusesARepeatedChapter(t *testing.T) {
 		t.Fatalf("refusal %q does not name %q", err, want)
 	}
 }
+
+// VALIDATES: spec-ipsec-show-engine-down-reads-as-empty AC-8 -- the IPsec topic
+// absence validator decodes `show vpn ipsec | status | json | no-more` and
+// requires both `engine-running: false` and `active-ike-sas: 0`.
+// PREVENTS: a running engine, active SAs, or a missing/renamed status key from
+// passing the pre-commit IPsec absence check.
+func TestRequireTopicIPsecAbsentChecksStatus(t *testing.T) {
+	cases := []struct {
+		name    string
+		answer  string
+		wantErr string
+	}{
+		{
+			name:   "engine down with zero SAs",
+			answer: `{"engine-running":false,"configured-peers":0,"active-ike-sas":0,"established-sas":0}`,
+		},
+		{
+			name:    "engine already running",
+			answer:  `{"engine-running":true,"configured-peers":0,"active-ike-sas":0,"established-sas":0}`,
+			wantErr: "IPsec engine is already running",
+		},
+		{
+			name:    "active SAs present",
+			answer:  `{"engine-running":false,"configured-peers":1,"active-ike-sas":1,"established-sas":1}`,
+			wantErr: "IPsec SAs exist before the topic commit",
+		},
+		{
+			name:    "missing engine-running key",
+			answer:  `{"active-ike-sas":0}`,
+			wantErr: "omits engine-running",
+		},
+		{
+			name:    "missing active-ike-sas key",
+			answer:  `{"engine-running":false}`,
+			wantErr: "omits active-ike-sas",
+		},
+		{
+			name:    "legacy empty SA array rejected",
+			answer:  `[]`,
+			wantErr: "decode IPsec status",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkTopicIPsecAbsentStatus(tc.answer)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("checkTopicIPsecAbsentStatus(%s) = %v, want nil", tc.answer, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("checkTopicIPsecAbsentStatus(%s) = nil, want error containing %q", tc.answer, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("checkTopicIPsecAbsentStatus(%s) error = %q, want substring %q", tc.answer, err.Error(), tc.wantErr)
+			}
+		})
+	}
+}

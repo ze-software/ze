@@ -16,11 +16,35 @@ engine state and touches no kernel or network code.
 **The SA table is an atomic pointer; the active peer map is behind a mutex and
 readers get snapshot copies.** The first attempt held the peer map behind an
 atomic pointer too, which raced the engine's configure callback against the RPC
-goroutines. `setActivePeers` advances the dataplane generation under that same
-mutex. A kernel read that spans a republished map then answers unknown rather
-than drift.
+goroutines. `setActivePeersFor` stores the owning `*SATable` and advances the
+dataplane generation under `peersMu`. On `runEngine` exit, `clearActivePeers`
+sets `activePeersMap` to `nil` only for its matching owner. A kernel read that
+spans a republished or cleared map then answers unknown rather than drift.
 
-<!-- source: internal/component/ike/engine/register.go -- ActiveTable, ActivePeers, peerInfoMap, setActivePeers -->
+`TerminateAllSAs` and `TerminatePeerSA` check `activePeersMap == nil` under
+`peersMu`. When `nil`, both return `ErrEngineNotRunning` so a stopped engine
+never reads as zero peers or an unknown peer.
+
+<!-- source: internal/component/ike/engine/register.go -- ActiveTable, ActivePeers, peerInfoMap, setActivePeersFor, clearActivePeers, ErrEngineNotRunning, TerminateAllSAs, TerminatePeerSA -->
+
+**A stopped IKEv2 engine is an operator error, never an empty SA table.**
+`show vpn ipsec`, `show vpn ipsec | limit peer <name>`, `clear vpn ipsec sa all`,
+and `clear vpn ipsec sa peer <name>` share one `opererr` refusal. It calls
+`ipsecEngineNotRunningResponse` to report `ipsec engine not running`, why SAs
+cannot be read or cleared, and `fix: show vpn ipsec | status`. The same
+constants register with `command.RegisterFailures` on `show vpn ipsec`,
+`clear vpn ipsec sa all`, and `clear vpn ipsec sa peer` (with no inheritance to
+child dataplane or sibling monitor commands). `show vpn ipsec | status` and
+`show vpn ipsec | summary` remain `StatusDone` diagnostic views that gate
+`configured-peers` on `running` (`ActiveTable() != nil`) so a stopped engine
+always reports `engine-running: false` with zero counts.
+
+`monitor vpn ipsec` stays attachable before `vpn ipsec` starts. It subscribes to `ze.EventBus` to
+capture initial `sa-up` events without non-JSON lines breaking NDJSON pipes.
+
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- ipsecEngineNotRunningFailure, ipsecEngineNotRunningResponse, showVPNIPsecAllSAs, showVPNIPsecPeerDetail, showVPNIPsecStatus, showVPNIPsecSummary -->
+<!-- source: internal/component/ike/cmd/ipsec.go -- init, handleClearIPsecSAAll, handleClearIPsecSAPeer -->
+<!-- source: internal/component/ike/cmd/monitor_ipsec.go -- streamIPsecMonitor -->
 
 **`PeerSession.Stop` uses `sync.Once`.** Reconciliation and `TerminateAllSAs`
 can race on the same session, and a double close of the stop channel panics.

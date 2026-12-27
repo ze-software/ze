@@ -1,0 +1,135 @@
+# Functional test: removing `vpn` on a live commit stops the IKEv2 engine and
+#                  makes show/clear vpn ipsec refuse instead of reading stale state
+# Question: When a live daemon starts with `vpn { ipsec { unmatched bypass; } }`
+#           (zero peers, running IKEv2 engine), do `show vpn ipsec | json`
+#           (`[]`), `clear vpn ipsec sa all` (`terminated: 0`), and
+#           `clear vpn ipsec sa peer nonexistent` (`peer not found`) succeed as
+#           an empty running engine, and then after an SSH `delete vpn` +
+#           `commit now` stops `ike` while the daemon stays up, do `| status`
+#           and `| summary` report `"engine-running":false` and
+#           `"configured-peers":0` while all four show/clear commands refuse
+#           with `ipsec engine not running` and `fix: show vpn ipsec | status`?
+#           A unit test cannot prove live plugin stop teardown clears both
+#           `activeTablePtr` and `activePeersMap` across the real SSH commit
+#           and CLI dispatch paths.
+# VALIDATES: spec-ipsec-show-engine-down-reads-as-empty AC-5, AC-6
+# PREVENTS: `runEngine` exit leaving a stale non-nil `activePeersMap` so
+#           stopped-engine commands still report empty/zero/peer-not-found.
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_test_ike_dataplane:value=recording
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ipsec-stopped.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	router-id 1.2.3.4;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.3;
+			}
+			local {
+				ip 127.0.0.1;
+				accept false;
+			}
+		}
+		session {
+			asn {
+				remote 65001;
+			}
+		}
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched bypass;
+	}
+}
+EOF_CONF
+
+tmpfs=delete-vpn.script:terminator=EOF_SCRIPT
+send delete vpn
+send commit now
+wait Session committed:
+cli show vpn ipsec | status | json compact
+has "engine-running":false
+has "configured-peers":0
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start ipsec-stopped.conf:ready=Ze running.
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+# AC-6: before removing `vpn`, the IKEv2 engine runs with zero peers and zero SAs.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show vpn ipsec | status | json compact" '"engine-running":true':exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show vpn ipsec | json compact":exit=0
+expect=stdout:contains=[]
+cmd=foreground:seq=5:exec=ze cli -c "clear vpn ipsec sa all | json compact":exit=0
+expect=stdout:contains="terminated":0
+cmd=foreground:seq=6:exec=ze cli -c "clear vpn ipsec sa peer nonexistent":exit=1
+expect=stderr:contains=peer not found: nonexistent
+
+# AC-5: live SSH commit removes `vpn`, stopping `ike` while the daemon stays up.
+cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT ipsec-stopped.conf delete-vpn.script:exit=0
+
+cmd=foreground:seq=8:exec=ze cli -c "show vpn ipsec":exit=1
+expect=stderr:contains=ipsec engine not running
+expect=stderr:contains=fix: show vpn ipsec | status
+
+cmd=foreground:seq=9:exec=ze cli -c "show vpn ipsec | limit peer site-b":exit=1
+expect=stderr:contains=ipsec engine not running
+expect=stderr:contains=fix: show vpn ipsec | status
+
+cmd=foreground:seq=10:exec=ze cli -c "clear vpn ipsec sa all":exit=1
+expect=stderr:contains=ipsec engine not running
+expect=stderr:contains=fix: show vpn ipsec | status
+
+cmd=foreground:seq=11:exec=ze cli -c "clear vpn ipsec sa peer site-b":exit=1
+expect=stderr:contains=ipsec engine not running
+expect=stderr:contains=fix: show vpn ipsec | status
+
+cmd=foreground:seq=12:exec=ze cli -c "show vpn ipsec | summary | json compact":exit=0
+expect=stdout:contains="engine-running":false
+expect=stdout:contains="configured-peers":0
+
+cmd=stop:seq=13:name=daemon:signal=term

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
@@ -46,6 +47,8 @@ func ipsecDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 // terminating every SA.
 func TestClearIPsecSABareIsRefused(t *testing.T) {
 	d := ipsecDispatcher(t)
+	engine.SetActivePeersForTest(map[string]*engine.PeerSession{})
+	t.Cleanup(func() { engine.SetActivePeersForTest(nil) })
 
 	_, err := d.Dispatch(&plugindispatch.CommandContext{}, "clear vpn ipsec sa")
 	var incomplete *plugindispatch.IncompleteCommandError
@@ -63,7 +66,7 @@ func TestClearIPsecSABareIsRefused(t *testing.T) {
 
 // TestClearIPsecSAPeerBothSpellings proves the peer leaf is reached whether the
 // operator types the value alone or after its leaf keyword. Method: dispatch
-// both spellings with no engine running and prove each answer names the peer
+// both spellings with an active empty engine and prove each answer names the peer
 // it was asked about, which only a handler holding the bound leaf can do.
 //
 // VALIDATES: `clear vpn ipsec sa peer X` and `clear vpn ipsec sa peer name X`
@@ -71,6 +74,9 @@ func TestClearIPsecSABareIsRefused(t *testing.T) {
 // PREVENTS: the keyword spelling being refused as "give exactly one peer name".
 func TestClearIPsecSAPeerBothSpellings(t *testing.T) {
 	d := ipsecDispatcher(t)
+	engine.SetActivePeersForTest(map[string]*engine.PeerSession{})
+	t.Cleanup(func() { engine.SetActivePeersForTest(nil) })
+
 	for _, line := range []string{
 		"clear vpn ipsec sa peer site-b",
 		"clear vpn ipsec sa peer name site-b",

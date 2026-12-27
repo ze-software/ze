@@ -3,10 +3,9 @@
 The native IKEv2 state machine. It sits above the wire codec and the crypto
 layer and below the Child SA and dataplane layer. It owns the per-peer
 goroutines, the IKE_SA_INIT and IKE_AUTH exchanges, config reconciliation, and
-the SA lifecycle events. Every change it makes to the peer roster advances the
-dataplane generation: `reconcilePeers` when it starts or stops a peer, and
-`setActivePeers` when it publishes a new map. A kernel read that spans one of
-those answers unknown rather than drift.
+the SA lifecycle events. Every change to the peer roster advances the dataplane generation.
+`reconcilePeers` advances it on peer start or stop. `setActivePeersFor` and `clearActivePeers` advance it when they publish or clear the peer map. A
+kernel read that spans one of those answers unknown rather than drift.
 
 <!-- source: internal/component/ike/engine/fsm.go -- runOnce, runInitiator, runResponder, handleInbound, handleSAInitResponse, handleAuthResponse -->
 <!-- source: internal/component/ike/engine/sa.go -- SA, SAState, GenerateSPI, GenerateNonce -->
@@ -288,10 +287,12 @@ only when `tryResponderSAInit` admits a received request from a configured peer.
 The establishment lines come from `runInitiator` and `runResponder` after the
 handshake reaches `StateEstablished`.
 
-Shutdown runs the reverse. `runEngine` stops each peer session, removes the peer
-from the map, and advances the dataplane generation for each removal.
+Shutdown runs the reverse. After Stage 2 initialization runs, `runEngine`
+executes a deferred teardown. It stops every peer session and calls
+`clearActivePeers(table)` to clear `activePeersMap` with an ownership check. It
+also calls `activeTablePtr.CompareAndSwap(table, nil)`. Both removals advance the dataplane generation and leave Stage 1 aborts untouched.
 
-<!-- source: internal/component/ike/engine/register.go -- runEngine, tryResponderSAInit -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine, setActivePeersFor, clearActivePeers, tryResponderSAInit -->
 <!-- source: internal/component/ike/engine/fsm.go -- runInitiator, runResponder -->
 <!-- source: internal/component/plugin/server/startup.go -- runPluginStartup, signalStartupComplete -->
 

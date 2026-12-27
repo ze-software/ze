@@ -47,11 +47,12 @@ func TestShowIPsecSA_NoEngine(t *testing.T) {
 	resp, err := handleShowVPNIPsec(nil, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
-	assert.Equal(t, plugin.StatusDone, resp.Status)
-	m, ok := resp.Data.(plugin.Map)
-	require.True(t, ok)
-	rows, _ := m[jsonKeySAs].([]map[string]any)
-	assert.Empty(t, rows)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Nil(t, resp.Data)
+	assert.Equal(t, ipsecEngineNotRunningResponse().Error, resp.Error)
+	assert.Contains(t, resp.Error, msgIPsecEngineNotRunning)
+	assert.Contains(t, resp.Error, whyIPsecEngineNotRunning)
+	assert.True(t, strings.HasSuffix(resp.Error, "\nfix: "+fixShowVPNIPsecStatus))
 }
 
 func TestShowIPsecSA_WithSAs(t *testing.T) {
@@ -288,7 +289,67 @@ func TestShowIPsecPeer_NoEngine(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Nil(t, resp.Data)
 	assert.Contains(t, resp.Error, "ipsec engine not running")
+	assert.Contains(t, resp.Error, whyIPsecEngineNotRunning)
+	assert.True(t, strings.HasSuffix(resp.Error, "\nfix: "+fixShowVPNIPsecStatus))
+	assert.Equal(t, ipsecEngineNotRunningResponse().Error, resp.Error)
+}
+
+// VALIDATES: spec-ipsec-show-engine-down-reads-as-empty AC-5 -- `show vpn ipsec | status`
+// and `show vpn ipsec | summary` report `engine-running: false` and zero counts
+// when ActiveTable() is nil, even if a stale non-nil peer map were present.
+// PREVENTS: status or summary reporting non-zero configured-peers alongside
+// engine-running: false.
+func TestShowIPsecStatusAndSummary_NoEngine(t *testing.T) {
+	engine.SetActiveTableForTest(nil)
+	engine.SetActivePeersForTest(map[string]*engine.PeerSession{"stale-peer": {}})
+	t.Cleanup(func() {
+		engine.SetActiveTableForTest(nil)
+		engine.SetActivePeersForTest(nil)
+	})
+
+	statusArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpStatus}})
+	statusResp, err := handleShowVPNIPsec(nil, statusArgs)
+	require.NoError(t, err)
+	require.NotNil(t, statusResp)
+	assert.Equal(t, plugin.StatusDone, statusResp.Status)
+	statusData, ok := statusResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, false, statusData["engine-running"])
+	assert.Equal(t, 0, statusData["configured-peers"])
+	assert.Equal(t, 0, statusData["active-ike-sas"])
+	assert.Equal(t, 0, statusData["established-sas"])
+
+	summaryArgs := commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpSummary}})
+	summaryResp, err := handleShowVPNIPsec(nil, summaryArgs)
+	require.NoError(t, err)
+	require.NotNil(t, summaryResp)
+	assert.Equal(t, plugin.StatusDone, summaryResp.Status)
+	summaryData, ok := summaryResp.Data.(plugin.Map)
+	require.True(t, ok)
+	assert.Equal(t, false, summaryData["engine-running"])
+	assert.Equal(t, 0, summaryData["configured-peers"])
+	assert.Equal(t, 0, summaryData["active-ike-sas"])
+	assert.Equal(t, 0, summaryData["established-sas"])
+	assert.Equal(t, 0, summaryData["child-sas"])
+}
+
+// VALIDATES: spec-ipsec-show-engine-down-reads-as-empty AC-7 -- `show vpn ipsec`,
+// `clear vpn ipsec sa all`, and `clear vpn ipsec sa peer` declare the shared
+// no-engine CommandFailure matching the runtime refusal verbatim, and child or
+// sibling commands do not inherit it.
+// PREVENTS: command failure documentation drifting from the runtime refusal or
+// leaking onto dataplane/monitor commands.
+func TestIPsecNoEngineFailuresDeclared(t *testing.T) {
+	for _, path := range []string{cmdShowVPNIPsec, cmdClearVPNIPsecSAAll, cmdClearVPNIPsecSAPeer} {
+		failures := command.FailuresForCommand(path)
+		require.Contains(t, failures, ipsecEngineNotRunningFailure, "command %q missing no-engine failure declaration", path)
+	}
+	for _, unrelated := range []string{"show vpn ipsec dataplane sa", "monitor vpn ipsec"} {
+		failures := command.FailuresForCommand(unrelated)
+		assert.NotContains(t, failures, ipsecEngineNotRunningFailure, "command %q must not inherit no-engine failure declaration", unrelated)
+	}
 }
 
 // The empty and the over-long peer name (TestShowIPsecPeer_InvalidName before

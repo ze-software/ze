@@ -1,0 +1,90 @@
+# Functional test: show/clear vpn ipsec refuse when no IKEv2 engine is running
+# Question: When Ze starts with `ze_ike` linked and no `vpn` configuration block,
+#           do `show vpn ipsec`, `show vpn ipsec | limit peer <name>`,
+#           `clear vpn ipsec sa all`, and `clear vpn ipsec sa peer <name>` all
+#           fail through the live daemon dispatcher with "ipsec engine not
+#           running" and `fix: show vpn ipsec | status`, while
+#           `show vpn ipsec | status` and `show vpn ipsec | summary` succeed
+#           with `"engine-running":false` and `"configured-peers":0`?
+#           A unit test cannot prove `ike` stays unloaded without `vpn` and
+#           that every command path refuses through the real daemon dispatcher.
+# VALIDATES: spec-ipsec-show-engine-down-reads-as-empty AC-1, AC-2, AC-3, AC-4
+# PREVENTS: engine-down collapsing into an empty SA list, terminated: 0, or
+#           "peer not found".
+
+option=timeout:value=30s
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65533
+				remote 65533
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 100; } }
+			}
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=25s
+
+# AC-1: bare `show vpn ipsec` refuses instead of returning an empty `sas` list.
+command=show vpn ipsec
+expect=command-error:contains=ipsec engine not running
+command=show vpn ipsec
+expect=command-error:contains=fix: show vpn ipsec | status
+
+# AC-4: `show vpn ipsec | limit peer <name>` returns the same refusal.
+command=show vpn ipsec | limit peer site-b
+expect=command-error:contains=ipsec engine not running
+command=show vpn ipsec | limit peer site-b
+expect=command-error:contains=fix: show vpn ipsec | status
+
+# AC-2: `clear vpn ipsec sa all` refuses instead of returning terminated: 0.
+command=clear vpn ipsec sa all
+expect=command-error:contains=ipsec engine not running
+command=clear vpn ipsec sa all
+expect=command-error:contains=fix: show vpn ipsec | status
+
+# AC-3: `clear vpn ipsec sa peer <name>` refuses instead of "peer not found".
+command=clear vpn ipsec sa peer site-b
+expect=command-error:contains=ipsec engine not running
+command=clear vpn ipsec sa peer site-b
+expect=command-error:contains=fix: show vpn ipsec | status
+
+# Diagnostic views still succeed and report engine-running: false with 0 peers.
+command=show vpn ipsec | status | json compact
+expect=output:contains="engine-running":false:timeout=5
+expect=output:contains="configured-peers":0:timeout=1
+
+command=show vpn ipsec | summary | json compact
+expect=output:contains="engine-running":false:timeout=5
+expect=output:contains="configured-peers":0:timeout=1
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
