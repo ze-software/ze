@@ -260,7 +260,7 @@ func fleetHoldRunWithHubConfig(ctx context.Context, name string, args []string, 
 	// The leave and rejoin verdicts read the lines the hub's managed listener
 	// writes for each session it opens and closes, so their level is stated
 	// here and not left to what the runner's environment carries.
-	hub.env = childEnvironment(hub.env, map[string]string{envLogHub: logLevelInfo})
+	hub.env = childEnvironment(hub.env, map[string]string{envLogHubManaged: logLevelInfo})
 	s := &fleetHoldScenario{
 		hub:         hub,
 		managedPort: managedPort,

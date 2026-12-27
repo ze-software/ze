@@ -527,7 +527,7 @@ func firstStartServedConfig(name string, pluginPort, hubPort int) string {
 	b.Str("        server local { ip 127.0.0.1; port ").Str(strconv.Itoa(pluginPort)).
 		Str("; secret \"").Str(firstStartPluginSecret).Str("\"; }\n")
 	b.Str("        client ").Str(name).Str(" { address 127.0.0.1; port ").
-		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(firstStartClientSecret).Str("\"; }\n")
+		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(firstStartClientSecret).Str("\"; source-address auto; }\n")
 	b.Str("    }\n}\n")
 	b.Str("bgp {\n    router-id ").Str(caTrustServedRouterID).Str("\n    session { asn { local 65000; } }\n}\n")
 	return b.String()

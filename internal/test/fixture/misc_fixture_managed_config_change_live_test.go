@@ -18,11 +18,11 @@ import (
 func TestFleetConfigChangeLiveAppliedLines(t *testing.T) {
 	const served, imported = "1111111111111111", "2222222222222222"
 	output := strings.Join([]string{
-		`level=INFO msg="managed client connected" subsystem=hub.managed-server name=edge-01`,
-		`level=INFO msg="managed client applied config" subsystem=hub.managed-server name=edge-01 version=` + served,
-		`level=INFO msg="managed client applied config" subsystem=hub.managed-server name=edge-02 version=` + imported,
-		`level=WARN msg="managed client rejected config" subsystem=hub.managed-server name=edge-01 version=` + imported,
-		`level=INFO msg="managed client applied config" subsystem=hub.managed-server name=edge-01 version=` + imported,
+		`level=INFO msg="managed client connected" subsystem=daemon.managed.server name=edge-01`,
+		`level=INFO msg="managed client applied config" subsystem=daemon.managed.server name=edge-01 version=` + served,
+		`level=INFO msg="managed client applied config" subsystem=daemon.managed.server name=edge-02 version=` + imported,
+		`level=WARN msg="managed client rejected config" subsystem=daemon.managed.server name=edge-01 version=` + imported,
+		`level=INFO msg="managed client applied config" subsystem=daemon.managed.server name=edge-01 version=` + imported,
 		``,
 	}, "\n")
 

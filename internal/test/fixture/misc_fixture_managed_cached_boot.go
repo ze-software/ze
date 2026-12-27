@@ -31,7 +31,7 @@ const (
 	// The WARN line RunManagedClient (internal/component/managed/client.go)
 	// writes after each failed connection, and the subsystem its logger carries.
 	cachedBootReconnectMessage = "connection lost, reconnecting"
-	cachedBootSubsystem        = "hub.managed"
+	cachedBootSubsystem        = "daemon.managed"
 	// Two failed connections: the first proves the client tried its hub, the
 	// second proves it tried again after the backoff, which is what "in the
 	// background" promises.
@@ -221,7 +221,7 @@ func cachedBootConfig(pluginPort, hubPort int) string {
 	b.Str("        server local { ip 127.0.0.1; port ").Str(strconv.Itoa(pluginPort)).
 		Str("; secret \"").Str(cachedBootPluginSecret).Str("\"; }\n")
 	b.Str("        client ").Str(cachedBootClientName).Str(" { address 127.0.0.1; port ").
-		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(cachedBootClientSecret).Str("\"; }\n")
+		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(cachedBootClientSecret).Str("\"; source-address auto; }\n")
 	b.Str("    }\n}\n")
 	b.Str("bgp {\n    router-id ").Str(cachedBootRouterID).Str("\n    session { asn { local 65000; } }\n}\n")
 	return b.String()

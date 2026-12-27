@@ -26,7 +26,8 @@ designs are done; the only fleet code written since is the permission fix below.
 | Remove `--ssh-password` from the command tunnel? | Yes | `spec-cli-command-tunnel-1-ssh` |
 | Download the gVisor library to this machine, to read only? | Yes | `spec-cli-command-tunnel-2-wireguard`, a skeleton until then |
 | Let `ze cli` run IPsec for a command tunnel, against his ruling of 2026-12-18? | Yes | `spec-cli-command-tunnel-3-kernel-tunnels`, a skeleton until then |
-| Does the rest of the fleet work still wait for the plugin server split? | His call | Every fleet package below |
+| `spec-plugin-server-split` closed on 2026-12-27 (`5de71f22c3`). Asked whether the fleet work still waits for the split, Thomas said yes, before he was told it had closed. May it start now? | Yes, with `spec-fleet-ui-6` | Every fleet package below |
+| Should `show doctor` hide the devices an account may not read? | No: say in the guide that it is a hub-wide command | Open item 1 |
 
 Before packages 9a, 9b and 10 to 14 of `spec-cli-command-tunnel-1-ssh`, he runs
 this in his own terminal, with his decision as the last value:
@@ -49,26 +50,30 @@ this in his own terminal, with his decision as the last value:
 
 ## Open, and owned by no spec
 
-1. `show doctor` on the hub still names a device the account may not read, with
-   its two hashes, its times and the adopt and revert lines
-   (`checkHubClientsDiverged`, `internal/component/managed/doctor.go`; its caller
-   `HandleDoctor`, `internal/component/doctor/cmd/show.go`, passes no device
-   scope). An account allowed `show doctor` and limited to `edge-*` meets it.
-   Found by review and traced in code, not reproduced. Older than the fix above.
-   The other doctor checks that name fleet devices were not read.
-2. `show data cat | limit key meta/config/client-<name>.conf/held` returns a whole
-   held record, configuration included, with no device check. It is judged as an
-   edit command, so an account whose `edit` section allows everything may reach
-   it. Suspected by review, not reproduced. Settle first whether the raw store
-   commands are meant to be limited by device at all.
-3. `test/managed/fleet-divergence-upload.ci` (two runs out of two) and
-   `test/managed/fleet-hold-keeps-local-edit.ci` (one run) are red. Both wait for
-   log lines of the subsystem `hub.managed`, and the device now logs as
-   `daemon.managed`. The edits below are not tried yet. Other tests that wait
-   through `cachedBootSubsystem` were not run.
-4. `TestManagedApplyNewAddressVerifiesAgainstRoot`
-   (`internal/component/managed/hub`) panics on macOS, which has no `127.0.0.2`,
-   and the panic hides every later test of that package. Not run on Linux here.
+1. `show doctor` on the hub names devices the account may not read. An account
+   allowed `show doctor` and limited to `edge-*` meets it. Traced in code, not
+   reproduced. Three findings do it: the held configurations
+   (`checkHubClientsDiverged`, `internal/component/managed/doctor.go`), the
+   refused clients and the refused certificates (`managedRejectedRow` and
+   `managedCertRefusedRows`,
+   `internal/component/plugin/doctor/check_managed_runtime.go`). A doctor check is
+   not given the caller, so hiding them changes what every check receives. The
+   question is in the table above.
+
+## Settled on 2026-12-27
+
+- `show data cat` returning a held record is not a defect. It reads the raw
+  store, which also holds the HTTPS private key and the password hashes, so it is
+  registered as more than a read
+  (`internal/component/config/storage/cli/register.go`). The `edge-operator`
+  profile of the guide denies it.
+- The whole `managed` suite passes on the Mac: 60 of 60, two Linux-only tests
+  skipped. Its fixtures waited for the log subsystem `hub.managed`, which the
+  daemon renamed to `daemon.managed`, and five device configurations lacked the
+  `source-address` that `be76d27791` made mandatory.
+- `internal/component/managed/hub` passes whole on the Mac. The panic in
+  `TestManagedApplyNewAddressVerifiesAgainstRoot` was not seen: `lo0` now carries
+  `127.0.0.2` to `127.0.0.6`. Not run without those addresses.
 
 ## Files already handled
 
@@ -79,21 +84,7 @@ this in his own terminal, with his decision as the last value:
 - `internal/component/managed/hub/fleet_visibility.go`: `ResolveFleetDeviceScope`,
   the one source of which devices an account may read.
 
-## Edits
-
-EDIT 1 (item 3): `internal/test/fixture/misc_fixture_managed_cached_boot.go`,
-constant `cachedBootSubsystem`: replace `"hub.managed"` with `"daemon.managed"`.
-
-EDIT 2 (item 3): `internal/test/fixture/misc_fixture_managed_fleet_status.go`,
-constant `envLogHubManaged`: replace `"ze.log.hub.managed"` with
-`"ze.log.daemon.managed"`. The device warns that the old name has no effect.
-
-Then search `internal/test/fixture` for `hub.managed-server`: the daemon now logs
-`daemon.managed.server`, and the test data in
-`misc_fixture_managed_fleet_leave_test.go` and
-`misc_fixture_managed_config_change_live_test.go` still has the old name.
-
-## Then
+## Running one fleet test
 
 Fixtures are compiled into the runner, so build it from the working tree. A plain
 `./le --name session test managed` builds one without the fixtures, and fails

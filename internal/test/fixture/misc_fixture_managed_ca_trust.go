@@ -351,7 +351,7 @@ func caTrustClientConfig(managedPort int, routerID, anchorPEM string) string {
 	b.Str("bus {\n    hub {\n")
 	b.Str("        client ").Str(caTrustClientName).Str(" { address 127.0.0.1; port ").
 		Str(strconv.Itoa(managedPort)).Str("; secret \"").Str(caTrustClientSecret).
-		Str("\"; ca ").Str(caTrustAnchorName).Str("; }\n")
+		Str("\"; ca ").Str(caTrustAnchorName).Str("; source-address auto; }\n")
 	b.Str("    }\n}\n")
 	b.Str("bgp {\n    router-id ").Str(routerID).Str("\n    session { asn { local 65000; } }\n}\n")
 	return b.String()

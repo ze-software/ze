@@ -80,9 +80,13 @@ func managedLegacyScenario(ctx context.Context, scenario string, args []string) 
 	}
 	switch scenario {
 	case "auth-reject":
-		config := `bus { hub { server central { ip 0.0.0.0; port 1791; secret "central-secret-that-is-at-least32"; client edge-01 { secret "short";  source-address auto; } } } }`
-		if _, err := commandOutput(ctx, "", os.Environ(), config, "ze", "config", "validate", "-"); err == nil {
+		config := `bus { hub { server central { ip 0.0.0.0; port 1791; secret "central-secret-that-is-at-least32"; client edge-01 { secret "short"; } } } }`
+		_, err := commandOutput(ctx, "", os.Environ(), config, "ze", "config", "validate", "-")
+		if err == nil {
 			return errors.New("expected validation failure for short client secret")
+		}
+		if !strings.Contains(err.Error(), "secret too short") {
+			return fmt.Errorf("the config was refused for another reason than its short client secret: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: short per-client secret correctly rejected")
 	case scenarioCLIReadsMetaKeys:
@@ -213,5 +217,5 @@ func managedValidationConfig(twoServers bool) string {
 		localServer = `server local { ip 127.0.0.1; port 1790; secret "local-secret-that-is-at-least-32ch"; }`
 		secondClient = ""
 	}
-	return managedCachedBase + `bus { hub { ` + localServer + ` server central { ip 0.0.0.0; port 1791; secret "central-secret-that-is-at-least32"; client edge-01 { secret "edge01-secret-that-is-at-least-32";  source-address auto; }` + secondClient + ` } } }`
+	return managedCachedBase + `bus { hub { ` + localServer + ` server central { ip 0.0.0.0; port 1791; secret "central-secret-that-is-at-least32"; client edge-01 { secret "edge01-secret-that-is-at-least-32"; }` + secondClient + ` } } }`
 }

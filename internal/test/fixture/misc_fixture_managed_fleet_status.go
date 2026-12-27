@@ -97,7 +97,7 @@ type fleetStatusAnswer struct {
 // so the drivers cannot drift apart on a spelling.
 const (
 	envManagedConnectTimeout = "ze.managed.connect.timeout"
-	envLogHubManaged         = "ze.log.hub.managed"
+	envLogHubManaged         = "ze.log.daemon.managed"
 )
 
 func managedFleetStatusDriver(ctx context.Context, args []string) error {
@@ -432,7 +432,7 @@ func fleetStatusConfig(pluginPort, hubPort, sshPort int) string {
 	b.Str("        server local { ip 127.0.0.1; port ").Str(strconv.Itoa(pluginPort)).
 		Str("; secret \"").Str(fleetStatusPluginSecret).Str("\"; }\n")
 	b.Str("        client ").Str(fleetStatusClientName).Str(" { address 127.0.0.1; port ").
-		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(fleetStatusClientSecret).Str("\"; }\n")
+		Str(strconv.Itoa(hubPort)).Str("; secret \"").Str(fleetStatusClientSecret).Str("\"; source-address auto; }\n")
 	b.Str("    }\n}\n")
 	b.Str("bgp {\n    router-id 1.1.1.1\n    session { asn { local 65000; } }\n}\n")
 	return b.String()

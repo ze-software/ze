@@ -16,11 +16,11 @@ import (
 // on another client's line.
 func TestFleetLeaveCountSessions(t *testing.T) {
 	output := strings.Join([]string{
-		`level=INFO msg="managed client connected" subsystem=hub.managed-server name=edge-01`,
-		`level=INFO msg="managed client connected" subsystem=hub.managed-server name=edge-02`,
-		`level=WARN msg="managed client rejected config" subsystem=hub.managed-server name=edge-01 error="holding"`,
-		`level=INFO msg="managed client disconnected" subsystem=hub.managed-server name=edge-01`,
-		`level=INFO msg="managed client connected" subsystem=hub.managed-server name=edge-01`,
+		`level=INFO msg="managed client connected" subsystem=daemon.managed.server name=edge-01`,
+		`level=INFO msg="managed client connected" subsystem=daemon.managed.server name=edge-02`,
+		`level=WARN msg="managed client rejected config" subsystem=daemon.managed.server name=edge-01 error="holding"`,
+		`level=INFO msg="managed client disconnected" subsystem=daemon.managed.server name=edge-01`,
+		`level=INFO msg="managed client connected" subsystem=daemon.managed.server name=edge-01`,
 		``,
 	}, "\n")
 
