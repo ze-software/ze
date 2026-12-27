@@ -179,19 +179,20 @@ func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstance
 	tb.SetMainTableID(cfg.VPPMainTableID)
 	wanted := cfg.Instances.Named()
 	hadInstances := previous != nil && len(previous.Instances.Named()) > 0
-	if len(wanted) == 0 && !hadInstances && previous != nil {
+	mainTableActive := cfg.VPPMainTableID != 0 || (previous != nil && previous.VPPMainTableID != 0)
+	if len(wanted) == 0 && !hadInstances && previous != nil && !mainTableActive {
 		return nil, nil
 	}
 
 	tables, err := tb.ListInstanceTables()
 	if err != nil {
-		if len(wanted) == 0 && !hadInstances {
+		if len(wanted) == 0 && !hadInstances && !mainTableActive {
 			reportInstancesUnread(err)
 			return nil, nil
 		}
 		return nil, err
 	}
-	if len(wanted) == 0 && !hadInstances && !slices.ContainsFunc(tables, func(t InstanceTable) bool {
+	if len(wanted) == 0 && !hadInstances && !mainTableActive && !slices.ContainsFunc(tables, func(t InstanceTable) bool {
 		return iprule.VRFTables.Contains(t.TableID)
 	}) {
 		return nil, nil
@@ -199,7 +200,7 @@ func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstance
 
 	infos, err := b.ListInterfaces()
 	if err != nil {
-		if len(wanted) == 0 && !hadInstances {
+		if len(wanted) == 0 && !hadInstances && !mainTableActive {
 			reportInstancesUnread(err)
 			return nil, nil
 		}
@@ -207,7 +208,7 @@ func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstance
 	}
 	bindings, err := tb.ListInterfaceTableBindings()
 	if err != nil {
-		if len(wanted) == 0 && !hadInstances {
+		if len(wanted) == 0 && !hadInstances && !mainTableActive {
 			reportInstancesUnread(err)
 			return nil, nil
 		}
@@ -325,7 +326,7 @@ func placeTableInstances(cfg, previous *ifaceConfig, b Backend, tb TableInstance
 		} else if iprule.VRFTables.Contains(bind.Table4) || iprule.VRFTables.Contains(bind.Table6) {
 			desired = cfg.VPPMainTableID
 			shouldBind = true
-		} else if kept[bind.Name] && previousMember[bind.Name] {
+		} else if kept[bind.Name] && (previousMember[bind.Name] || cfg.VPPMainTableID != 0 || (previous != nil && previous.VPPMainTableID != 0)) {
 			desired = cfg.VPPMainTableID
 			shouldBind = true
 		}

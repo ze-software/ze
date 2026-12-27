@@ -509,3 +509,43 @@ func TestVPPTableInstancePlacementClearsStaleOverlappingAddressesBeforeDetach(t 
 	assert.Equal(t, []string{"10.254.0.2/30"}, rb.addrs["xc-b"])
 	assert.Equal(t, []string{"198.18.20.2/24"}, rb.addrs["eth1"])
 }
+
+// VALIDATES: spec-vrf (Phase 4): fresh apply with non-zero VPPMainTableID binds
+// kept default-instance VPP interfaces from table 0 into VPPMainTableID, and
+// reloading VPPMainTableID back to 0 returns them to table 0 even when no named
+// network instances remain configured.
+// PREVENTS: default-instance interfaces staying stranded in VPP table 0 when
+// fib.vpp.table-id is configured at boot.
+func TestVPPTableInstancePlacementBindsDefaultInterfacesToNonZeroMainTableID(t *testing.T) {
+	tb := newVPPTableFakeBackend()
+	tb.tables4[7] = "main-7"
+	tb.tables6[7] = "main-7"
+	tb.ifaces["eth0"] = fakeIface{name: "eth0", index: 2, linkType: zeTypeEthernet, state: LinkStateUp}
+	tb.ifTable4["eth0"] = 0
+	tb.ifTable6["eth0"] = 0
+
+	cfgMain7 := &ifaceConfig{
+		Backend:        vppBackendName,
+		VPPMainTableID: 7,
+		Ethernet: []ifaceEntry{
+			{Name: "eth0", Units: []unitEntry{{Label: "0", Addresses: []string{"198.18.77.1/24"}}}},
+		},
+	}
+	errs, deferred := applyConfigPass(cfgMain7, nil, tb)
+	require.False(t, deferred)
+	require.Empty(t, errs)
+	assert.Equal(t, uint32(7), tb.ifTable4["eth0"])
+	assert.Equal(t, uint32(7), tb.ifTable6["eth0"])
+	assert.Equal(t, []string{"198.18.77.1/24"}, tb.addrs["eth0"])
+
+	cfgMain0 := &ifaceConfig{
+		Backend:        vppBackendName,
+		VPPMainTableID: 0,
+		Ethernet:       cfgMain7.Ethernet,
+	}
+	errs, deferred = applyConfigPass(cfgMain0, cfgMain7, tb)
+	require.False(t, deferred)
+	require.Empty(t, errs)
+	assert.Equal(t, uint32(0), tb.ifTable4["eth0"])
+	assert.Equal(t, uint32(0), tb.ifTable6["eth0"])
+}
