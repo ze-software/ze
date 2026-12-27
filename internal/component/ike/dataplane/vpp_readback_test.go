@@ -763,12 +763,12 @@ func TestVPPListPoliciesMapsAllSPDsAndForeignRanges(t *testing.T) {
 			t.Fatal("ListPolicies did not zero SAD enrichment key buffers")
 		}
 
-		// Expect: 4 IKE bypass + 2 child PROTECT + 1 operator DISCARD in SPD 1, plus 3 in SPD 9 = 10 entries.
-		if len(policies) != 10 {
-			t.Fatalf("len(policies) = %d, want 10", len(policies))
+		// Expect: 4 IKE bypass + 1 outbound tunnel encap bypass + 2 child PROTECT + 1 operator DISCARD in SPD 1, plus 3 in SPD 9 = 11 entries.
+		if len(policies) != 11 {
+			t.Fatalf("len(policies) = %d, want 11", len(policies))
 		}
 
-		var sawChildOut, sawChildIn, sawOperator, sawForeignRange, sawResolve, sawOrphanProtect bool
+		var sawChildOut, sawChildIn, sawOperator, sawEncapBypass, sawForeignRange, sawResolve, sawOrphanProtect bool
 		ikeBypassCount := 0
 		for i := range policies {
 			p := &policies[i]
@@ -809,6 +809,14 @@ func TestVPPListPoliciesMapsAllSPDsAndForeignRanges(t *testing.T) {
 				if p.OwnerKnown || p.SPDName() != "wan0" || p.Action != SPActionBypass {
 					t.Errorf("ike bypass entry = %+v", p)
 				}
+			case p.Role == PolicyRoleTunnelEncapBypass:
+				sawEncapBypass = true
+				if p.OwnerKnown || p.SPDName() != "wan0" || p.Action != SPActionBypass || p.Dir != SADirOut || p.UpperProto != ProtoESP {
+					t.Errorf("tunnel encap bypass entry = %+v", p)
+				}
+				if p.Src.String() != "192.0.2.1/32" || p.Dst.String() != "198.51.100.2/32" {
+					t.Errorf("tunnel encap bypass selector = %v -> %v, want 192.0.2.1/32 -> 198.51.100.2/32", p.Src, p.Dst)
+				}
 			case p.SPDName() == "vpp-spd-9" && p.Action == SPActionBypass:
 				sawForeignRange = true
 				if p.IfIndex != 0 || p.OwnerKnown || p.Role != PolicyRoleUnspecified {
@@ -833,9 +841,9 @@ func TestVPPListPoliciesMapsAllSPDsAndForeignRanges(t *testing.T) {
 			}
 		}
 
-		if !sawChildOut || !sawChildIn || !sawOperator || ikeBypassCount != 4 || !sawForeignRange || !sawResolve || !sawOrphanProtect {
-			t.Fatalf("missing expected rows: childOut=%v childIn=%v op=%v ike=%d range=%v resolve=%v orphan=%v",
-				sawChildOut, sawChildIn, sawOperator, ikeBypassCount, sawForeignRange, sawResolve, sawOrphanProtect)
+		if !sawChildOut || !sawChildIn || !sawOperator || !sawEncapBypass || ikeBypassCount != 4 || !sawForeignRange || !sawResolve || !sawOrphanProtect {
+			t.Fatalf("missing expected rows: childOut=%v childIn=%v op=%v encap=%v ike=%d range=%v resolve=%v orphan=%v",
+				sawChildOut, sawChildIn, sawOperator, sawEncapBypass, ikeBypassCount, sawForeignRange, sawResolve, sawOrphanProtect)
 		}
 
 		// Restore padding before RemovePolicyParams so capturingChannel removes the exact entry,

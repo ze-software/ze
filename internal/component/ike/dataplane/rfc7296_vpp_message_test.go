@@ -987,13 +987,13 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 	if err := b.InstallPolicy(p); err != nil {
 		t.Fatalf("InstallPolicy: %v", err)
 	}
-	// The four IKE BYPASS entries of the policy's local endpoint travel between the
-	// bind and the PROTECT entry (ensureIKEBypass); vpp_ike_bypass_test.go reads them.
-	if len(ch.sent) != 7 {
-		t.Fatalf("sent %d messages, want 7 (spd add, interface bind, four IKE bypass entries, entry add)", len(ch.sent))
+	// The four IKE BYPASS entries of the policy's local endpoint plus the outbound
+	// tunnel ESP encap BYPASS travel between the bind and the PROTECT entry.
+	if len(ch.sent) != 8 {
+		t.Fatalf("sent %d messages, want 8 (spd add, interface bind, four IKE bypass entries, outbound encap bypass, entry add)", len(ch.sent))
 	}
-	if last, ok := ch.sent[6].(*ipsec.IpsecSpdEntryAddDelV2); !ok || last.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
-		t.Fatalf("the last message is %T, want the PROTECT entry add", ch.sent[6])
+	if last, ok := ch.sent[7].(*ipsec.IpsecSpdEntryAddDelV2); !ok || last.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		t.Fatalf("the last message is %T, want the PROTECT entry add", ch.sent[7])
 	}
 
 	add, ok := ch.sent[0].(*ipsec.IpsecSpdAddDel)
@@ -1237,10 +1237,11 @@ func TestVPPRemovePolicyParams(t *testing.T) {
 	if !reflect.DeepEqual(req.Entry, added) {
 		t.Errorf("delete entry = %+v, want the entry the add sent %+v", req.Entry, added)
 	}
-	// The last PROTECT entry of a local endpoint takes that endpoint's four IKE BYPASS
-	// entries with it (releaseProtectIKEBypass), so the delete is five entry deletes.
-	if len(ch.sent) != 5 {
-		t.Errorf("the delete sent %d messages, want 5 (the entry and the four IKE bypass entries): it must not create an SPD", len(ch.sent))
+	// The last outbound PROTECT entry of a local endpoint takes that endpoint's
+	// four IKE BYPASS entries and its outbound tunnel encap BYPASS entry with it
+	// (releaseProtectIKEBypass + releaseProtectEncapBypass), so six entry deletes.
+	if len(ch.sent) != 6 {
+		t.Errorf("the delete sent %d messages, want 6 (the entry, four IKE bypass entries, and outbound encap bypass): it must not create an SPD", len(ch.sent))
 	}
 	for i, msg := range ch.sent {
 		if del, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2); !ok || del.IsAdd {
@@ -1492,15 +1493,15 @@ func TestVPPCloseRemovesWhatItInstalled(t *testing.T) {
 	if err := b.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if len(ch.sent) != 8 {
-		t.Fatalf("Close sent %d messages, want 8 (interface unbind, spd entry del, four IKE bypass entry dels, spd del, sa del)", len(ch.sent))
+	if len(ch.sent) != 9 {
+		t.Fatalf("Close sent %d messages, want 9 (interface unbind, spd entry del, four IKE bypass entry dels, outbound encap bypass del, spd del, sa del)", len(ch.sent))
 	}
-	// The IKE BYPASS entries go back AFTER the PROTECT entry they exempt IKE from and
-	// before the SPD that holds them.
-	for i := 2; i < 6; i++ {
+	// The IKE BYPASS and outbound tunnel encap BYPASS entries go back AFTER the
+	// PROTECT entry and before the SPD that holds them.
+	for i := 2; i < 7; i++ {
 		bypassDel, isEntry := ch.sent[i].(*ipsec.IpsecSpdEntryAddDelV2)
 		if !isEntry || bypassDel.IsAdd || bypassDel.Entry.Priority != vppIKEBypassPriority {
-			t.Fatalf("message %d is %T, want the delete of an IKE bypass entry", i, ch.sent[i])
+			t.Fatalf("message %d is %T, want the delete of a bypass entry", i, ch.sent[i])
 		}
 	}
 
@@ -1524,16 +1525,16 @@ func TestVPPCloseRemovesWhatItInstalled(t *testing.T) {
 		t.Errorf("spd entry del = {IsAdd:%v Entry:%+v}, want {false, the entry the add sent}",
 			entryDel.IsAdd, entryDel.Entry)
 	}
-	del, ok := ch.sent[6].(*ipsec.IpsecSpdAddDel)
+	del, ok := ch.sent[7].(*ipsec.IpsecSpdAddDel)
 	if !ok {
-		t.Fatalf("seventh message is %T, want *ipsec.IpsecSpdAddDel", ch.sent[6])
+		t.Fatalf("eighth message is %T, want *ipsec.IpsecSpdAddDel", ch.sent[7])
 	}
 	if del.IsAdd || del.SpdID != spdID {
 		t.Errorf("spd del = {IsAdd:%v SpdID:%d}, want {false %d}", del.IsAdd, del.SpdID, spdID)
 	}
-	saDel, ok := ch.sent[7].(*ipsec.IpsecSadEntryAddDelV3)
+	saDel, ok := ch.sent[8].(*ipsec.IpsecSadEntryAddDelV3)
 	if !ok {
-		t.Fatalf("eighth message is %T, want *ipsec.IpsecSadEntryAddDelV3", ch.sent[7])
+		t.Fatalf("ninth message is %T, want *ipsec.IpsecSadEntryAddDelV3", ch.sent[8])
 	}
 	requireResolvable(t, saDel)
 	if saDel.IsAdd || saDel.Entry.SadID == 0 {
@@ -1560,8 +1561,8 @@ func TestVPPCloseReportsARefusedRemovalAndContinues(t *testing.T) {
 	if err := b.Close(); err == nil {
 		t.Fatal("Close reported success while VPP refused the SA delete")
 	}
-	if len(ch.sent) != 8 {
-		t.Errorf("Close sent %d messages, want 8 (the four IKE bypass entry dels included): the refusal must not stop the rest", len(ch.sent))
+	if len(ch.sent) != 9 {
+		t.Errorf("Close sent %d messages, want 9 (the four IKE bypass and outbound encap bypass entry dels included): the refusal must not stop the rest", len(ch.sent))
 	}
 	if b.spdID != 0 || len(b.spdBound) != 0 {
 		t.Errorf("the SPD (%d) or its %d bindings survived a refusal on a different message",

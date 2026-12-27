@@ -566,11 +566,20 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 		return err
 	}
 	var local netip.Addr
+	var encapKey vppTunnelEncapKey
+	var hasEncap bool
 	if entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		// RFC 4301 Section 5.2
 		local, err = vppIKEEndpoint(p)
 		if err != nil {
 			return err
+		}
+		if entry.IsOutbound {
+			encapKey, err = vppTunnelEncapBypassKey(p, local)
+			if err != nil {
+				return err
+			}
+			hasEncap = true
 		}
 	}
 
@@ -583,7 +592,7 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		return b.installSPDEntry(swIfIndex, wantAddrs, entry, meta)
 	}
-	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local, identity, meta)
+	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local, encapKey, hasEncap, identity, meta)
 }
 
 // vppSPDEntryMetaFor captures Ze's installation metadata for one SPD entry
@@ -661,6 +670,8 @@ func (b *vppBackend) installProtectEntry(
 	wantAddrs []netip.Addr,
 	entry ipsec_types.IpsecSpdEntryV2,
 	local netip.Addr,
+	encapKey vppTunnelEncapKey,
+	hasEncap bool,
 	identity saIdentity,
 	meta vppSPDEntryMeta,
 ) error {
@@ -679,12 +690,29 @@ func (b *vppBackend) installProtectEntry(
 		}
 		return err
 	}
+	addedEncap := false
+	if hasEncap {
+		addedEncap, err = b.ensureTunnelEncapBypass(encapKey)
+		if err != nil {
+			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return errors.Join(err, rollbackErr)
+			}
+			return err
+		}
+	}
+	rollbackEncap := func() error {
+		if !addedEncap {
+			return nil
+		}
+		return b.releaseTunnelEncapBypass(encapKey)
+	}
 	needAdd := true
 	alreadyHeld := slices.Contains(b.spdEntries, entry)
 	if alreadyHeld {
 		present, dumpErr := b.spdEntryPresent(entry)
 		if dumpErr != nil {
-			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			rollbackErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
 				return errors.Join(dumpErr, rollbackErr)
 			}
@@ -694,7 +722,7 @@ func (b *vppBackend) installProtectEntry(
 	}
 	if needAdd {
 		if err := b.sendSPDEntry(true, entry); err != nil {
-			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			rollbackErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
 				return errors.Join(err, rollbackErr)
 			}
@@ -709,6 +737,12 @@ func (b *vppBackend) installProtectEntry(
 		b.protectLocal = make(map[ipsec_types.IpsecSpdEntryV2]netip.Addr)
 	}
 	b.protectLocal[entry] = local
+	if hasEncap {
+		if b.protectEncap == nil {
+			b.protectEncap = make(map[ipsec_types.IpsecSpdEntryV2]vppTunnelEncapKey)
+		}
+		b.protectEncap[entry] = encapKey
+	}
 	if b.spdOrigin == nil {
 		b.spdOrigin = make(map[ipsec_types.IpsecSpdEntryV2]saIdentity)
 	}
@@ -982,6 +1016,135 @@ func (b *vppBackend) releaseProtectIKEBypass(removed ipsec_types.IpsecSpdEntryV2
 	return nil
 }
 
+// vppTunnelEncapKey identifies the outer encapsulated IPsec flow (local ->
+// remote, ESP or AH) emitted by VPP's esp4-encrypt/esp6-encrypt for an
+// outbound tunnel-mode PROTECT policy.
+type vppTunnelEncapKey struct {
+	local  netip.Addr
+	remote netip.Addr
+	proto  uint8
+}
+
+// vppTunnelEncapBypassKey builds the outer-flow bypass key for an outbound
+// tunnel PROTECT policy from its already-validated local endpoint, tunnel
+// destination, and IPsec protocol (ESP 50 or AH 51).
+func vppTunnelEncapBypassKey(p SPParams, local netip.Addr) (vppTunnelEncapKey, error) {
+	if !validTunnelEndpoint(p.TunnelDst) {
+		return vppTunnelEncapKey{}, fmt.Errorf(
+			"vpp: an outbound protect policy needs its remote tunnel endpoint for outbound ESP/AH bypass, got %v",
+			p.TunnelDst)
+	}
+	remote, ok := netip.AddrFromSlice(p.TunnelDst)
+	if !ok {
+		return vppTunnelEncapKey{}, fmt.Errorf("vpp: the remote tunnel endpoint %v of an outbound protect policy is not an IP address", p.TunnelDst)
+	}
+	remote = remote.Unmap()
+	if local.Is4() != remote.Is4() {
+		return vppTunnelEncapKey{}, fmt.Errorf("vpp: tunnel endpoints %s and %s do not share an address family", local, remote)
+	}
+	if _, err := vppProto(p.Proto); err != nil {
+		return vppTunnelEncapKey{}, err
+	}
+	return vppTunnelEncapKey{local: local, remote: remote, proto: p.Proto}, nil
+}
+
+// vppTunnelEncapBypassEntry builds the single outbound-only BYPASS entry for
+// outer encapsulated ESP/AH packets emitted by VPP esp4-encrypt/esp6-encrypt.
+//
+// MEASURED on VPP v26.06 (src/vnet/ipsec/ipsec_output.c, ipsec_output_inline):
+// after esp4-encrypt encapsulates an outbound tunnel packet and forwards it to
+// ip4-lookup, the outer ESP packet re-enters ipsec4-output-feature on the bound
+// WAN interface. VPP has no "already-encrypted" skip flag in ipsec_output_inline,
+// so without an outbound BYPASS matching (local/32 -> remote/32, proto=ESP/AH)
+// VPP drops every encrypted tunnel packet with "IPSec policy (no match)".
+//
+// Outbound ONLY (`IsOutbound: true`): inbound ESP/AH must NEVER be bypassed and
+// continues to match inbound PROTECT by (spi, da, sa) or drop (RFC 4301 §5.2).
+func vppTunnelEncapBypassEntry(spdID uint32, key vppTunnelEncapKey) ipsec_types.IpsecSpdEntryV2 {
+	localAddr := ip_types.NewAddress(key.local.AsSlice())
+	remoteAddr := ip_types.NewAddress(key.remote.AsSlice())
+	return ipsec_types.IpsecSpdEntryV2{
+		SpdID:              spdID,
+		Priority:           vppIKEBypassPriority,
+		IsOutbound:         true,
+		Policy:             ipsec_types.IPSEC_API_SPD_ACTION_BYPASS,
+		Protocol:           key.proto,
+		LocalAddressStart:  localAddr,
+		LocalAddressStop:   localAddr,
+		RemoteAddressStart: remoteAddr,
+		RemoteAddressStop:  remoteAddr,
+		LocalPortStart:     0,
+		LocalPortStop:      math.MaxUint16,
+		RemotePortStart:    0,
+		RemotePortStop:     math.MaxUint16,
+	}
+}
+
+// ensureTunnelEncapBypass installs the outbound-only endpoint-pinned ESP/AH
+// bypass entry for key when not already held, returning true when this call
+// added it so a failed PROTECT add can roll it back. b.mu is held.
+func (b *vppBackend) ensureTunnelEncapBypass(key vppTunnelEncapKey) (bool, error) {
+	if _, held := b.encapBypass[key]; held {
+		return false, nil
+	}
+	entry := vppTunnelEncapBypassEntry(b.spdID, key)
+	if err := b.sendSPDEntry(true, entry); err != nil {
+		return false, fmt.Errorf("outbound tunnel encap bypass %s -> %s proto %d: %w", key.local, key.remote, key.proto, err)
+	}
+	if b.encapBypass == nil {
+		b.encapBypass = make(map[vppTunnelEncapKey]ipsec_types.IpsecSpdEntryV2)
+	}
+	b.encapBypass[key] = entry
+	return true, nil
+}
+
+// releaseTunnelEncapBypass deletes one outbound tunnel encap bypass entry from
+// VPP and forgets it on success. A refused delete stays recorded for Close.
+// b.mu is held.
+func (b *vppBackend) releaseTunnelEncapBypass(key vppTunnelEncapKey) error {
+	entry, ok := b.encapBypass[key]
+	// refuse-by-default: guards releaseProtectEncapBypass -- an already-released encap bypass entry needs no second delete
+	if !ok {
+		return nil
+	}
+	if err := b.sendSPDEntry(false, entry); err != nil {
+		return fmt.Errorf("outbound tunnel encap bypass %s -> %s proto %d: %w", key.local, key.remote, key.proto, err)
+	}
+	delete(b.encapBypass, key)
+	return nil
+}
+
+func (b *vppBackend) protectUsesEncap(key vppTunnelEncapKey) bool {
+	for _, k := range b.protectEncap {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+// releaseProtectEncapBypass removes the outbound tunnel encap bypass entry when
+// removed was the last outbound PROTECT entry referencing its tunnel key.
+// b.mu is held.
+func (b *vppBackend) releaseProtectEncapBypass(removed ipsec_types.IpsecSpdEntryV2) error {
+	key, tracked := b.protectEncap[removed]
+	// refuse-by-default: guards RemovePolicyParams -- only outbound PROTECT entries hold a tunnel encap bypass ref
+	if !tracked {
+		return nil
+	}
+	if slices.Contains(b.spdEntries, removed) {
+		return nil
+	}
+	delete(b.protectEncap, removed)
+	if b.protectUsesEncap(key) {
+		return nil
+	}
+	if err := b.releaseTunnelEncapBypass(key); err != nil {
+		return fmt.Errorf("the policy is removed, and the outbound tunnel encap bypass it needed is not; Close sends it again: %w", err)
+	}
+	return nil
+}
+
 // sendSPDEntry adds or deletes one SPD entry. The add and the delete are one function
 // because VPP matches an entry by its whole content: a delete that rebuilt any field
 // differently would miss, or remove a different policy. b.mu is held.
@@ -1127,7 +1290,7 @@ func (b *vppBackend) removeRecordedSPDEntry(entry ipsec_types.IpsecSpdEntryV2) (
 		}
 	}
 	b.forgetSPDEntry(entry)
-	return true, b.releaseProtectIKEBypass(entry)
+	return true, errors.Join(b.releaseProtectIKEBypass(entry), b.releaseProtectEncapBypass(entry))
 }
 
 // spdCreated records what one ensureSPD call CREATED in VPP.

@@ -119,6 +119,16 @@ type vppBackend struct {
 	ikeBypass    map[netip.Addr][]ipsec_types.IpsecSpdEntryV2
 	protectLocal map[ipsec_types.IpsecSpdEntryV2]netip.Addr
 
+	// encapBypass holds the outbound-only, endpoint-pinned ESP/AH BYPASS entry
+	// this backend adds for each (local, remote, proto) tunnel pair that has an
+	// active outbound PROTECT entry, and protectEncap maps each outbound PROTECT
+	// entry in spdEntries to its tunnel key. VPP v26.06 ipsec4/6-output-feature
+	// runs on outer ESP/AH packets emitted by esp4/6-encrypt when routed back out
+	// the bound WAN interface and drops them with "IPSec policy (no match)"
+	// without this outbound bypass. See ensureTunnelEncapBypass (vpp_policy.go).
+	encapBypass  map[vppTunnelEncapKey]ipsec_types.IpsecSpdEntryV2
+	protectEncap map[ipsec_types.IpsecSpdEntryV2]vppTunnelEncapKey
+
 	// spdOrigin records the (SPI, dst, proto) identity that created each PROTECT
 	// entry in spdEntries. When a removed SA's identity is later reused by a new SA
 	// (allocating a fresh VPP sad_id), recordedEntry uses spdOrigin together with
@@ -707,6 +717,11 @@ func (b *vppBackend) removeInstalled() error {
 			delete(b.protectLocal, entry)
 		}
 	}
+	for entry := range b.protectEncap {
+		if !slices.Contains(b.spdEntries, entry) {
+			delete(b.protectEncap, entry)
+		}
+	}
 	for entry := range b.spdOrigin {
 		if !slices.Contains(b.spdEntries, entry) {
 			delete(b.spdOrigin, entry)
@@ -725,6 +740,11 @@ func (b *vppBackend) removeInstalled() error {
 			continue
 		}
 		delete(b.wanIKEAddrs, local)
+	}
+	for key := range b.encapBypass {
+		if err := b.releaseTunnelEncapBypass(key); err != nil {
+			errs = append(errs, fmt.Errorf("close: %w", err))
+		}
 	}
 	if len(b.wanIKEAddrs) == 0 {
 		b.wanIKEAddrs = nil

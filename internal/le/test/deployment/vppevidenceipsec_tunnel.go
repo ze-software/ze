@@ -77,6 +77,7 @@ const (
 	ipsecTunnelActionBypass  = "bypass"
 	ipsecTunnelRoleChildSA   = "child-sa"
 	ipsecTunnelRoleIKEBypass = "ike-bypass"
+	ipsecTunnelRoleEncap     = "tunnel-encap-bypass"
 	ipsecTunnelProtoESP      = "esp"
 	ipsecTunnelModeTunnel    = "tunnel"
 	ipsecTunnelPort500       = "500"
@@ -1115,6 +1116,7 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 
 	var sawOutProtect, sawInProtect bool
 	var sawIKE500Out, sawIKE500In, sawIKE4500Out, sawIKE4500In bool
+	var sawEncapOut bool
 
 	for i := range rows {
 		row := &rows[i]
@@ -1164,6 +1166,20 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 			if isTunnelIKEBypassRow(row, ipsecTunnelDirIn, ipsecTunnelPortAny, ipsecTunnelPort4500) {
 				sawIKE4500In = true
 			}
+		case ipsecTunnelRoleEncap:
+			if row.Action != ipsecTunnelActionBypass {
+				return nil, errors.New(tbDetail("tunnel-encap-bypass policy row has action=", row.Action, ", want ", ipsecTunnelActionBypass))
+			}
+			if row.Direction != ipsecTunnelDirOut {
+				return nil, errors.New(tbDetail("tunnel-encap-bypass policy row has direction=", row.Direction, ", want ", ipsecTunnelDirOut))
+			}
+			if row.UpperProto != 50 {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str("tunnel-encap-bypass policy row has upper-proto=").Uint8(row.UpperProto).Str(", want 50").String())
+			}
+			if row.Src == ipsecTunnelGWAddr+"/32" && row.Dst == ipsecTunnelPeerAddr+"/32" {
+				sawEncapOut = true
+			}
 		default:
 			return nil, errors.New(tbDetail("unexpected policy role ", row.Role, " in clean VPP SPD"))
 		}
@@ -1186,6 +1202,9 @@ func parseIPsecTunnelDataplanePolicyJSON(data []byte, wantSPD string, wantIfInde
 	}
 	if !sawIKE4500In {
 		return nil, errors.New("show vpn ipsec dataplane policy missing inbound UDP 4500 ike-bypass policy")
+	}
+	if !sawEncapOut {
+		return nil, errors.New("show vpn ipsec dataplane policy missing outbound ESP tunnel-encap-bypass for 192.0.2.1/32 -> 192.0.2.2/32")
 	}
 	return rows, nil
 }

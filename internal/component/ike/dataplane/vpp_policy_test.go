@@ -638,17 +638,25 @@ func TestVPPOperatorEntryLandsInTheWANSPD(t *testing.T) {
 			t.Fatalf("InstallPolicy(in): %v", err)
 		}
 
-		// WAN IKE bypass for 192.0.2.1 was already installed at SetPolicyInterface,
-		// so both PROTECT installs emit only their own SPD entries into b.spdID.
-		if len(ch.sent) != 2 {
-			t.Fatalf("sent %d messages for out+in PROTECT entries, want 2", len(ch.sent))
+		// WAN IKE bypass for 192.0.2.1 was already installed at SetPolicyInterface;
+		// outbound PROTECT emits its outbound ESP encap bypass before the PROTECT
+		// entry, and inbound PROTECT emits only its PROTECT entry (never an inbound
+		// ESP bypass).
+		if len(ch.sent) != 3 {
+			t.Fatalf("sent %d messages for out+in PROTECT entries, want 3 (out encap bypass, out PROTECT, in PROTECT)", len(ch.sent))
+		}
+		encapReq, ok := ch.sent[0].(*ipsec.IpsecSpdEntryAddDelV2)
+		if !ok || !encapReq.IsAdd || encapReq.Entry.SpdID != b.spdID ||
+			encapReq.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_BYPASS ||
+			!encapReq.Entry.IsOutbound || encapReq.Entry.Protocol != ProtoESP {
+			t.Fatalf("msg[0] = %#v, want outbound ESP BYPASS SpdID=%d", ch.sent[0], b.spdID)
 		}
 		for i, wantOut := range []bool{true, false} {
-			req, ok := ch.sent[i].(*ipsec.IpsecSpdEntryAddDelV2)
+			req, ok := ch.sent[i+1].(*ipsec.IpsecSpdEntryAddDelV2)
 			if !ok || !req.IsAdd || req.Entry.SpdID != b.spdID ||
 				req.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT ||
 				req.Entry.IsOutbound != wantOut {
-				t.Fatalf("msg[%d] = %#v, want PROTECT SpdID=%d IsOutbound=%v", i, ch.sent[i], b.spdID, wantOut)
+				t.Fatalf("msg[%d] = %#v, want PROTECT SpdID=%d IsOutbound=%v", i+1, ch.sent[i+1], b.spdID, wantOut)
 			}
 		}
 	})

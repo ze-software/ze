@@ -401,9 +401,9 @@ func TestVPPOperatorPolicyUpsertReplacesOldEntry(t *testing.T) {
 			t.Fatalf("InstallPolicy(replace discard): %v", err)
 		}
 		msgs := sentSPDEntries(ch)
-		// 1 DISCARD add + 1 superseded PROTECT del + 4 IKE bypass dels = 6 messages.
-		if len(msgs) != 6 {
-			t.Fatalf("sent %d SPD messages, want 6 (add DISCARD, del PROTECT, del 4 IKE bypasses)", len(msgs))
+		// 1 DISCARD add + 1 superseded PROTECT del + 4 IKE bypass dels + 1 outbound encap bypass del = 7 messages.
+		if len(msgs) != 7 {
+			t.Fatalf("sent %d SPD messages, want 7 (add DISCARD, del PROTECT, del 4 IKE bypasses, del outbound encap bypass)", len(msgs))
 		}
 		if !msgs[0].IsAdd || msgs[0].Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_DISCARD {
 			t.Errorf("msg[0] = %+v, want add DISCARD first", msgs[0])
@@ -411,9 +411,9 @@ func TestVPPOperatorPolicyUpsertReplacesOldEntry(t *testing.T) {
 		if msgs[1].IsAdd || msgs[1].Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 			t.Errorf("msg[1] = %+v, want del superseded PROTECT second", msgs[1])
 		}
-		if len(b.ikeBypass) != 0 || len(b.protectLocal) != 0 {
-			t.Errorf("after replacing last PROTECT: ikeBypass=%d protectLocal=%d, want 0 and 0",
-				len(b.ikeBypass), len(b.protectLocal))
+		if len(b.ikeBypass) != 0 || len(b.protectLocal) != 0 || len(b.encapBypass) != 0 || len(b.protectEncap) != 0 {
+			t.Errorf("after replacing last PROTECT: ikeBypass=%d protectLocal=%d encapBypass=%d protectEncap=%d, want all 0",
+				len(b.ikeBypass), len(b.protectLocal), len(b.encapBypass), len(b.protectEncap))
 		}
 	})
 }

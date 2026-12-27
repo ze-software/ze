@@ -401,10 +401,11 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "500", "dst-port": "any", "upper-proto": 17},
 		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "500", "upper-proto": 17},
 		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "0.0.0.0/0", "src-port": "4500", "dst-port": "any", "upper-proto": 17},
-		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "4500", "upper-proto": 17}
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "ike-bypass", "action": "bypass", "direction": "in", "src": "0.0.0.0/0", "dst": "192.0.2.1/32", "src-port": "any", "dst-port": "4500", "upper-proto": 17},
+		{"spd": "tap52", "if-id": 0, "if-index": 1, "role": "tunnel-encap-bypass", "action": "bypass", "direction": "out", "src": "192.0.2.1/32", "dst": "192.0.2.2/32", "src-port": "any", "dst-port": "any", "upper-proto": 50}
 	]`
-	if policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 1); err != nil || len(policies) != 6 {
-		t.Fatalf("parse valid dataplane policy JSON = (%d, %v), want (6, nil)", len(policies), err)
+	if policies, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 1); err != nil || len(policies) != 7 {
+		t.Fatalf("parse valid dataplane policy JSON = (%d, %v), want (7, nil)", len(policies), err)
 	}
 	if _, err := parseIPsecTunnelDataplanePolicyJSON([]byte(validPolicy), ipsecTunnelWanVPPIf, 0); err == nil {
 		t.Fatal("dataplane policy accepted wantIfIndex=0 (local0)")
@@ -429,6 +430,8 @@ func TestParseIPsecTunnelDataplaneJSON(t *testing.T) {
 		{"missing inbound protect", strings.Replace(validPolicy, `"src": "10.151.2.0/24"`, `"src": "10.99.0.0/24"`, 1)},
 		{"missing UDP 500 bypass", strings.Replace(validPolicy, `"src-port": "500"`, `"src-port": "501"`, 1)},
 		{"missing UDP 4500 bypass", strings.Replace(validPolicy, `"dst-port": "4500"`, `"dst-port": "4501"`, 1)},
+		{"missing encap bypass", strings.Replace(validPolicy, `"dst": "192.0.2.2/32"`, `"dst": "192.0.2.9/32"`, 1)},
+		{"inbound encap bypass rejected", strings.Replace(validPolicy, `"role": "tunnel-encap-bypass", "action": "bypass", "direction": "out"`, `"role": "tunnel-encap-bypass", "action": "bypass", "direction": "in"`, 1)},
 	}
 	for _, tc := range badPolicies {
 		t.Run("policy/"+tc.name, func(t *testing.T) {

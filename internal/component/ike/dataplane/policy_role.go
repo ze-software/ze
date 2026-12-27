@@ -53,6 +53,13 @@ const (
 	// PolicyRoleSocketOverride is any other per-socket policy: an application's
 	// override of the SPD (RFC 4301 Section 4.4.1).
 	PolicyRoleSocketOverride
+	// PolicyRoleTunnelEncapBypass is the outbound-only, endpoint-pinned ESP/AH
+	// bypass Ze's VPP backend installs beside each outbound tunnel PROTECT entry
+	// so packets encapsulated by esp4-encrypt/esp6-encrypt cross VPP's
+	// ipsec4/6-output-feature on egress instead of dropping with "IPSec policy
+	// (no match)" (VPP v26.06 src/vnet/ipsec/ipsec_output.c). Never installed
+	// inbound.
+	PolicyRoleTunnelEncapBypass
 )
 
 // unknownName is the word a renderer shows for a value Ze holds no name for: a
@@ -73,6 +80,7 @@ var policyRoleNames = [...]string{
 	PolicyRoleOSPF:               "ospf",
 	PolicyRoleESPFormSocket:      "esp-form-socket",
 	PolicyRoleSocketOverride:     "socket-override",
+	PolicyRoleTunnelEncapBypass:  "tunnel-encap-bypass",
 }
 
 // socketPolicyRole names a per-socket policy from its priority, the mark Ze writes

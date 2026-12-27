@@ -416,11 +416,12 @@ func (b *vppBackend) dumpPolicies() ([]PolicyInfo, error) {
 	}
 
 	ikeBypassSet := b.normalizedIKEBypassLocked()
+	encapBypassSet := b.normalizedEncapBypassLocked()
 	metaByEntry := b.normalizedSPDMetaLocked()
 
 	out := make([]PolicyInfo, 0)
 	for _, spdID := range ids {
-		spdPolicies, err := b.dumpOneSPDLocked(spdID, sadLinks, metaByEntry, ikeBypassSet)
+		spdPolicies, err := b.dumpOneSPDLocked(spdID, sadLinks, metaByEntry, ikeBypassSet, encapBypassSet)
 		if err != nil {
 			return nil, err
 		}
@@ -481,6 +482,7 @@ func (b *vppBackend) dumpOneSPDLocked(
 	sadLinks map[uint32]vppSADLink,
 	metaByEntry map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta,
 	ikeBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
+	encapBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
 ) ([]PolicyInfo, error) {
 	var out []PolicyInfo
 	var firstErr error
@@ -500,7 +502,7 @@ func (b *vppBackend) dumpOneSPDLocked(
 		if firstErr != nil {
 			continue
 		}
-		info, decErr := b.policyInfoFromVPP(spdID, &details.Entry, sadLinks, metaByEntry, ikeBypassSet)
+		info, decErr := b.policyInfoFromVPP(spdID, &details.Entry, sadLinks, metaByEntry, ikeBypassSet, encapBypassSet)
 		if decErr != nil {
 			firstErr = decErr
 			continue
@@ -519,6 +521,7 @@ func (b *vppBackend) policyInfoFromVPP(
 	sadLinks map[uint32]vppSADLink,
 	metaByEntry map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta,
 	ikeBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
+	encapBypassSet map[ipsec_types.IpsecSpdEntryV2]bool,
 ) (PolicyInfo, error) {
 	action, err := vppSPDActionFromVPP(entry.Policy)
 	if err != nil {
@@ -594,6 +597,8 @@ func (b *vppBackend) policyInfoFromVPP(
 		info.ReqID = meta.reqID
 	} else if ikeBypassSet[key] {
 		info.Role = PolicyRoleIKEBypass
+	} else if encapBypassSet[key] {
+		info.Role = PolicyRoleTunnelEncapBypass
 	}
 
 	if action == SPActionProtect {
@@ -627,6 +632,17 @@ func (b *vppBackend) normalizedIKEBypassLocked() map[ipsec_types.IpsecSpdEntryV2
 		for _, entry := range entries {
 			out[vppNormalizeSPDEntry(entry)] = true
 		}
+	}
+	return out
+}
+
+func (b *vppBackend) normalizedEncapBypassLocked() map[ipsec_types.IpsecSpdEntryV2]bool {
+	if len(b.encapBypass) == 0 {
+		return nil
+	}
+	out := make(map[ipsec_types.IpsecSpdEntryV2]bool, len(b.encapBypass))
+	for _, entry := range b.encapBypass {
+		out[vppNormalizeSPDEntry(entry)] = true
 	}
 	return out
 }

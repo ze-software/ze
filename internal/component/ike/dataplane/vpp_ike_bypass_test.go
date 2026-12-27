@@ -373,3 +373,117 @@ func TestVPPNoPolicyRanksWithTheIKEBypass(t *testing.T) {
 		t.Errorf("vppPriority(1) = %d, which reaches the IKE bypass rank %d", got, vppIKEBypassPriority)
 	}
 }
+
+// TestVPPOutboundTunnelEncapBypass validates that outbound tunnel PROTECT
+// installs an outbound-only endpoint-pinned ESP/AH bypass ahead of PROTECT,
+// inbound PROTECT never installs one, rekey/multi-selector sharing keeps it
+// until the last outbound PROTECT is removed, failed PROTECT install rolls it
+// back, and IPv6 builds an IPv6 endpoint-pinned entry.
+//
+// PREVENTS: VPP v26.06 ipsec4/6-output-feature dropping outer ESP packets
+// emitted by esp4/6-encrypt with "IPSec policy (no match)", or bypassing
+// inbound ESP/AH traffic.
+func TestVPPOutboundTunnelEncapBypass(t *testing.T) {
+	t.Run("outbound PROTECT installs outbound-only ESP bypass, reuses on rekey, releases on last remove", func(t *testing.T) {
+		b, ch := installedPolicyBackend(t)
+		p1 := testSPParams()
+		if err := b.InstallPolicy(p1); err != nil {
+			t.Fatalf("InstallPolicy(p1): %v", err)
+		}
+		key := vppTunnelEncapKey{
+			local:  netip.MustParseAddr("192.0.2.1"),
+			remote: netip.MustParseAddr("198.51.100.1"),
+			proto:  ProtoESP,
+		}
+		entry, ok := b.encapBypass[key]
+		if !ok {
+			t.Fatal("outbound PROTECT did not record outbound ESP encap bypass")
+		}
+		if !entry.IsOutbound || entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_BYPASS || entry.Protocol != ProtoESP || entry.Priority != vppIKEBypassPriority {
+			t.Fatalf("unexpected encap bypass entry: %+v", entry)
+		}
+
+		// Install a second outbound PROTECT selector on the same tunnel pair: must reuse without duplicate add.
+		p2 := p1
+		_, src2, _ := net.ParseCIDR("10.99.0.0/24")
+		p2.Src = src2
+		ch.sent = nil
+		if err := b.InstallPolicy(p2); err != nil {
+			t.Fatalf("InstallPolicy(p2): %v", err)
+		}
+		if got := sentSPDEntries(ch); len(got) != 1 || got[0].Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+			t.Fatalf("second outbound PROTECT sent %d SPD entries, want 1 PROTECT alone", len(got))
+		}
+
+		// Removing p1 leaves encap bypass in place for p2.
+		ch.sent = nil
+		if err := b.RemovePolicyParams(p1); err != nil {
+			t.Fatalf("RemovePolicyParams(p1): %v", err)
+		}
+		if _, still := b.encapBypass[key]; !still {
+			t.Fatal("encap bypass dropped while p2 still uses it")
+		}
+
+		// Removing p2 deletes the encap bypass cleanly.
+		ch.sent = nil
+		if err := b.RemovePolicyParams(p2); err != nil {
+			t.Fatalf("RemovePolicyParams(p2): %v", err)
+		}
+		if len(b.encapBypass) != 0 || len(b.protectEncap) != 0 {
+			t.Fatalf("residual encap bypass state after last remove: encapBypass=%d protectEncap=%d",
+				len(b.encapBypass), len(b.protectEncap))
+		}
+	})
+
+	t.Run("inbound PROTECT never installs encap bypass", func(t *testing.T) {
+		b, ch := newCapturingBackend()
+		sa := testSAParams()
+		sa.Dir = SADirIn
+		sa.Src, sa.Dst = sa.Dst, sa.Src
+		if err := b.InstallSA(sa); err != nil {
+			t.Fatalf("InstallSA: %v", err)
+		}
+		bindTestWAN(t, b, ch)
+		p := testSPParams()
+		p.Dir = SADirIn
+		p.Src, p.Dst = p.Dst, p.Src
+		p.TunnelSrc, p.TunnelDst = p.TunnelDst, p.TunnelSrc
+		if err := b.InstallPolicy(p); err != nil {
+			t.Fatalf("InstallPolicy(in): %v", err)
+		}
+		if len(b.encapBypass) != 0 || len(b.protectEncap) != 0 {
+			t.Fatalf("inbound PROTECT installed encap bypass: encapBypass=%d protectEncap=%d",
+				len(b.encapBypass), len(b.protectEncap))
+		}
+	})
+
+	t.Run("refused outbound PROTECT rolls back encap bypass", func(t *testing.T) {
+		b, ch := installedLazyPolicyBackend(t)
+		ch.refuseIf = func(msg api.Message) bool {
+			req, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2)
+			return ok && req.Entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT
+		}
+		if err := b.InstallPolicy(testSPParams()); err == nil {
+			t.Fatal("InstallPolicy accepted refused PROTECT")
+		}
+		if len(b.encapBypass) != 0 || len(b.protectEncap) != 0 {
+			t.Fatalf("refused outbound PROTECT left encap bypass state: encapBypass=%d protectEncap=%d",
+				len(b.encapBypass), len(b.protectEncap))
+		}
+	})
+
+	t.Run("IPv6 tunnel encap bypass pins local and remote IPv6 endpoints outbound only", func(t *testing.T) {
+		key := vppTunnelEncapKey{
+			local:  netip.MustParseAddr("2001:db8::1"),
+			remote: netip.MustParseAddr("2001:db8::2"),
+			proto:  ProtoESP,
+		}
+		e := vppTunnelEncapBypassEntry(7, key)
+		if !e.IsOutbound || e.Policy != ipsec_types.IPSEC_API_SPD_ACTION_BYPASS || e.Protocol != ProtoESP || e.SpdID != 7 {
+			t.Fatalf("unexpected IPv6 encap bypass entry: %+v", e)
+		}
+		if e.LocalAddressStart.Af != ip_types.ADDRESS_IP6 || e.RemoteAddressStart.Af != ip_types.ADDRESS_IP6 {
+			t.Fatalf("IPv6 encap bypass address families = (%v, %v), want IP6", e.LocalAddressStart.Af, e.RemoteAddressStart.Af)
+		}
+	})
+}
