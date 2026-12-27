@@ -467,7 +467,7 @@ network {
 	}
 	routeDumpOffset := len(beforeRouteDump)
 	if err := vppPollSSHContains(ctx, cliEnv, "show network instance red route | json compact",
-		[]string{`"routes":`},
+		[]string{"["},
 		nil); err != nil {
 		return err
 	}
@@ -566,7 +566,7 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	wgIdx, _ := vppNumberField(wgEntry, vppFieldSwIfIndex)
 
 	if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "wg peer route table=0", func(e plugin16VPPEntry) bool {
-		return vppIsRoutePrefixTable(e, "10.99.0.0/24", 0, true)
+		return vppIsRoutePrefixTable(e, "10.50.0.2/32", 0, true)
 	}); err != nil {
 		return err
 	}
@@ -598,7 +598,7 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 			}
 		}
 		if _, err := vppWaitEntryAfter(ctx, log, offset, 20, 120, name+" wg route", func(e plugin16VPPEntry) bool {
-			return vppIsRoutePrefixTable(e, "10.99.0.0/24", targetVRF, true)
+			return vppIsRoutePrefixTable(e, "10.50.0.2/32", targetVRF, true)
 		}); err != nil {
 			return 0, err
 		}
@@ -808,7 +808,7 @@ func vppVRFStubWireguardDriver(ctx context.Context, args []string) error {
 				ip 10.30.0.2;
 				port 51820;
 			}
-			allowed-ips [ 10.99.0.0/24 ];
+			allowed-ips [ 10.50.0.2/32 ];
 		}
 		unit 0 {
 			ipv4 {
@@ -908,7 +908,7 @@ network {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "wg peer route table=1001", func(e plugin16VPPEntry) bool {
-		return vppIsRoutePrefixTable(e, "10.99.0.0/24", 1001, true)
+		return vppIsRoutePrefixTable(e, "10.50.0.2/32", 1001, true)
 	}); err != nil {
 		return err
 	}

@@ -490,11 +490,11 @@ func (c *vppTableCreator) CreateTunnel(spec iface.TunnelSpec) error {
 	return c.bindCreated(spec.Name)
 }
 
+// CreateWireguardDevice delegates without binding a VRF yet: VPP WireGuard
+// interfaces are created later in ConfigureWireguardDevice, after which
+// placeInterfaces binds the interface before addresses are added.
 func (c *vppTableCreator) CreateWireguardDevice(name string) error {
-	if err := c.b.CreateWireguardDevice(name); err != nil {
-		return err
-	}
-	return c.bindCreated(name)
+	return c.b.CreateWireguardDevice(name)
 }
 
 func (c *vppTableCreator) CreateXFRM(spec iface.XFRMSpec) error {

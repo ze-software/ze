@@ -362,3 +362,20 @@ func TestVPPPipeCreateRollbackCleansBothEnds(t *testing.T) {
 		assert.False(t, okB)
 	})
 }
+
+// VALIDATES: spec-vrf Phase B (AC-3): TableCreatorIn.CreateWireguardDevice does
+// not prematurely call SwInterfaceSetTable before ConfigureWireguardDevice
+// creates the WireGuard interface in VPP.
+// PREVENTS: startup failure ("unknown interface wg0") when a new WireGuard
+// interface belongs to a named network instance.
+func TestVPPTableCreatorSkipsPrematureWireguardBind(t *testing.T) {
+	ch := newPipeMockChannel()
+	b := newPipeBackend(ch)
+	creator := b.TableCreatorIn(0, func(dev string) uint32 {
+		if dev == "wg0" {
+			return 1001
+		}
+		return 0
+	})
+	require.NoError(t, creator.CreateWireguardDevice("wg0"))
+}

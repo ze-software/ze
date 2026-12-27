@@ -220,10 +220,7 @@ func (c *vppFakeTableCreator) CreateTunnel(spec TunnelSpec) error {
 	return c.bind(spec.Name)
 }
 func (c *vppFakeTableCreator) CreateWireguardDevice(name string) error {
-	if err := c.v.CreateWireguardDevice(name); err != nil {
-		return err
-	}
-	return c.bind(name)
+	return c.v.CreateWireguardDevice(name)
 }
 func (c *vppFakeTableCreator) CreateXFRM(spec XFRMSpec) error {
 	return c.v.CreateXFRM(spec)
@@ -349,4 +346,37 @@ func TestVPPTableInstancePlacementLifecycleAndRebind(t *testing.T) {
 	assert.Equal(t, uint32(1002), tb.ifTable4["dum0"])
 	_, redStillGone := tb.tables4[1001]
 	assert.False(t, redStillGone)
+}
+
+// VALIDATES: spec-vrf Phase B (AC-3): a newly created WireGuard interface in a
+// named network instance is bound to its VPP table after ConfigureWireguardDevice
+// and before any interface address is applied.
+func TestVPPNewWireguardBindsTableAfterConfigure(t *testing.T) {
+	tb := newVPPTableFakeBackend()
+	redReg, err := networkinstance.NewRegistry([]networkinstance.Instance{
+		{Name: "red", TableID: 1001, Interfaces: []string{"wg0"}},
+	})
+	require.NoError(t, err)
+	cfg := &ifaceConfig{
+		Backend: vppBackendName,
+		Wireguard: []wireguardEntry{
+			{
+				Name: "wg0",
+				Spec: WireguardSpec{Name: "wg0", ListenPort: 51820},
+				Units: []unitEntry{{
+					Label:     "0",
+					Addresses: []string{"10.50.0.1/30"},
+				}},
+			},
+		},
+		Instances: redReg,
+	}
+
+	errs, deferred := applyConfigPass(cfg, nil, tb)
+	require.False(t, deferred)
+	require.Empty(t, errs)
+	assert.Equal(t, uint32(1001), tb.ifTable4["wg0"])
+	assert.Equal(t, uint32(1001), tb.ifTable6["wg0"])
+	assert.Contains(t, tb.addrs["wg0"], "10.50.0.1/30")
+	assert.Contains(t, tb.ops, "set-table:wg0")
 }

@@ -204,6 +204,17 @@ func (cfg *ifaceConfig) instanceCreator(devices map[string]string, b Backend) (D
 	return kernel.CreatorIn(func(device string) string { return instances[device] }), nil
 }
 
+// tableForDevice answers the VPP table ID that device belongs to under cfg:
+// its named network instance table when present, otherwise cfg.VPPMainTableID.
+func (cfg *ifaceConfig) tableForDevice(devices map[string]string, device string) uint32 {
+	for _, member := range cfg.instanceMembers(devices) {
+		if member.Device == device {
+			return member.Table
+		}
+	}
+	return cfg.VPPMainTableID
+}
+
 // instancesUnsupported refuses a named instance on a backend that can hold none.
 func instancesUnsupported(instance string) error {
 	var problem, fix textbuf.Buffer

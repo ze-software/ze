@@ -119,7 +119,7 @@ func TestCrossConnectAbsentIsAccepted(t *testing.T) {
 }
 
 // VALIDATES: the schema states exactly two ports for a cross-connect, and that
-// it needs the kernel backend.
+// it supports the kernel and vpp backends.
 // PREVENTS: a third port, or a port with no other end, once Ze creates them.
 func TestCrossConnectSchema(t *testing.T) {
 	schema, err := config.YANGSchema()
@@ -128,7 +128,7 @@ func TestCrossConnectSchema(t *testing.T) {
 	require.NoError(t, err)
 	list, ok := node.(*config.ListNode)
 	require.True(t, ok, "cross-connect is %T, want a list", node)
-	assert.Equal(t, []string{"kernel"}, list.Backend)
+	assert.Equal(t, []string{"kernel", "vpp"}, list.Backend)
 	require.NotNil(t, list.Get("port"))
 	assert.Equal(t, config.NodeList, list.Get("port").Kind())
 

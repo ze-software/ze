@@ -1439,6 +1439,19 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}); err != nil {
 			return record("wireguard "+e.Name+" configure", err)
 		}
+		if !present {
+			if tb, ok := b.(TableInstanceBackend); ok {
+				if tableID := cfg.tableForDevice(nil, e.Name); tableID != 0 {
+					if err := applyBackendStep(b, journal, func() error {
+						return tb.SetInterfaceTable(e.Name, tableID)
+					}, func() error {
+						return nil
+					}); err != nil {
+						return record("wireguard "+e.Name+" bind table", err)
+					}
+				}
+			}
+		}
 	}
 	previousXFRMSpecs := indexXFRMSpecs(previous)
 	for i := range cfg.XFRM {
