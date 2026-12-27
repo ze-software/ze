@@ -731,3 +731,10 @@ The test of the doctor check turns strict filtering on again for itself.
 
 <!-- source: internal/plugins/fib/kernel/mplsframe_integration_linux_test.go -- the veth harness, disableReversePathFilter and the labeled frame -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_integration_linux_test.go -- the swap and pop forwarding proofs -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| Linux `AF_MPLS` pop routes whose `RTA_OIF` resolves to a VRF master device (`*netlink.Vrf`) strip the bottom MPLS label and perform IPv4/IPv6 FIB lookup in that VRF routing table, whereas `lo` egress pops look up in the main routing table. | https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git v7.3 net/mpls/af_mpls.c mpls_forward | unverified: settled in Phase 3 and Phase 5 by live TestMPLSIntegration_L3VPN and ni-l3vpn-dataplane.ci against Ze Linux kernel 7.4.0-ze | 2026-12-27 |
+| In VPP v26.06 (`mpls_route_add_del`), an EOS=1 MPLS `pop` route whose unicast `FibPath` carries `SwIfIndex = ~0`, `NLabels = 1` (`implicitNullLabel` 3), and `FibPath.TableID = vrfIPTable` acts as a DEAG lookup path that pops the VPN label and routes the inner IPv4/IPv6 packet in VPP IP table `vrfIPTable` when that table exists. | https://github.com/FDio/vpp v26.06 src/vnet/mpls/mpls_api.c vl_api_mpls_route_add_del_t_handler | unverified: settled in Phase 4 and Phase 5 by live VPP v26.06 deployment API and packet proof plus vpp-ni-l3vpn-dataplane.ci on Rex Claude | 2026-12-27 |
