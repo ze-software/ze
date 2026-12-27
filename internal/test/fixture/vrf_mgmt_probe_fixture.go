@@ -144,6 +144,7 @@ func vrfProbeMCPList(ctx context.Context, args []string) error {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", "tools/list")
 	req.Header.Set("Authorization", "Bearer "+args[1])
 
 	client := insecureProbeHTTPClient()
