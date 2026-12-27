@@ -610,7 +610,7 @@ The `vrrp: state change` entry gives `from`, `to` and `reason`. In
 `tracked-down`.
 <!-- source: internal/plugins/vrrp/engine.go -- emitStateChange -->
 <!-- source: internal/plugins/vrrp/cmd_show.go -- show vrrp -->
-<!-- source: internal/plugins/vrrp/vrrp.go -- instanceView -->
+<!-- source: internal/plugins/vrrp/vrrp.go -- InstanceView -->
 
 - **`effective-priority` changes**. A tracked interface goes down and comes
   back. Repair [that link](#10-interface-down-link-flap).

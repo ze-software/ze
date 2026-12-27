@@ -41,7 +41,7 @@ string rendering and telemetry treat unnamed states as internal BUGs. Zero
 remains Initialize; stale-event handling and named state output are unchanged.
 
 <!-- source: internal/plugins/vrrp/fsm/fsm.go -- New, setState, Handle, State.String -->
-<!-- source: internal/plugins/vrrp/vrrp.go -- viewState -->
+<!-- source: internal/plugins/vrrp/vrrp.go -- ViewState -->
 <!-- source: internal/plugins/vrrp/telemetry.go -- stateValue -->
 
 ## Decisions
@@ -126,7 +126,7 @@ the device, never off the bare parent.
 
 ### The virtual router lives on the RESOLVED device
 
-<!-- source: internal/plugins/vrrp/groups.go -- parentDevice, unitDeviceName, unitVLANID -->
+<!-- source: internal/plugins/vrrp/groups.go -- parentDevice, UnitDeviceName, unitVLANID -->
 <!-- source: internal/plugins/vrrp/engine.go -- apply, the binding step -->
 
 An operator pins an interface to a NIC with `mac/match`, or aliases it with
@@ -251,16 +251,51 @@ VRRP registers no operation decomposer, so the plan of a commit holds no operati
 a virtual address. A commit that moves one from a group to another is accepted, and it
 stops no session that is bound to the address.
 
-### VPP-backed trees fail closed
+### VPP data plane and exact-or-reject backend dispatch
 
-<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- vrrp containers carrying ze:backend "kernel" -->
+<!-- source: internal/plugins/vrrp/backend.go -- RegisterBackend, validateForBackend, backendHost -->
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- vrrp containers inheriting parent ze:backend gates -->
 <!-- source: internal/component/config/backend_gate.go -- walkBackendFeaturesTree -->
+<!-- source: internal/plugins/vrrp/vpp/register.go -- VPP VRRP backend and RoleFeature registration -->
+<!-- source: internal/plugins/vrrp/vpp/verify.go -- Verify -->
+<!-- source: internal/plugins/vrrp/vpp/translate.go -- TranslateGroup, VPPStateToFSM -->
+<!-- source: internal/plugins/vrrp/vpp/register_startup.go -- vrrp_plugin.so startup feature and doctor-vpp-vrrp-plugin -->
+<!-- source: internal/plugins/vrrp/vpp/interface_roles.go -- interfaceRoleUsages -->
+<!-- source: internal/plugins/vrrp/vpp/ops.go -- vrrpOps, goVPPvrrpOps -->
+<!-- source: internal/plugins/vrrp/vpp/driver.go -- Driver, VrrpVrEvent monitor, VrrpVrDump readback -->
+<!-- test: internal/plugins/vrrp/backend_test.go -- TestBackendRegistrationAndHostDispatch -->
+<!-- test: internal/plugins/vrrp/vpp/driver_test.go -- TestVPPVRRPDriverApplyUpdateDeleteUndo, TestVPPVRRPEventsAndShowReadback -->
+<!-- test: internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go -- TestVPPVRRPDeployment -->
 
-Until a native VPP VRRP dataplane exists, a VPP-backed tree carrying a VRRP
-group is rejected at commit, reload, start, and `ze config validate`, and
-reported by `ze doctor` under `doctor-dataplane-mismatch`. One mechanism
-enforces it: the `ze:backend "kernel"` annotation on the `vrrp` containers,
-judged by the config component's engine-owned walk against `interface backend`.
+`ze-vrrp-conf.yang` attaches `container vrrp` with no `ze:backend` override of
+its own, so `walkBackendNode` inherits each enclosing parent interface list's
+gate (`ethernet`, `bond`, and `dummy` accept both `kernel` and `vpp`; `veth` and
+`bridge` remain kernel-only under `vpp`).
+
+`internal/plugins/vrrp` exposes a package-local backend seam (`RegisterBackend`,
+`Driver`, `VerifierFn`, `BackendDeps`) with zero `vpp` or `govpp` imports and
+keeping `internal/component/iface` and `internal/plugins/iface/vpp` free of VRRP
+code. When built with both `ze_vrrp` and `ze_vpp` (`feature-gates.txt` emits the
+compound `ze_vrrp && ze_vpp` import), `internal/plugins/vrrp/vpp` registers:
+
+- **Exact-or-reject verifier (`verify.go`):** Refuses `version 2` (VPP
+  implements VRRPv3 only), IPv4 `checksum rfc9568` (VPP `vrrp_adv_csum` computes
+  RFC 5798 pseudo-header checksums on both IPv4 and IPv6, requiring explicit
+  `checksum rfc5798-compatible`), and `preempt-delay-seconds > 0` (`vrrp.api` has
+  no hold-down timer). When built without `ze_vpp`, `validateForBackend("vpp")`
+  fails closed naming `interface backend vpp` and `ze_vpp`.
+- **Startup feature and roles (`register_startup.go`, `interface_roles.go`):**
+  Declares `vrrp_plugin.so` and all 11 used `binapi/vrrp` messages (verified by
+  `TestBackendPluginAPIsAreDeclared` and live `CheckCompatiblity`) plus
+  `doctor-vpp-vrrp-plugin` and `vpp.RoleFeature` protection for active VRRP
+  units.
+- **Scripted `vrrpOps` driver (`ops.go`, `driver.go`, `translate.go`):** Keys
+  virtual routers by `(SwIfIndex, VrID, IsIPv6)`, sweeps startup orphans,
+  unwinds partial batch failures, handles VPP restarts via
+  `incarnation.Tracker` + `iface.FollowDataplaneRestored`, drains
+  `WantVrrpVrEvents` on one long-lived goroutine to drive `ze_vrrp_state` /
+  `ze_vrrp_transitions_total` / `vrrp:state-change`, and answers `show vrrp` /
+  `show vrrp | statistics` from live `VrrpVrDump`.
 
 ### Priority tracking reads one state, and dispatches only on a change
 
@@ -355,13 +390,12 @@ state; a tracked route and a health-check script are not implemented.
 
 <!-- source: internal/plugins/vrrp/register.go -- YANG augments and auto-load -->
 
-- vrrp shares the `interface` config root with the iface plugin and augments its
-  tree with 8 augments: ethernet, veth, bridge and dummy, each for ipv4 and ipv6.
-  The module is the only place that set is written: the config walk
-  (`extractGroupSpecs`, `groups.go`) reads every interface list and looks only
-  for a `vrrp` container under a unit's family, so a list the module augments
-  is found without a Go edit. It auto-loads whenever interfaces are configured.
-  With zero groups the engine is idle: no sockets and no devices.
+- `ze-vrrp-conf.yang` augments 5 interface kinds (`ethernet`, `veth`, `bridge`,
+  `bond`, `dummy`), each for `ipv4` and `ipv6` (10 grafts), carrying no `ze:backend`
+  override so each inherits its parent list's backend gate. `extractGroupSpecs`
+  (`groups.go`) walks every interface list generically and `backendHost`
+  dispatches `"kernel"` vs registered `"vpp"` drivers. With zero groups either
+  backend stays idle.
 - vrrp declares `RunsInProcessOnly`. It creates its macvlans and virtual
   addresses through the daemon's interface registries and its filters through
   the daemon's firewall registry, and a process of its own fills copies of them

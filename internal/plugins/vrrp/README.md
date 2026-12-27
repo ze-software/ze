@@ -1,6 +1,6 @@
 # VRRP First-Hop Redundancy Plugin (`internal/plugins/vrrp`)
 
-Owns the VRRP system plugin implementing VRRPv3 (RFC 9568, default for IPv4 and IPv6) and opt-in VRRPv2 (RFC 3768, IPv4): configuration diffing and instance lifecycle, pure wire packet codec and validation (`packet`), pure deterministic per-group state machine (`fsm`), Linux raw proto-112 socket transport with gratuitous ARP and unsolicited NA (`transport`), macvlan virtual-MAC dataplane and nftables accept/backup/owner filters, `show vrrp` handlers, telemetry, doctor checks, and YANG schemas. Does not own the interface component (`internal/component/iface`) or firewall backend lowering (`internal/plugins/firewall`).
+Owns the VRRP system plugin implementing VRRPv3 (RFC 9568, default for IPv4 and IPv6) and opt-in VRRPv2 (RFC 3768, IPv4, kernel backend): configuration diffing, pluggable backend registration seam (`backend.go`), pure wire packet codec and validation (`packet`), pure deterministic per-group state machine (`fsm`), Linux raw proto-112 socket transport with gratuitous ARP and unsolicited NA (`transport`), macvlan virtual-MAC dataplane and nftables accept/backup/owner filters, compound-gated native VPP `vrrp_plugin.so` backend (`vpp`, compiled under `ze_vrrp && ze_vpp`), `show vrrp` handlers, telemetry, doctor checks, and YANG schemas. Does not own the interface component (`internal/component/iface`) or firewall backend lowering (`internal/plugins/firewall`).
 
 ## Primary design document (read first)
 
@@ -32,4 +32,5 @@ Owns the VRRP system plugin implementing VRRPv3 (RFC 9568, default for IPv4 and 
 - `fsm` -- Pure, deterministic, single-threaded per-group VRRP state machine (events in, ordered actions out) and timer arithmetic.
 - `packet` -- Zero-allocation VRRPv3/VRRPv2 Advertisement wire codec, checksum calculation, and ordered receive-validation ladder.
 - `transport` -- Raw IP protocol 112 socket backend, gratuitous ARP, unsolicited Neighbor Advertisement, counters, metrics, panic guard, and raw-socket doctor check.
+- `vpp` -- Compound-gated (`ze_vrrp && ze_vpp`) native VPP `vrrp_plugin.so` backend: exact-or-reject verifier, pure `binapi/vrrp` translator, startup feature (`doctor-vpp-vrrp-plugin`), `RoleFeature` provider, scripted `vrrpOps` reconciler with restart replay, `VrrpVrEvent` state/metric bridge, and `VrrpVrDump` show/statistics readback.
 - `yang` -- Embeds and registers the compiled `ze-vrrp-cmd` and `ze-vrrp-conf` YANG schema modules.

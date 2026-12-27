@@ -21,8 +21,8 @@
 
 Deferral holder. Provenance: `spec-vrrp-0-umbrella` (Goal Validation AC-3),
 recorded 2026-07-16 in `plan/deferrals.md` row 72. The umbrella was closed and
-removed, so this file is the work's home. The surviving
-`plan/post-release/features/spec-vrrp-7-vpp.md` covers the VPP dataplane only; its interop row is
+removed, so this file is the work's home. The VPP VRRP backend work
+(`spec-vrrp-7-vpp`, closed) covers the VPP dataplane only; its interop row is
 about the VPP path, not these kernel-path scenarios.
 
 The keepalived interop lab `internal/le/qemu/vrrp_keepalived_linux.go`

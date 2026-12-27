@@ -223,7 +223,7 @@ show vrrp | statistics
 <!-- source: features/is-is.md -- the Level row -->
 <!-- source: features/bfd-liveness-detection.md -- the Level row -->
 <!-- source: features/vrrp.md -- the Level row -->
-- **VRRP interoperability details:** VRRP requires Linux `backend kernel` (not VPP), `CAP_NET_RAW`, `CAP_NET_ADMIN`, and `net.ipv4.ip_forward=1`. Against keepalived on IPv4 VRRPv3, set `checksum rfc5798-compatible` in Ze and `version 3` in keepalived. `accept-mode` defaults to `false` (RFC 9568), so non-owner Active routers drop pings to the VIP unless `accept-mode true` is configured. `track` monitors interface operational state only (route and script tracking are not implemented).
+- **VRRP interoperability details:** On Linux `backend kernel`, VRRP requires `CAP_NET_RAW`, `CAP_NET_ADMIN`, and `net.ipv4.ip_forward=1` (post-release native VPP support uses `vrrp_plugin.so` for VRRPv3). Against keepalived on IPv4 VRRPv3, set `checksum rfc5798-compatible` in Ze and `version 3` in keepalived. `accept-mode` defaults to `false` (RFC 9568), so non-owner Active routers drop pings to the VIP unless `accept-mode true` is configured. `track` monitors interface operational state only (route and script tracking are not implemented).
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- Peer.startBFDClient; internal/plugins/static/inject.go -- routeManager.setupBFDLocked -->
 <!-- source: internal/plugins/vrrp/groups.go -- parseChecksumMode, GroupSpec.EffectiveAcceptMode -->
 <!-- source: internal/plugins/vrrp/acceptfilter.go -- setAcceptFilter -->

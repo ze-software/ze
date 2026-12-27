@@ -733,9 +733,14 @@ setting for them:
 | a firewall chain of `type nat` on VPP | `nat_plugin.so` | `doctor-vpp-nat-plugin` |
 | a `vxlan` tunnel under `interface backend vpp` | `vxlan_plugin.so` | `doctor-vpp-vxlan-plugin` |
 | a `gre` or `gretap` tunnel under `interface backend vpp` | `gre_plugin.so` | `doctor-vpp-gre-plugin` |
+| `vrrp` groups under `ethernet`/`bond`/`dummy` on `interface backend vpp` | `vrrp_plugin.so` | `doctor-vpp-vrrp-plugin` |
 | a firewall term with [a `limit-rate` that VPP accepts](firewall.md#rate-limits-on-vpp) | `policer_plugin.so` | `doctor-vpp-firewall-policer-plugin` |
 | `traffic control backend vpp` | `policer_plugin.so` | `doctor-vpp-traffic-policer-plugin` |
 | PPPoE access under `interface backend vpp` | `policer_plugin.so` | `doctor-vpp-pppoe-policer-plugin` |
+
+Ze loads `vrrp_plugin.so` automatically when IPv4 (`checksum rfc5798-compatible`)
+or IPv6 VRRPv3 groups exist on `ethernet`, `bond`, or `dummy` interfaces (or
+VLAN units) under `interface backend vpp`; see [VRRP on VPP](vrrp.md#vpp-data-plane).
 
 Ze loads `nat_plugin.so` for a chain of `type nat` and supports single-outside-interface
 IPv4 NAT44-ED (`masquerade`, `snat`, and `dnat` on that interface). See

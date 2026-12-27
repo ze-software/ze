@@ -545,9 +545,67 @@ and security surface. Apart from tracking, failover is driven by VRRP's own
 triggers: loss of the Active router's adverts, carrier loss on the VRRP
 interface, or a graceful stop.
 
-**Kernel backend only.** VRRP needs macvlan devices and raw sockets, which the
-VPP backend does not provide. A VPP-backed config carrying a VRRP group is
-rejected at validation rather than started in a degraded state.
+## VPP data plane
+
+On the post-release VPP data plane (`interface backend vpp`, compiled when
+`ze_vpp` is linked), VRRP dispatches from `internal/plugins/vrrp/backend.go` to
+the compound-gated `internal/plugins/vrrp/vpp` backend (`ze_vrrp && ze_vpp`),
+which programs VPP's native `vrrp_plugin.so` via GoVPP (`binapi/vrrp`) instead
+of Linux macvlans and raw sockets.
+
+```ze
+vpp { enabled true; }
+interface {
+    backend vpp;
+    ethernet wan0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group gw4 {
+                        vrid 42;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.1 ];
+                        priority 150;
+                        accept-mode true;
+                    }
+                }
+            }
+            ipv6 {
+                address [ fe80::2/64 2001:db8:42::2/64 ];
+                vrrp {
+                    group gw6 {
+                        vrid 42;
+                        virtual-address [ fe80::42 2001:db8:42::1 ];
+                        priority 140;
+                    }
+                }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/plugins/vrrp/backend.go -- RegisterBackend, validateForBackend -->
+<!-- source: internal/plugins/vrrp/vpp/verify.go -- Verify -->
+<!-- source: internal/plugins/vrrp/vpp/translate.go -- TranslateGroup -->
+<!-- source: internal/plugins/vrrp/vpp/driver.go -- Driver.Apply, Driver.Snapshots, Driver.Statistics -->
+<!-- source: internal/plugins/vrrp/vpp/register_startup.go -- vrrpPluginRequired -->
+<!-- source: internal/plugins/vrrp/vpp/interface_roles.go -- interfaceRoleUsages -->
+
+| Item | Kernel (`backend kernel`) | VPP (`backend vpp`) |
+|------|---------------------------|---------------------|
+| Supported parent interface kinds | `ethernet`, `bond`, `dummy`, `veth`, `bridge` (and VLAN units) | `ethernet`, `bond`, `dummy` (and VLAN units); `veth` and `bridge` stay refused by their parent `ze:backend "kernel"` gate |
+| Protocol version | VRRPv3 (`version 3`, default) and VRRPv2 (`version 2`, IPv4) | VRRPv3 (`version 3`) only; `version 2` is refused at verify/commit |
+| IPv4 checksum mode | `rfc9568` (default) or `rfc5798-compatible` | `rfc5798-compatible` required (`vrrp_adv_csum` uses the RFC 5798 IPv4 pseudo-header); default `rfc9568` is refused naming `interface backend vpp` and `checksum rfc5798-compatible` |
+| `preempt-delay-seconds` | `0..3600` seconds | Must be `0`; non-zero values are refused (`vrrp.api` has no hold-down timer) |
+| Tracked interface requirement | Link operational state of any named interface | VPP `sw_if_index` via `VrrpVrTrackIfAddDel`; per VPP's `vrrp_intf_is_up`, the tracked VPP interface must be admin up, link up, and carry an address of the group's family (`vrrp_intf_ip_up`), or VPP applies its decrement immediately |
+| Startup plugin & role tracking | N/A | Auto-enables `plugin vrrp_plugin.so { enable }` in managed `startup.conf`, verifies live `binapi/vrrp` message CRCs (`doctor-vpp-vrrp-plugin`), and registers `vpp.RoleFeature` on hosting VPP interfaces |
+| Operational commands & events | `show vrrp`, `show vrrp \| statistics`, `clear vrrp statistics all`, `ze_vrrp_*` metrics, `vrrp:state-change` | Same `show vrrp` / `\| statistics` readback from live `VrrpVrDump`, same `ze_vrrp_state` / `ze_vrrp_transitions_total` metrics & `vrrp:state-change` events driven by `WantVrrpVrEvents`; `clear vrrp statistics all` returns `0` (`vrrp.api` has no per-VR advert counter reset RPC) |
+
+**Kernel backend only vs VPP-supported kinds.** `veth` and `bridge` parent
+interfaces, `version 2`, IPv4 `checksum rfc9568`, `preempt-delay-seconds > 0`,
+and builds compiled without `ze_vpp` still fail closed on validation, commit,
+reload, and `ze doctor` when VRRP is configured under `interface backend vpp`.
 
 **Default instance only.** Ze refuses a VRRP group on an interface that a named
 [network instance](network-instances.md) lists. `track interface` can name such an
@@ -612,8 +670,9 @@ never disagree. It also asks the running daemon about checksum modes and filters
 | `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
 | `doctor-vrrp-filter-waiting` | The firewall did not add or remove a [dataplane filter](#operating) of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
+| `doctor-vpp-vrrp-plugin` | VRRP groups exist under `interface backend vpp` while VPP's `vrrp_plugin.so` binary APIs are unavailable on the live VPP API socket (or `vpp_plugin.so` was not loaded in an external VPP's `startup.conf`). |
 
-A VPP-backed tree carrying a VRRP group is reported under `doctor-dataplane-mismatch` by the config component's data-plane check. Run `ze show diagnostic <code>` for the remediation.
+A build without `ze_vpp`, or a `veth`/`bridge`/VRRPv2/default-IPv4-checksum VRRP config under `interface backend vpp`, is rejected at validation and reported by `ze doctor`. Run `ze show diagnostic <code>` for the remediation.
 
 <!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- config surface -->
 <!-- source: internal/plugins/vrrp/groups.go -- cross-leaf verifier and its messages -->

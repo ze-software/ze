@@ -7,13 +7,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | bfd-vrrp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope): VPP is post-release and does not hold the first release; native VPP VRRP is owed before VPP is announced as supported. |
 | Depends | - |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Updated | 2026-12-27 |
 
@@ -232,9 +232,9 @@ No existing Ze wire format, JSON command output schema, EventBus payload, or plu
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `ze-vpp-deployment:latest` (`vpp v26.06-release`) ships `vrrp_plugin.so` whose `vrrp.api` v1.1.1 message CRCs match `go.fd.io/govpp v0.13.0`'s `binapi/vrrp` (`vrrp_vr_add_del_c5cf15aa`, `vrrp_vr_start_stop_0662a3b7`, `vrrp_vr_track_if_add_del_d67df299`, `vrrp_vr_dump_f9e6675e`, `vrrp_vr_details_46edcebd`, `want_vrrp_vr_events_c5e2af94`, `vrrp_vr_event_c1fea6a5`). | Read `go.fd.io/govpp@v0.13.0/binapi/vrrp/vrrp.ba.go` (`APIVersion = "1.1.1"`, `VersionCrc = 0x674aea12`). | `CheckCompatiblity` fails on live VPP v26.06 and we would generate local `binapi/vrrp` bindings from VPP v26.06 `vrrp.api.json`. | `TestVPPVRRPDeployment` on `ze-vpp-deployment:latest` | unvalidated |
-| A-2 | VPP v26.06 `vrrp_plugin.so` emits IPv4 VRRPv3 advertisements with RFC 5798 pseudo-header checksum (`vrrp_adv_csum`), TTL 255, protocol 112, destination `224.0.0.18`, and source MAC `00:00:5e:00:01:<vrid>`, and drops priority by `priority-decrement` when a tracked VPP interface goes admin down. | Read FDio/vpp `src/plugins/vrrp/vrrp_packet.c` (`vrrp_adv_csum`, `vrrp_adv_l3_build`) and `vrrp.api`. | Wire verification or tracking assertion fails in `TestVPPVRRPDeployment`; adjust verifier/facts accordingly. | `TestVPPVRRPDeployment` on `ze-vpp-deployment:latest` | unvalidated |
-| A-3 | Deleting a running VPP VR requires `VrrpVrStartStop{IsStart: 0}` before `VrrpVrAddDel{IsAdd: 0}`, and `VrrpVrStartStop{IsStart: 0}` sends VPP's Priority-0 resignation advertisement. | Read FDio/vpp `vrrp_vr_start_stop` / `vrrp_vr_add_del` behavior. | `VrrpVrAddDel{IsAdd: 0}` fails with busy/active error if not stopped first; ordering stop-before-delete handles both cases cleanly. | `TestVPPVRRPDeployment` + `TestVPPVRRPDriverApplyUpdateDeleteUndo` | unvalidated |
+| A-1 | `ze-vpp-deployment:latest` (`vpp v26.06-release`) ships `vrrp_plugin.so` whose `vrrp.api` v1.1.1 message CRCs match `go.fd.io/govpp v0.13.0`'s `binapi/vrrp` (`vrrp_vr_add_del_c5cf15aa`, `vrrp_vr_start_stop_0662a3b7`, `vrrp_vr_track_if_add_del_d67df299`, `vrrp_vr_dump_f9e6675e`, `vrrp_vr_details_46edcebd`, `want_vrrp_vr_events_c5e2af94`, `vrrp_vr_event_c1fea6a5`). | Read `go.fd.io/govpp@v0.13.0/binapi/vrrp/vrrp.ba.go` (`APIVersion = "1.1.1"`, `VersionCrc = 0x674aea12`). | `CheckCompatiblity` fails on live VPP v26.06 and we would generate local `binapi/vrrp` bindings from VPP v26.06 `vrrp.api.json`. | `TestVPPVRRPDeployment` on `ze-vpp-deployment:latest` | confirmed |
+| A-2 | VPP v26.06 `vrrp_plugin.so` emits IPv4 VRRPv3 advertisements with RFC 5798 pseudo-header checksum (`vrrp_adv_csum`), TTL 255, protocol 112, destination `224.0.0.18`, and source MAC `00:00:5e:00:01:<vrid>`, and drops priority by `priority-decrement` when a tracked VPP interface goes admin down. | Read FDio/vpp `src/plugins/vrrp/vrrp_packet.c` (`vrrp_adv_csum`, `vrrp_adv_l3_build`) and `vrrp.api`. | Wire verification or tracking assertion fails in `TestVPPVRRPDeployment`; adjust verifier/facts accordingly. | `TestVPPVRRPDeployment` on `ze-vpp-deployment:latest` | confirmed |
+| A-3 | Deleting a running VPP VR requires `VrrpVrStartStop{IsStart: 0}` before `VrrpVrAddDel{IsAdd: 0}`, and `VrrpVrStartStop{IsStart: 0}` sends VPP's Priority-0 resignation advertisement. | Read FDio/vpp `vrrp_vr_start_stop` / `vrrp_vr_add_del` behavior. | `VrrpVrAddDel{IsAdd: 0}` fails with busy/active error if not stopped first; ordering stop-before-delete handles both cases cleanly. | `TestVPPVRRPDeployment` + `TestVPPVRRPDriverApplyUpdateDeleteUndo` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -291,13 +291,13 @@ No existing Ze wire format, JSON command output schema, EventBus payload, or plu
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestVPPVRRPVerify` | `internal/plugins/vrrp/vpp/verify_test.go` | AC-1, AC-2: accepts IPv4 `rfc5798-compatible` & IPv6 VRRPv3, refuses `version 2`, IPv4 `rfc9568`, `preempt-delay-seconds > 0` with actionable group/leaf/fix errors | |
-| `TestVPPVRRPTranslate` | `internal/plugins/vrrp/vpp/translate_test.go` | AC-1, AC-3: translates IPv4/IPv6 `GroupSpec` to `VrrpVrAddDel` (flags, centiseconds, owner prio 255 + accept, VIP order, tracked interfaces) | |
-| `TestVPPVRRPDriverApplyUpdateDeleteUndo` | `internal/plugins/vrrp/vpp/driver_test.go` | AC-3: scripted `fakeOps` covering create, unchanged no-op, update, delete (stop before del), partial-failure unwind on `TrackIf`/`StartStop` error, orphan cleanup, and VPP restart replay (`incarnation.Tracker`) | |
-| `TestVPPVRRPEventsAndShowReadback` | `internal/plugins/vrrp/vpp/driver_test.go` | AC-4: `VrrpVrEvent` state transitions update `ze_vrrp_state`, `ze_vrrp_transitions_total`, `vrrp:state-change`; `Snapshots()`/`Statistics()` map `VrrpVrDump` runtime state, effective priority, intervals, and microsecond timers; `Stop()` unsubscribes and joins cleanly | |
-| `TestVPPVRRPStartupFeatureAndRoles` | `internal/plugins/vrrp/vpp/startup_roles_test.go` | AC-1: `vpp.GenerateStartupConf` loads `vrrp_plugin.so` only when active VRRP groups exist under `backend vpp`; `vpp.VerifyInterfaceRoles` reports `RoleFeature` and rejects conflicts with `RoleMember`/`RoleMirrorDestination` | |
-| `TestVRRPBackendRegistrationAndAbsentVPP` | `internal/plugins/vrrp/backend_test.go` | AC-2, AC-3: backend dispatch seam routes `"vpp"` to registered backend, fails closed naming `ze_vpp` when absent, and switches cleanly between `"kernel"` and `"vpp"` | |
-| `TestBackendPluginAPIsAreDeclared` | `internal/le/build/vpp/declared_test.go` | AC-1: verifies every used `go.fd.io/govpp/binapi/vrrp` message is declared by `vpp.RegisterStartupFeature` | |
+| `TestVPPVRRPVerify` | `internal/plugins/vrrp/vpp/verify_test.go` | AC-1, AC-2: accepts IPv4 `rfc5798-compatible` & IPv6 VRRPv3, refuses `version 2`, IPv4 `rfc9568`, `preempt-delay-seconds > 0` with actionable group/leaf/fix errors | Passed |
+| `TestVPPVRRPTranslate` | `internal/plugins/vrrp/vpp/translate_test.go` | AC-1, AC-3: translates IPv4/IPv6 `GroupSpec` to `VrrpVrAddDel` (flags, centiseconds, owner prio 255 + accept, VIP order, tracked interfaces) | Passed |
+| `TestVPPVRRPDriverApplyUpdateDeleteUndo` | `internal/plugins/vrrp/vpp/driver_test.go` | AC-3: scripted `fakeOps` covering create, unchanged no-op, update, delete (stop before del), partial-failure unwind on `TrackIf`/`StartStop` error, orphan cleanup, and VPP restart replay (`incarnation.Tracker`) | Passed |
+| `TestVPPVRRPEventsAndShowReadback` | `internal/plugins/vrrp/vpp/driver_test.go` | AC-4: `VrrpVrEvent` state transitions update `ze_vrrp_state`, `ze_vrrp_transitions_total`, `vrrp:state-change`; `Snapshots()`/`Statistics()` map `VrrpVrDump` runtime state, effective priority, intervals, and microsecond timers; `Stop()` unsubscribes and joins cleanly | Passed |
+| `TestVPPVRRPStartupFeatureAndRoles` | `internal/plugins/vrrp/vpp/startup_roles_test.go` | AC-1: `vpp.GenerateStartupConf` loads `vrrp_plugin.so` only when active VRRP groups exist under `backend vpp`; `vpp.VerifyInterfaceRoles` reports `RoleFeature` and rejects conflicts with `RoleMember`/`RoleMirrorDestination` | Passed |
+| `TestVRRPBackendRegistrationAndAbsentVPP` | `internal/plugins/vrrp/backend_test.go` | AC-2, AC-3: backend dispatch seam routes `"vpp"` to registered backend, fails closed naming `ze_vpp` when absent, and switches cleanly between `"kernel"` and `"vpp"` | Passed |
+| `TestBackendPluginAPIsAreDeclared` | `internal/le/build/vpp/declared_test.go` | AC-1: verifies every used `go.fd.io/govpp/binapi/vrrp` message is declared by `vpp.RegisterStartupFeature` | Passed |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -311,13 +311,14 @@ No existing Ze wire format, JSON command output schema, EventBus payload, or plu
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vrrp-vpp-config.ci` | `test/parse/vrrp-vpp-config.ci` | AC-1, AC-2: `ze config validate` accepts IPv4 (`checksum rfc5798-compatible`) and IPv6 VRRPv3 on VPP `ethernet`/`bond`/`dummy`/VLAN with `track`, and refuses `version 2`, IPv4 `checksum rfc9568`, `preempt-delay-seconds 5`, and `veth`/`bridge` VRRP under `backend vpp` | |
-| `vrrp-config-invalid.ci` | `test/vrrp/vrrp-config-invalid.ci` | AC-2: existing `seq=11` (`vpp-backend`) continues to pass unchanged | |
+| `vrrp-vpp-config.ci` | `test/parse/vrrp-vpp-config.ci` | AC-1, AC-2: `ze config validate` accepts IPv4 (`checksum rfc5798-compatible`) and IPv6 VRRPv3 on VPP `ethernet`/`dummy`/VLAN with `track`, and refuses `version 2`, IPv4 `checksum rfc9568`, `preempt-delay-seconds 5`, and `veth`/`bridge` VRRP under `backend vpp` | Passed |
+| `vrrp-vpp-bond-config.ci` | `test/parse/vrrp-vpp-bond-config.ci` | AC-1: Linux-only companion proving `ze config validate` accepts VPP `bond` (untagged IPv4 + VLAN IPv6) under `interface backend vpp` | Passed (`Rex Claude`) |
+| `vrrp-config-invalid.ci` | `test/vrrp/vrrp-config-invalid.ci` | AC-2: existing `seq=11` (`vpp-backend`) continues to pass unchanged | Passed |
 
 ### Real-VPP Deployment Integration Test (Scope: protocol)
 | Scenario | Directory | Peer / Image | What It Proves | Status |
 |----------|-----------|--------------|----------------|--------|
-| `TestVPPVRRPDeployment` | `internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go` | `ze-vpp-deployment:latest` (`vpp v26.06-release`) + Linux veth peer | AC-5: live CRC compatibility, IPv4 + IPv6 VR creation/start, `VrrpVrEvent` -> `MASTER`, live `VrrpVrDump` readback (`Snapshots`/`Statistics`), live `VrrpVrTrackIfAddDel` priority drop on tracked interface admin-down, live wire VRRPv3 advertisement frame capture on Linux veth peer verifying RFC 5798 checksum/TTL 255/VMAC, and clean `Stop()` teardown | |
+| `TestVPPVRRPDeployment` | `internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go` | `ze-vpp-deployment:latest` (`vpp v26.06-release`) + Linux veth peer | AC-5: live CRC compatibility, IPv4 + IPv6 VR creation/start, `VrrpVrEvent` -> `MASTER`, live `VrrpVrDump` readback (`Snapshots`/`Statistics`), live `VrrpVrTrackIfAddDel` priority drop on tracked interface admin-down, live wire VRRPv3 advertisement frame capture on Linux veth peer verifying RFC 5798 checksum/TTL 255/VMAC, and clean `Stop()` teardown | Passed (`Rex Claude`, 7.54s) |
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -478,14 +479,6 @@ none — every design choice is settled by VPP v26.06 `vrrp_plugin.so` source fa
 - `// RFC 5798 Section 5.2.8` / `RFC 9568 Section 5.2.8`: IPv4 `checksum rfc5798-compatible` requirement enforced in `vrrpvpp.Verify`.
 - `// RFC 3768`: `version 2` refusal on VPP enforced in `vrrpvpp.Verify`.
 
-## Review Gate
-
-### Run 1
-| Check | Outcome | Findings |
-|-------|---------|----------|
-| `/ze-review` | | |
-| `/ze-review-spec` | | |
-
 ## Checklist
 
 ### Pre-Spec Verification
@@ -497,10 +490,171 @@ none — every design choice is settled by VPP v26.06 `vrrp_plugin.so` source fa
 - [ ] No code snippets; `[ ]` never `[x]`
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 all demonstrated
-- [ ] Wiring Test table complete
-- [ ] Targeted unit tests, `TestBackendPluginAPIsAreDeclared`, `./le arch tier check`, `./le plugin boundary check`, parse `.ci`, and live `TestVPPVRRPDeployment` on `Rex Claude` pass
+- [x] AC-1..AC-5 all demonstrated
+- [x] Wiring Test table complete
+- [x] Targeted unit tests, `TestBackendPluginAPIsAreDeclared`, `./le arch tier check`, `./le plugin boundary check`, parse `.ci`, and live `TestVPPVRRPDeployment` on `Rex Claude` pass
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section via `/ze-close`
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section via `/ze-close`
 - [ ] Two-commit closure (`Commit A` + `Commit B` removing spec)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **YANG parent-gate inheritance & schema doc regeneration (`e8e5dc317c`):** Removed `ze:backend "kernel"` from both `container vrrp` nodes (`vrrp-group-ipv4`, `vrrp-group-ipv6`) in `internal/plugins/vrrp/yang/ze-vrrp-conf.yang` so `walkBackendNode` inherits each enclosing interface parent's gate (`ethernet`, `bond`, `dummy` allow VPP; `veth`, `bridge` remain kernel-only); updated `TestVRRPConfSchemaGatesNetlinkBackend` in `internal/plugins/vrrp/yang/self_containment_test.go` after blinded `ze-test-judge` review; regenerated `docs/guide/dataplane-features.md`.
+- **Pluggable VRRP backend seam (`e8e5dc317c`):** Added `internal/plugins/vrrp/backend.go` (`RegisterBackend`, `Driver`, `VerifierFn`, `DriverFactory`, `BackendDeps`, `validateForBackend`, `backendHost`, `BackendVPP`, `BackendKernel`), extended `internal/plugins/vrrp/{groups.go,register.go,engine.go,cmd_show.go,telemetry.go,doctor.go,instance.go,proxyarp.go,register_interface_use.go,vrrp.go}` to dispatch verify/apply/stop/show/stats/clear by `interface.backend` while leaving `"kernel"` untouched, and added unit tests in `internal/plugins/vrrp/backend_test.go`.
+- **Compound feature gate & vendored GoVPP bindings (`e8e5dc317c`):** Added `ze_vpp internal/plugins/vrrp/vpp` to `feature-gates.txt`, regenerated `internal/component/plugin/all/all_ze_vpp_ze_vrrp.go`, and vendored `go.fd.io/govpp/binapi/vrrp` (`vrrp.ba.go`, `vrrp_rpc.ba.go`, `vendor/modules.txt`) directly from pinned `go.fd.io/govpp v0.13.0` (`VersionCrc = 0x674aea12`, zero `go.mod` edits or vendor patches).
+- **VPP VRRP backend (`874f78d419`, `25bccd450e`, `df48c7e8d1`, `8619b2ef89`):** Implemented `internal/plugins/vrrp/vpp/{register.go,register_startup.go,interface_roles.go,verify.go,translate.go,ops.go,driver.go}` (`//go:build ze_vrrp && ze_vpp`): exact-or-reject verifier (`Verify`), pure `GroupSpec -> VrrpVrAddDel` / `TrackIf` translator (`TranslateGroup`), startup feature declaration (`vrrp_plugin.so`, all used `binapi/vrrp` RPCs, `doctor-vpp-vrrp-plugin`), interface role provider (`RoleFeature`), scripted `vrrpOps` reconciler with partial-failure unwind, `incarnation.Tracker` + `iface.FollowDataplaneRestored` restart replay, long-lived `VrrpVrEvent` worker driving metrics and `vrrp:state-change`, and live `VrrpVrDump` readback (`Snapshots`, `Statistics`), plus unit tests (`verify_test.go`, `translate_test.go`, `startup_roles_test.go`, `driver_test.go`), `TestBackendPluginAPIsAreDeclared` coverage (`internal/le/build/vpp/declared_test.go`), parse tests (`test/parse/vrrp-vpp-config.ci`, `test/parse/vrrp-vpp-bond-config.ci`), and live VPP v26.06 integration test (`TestVPPVRRPDeployment` in `internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go`).
+- **Phase 4 docs, RFC summary, deferral cleanup, and news fragment:** Updated `docs/guide/vrrp.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md`, `docs/research/vpp-deployment-reference.md`, `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `internal/plugins/vrrp/README.md`, `features/vrrp.md`, `standards/rfc/short/rfc9568.md`, `website/use-cases/igp-edge/index.md`, `website/changes/fragments/vrrp-7-vpp.md`, and `plan/post-release/features/spec-vrrp-deferred-keepalived-interop-scenarios.md` (normalized `spec-vrrp-7-vpp` citation); repaired `InstanceView` anchor in `docs/guide/production-diagnostics.md`, `ViewState`/`UnitDeviceName` anchors in `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, and Section 14a description in `docs/architecture/core-design.md`.
+
+### Bugs Found/Fixed
+- **Live VPP `vrrp_intf_is_up` check on `TestVPPVRRPDeployment` (`df48c7e8d1`, `8619b2ef89`):** During real VPP v26.06 deployment testing on `Rex Claude`, VPP's `vrrp_vr_start_stop` refused to start a VR when the VPP interface lacked `SwInterfaceSetFlags{Flags: IF_STATUS_API_FLAG_ADMIN_UP}` (VPP's `vrrp_intf_is_up` requires both parent and tracked interfaces to be admin-up in VPP before start and when adding tracked interfaces), and the tracked-interface setup needed a distinct VPP interface (`host-track1`) brought admin-up before testing admin-down tracking decrement. Fixed in `TestVPPVRRPDeployment` (`df48c7e8d1`, `8619b2ef89`) and recorded as a newly observed VPP fact in `docs/research/vpp-deployment-reference.md`; unit test coverage also spans `TestVPPVRRPDriverApplyUpdateDeleteUndo` and `TestVPPVRRPEventsAndShowReadback`.
+
+### Documentation Updates
+- Updated source anchors and documentation across `docs/guide/vrrp.md` (anchors checked: `Verify`, `RegisterBackend`, `TranslateGroup`), `docs/guide/vpp.md`, `docs/guide/dataplane-features.md` (regenerated from live YANG), `docs/guide/production-diagnostics.md` (repaired `InstanceView` anchor moved from `instanceView` in `internal/plugins/vrrp/vrrp.go`), `docs/research/vpp-deployment-reference.md` (live VPP v26.06 `TestVPPVRRPDeployment` facts), `docs/architecture/vrrp/vrrp-first-hop-redundancy.md` (repaired `ViewState` / `UnitDeviceName` anchors + `RegisterBackend` seam), `docs/architecture/core-design.md` (Section 14a `Initial coverage` updated to reflect parent-gate inheritance), `internal/plugins/vrrp/README.md` (`vpp` subpackage documented), `features/vrrp.md` (`Scope gaps` cleared, `Doc review` renewed), `standards/rfc/short/rfc9568.md` (`Implementation reason` updated and resealed), and `website/use-cases/igp-edge/index.md` (`VPP` VRRP dataplane row updated).
+- `./le doc check all`: owed for main thread after final doc edits (lightweight `./le doc check links` and `./le spec citation check` run after edits).
+- Public pages (`### Public Pages` + `website/changes/fragments/vrrp-7-vpp.md`):
+  - `docs/guide/vrrp.md`: updated in Phase 4 uncommitted diff (to land in Commit A).
+  - `docs/guide/vpp.md`: updated in Phase 4 uncommitted diff (to land in Commit A).
+  - `docs/guide/dataplane-features.md`: regenerated in Phase 1 (`e8e5dc317c`) and updated in Phase 4 uncommitted diff.
+  - `docs/research/vpp-deployment-reference.md`: updated in Phase 4 uncommitted diff (to land in Commit A).
+  - `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`: updated in `874f78d419` and Phase 4 uncommitted diff (to land in Commit A).
+  - `features/vrrp.md`: updated in Phase 4 uncommitted diff (to land in Commit A).
+  - `website/use-cases/igp-edge/index.md`: listed in `website/changes/fragments/vrrp-7-vpp.md` `pages:` and updated in Phase 4 uncommitted diff (to land in Commit A).
+  - `website/compare/nos/routing.md` and `website/compare/nos/architecture.md`: inspected directly (`checked:` in `website/changes/fragments/vrrp-7-vpp.md`); neither claims VRRP-on-VPP absence, so both stay unchanged.
+- Wiki pages left behind until the next wiki sync: check `./le commit create` `wiki=` output in the main thread (`.../ze/wiki/.git` is outside sandbox write/stat permissions here; `./le doc pages list` earlier reported `Wiki pages: 0`).
+
+### Deviations from Plan
+- **Linux-only `bond` split into `test/parse/vrrp-vpp-bond-config.ci` (`874f78d419`):** Because `list bond` in YANG carries `ze:os "linux"`, VPP `bond` VRRP validation could not stay inside the cross-platform `test/parse/vrrp-vpp-config.ci` test that runs on macOS as well; it was split into Linux-guarded `test/parse/vrrp-vpp-bond-config.ci` and passed on `Rex Claude`.
+- **Two pre-existing anchor/prose repairs added to Commit A:** Repaired `InstanceView` anchor in `docs/guide/production-diagnostics.md` (broken when Phase 1 exported `InstanceView` for `vrrpvpp`) and Section 14a `Initial coverage` wording in `docs/architecture/core-design.md` so no VRRP-owned doc or anchor claim drifts.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | Initial `TestVPPVRRPDeployment` created VPP host/tracked interfaces without setting them admin-up in VPP (`IF_STATUS_API_FLAG_ADMIN_UP`), and tested `track` admin-down on an unconfigured/down interface. | VPP's `vrrp_intf_is_up` requires hosting and tracked VPP interfaces to be admin-up before `VrrpVrStartStop` and `VrrpVrTrackIfAddDel` can run a VR and demonstrate priority decrement on admin-down. | First live run of `TestVPPVRRPDeployment` on `Rex Claude` (`df48c7e8d1`). | Updated `TestVPPVRRPDeployment` (`8619b2ef89`) to bring host and tracked VPP interfaces admin-up and toggle tracked interface down/up; documented in `docs/research/vpp-deployment-reference.md`. |
+| approach | First Phase 4 draft of `website/changes/fragments/vrrp-7-vpp.md` listed pages edited by this spec under `checked:` in addition to `pages:`. | `newsCheckedPages` (`internal/le/commit/newsowed.go`) enforces that `checked:` names only unedited pages verified against the feature. | Inspected `internal/le/commit/newsowed.go` during Phase 4 review. | Removed edited pages from `checked:` in `website/changes/fragments/vrrp-7-vpp.md`, leaving only unchanged `website/compare/nos/routing.md` and `website/compare/nos/architecture.md`. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Remove `ze:backend "kernel"` from both `container vrrp` nodes so parent gates apply (`ethernet`/`bond`/`dummy` allow VPP; `veth`/`bridge` stay kernel-only) + regenerate `dataplane-features.md` | Done (`internal/plugins/vrrp/yang/ze-vrrp-conf.yang`, `docs/guide/dataplane-features.md`) | `internal/plugins/vrrp/yang/ze-vrrp-conf.yang` | Proven by `self_containment_test.go`, `test/parse/vrrp-vpp-config.ci`, and `test/parse/vrrp-vpp-bond-config.ci` |
+| Backend registration seam & dispatch (`RegisterBackend`, verify/apply/stop/show/stats/clear) keeping `"kernel"` unchanged | Done (`internal/plugins/vrrp/backend.go`) | `internal/plugins/vrrp/{backend.go,groups.go,register.go,engine.go,cmd_show.go,telemetry.go}` | Proven by `TestVRRPBackendRegistrationAndAbsentVPP` |
+| Compound-gated `internal/plugins/vrrp/vpp` (`//go:build ze_vrrp && ze_vpp`) + `feature-gates.txt` + vendored `binapi/vrrp` v0.13.0 | Done (`internal/plugins/vrrp/vpp/register.go`) | `feature-gates.txt`, `internal/component/plugin/all/all_ze_vpp_ze_vrrp.go`, `vendor/go.fd.io/govpp/binapi/vrrp/` | Proven by `./le arch tier check`, `./le plugin boundary check`, and `./le test unit pkg path ./internal/le/vendorpatch` |
+| Exact-or-reject VPP verifier (`version 2`, IPv4 `rfc9568`, `preempt-delay-seconds > 0` refused; IPv4 `rfc5798-compatible` & IPv6 accepted) | Done (`internal/plugins/vrrp/vpp/verify.go`) | `internal/plugins/vrrp/vpp/verify.go` (`Verify`) | Proven by `TestVPPVRRPVerify` and `test/parse/vrrp-vpp-config.ci` |
+| `vpp.RegisterStartupFeature` (`vrrp_plugin.so`, declared APIs, `doctor-vpp-vrrp-plugin`) & `vpp.RegisterInterfaceRoleProvider` (`RoleFeature`) | Done (`internal/plugins/vrrp/vpp/register_startup.go`, `interface_roles.go`) | `internal/plugins/vrrp/vpp/{register_startup.go,interface_roles.go}` | Proven by `TestVPPVRRPStartupFeatureAndRoles` and `TestBackendPluginAPIsAreDeclared` |
+| Scripted `vrrpOps` reconciler, unwind, `incarnation.Tracker` + `iface.FollowDataplaneRestored` restart replay, long-lived `VrrpVrEvent` monitor, live `VrrpVrDump` show/stats readback | Done (`internal/plugins/vrrp/vpp/driver.go`, `translate.go`, `ops.go`) | `internal/plugins/vrrp/vpp/{driver.go,translate.go,ops.go}` | Proven by `TestVPPVRRPTranslate`, `TestVPPVRRPDriverApplyUpdateDeleteUndo`, `TestVPPVRRPEventsAndShowReadback`, and `TestVPPVRRPDeployment` |
+| Live VPP v26.06 proof (`ze-vpp-deployment:latest`) | Done (`internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go`) | `internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go` (`TestVPPVRRPDeployment`) | Passed on `Rex Claude` (`--- PASS: TestVPPVRRPDeployment (7.54s)` at commit `8619b2ef89`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestVPPVRRPVerify`, `TestVPPVRRPStartupFeatureAndRoles`, `TestBackendPluginAPIsAreDeclared`, `test/parse/vrrp-vpp-config.ci`, `test/parse/vrrp-vpp-bond-config.ci` | Valid IPv4 `rfc5798-compatible` and IPv6 VRRPv3 on `ethernet`/`bond`/`dummy`/VLAN accepted; `vrrp_plugin.so` and `RoleFeature` emitted |
+| AC-2 | Done | `TestVPPVRRPVerify`, `TestVRRPBackendRegistrationAndAbsentVPP`, `test/parse/vrrp-vpp-config.ci`, `test/vrrp/vrrp-config-invalid.ci` | `version 2`, defaulted/explicit IPv4 `rfc9568`, `preempt-delay-seconds > 0`, `veth`/`bridge`, and absent `ze_vpp` fail closed with fix message |
+| AC-3 | Done | `TestVPPVRRPTranslate`, `TestVPPVRRPDriverApplyUpdateDeleteUndo`, `TestVRRPBackendRegistrationAndAbsentVPP` | Covers create, no-op, update, stop-before-delete, partial-failure unwind, orphan cleanup, and `kernel` <-> `vpp` switch |
+| AC-4 | Done | `TestVPPVRRPEventsAndShowReadback`, `TestVPPVRRPDriverApplyUpdateDeleteUndo`, `TestVPPVRRPDeployment` | `VrrpVrEvent` updates `ze_vrrp_state`/`ze_vrrp_transitions_total`/`vrrp:state-change`; `VrrpVrDump` drives `show vrrp` / `| statistics`; `FollowDataplaneRestored` + `incarnation.Tracker` replay across VPP restarts |
+| AC-5 | Done | `TestVPPVRRPDeployment` (`Rex Claude`, `ze-vpp-deployment:latest`, `vpp v26.06-release`) | Live CRCs, IPv4 + IPv6 VRs, `MASTER` transition, `VrrpVrDump` readback, tracked interface priority decrement, wire IPv4 VRRPv3 frame on veth peer (RFC 5798 csum, TTL 255, VMAC), clean `Stop()` teardown |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVPPVRRPVerify` | Done | `internal/plugins/vrrp/vpp/verify_test.go` | Verified in Phase 2 (`874f78d419`) |
+| `TestVPPVRRPTranslate` | Done | `internal/plugins/vrrp/vpp/translate_test.go` | Verified in Phase 2 (`874f78d419`) |
+| `TestVPPVRRPDriverApplyUpdateDeleteUndo` | Done | `internal/plugins/vrrp/vpp/driver_test.go` | Verified in Phase 2 (`874f78d419`) |
+| `TestVPPVRRPEventsAndShowReadback` | Done | `internal/plugins/vrrp/vpp/driver_test.go` | Verified in Phase 2 (`874f78d419`) |
+| `TestVPPVRRPStartupFeatureAndRoles` | Done | `internal/plugins/vrrp/vpp/startup_roles_test.go` | Verified in Phase 1/2 (`e8e5dc317c`/`874f78d419`) |
+| `TestVRRPBackendRegistrationAndAbsentVPP` | Done | `internal/plugins/vrrp/backend_test.go` | Verified in Phase 1 (`e8e5dc317c`) |
+| `TestBackendPluginAPIsAreDeclared` | Done | `internal/le/build/vpp/declared_test.go` | Verified in Phase 2 (`874f78d419`) |
+| `test/parse/vrrp-vpp-config.ci` | Done | `test/parse/vrrp-vpp-config.ci` | Passed (Phase 2) |
+| `test/parse/vrrp-vpp-bond-config.ci` | Done | `test/parse/vrrp-vpp-bond-config.ci` | Passed `PASS 616 vrrp-vpp-bond-config (231ms)` on `Rex Claude` (`8619b2ef89`) |
+| `test/vrrp/vrrp-config-invalid.ci` (`seq=11`) | Done | `test/vrrp/vrrp-config-invalid.ci` | Preserved and passing |
+| `TestVPPVRRPDeployment` | Done | `internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go` | Passed `--- PASS: TestVPPVRRPDeployment (7.54s)` on `Rex Claude` (`8619b2ef89`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/vrrp/yang/ze-vrrp-conf.yang` | Done | Parent-gate inheritance (`e8e5dc317c`) |
+| `internal/plugins/vrrp/yang/self_containment_test.go` | Done | Updated via `ze-test-judge` (`e8e5dc317c`) |
+| `internal/plugins/vrrp/{backend,backend_test,groups,register,engine,cmd_show,telemetry,doctor,instance,proxyarp,register_interface_use,vrrp,vrrp_stage4_test}.go` | Done | Pluggable backend seam & dispatch (`e8e5dc317c`) |
+| `feature-gates.txt`, `internal/component/plugin/all/all_ze_vpp_ze_vrrp.go` | Done | Compound `ze_vrrp && ze_vpp` gate (`e8e5dc317c`) |
+| `vendor/go.fd.io/govpp/binapi/vrrp/{vrrp.ba.go,vrrp_rpc.ba.go}`, `vendor/modules.txt` | Done | Vendored from pinned `v0.13.0` (`e8e5dc317c`) |
+| `internal/plugins/vrrp/vpp/{register,register_startup,interface_roles,verify,translate,ops,driver,verify_test,translate_test,startup_roles_test,driver_test,vrrp_deployment_integration_linux_test}.go` | Done | Native VPP VRRP backend & tests (`e8e5dc317c`..`8619b2ef89`) |
+| `internal/le/build/vpp/declared_test.go` | Done | Added `vrrp_plugin.so` declaration row (`e8e5dc317c`) |
+| `test/parse/{vrrp-vpp-config.ci,vrrp-vpp-bond-config.ci}` | Done | Positive & negative VPP VRRP parse `.ci` tests (`874f78d419`) |
+| `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/architecture/core-design.md`, `docs/guide/{vrrp,vpp,dataplane-features,production-diagnostics}.md`, `docs/research/vpp-deployment-reference.md`, `features/vrrp.md`, `internal/plugins/vrrp/README.md`, `standards/rfc/short/rfc9568.md`, `website/changes/fragments/vrrp-7-vpp.md`, `website/use-cases/igp-edge/index.md`, `plan/post-release/features/spec-vrrp-deferred-keepalived-interop-scenarios.md` | Done | Phase 4 documentation, RFC summary reseal, news fragment, and anchor repairs |
+
+### Audit Summary
+- **Total items:** 28 (7 task requirements + 5 ACs + 11 test suites + 5 file groups)
+- **Done:** 28
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (Linux `bond` `.ci` split into `test/parse/vrrp-vpp-bond-config.ci`; `docs/guide/production-diagnostics.md` + `docs/architecture/core-design.md` pre-existing anchor/prose repairs included in Commit A)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| YANG parent-gate inheritance & exact-or-reject VPP verify | functional + unit | `TestVPPVRRPVerify` (`verify_test.go`), `test/parse/vrrp-vpp-config.ci`, and `PASS 616 vrrp-vpp-bond-config (231ms)` (`test/parse/vrrp-vpp-bond-config.ci` on `Rex Claude`, `8619b2ef89`) |
+| Compile-tag boundary & startup/role/API declaration (`ze_vrrp && ze_vpp` without leaking into `!ze_vpp` or `iface`) | unit + arch check | `TestVRRPBackendRegistrationAndAbsentVPP` (`backend_test.go`), `TestVPPVRRPStartupFeatureAndRoles` (`startup_roles_test.go`), `TestBackendPluginAPIsAreDeclared` (`declared_test.go`), `./le arch tier check`, `./le plugin boundary check` |
+| Idempotent VPP VR reconcile, partial-failure unwind, restart replay, events, and live `show vrrp` readback | unit (scripted `vrrpOps`) | `TestVPPVRRPDriverApplyUpdateDeleteUndo` and `TestVPPVRRPEventsAndShowReadback` (`internal/plugins/vrrp/vpp/driver_test.go`) |
+| Live VPP v26.06 wire VRRPv3 dataplane & tracked interface priority drop | integration (live VPP container + wire capture) | `--- PASS: TestVPPVRRPDeployment (7.54s)` on `Rex Claude` against `ze-vpp-deployment:latest` (`vpp v26.06-release`, commit `8619b2ef89`), capturing real IPv4 RFC 5798 checksum advertisement frame on Linux veth peer and verifying `VrrpVrTrackIfAddDel` decrement + clean teardown |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All agreed work in `spec-vrrp-7-vpp` is implemented, live-tested against VPP v26.06, and documented | `none` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrrp-7-vpp-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `review_gate: OK (35 code files, clean, hashes match tmp/review/vrrp-7-vpp-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | `/ze-review` (bugs, edge cases, security, missing tests), `/ze-review-spec` (every requirement/test/Design-document row/subsystem), `ze-go-style.md` 7-question pass, `./le repo check`, `./le test weakened check`, `./le go style check` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE (repaired in Phase 4) | `viewState` and `unitDeviceName` source anchors drifted from exported `ViewState` / `UnitDeviceName`, and `instanceView` anchor drifted from Phase 1 export `InstanceView` | `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/guide/production-diagnostics.md` | Updated anchors to `ViewState`, `UnitDeviceName`, `InstanceView` in Phase 4 diff |
+| doc-2 | NOTE (repaired in Phase 4) | Blank line split the Diagnostics table in `docs/guide/vrrp.md`, `core-design.md` Section 14a still described `vrrp` as carrying `ze:backend "kernel"`, and `vrrp-7-vpp.md` fragment listed edited pages under `checked:` | `docs/guide/vrrp.md`, `docs/architecture/core-design.md`, `website/changes/fragments/vrrp-7-vpp.md` | Removed blank line, updated Section 14a prose, and restricted `checked:` to unchanged `website/compare/nos/{routing,architecture}.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/vrrp/backend.go` + `backend_test.go` + `internal/plugins/vrrp/vpp/*.go` + `all_ze_vpp_ze_vrrp.go` + `vendor/go.fd.io/govpp/binapi/vrrp/*.go` + `test/parse/vrrp-vpp-*.ci` + `website/changes/fragments/vrrp-7-vpp.md` | Yes | Verified via `ls -lh` on 2026-12-27 (`backend.go` 8.4K, `backend_test.go` 11K, `vpp/*.go` 12 files, `all_ze_vpp_ze_vrrp.go` 390B, `binapi/vrrp/*.go` 49K, `vrrp-vpp-config.ci` 7.2K, `vrrp-vpp-bond-config.ci` 1.7K, `vrrp-7-vpp.md` 1.6K) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `RegisterStartupFeature` declares `vrrp_plugin.so`, `test/parse/vrrp-vpp-config.ci` & `vrrp-vpp-bond-config.ci` validate VPP VRRPv3, `TestBackendPluginAPIsAreDeclared` enforces API coverage | `rg -n` confirms `vrrp_plugin.so` in `internal/plugins/vrrp/vpp/register_startup.go` and `internal/le/build/vpp/declared_test.go`; `PASS 616 vrrp-vpp-bond-config (231ms)` observed on `Rex Claude` |
+| AC-2 | Exact-or-reject refuses `version 2`, IPv4 `checksum rfc9568`, `preempt-delay-seconds > 0`, `veth`/`bridge`, and absent `ze_vpp` | `rg -n` confirms `vrrpvpp.Verify` error strings in `internal/plugins/vrrp/vpp/verify.go`, `RegisterBackend` in `backend.go`, and negative `seq=3..7` assertions read in `test/parse/vrrp-vpp-config.ci` |
+| AC-3 | `RegisterBackend("vpp", Verify, newDriver)` wires apply/update/delete/unwind into `vrrp` engine | `rg -n` confirms `vrrp.RegisterBackend(vrrp.BackendVPP, Verify, newDriver)` in `internal/plugins/vrrp/vpp/register.go` and `TestVPPVRRPDriverApplyUpdateDeleteUndo` in `driver_test.go` |
+| AC-4 | `WantVrrpVrEvents` and `VrrpVrDump` drive `ze_vrrp_*` metrics, `vrrp:state-change`, and `show vrrp`, with `FollowDataplaneRestored` + `incarnation.Tracker` replay | Direct read of `internal/plugins/vrrp/vpp/driver.go` (`Driver`) and `TestVPPVRRPEventsAndShowReadback` in `driver_test.go` |
+| AC-5 | Live VPP v26.06 wire & tracking proof passes | `--- PASS: TestVPPVRRPDeployment (7.54s)` observed on `Rex Claude` (`ze-vpp-deployment:latest`, `vpp v26.06-release`, commit `8619b2ef89`); owed command in main thread for final local unit/lint suite |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate -` (`interface backend vpp` valid ethernet/dummy/VLAN IPv4+IPv6 & refusals `veth`/`bridge`/`version 2`/default `checksum`/`preempt-delay-seconds`) | `test/parse/vrrp-vpp-config.ci` | Read directly (`seq=1`..`seq=7` validate full YANG parent-gate + `vrrpvpp.Verify` path) |
+| `ze config validate -` (`interface backend vpp` Linux `bond` untagged IPv4 + VLAN IPv6) | `test/parse/vrrp-vpp-bond-config.ci` | Read directly (`seq=1`) and observed `PASS 616 vrrp-vpp-bond-config (231ms)` on `Rex Claude` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestVPPVRRPDeployment` passed GoVPP `CheckCompatiblity` against `vpp_plugin.so` in `ze-vpp-deployment:latest` (`vpp v26.06-release`) using vendored `go.fd.io/govpp v0.13.0` `binapi/vrrp` (`VersionCrc = 0x674aea12`) |
+| A-2 | confirmed | `TestVPPVRRPDeployment` captured real VRRPv3 IPv4 wire frames (TTL 255, proto 112, `224.0.0.18`, VMAC `00:00:5e:00:01:<vrid>`, RFC 5798 pseudo-header checksum) on Linux veth peer and observed priority drop on tracked interface admin-down |
+| A-3 | confirmed | `TestVPPVRRPDriverApplyUpdateDeleteUndo` and `TestVPPVRRPDeployment` verified `VrrpVrStartStop{IsStart: 0}` before `VrrpVrAddDel{IsAdd: 0}` tears down VPP VRs with zero errors or orphan VRs |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/vrrp.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md`, `docs/guide/production-diagnostics.md`, `docs/research/vpp-deployment-reference.md`, `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/architecture/core-design.md`, `internal/plugins/vrrp/README.md`, `features/vrrp.md`, `standards/rfc/short/rfc9568.md`, `website/use-cases/igp-edge/index.md` | Directly read and aligned against `Verify`, `RegisterBackend`, `TranslateGroup`, `Driver`, `ViewState`, `UnitDeviceName`, `InstanceView`, and live `TestVPPVRRPDeployment` results; `./le doc check all` & `./le rfc check` listed under Owed commands for final run | Yes (light checks `./le doc check links` + `./le spec citation check` run; full `./le doc check all` + `./le rfc check` owed in main thread) |
+| `website/compare/nos/routing.md` & `website/compare/nos/architecture.md` | Read directly and confirmed neither claims VRRP-on-VPP absence; listed only under `checked:` in `website/changes/fragments/vrrp-7-vpp.md` | Yes |
