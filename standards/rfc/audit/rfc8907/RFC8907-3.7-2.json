@@ -1,17 +1,17 @@
 {
-  "note": "Rejudged 2026-12-20 after c1c56c4a97 changed TestRFC8907TrustedDispatchIdentitiesReachWire only in how its own fake show command registers: RegisterWithOptions with one rest-of-line leaf (wireCommandText), because the dispatcher now refuses a word no declared leaf takes (RFC-approved in that commit). Re-read RFC 8907 Section 3.7: text fields 'MUST be treated as printable byte arrays of US-ASCII ... MUST exclude the \"Control Characters\"'. The input (show caf\u00e9), the START and STOP pair, the wire identities and the printable US-ASCII check on every argument decoded off the wire are unchanged. The other four units are unchanged: TestRFC8907ControlCharactersRefusedInEveryField refuses NUL, 0x1f, DEL and a non-ASCII byte in every text field Ze writes or reads with every other field valid, so validateText is the refusing check; TestRFC8907PrintableTextInEveryField carries all 95 printable characters through each field; the validation pair round-trips printable text and refuses non-printable text. Authentication reply data and START/CONTINUE data are correctly excluded (not a printable text encoding).",
+  "note": "Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166) updated TestRFC8907TrustedDispatchIdentitiesReachWire to qualify plugindispatch.NewDispatcher, plugindispatch.CommandContext, and wireCommandText() returning plugindispatch.RegisterOptions (RFC-approved; mutant discrimination record refreshed on asciiCommandValue). Blind-read RFC 8907 Section 3.7: all non-username, non-arbitrary-data text fields MUST be printable US-ASCII (0x20-0x7E) excluding RFC 20 Section 5.2 control characters. Verified all 5 tagged units in full: TestRFC8907TrustedDispatchIdentitiesReachWire dispatches 'show caf\u00e9' through the real dispatcher, accountant, authorizer, and TCP wire server, verifying the handler receives 'caf\u00e9' while every wire packet carries reversible printable ASCII ('cmd-arg=caf\\u00e9') passing validateText; TestRFC8907PrintableTextInEveryField carries all 95 printable US-ASCII bytes through outgoing AuthenStart/AuthorRequest/AcctRequest and incoming AuthorResponse/AcctReply text fields; TestRFC8907PrintableTextRoundTrip round-trips printable ASCII ServerMsg and PAP password punctuation over obfuscated TCP while keeping binary AuthenReply.Data intact; negatives TestRFC8907ControlCharactersRefusedInEveryField and TestRFC8907NonPrintableTextRejected reject NUL, 0x1F, LF, DEL (0x7F), and non-ASCII bytes in every outgoing and incoming text field with clean control replies proving isolation.",
   "requirement_sha": "c4518c7c60c9828f",
   "tests": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907ControlCharactersRefusedInEveryField": "d525d83601bef22b",
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907PrintableTextInEveryField": "d525d83601bef22b",
-    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire": "4c40aa98e059160d",
+    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire": "38b358d76a223361",
     "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907NonPrintableTextRejected": "95a97bd20ac551c9",
     "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907PrintableTextRoundTrip": "95a97bd20ac551c9"
   },
   "units": {
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907ControlCharactersRefusedInEveryField": "2f78ce5595cd37b7",
     "internal/component/tacacs/rfc8907_arguments_test.go::TestRFC8907PrintableTextInEveryField": "3196fc4f383f2370",
-    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire": "e5cff937641441ed",
+    "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire": "4b56dd5c3c1553ab",
     "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907NonPrintableTextRejected": "009a3334741c80df",
     "internal/component/tacacs/rfc8907_validation_test.go::TestRFC8907PrintableTextRoundTrip": "395f1ecdb73e393a"
   },

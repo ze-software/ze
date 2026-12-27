@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -379,12 +379,12 @@ behavior-neutrally across five dependency-ordered phases:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| `cmd/ze/hub` ↔ `managed/hub` | Direct Go wiring (`NewManagedServer`, `Start`, `Stop`); sample collection and authz passed via narrow interfaces | No |
-| `internal/component/managed` ↔ `managed/hub` | Direct Go import of hub-side fleet types, queries, and doctor codes (replacing the old import of `plugin/server`) | No |
-| `bgp/*` ↔ `plugin/busgraph` | Direct Go import of `CompiledBus`, `DeliveryGraph`, `DeliveryPeer`, `BusParticipantInput` | No |
-| `*/cmd` & plugins ↔ `plugin/dispatch` | `init()` registration via `dispatch.RegisterRPCs`; runtime `CommandContext` exposes narrow interfaces for the 15 daemon-introspection callers | No |
-| `plugin/conformance`, `aihelp`, `config/schema/cli` ↔ `plugin/stage1` | Direct Go import of `JudgeDeclaration`, `SchemaRegistry`, `ExternalConfigRoots` | No |
-| Engine ↔ External Plugin (TLS/RPC) | Unchanged (`pkg/plugin/rpc`, `pkg/plugin/sdk`) | No |
+| `cmd/ze/hub` ↔ `managed/hub` | Direct Go wiring (`NewManagedServer`, `Start`, `Stop`); sample collection and authz passed via narrow interfaces (`SampleSourceBackend`, `FleetScopeContext`) | Yes (`c67323babe`, `TestStartManagedServerServesBlobConfig`, `fleet-inventory-report.ci`, `fleet-divergence-hub-restart.ci`) |
+| `internal/component/managed` ↔ `managed/hub` | Direct Go import of hub-side fleet types, queries, and doctor codes (replacing the old import of `plugin/server`) | Yes (`c67323babe`, `TestManagedHubDoesNotImportPluginServer`, `internal/component/managed` unit suite) |
+| `bgp/*` ↔ `plugin/busgraph` | Direct Go import of `CompiledBus`, `DeliveryGraph`, `DeliveryPeer`, `BusParticipantInput` | Yes (`c8bc62b2ec`, `TestBusgraphDoesNotImportPluginServer`, `TestBuildDeliveryGraph`, `bus-send-refusal-doctor.ci`) |
+| `*/cmd` & plugins ↔ `plugin/dispatch` | `init()` registration via `dispatch.RegisterRPCs`; runtime `CommandContext` exposes narrow `dispatch.Runtime` interface for daemon introspection | Yes (`eee2280166`, `TestDispatchDoesNotImportPluginServer`, `TestDispatcherRoutesBuiltinAndPluginCommands`, `TestPluginServerExternalImporterBudget`) |
+| `plugin/conformance`, `aihelp`, `config/schema/cli` ↔ `plugin/stage1` | Direct Go import of `JudgeDeclaration`, `SchemaRegistry`, `ExternalConfigRoots` | Yes (`5eba8d786b`, `TestStage1DoesNotImportPluginServer`, `TestJudgeDeclaration`, `external-yang-command-argument.ci`) |
+| Engine ↔ External Plugin (TLS/RPC) | Unchanged (`pkg/plugin/rpc`, `pkg/plugin/sdk`) | Yes (0 changes under `pkg/`; `interactive-command-external-plugin.ci`, `external-yang-command-argument.ci`) |
 
 ### Changed-Wire Census
 
@@ -408,22 +408,22 @@ retains identical RPC verbs, JSON tags, error codes, and ZeFS keys.
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | Verified at implementation: all commands still flow through `Dispatcher.Dispatch`, all managed traffic through `ManagedServer`, all bus checks through `DeliveryGraph` |
-| No unintended coupling (components stay isolated) | No | Verified at implementation: `managed/hub`, `plugin/busgraph`, `plugin/stage1`, and `plugin/dispatch` have zero import dependency on `plugin/server`; external prod packages importing `plugin/server` drop from 127 to <= 35 |
-| No duplicated functionality (extends existing, does not recreate) | No | Verified at implementation: files move without leaving duplicate wrappers or compatibility shims (`ai/rules/no-layering.md`) |
-| Zero-copy preserved where applicable (refs, not copies) | No | Verified at implementation: `bus_filter.go` / `bus_tag_intern.go` / `delivery_graph.go` hot-path algorithms and `DirectBridge` dispatch move verbatim with existing benchmarks passing |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | Verified at implementation: `managed/hub` registers its own doctor codes and report receivers via `init()`, and all RPC/command handlers register into `plugin/dispatch` |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | Verified at implementation: searched `internal/le/arch/` and `internal/le/plugin/` for `plugin/server`; only `pluginimports.go` (`discoverRPCs`), `operatorerror.go` (`serverPath`), and `tier_non_engine_categories.txt` name the package path and are updated in the same phase |
+| No bypassed layers (data flows through the intended path) | Yes | All commands route through `dispatch.Dispatcher.Dispatch` (`internal/component/plugin/dispatch/command.go`), all managed traffic through `hub.ManagedServer` (`internal/component/managed/hub/managed_serve.go`), all bus checks through `busgraph.DeliveryGraph` (`internal/component/plugin/busgraph/delivery_graph.go`) |
+| No unintended coupling (components stay isolated) | Yes | AST guards `TestManagedHubDoesNotImportPluginServer`, `TestBusgraphDoesNotImportPluginServer`, `TestStage1DoesNotImportPluginServer`, and `TestDispatchDoesNotImportPluginServer` verify zero `plugin/server` imports in all four new packages; external prod importers of `plugin/server` dropped from 127 to 23 (`TestPluginServerExternalImporterBudget`, limit `<= 35`) |
+| No duplicated functionality (extends existing, does not recreate) | Yes | All 134 relocated files in `internal/component/plugin/server` were deleted via `./le commit create ... remove` across Phases 1–4 with zero alias wrappers or compatibility shims (`ai/rules/no-layering.md`) |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `bus_filter.go`, `bus_tag_intern.go`, `bus_runtime_tag.go`, and `delivery_graph.go` moved verbatim into `plugin/busgraph`; `TestBuildDeliveryGraph` asserts `0` allocs/op on `FilterReceiversByCompiledSender` |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | `internal/component/managed/hub/register.go` registers managed doctor/event codes and report receivers via `init()`; `internal/component/plugin/stage1/register.go` registers schema doctor codes and `plugin.SetDeclarationJudge(JudgeDeclaration)` via `init()`; all command packages register via `dispatch.RegisterRPCs` |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | Searched `internal/le/arch/` and `internal/le/plugin/` for `internal/component/plugin/server`; updated `internal/le/plugin/imports/pluginimports.go`, `internal/le/arch/operatorerror/{operatorerror,resolve}.go` (temporary fallback removed in `230e7e155f`), and `internal/le/arch/tier/testdata/tier_non_engine_categories.txt`; `./le arch tier check`, `./le plugin imports check`, `./le plugin boundary check`, and `./le arch operator-error check` all passed |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The 4 extracted packages (`managed/hub`, `plugin/busgraph`, `plugin/stage1`, `plugin/dispatch`) form a strictly acyclic import DAG in Phase 1 → 2 → 3 → 4 order | Component import audit across all 187 prod files of `plugin/server` (2026-12-26) | Hidden helper edge causes a Go import cycle during extraction | `go build ./...` / scoped `./le test unit` after each phase | unvalidated |
-| A-2 | The 15 external production files accessing `ctx.Server.<Method>` can be satisfied by small, cohesive runtime interfaces on `CommandContext` without leaking `*server.Server` into `plugin/dispatch` | Repo-wide scan of `ctx.Server.` calls across all prod files (2026-12-26) | One caller needs deep mutable `Server` internals and would need a dedicated callback registration seam | Inspect all 15 callers during Phase 4 before moving `command.go` | unvalidated |
-| A-3 | Separating `managed/hub`'s `fleet_sample_sources.go` and `fleet_visibility.go` behind narrow dispatch/authz interfaces preserves fleet metric sampling and per-device authorization parity | Bidirectional symbol-edge scan of `managed*.go`, `fleet_*.go`, and `audit.go` (2026-12-26) | A subtle authz or command-context field (e.g., peer/username propagation) is missed | Existing `managed_*` / `fleet_*` unit tests and managed functional tests | unvalidated |
-| A-4 | No concurrent session's edits in `internal/component/plugin/server` are overwritten or stranded when moving files | Shared `main` checkout (`ai/rules/git-safety.md`) | File moves conflict with concurrent edits in `plugin/server` | Inspect `git status` before each phase and commit each phase as a standalone compiling increment | unvalidated |
+| A-1 | The 4 extracted packages (`managed/hub`, `plugin/busgraph`, `plugin/stage1`, `plugin/dispatch`) form a strictly acyclic import DAG in Phase 1 → 2 → 3 → 4 order | Component import audit across all 187 prod files of `plugin/server` (2026-12-26) | Hidden helper edge causes a Go import cycle during extraction | All 4 packages compiled and passed unit tests in strict Phase 1 → 2 → 3 → 4 order (`c67323babe`, `c8bc62b2ec`, `5eba8d786b`, `eee2280166`); guarded by `no_server_import_test.go` in each package | confirmed |
+| A-2 | The 15 external production files accessing `ctx.Server.<Method>` can be satisfied by small, cohesive runtime interfaces on `CommandContext` without leaking `*server.Server` into `plugin/dispatch` | Repo-wide scan of `ctx.Server.` calls across all prod files (2026-12-26) | One caller needs deep mutable `Server` internals and would need a dedicated callback registration seam | `dispatch.Runtime` (13 methods), `SubsystemRouter` (4 methods), and `SubsystemTarget` (2 methods) in `internal/component/plugin/dispatch/runtime.go` plus explicit fail-closed type assertions in 10 daemon-introspection callers satisfied every caller with zero `*server.Server` leak (`eee2280166`, `1d3ec52d02`); external prod importers dropped 127 → 23 | confirmed |
+| A-3 | Separating `managed/hub`'s `fleet_sample_sources.go` and `fleet_visibility.go` behind narrow dispatch/authz interfaces preserves fleet metric sampling and per-device authorization parity | Bidirectional symbol-edge scan of `managed*.go`, `fleet_*.go`, and `audit.go` (2026-12-26) | A subtle authz or command-context field (e.g., peer/username propagation) is missed | `FleetScopeContext` (`internal/component/managed/hub/fleet_visibility.go`) and `SampleSourceBackend` (`internal/component/managed/hub/fleet_sample_sources.go`), wired via `internal/component/plugin/dispatch/fleet_seams.go` and `internal/component/plugin/server/fleet_seams.go`, passed `fleet_visibility_test.go`, `fleet_sample_sources_test.go`, `fleet_sample_sources_seam_test.go`, `aaa_lifecycle_fleet_scope_test.go`, `authorizer_fleet_scope_test.go`, and `fleet-inventory-report.ci` | confirmed |
+| A-4 | No concurrent session's edits in `internal/component/plugin/server` are overwritten or stranded when moving files | Shared `main` checkout (`ai/rules/git-safety.md`) | File moves conflict with concurrent edits in `plugin/server` | Every phase checked `git status`, isolated concurrent VRF edits via `./le commit create` private-index snapshots/hunks, and landed cleanly across `c67323babe`..`230e7e155f` without clobbering concurrent work | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -477,13 +477,13 @@ retains identical RPC verbs, JSON tags, error codes, and ZeFS keys.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| Existing 24 `managed_*` / `fleet_*` / `audit*_test.go` tests moved to `internal/component/managed/hub` | Hub config fetch, diff, hash chain, held copy, alarms, history, audit store, and doctor health preserve exact behavior with zero `plugin/server` import | |
-| `TestManagedHubDoesNotImportPluginServer` (`internal/component/managed/hub`) | Guards against `managed/hub` re-acquiring a dependency on `plugin/server` | |
-| Existing 22 `bus_*` / `delivery_*` / `dissemination*_test.go` tests moved to `internal/component/plugin/busgraph` | Bus filter compilation, tag interning, delivery graph resolution, and dissemination validation preserve exact behavior and zero-alloc hot paths | |
-| Existing `stage1_*` / `schema*_test.go` tests moved to `internal/component/plugin/stage1` | `JudgeDeclaration`, `stage1Checks` ordering, `SchemaRegistry`, and `ExternalConfigRoots` preserve exact verdicts | |
-| Existing ~102 `command*` / `interactive*` / `arg_*` / `provider_*` / `rpc_register*_test.go` tests moved to `internal/component/plugin/dispatch` | Command dispatch, pipes, default selectors, view rewrites, completion, authz, provider forwarding, and interactive sessions preserve exact behavior | |
-| `TestPluginServerExternalImporterBudget` (`internal/component/plugin/server`) | Verifies production packages outside `plugin/server` importing it stay within the post-split boundary (no regression back to command-only callers) | |
-| `internal/component/plugin/server` reload, restart, drain, and route-install tests under `-race` | Phase 5 internal lock-owning sub-structs preserve race-free concurrent lifecycle behavior | |
+| Existing 24 `managed_*` / `fleet_*` / `audit*_test.go` tests moved to `internal/component/managed/hub` | Hub config fetch, diff, hash chain, held copy, alarms, history, audit store, and doctor health preserve exact behavior with zero `plugin/server` import | PASS (`c67323babe`, 26 test files in `internal/component/managed/hub`) |
+| `TestManagedHubDoesNotImportPluginServer` (`internal/component/managed/hub`) | Guards against `managed/hub` re-acquiring a dependency on `plugin/server` | PASS (`internal/component/managed/hub/no_server_import_test.go`, `TestManagedHubDoesNotImportPluginServer`) |
+| Existing 22 `bus_*` / `delivery_*` / `dissemination*_test.go` tests moved to `internal/component/plugin/busgraph` | Bus filter compilation, tag interning, delivery graph resolution, and dissemination validation preserve exact behavior and zero-alloc hot paths | PASS (`c8bc62b2ec`, 7 pure test files in `busgraph` including `TestBuildDeliveryGraph` + 15 live `*Server` bus tests retained and passing in `plugin/server`) |
+| Existing `stage1_*` / `schema*_test.go` tests moved to `internal/component/plugin/stage1` | `JudgeDeclaration`, `stage1Checks` ordering, `SchemaRegistry`, and `ExternalConfigRoots` preserve exact verdicts | PASS (`5eba8d786b`, 9 pure test files in `stage1` including `TestJudgeDeclaration` + `stage1_live_test.go` in `plugin/server`) |
+| Existing ~102 `command*` / `interactive*` / `arg_*` / `provider_*` / `rpc_register*_test.go` tests moved to `internal/component/plugin/dispatch` | Command dispatch, pipes, default selectors, view rewrites, completion, authz, provider forwarding, and interactive sessions preserve exact behavior | PASS (`eee2280166`, 45 pure test files in `dispatch` including `TestDispatcherRoutesBuiltinAndPluginCommands` + live `*Server`/full-catalog tests passing in `plugin/server`) |
+| `TestPluginServerExternalImporterBudget` (`internal/component/plugin/server`) | Verifies production packages outside `plugin/server` importing it stay within the post-split boundary (no regression back to command-only callers) | PASS (`internal/component/plugin/server/importer_budget_test.go`, `TestPluginServerExternalImporterBudget`, 23 <= 35) |
+| `internal/component/plugin/server` reload, restart, drain, and route-install tests under `-race` | Phase 5 internal lock-owning sub-structs preserve race-free concurrent lifecycle behavior | PASS (`230e7e155f`, including `TestReloadAndRestartUnderEncapsulatedServerLocks` in `server_locks_test.go`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -493,14 +493,14 @@ retains identical RPC verbs, JSON tags, error codes, and ZeFS keys.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `fleet-inventory-report` | `test/managed/fleet-inventory-report.ci` | End-to-end hub-side managed inventory/health reporting after Phase 1 extraction | |
-| `fleet-divergence-hub-restart` | `test/managed/fleet-divergence-hub-restart.ci` | Managed hub restart, held-config tracking, and divergence persistence after Phase 1 extraction | |
-| `bus-send-refusal-doctor` | `test/plugin/bus-send-refusal-doctor.ci` | Bus filter compilation, delivery refusal, and doctor reporting after Phase 2 extraction | |
-| `external-yang-command-argument` | `test/plugin/external-yang-command-argument.ci` | External Stage-1 schema/command declaration and argument dispatch after Phases 3–4 | |
-| `interactive-command-external-plugin` | `test/plugin/interactive-command-external-plugin.ci` | Interactive plugin proxy and streaming dispatch after Phase 4 | |
-| `mcp-pipe-chain-applied` | `test/plugin/mcp-pipe-chain-applied.ci` | End-to-end command dispatch and pipe chain across API surfaces after Phase 4 | |
-| `commit-transactional` | `test/reload/commit-transactional.ci` | Live transactional config reload across plugins after Phase 5 lock encapsulation | |
-| `tx-protocol-rollback` | `test/reload/tx-protocol-rollback.ci` | Failed reload rollback and compensation after Phase 5 lock encapsulation | |
+| `fleet-inventory-report` | `test/managed/fleet-inventory-report.ci` | End-to-end hub-side managed inventory/health reporting after Phase 1 extraction | PASS (verified after `546e6ecd70`) |
+| `fleet-divergence-hub-restart` | `test/managed/fleet-divergence-hub-restart.ci` | Managed hub restart, held-config tracking, and divergence persistence after Phase 1 extraction | PASS (verified after `546e6ecd70`) |
+| `bus-send-refusal-doctor` | `test/plugin/bus-send-refusal-doctor.ci` | Bus filter compilation, delivery refusal, and doctor reporting after Phase 2 extraction | PASS |
+| `external-yang-command-argument` | `test/plugin/external-yang-command-argument.ci` | External Stage-1 schema/command declaration and argument dispatch after Phases 3–4 | PASS |
+| `interactive-command-external-plugin` | `test/plugin/interactive-command-external-plugin.ci` | Interactive plugin proxy and streaming dispatch after Phase 4 | PASS |
+| `mcp-pipe-chain-applied` | `test/plugin/mcp-pipe-chain-applied.ci` | End-to-end command dispatch and pipe chain across API surfaces after Phase 4 | PASS |
+| `commit-transactional` | `test/reload/commit-transactional.ci` | Live transactional config reload across plugins after Phase 5 lock encapsulation | PASS |
+| `tx-protocol-rollback` | `test/reload/tx-protocol-rollback.ci` | Failed reload rollback and compensation after Phase 5 lock encapsulation | PASS |
 
 ### Interop Tests (Scope: protocol)
 N/A — `Scope: plugin`; no wire protocol behavior changes.
@@ -743,3 +743,172 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/engineering/spec-plugin-server-split.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 — Managed Hub Extraction (`c67323babe`, `eccf522e3c`):** Extracted the hub-side fleet/managed server into `internal/component/managed/hub` (49 Go files: 23 prod, 26 test + `README.md`), including `ManagedServer`, `ManagedConfigService`, `ManagedAlarms`, `ManagedHistory`, `ManagedAuditStore`, `FleetDeviceScope`, `FleetSampleCollector`, 18 `CodeDoctorManaged*` / `CodeDoctorHubManagedCollision` diagnostic codes, `managedPanics`, and `registerManagedReportReceivers`. Introduced narrow seams `FleetScopeContext` and `SampleSourceBackend` (implemented in `plugin/dispatch/fleet_seams.go` and `plugin/server/fleet_seams.go`) and added `TestManagedHubDoesNotImportPluginServer`. Rewired `internal/component/managed`, `internal/component/plugin/doctor`, `cmd/ze/hub`, `internal/component/config/storage/cli`, `internal/component/tacacs`, and `internal/test/fixture`.
+- **Phase 2 — Bus Graph Extraction (`c8bc62b2ec`, `53e4f94728`):** Extracted pure bus filter compilation, tag interner, runtime tag matchers, immutable `CompiledBus`/`DeliveryGraph`/`DeliveryPeer`, and dissemination validation/resolution/config-capture into `internal/component/plugin/busgraph` (16 Go files: 9 prod, 7 test + `README.md`) with zero import of `plugin/server` or `bgp/*` (guarded by `TestBusgraphDoesNotImportPluginServer` and wired via zero-alloc `TestBuildDeliveryGraph`). Retained thin `*Server` lifecycle wrappers in `plugin/server` and rewired `bgp/config`, `bgp/reactor`, `bgp/server`, `bgp/plugins/cmd/peer`, `config/cli`, `plugin/doctor`, and `le/test/netlab`.
+- **Phase 3 — Stage-1 Validator & Schema Registry Extraction (`5eba8d786b`, `5a65dc5899`, `75f4de922e`):** Extracted `stage1Checks`, `JudgeDeclaration`, isolated Stage-1 validators, `SchemaRegistry`, `ExternalConfigRoots`, `external_schema_report`, `early_stage1`, and pure dependency-cycle helpers into `internal/component/plugin/stage1` (22 Go files: 13 prod, 9 test + `README.md`) with `LiveSink` and `CommandRouting` seams, `stage1/register.go` registering `plugin.SetDeclarationJudge(JudgeDeclaration)` and 3 schema doctor codes, zero `plugin/server` import (`TestStage1DoesNotImportPluginServer`), and live daemon handshake tests preserved in `plugin/server/stage1_live_test.go`. Rewired `plugin/conformance`, `aihelp`, `config/schema/cli`, `doctor`, `plugin/doctor`, `cmd/ze/hub`, and `internal/test/externalyang`.
+- **Phase 4 — Command Dispatcher & RPC Registry Extraction (`ff110228ce`, `eee2280166`, `6485299145`, `1d3ec52d02`):** Extracted `Dispatcher`, `CommandContext`, narrow `Runtime`/`SubsystemRouter`/`SubsystemTarget` interfaces (`runtime.go`), `RegisterRPCs`, streaming/interactive/monitor-provider/completion registries, `EnsureStep`, `AnswerLocalData`, provider forwarding/finishing, `PendingRequests`, and subsystem absence/refusal types into `internal/component/plugin/dispatch` (78 Go files: 33 prod, 45 test + `README.md`) with zero import of `plugin/server` or `bgp/*` (`TestDispatchDoesNotImportPluginServer`, wired via `TestDispatcherRoutesBuiltinAndPluginCommands`). AST-rewired all external command/callback packages, dropping external production importers of `plugin/server` from 127 to 23 (guarded by `TestPluginServerExternalImporterBudget`, limit `<= 35`). Updated `internal/le/plugin/imports`, `internal/le/arch/operatorerror`, `internal/le/arch/errorinventory`, `internal/le/arch/tier`, `internal/le/cli/*`, `internal/le/doc/yangcontract`, and `internal/le/doc/wiring`. Upgraded 4 touched RFC 8907 proofs (`RFC8907-3.7-2`, `RFC8907-8.3-4`) to `route mutant` alongside 18/18 judge-approved RFC test import updates and 2 judge-approved non-RFC test moves.
+- **Phase 5 — `Server` Lock Encapsulation & Boundary Closure (`230e7e155f`, `42270133ee`):** Encapsulated 15 lock-bearing state groups on `Server` into zero-value-safe, lock-owning sub-structs with documented 6-level lock hierarchy in `internal/component/plugin/server/server_locks.go` (`reloadCoordinator`, `removalTracker`, `routeInstallTable`, `doctorWorkerPool`, `drainTracker`, `driftRegistry`, `inspectTracker`, `filterPushPool`, `roleGraphCache`, `acceptedExternalSet`, `coordinatorSlot`, `runtimeFamilyRegistry`, `runningSelectionState`, `advertisedClaimRegistry`, `busCatalogState`), added concurrent race test `TestReloadAndRestartUnderEncapsulatedServerLocks` (`server_locks_test.go`), and removed the temporary Phase 4 dual-path fallback in `internal/le/arch/operatorerror/{operatorerror,resolve}.go`. Overall `internal/component/plugin/server` shrank from 614 Go files (187 prod, 427 test) to 491 Go files (131 prod, 360 test).
+
+### Bugs Found/Fixed
+- `cmd/ze/hub/listener_resolve.go` (`9e48db0ab1`): Fixed `defaultListenerConflictProblem` formatting `config.ListenerEndpoint.IP` (`net.IP`) and `Port` (`uint16`) via `listenerEndpointHost` and `strconv.Itoa` (covered by `cmd/ze/hub` unit tests and all functional `.ci` daemon starts).
+- `internal/test/fixture/storage_live_client_fixture.go` (`546e6ecd70`): Added mandatory `source-address auto;` to `restoreClientConfig` so managed live client tests connect under the explicit outbound source-address rule (covered by `test/managed/fleet-inventory-report.ci` and `test/managed/fleet-divergence-hub-restart.ci`).
+- `internal/component/cmd/subscribe/subscribe.go` & `internal/component/bgp/plugins/cmd/peer/create_grant_test.go` (`1d3ec52d02`): Fixed two Phase 4 dispatch caller signatures after `CommandContext.Server` narrowed to `dispatch.Runtime` (covered by `internal/component/cmd/subscribe` and `internal/component/bgp/plugins/cmd/peer` unit tests).
+- Supporting `le` tooling defects hit during cross-package extraction and fixed in-tree: `4921c4867e` (`le/commit` removed-file `Change.After`), `fdd4da773d` / `424594381b` / `b09b48d3c6` / `9f2d6a873a` (`le/rfc` overlay masking for pending removed files), and `7710a81561` (`le/test/weakened` cross-directory move origin keying).
+
+### Documentation Updates
+- Updated architecture pages, subsystem indexes, feature declarations, and AI maps across Phases 1–5 (`c67323babe`, `eccf522e3c`, `c8bc62b2ec`, `53e4f94728`, `5eba8d786b`, `5a65dc5899`, `eee2280166`, `6485299145`, `230e7e155f`, `42270133ee`):
+  - `docs/architecture/core-design.md` (Section 19 rows for `managed/hub`, `plugin/busgraph`, `plugin/stage1`, `plugin/dispatch`, `plugin/server`, and updated component import rows).
+  - `docs/architecture/plugin/plugin-system.md`, `docs/architecture/fleet-config.md`, `docs/architecture/fleet-alarms.md`, `docs/architecture/api/architecture.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/doctor-and-health-checks.md`, and ~40 additional `docs/` / `features/` / `website/` files whose `<!-- source: -->` or `<!-- test: -->` anchors named moved files.
+  - Added `README.md` indexes in `internal/component/managed/hub/README.md`, `internal/component/plugin/busgraph/README.md`, `internal/component/plugin/stage1/README.md`, and `internal/component/plugin/dispatch/README.md`, and updated `internal/component/plugin/README.md`, `internal/component/managed/README.md`, `ai/doors/system.md`, and `ai/INDEX.md`.
+- `./le doc check all`: Passed on every phase check in the main thread (see session state file); in closure sandbox, `-> Source anchors`, `-> YANG/handler contract` (589 YANG commands validated), `-> Command usage contract`, `-> Command help shape`, `-> Documentation hierarchy`, and `-> Documentation coverage` all reported zero broken anchors in our four extracted packages or `plugin/server` changes (only sandbox EPERM on `../wiki` and `../gh-pages`, unmaterialized `ai/PACKAGE-MAP.md`, and pre-existing concurrent VRF `dispatch.go` symbol renames appeared — main thread re-runs `./le doc check all` and `./le doc pages list spec plugin-server-split` as owed commands).
+- Public pages: No operator-visible feature, config syntax, CLI grammar, API/RPC contract, or comparison row changed (`no-news` closure; zero `.yang` files changed).
+- Wiki pages left behind: none expected (internal package refactor only); main thread verifies `wiki=` output from `./le doc pages list spec plugin-server-split` and `./le commit create`.
+
+### Deviations from Plan
+- **AC-5 `loadedPlugins` / `loadedPluginsMu` retained on `Server` (`internal/component/plugin/server/server.go`, `Server`):** RFC-tagged test `internal/component/plugin/server/rfc7084_wan_routing_test.go` (`TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol`, `RFC7084-4.2-24`) constructs `&Server{..., loadedPlugins: make(map[string]bool)}` directly. Keeping `loadedPlugins` and `loadedPluginsMu` on `Server` avoided unnecessary churn on an unrelated RFC-tagged carrier while encapsulating all 7 named AC-5 sub-structs plus 8 additional lock-bearing groups (15 total) in `server_locks.go`.
+- **Phase 1 Wiring Test naming:** The spec's Wiring Test table named `TestManagedServerServesConfigFetchAndAck`; the relocated equivalent tests in `internal/component/managed/hub/managed_serve_test.go` are `TestManagedServeLoopAnswersConfigFetch` and `TestManagedServeConfigAckRecorded`, alongside `TestStartManagedServerServesBlobConfig` in `cmd/ze/hub/managed_server_test.go`.
+- **Live `*Server` test splits across Phases 2–4:** Tests exercising a full live `*Server` + SDK/catalog (15 bus tests in Phase 2, 7 Stage-1 handshake tests consolidated into `stage1_live_test.go` in Phase 3, and 7 full-catalog/live dispatch tests in Phase 4 including `TestServerWatchdogProbes` in `dispatch_live_test.go`) stayed in `internal/component/plugin/server` rather than introducing fake `*Server` stubs in the extracted pure packages, preserving 100% test strength with zero weakening.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Cross-package file moves with pending `remove` files hit overlay conflicts in `./le rfc record`, `Change.After` reads in `./le commit create`, and cross-directory rename keying in `./le test weakened check` | Native `le` tooling assumed in-place edits rather than multi-phase package extractions with pending removals | Hit during Phase 1–4 commits and RFC re-recording | Fixed root causes in `le` (`4921c4867e`, `fdd4da773d`, `424594381b`, `b09b48d3c6`, `9f2d6a873a`, `7710a81561`) |
+| approach | `restoreClientConfig` in `internal/test/fixture/storage_live_client_fixture.go` lacked `source-address auto;`, causing managed `.ci` tests to fail after outbound source-address enforcement | Managed hub client blocks require explicit `source-address auto;` | Running `test/managed/fleet-inventory-report.ci` and `fleet-divergence-hub-restart.ci` | Fixed in `546e6ecd70`; both managed `.ci` suites pass |
+| assumption | Expected `loadedPlugins` to move into a sub-struct without touching RFC tests | `internal/component/plugin/server/rfc7084_wan_routing_test.go` (`TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol`) directly initializes `Server.loadedPlugins` | Phase 5 audit before moving fields | Kept `loadedPlugins` + `loadedPluginsMu` on `Server` (documented in Deviations) so `RFC7084-4.2-24` remained untouched and valid |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Phase 1: Extract hub-side fleet/managed server into `internal/component/managed/hub` | Done | `internal/component/managed/hub/` (49 Go files + `README.md`) | `c67323babe`, `eccf522e3c`; zero `plugin/server` import |
+| Phase 2: Extract pure bus filter compiler, delivery graph, and dissemination model into `internal/component/plugin/busgraph` | Done | `internal/component/plugin/busgraph/` (16 Go files + `README.md`) | `c8bc62b2ec`, `53e4f94728`; zero `plugin/server` or `bgp/*` import |
+| Phase 3: Extract offline Stage-1 declaration validator and schema registry into `internal/component/plugin/stage1` | Done | `internal/component/plugin/stage1/` (22 Go files + `README.md`) | `5eba8d786b`, `5a65dc5899`, `75f4de922e`; zero `plugin/server` import |
+| Phase 4: Extract command dispatcher and RPC registration surface into `internal/component/plugin/dispatch` | Done | `internal/component/plugin/dispatch/` (78 Go files + `README.md`) | `ff110228ce`, `eee2280166`, `6485299145`, `1d3ec52d02`; importers dropped 127 → 23 |
+| Phase 5: Encapsulate remaining `Server` lock groups into dedicated lock-owning sub-structs and update boundaries/docs | Done | `internal/component/plugin/server/server_locks.go`, `server.go`, `docs/architecture/core-design.md` | `230e7e155f`, `42270133ee`; 15 lock-owning sub-structs encapsulated |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/managed/hub/no_server_import_test.go` (`TestManagedHubDoesNotImportPluginServer`), 26 moved test files in `managed/hub`, `internal/component/managed`, `internal/component/plugin/doctor`, `cmd/ze/hub`, `test/managed/fleet-inventory-report.ci`, `test/managed/fleet-divergence-hub-restart.ci` | Zero managed/fleet logic or `CodeDoctorManaged*` codes remain in `plugin/server` |
+| AC-2 | Done | `internal/component/plugin/busgraph/no_server_import_test.go` (`TestBusgraphDoesNotImportPluginServer`), `internal/component/plugin/busgraph/delivery_graph_test.go` (`TestBuildDeliveryGraph`, 0 allocs/op), `bgp/config`, `bgp/reactor`, `bgp/server`, `bgp/plugins/cmd/peer`, `test/plugin/bus-send-refusal-doctor.ci` | Thin `*Server` lifecycle wrappers remain in `plugin/server` as permitted |
+| AC-3 | Done | `internal/component/plugin/stage1/no_server_import_test.go` (`TestStage1DoesNotImportPluginServer`), `internal/component/plugin/stage1/stage1_checks_test.go` (`TestJudgeDeclaration`), `plugin/conformance`, `aihelp`, `config/schema/cli`, `doctor`, `test/plugin/external-yang-command-argument.ci` | Live `LiveSink` adapter remains in `plugin/server/startup.go` as permitted |
+| AC-4 | Done | `internal/component/plugin/dispatch/no_server_import_test.go` (`TestDispatchDoesNotImportPluginServer`), `internal/component/plugin/dispatch/dispatch_wiring_test.go` (`TestDispatcherRoutesBuiltinAndPluginCommands`), `internal/component/plugin/server/importer_budget_test.go` (`TestPluginServerExternalImporterBudget`: 23 <= 35), `./le plugin imports check`, `./le arch operator-error check`, `test/plugin/mcp-pipe-chain-applied.ci`, `test/plugin/interactive-command-external-plugin.ci` | All ~85 command-only packages import `plugin/dispatch` |
+| AC-5 | Done | `internal/component/plugin/server/server_locks.go`, `internal/component/plugin/server/server_locks_test.go` (`TestReloadAndRestartUnderEncapsulatedServerLocks`), `plugin/server` `-race` suite, `test/reload/commit-transactional.ci`, `test/reload/tx-protocol-rollback.ci` | All 7 named sub-structs + 8 additional lock-bearing groups encapsulated (`loadedPlugins` note in Deviations) |
+| AC-6 | Done | `./le arch tier check`, `./le plugin imports check`, `./le plugin boundary check`, `./le arch operator-error check`, `./le doc check all`, `docs/architecture/core-design.md` Section 19, `internal/component/plugin/README.md`, `internal/component/managed/README.md`, 4 new package `README.md` files | Zero new baseline exemptions; `plan/` historical records untouched |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Relocated managed/fleet/audit tests (26 test files) | Done | `internal/component/managed/hub/*_test.go` | Includes `TestManagedServeLoopAnswersConfigFetch`, `TestManagedServeConfigAckRecorded`, `TestManagedServerAuditWiringEndToEnd`, `TestManagedServerAlarmLifecycleAndReconnect` |
+| `TestManagedHubDoesNotImportPluginServer` | Done | `internal/component/managed/hub/no_server_import_test.go`, `TestManagedHubDoesNotImportPluginServer` | Exact name match |
+| Relocated bus/delivery/dissemination tests (7 test files + 15 live `*Server` bus tests) | Done | `internal/component/plugin/busgraph/*_test.go`, `internal/component/plugin/server/*_test.go` | Includes `TestBuildDeliveryGraph` (`delivery_graph_test.go`, 0 allocs/op) and `TestBusgraphDoesNotImportPluginServer` (`no_server_import_test.go`) |
+| Relocated Stage-1 & schema tests (9 test files + `stage1_live_test.go`) | Done | `internal/component/plugin/stage1/*_test.go`, `internal/component/plugin/server/stage1_live_test.go` | Includes `TestJudgeDeclaration` (`stage1_checks_test.go`) and `TestStage1DoesNotImportPluginServer` (`no_server_import_test.go`) |
+| Relocated command/dispatch/interactive/provider tests (45 test files + live tests) | Done | `internal/component/plugin/dispatch/*_test.go`, `internal/component/plugin/server/dispatch_live_test.go` | Includes `TestDispatcherRoutesBuiltinAndPluginCommands` (`dispatch_wiring_test.go`) and `TestDispatchDoesNotImportPluginServer` (`no_server_import_test.go`) |
+| `TestPluginServerExternalImporterBudget` | Done | `internal/component/plugin/server/importer_budget_test.go`, `TestPluginServerExternalImporterBudget` | Exact name match; enforces `<= 35` (actual: 23) |
+| `TestReloadAndRestartUnderEncapsulatedServerLocks` + `plugin/server` `-race` suite | Done | `internal/component/plugin/server/server_locks_test.go`, `TestReloadAndRestartUnderEncapsulatedServerLocks` | Exact name match; zero-value `&Server{}` concurrent race test |
+| 8 functional `.ci` tests (`fleet-inventory-report`, `fleet-divergence-hub-restart`, `bus-send-refusal-doctor`, `external-yang-command-argument`, `interactive-command-external-plugin`, `mcp-pipe-chain-applied`, `commit-transactional`, `tx-protocol-rollback`) | Done | `test/managed/`, `test/plugin/`, `test/reload/` | All 8/8 exist and verified passing by main thread |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/managed/hub/` | Done | 49 Go files + `README.md`; 43 old files removed from `plugin/server` |
+| `internal/component/plugin/busgraph/` | Done | 16 Go files + `README.md`; 9 old files removed from `plugin/server` |
+| `internal/component/plugin/stage1/` | Done | 22 Go files + `README.md`; 17 old files removed from `plugin/server` |
+| `internal/component/plugin/dispatch/` | Done | 78 Go files + `README.md`; 66 old files removed from `plugin/server` |
+| `internal/component/plugin/server/server_locks.go`, `server_locks_test.go`, `importer_budget_test.go` | Done | Encapsulated lock sub-structs, concurrent race test, and importer budget guard |
+| `internal/le/plugin/imports/`, `internal/le/arch/operatorerror/`, `internal/le/arch/tier/testdata/tier_non_engine_categories.txt` | Done | Updated to track `plugin/dispatch` and classify all 4 extracted packages |
+
+### Audit Summary
+- **Total items:** 25 (5 Task phases, 6 ACs, 8 TDD plan entries, 6 planned subsystem/file groups)
+- **Done:** 25
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 minor documented deviations (`loadedPlugins` kept on `Server` for `RFC7084-4.2-24`; Phase 1 wiring test names in `managed_serve_test.go`; live `*Server` tests kept in `plugin/server` to avoid fake stubs)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Extract hub-side fleet/managed server into `internal/component/managed/hub` with zero `plugin/server` import | Unit + AST guard + functional `.ci` | `TestManagedHubDoesNotImportPluginServer` (`internal/component/managed/hub/no_server_import_test.go`), `TestManagedServeLoopAnswersConfigFetch` / `TestManagedServeConfigAckRecorded` (`managed_serve_test.go`), `test/managed/fleet-inventory-report.ci` and `test/managed/fleet-divergence-hub-restart.ci` passing |
+| Extract pure bus filter compiler, delivery graph, and dissemination model into `internal/component/plugin/busgraph` preserving zero-alloc hot paths | Unit + AST guard + alloc benchmark + functional `.ci` | `TestBusgraphDoesNotImportPluginServer` (`internal/component/plugin/busgraph/no_server_import_test.go`), `TestBuildDeliveryGraph` (`delivery_graph_test.go`, asserts `0` allocs/op on `FilterReceiversByCompiledSender`), `test/plugin/bus-send-refusal-doctor.ci` passing |
+| Extract offline Stage-1 declaration validator and schema registry into `internal/component/plugin/stage1` | Unit + AST guard + functional `.ci` | `TestStage1DoesNotImportPluginServer` (`internal/component/plugin/stage1/no_server_import_test.go`), `TestJudgeDeclaration` (`stage1_checks_test.go`, proves parity across direct call and `plugin.JudgeDeclaration` seam), `test/plugin/external-yang-command-argument.ci` passing |
+| Extract command dispatcher and RPC registry into `internal/component/plugin/dispatch` and cut `plugin/server` fan-in from 127 to `<= 35` | Unit + AST guard + repo-wide budget guard + architectural gates + functional `.ci` | `TestDispatchDoesNotImportPluginServer` (`internal/component/plugin/dispatch/no_server_import_test.go`), `TestDispatcherRoutesBuiltinAndPluginCommands` (`dispatch_wiring_test.go`), `TestPluginServerExternalImporterBudget` (`importer_budget_test.go`, 23 <= 35), `./le plugin imports check`, `./le arch operator-error check`, `test/plugin/mcp-pipe-chain-applied.ci` and `test/plugin/interactive-command-external-plugin.ci` passing |
+| Encapsulate remaining `Server` lock groups inside `plugin/server` and align architecture boundaries and docs | Concurrent `-race` test + architectural/doc gates + functional `.ci` | `TestReloadAndRestartUnderEncapsulatedServerLocks` (`internal/component/plugin/server/server_locks_test.go`) under `-race`, `test/reload/commit-transactional.ci` and `test/reload/tx-protocol-rollback.ci` passing, `./le arch tier check`, `./le plugin boundary check`, `./le doc check all` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope Phase 1–5 deliverables completed (`RegisterEngineOp` retained in `plugin/server` per approved Choice C-2(a); `Server.loadedPlugins` retained on `Server` to preserve untouched RFC carrier `RFC7084-4.2-24`; BGP reactor decomposition is separately tracked) | Out of scope or explicitly resolved by Choice C-2(a) | `plan/post-release/engineering/spec-reactor-split.md` (unrelated sibling god-package decomposition) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/plugin-server-split-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | clean (`review_gate: OK`, 1,364 code files across all 21 `Spec-work: plugin-server-split` commits: 1,230 blobs at `HEAD` + 134 `DELETED`) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+ze-go-style-7Q+spec-completeness (inline `/ze-close` Run 1 over landed `/ze-implement` commits) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | — | 0 BLOCKER, 0 ISSUE; 4 non-blocking NOTEs recorded (`note-1`: two stale `// Related:` comments in `managed/hub/fleet_visibility.go` & `fleet_sample_sources.go` pointing to `plugin/server/fleet_seams.go` whose header already chains to `plugin/dispatch/fleet_seams.go`; `note-2`: `loadedPlugins` retained on `Server` for `RFC7084-4.2-24`; `note-3`: Phase 1 wiring test names in `managed_serve_test.go`; `note-4`: two 2026-12-26 `le-tooling.md` decision rows added post-approval verified `agrees`) | — | No product code fixes required |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/managed/hub/` | Yes | `ls internal/component/managed/hub/` → 50 files (49 Go files + `README.md`), including `managed_serve.go`, `audit.go`, `fleet_visibility.go`, `fleet_sample_sources.go`, `doctor_codes.go`, `register.go`, `no_server_import_test.go` |
+| `internal/component/plugin/busgraph/` | Yes | `ls internal/component/plugin/busgraph/` → 17 files (16 Go files + `README.md`), including `bus_filter.go`, `bus_tag_intern.go`, `delivery_graph.go`, `dissemination.go`, `delivery_graph_test.go`, `no_server_import_test.go` |
+| `internal/component/plugin/stage1/` | Yes | `ls internal/component/plugin/stage1/` → 23 files (22 Go files + `README.md`), including `stage1_checks.go`, `schema.go`, `early_stage1.go`, `register.go`, `stage1_checks_test.go`, `no_server_import_test.go` |
+| `internal/component/plugin/dispatch/` | Yes | `ls internal/component/plugin/dispatch/` → 79 files (78 Go files + `README.md`), including `command.go`, `runtime.go`, `fleet_seams.go`, `rpc_register.go`, `dispatch_wiring_test.go`, `no_server_import_test.go` |
+| `internal/component/plugin/server/{server_locks.go,server_locks_test.go,importer_budget_test.go,fleet_seams.go}` | Yes | Read from disk during closure verification (`server_locks.go`, `server_locks_test.go`, `importer_budget_test.go`, `fleet_seams.go`); all pass `./le go style check` (`go style: OK`) |
+| All 8 functional `.ci` suites | Yes | `ls -la` confirmed all 8 files present: `test/managed/{fleet-inventory-report,fleet-divergence-hub-restart}.ci`, `test/plugin/{bus-send-refusal-doctor,external-yang-command-argument,interactive-command-external-plugin,mcp-pipe-chain-applied}.ci`, `test/reload/{commit-transactional,tx-protocol-rollback}.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `internal/component/managed/hub` owns hub-side fleet server with zero `plugin/server` import | `rg -n "internal/component/plugin/server" internal/component/managed/hub` → 0 Go imports (only comments/`no_server_import_test.go` constant/`README.md`); `TestManagedHubDoesNotImportPluginServer` in `no_server_import_test.go`; `managed_serve.go` (`handleConn`, `managedMaxHandshakes`, `managedReadMax`) preserves `AuthenticateWithLookup` per-client secret lookup and handshake/read bounds |
+| AC-2 | `internal/component/plugin/busgraph` owns bus filter compiler, delivery graph, and dissemination with zero `plugin/server` import | `rg -n "internal/component/plugin/server" internal/component/plugin/busgraph` → 0 Go imports; `TestBusgraphDoesNotImportPluginServer` in `no_server_import_test.go`; `TestBuildDeliveryGraph` in `delivery_graph_test.go` asserts 0 allocs/op on `FilterReceiversByCompiledSender` |
+| AC-3 | `internal/component/plugin/stage1` owns offline Stage-1 checks & schema registry with zero `plugin/server` import | `rg -n "internal/component/plugin/server" internal/component/plugin/stage1` → 0 Go imports; `stage1/register.go` (`init`) wires `plugin.SetDeclarationJudge(JudgeDeclaration)` and `registerDoctorCodes()`; `TestJudgeDeclaration` in `stage1_checks_test.go` verifies direct vs seam parity |
+| AC-4 | `internal/component/plugin/dispatch` owns command dispatcher & RPC registry with zero `plugin/server` import and `plugin/server` prod importers `<= 35` | `rg -n "internal/component/plugin/server" internal/component/plugin/dispatch` → 0 Go imports; `TestDispatchDoesNotImportPluginServer` in `no_server_import_test.go`; `TestDispatcherRoutesBuiltinAndPluginCommands` in `dispatch_wiring_test.go`; `TestPluginServerExternalImporterBudget` in `internal/component/plugin/server/importer_budget_test.go` enforces `<= 35` (actual: 23); `dispatch/command.go` (`IsAuthorizedExplicit`, `IsAuthorizedCommandArgs`, `Dispatch`) preserves fail-closed authorization and TACACS+ accounting |
+| AC-5 | `Server` lock-bearing state groups encapsulated into lock-owning sub-structs | `internal/component/plugin/server/server.go` (`Server`) delegates 15 lock-bearing groups to sub-structs in `server_locks.go` with documented 6-level lock hierarchy; `TestReloadAndRestartUnderEncapsulatedServerLocks` (`server_locks_test.go`) exercises all 15 sub-structs concurrently on a zero-value `&Server{}` under `-race` |
+| AC-6 | Gates, citations, style, and docs green | `./le go style check` → `go style: OK` on all 9 sampled new files; `rg -n "spec-plugin-server-split"` → 0 path citations outside the spec itself (6 bare-stem comments only); `./le spec citation` → 0 references to `spec-plugin-server-split.md`; `docs/architecture/core-design.md` Section 19 updated; main thread runs owed `./le rfc check` and `./le doc check all` before commit script |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Managed hub TLS listener (`cmd/ze/hub/managed_server.go` → `managed/hub.ManagedServer`) | `test/managed/fleet-inventory-report.ci` and `test/managed/fleet-divergence-hub-restart.ci` | Read both `.ci` files: drive real `ze start` hub + managed client over TLS `MuxConn`, verifying inventory storage/offline query/unknown refusal and held-config survival across hub restart + adopt |
+| Bus filter compilation & send refusal (`bgp/config` + `plugin/server` → `plugin/busgraph.DeliveryGraph`) | `test/plugin/bus-send-refusal-doctor.ci` | Read file: runs real daemon + external endpoint narrowed by `send { allow [ "cli:show bgp" ]; }`, asserts `doctor-plugin-request-refused` in `show doctor \| json` and `ze_bus_send_refused_total` = 1 on Prometheus |
+| External Stage-1 declaration & YANG command arguments (`plugin/stage1` → `plugin/dispatch`) | `test/plugin/external-yang-command-argument.ci` | Read file: runs real external Go SDK plugin joining `-cmd`/`-api`/config YANG at Stage 1, verifies oversized/missing argument refusal before plugin invocation and valid value delivery |
+| CLI/SSH/MCP command & interactive plugin dispatch (`cmd/ze/hub` → `plugin/dispatch.Dispatcher`) | `test/plugin/mcp-pipe-chain-applied.ci` and `test/plugin/interactive-command-external-plugin.ci` | Read both files: verify live MCP `ze_execute` piped queries (`show rib bgp \| received \| count` = 5, `show bgp peer \| statistics \| count` = 1) and live external plugin interactive command returning bounded JSON |
+| Live transactional reload & rollback (`cmd/ze/hub` → `plugin/server` encapsulated `reloadCoordinator` / `removalTracker`) | `test/reload/commit-transactional.ci` and `test/reload/tx-protocol-rollback.ci` | Read both files: verify SIGHUP candidate promotion + rollback pointer recording on valid reload and safe verify-failure abort preserving running config on invalid reload |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Strict Phase 1 → 2 → 3 → 4 extraction landed (`c67323babe`, `c8bc62b2ec`, `5eba8d786b`, `eee2280166`) with zero import cycles; AST guards in all 4 packages prove zero `plugin/server` imports |
+| A-2 | confirmed | `dispatch.Runtime` (13 methods), `SubsystemRouter` (4), and `SubsystemTarget` (2) in `internal/component/plugin/dispatch/runtime.go` plus explicit fail-closed type assertions in 10 daemon-introspection callers satisfied every external `ctx.Server` caller (`eee2280166`, `1d3ec52d02`); external prod importers dropped 127 → 23 |
+| A-3 | confirmed | `FleetScopeContext` (`managed/hub/fleet_visibility.go`) and `SampleSourceBackend` (`managed/hub/fleet_sample_sources.go`) wired via `dispatch/fleet_seams.go` and `server/fleet_seams.go` preserve fail-closed nil handling, per-device authz, and sample collection (`fleet_visibility_test.go`, `fleet_sample_sources_seam_test.go`, `fleet-inventory-report.ci`) |
+| A-4 | confirmed | Every phase inspected `git status`, isolated concurrent VRF edits via private-index snapshots/hunks, and landed cleanly across 21 commits without losing or overwriting concurrent session work |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Category 12 (Internal architecture) | `docs/architecture/core-design.md` Section 19 (`Component Boundaries`), `internal/component/plugin/README.md`, `internal/component/managed/README.md`, 4 new `README.md` files, `ai/doors/system.md`, `ai/INDEX.md` updated in `c67323babe`, `c8bc62b2ec`, `5eba8d786b`, `eee2280166`, `230e7e155f` | Yes |
+| Category 16 (Existing doc source anchors) | Swept across Phases 1–5 (`eccf522e3c`, `53e4f94728`, `5a65dc5899`, `6485299145`, `42270133ee`); `./le doc check all` `-> Source anchors` reports 0 broken file/symbol anchors from any moved file | Yes |
+| Categories 1–9, 11, 13–15, 17 (No operator-visible/YANG/CLI/wire/RFC changes) | `git log --grep="^Spec-work: plugin-server-split$" --name-only --format="" -- '*.yang'` returned 0 files; `pkg/` untouched; `./le doc check all` `-> YANG/handler contract` validated all 589 YANG commands | Yes |
+| Category 10 (Test infrastructure) | `internal/test/fixture/` and `internal/test/localdatacoverage/` updated in `c67323babe`, `eee2280166`, and `546e6ecd70` | Yes |
+
+## Core Insight
+Extracting independent subsystems in strict dependency order (`managed/hub` → `plugin/busgraph` → `plugin/stage1` → `plugin/dispatch`) eliminates fan-in (127 → 23 external importers) without introducing circular callbacks or compatibility shims, while keeping the mutually coupled startup/reload/event core together inside `plugin/server` behind private lock-owning sub-structs (`server_locks.go`) enforces lock ordering without artificial cross-package seams.

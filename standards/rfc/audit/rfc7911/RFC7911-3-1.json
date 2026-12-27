@@ -1,12 +1,14 @@
 {
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7911 Section 3: \"In order to carry the Path Identifier in an UPDATE message, the NLRI encoding MUST be extended by prepending the Path Identifier field, which is of four octets.\" test/plugin/adj-rib-in-replay-addpath-source.ci changed in 809041d234 (expected local identifiers 0/2 became 2/3 because mintLocked now reserves 0), 6c8967905d (pipe grammar in fixtures) and 3b29e26390 (adj-rib-in endpoint now fed by every peer; bgp-rs owns peer-up replay). dest-addpath still asserts exact wire hex with the four-octet Path Identifier prepended (00000002180A0000 on live seq=1 and replay seq=2, 00000003180A0000 on the collision seq=3), and dest-plain still asserts 180A0000 with no Path Identifier from the same source UPDATE, so the four octets follow the negotiation. The other tagged units (format/rfc7911_withdraw_only_test.go, cmd/update/rfc7911_addpath_pathid_test.go, nlri/rfc7911_base_len_test.go, nlri/rfc7911_inet_test.go) are unchanged. Verdict remains enforced.",
+  "note": "Independent re-audit against RFC 7911 Section 3 ('In order to carry the Path Identifier in an UPDATE message, the NLRI encoding MUST be extended by prepending the Path Identifier field, which is of four octets.'), standards/rfc/short/rfc7911.md, and all tagged units across format/rfc7911_withdraw_only_test.go, plugins/cmd/update/rfc7911_addpath_pathid_test.go, reactor/rfc7911_update_text_flow_wire_test.go, core/bgp/nlri/rfc7911_base_len_test.go, core/bgp/nlri/rfc7911_inet_test.go, and test/plugin/adj-rib-in-replay-addpath-source.ci. Commit eee2280166 updated rfc7911_update_text_flow_wire_test.go helper types from *pluginserver.CommandContext to *plugindispatch.CommandContext during the plugin/dispatch extraction without changing inputs or wire assertions. TestUpdateTextFlowSpecPathInformationReachesTheWire verifies exact 4-octet Path Identifier prepending in MP_REACH_NLRI and MP_UNREACH_NLRI for ipv4/flow and ipv4/flow-vpn when ADD-PATH is negotiated and exact unextended NLRI when not negotiated. Combined with withdraw-only IPv4 decoding, labeled-unicast Path ID 0 encoding/omission, WriteNLRI/ParseINET unit proofs, and live daemon exact-hex forwarding/replay in adj-rib-in-replay-addpath-source.ci, both polarities enforce the full requirement.",
   "requirement_sha": "dcb729e55dfcd284",
   "tests": {
     "internal/component/bgp/format/rfc7911_withdraw_only_test.go::TestWithdrawOnlyUpdateKeepsPathIdentifier": "b34644ace4a9e9c9",
     "internal/component/bgp/plugins/cmd/update/rfc7911_addpath_pathid_test.go::TestPathInformationIsNotWrittenWithoutTheNegotiation": "09a9383d50f6d908",
     "internal/component/bgp/plugins/cmd/update/rfc7911_addpath_pathid_test.go::TestPathInformationZeroIsAnIdentifierOnTheWire": "09a9383d50f6d908",
-    "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath": "e4e5e1acc9b0eefe",
-    "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_WithStoredPathID": "e4e5e1acc9b0eefe",
+    "internal/component/bgp/reactor/rfc7911_update_text_flow_wire_test.go::TestUpdateTextFlowSpecPathInformationReachesTheWire": "96748c853590902b",
+    "internal/component/bgp/reactor/rfc7911_update_text_flow_wire_test.go::TestUpdateTextFlowSpecPathInformationReachesTheWire#2": "96748c853590902b",
+    "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath": "c79b778a64dc4423",
+    "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_WithStoredPathID": "c79b778a64dc4423",
     "internal/core/bgp/nlri/rfc7911_inet_test.go::TestINETWithAddPath": "03444d2e201594dd",
     "test/plugin/adj-rib-in-replay-addpath-source.ci": "0b36e13f143fa88c",
     "test/plugin/adj-rib-in-replay-addpath-source.ci#2": "0b36e13f143fa88c"
@@ -15,7 +17,9 @@
     "internal/component/bgp/format/rfc7911_withdraw_only_test.go::TestWithdrawOnlyUpdateKeepsPathIdentifier": "4eaf9b45eb83dbcd",
     "internal/component/bgp/plugins/cmd/update/rfc7911_addpath_pathid_test.go::TestPathInformationIsNotWrittenWithoutTheNegotiation": "c8f513341fb8ecbe",
     "internal/component/bgp/plugins/cmd/update/rfc7911_addpath_pathid_test.go::TestPathInformationZeroIsAnIdentifierOnTheWire": "6e45c55f205886aa",
-    "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath": "7c7e0fc6e2745667",
+    "internal/component/bgp/reactor/rfc7911_update_text_flow_wire_test.go::TestUpdateTextFlowSpecPathInformationReachesTheWire": "7de07952c0a68896",
+    "internal/component/bgp/reactor/rfc7911_update_text_flow_wire_test.go::TestUpdateTextFlowSpecPathInformationReachesTheWire#2": "7de07952c0a68896",
+    "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_AddPath": "8ac92613571afdb4",
     "internal/core/bgp/nlri/rfc7911_base_len_test.go::TestWriteNLRI_WithStoredPathID": "75c82fcd72af3798",
     "internal/core/bgp/nlri/rfc7911_inet_test.go::TestINETWithAddPath": "df8dfeb8242762a2",
     "test/plugin/adj-rib-in-replay-addpath-source.ci": "0b36e13f143fa88c",
