@@ -35,7 +35,7 @@ const (
 
 func vppTrafficPolicyBlock(rate string) string {
 	var tb textbuf.Buffer
-	tb.Str("traffic {\n\tcontrol {\n\t\tbackend vpp;\n\t\tinterface lo0 {\n\t\t\tqdisc {\n\t\t\t\ttype htb;\n\t\t\t\tclass cs6 {\n\t\t\t\t\trate ").
+	tb.Str("traffic {\n\tcontrol {\n\t\tbackend vpp;\n\t\tinterface loop0 {\n\t\t\tqdisc {\n\t\t\t\ttype htb;\n\t\t\t\tclass cs6 {\n\t\t\t\t\trate ").
 		Str(rate).
 		Str(";\n\t\t\t\t\tmatch dscp {\n\t\t\t\t\t\tvalue cs6;\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n")
 	return tb.String()
@@ -72,7 +72,7 @@ func vppTrafficApplyStubDriver(ctx context.Context, args []string) error {
 
 	ifaceBody := `interface {
 	backend vpp;
-	dummy lo0 {
+	dummy loop0 {
 		unit 0 {
 			ipv4 {
 				address [ 10.50.0.1/24 ];
@@ -159,7 +159,7 @@ func vppFirewallACLNATStubDriver(ctx context.Context, args []string) error {
 
 	fwBody := `interface {
 	backend vpp;
-	dummy lo0 {
+	dummy loop0 {
 		unit 0 {
 			ipv4 {
 				address [ 10.80.0.1/24 ];
@@ -293,7 +293,7 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 
 	ifaceBody := `interface {
 	backend vpp;
-	dummy lo0 {
+	dummy loop0 {
 		unit 0 {
 			ipv4 {
 				address [ 10.51.0.1/24 ];

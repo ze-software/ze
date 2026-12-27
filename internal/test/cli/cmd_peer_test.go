@@ -208,3 +208,29 @@ func TestPeerInjectPerUpdateAndVaryReachSpec(t *testing.T) {
 		t.Error("a negative --inject-per-update was accepted")
 	}
 }
+
+// TestPeerWithdrawRouteReachesConfig verifies that option=update:value=withdraw-route
+// declared in a peer script survives zeTestParsePeerFlags -> zeTestMergePeerFileConfig.
+func TestPeerWithdrawRouteReachesConfig(t *testing.T) {
+	dir := t.TempDir()
+	trigger := filepath.Join(dir, "withdraw.trigger")
+	path := filepath.Join(dir, "peer.msg")
+	body := "option=update:value=withdraw-route:prefix=10.20.0.0/24:after-file=" + trigger + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write peer block: %v", err)
+	}
+
+	config, status := zeTestParsePeerFlags([]string{path})
+	if status != 0 || config == nil {
+		t.Fatal("zeTestParsePeerFlags rejected withdraw-route peer script")
+	}
+	if len(config.WithdrawRoutes) != 1 {
+		t.Fatalf("WithdrawRoutes count = %d, want 1", len(config.WithdrawRoutes))
+	}
+	if got := config.WithdrawRoutes[0].Prefix.String(); got != "10.20.0.0/24" {
+		t.Fatalf("WithdrawRoutes[0].Prefix = %q, want 10.20.0.0/24", got)
+	}
+	if config.WithdrawRoutes[0].AfterFile != trigger {
+		t.Fatalf("WithdrawRoutes[0].AfterFile = %q, want %q", config.WithdrawRoutes[0].AfterFile, trigger)
+	}
+}

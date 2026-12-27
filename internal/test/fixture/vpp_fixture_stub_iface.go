@@ -372,13 +372,25 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("expected distinct non-zero sw_if_index values: gre=%d ipip=%d vxlan=%d", greIdx, ipipIdx, vxlanIdx)
 	}
 
-	// Reload keeping all three tunnels so keepTunnelLocked exercises the dump APIs.
+	// Restart ze against the same stateful VPP stub so keepTunnelLocked
+	// reconciles existing tunnels via gre_tunnel_dump / ipip_tunnel_dump / vxlan_tunnel_v2_dump.
+	stopFixtureProcess(ze, 3*time.Second)
 	beforeKeep, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
 	}
 	keepOffset := len(beforeKeep)
-	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, tunnelsBody), false); err != nil {
+	ze2, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, tunnelsBody), map[string]string{
+		envConfigDir:    dir,
+		envLogVPP:       logLevelInfo,
+		envLogInterface: logLevelInfo,
+		envLogBGP:       logLevelWarn,
+	})
+	if err != nil {
+		return err
+	}
+	defer stopFixtureProcess(ze2, 3*time.Second)
+	if err := vppWaitConnected(ctx, ze2, log); err != nil {
 		return err
 	}
 	for _, msg := range []string{vppMsgGREDump, vppMsgIPIPDump, vppMsgVXLANDump} {
@@ -407,7 +419,7 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, noTunnelsBody), false); err != nil {
+	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, noTunnelsBody), false); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, delOffset, 15, 100, "gre delete", func(e plugin16VPPEntry) bool {
@@ -428,7 +440,7 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	stopFixtureProcess(ze, 3*time.Second)
+	stopFixtureProcess(ze2, 3*time.Second)
 	if err := stopStrictVPPStub(stub, log); err != nil {
 		return err
 	}
@@ -488,13 +500,25 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Reload keeping WireGuard so dump handlers execute on steady state.
+	// Restart ze against the same stateful VPP stub so ensureWireguardInterfaceLocked
+	// reconciles wg0 and p1 via wireguard_interface_dump and wireguard_peers_dump.
+	stopFixtureProcess(ze, 3*time.Second)
 	beforeKeep, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
 	}
 	keepOffset := len(beforeKeep)
-	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, wgBody), false); err != nil {
+	ze2, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, wgBody), map[string]string{
+		envConfigDir:    dir,
+		envLogVPP:       logLevelInfo,
+		envLogInterface: logLevelInfo,
+		envLogBGP:       logLevelWarn,
+	})
+	if err != nil {
+		return err
+	}
+	defer stopFixtureProcess(ze2, 3*time.Second)
+	if err := vppWaitConnected(ctx, ze2, log); err != nil {
 		return err
 	}
 	for _, msg := range []string{vppMsgWGIfaceDump, vppMsgWGPeersDump} {
@@ -523,7 +547,7 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noWGBody), false); err != nil {
+	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noWGBody), false); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, delOffset, 15, 100, vppMsgWGPeerRemove, func(e plugin16VPPEntry) bool {
@@ -537,7 +561,7 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	stopFixtureProcess(ze, 3*time.Second)
+	stopFixtureProcess(ze2, 3*time.Second)
 	if err := stopStrictVPPStub(stub, log); err != nil {
 		return err
 	}
@@ -671,7 +695,19 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, upBody), map[string]string{
+	downBody := busLine + `interface {
+	backend vpp;
+	dummy lo0 {
+		disable;
+		unit 0 {
+			ipv4 {
+				address [ 10.60.0.1/24 ];
+			}
+		}
+	}
+}
+`
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, downBody), map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
@@ -691,6 +727,17 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	}); err != nil {
 		return err
 	}
+
+	// Enable lo0 via reload -> stub pushes sw_interface_event(ADMIN_UP) -> EventBus emits interface/up.
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, upBody), false); err != nil {
+		return err
+	}
+	if _, err := vppWaitEntryAfter(ctx, log, 0, 15, 100, "flags=1", func(e plugin16VPPEntry) bool {
+		f, ok := vppNumberField(e, vppFieldFlags)
+		return e.Message == vppMsgSetFlags && ok && f == 1
+	}); err != nil {
+		return err
+	}
 	if !Poll(ctx, WaitAttempts(20, vppStubIfacePollDelay, 120), vppStubIfacePollDelay, func() bool {
 		events, readErr := vppFWReadIfaceEvents(eventLog)
 		if readErr != nil {
@@ -704,26 +751,19 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 		return false
 	}) {
 		events, _ := vppFWReadIfaceEvents(eventLog)
-		return fmt.Errorf("observer never recorded initial interface/up for lo0 (%v)", events)
+		return fmt.Errorf("observer never recorded interface/up for lo0 after enable (%v)", events)
 	}
 
 	// Disable lo0 via reload -> stub pushes sw_interface_event(flags=0) -> EventBus emits interface/down.
-	downBody := busLine + `interface {
-	backend vpp;
-	dummy lo0 {
-		disable;
-		unit 0 {
-			ipv4 {
-				address [ 10.60.0.1/24 ];
-			}
-		}
+	beforeDown, err := plugin16ReadVPPLog(log)
+	if err != nil {
+		return err
 	}
-}
-`
+	downOffset := len(beforeDown)
 	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, downBody), false); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, 0, 15, 100, "flags=0", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log, downOffset, 15, 100, "flags=0", func(e plugin16VPPEntry) bool {
 		f, ok := vppNumberField(e, vppFieldFlags)
 		return e.Message == vppMsgSetFlags && ok && f == 0
 	}); err != nil {

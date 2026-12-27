@@ -223,6 +223,9 @@ func zeTestMergePeerFileConfig(config, fileConfig *peer.Config) {
 	if len(fileConfig.SendRoutes) > 0 {
 		config.SendRoutes = append(config.SendRoutes, fileConfig.SendRoutes...)
 	}
+	if len(fileConfig.WithdrawRoutes) > 0 {
+		config.WithdrawRoutes = append(config.WithdrawRoutes, fileConfig.WithdrawRoutes...)
+	}
 	if len(fileConfig.SendBulk) > 0 {
 		config.SendBulk = append(config.SendBulk, fileConfig.SendBulk...)
 	}
