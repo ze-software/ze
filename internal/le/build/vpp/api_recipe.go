@@ -1,4 +1,4 @@
-// Design: third_party/vpp-patches/README.md -- one source pin for both recipes.
+// Design: third_party/vpp-patches-v26.06/README.md -- one source pin for both recipes.
 // Related: api.go -- generation lifecycle and api_publish.go -- output ownership.
 package buildvpp
 
@@ -19,7 +19,7 @@ import (
 type apiPins struct{ commit, sha256 string }
 
 func apiPatchesDir(root string) string {
-	return filepath.Join(root, "third_party", "vpp-patches")
+	return filepath.Join(root, "third_party", "vpp-patches-v26.06")
 }
 
 func apiSourcePins(root string) (apiPins, error) {

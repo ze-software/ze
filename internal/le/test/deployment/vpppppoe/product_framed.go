@@ -117,8 +117,8 @@ func framedUsers() string {
 // to FreeRADIUS from the NAS address on the macvlan.
 func framedAuth(nas, server string) string {
 	var text textbuf.Buffer
-	return text.Str("auth { radius { source-address ").Str(nas).Str("; nas-identifier ze-vpp-bng; server freeradius { address ").
-		Str(server).Str("; port 1812; key ").Str(radiusSecret).Str("; } } }").String()
+	return text.Str("auth { radius { nas-identifier ze-vpp-bng; server freeradius { address ").
+		Str(server).Str("; port 1812; source-address ").Str(nas).Str("; key ").Str(radiusSecret).Str("; } } }").String()
 }
 
 // checkProductFramed proves the RADIUS Framed-Route of one real subscriber
@@ -247,7 +247,7 @@ func waitFramedRoute(ctx context.Context, lab interoplab.CheckerLab, session str
 // productFramedRoute requires the framed destination as one ze-pppoe path
 // attached to the session interface, with the route's metric as its
 // preference, and no trace of the RADIUS gateway anywhere in the entry. VPP
-// v25.10 fib_path_create makes a path with an interface and a zero next hop
+// v26.06 fib_path_create makes a path with an interface and a zero next hop
 // FIB_PATH_TYPE_ATTACHED, and one with a next hop
 // FIB_PATH_TYPE_ATTACHED_NEXT_HOP: a gateway route reads attached-nexthop
 // and names the gateway, so either check refuses it.

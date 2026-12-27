@@ -1,18 +1,5 @@
-/* Hey Emacs use -*- mode: C -*- */
-/*
- * Copyright 2020 Rubicon Communications, LLC.
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at:
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+/* SPDX-License-Identifier: Apache-2.0
+ * Copyright (c) 2020 Rubicon Communications, LLC.
  */
 
 #include <sys/socket.h>
@@ -129,6 +116,34 @@ VLIB_CLI_COMMAND (lcp_sync_command, static) = {
 };
 
 static clib_error_t *
+lcp_sync_unnumbered_command_fn (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  unformat_input_t _line_input, *line_input = &_line_input;
+
+  if (!unformat_user (input, unformat_line_input, line_input))
+    return 0;
+
+  while (unformat_check_input (line_input) != UNFORMAT_END_OF_INPUT)
+    {
+      if (unformat (line_input, "on") || unformat (line_input, "enable"))
+	lcp_set_sync_unnumbered (1);
+      else if (unformat (line_input, "off") || unformat (line_input, "disable"))
+	lcp_set_sync_unnumbered (0);
+      else
+	return clib_error_return (0, "unknown input `%U'", format_unformat_error, line_input);
+    }
+
+  unformat_free (line_input);
+  return 0;
+}
+
+VLIB_CLI_COMMAND (lcp_sync_unnumbered_command, static) = {
+  .path = "lcp lcp-sync-unnumbered",
+  .short_help = "lcp lcp-sync-unnumbered [on|enable|off|disable]",
+  .function = lcp_sync_unnumbered_command_fn,
+};
+
+static clib_error_t *
 lcp_auto_subint_command_fn (vlib_main_t *vm, unformat_input_t *input,
 			    vlib_cli_command_t *cmd)
 {
@@ -230,7 +245,6 @@ lcp_default_netns_command_fn (vlib_main_t *vm, unformat_input_t *input,
 	;
       else
 	{
-	  vec_free (ns);
 	  error = clib_error_return (0, "unknown input `%U'",
 				     format_unformat_error, line_input);
 	  goto done;
@@ -242,9 +256,10 @@ lcp_default_netns_command_fn (vlib_main_t *vm, unformat_input_t *input,
   r = lcp_set_default_ns (ns);
 
   if (r)
-    return clib_error_return (0, "linux-cp set default netns failed (%d)", r);
+    error = clib_error_return (0, "linux-cp set default netns failed (%d)", r);
 
 done:
+  vec_free (ns);
   unformat_free (line_input);
 
   return error;
@@ -393,6 +408,58 @@ VLIB_CLI_COMMAND (lcp_ethertype_show_command, static) = {
   .function = lcp_ethertype_show_cmd,
 };
 
+static clib_error_t *
+lcp_osi_proto_enable_cmd (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  u32 proto = ~0;
+  int rv;
+
+  if (unformat (input, "0x%x", &proto) || unformat (input, "%u", &proto))
+    ;
+  else
+    return clib_error_return (0, "No OSI proto entered");
+
+  if (proto > 255)
+    return clib_error_return (0, "Invalid OSI proto");
+
+  rv = lcp_osi_proto_enable ((u8) proto);
+  if (rv)
+    return clib_error_return (0, "Failed to enable OSI proto (%d)", rv);
+
+  return 0;
+}
+
+VLIB_CLI_COMMAND (lcp_osi_proto_enable_command, static) = {
+  .path = "lcp osi-proto enable",
+  .short_help = "lcp osi-proto enable <proto_num>",
+  .function = lcp_osi_proto_enable_cmd,
+};
+
+static clib_error_t *
+lcp_osi_proto_show_cmd (vlib_main_t *vm, unformat_input_t *input, vlib_cli_command_t *cmd)
+{
+  u8 *proto, *protos = NULL;
+  clib_error_t *error = NULL;
+  int rv;
+
+  rv = lcp_osi_proto_get_enabled (&protos);
+  if (rv)
+    error = clib_error_return (0, "Failed to get enabled OSI protos (%d)", rv);
+  else
+    vec_foreach (proto, protos)
+      vlib_cli_output (vm, "0x%02x", *proto);
+
+  vec_free (protos);
+
+  return error;
+}
+
+VLIB_CLI_COMMAND (lcp_osi_proto_show_command, static) = {
+  .path = "show lcp osi-proto",
+  .short_help = "show lcp osi-proto",
+  .function = lcp_osi_proto_show_cmd,
+};
+
 clib_error_t *
 lcp_cli_init (vlib_main_t *vm)
 {
@@ -400,11 +467,3 @@ lcp_cli_init (vlib_main_t *vm)
 }
 
 VLIB_INIT_FUNCTION (lcp_cli_init);
-
-/*
- * fd.io coding-style-patch-verification: ON
- *
- * Local Variables:
- * eval: (c-set-style "gnu")
- * End:
- */

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -30,8 +31,11 @@ func TestVPPBuildUsesRegisteredImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if builder.build.Context != filepath.Join(root, "third_party", "vpp-patches") {
+	if builder.build.Context != filepath.Join(root, "third_party", "vpp-patches-v26.06") {
 		t.Fatalf("build sends unrelated checkout inputs: %#v", builder.build)
+	}
+	if !slices.Equal(builder.build.BuildArgs, []string{"VPP_PLUGINS=af_packet,linux-cp,policer,pppoe"}) {
+		t.Fatalf("build args = %v, want PPPoE lab VPP_PLUGINS", builder.build.BuildArgs)
 	}
 	if builder.build.Tag != ImageName {
 		t.Fatalf("build tag = %q, want registered image %q", builder.build.Tag, ImageName)

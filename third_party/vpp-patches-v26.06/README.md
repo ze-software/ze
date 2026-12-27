@@ -1,29 +1,44 @@
-# Patched VPP v26.06 for the real-VPP deployment run
+# Patched VPP v26.06
 
-This directory owns the retained diffs and the reproducible build recipe of the
-VPP image `./le test deployment vpp` boots. No copy of the VPP source tree is
-kept in Ze.
+This directory owns the retained diffs and reproducible build recipes of Ze's
+patched VPP **v26.06** builds (the deployment run image `./le test deployment vpp`,
+the PPPoE mechanism lab image, and API binding generation). No copy of the VPP
+source tree is kept in Ze.
 
 The base is FD.io VPP **v26.06**, commit
 `c3200b88dc46bd380f00a49ca3392a102cc1980b`, the release the deployment run
 measured before patch 0106 (as the upstream image `ligato/vpp-base:26.06-release`).
-The Dockerfile verifies the SHA256 of that commit's codeload archive before
-extraction, then applies every `*.patch` file here in the order of its number.
+The Dockerfiles verify the SHA256 of that commit's codeload archive before
+extraction, then apply the root `*.patch` files in lexical order, followed by
+the `ze/*.patch` files in lexical order, all with zero fuzz.
 `LICENSE` is copied verbatim from that VPP source commit and
-installed in the image at `/usr/share/doc/vpp/LICENSE`. The patches are released
-under that licence, Apache-2.0, so upstream can take them.
-
-It is a directory of its own, not a layer of `../vpp-patches/`: that series is
-pinned to VPP v25.10 for the PPPoE lab, and every file in its directory is part
-of the PPPoE image's cache key.
+installed in the image at `/usr/share/doc/vpp/LICENSE`. The VyOS patches retain
+their upstream copyright and attribution (`vyos/vyos-vpp-patches`, commit
+`9c48583794af21d9aca5406e5473a805d7904bd1`), adapted where needed to v26.06.
+Ze's patches are released under that licence, Apache-2.0, so upstream can take
+them.
 
 | Patch | Purpose |
 |-------|---------|
+| 0013 | Per-access-interface control mapping and address-independent session creation |
+| 0014 | Punt IPv6 router solicitations, router advertisements and DHCPv6 to the control plane |
+| 0018 | Register `policer-input` on `device-input`, `ip4-multicast`, and `ip6-multicast` in `src/plugins/policer/policer_node.c` alongside v26.06's existing `ip4-unicast` and `ip6-unicast` arcs |
+| 0025 | Remove the incorrect blanket PPPoE feature from the control interface |
+| 0031 | Dump the control/data interface bindings |
+| 0098 (Ze) | Provide seeded scalar CRC32C helpers for native targets without a CRC ISA, with a standalone `test_crc32c_scalar` C regression |
+| 0099 (Ze) | Validate logical Ethernet/VLAN/PPPoE and IPv6 control lengths before classification or tracing (`pppoe_frame_parse`) |
 | 0106 (Ze) | Judge unprotected inbound traffic against the interface's SPD, and pass what a policy-mode SA decrypted on a buffer mark |
 | 0107 (Ze) | Never ask a DPDK driver for an MTU above its maximum, and log a refused device configuration. The image built here does not compile it (below) |
 | 0108 (Ze) | Keep addresses, neighbors and routes when linux-cp cannot read the complete kernel state again, and repeat the read |
 | 0109 (Ze) | Match protocol and L4 ports on inbound BYPASS and DISCARD entries in priority order, classify RFC 3948 UDP 4500 packets, and exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl` |
 | 0110 (Ze) | Update the outer IPv4 header checksum with `outer->flags_and_fragment_offset` (not `outer->tos`) in `tunnel_encap_fixup_4o4_w_chksum` when copying the DF bit |
+| `ze/0100` (Ze) | Add a lab-only regression of control binding validation (`test pppoe cp-binding`), leaving the binding producer unchanged |
+| `ze/0101` (Ze) | Validate control binding software indices and refuse deletion unless both mappings identify the exact pair |
+| `ze/0102` (Ze) | Exercise the three receive lanes and control dispatch through the native graph (`test pppoe receive-bounds`) |
+| `ze/0103` (Ze) | Add native process/resource tokens and guard session, CP, interface, route, gate and policer mutations (`test pppoe ownership`); adapted for v26.06 `policer_plugin.so` symbol resolution (`vlib_get_plugin_symbol`) and `policer_input` RX arcs (`ip4-unicast`/`ip6-unicast`) |
+| `ze/0104` (Ze) | Number `pppoe_session_dump` replies from the plugin's message ID base, which upstream omits, so a client can decode them |
+| `ze/0105` (Ze) | Take a session's source MAC from its port's hardware, so a session on a VLAN sub-interface does not send from `00:00:00:00:00:00` |
+| `proof/missing-frame-metadata.diff` | Counterfactual mutation removing `pppoe_frame_parse`'s output assignment (applied only when `VPP_PROOF_VARIANT=missing-frame-metadata`) |
 
 ## What 0106 changes
 
@@ -148,6 +163,22 @@ With the patch, `ip_csum_update` receives `outer->flags_and_fragment_offset` as
 the new value so the outer IPv4 header checksum stays valid when DF is copied.
 
 ## Building and using it
+
+`Dockerfile` compiles the pinned v26.06 source with the root `*.patch` layer,
+enables `-DVPP_PPPOE_FRAME_TESTS=ON` and `-DVPP_BUILD_NATIVE_ONLY=ON`, checks
+that `build/bin/test_crc32c_scalar` exits zero with exact output
+`VPP CRC32C scalar helpers: 29 cases passed`, then applies `ze/*.patch` and
+incrementally rebuilds. `ARG VPP_PLUGINS=""` restricts built plugins when set
+(for example `af_packet,linux-cp,policer,pppoe`); when empty, CMake builds
+every plugin the installed libraries allow. `ARG VPP_PROOF_VARIANT=baseline`
+selects `baseline` or `missing-frame-metadata` (which applies
+`proof/missing-frame-metadata.diff`, checks the `MUTATION-APPLIED` marker, and
+rebuilds), and writes `/usr/share/doc/vpp/proof-variant`.
+
+`Dockerfile.api` applies the same two baseline patch layers (`*.patch` then
+`ze/*.patch`, excluding `proof/`) to the pinned source without compiling C and
+runs `src/tools/vppapigen/vppapigen.py` to emit JSON for `pppoe`, `feature`,
+`interface_types`, `ethernet_types`, `ip_types`, and `memclnt`.
 
 Run `./le build vpp deployment`. It builds the image as `ze-vpp-deployment`
 and keeps it in `le`'s persistent image cache, keyed by the Dockerfile, this

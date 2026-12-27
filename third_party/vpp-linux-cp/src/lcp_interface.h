@@ -1,17 +1,8 @@
 /*
+ * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2020 Cisco and/or its affiliates.
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at:
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
  */
+
 #ifndef __LCP_ITF_PAIR_H__
 #define __LCP_ITF_PAIR_H__
 
@@ -182,6 +173,12 @@ int lcp_auto_subint (void);
 void lcp_set_sync (u8 is_auto);
 int lcp_sync (void);
 
+/**
+ * sync address of unnumbered interfaces from VPP into LCP
+ */
+void lcp_set_sync_unnumbered (u8 is_sync);
+int lcp_sync_unnumbered (void);
+
 /* Set TAP and Linux host link state */
 void lcp_itf_set_link_state (const lcp_itf_pair_t *lip, u8 state);
 
@@ -210,13 +207,4 @@ int lcp_ethertype_enable (ethernet_type_t ethertype);
  * @param ethertypes_vec - pointer to a vector to store the list of ethertypes
  */
 int lcp_ethertype_get_enabled (ethernet_type_t **ethertypes_vec);
-
-/*
- * fd.io coding-style-patch-verification: ON
- *
- * Local Variables:
- * eval: (c-set-style "gnu")
- * End:
- */
-
 #endif

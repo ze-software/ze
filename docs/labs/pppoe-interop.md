@@ -130,10 +130,10 @@ passed again after restoration.
 
 ### VPP mechanism image
 
-`./le --name session build vpp run` builds the pinned, patched VPP image for
+`./le --name session build vpp run` builds the pinned, patched VPP v26.06 image for
 the PPPoE data-plane mechanism lab. Its recipe and patch provenance live in
-[`third_party/vpp-patches`](../../third_party/vpp-patches/README.md). The
-image includes the `af_packet`, Linux CP and PPPoE plugins, with one compile
+[`third_party/vpp-patches-v26.06`](../../third_party/vpp-patches-v26.06/README.md). The
+image includes the `af_packet`, Linux CP, `policer` and PPPoE plugins, with one compile
 worker for the small Docker VM. The answer names its immutable image ID.
 The optional `variant missing-frame-metadata` keyword builds a separate proof
 image that omits parsed metadata; the answer records its variant and immutable
@@ -934,7 +934,7 @@ input drops.
 
 After IPCP, `show ip fib 203.0.113.128/25` must hold one `ze-pppoe` source
 whose one path is `attached` to the session interface at `pref=1`, and the
-entry must not name `203.0.113.77` anywhere. VPP v25.10 `fib_path_create`
+entry must not name `203.0.113.77` anywhere. VPP v26.06 `fib_path_create`
 makes a path with a next hop `attached-nexthop`, so a route kept via the
 gateway fails both checks. The subscriber holds `203.0.113.129/32` on its
 loopback and returns traffic through its PPP link; the traffic host routes

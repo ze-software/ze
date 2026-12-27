@@ -1,4 +1,4 @@
-// Design: third_party/vpp-patches/README.md -- the native API generation action.
+// Design: third_party/vpp-patches-v26.06/README.md -- the native API generation action.
 // Related: api.go -- the bounded generation lifecycle and test process seam.
 package buildvpp
 

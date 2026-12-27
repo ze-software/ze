@@ -1,4 +1,4 @@
-// Design: third_party/vpp-patches/README.md -- generation from the patched API.
+// Design: third_party/vpp-patches-v26.06/README.md -- generation from the patched API.
 // Related: api_recipe.go -- pinned source inputs and canonical output ownership.
 package buildvpp
 

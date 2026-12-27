@@ -1,13 +1,13 @@
-# The VPP image `./le test deployment vpp` boots: FD.io VPP v26.06 built from
-# source with every plugin the installed libraries allow, plus Ze's patches
-# (README.md). No DPDK is installed, so the dpdk plugin that patch 0107 changes
-# is not compiled. Built only by `./le build vpp deployment`; the deployment run
-# loads it from the image cache and never builds it. Not Ze's appliance or DPDK
-# package.
+# Unified patched FD.io VPP v26.06 image for the deployment run and PPPoE
+# mechanism lab (README.md). No DPDK is installed, so the dpdk plugin that
+# patch 0107 changes is not compiled. Pass VPP_PLUGINS to restrict plugins
+# (e.g. af_packet,linux-cp,policer,pppoe); leave empty to build every plugin
+# the installed libraries allow. Not Ze's appliance or DPDK package.
 FROM ubuntu:24.04 AS build
 
 ARG VPP_COMMIT=c3200b88dc46bd380f00a49ca3392a102cc1980b
 ARG VPP_SHA256=ee226ca1336c69ebe8b1e14535bd09bcab3ab46fbf341a69fa57e16d340af305
+ARG VPP_PLUGINS=""
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -18,7 +18,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # One compile job per core of the Docker host, capped at one per 1.5 GiB of
-# available memory and never below one, as in ../vpp-patches/Dockerfile.
+# available memory and never below one: a two-GiB host builds serially, a
+# larger lab guest uses its cores. Every compile step below reads it.
 RUN printf '%s\n' '#!/bin/sh' \
     'awk -v cpus="$(nproc)" '"'"'/^MemAvailable:/ { j = int($2 / 1572864); if (j > cpus) j = cpus; if (j < 1) j = 1; print j }'"'"' /proc/meminfo' \
     > /usr/local/bin/vpp-build-jobs \
@@ -37,12 +38,41 @@ COPY *.patch /patches/
 # rejected hunk; fuzz is forbidden so changed upstream context is visible.
 RUN cat /patches/*.patch | patch --batch --forward --fuzz=0 -p1
 
-RUN cmake -S src -B build -G Ninja \
+RUN set -- -S src -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DCMAKE_INSTALL_LIBDIR=lib -DVPP_BUILD_NATIVE_ONLY=ON \
+    -DCMAKE_INSTALL_LIBDIR=lib -DVPP_PPPOE_FRAME_TESTS=ON \
+    -DVPP_BUILD_NATIVE_ONLY=ON; \
+    if [ -n "${VPP_PLUGINS}" ]; then set -- "$@" "-DVPP_PLUGINS=${VPP_PLUGINS}"; fi; \
+    cmake "$@" && cmake --build build --parallel "$(vpp-build-jobs)"
+
+# Keep the executable's failure status and require its complete success output.
+RUN crc_output="$(build/bin/test_crc32c_scalar 2>&1)" \
+    || { crc_status=$?; printf '%s\n' "$crc_output" >&2; exit "$crc_status"; }; \
+    printf '%s\n' "$crc_output"; \
+    test "$crc_output" = 'VPP CRC32C scalar helpers: 29 cases passed'
+
+# Lab API regressions follow the cached root-patch compile. Reconfiguration
+# reuses its configured options; the test patch does not change the producer.
+COPY ze/ /patches/ze/
+RUN cat /patches/ze/*.patch | patch --batch --forward --fuzz=0 -p1 \
+    && cmake -S src -B build \
     && cmake --build build --parallel "$(vpp-build-jobs)"
 
-RUN DESTDIR=/out cmake --install build
+COPY proof/ /proof/
+ARG VPP_PROOF_VARIANT=baseline
+RUN case "${VPP_PROOF_VARIANT}" in \
+      baseline) ;; \
+      missing-frame-metadata) \
+        patch --batch --forward --fuzz=0 -p1 < /proof/missing-frame-metadata.diff \
+        && test -s src/plugins/pppoe/pppoe_frame.h \
+        && grep -Fx '  (void) out; // MUTATION-APPLIED: proof-only missing-frame-metadata variant.' src/plugins/pppoe/pppoe_frame.h \
+        && cmake --build build --parallel "$(vpp-build-jobs)" ;; \
+      *) printf 'Unsupported VPP proof variant: %s\n' "${VPP_PROOF_VARIANT}" >&2; exit 2 ;; \
+    esac
+
+RUN DESTDIR=/out cmake --install build \
+    && mkdir -p /out/usr/share/doc/vpp \
+    && printf '%s\n' "${VPP_PROOF_VARIANT}" > /out/usr/share/doc/vpp/proof-variant
 
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive

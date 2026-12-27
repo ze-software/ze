@@ -1,16 +1,6 @@
 /*
+ * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2020 Cisco and/or its affiliates.
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at:
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
  */
 
 #include <sched.h>
@@ -19,8 +9,12 @@
 #include <sys/socket.h>
 #include <net/if.h>
 
+#include <vlib/unix/plugin.h>
+#include <vnet/api_errno.h>
+
 #include <plugins/linux-cp/lcp.h>
 #include <plugins/linux-cp/lcp_interface.h>
+#include <plugins/osi/osi.h>
 
 lcp_main_t lcp_main;
 
@@ -95,6 +89,26 @@ lcp_sync (void)
   lcp_main_t *lcpm = &lcp_main;
 
   return lcpm->lcp_sync;
+}
+
+void
+lcp_set_sync_unnumbered (u8 is_sync)
+{
+  lcp_main_t *lcpm = &lcp_main;
+
+  lcpm->lcp_sync_unnumbered = (is_sync != 0);
+
+  // If we set to 'on', do a one-off sync of LCP interfaces
+  if (is_sync)
+    lcp_itf_pair_sync_state_all ();
+}
+
+int
+lcp_sync_unnumbered (void)
+{
+  lcp_main_t *lcpm = &lcp_main;
+
+  return lcpm->lcp_sync_unnumbered;
 }
 
 void
@@ -183,10 +197,46 @@ lcp_get_default_num_queues (u8 is_tx)
   return lcpm->num_rx_queues ?: vlib_num_workers ();
 }
 
-/*
- * fd.io coding-style-patch-verification: ON
- *
- * Local Variables:
- * eval: (c-set-style "gnu")
- * End:
- */
+typedef int (*osi_reg_fn) (osi_protocol_t protocol, u32 node_index);
+static osi_reg_fn osi_reg_p = NULL;
+
+int
+lcp_osi_proto_enable (u8 proto)
+{
+  lcp_main_t *lcpm = &lcp_main;
+
+  /* don't do anything if it's already enabled */
+  if (clib_bitmap_get (lcpm->osi_protos_enabled, proto))
+    return 0;
+
+  if (!osi_reg_p)
+    osi_reg_p = vlib_get_plugin_symbol ("osi_plugin.so", "osi_register_input_protocol");
+  if (!osi_reg_p)
+    return VNET_API_ERROR_FEATURE_DISABLED;
+
+  vlib_main_t *vm = vlib_get_main ();
+  vlib_node_t *lcp_punt_xc_node = vlib_get_node_by_name (vm, (u8 *) "linux-cp-punt-xc");
+  if (!lcp_punt_xc_node)
+    return VNET_API_ERROR_UNIMPLEMENTED;
+
+  int rv = osi_reg_p ((osi_protocol_t) proto, lcp_punt_xc_node->index);
+  if (!rv)
+    lcpm->osi_protos_enabled = clib_bitmap_set (lcpm->osi_protos_enabled, proto, 1);
+
+  return rv;
+}
+
+int
+lcp_osi_proto_get_enabled (u8 **protos)
+{
+  lcp_main_t *lcpm = &lcp_main;
+  uword i;
+
+  if (!protos)
+    return VNET_API_ERROR_INVALID_ARGUMENT;
+
+  clib_bitmap_foreach (i, lcpm->osi_protos_enabled)
+    vec_add1 (*protos, i);
+
+  return 0;
+}

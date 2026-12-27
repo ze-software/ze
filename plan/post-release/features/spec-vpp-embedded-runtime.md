@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Only the VPP bundle, the VPP v26.06 port and the appliance image carrying VPP move; the versioned install, launcher, release version form and tarball layout are Ze's own packaging and stay release work in `spec-release-build` (closed in a5bc224794). Earlier release reason: Owner decision (2026-11-19, carrier changed 2026-11-28): VPP on the appliance is owed for the first release. Today an appliance whose config selects the VPP backend has no VPP program to start, so the release artifact cannot do what its VPP configuration asks. |
 | RFC gaps | - |
 | Depends | `spec-release-build` (closed in a5bc224794) (phase 6 only: AC-24 to AC-26 add the VPP parts to the release build and the versioned install it lays out) |
-| Phase | - |
+| Phase | 1/8 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

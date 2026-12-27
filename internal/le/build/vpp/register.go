@@ -29,7 +29,7 @@ var newImageBuilder = func() imageBuilder { return interoplab.NewBuildToolDocker
 var actions = leaction.New(area, leaction.Action{
 	Verb: "run", Heavy: true, Writes: true,
 	Summary: "build the patched VPP PPPoE lab image",
-	Why:     "Build the pinned VPP source with retained PPPoE patches for the lab. The image includes af_packet, Linux CP and PPPoE, and is not an appliance or DPDK package.",
+	Why:     "Build VPP v26.06 from source with the patches in third_party/vpp-patches-v26.06. The image includes af_packet, Linux CP, policer and PPPoE, and is not an appliance or DPDK package.",
 	Parameters: []leaction.Parameter{{Keyword: variantKeyword, Kind: leaction.KindEnum,
 		Value: "name", Values: []string{baselineVariantName, metadataVariantName},
 		ValueHelp: map[string]string{

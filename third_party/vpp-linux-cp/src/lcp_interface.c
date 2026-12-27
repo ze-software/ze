@@ -1,16 +1,6 @@
 /*
+ * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2020 Cisco and/or its affiliates.
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at:
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
  */
 
 #define _GNU_SOURCE
@@ -33,8 +23,7 @@
 #include <vnet/adj/adj_mcast.h>
 #include <vnet/udp/udp.h>
 #include <vnet/tcp/tcp.h>
-#include <vnet/devices/tap/tap.h>
-#include <vnet/devices/virtio/virtio.h>
+#include <tap/tap.h>
 #include <vnet/devices/netlink.h>
 #include <vlibapi/api_helper_macros.h>
 #include <vnet/ipsec/ipsec_punt.h>
@@ -134,6 +123,7 @@ lcp_itf_pair_show (u32 phy_sw_if_index)
   vlib_cli_output (vm, "lcp lcp-auto-subint %s\n",
 		   lcp_auto_subint () ? "on" : "off");
   vlib_cli_output (vm, "lcp lcp-sync %s\n", lcp_sync () ? "on" : "off");
+  vlib_cli_output (vm, "lcp lcp-sync-unnumbered %s\n", lcp_sync_unnumbered () ? "on" : "off");
   vlib_cli_output (vm, "lcp del-static-on-link-down %s\n",
 		   lcp_get_del_static_on_link_down () ? "on" : "off");
   vlib_cli_output (vm, "lcp del-dynamic-on-link-down %s\n",
@@ -275,7 +265,9 @@ lcp_itf_pair_add (u32 host_sw_if_index, u32 phy_sw_if_index, u8 *host_name,
   lip_db_by_phy[phy_sw_if_index] = lipi;
   lip_db_by_host[host_sw_if_index] = lipi;
 
-  if (clib_strcmp ((char *) ns, (char *) lcp_get_default_ns ()) == 0)
+  u8 *default_ns = lcp_get_default_ns ();
+  if ((ns == NULL && default_ns == NULL) ||
+      (ns && default_ns && clib_strcmp ((char *) ns, (char *) default_ns) == 0))
     {
       hash_set (lip_db_by_vif, host_index, lipi);
     }
@@ -655,6 +647,7 @@ lcp_validate_if_name (u8 *name)
 void
 lcp_itf_set_link_state (const lcp_itf_pair_t *lip, u8 state)
 {
+  clib_error_t *error;
   int curr_ns_fd, vif_ns_fd;
 
   if (!lip)
@@ -672,7 +665,11 @@ lcp_itf_set_link_state (const lcp_itf_pair_t *lip, u8 state)
 
   /* Set the same link state on the netlink interface
    */
-  vnet_netlink_set_link_state (lip->lip_vif_index, state);
+  if ((error = vnet_netlink_set_link_state (lip->lip_vif_index, state)) != NULL)
+    {
+      clib_warning ("%U", format_clib_error, error);
+      clib_error_free (error);
+    }
 
   if (vif_ns_fd != -1)
     close (vif_ns_fd);
@@ -694,6 +691,7 @@ lcp_itf_set_interface_addr (const lcp_itf_pair_t *lip)
   ip_lookup_main_t *lm4 = &im4->lookup_main;
   ip_lookup_main_t *lm6 = &im6->lookup_main;
   ip_interface_address_t *ia = 0;
+  clib_error_t *error;
   int vif_ns_fd = -1;
   int curr_ns_fd = -1;
 
@@ -715,7 +713,11 @@ lcp_itf_set_interface_addr (const lcp_itf_pair_t *lip)
       LCP_ITF_PAIR_NOTICE ("set_interface_addr: %U add ip4 %U/%d",
 			   format_lcp_itf_pair, lip, format_ip4_address, r4,
 			   ia->address_length);
-      vnet_netlink_add_ip4_addr (lip->lip_vif_index, r4, ia->address_length);
+      if ((error = vnet_netlink_add_ip4_addr (lip->lip_vif_index, r4, ia->address_length)) != NULL)
+	{
+	  clib_warning ("%U", format_clib_error, error);
+	  clib_error_free (error);
+	}
     }));
 
   /* Sync any IP6 addressing info into LCP */
@@ -725,7 +727,11 @@ lcp_itf_set_interface_addr (const lcp_itf_pair_t *lip)
       LCP_ITF_PAIR_NOTICE ("set_interface_addr: %U add ip6 %U/%d",
 			   format_lcp_itf_pair, lip, format_ip6_address, r6,
 			   ia->address_length);
-      vnet_netlink_add_ip6_addr (lip->lip_vif_index, r6, ia->address_length);
+      if ((error = vnet_netlink_add_ip6_addr (lip->lip_vif_index, r6, ia->address_length)) != NULL)
+	{
+	  clib_warning ("%U", format_clib_error, error);
+	  clib_error_free (error);
+	}
     }));
 
   if (vif_ns_fd != -1)
@@ -1023,16 +1029,13 @@ lcp_itf_pair_create (u32 phy_sw_if_index, u8 *host_if_name,
 	.rx_ring_sz = 256,
 	.tx_ring_sz = 256,
 	.host_if_name = host_if_name,
-	.host_namespace = 0,
-	.rv = 0,
-	.error = NULL,
+	.tap_flags = host_if_type == LCP_ITF_HOST_TUN ? TAP_FLAG_TUN : 0,
       };
       ethernet_interface_t *ei;
       u32 host_sw_mtu_size;
 
-      if (host_if_type == LCP_ITF_HOST_TUN)
-	args.tap_flags |= TAP_FLAG_TUN;
-      else
+      /* align with public TAP flag bit for TUN */
+      if (host_if_type != LCP_ITF_HOST_TUN)
 	{
 	  ei = pool_elt_at_index (ethernet_main.interfaces, hw->hw_instance);
 	  mac_address_copy (&args.host_mac_addr, &ei->address.mac);
@@ -1071,25 +1074,19 @@ lcp_itf_pair_create (u32 phy_sw_if_index, u8 *host_if_name,
       vnet_sw_interface_set_mtu (vnm, args.sw_if_index, host_sw_mtu_size);
 
       /*
-       * get the hw and ethernet of the tap
-       */
-      hw = vnet_get_sup_hw_interface (vnm, args.sw_if_index);
-      virtio_main_t *mm = &virtio_main;
-      virtio_if_t *vif = pool_elt_at_index (mm->interfaces, hw->dev_instance);
-
-      /*
        * Leave the TAP permanently up on the VPP side.
        * This TAP will be shared by many sub-interface.
        * Therefore we can't use it to manage admin state.
        * force the tap in promiscuous mode.
        */
+      hw = vnet_get_sup_hw_interface (vnm, args.sw_if_index);
+      vif_index = tap_get_ifindex (vm, args.sw_if_index);
+
       if (host_if_type == LCP_ITF_HOST_TAP)
 	{
 	  ei = pool_elt_at_index (ethernet_main.interfaces, hw->hw_instance);
 	  ei->flags |= ETHERNET_INTERFACE_FLAG_STATUS_L3;
 	}
-
-      vif_index = vif->ifindex;
       host_sw_if_index = args.sw_if_index;
     }
 
@@ -1298,17 +1295,11 @@ lcp_interface_init (vlib_main_t *vm)
 
   lcp_itf_pair_logger = vlib_log_register_class ("linux-cp", "itf");
 
+  lcp_main.lcp_sync_unnumbered = 1;
+
   return NULL;
 }
 
 VLIB_INIT_FUNCTION (lcp_interface_init) = {
   .runs_after = VLIB_INITS ("vnet_interface_init", "tcp_init", "udp_init"),
 };
-
-/*
- * fd.io coding-style-patch-verification: ON
- *
- * Local Variables:
- * eval: (c-set-style "gnu")
- * End:
- */

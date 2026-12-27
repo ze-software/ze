@@ -235,7 +235,7 @@ func productHostRoute(output, address, name string) error {
 // by that source's four-space path-list and six-space path headers. Only an
 // attached interface on that exact source's path counts; the later forwarding
 // DPO and another source's paths cannot supply the missing association.
-// VPP v25.10 format_fib_path prints the path type name ("attached",
+// VPP v26.06 format_fib_path prints the path type name ("attached",
 // "attached-nexthop") and the configured preference on the path header, then
 // the interface alone on the next line for an attached path, or the next hop
 // and the interface for an attached next hop.

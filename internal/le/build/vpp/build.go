@@ -1,7 +1,7 @@
 // Design: docs/labs/pppoe-interop.md -- reproducible VPP image for PPPoE lab proofs.
 // Related: register.go -- the native action and shared image declaration.
-// Upstream: https://github.com/FDio/vpp/tree/v25.10; the lab builds the
-// retained VyOS changes documented in third_party/vpp-patches/README.md.
+// Upstream: https://github.com/FDio/vpp/tree/v26.06; the lab builds the
+// retained changes documented in third_party/vpp-patches-v26.06/README.md.
 package buildvpp
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -62,10 +63,11 @@ func buildImage(ctx context.Context, root string, variant proofVariant, builder 
 }
 
 func imageRecipe(context interoplab.ImageContext) interoplab.ImageBuild {
-	directory := filepath.Join(context.Root, "third_party", "vpp-patches")
+	directory := filepath.Join(context.Root, "third_party", "vpp-patches-v26.06")
 	return interoplab.ImageBuild{
 		Name: ImageName, Tag: ImageName,
 		Dockerfile: filepath.Join(directory, "Dockerfile"), Context: directory,
+		BuildArgs: []string{"VPP_PLUGINS=af_packet,linux-cp,policer,pppoe"},
 		// Suite callers need the compiler diagnostics the build action retains.
 		Progress: os.Stderr,
 		// The recipe sizes its compile jobs to the Docker host's cores and
@@ -88,6 +90,6 @@ func metadataImageRecipe(context interoplab.ImageContext) interoplab.ImageBuild 
 	build := imageRecipe(context)
 	build.Name = MetadataImageName
 	build.Tag = MetadataImageName
-	build.BuildArgs = []string{proofBuildArgument + "=" + metadataVariantName}
+	build.BuildArgs = append(slices.Clone(build.BuildArgs), proofBuildArgument+"="+metadataVariantName)
 	return build
 }

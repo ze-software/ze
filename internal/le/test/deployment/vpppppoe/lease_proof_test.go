@@ -100,7 +100,7 @@ func TestMechanismProofRetainsBaselineAcrossStages(t *testing.T) {
 			} else if report.Code == 0 {
 				t.Error("failed stage counted as a successful proof")
 			}
-			if builder.recipe.Dockerfile != filepath.Join(root, "third_party", "vpp-patches", "Dockerfile") {
+			if builder.recipe.Dockerfile != filepath.Join(root, "third_party", "vpp-patches-v26.06", "Dockerfile") {
 				t.Errorf("baseline did not use the registered source recipe: %#v", builder.recipe)
 			}
 		})

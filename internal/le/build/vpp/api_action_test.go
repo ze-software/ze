@@ -1,4 +1,4 @@
-// Design: third_party/vpp-patches/README.md -- the registered generation entry.
+// Design: third_party/vpp-patches-v26.06/README.md -- the registered generation entry.
 // VALIDATES: the actual action table reaches generation and preserves its
 // structured answer, with dependencies replaced only inside a child process.
 package buildvpp

@@ -1,4 +1,4 @@
-// Design: third_party/vpp-patches/README.md -- generate both APIs from one pin.
+// Design: third_party/vpp-patches-v26.06/README.md -- generate both APIs from one pin.
 // VALIDATES: Feature bindings share the bounded generator and ownership rules.
 package buildvpp
 

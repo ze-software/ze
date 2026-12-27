@@ -18,7 +18,10 @@ func TestVPPDeploymentBuildUsesItsRegisteredImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := filepath.Join(root, "third_party", "vpp-patches-v26.06"); builder.build.Context != want {
-		t.Fatalf("build context = %q, want %q: the v25.10 PPPoE series must not be its input", builder.build.Context, want)
+		t.Fatalf("build context = %q, want %q: must build from third_party/vpp-patches-v26.06", builder.build.Context, want)
+	}
+	if len(builder.build.BuildArgs) != 0 {
+		t.Fatalf("deployment build args = %v, want empty so all plugins build", builder.build.BuildArgs)
 	}
 	if builder.build.Tag != DeploymentImageName {
 		t.Fatalf("build tag = %q, want %q, the tag the deployment run boots", builder.build.Tag, DeploymentImageName)

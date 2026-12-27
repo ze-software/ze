@@ -1,4 +1,4 @@
-// Design: third_party/vpp-patches/README.md -- publish only generated API files.
+// Design: third_party/vpp-patches-v26.06/README.md -- publish only generated API files.
 // Related: api.go -- the complete generator must succeed before publication.
 package buildvpp
 

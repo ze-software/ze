@@ -1,17 +1,8 @@
 /*
+ * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2020 Cisco and/or its affiliates.
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at:
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
  */
+
 #ifndef __LCP_H__
 #define __LCP_H__
 
@@ -26,6 +17,7 @@ typedef struct lcp_main_s
   int default_ns_fd;
   u8 lcp_auto_subint; /* Automatically create/delete LCP sub-interfaces */
   u8 lcp_sync;	      /* Automatically sync VPP changes to LCP */
+  u8 lcp_sync_unnumbered;      /* Automatically sync unnumbered interfaces to LCP */
   u8 del_static_on_link_down;  /* Delete static routes when link goes down */
   u8 del_dynamic_on_link_down; /* Delete dynamic routes when link goes down */
   u16 num_rx_queues;
@@ -33,6 +25,7 @@ typedef struct lcp_main_s
   u8 test_mode;	      /* Set when Unit testing */
   u8 netlink_processing_active; /* Set while a batch of Netlink messages are
 				   being processed */
+  uword *osi_protos_enabled;	/* bitmap of OSI protos passed through */
 } lcp_main_t;
 
 extern lcp_main_t lcp_main;
@@ -69,12 +62,14 @@ u8 lcp_get_netlink_processing_active (void);
 void lcp_set_default_num_queues (u16 num_queues, u8 is_tx);
 u16 lcp_get_default_num_queues (u8 is_tx);
 
-#endif
-
-/*
- * fd.io coding-style-patch-verification: ON
- *
- * Local Variables:
- * eval: (c-set-style "gnu")
- * End:
+/**
+ * Enable an OSI protocol for passthrough by linux-cp-punt-xc
  */
+int lcp_osi_proto_enable (u8 proto);
+
+/**
+ * Retrieve vec of OSI protos enabled for passthrough
+ */
+int lcp_osi_proto_get_enabled (u8 **protos);
+
+#endif
