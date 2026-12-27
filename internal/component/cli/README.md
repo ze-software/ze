@@ -31,7 +31,7 @@ Owns Ze's interactive terminal UI and YANG-driven configuration editor (`Model`,
 |---------|----------------|
 | `.` | Interactive TUI `Model`, YANG config `Editor`, candidate diff/draft/resume/history, schema and command completer, views, and transcript recording |
 | `client` | `ze cli` client entrypoint, local-data routing, streaming answer printing, verb-tree merging, and completion injection |
-| `contract` | Editor-neutral commit grammar, conflict, lifecycle, and option types shared by the TUI and web editors without `web` importing `cli` |
+| `contract` | Editor-neutral commit grammar, conflict, lifecycle, and option types shared by the TUI, web, and API editors without `web` or `api` importing `cli` |
 | `menu` | Drill-down interactive terminal menu and value prompt shared by `ze` and `le` |
 | `sshclient` | SSH exec and interactive terminal client, host-key handling, reachability probing, and streaming answer reader |
 | `testing` | Headless `.ci` editor test runner, parser, input driver, expectation checker, and simulated daemon fixture |

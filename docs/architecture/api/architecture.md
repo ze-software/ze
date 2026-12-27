@@ -2401,6 +2401,51 @@ session.initialSyncEOROwed.Store(false)
 
 ---
 
+## API Config Session Delta Commits
+
+`api.ConfigSessionManager` orchestrates configuration editing sessions shared by
+REST (`/api/v1/config/sessions`), gRPC (`ZeConfigService`), and gNMI
+(`Server.Set`). Opening a session (`ConfigSessionManager.Enter`) switches the
+underlying `*cli.Editor` into in-memory delta-tracking mode
+(`Editor.EnableDeltaTracking`), which snapshots the opening committed tree and
+records leaf edits, deletions, leaf-list member operations, and structural
+operations in memory without writing `.change.<user>` files on disk (keeping
+`aaa.ReservedSharedAPIUsername` safe and avoiding filesystem session-ID
+collisions or abandoned-draft deadlocks).
+
+At commit (`ConfigSessionManager.Commit`), work is serialized inside
+`confirm.WriteOutside` (or `ConfigSessionManager.commitMu` when no confirm
+window is installed). Inside that critical section, `Editor.StageDeltaCandidate`
+(stored mode) or `Editor.CommitDelta` (storeless mode) reloads the latest
+committed configuration, checks STALE committed overlaps against the session's
+recorded delta (ignoring uncommitted interactive drafts and never allowing
+`Origin.Force` to bypass stale conflicts), masks conflicting values fail-closed
+through `config.DisplayValueAtPath`, and returns `*contract.ConflictError`
+(wrapped into `*api.ConfigConflictError`) without staging anything when an
+overlap exists. When edits are disjoint, the editor replays the delta onto the
+latest committed tree, runs `RejectMaskedSecretLeaves`, password hashing, the
+caller's `validate(latestCommitted, mergedCandidate)` hook, and
+`sourceaccess.CheckCommitLockout` against the actual merged candidate before
+staging. `ConfigSessionManager.commitSession` invokes `onCommitWithOrigin` ahead
+of `onCommit` and calls `Editor.ClearCandidate` on reload failure from either
+hook so no dangling staged candidate pointer remains.
+
+Each transport maps `*api.ConfigConflictError` to its native conflict contract:
+REST `writeSessionError` answers HTTP `409 Conflict` with JSON `status`, a
+3-part operator `error`, and a kebab-case `conflicts` array (keeping the session
+open); gRPC `sessionStatusError` answers `codes.Aborted` with a 3-part operator
+error (keeping the session open); and gNMI `Server.Set` answers `codes.Aborted`
+with a 3-part operator error directing `Get` + retry `Set` while its deferred
+`discardSession` cleans up the ephemeral session.
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager, ConfigEditor, ConfigConflictError, ConfigConflictItem, ConfigSessionManager.Enter, ConfigSessionManager.Commit, ConfigSessionManager.commitSession -->
+<!-- source: internal/component/cli/editor_delta.go -- Editor.EnableDeltaTracking, Editor.StageDeltaCandidate, Editor.CommitDelta, Editor.ClearCandidate -->
+<!-- source: internal/component/cli/editor_delta_conflicts.go -- deltaStaleConflicts -->
+<!-- source: internal/component/cli/editor_delta_record.go -- deltaSet, deltaDelete -->
+<!-- source: internal/component/cli/contract/contract.go -- Conflict, ConflictError, ConflictStale -->
+<!-- source: internal/component/api/rest/server.go -- RESTServer.handleConfigCommit, writeSessionError, configConflictResponse -->
+<!-- source: internal/component/api/grpc/server.go -- zeConfigServiceImpl.CommitSession, sessionStatusError -->
+<!-- source: internal/component/gnmi/set.go -- Server.Set, discardSession -->
+
 ## gNMI Transport
 
 Ze implements a gNMI (gRPC Network Management Interface) server as an independent component (`internal/component/gnmi/`). gNMI provides industry-standard YANG-modeled device management, making Ze addressable by the same tooling used for Cisco, Juniper, and Arista devices (gnmic, Ansible, controllers).
@@ -2410,8 +2455,8 @@ The gNMI transport is default-on but compile-out-able behind `ze_gnmi`. The hub 
 <!-- source: cmd/ze/hub/gnmi_infra.go -- gnmiBuild, gnmiReloadNotify -->
 <!-- source: internal/component/plugin/all/all_ze_gnmi.go -- gated gNMI imports -->
 
-The gNMI server runs on a separate port (default 9339) with independent TLS and auth configuration. It supports Capabilities, Get, Set, and Subscribe (ONCE + STREAM) RPCs. REST, gRPC, and gNMI all pass path words through `ConfigSessionManager.SetSegments`/`DeleteSegments` to preserve IP addresses in list keys (the former dot-separated `splitPath` was removed because it broke on addresses). An update the session refuses (a list key outside its type, a path the schema does not hold, or a set on the name of a list or plain container) ends the Set with `InvalidArgument`, its message the operator error unchanged so its fix stays the last line (`updateRefusal`); a value refusal surfaces at commit, through the validation hook REST and gRPC share (`ValidateContent`), as `Aborted` (`commit: config validation failed: ...`). The refusal's shape is "Value refusals" in `docs/architecture/config/yang-config-design.md`.
-<!-- source: internal/component/gnmi/set.go -- applyUpdate, updateRefusal -->
+The gNMI server runs on a separate port (default 9339) with independent TLS and auth configuration. It supports Capabilities, Get, Set, and Subscribe (ONCE + STREAM) RPCs. REST, gRPC, and gNMI all pass path words through `ConfigSessionManager.SetSegments`/`DeleteSegments` to preserve IP addresses in list keys (the former dot-separated `splitPath` was removed because it broke on addresses). An update the session refuses (a list key outside its type, a path the schema does not hold, or a set on the name of a list or plain container) ends the Set with `InvalidArgument`, its message the operator error unchanged so its fix stays the last line (`updateRefusal`); a value refusal surfaces at commit, through the validation hook REST and gRPC share (`ValidateContent`), as `Aborted` (`commit: config validation failed: ...`); and a stale concurrent overlap surfaces as `Aborted` with a 3-part operator error while discarding the ephemeral session. The refusal's shape is "Value refusals" in `docs/architecture/config/yang-config-design.md`.
+<!-- source: internal/component/gnmi/set.go -- Server.Set, applyUpdate, updateRefusal, discardSession -->
 
 Configuration is YANG-modeled under `environment { gnmi { enabled; auth-mode; secret; tls { cert; key; } server <name> { ip; port; network-instance; } } }` with env var overrides (`ze.gnmi.enabled`, `ze.gnmi.listen`, `ze.gnmi.auth-mode`, `ze.gnmi.secret`, `ze.gnmi.tls.cert`, `ze.gnmi.tls.key`). The shared-secret leaf is `secret` with no `token` alias. `Server.Serve` opens every configured `server` entry (each in its declared `network-instance`, defaulting to `default`) via `vrffollow.Listen`/`vrfnet.Listen`, and `Server.Reconfigure` adds, moves, or closes listeners live on reload (an empty endpoint list closes every open listener while keeping the server alive so re-enabling or rollback reopens them). `auth-mode` selects one of two modes (default `user`):
 

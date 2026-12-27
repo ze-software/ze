@@ -1,0 +1,81 @@
+# Test: REST config sessions auto-merge disjoint deltas and refuse overlapping stale deltas with HTTP 409 Conflict
+# Question: Does the full wired production stack (RESTServer -> api.ConfigSessionManager -> *cli.Editor -> zefs storage -> live daemon reload) auto-merge disjoint concurrent REST sessions and refuse overlapping REST sessions (even with force=true) with HTTP 409 Conflict and structured conflicts JSON while preserving prior commits and keeping the refused session open?
+# Why a unit test cannot decide this: Unit tests mock either storage/reload or the HTTP/hub wiring; only a live daemon with disk zefs storage and REST API proves end-to-end revision history, candidate cleanup, running-config reload, and 409 refusal semantics together.
+# VALIDATES: AC-1, AC-2, AC-12, AC-14 (spec-api-config-session-commit-conflicts) -- disjoint REST deltas merge onto the latest committed config, while overlapping stale REST deltas return HTTP 409 Conflict with structured conflicts JSON even with {"force":true}, leave the refused session open for diff/discard, and create no extra config revision.
+# PREVENTS: API config sessions committing whole snapshots that silently overwrite concurrent commits, or force=true bypassing stale conflicts.
+
+option=storage:value=disk
+option=timeout:value=45s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+
+tmpfs=api-config-session-conflict.conf:terminator=EOF_CONF
+bus {
+    endpoint conflict-driver {
+        external {
+            run "le test fixture plugin/api-config-session-conflict $PORT2";
+        }
+        encoding json;
+    }
+}
+
+environment {
+    api-server {
+        token "secret";
+        rest {
+            enabled true;
+            server main {
+                ip 127.0.0.1;
+                port $PORT2;
+            }
+        }
+    }
+}
+
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 1
+        }
+    }
+    peer peer1 {
+        connection {
+            remote {
+                ip 127.0.0.1
+            }
+            local {
+                ip 127.0.0.1
+                accept false
+            }
+        }
+        session {
+            asn {
+                remote 1
+            }
+            router-id 1.2.3.4
+            family {
+                ipv4/unicast { prefix { maximum 10000; } }
+            }
+        }
+        behavior {
+            group-updates disable
+        }
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze start api-config-session-conflict.conf:timeout=45s
+expect=exit:code=0
+expect=file:path=conflict.ok:contains=OK: disjoint REST delta merged and overlapping REST delta refused with 409
+expect=key:path=meta/config/api-config-session-conflict.conf/active:exists=true
+expect=key:path=meta/config/api-config-session-conflict.conf/candidate:absent=true
+expect=file:path=api-config-session-conflict.conf:contains=router-id 10.0.0.2
+expect=file:path=api-config-session-conflict.conf:contains=description winner-from-c
+expect=file:path=api-config-session-conflict.conf:not-contains=stale-from-d
+expect=key:glob=file/[0-9]*/api-config-session-conflict.conf:count=4

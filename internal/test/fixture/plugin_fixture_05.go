@@ -801,7 +801,7 @@ func p05ConcurrentConfigCommit(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("REST port %q: %w", args[0], err)
 	}
-	for _, marker := range []string{"verify.started", "verify.finished", "verify.overlap", "concurrent.ok"} {
+	for _, marker := range []string{"verify.started", "verify.finished", "verify.second", "verify.overlap", "concurrent.ok"} {
 		if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove stale %s: %w", marker, err)
 		}
@@ -815,9 +815,19 @@ func p05ConcurrentConfigCommit(ctx context.Context, args []string) error {
 		return err
 	}
 	defer plugin.Close() //nolint:errcheck // fixture teardown
+	const (
+		firstRouterID     = "10.0.0.2"
+		secondDescription = "second-queued-commit"
+	)
 	plugin.OnConfigVerify(func(sections []sdk.ConfigSection) error {
 		for _, section := range sections {
-			if section.Root == namespaceBGP && strings.Contains(section.Data, "10.0.0.2") {
+			if section.Root != namespaceBGP {
+				continue
+			}
+			hasFirst := strings.Contains(section.Data, firstRouterID)
+			hasSecond := strings.Contains(section.Data, secondDescription)
+			// Commit 1 carries only the first edit (10.0.0.2 without second-queued-commit).
+			if hasFirst && !hasSecond {
 				if err := os.WriteFile("verify.started", []byte("started\n"), 0o600); err != nil {
 					return err
 				}
@@ -832,13 +842,21 @@ func p05ConcurrentConfigCommit(ctx context.Context, args []string) error {
 					return err
 				}
 			}
-			// The second commit waits its turn: its verify MUST NOT start
-			// while the first commit's verify is still running.
-			if section.Root == namespaceBGP && strings.Contains(section.Data, "10.0.0.3") {
+			// Commit 2 waits its turn: its verify MUST NOT start before Commit 1's
+			// verify finishes, and its merged BGP section MUST include Commit 1's edit.
+			if hasSecond {
 				if _, err := os.Stat("verify.finished"); err != nil {
 					if writeErr := os.WriteFile("verify.overlap", []byte("second verify began before the first ended\n"), 0o600); writeErr != nil {
 						return writeErr
 					}
+				}
+				if !hasFirst {
+					if writeErr := os.WriteFile("verify.overlap", []byte("second verify did not carry merged first commit (arrival order violated)\n"), 0o600); writeErr != nil {
+						return writeErr
+					}
+				}
+				if err := os.WriteFile("verify.second", []byte("verified\n"), 0o600); err != nil {
+					return err
 				}
 			}
 		}
@@ -925,7 +943,7 @@ func p05DriveRESTCommits(ctx context.Context, port int) error {
 	}) {
 		return errors.New("REST API did not respond")
 	}
-	createSession := func(value string) (string, error) {
+	createSession := func(path []string, value string) (string, error) {
 		created, status, text, err := client.request(ctx, http.MethodPost, "/config/sessions", nil)
 		if err != nil || status >= 400 {
 			return "", fmt.Errorf("create session status=%d body=%s: %w", status, text, err)
@@ -934,17 +952,17 @@ func p05DriveRESTCommits(ctx context.Context, port int) error {
 		if sessionID == "" {
 			return "", fmt.Errorf("create session response=%v", created)
 		}
-		_, status, text, err = client.request(ctx, http.MethodPut, "/config/sessions/"+sessionID, map[string]any{fieldPath: []string{namespaceBGP, fieldRouterID}, fieldValue: value})
+		_, status, text, err = client.request(ctx, http.MethodPut, "/config/sessions/"+sessionID, map[string]any{fieldPath: path, fieldValue: value})
 		if err != nil || status >= 400 {
 			return "", fmt.Errorf("edit session status=%d body=%s: %w", status, text, err)
 		}
 		return sessionID, nil
 	}
-	first, err := createSession("10.0.0.2")
+	first, err := createSession([]string{namespaceBGP, fieldRouterID}, "10.0.0.2")
 	if err != nil {
 		return err
 	}
-	second, err := createSession("10.0.0.3")
+	second, err := createSession([]string{namespaceBGP, "peer", "peer1", "description"}, "second-queued-commit")
 	if err != nil {
 		return err
 	}
@@ -992,17 +1010,21 @@ func p05DriveRESTCommits(ctx context.Context, port int) error {
 	if overlap, err := os.ReadFile("verify.overlap"); err == nil {
 		return fmt.Errorf("commits overlapped: %s", overlap)
 	}
-	// Arrival order: the first commit applied 10.0.0.2, then the second
-	// applied its own candidate, 10.0.0.3, over it.
+	if _, err := os.Stat("verify.second"); err != nil {
+		return fmt.Errorf("second commit never entered config verify: %w", err)
+	}
+	// Arrival order with delta merge: the first commit applied router-id 10.0.0.2,
+	// then the second commit waited its turn and merged description second-queued-commit
+	// onto it so both changes survive in the active config.
 	active, err := os.ReadFile("concurrent-config-commit.conf")
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(string(active), "router-id 10.0.0.3") {
-		return fmt.Errorf("active config after queued commits was not the second commit's:\n%s", active)
+	if !strings.Contains(string(active), "router-id 10.0.0.2") {
+		return fmt.Errorf("active config after queued commits lost first commit's router-id:\n%s", active)
 	}
-	if strings.Contains(string(active), "router-id 10.0.0.2") {
-		return fmt.Errorf("active config after queued commits was not the second commit's:\n%s", active)
+	if !strings.Contains(string(active), "description second-queued-commit") {
+		return fmt.Errorf("active config after queued commits lost second commit's description:\n%s", active)
 	}
 	const marker = "OK: concurrent commits applied one after the other, in order\n"
 	if err := os.WriteFile("concurrent.ok", []byte(marker), 0o600); err != nil {

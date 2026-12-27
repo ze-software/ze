@@ -73,7 +73,7 @@ expect=exit:code=0
 expect=file:path=concurrent.ok:contains=OK: concurrent commits applied one after the other, in order
 expect=key:path=meta/config/concurrent-config-commit.conf/active:exists=true
 expect=key:path=meta/config/concurrent-config-commit.conf/candidate:absent=true
-expect=file:path=concurrent-config-commit.conf:contains=router-id 10.0.0.3
-expect=file:path=concurrent-config-commit.conf:not-contains=router-id 10.0.0.2
+expect=file:path=concurrent-config-commit.conf:contains=router-id 10.0.0.2
+expect=file:path=concurrent-config-commit.conf:contains=description second-queued-commit
 expect=key:glob=file/[0-9]*/concurrent-config-commit.conf:count=3
 expect=key:glob=object/*:count=3

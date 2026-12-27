@@ -246,7 +246,22 @@ starts `commit: config validation failed:`, and each refusal follows as its own
 block, ending with the `set` command from the root that fixes it. The shape of
 each block is
 [Value refusals](../architecture/config/yang-config-design.md#value-refusals).
-<!-- source: internal/component/gnmi/set.go -- Set, applyUpdate, updateRefusal -->
+
+`Set` commits its recorded delta through the shared API config session manager
+rather than writing a whole candidate snapshot. If another commit lands on
+disjoint paths while `Set` runs, Ze merges the delta onto the latest committed
+configuration and validates (and checks for management lockout on) the merged
+candidate inside commit serialization so both commits survive. If another
+commit changed or removed any overlapping path while `Set` ran, Ze refuses the
+commit with status `Aborted`, returns a 3-part operator error naming the
+conflicting paths and directing the client to read the current configuration
+with gNMI `Get` and retry `Set`, leaves the prior committed configuration
+intact, and automatically discards the ephemeral session. Setting
+`ze-commit-force=true` metadata applies only to non-lockout plugin `"risk"`
+warnings and never bypasses stale conflicts.
+<!-- source: internal/component/gnmi/set.go -- Server.Set, applyUpdate, updateRefusal, discardSession -->
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager.Commit, ConfigConflictError -->
+<!-- source: internal/component/cli/editor_delta.go -- StageDeltaCandidate, CommitDelta -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- ValidateContent -->
 
 ### When a call meets an internal defect
