@@ -377,6 +377,8 @@ Open, item 7 (AC-7), added on 2026-12-18. The answer is not chosen.
 - **What AC-7 needs:** the running daemon goes back to a config it started on. Where the reload refuses that config, the revert, which uses the same reload, is refused too.
 - **What is to be settled:** whether the revert reaches the earlier config by a way that is not that reload, or the design departs from the row for the revert alone. Until then the "Documents departed from" answer above covers items 1 to 6 only.
 
+The fleet configuration templates meet the same limit: a hub that starts with a refused template leaves it out, and the revert of a confirmed commit that corrected it is refused. `plan/post-release/features/spec-fleet-2-config-templates.md`, "A confirmed commit that corrects it", lists four points the design of item 7 must meet for them. Whichever lands second, item 7 or package 7 of that spec, adds `TestRevertToRefusedTemplate`. Package 5 of that spec publishes the limit and its way out while item 7 is open. If those pages state them when item 7 lands, item 7 removes them.
+
 Item 7 has no design yet. Its test, its wiring row, its implementation step and any further subsystem come with the design. The design judge has not judged it and Thomas has not approved it, so this spec stays in `design`.
 
 ## Implementation Steps
