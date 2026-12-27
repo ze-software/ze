@@ -9,7 +9,7 @@
 | Release reason | Real-VPP dual-form evidence gates optional operator-selectable VPP, not shipped XFRM. Thomas brought this spec into the first release on 2026-11-20 (his decision 2) and reversed that the same day by ruling "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release": this spec depends on that one, so it returns to post-release with it. VPP IPsec is not a first-release feature; no operator can select VPP before `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands, so the XFRM-only release stands. |
 | RFC gaps | - |
 | Depends | spec-ipsec-vpp-policy-interface (closed) |
-| Phase | 2/3 |
+| Phase | 3/3 |
 | Handoff | - |
 | Updated | 2026-12-27 |
 
@@ -221,9 +221,9 @@ No product wire format, IPC message, RPC schema, config schema, or GoVPP binary 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|------------|---------------------------------|----------|--------------|--------|
-| A-6 | VPP v26.06 policy-mode tunnel-mode inbound SA decrypts both bare ESP and UDP-4500 encapsulated ESP on the exact same SA (for both `UDPEncap: false` and `UDPEncap: true` installs) and enforces one shared anti-replay window | Read VPP v26.06 `c3200b88dc` `src/vnet/ipsec/ipsec_input.c` (with patch `0109`), `esp_decrypt_post_crypto` (`esp_decrypt.c`), and `ipsec_sa_add_and_lock` (`ipsec_sa.c`) on 2026-12-27 | If either variant fails to decrypt both forms or drops IKE UDP 4500, diagnose VPP trace and either patch VPP or add a named verify-time refusal per AC-5 | Live run of `./le test deployment vpp scenario ipsec` on patched `ze-vpp-deployment` (`Rex Claude`), reading `show trace`, `show errors`, and `show ipsec sa <index>` | unvalidated |
-| A-8 | Installing an inbound SA with `IPSEC_API_SAD_FLAG_UDP_ENCAP` (`UDPEncap: true`, `UDPDstPort: 4500`) does not interfere with `ipsec4-input-feature` bypassing UDP-4500 IKE and NAT-T keepalive frames on `pg1` | `ipsec_sa_add_and_lock` (`ipsec_sa.c`) registers UDP 4500 in `udp-local` (after `ip4-lookup`), whereas `ipsec4-input-feature` runs on `ip4-unicast` before `ip4-lookup` | If `ipsec_register_udp_port` hijacks IKE packets in `ip4-local` or breaks `probe-ike-udp4500-*`, record exact trace and address in `vpp.go` or patch | Live run of `probe-ike-udp4500-keepalive` and `probe-ike-udp4500-nonesp` with SA #2 (`UDPEncap: true`) already installed | unvalidated |
-| A-9 | VPP v26.06 `show ipsec sa <index>` prints `tx/rx:[packets:N bytes:B]`, `inbound seq S`, and `SA replayed packet:[packets:R]` matching `format_ipsec_sa` (`src/vnet/ipsec/ipsec_format.c`) | Read `format_ipsec_sa` (`ipsec_format.c`) and `foreach_ipsec_sa_err` (`ipsec_sa.h`) at `c3200b88dc` | Parser fails loudly instead of matching; adjust parser to exact live `vppctl` format | Unit tests in `vppevidencecleartext_proof_test.go` + live `vppctl show ipsec sa <index>` output in `./le test deployment vpp scenario ipsec` | unvalidated |
+| A-6 | VPP v26.06 policy-mode tunnel-mode inbound SA decrypts both bare ESP and UDP-4500 encapsulated ESP on the exact same SA (for both `UDPEncap: false` and `UDPEncap: true` installs) and enforces one shared anti-replay window | Read VPP v26.06 `c3200b88dc` `src/vnet/ipsec/ipsec_input.c` (with patch `0109`), `esp_decrypt_post_crypto` (`esp_decrypt.c`), and `ipsec_sa_add_and_lock` (`ipsec_sa.c`) on 2026-12-27 | If either variant fails to decrypt both forms or drops IKE UDP 4500, diagnose VPP trace and either patch VPP or add a named verify-time refusal per AC-5 | Live `./le test deployment vpp scenario ipsec` on patched `ze-vpp-deployment` (`e1b8e94eef`, `E_VPP_GREEN=0`): SA #1 (`UDPEncap: false`, SPI `0x45450001`) decrypted bare ESP seq=1 (`packets=1 seq=1 replayed=0`), UDP-4500 non-zero-checksum NAT src port 54321 seq=2 (`packets=2 seq=2 replayed=0`), UDP-4500 zero-checksum seq=3 (`packets=3 seq=3 replayed=0`), and dropped cross-form UDP-4500 seq=1 replay (`IPSec policy match=1`, `IPSec decrypted packet=0`, `packets=3 seq=3 replayed=1`); SA #2 (`UDPEncap: true`, SPI `0x45450002`) decrypted UDP-4500 seq=1 (`packets=1 seq=1 replayed=0`) and bare ESP seq=2 (`packets=2 seq=2 replayed=0`); unknown-SPI controls left both SAs unchanged (`SA1 packets=3 seq=3 replayed=1; SA2 packets=2 seq=2 replayed=0`) | confirmed |
+| A-8 | Installing an inbound SA with `IPSEC_API_SAD_FLAG_UDP_ENCAP` (`UDPEncap: true`, `UDPDstPort: 4500`) does not interfere with `ipsec4-input-feature` bypassing UDP-4500 IKE and NAT-T keepalive frames on `pg1` | `ipsec_sa_add_and_lock` (`ipsec_sa.c`) registers UDP 4500 in `udp-local` (after `ip4-lookup`), whereas `ipsec4-input-feature` runs on `ip4-unicast` before `ip4-lookup` | If `ipsec_register_udp_port` hijacks IKE packets in `ip4-local` or breaks `probe-ike-udp4500-*`, record exact trace and address in `vpp.go` or patch | Live `./le test deployment vpp scenario ipsec` (`e1b8e94eef`, `E_VPP_GREEN=0`) with SA #2 (`UDPEncap: true`, UDP 4500/4500) installed on `pg1`: `probe-ike-udp4500-keepalive` and `probe-ike-udp4500-nonesp` both forwarded via `ip4-lookup` with `IPSec policy bypass=1`, `IPSec policy not matched=0` | confirmed |
+| A-9 | VPP v26.06 `show ipsec sa <index>` prints `tx/rx:[packets:N bytes:B]`, `inbound seq S`, and `SA replayed packet:[packets:R]` matching `format_ipsec_sa` (`src/vnet/ipsec/ipsec_format.c`) | Read `format_ipsec_sa` (`ipsec_format.c`) and `foreach_ipsec_sa_err` (`ipsec_sa.h`) at `c3200b88dc` | Parser fails loudly instead of matching; adjust parser to exact live `vppctl` format | Live `show ipsec sa <index>` on VPP v26.06 (`e1b8e94eef`, `E_VPP_GREEN=0`) prints `tx/rx:[packets:N bytes:B]`, `inbound seq S`, and `"SA replayed packet":[packets:R]` (literal double quotes from `#desc` in `foreach_ipsec_sa_err`), matched by `parseVPPSACounters` and unit-tested in `vppevidencecleartext_proof_test.go` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -466,8 +466,12 @@ closed on 2026-12-27 (`e24a067fea`), clearing this spec's dependency and enablin
 execution under Thomas's standing VPP set completion order.
 
 The parent's original Phase 4 refusal-only test proposals and all checklist
-references to VPP are governed by that September ruling. No RFC artifact,
-verdict, evidence status, or tagged-test authorization is changed by this work.
+references to VPP are governed by that September ruling. Only the prose note
+inside the existing `{gap}` marker on `RFC3948-2.1-4` (and its `Enrolment
+reason` summary in `standards/rfc/short/rfc3948.md`) is refreshed to record the
+live VPP v26.06 measurement while preserving `{gap}` status for the Linux socket
+half; no RFC verdict, evidence status, or tagged-test authorization is changed
+by this work.
 
 ## Checklist
 
@@ -504,3 +508,175 @@ verdict, evidence status, or tagged-test authorization is changed by this work.
 - [ ] `/ze-review` gate clean, recorded via `./le spec review record`
 - [ ] **Commit A:** code + tests + docs + edited spec + citers cleared
 - [ ] **Commit B:** `remove plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `internal/test/vppcleartext/vppcleartext.go` (`b32958dd27`): declared SA #2 shared constants (`UDPEncapSPI`, `UDPEncapTunnelRemote`, `UDPEncapProtect`) alongside existing SA #1 constants so `TestVPPRealCleartextProbe` and `runCleartextProbe` share one definition.
+- `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` (`b32958dd27`): updated `TestVPPRealCleartextProbe` to set `AcceptBothESPForms: true` on SA #1 (`UDPEncap: false`, `SPI 0x45450001`) and install SA #2 (`UDPEncap: true`, `UDPEncapSPort: 4500`, `UDPEncapDPort: 4500`, `AcceptBothESPForms: true`, `SPI 0x45450002`) plus its `IfIndex: 0` inbound PROTECT policy (`100.64.52.0/24 -> 100.64.45.0/24`) on named WAN `pg1`.
+- `internal/le/test/deployment/vppevidencecleartext.go` and `vppevidencerun.go` (`b32958dd27`, `e1b8e94eef`): extended `decryptedProbePacket` for RFC 3948 UDP-4500 encapsulated AES-256-GCM ESP (computed non-zero UDP checksum with NAT-mapped source port `54321` and zero IPv4 UDP checksum `0x0000`) and parameterized SPI/seq/tunnel-remote; added `vppDualFormProbeFrames` (5 new checks: `probe-esp-udp4500-decrypted`, `probe-esp-udp4500-zero-csum`, `probe-esp-cross-form-replay`, `probe-esp-udpencap-udp4500`, `probe-esp-udpencap-bare`); added fail-closed `findVPPSAIndexBySPI`, `parseVPPSACounters`, `readVPPSACounters`, `judgeVPPSACounterDelta`, and `judgeTwoSACounters` enforcing per-SA packet/seq/replay deltas, zero initial counters, and strict cross-SA isolation across both installed SAs and unknown-SPI controls.
+- `internal/le/test/deployment/vppevidencecleartext_proof_test.go` and `vppevidencecleartext_test.go` (`b32958dd27`, `e1b8e94eef`): added unit tests `TestParseVPPSACountersReadsPacketsSeqAndReplay`, `TestFindVPPSAIndexBySPI`, `TestDualFormProbePacketsAreValidAndDecryptable`, `TestJudgeDualFormFrameChecksCountersAndReplay`, `TestJudgeTwoSACountersEnforcesCrossSAIsolation`, and extended `TestCleartextProbeStreamNamesFitShowPacketGenerator` across all three probe frame slices.
+- `internal/component/ike/dataplane/vpp.go` (Phase 3): replaced the withdrawn `UNVERIFIED` `AcceptBothESPForms` comment in `vppBackend.InstallSA` with the verified VPP v26.06 (`c3200b88dc` + patch `0109`) source mechanism, live `e1b8e94eef` measurement, and transport-mode refusal note (`vppUnsupportedSA`).
+- `internal/le/repo/numberparse-allowlist.txt` (Closure Review Run 1 fix `code-1`): updated `internal/le/test/deployment/vppevidencecleartext.go` from `1` to `2` to account for `findVPPSAIndexBySPI`'s 32-bit VPP runtime SA index validation alongside `parseCleartextProbe`.
+- Cleared all tracked citers of `plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md` in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md`, and `plan/post-release/features/spec-ipsec-dataplane-selector.md`.
+
+### Bugs Found/Fixed
+- **Quoted SA error description in VPP v26.06 (`e1b8e94eef`):** live `show ipsec sa <index>` printed `"SA replayed packet":[packets:0]` with literal double quotes (from C macro `#desc` stringification in `foreach_ipsec_sa_err`) rather than unquoted `SA replayed packet:[packets:0]`. Fixed `parseVPPReplayed` in `internal/le/test/deployment/vppevidencecleartext.go` and updated the fixture in `TestParseVPPSACountersReadsPacketsSeqAndReplay` (`vppevidencecleartext_proof_test.go`); verified live (`E_VPP_GREEN=0`) and in unit tests (`E_UNIT=0`).
+- **Stale `numberparse-allowlist.txt` count (`code-1`, fixed at closure):** `findVPPSAIndexBySPI` (`internal/le/test/deployment/vppevidencecleartext.go`) added a second `strconv.ParseUint(..., 10, 32)` (for VPP runtime SA index `[N]`, not an AS number), causing `./le repo check` to report count 2 vs recorded 1. Updated the `vppevidencecleartext.go` entry in `internal/le/repo/numberparse-allowlist.txt` from `1` to `2` and verified `./le repo check` reports zero issues on spec files.
+
+### Documentation Updates
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: updated `## Facts` row 11 `Source` and `Status` with live `e1b8e94eef` measurement and literal-quoted `"SA replayed packet"` format (keeping Fact text verbatim); added VPP tunnel-mode dual-form reception paragraph under `## Both ESP forms on one inbound state` with source anchors (`vpp.go -- vppBackend.InstallSA, vppUnsupportedSA`, `vpp_real_cleartext_integration_test.go -- TestVPPRealCleartextProbe`, `vppevidencecleartext.go -- runCleartextProbe, vppDualFormProbeFrames, parseVPPSACounters, judgeTwoSACounters`); cleared spec citer in `## Design decisions` / SPD prose to `spec-ipsec-vpp-dual-form-proof` (closed).
+- `docs/architecture/testing/interop.md`: updated `## Real VPP IPsec, cleartext, and AC-10 inbound proof (ipsec)` (`Cleartext and AC-10 inbound L4 / UDP 4500 proof`) with SA #1/`UDPEncap: false`, SA #2/`UDPEncap: true`, all 5 new dual-form checks, per-SA `show ipsec sa <index>` counter assertions, and updated source anchors (`vppevidencecleartext.go`, `vpp_real_cleartext_integration_test.go`, `vppcleartext.go`).
+- `standards/rfc/short/rfc3948.md`: updated `Enrolment reason` and `RFC3948-2.1-4` `{gap}` prose to record live VPP v26.06 non-zero/zero UDP checksum verification (`e1b8e94eef`) while keeping `{gap}` for the Linux socket half. `./le rfc update` exited 0 with zero derived-file drift (`docs/features/rfc-status.md`, `standards/rfc/enrolled.txt`, `standards/rfc/graph.tsv` unchanged).
+- `./le doc check all` (main thread at Phase 3) and `./le doc check links` (closure): zero findings on any file touched by this spec.
+- **Public pages (`### Public Pages`):** `none` (`no-news` on Commit B) — operators see no change because production XFRM is unchanged and VPP IPsec remains behind private test override `ze.test.ike.dataplane` until `spec-ipsec-dataplane-selector` lands. Verified via `grep -rn "source:.*\(vppevidencecleartext\|vppevidencerun\|vppcleartext\|vpp_real_cleartext_integration_test\|dataplane/vpp\.go\)" docs/ website/ features/` and `grep -rn -i "dual-form\|AcceptBothESPForms" docs/ website/ features/`: `docs/guide/ipsec.md` (`vppUnsupportedSA`, `vppTunnelFlags`, "No configuration selects the VPP dataplane backend yet", and XFRM-only "Both ESP wire forms") and `website/labs/vpp-dataplane/index.html` (`runIPv4FIB, runFirewall, runTrafficInterface`) remain accurate; `./le doc pages list spec ipsec-vpp-dual-form-proof` listed as owed command for main thread outside sandbox (sandbox blocks `../wiki/.git` stat).
+- **Wiki pages left behind:** none (no operator-facing `docs/guide/` or `features/` page changed; confirmed by main-thread `./le doc pages list spec ipsec-vpp-dual-form-proof` before commit).
+
+### Deviations from Plan
+- The spec's Wiring Test table named `TestVPPEvidenceScenariosIncludeIPsec` (`vppevidence_test.go`); the actual existing test in `internal/le/test/deployment/vppevidence_test.go` is `TestVPPScenarioTableNamesEveryProducerScenario` (which asserts `VPPScenarioIPsec` in the producer scenario list).
+- Added two additional unit tests beyond the 4 listed in the TDD Plan: `TestFindVPPSAIndexBySPI` and `TestJudgeTwoSACountersEnforcesCrossSAIsolation` (`vppevidencecleartext_proof_test.go`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | Phase 1 parser (`parseVPPReplayed`) matched unquoted `SA replayed packet:[packets:` from reading `format_ipsec_sa` (`ipsec_format.c`) without expanding `#desc` stringification | VPP v26.06 prints literal double quotes `"SA replayed packet":[packets:0]` via `#desc` in `foreach_ipsec_sa_err` | First live run of `./le test deployment vpp scenario ipsec` on `Rex Claude` | Fixed `parseVPPReplayed` and `TestParseVPPSACountersReadsPacketsSeqAndReplay` in `e1b8e94eef`; recorded exact quoted format in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` Facts row 11 |
+| approach | Phase 1 added a second `strconv.ParseUint(..., 10, 32)` in `vppevidencecleartext.go` (`findVPPSAIndexBySPI`) without updating `internal/le/repo/numberparse-allowlist.txt` | `checkNumberParseSites` (`./le repo check`) enforces exact per-file 32-bit parse counts | Closure `/ze-review` step 0 (`./le repo check`) | Updated `internal/le/repo/numberparse-allowlist.txt` (`1` -> `2`) and verified `./le repo check` clean on spec files |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Live real-VPP v26.06 proof (`./le test deployment vpp scenario ipsec`, patches `0106`+`0109`) of bare ESP + RFC 3948 UDP-4500 ESP (non-zero & zero checksum, NAT source port) on one inbound tunnel-mode SA | Done | `internal/le/test/deployment/vppevidencecleartext.go` (`vppDualFormProbeFrames`, `runCleartextProbe`, `decryptedProbePacket`), `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` (`TestVPPRealCleartextProbe`) | Verified live at `e1b8e94eef` (`vpp-dual-form-4.log`, `E_VPP_GREEN=0`) |
+| Verified per-SA decryption counters (`show ipsec sa <index>`) and cross-SA isolation | Done | `internal/le/test/deployment/vppevidencecleartext.go` (`findVPPSAIndexBySPI`, `parseVPPSACounters`, `readVPPSACounters`, `judgeVPPSACounterDelta`, `judgeTwoSACounters`) | Asserts initial zeros, per-frame deltas, and strict cross-SA isolation |
+| Shared anti-replay enforcement across wire forms | Done | `internal/le/test/deployment/vppevidencecleartext.go` (`vppDualFormProbeFrames`, `judgeVPPSACounterDelta`) | `probe-esp-cross-form-replay`: UDP-4500 seq=1 dropped after bare ESP seq=1 (`replayed` 0->1, `seq` stayed 3) |
+| Both engine inbound SA configs (`UDPEncap: false` and `UDPEncap: true`) + UDP-4500 IKE coexistence | Done | `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` (`TestVPPRealCleartextProbe`), `internal/le/test/deployment/vppevidencecleartext.go` (`vppDualFormProbeFrames`, `vppAC10ProbeFrames`) | SA #1 (`0x45450001`) + SA #2 (`0x45450002`) both decrypt bare + UDP-4500; `probe-ike-udp4500-keepalive` & `probe-ike-udp4500-nonesp` bypass |
+| Replace withdrawn `AcceptBothESPForms` comment in `vpp.go` and update architecture docs | Done | `internal/component/ike/dataplane/vpp.go` (`vppBackend.InstallSA`), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/testing/interop.md`, `standards/rfc/short/rfc3948.md` | Verified source reading + live `e1b8e94eef` run cited; transport-mode refusal preserved in `vppUnsupportedSA` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestVPPRealCleartextProbe` (`vpp_real_cleartext_integration_test.go`), `runCleartextProbe` (`vppevidencecleartext.go`), live `vpp-dual-form-4.log` | SA #1 (`UDPEncap: false`, `0x45450001`): bare seq=1 (`packets=1 seq=1`), UDP-4500 non-zero csum NAT port 54321 seq=2 (`packets=2 seq=2`), UDP-4500 zero csum seq=3 (`packets=3 seq=3`), all `ip4-lookup`, `IPSec policy match=1`, `IPSec decrypted packet=1` |
+| AC-2 | Done | `vppDualFormProbeFrames` (`probe-esp-cross-form-replay`, `vppevidencecleartext.go`), `judgeTwoSACounters`, live `vpp-dual-form-4.log` | `probe-esp-cross-form-replay`: `dropped`, `IPSec policy match=1`, `IPSec decrypted packet=0`, `SA packets=3 seq=3 replayed=1` |
+| AC-3 | Done | `TestVPPRealCleartextProbe` (`vpp_real_cleartext_integration_test.go`), `vppDualFormProbeFrames` + `vppAC10ProbeFrames`, live `vpp-dual-form-4.log` | SA #2 (`UDPEncap: true`, `0x45450002`): UDP-4500 seq=1 (`packets=1 seq=1`) + bare seq=2 (`packets=2 seq=2`), both `ip4-lookup`; `probe-ike-udp4500-keepalive` & `probe-ike-udp4500-nonesp` bypassed (`IPSec policy bypass=1`) |
+| AC-4 | Done | `vppAC10ProbeFrames` (`probe-esp-unmatched`, `probe-esp-udp4500-unmatched`), `checksSACounters()`, live `vpp-dual-form-4.log` | Unknown-SPI controls dropped (`not matched=1`, `bypass=0`) with `SA1 packets=3 seq=3 replayed=1; SA2 packets=2 seq=2 replayed=0`; upstream `ligato/vpp-base:26.06-release` failed (`E_VPP_RED=1`) |
+| AC-5 | Done | `vppBackend.InstallSA` (`vpp.go`), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/testing/interop.md`, `standards/rfc/short/rfc3948.md` | Withdrawn `AcceptBothESPForms` `UNVERIFIED` block replaced; Facts row 11, VPP dual-form note, `interop.md` table, and A-6/A-8/A-9 updated with live output |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseVPPSACountersReadsPacketsSeqAndReplay` | Done | `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Covers zero/active quoted VPP v26.06 output + 11 missing/malformed fail-closed cases |
+| `TestDualFormProbePacketsAreValidAndDecryptable` | Done | `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Validates outer IPv4/UDP lengths, non-zero & zero UDP checksums, SPI, seq, AES-256-GCM AEAD, RFC 4303 padding, inner ICMP across all 5 frames |
+| `TestJudgeDualFormFrameChecksCountersAndReplay` | Done | `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Validates decrypt, replay, and unknown-SPI counter/fate verdicts and rejections |
+| `TestCleartextProbeStreamNamesFitShowPacketGenerator` | Done | `internal/le/test/deployment/vppevidencecleartext_test.go` | Extended across `vppCleartextProbeFrames`, `vppAC10ProbeFrames`, and `vppDualFormProbeFrames` |
+| `TestFindVPPSAIndexBySPI` (added) | Done | `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Covers SA #1/#2 lookup plus missing, zero, duplicate, non-numeric index rejection |
+| `TestJudgeTwoSACountersEnforcesCrossSAIsolation` (added) | Done | `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Covers cross-SA isolation, unknown-SPI controls, unknown installed SPI, and `checksSACounters()` |
+| `ipsec-vpp-without-interface-refused` | Done | `test/parse/ipsec-vpp-without-interface-refused.ci` | Preserved unchanged |
+| `ipsec-sa-installed` | Done | `test/ipsec/ipsec-sa-installed.ci` | Preserved unchanged |
+| `./le test deployment vpp scenario ipsec` | Done | `internal/le/test/deployment/vppevidencerun.go`, `vppevidencecleartext.go` | Live run at `e1b8e94eef` on `Rex Claude`: patched `E_VPP_GREEN=0`, upstream `E_VPP_RED=1` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/test/vppcleartext/vppcleartext.go` | Done | Landed in `b32958dd27` (under `internal/test/vppcleartext`) |
+| `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` | Done | Landed in `b32958dd27` (under `internal/component/ike/dataplane`) |
+| `internal/component/ike/dataplane/vpp.go` | Done | Phase 3 comment update (under `internal/component/ike/dataplane`) |
+| `internal/le/test/deployment/vppevidencecleartext.go` | Done | Landed in `b32958dd27` + `e1b8e94eef` (under `internal/le/test/deployment`) |
+| `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Done | Landed in `b32958dd27` + `e1b8e94eef` (under `internal/le/test/deployment`) |
+| `internal/le/test/deployment/vppevidencecleartext_test.go` | Done | Landed in `b32958dd27` (under `internal/le/test/deployment`) |
+| `internal/le/test/deployment/vppevidencerun.go` | Done | Landed in `b32958dd27` (under `internal/le/test/deployment`) |
+| `internal/le/repo/numberparse-allowlist.txt` | Done | Closure fix `code-1`: bumped `vppevidencecleartext.go` 32-bit parse count `1` -> `2` |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Done | Phase 3 Facts + VPP dual-form note + closure citer cleared |
+| `docs/architecture/testing/interop.md` | Done | Phase 3 real-VPP dual-form table & source anchors |
+| `standards/rfc/short/rfc3948.md` | Done | Phase 3 `RFC3948-2.1-4` `{gap}` prose refresh |
+| `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md` | Done | Closure citer cleared (`spec-ipsec-vpp-dual-form-proof` (closed)) |
+| `plan/post-release/features/spec-ipsec-dataplane-selector.md` | Done | Closure citers cleared (`spec-ipsec-vpp-dual-form-proof` (closed)) |
+
+### Audit Summary
+- **Total items:** 27 (5 task requirements, 5 ACs, 9 test entries, 8+ file deliverables)
+- **Done:** 27
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 minor recorded in Deviations (existing scenario-list test name `TestVPPScenarioTableNamesEveryProducerScenario`; 2 extra unit tests added)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Prove live on real VPP v26.06 (`ze-vpp-deployment`, patches `0106`+`0109`) that one policy-mode inbound tunnel-mode SA (`UDPEncap: false`) decrypts bare ESP and RFC 3948 UDP-4500 ESP (non-zero checksum NAT src port 54321 and zero checksum) with monotonic per-SA counters | Live real-VPP deployment test | `tmp/session/2026-12-25-143841/scratch/vpp-dual-form-4.log` (`e1b8e94eef`, `E_VPP_GREEN=0`): SA #1 (`[0] sa 3`, `SPI 0x45450001`): `probe-esp-decrypted` (`packets=1 seq=1 replayed=0`), `probe-esp-udp4500-decrypted` (`packets=2 seq=2 replayed=0`), `probe-esp-udp4500-zero-csum` (`packets=3 seq=3 replayed=0`), all `IPSec policy match=1`, `IPSec decrypted packet=1`, `ip4-lookup` |
+| Prove shared anti-replay enforcement across wire forms on the same SA | Live real-VPP deployment test | `tmp/session/2026-12-25-143841/scratch/vpp-dual-form-4.log` (`probe-esp-cross-form-replay`): UDP-4500 seq=1 after bare ESP seq=1 dropped (`IPSec policy match=1`, `IPSec decrypted packet=0`, `error-drop`, `SA packets=3 seq=3 replayed=1`) |
+| Prove `UDPEncap: true` inbound tunnel-mode SA decrypts both UDP-4500 and bare ESP without breaking UDP-4500 IKE bypass | Live real-VPP deployment test | `tmp/session/2026-12-25-143841/scratch/vpp-dual-form-4.log`: SA #2 (`[1] sa 4`, `SPI 0x45450002`): `probe-esp-udpencap-udp4500` (`packets=1 seq=1 replayed=0`) and `probe-esp-udpencap-bare` (`packets=2 seq=2 replayed=0`), both `ip4-lookup`; `probe-ike-udp4500-keepalive` and `probe-ike-udp4500-nonesp` forwarded (`IPSec policy bypass=1`, `not matched=0`) |
+| Preserve non-vacuous unknown-SPI controls and upstream red discrimination | Live real-VPP deployment test | `tmp/session/2026-12-25-143841/scratch/vpp-dual-form-4.log`: `probe-esp-unmatched` and `probe-esp-udp4500-unmatched` dropped (`not matched=1`, `bypass=0`) with `SA1 packets=3 seq=3 replayed=1; SA2 packets=2 seq=2 replayed=0`; upstream `ligato/vpp-base:26.06-release` exited `E_VPP_RED=1` at `probe-cleartext-protect` |
+| Replace withdrawn `AcceptBothESPForms` comment and update architecture docs with verified source & live evidence | Source + doc checks | `internal/component/ike/dataplane/vpp.go` (`vppBackend.InstallSA`, `grep -n UNVERIFIED` has no `AcceptBothESPForms` hit), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/testing/interop.md`, `standards/rfc/short/rfc3948.md`, `./le rfc update` exit 0, `./le doc check all` zero findings on spec files |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All AC-1..AC-5 goals completed; operator-selectable VPP dataplane leaf was explicitly out of scope and already owned by its downstream spec | `plan/post-release/features/spec-ipsec-dataplane-selector.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-vpp-dual-form-proof-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (7 code files, clean, hashes match tmp/review/ipsec-vpp-dual-form-proof-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 2 (Run 1 by independent closing agent `a79de249`: 0 BLOCKER, 1 ISSUE `code-1` found and fixed; Run 2 by independent `ze-read` reviewer `82a034c7` + main-thread `./le repo check` and `TestNumberParseAllowlistMatchesThisTree`: CLEAN, 0 BLOCKER, 0 ISSUE, `code-1` resolved) |
+| Reviewer lenses used | Run 1 (`a79de249`): automated pre-checks (`./le repo check`, `./le test weakened check`), wiring + logic + edge-cases + security, design-documents lens (all 13 required reads), `ze-go-style.md` 7-question style pass on all 7 Go files, `/ze-review-spec` AC/test/file audit. Run 2 (`82a034c7`): independent verification of `code-1` fix (`internal/le/repo/numberparse-allowlist.txt` and both 32-bit parse sites in `vppevidencecleartext.go`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | `./le repo check` (`checkNumberParseSites`) reported `internal/le/test/deployment/vppevidencecleartext.go: 32-bit text-to-integer parse count is 2, and internal/le/repo/numberparse-allowlist.txt records 1` because `findVPPSAIndexBySPI` (`vppevidencecleartext.go`) added a second `strconv.ParseUint(..., 10, 32)` (validating VPP's numeric runtime SA index `[N]`, not an AS number) without updating the allowlist | `internal/le/repo/numberparse-allowlist.txt` (`vppevidencecleartext.go` entry) | Updated allowlist count from `1` to `2` naming both `parseCleartextProbe` and `findVPPSAIndexBySPI`; `./le repo check` now reports zero issues on spec files (awaiting independent Run 2 confirmation) |
+
+*(NOTE recorded, non-blocking: `judgeVPPSACounterDelta` does not separately assert `after.Packets == before.Packets` on `expectReplay` frames; `judgeCleartextFrame` already enforces `IPSec decrypted packet == 0`, `received == 1`, and `error-drop`, and live VPP v26.06 kept `packets=3` while incrementing `replayed` 0->1.)*
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/test/vppcleartext/vppcleartext.go` | Yes | `-rw-r--r--@ 1 thomas staff 2500 27 Dec 01:59 internal/test/vppcleartext/vppcleartext.go` |
+| `internal/component/ike/dataplane/vpp.go` | Yes | `-rw-r--r--@ 1 thomas staff 43011 27 Dec 02:47 internal/component/ike/dataplane/vpp.go` |
+| `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 8033 27 Dec 02:07 internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` |
+| `internal/le/test/deployment/vppevidencecleartext.go` | Yes | `-rw-r--r--@ 1 thomas staff 58124 27 Dec 02:32 internal/le/test/deployment/vppevidencecleartext.go` |
+| `internal/le/test/deployment/vppevidencecleartext_proof_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 28011 27 Dec 02:33 internal/le/test/deployment/vppevidencecleartext_proof_test.go` |
+| `internal/le/test/deployment/vppevidencecleartext_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7530 27 Dec 02:02 internal/le/test/deployment/vppevidencecleartext_test.go` |
+| `internal/le/test/deployment/vppevidencerun.go` | Yes | `-rw-r--r--@ 1 thomas staff 37788 27 Dec 02:08 internal/le/test/deployment/vppevidencerun.go` |
+| `internal/le/repo/numberparse-allowlist.txt` | Yes | `-rw-rw-r--@ 1 thomas staff 12081 27 Dec 03:02 internal/le/repo/numberparse-allowlist.txt` |
+| `test/parse/ipsec-vpp-without-interface-refused.ci` | Yes | `-rw-rw-r--@ 1 thomas staff 2166 27 Dec 01:01 test/parse/ipsec-vpp-without-interface-refused.ci` |
+| `test/ipsec/ipsec-sa-installed.ci` | Yes | `-rw-rw-r--@ 1 thomas staff 4975 9 Dec 13:31 test/ipsec/ipsec-sa-installed.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | SA #1 (`UDPEncap: false`, `0x45450001`) decrypts bare ESP seq=1, UDP-4500 non-zero-checksum NAT port 54321 seq=2, UDP-4500 zero-checksum seq=3 with monotonic per-SA counters | `grep -n AcceptBothESPForms internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` matches SA #1 and SA #2 in `TestVPPRealCleartextProbe`; live `vpp-dual-form-4.log` (`E_VPP_GREEN=0`, `SA packets=1 seq=1` -> `packets=2 seq=2` -> `packets=3 seq=3`) |
+| AC-2 | Cross-form UDP-4500 seq=1 replay drops on SA #1 with `replayed` +1 and `inbound seq` unchanged | `vppDualFormProbeFrames` (`probe-esp-cross-form-replay`) and `judgeVPPSACounterDelta` (`vppevidencecleartext.go`); live `vpp-dual-form-4.log` (`dropped`, `IPSec policy match=1`, `IPSec decrypted packet=0`, `SA packets=3 seq=3 replayed=1`) |
+| AC-3 | SA #2 (`UDPEncap: true`, `0x45450002`) decrypts UDP-4500 seq=1 and bare ESP seq=2 while UDP-4500 IKE frames bypass | `grep -n UDPEncapSPI internal/test/vppcleartext/vppcleartext.go` matches `UDPEncapSPI = uint32(0x45450002)`; live `vpp-dual-form-4.log` (SA #2 `packets=1 seq=1` -> `packets=2 seq=2`; `probe-ike-udp4500-keepalive` & `probe-ike-udp4500-nonesp` `IPSec policy bypass=1`) |
+| AC-4 | Unknown-SPI controls drop without touching SA counters; upstream VPP fails (red discrimination) | Live `vpp-dual-form-4.log` (`probe-esp-unmatched` and `probe-esp-udp4500-unmatched`: `not matched=1`, `bypass=0`, `SA1 packets=3 seq=3 replayed=1; SA2 packets=2 seq=2 replayed=0`; upstream `E_VPP_RED=1`) |
+| AC-5 | Withdrawn `AcceptBothESPForms` comment replaced and docs updated | `grep -n UNVERIFIED internal/component/ike/dataplane/vpp.go` returns only the unrelated `IS_INBOUND` comment in `vppSAFlags` (zero `AcceptBothESPForms` hits); `vppBackend.InstallSA` (`vpp.go`), `ipsec-8-ikev2-child-xfrm.md`, `interop.md`, `rfc3948.md`, `./le doc check all` zero findings on spec files |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le test deployment vpp scenario ipsec` (`scenarioRuns` -> `runIPsec` -> `runCleartextProbe` -> `TestVPPRealCleartextProbe`) | Go deployment scenario + `TestVPPScenarioTableNamesEveryProducerScenario` (`vppevidence_test.go`) + `TestDualFormProbePacketsAreValidAndDecryptable` (`vppevidencecleartext_proof_test.go`) | Yes — live run `vpp-dual-form-4.log` (`E_VPP_GREEN=0`, `E_VPP_RED=1`) and Linux unit pass `E_UNIT=0` |
+| VPP IPsec policy-interface commit refusal (`ze_test_ike_dataplane=vpp`) | `test/parse/ipsec-vpp-without-interface-refused.ci` | Yes — read file: validates `ze config validate` refuses `vpn ipsec` without `interface` and accepts with `interface wan0` under `ze_vpp` |
+| Daemon IKEv2 control-plane SA establishment | `test/ipsec/ipsec-sa-installed.ci` | Yes — read file: runs initiator + responder daemons and checks `sa-up` and `show vpn ipsec` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-6 | confirmed | Live `./le test deployment vpp scenario ipsec` at `e1b8e94eef` (`vpp-dual-form-4.log`, `E_VPP_GREEN=0`): SA #1 (`UDPEncap: false`) decrypted bare seq=1, UDP-4500 non-zero csum NAT port 54321 seq=2, UDP-4500 zero csum seq=3 (`packets=3 seq=3`) and dropped cross-form UDP-4500 seq=1 replay (`replayed=1`); SA #2 (`UDPEncap: true`) decrypted UDP-4500 seq=1 and bare seq=2 (`packets=2 seq=2`) |
+| A-8 | confirmed | Live `vpp-dual-form-4.log`: with SA #2 (`UDPEncap: true`, UDP 4500/4500) installed on `pg1`, `probe-ike-udp4500-keepalive` and `probe-ike-udp4500-nonesp` both forwarded via `ip4-lookup` with `IPSec policy bypass=1`, `IPSec policy not matched=0` |
+| A-9 | confirmed | Live `vpp-dual-form-4.log` (`show ipsec sa <index>`) prints `tx/rx:[packets:N bytes:B]`, `inbound seq S`, and literal-quoted `"SA replayed packet":[packets:R]`; matched by `parseVPPSACounters` (`e1b8e94eef`) and unit-tested in `TestParseVPPSACountersReadsPacketsSeqAndReplay` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Row 9: RFC compliance (`standards/rfc/short/rfc3948.md`) | Read `standards/rfc/short/rfc3948.md` (`Enrolment reason` and `RFC3948-2.1-4` `{gap}`): records live VPP v26.06 verification (`e1b8e94eef`) while preserving Linux socket gap; `./le rfc update` exit 0 with zero derived-file drift; main-thread `./le rfc check` zero violations on `RFC3948-2.1-4`/`RFC7296-2.23-10`/`RFC7296-2.23-11` | Yes |
+| Row 12: Internal architecture (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/testing/interop.md`) | Read `ipsec-8-ikev2-child-xfrm.md` (`## Facts`, `## Both ESP forms on one inbound state`) and `interop.md` (`## Real VPP IPsec, cleartext, and AC-10 inbound proof`); all cited symbols verified against `vpp.go`, `vpp_real_cleartext_integration_test.go`, `vppevidencecleartext.go`, `vppcleartext.go`; spec citer cleared | Yes |
+| Row 16: Source anchors on changed files | `grep -rn "source:.*\(vppevidencecleartext\|vppevidencerun\|vppcleartext\|vpp_real_cleartext_integration_test\|dataplane/vpp\.go\)" docs/ website/ features/`: `docs/guide/ipsec.md` (`vppUnsupportedSA`, `vppTunnelFlags`, VPP still unselectable), `ipsec-dataplane-inspection.md` (`ListSAs`), `fw-7-traffic-vpp.md` (`runTrafficInterface`), `followup-vpp-traffic.md` (`runTrafficInterface, runTrafficClassify`), `website/labs/vpp-dataplane/index.html` (`runIPv4FIB, runFirewall, runTrafficInterface`) all unaffected and accurate | Yes |
+| Rows 1-8, 10-11, 13-15, 17: No user-facing feature/config/CLI/API/plugin/guide/wire/SDK/comparison/metrics/registry change | `git diff --stat b32958dd27~1..e1b8e94eef` + Phase 3 diff touch zero `.yang`, `pkg/`, `cmd/`, `features/`, or `docs/guide/` files; `grep -rn -i "dual-form\|AcceptBothESPForms" docs/ website/ features/` confirms `docs/guide/ipsec.md` ("Both ESP wire forms") describes XFRM only and still accurately states no configuration selects VPP yet (`no-news` applies) | Yes |

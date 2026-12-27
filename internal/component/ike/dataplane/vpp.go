@@ -438,29 +438,25 @@ func (b *vppBackend) InstallSA(p SAParams) error {
 		},
 	}
 
-	// SAParams.AcceptBothESPForms is passed through UNVERIFIED, and this is the one
-	// place in this file where that is true of behavior rather than of a field value.
+	// SAParams.AcceptBothESPForms (RFC 7296 Section 2.23) is satisfied natively by
+	// VPP v26.06 (c3200b88dc) policy-mode tunnel SAs. In ipsec4_input_node and
+	// ipsec6_input_node (with Ze patch 0109), ipsec_esp_packet_process matches
+	// inbound tunnel PROTECT entries by (spi, da, sa) without checking
+	// IPSEC_SA_FLAG_UDP_ENCAP or is_udp and advances the buffer to esp0; in
+	// esp_decrypt_post_crypto, tunnel mode never reads irt->udp_sz.
 	//
-	// The field asks that ONE inbound SA receive both the UDP-encapsulated and the bare
-	// ESP form (RFC 7296 Section 2.23). Linux XFRM binds one state to one form, so the
-	// XFRM backend serves the second form beside the kernel (espform.go). Whether VPP
-	// needs the same help is a property of VPP's inbound node graph, and NOTHING this
-	// repository can open states it. The vendored binapi is a generated binding, and a
-	// binding states that a field exists, never what the foreign system does with it
-	// (ai/rules/evidence.md). This comment cited ipsec_tun_in.c and ipsec_tun.c as
-	// MEASURED. Those files are VPP source and are not in this tree, so no reader here
-	// can re-derive the claim. It is withdrawn.
+	// MEASURED live on patched real VPP v26.06 (ze-vpp-deployment, commit
+	// e1b8e94eef, `./le test deployment vpp scenario ipsec`,
+	// TestVPPRealCleartextProbe + internal/le/test/deployment/vppevidencecleartext.go):
+	// SA #1 (UDPEncap: false, SPI 0x45450001) decrypted bare ESP seq=1, UDP-4500
+	// non-zero-checksum seq=2, and UDP-4500 zero-checksum seq=3 (packets
+	// 0->1->2->3, inbound seq 0->1->2->3) and dropped cross-form UDP-4500 seq=1
+	// replay (replayed 0->1); SA #2 (UDPEncap: true, SPI 0x45450002) decrypted
+	// UDP-4500 seq=1 and bare ESP seq=2 (packets 0->1->2, inbound seq 0->1->2)
+	// with UDP-4500 IKE bypass intact.
 	//
-	// The proof is a real VPP receiving BOTH forms on one inbound SA and decrypting
-	// both. The AC-7 deployment run (internal/le/test/deployment/vppevidence.go,
-	// run_ipsec_evidence) programs an SA and reads it back through vppctl. It sends no
-	// ESP, so it does not settle this.
-	//
-	// The install is not refused. ai/rules/protocol.md requires a backend that CANNOT
-	// receive both forms to reject rather than report success, and what is known here
-	// is that nobody has measured it, which is not the same finding. Refusing on it
-	// would reject every inbound SA the IKE engine installs (child.go sets the field on
-	// all of them) on evidence that does not exist either.
+	// Transport mode (where esp_decrypt_post_crypto reads fixed irt->udp_sz)
+	// remains refused by vppUnsupportedSA.
 
 	reply := &ipsec.IpsecSadEntryAddDelV3Reply{}
 	err = b.ch.SendRequest(req).ReceiveReply(reply)

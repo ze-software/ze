@@ -50,7 +50,7 @@ not carry it; that was wrong and was corrected on the move into release scope.
 - [ ] `ai/rules/config.md` - the YANG-versus-env-var decision, and the naming rules
 - [ ] `ai/patterns/config-option.md` - the structural template for a new leaf and its validator
 - [ ] `ai/rules/protocol.md` - a backend that cannot apply the config exactly must reject at verify
-- [ ] `spec-ipsec-vpp-policy-interface` (closed) and `plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md` - prerequisites: IKE-produced policies, rekey cleanup, inbound cleartext and AC-10 L4 matching on VPP (patches 0106 and 0109, proven live on real VPP), and real-VPP ESP receive evidence
+- [ ] `spec-ipsec-vpp-policy-interface` (closed) and `spec-ipsec-vpp-dual-form-proof` (closed) - prerequisites: IKE-produced policies, rekey cleanup, inbound cleartext and AC-10 L4 matching on VPP (patches 0106 and 0109, proven live on real VPP), and real-VPP ESP receive evidence
 
 ## Current Behavior
 
@@ -87,7 +87,7 @@ not carry it; that was wrong and was corrected on the move into release scope.
 | AC-1 | A YANG leaf under `vpn ipsec` names the dataplane backend, with an `enumeration` covering the backends the build carries |
 | AC-2 | `ikeDataplaneName` reads that leaf, and `ze.test.ike.dataplane` stays a private test override that outranks it |
 | AC-3 | `ze config verify` rejects a backend name the running build does not carry, naming the build tag that would carry it |
-| AC-4 | The selector does not land until `spec-ipsec-vpp-policy-interface` (closed) AC-1..AC-5 are demonstrated against real VPP and `plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md` supplies its real-VPP ESP-on-wire harness and inherited AC-5 measurement: both ESP forms decrypt on one inbound SA. SA install/read-back alone clears neither prerequisite. Until then VPP remains accessible only through the private test override |
+| AC-4 | The selector does not land until `spec-ipsec-vpp-policy-interface` (closed) AC-1..AC-5 are demonstrated against real VPP and `spec-ipsec-vpp-dual-form-proof` (closed) supplies its real-VPP ESP-on-wire harness and inherited AC-5 measurement: both ESP forms decrypt on one inbound SA. SA install/read-back alone clears neither prerequisite. Until then VPP remains accessible only through the private test override |
 | AC-5 | A `.ci` in `test/ipsec/` asserts each rejection |
 
 ## 🧪 TDD Test Plan
@@ -114,7 +114,7 @@ feature. The main thread endorsed it. Its "Release judgment" section carries the
 evidence; the gate it sets is:
 
 Land this selector only after BOTH `spec-ipsec-vpp-policy-interface` (closed)
-and the real-VPP ESP proof owned by `plan/post-release/features/spec-ipsec-vpp-dual-form-proof.md`
+and the real-VPP ESP proof owned by `spec-ipsec-vpp-dual-form-proof` (closed)
 meet AC-4 above. That child inherits the 2026-09-05 ruling preserved in
 `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md`: the harness extension
 and dual-form decryption measurement remain required; this selector consumes

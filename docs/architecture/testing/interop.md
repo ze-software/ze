@@ -1206,44 +1206,62 @@ upstream `ligato/vpp-base:26.06-release` fails at `probe-cleartext-protect`
 `ZE_VPP_IPSEC_INTERFACE=pg1` to `TestVPPRealCleartextProbe`
 (`internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`),
 which resolves `pg1` via `SetPolicyInterface` (`iface.ResolveVPPIndex`),
-verifies `IpsecSpdInterfaceDump`, and installs with `IfIndex: 0`: one inbound
-tunnel-mode AES-256-GCM SA (SPI `0x45450001`, from `100.64.46.1`), three
-inbound entries toward `100.64.45.0/24` (PROTECT `100.64.46.0/24`, DISCARD
-`100.64.47.0/24`, BYPASS `100.64.48.0/24`), and two overlapping equal-priority
-inbound transit entries toward `100.64.50.0/24` (BYPASS `100.64.49.0/24`,
-DISCARD `100.64.49.128/25`). The harness injects one frame per check through
-VPP's packet generator and verifies `show errors` and `show trace`:
+verifies `IpsecSpdInterfaceDump`, and installs with `IfIndex: 0`: two inbound
+tunnel-mode AES-256-GCM SAs with `AcceptBothESPForms: true`—SA #1
+(`UDPEncap: false`, SPI `0x45450001`, from `100.64.46.1`, PROTECT
+`100.64.46.0/24`) and SA #2 (`UDPEncap: true`, UDP ports 4500/4500, SPI
+`0x45450002`, from `100.64.52.1`, PROTECT `100.64.52.0/24`)—two inbound entries
+toward `100.64.45.0/24` (DISCARD `100.64.47.0/24`, BYPASS `100.64.48.0/24`),
+and two overlapping equal-priority inbound transit entries toward
+`100.64.50.0/24` (BYPASS `100.64.49.0/24`, DISCARD `100.64.49.128/25`). The
+harness resolves both SA runtime indices from `show ipsec sa`, asserts zero
+initial counters before injecting traffic, injects one frame per check through
+VPP's packet generator, and verifies `show errors`, `show trace`, and per-SA
+`show ipsec sa <index>` counters:
 
-| Check | Frame | Owed fate | Owed `ipsec4-input-feature` count |
-|-------|-------|-----------|-----------------------------------|
-| `probe-install` | none: `show ipsec all` holds SPD bound to named `pg1` with resolved `sw_if_index` | | |
+| Check | Frame | Owed fate | Owed `ipsec4-input-feature` count and SA counters |
+|-------|-------|-----------|---------------------------------------------------|
+| `probe-install` | none: `show ipsec all` holds SPD bound to named `pg1` with resolved `sw_if_index` and both SAs at zero initial counters | | |
 | `probe-cleartext-protect` | ICMP echo from `100.64.46.10` to `100.64.45.1` | dropped | `IPSec cleartext matched protect` 1 |
 | `probe-cleartext-discard` | ICMP echo from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1 |
 | `probe-cleartext-bypass` | ICMP echo from `100.64.48.10` to `100.64.45.1` | forwarded | `IPSec policy bypass` 1 |
 | `probe-esp-discard` | SA-less ESP from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1, `bypass` 0 |
 | `probe-esp-discard-reversed` | the same ESP with source and destination exchanged | dropped | `IPSec policy discard` 0, `not matched` 1 |
-| `probe-esp-decrypted` | ESP from `100.64.46.1` the SA decrypts, carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1 |
-| `probe-esp-unmatched` | SA-less ESP from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0 |
+| `probe-esp-decrypted` | Bare ESP (seq 1) from `100.64.46.1` decrypted by SA #1 (`UDPEncap: false`), carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #1 `packets` 0->1, `inbound seq` 0->1, SA #2 unchanged |
+| `probe-esp-udp4500-decrypted` | UDP 4500 ESP (non-zero UDP checksum, NAT source port `54321`, seq 2) from `100.64.46.1` decrypted by SA #1 (`UDPEncap: false`), carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #1 `packets` 1->2, `inbound seq` 1->2, SA #2 unchanged |
+| `probe-esp-udp4500-zero-csum` | UDP 4500 ESP (zero UDP checksum, source port `4500`, seq 3) from `100.64.46.1` decrypted by SA #1 (`UDPEncap: false`), carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #1 `packets` 2->3, `inbound seq` 2->3, SA #2 unchanged |
+| `probe-esp-cross-form-replay` | UDP 4500 ESP (NAT source port `54321`, seq 1 replaying bare ESP seq 1) from `100.64.46.1` on SA #1 (`UDPEncap: false`) | dropped | `IPSec policy match` 1, `IPSec decrypted packet` 0; SA #1 `replayed` 0->1, `packets` 3, `inbound seq` 3, SA #2 unchanged |
+| `probe-esp-udpencap-udp4500` | UDP 4500 ESP (non-zero UDP checksum, seq 1) from `100.64.52.1` decrypted by SA #2 (`UDPEncap: true`), carrying an echo from `100.64.52.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #2 `packets` 0->1, `inbound seq` 0->1, SA #1 unchanged |
+| `probe-esp-udpencap-bare` | Bare ESP (seq 2) from `100.64.52.1` decrypted by SA #2 (`UDPEncap: true`), carrying an echo from `100.64.52.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #2 `packets` 1->2, `inbound seq` 1->2, SA #1 unchanged |
+| `probe-esp-unmatched` | SA-less ESP from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
 | `probe-ah-unmatched` | SA-less AH from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0 |
 | `probe-ike-udp500` | UDP 500 IKE from `100.64.51.10` to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
-| `probe-ike-udp4500-keepalive` | RFC 3948 UDP 4500 keepalive (len 9, `0xff`) to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
-| `probe-ike-udp4500-nonesp` | RFC 7296 UDP 4500 IKE (zero 4-octet non-ESP marker) to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
-| `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0 |
+| `probe-ike-udp4500-keepalive` | RFC 3948 UDP 4500 keepalive (len 9, `0xff`) to `100.64.45.1` (with SA #2 `UDPEncap: true` installed) | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-ike-udp4500-nonesp` | RFC 7296 UDP 4500 IKE (zero 4-octet non-ESP marker) to `100.64.45.1` (with SA #2 `UDPEncap: true` installed) | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
 | `probe-transit-esp-bypass` | Transit SA-less ESP from `100.64.49.10` to `100.64.50.10` | forwarded | `IPSec policy bypass` 1, `discard` 0 |
 | `probe-transit-esp-discard-tie` | Transit SA-less ESP from `100.64.49.130` to `100.64.50.10` (equal-priority BYPASS + DISCARD) | dropped | `IPSec policy discard` 1, `bypass` 0 |
 
 A frame check fails when the generator sent no frame, when
 `ipsec4-input-feature` did not count the frame's `IPSec pkts received` (one,
-two for the decrypted frame, whose inner datagram re-enters the node), when the
-trace shows neither `ip4-lookup` nor `error-drop` after `ip4-input`, when VPP
-gave the frame another fate, or when a count that names the deciding rule
-differs. VPP's inbound lookup compares the packet's destination with the local
-range, so the backend writes an inbound policy's `SPParams.Dst` into the local
-range and its `Src` into the remote range (`vppSPDSelector`). The decrypted
-frame is built with the SA's key (`decryptedProbePacket`, RFC 4106 nonce and
-AAD, RFC 4303 trailer).
-<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, judgeCleartextFrame, cleartextProbePacket, decryptedProbePacket, traceFate, vppErrorCount, vppAC10ProbeFrames -->
+two for a decrypted frame whose inner datagram re-enters the node, and one for
+`probe-esp-cross-form-replay` because `esp4-decrypt` drops it before inner
+re-injection), when the trace shows neither `ip4-lookup` nor `error-drop` after
+`ip4-input`, when VPP gave the frame another fate, when a count that names the
+deciding rule differs, or when per-SA `show ipsec sa <index>` counters
+(`parseVPPSACounters`, `judgeTwoSACounters`) do not match the expected
+`tx/rx:[packets:N]`, `inbound seq S`, and `"SA replayed packet":[packets:R]`
+deltas on the targeted SA and zero delta on the non-targeted SA (and zero delta
+on both SAs for `probe-esp-unmatched` and `probe-esp-udp4500-unmatched`). VPP's
+inbound lookup compares the packet's destination with the local range, so the
+backend writes an inbound policy's `SPParams.Dst` into the local range and its
+`Src` into the remote range (`vppSPDSelector`). Decrypted bare ESP and UDP-4500
+ESP frames are built with the SA's key (`decryptedProbePacket`, RFC 4106 nonce
+and AAD, RFC 4303 trailer, optional RFC 3948 UDP 4500 header with computed or
+zero IPv4 UDP checksum).
+<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, judgeCleartextFrame, cleartextProbePacket, decryptedProbePacket, traceFate, vppErrorCount, vppDualFormProbeFrames, vppAC10ProbeFrames, findVPPSAIndexBySPI, parseVPPSACounters, judgeTwoSACounters -->
 <!-- source: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go -- TestVPPRealCleartextProbe -->
+<!-- source: internal/test/vppcleartext/vppcleartext.go -- SPI, UDPEncapSPI -->
 <!-- source: internal/le/test/deployment/vppiface.go -- readyImage -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDSelector -->
 
