@@ -1,0 +1,204 @@
+{
+ "sources": "Dates are commit dates of the Ze repository and of its website, or the update report of that week. A date in braces is the day a result was recorded, in a commit message or an update report. preview_year.go checks this file when the page is made.",
+ "start": "2025-12-19",
+ "months": [
+  {"month": "2025-12", "title": "Ze starts to speak BGP.", "events": [
+   {"text": "It exchanges routes with our own test program. No traffic goes through it yet.", "places": ["edge"], "level": "started", "proof": "Our own tests only."}
+  ]},
+  {"month": "2026-01", "title": "The first kit for your own plugins.", "events": [
+   {"text": "A guide and a kit (SDK) show how to add your own program.", "places": ["program"], "level": "started", "proof": "Our own tests only."},
+   {"text": "A converter reads ExaBGP configuration.", "places": ["edge"], "level": "started", "proof": "Our own tests: 38 of 38 example files, {2026-01-28}.", "test": "exabgp-compat"}
+  ]},
+  {"month": "2026-02", "title": "The work on a route server starts.", "events": [
+   {"text": "The idea: each member of an exchange keeps one BGP session, with the route server.", "places": ["route-server"], "level": "started", "proof": "First test with FRR and BIRD: March. First lasting result: August."}
+  ]},
+  {"month": "2026-03", "title": "Ze exchanges routes with other BGP programs.", "events": [
+   {"text": "It learns routes, sends routes and withdraws them.", "places": ["edge"], "level": "works", "proof": "FRR, BIRD and GoBGP, {2026-03-27}. First test: {2026-03-10}.", "test": "interop/scenarios/bgp-triangle"},
+   {"text": "A plugin announces a route, and another router receives it.", "places": ["program"], "level": "works", "proof": "FRR, {2026-03-27}.", "test": "interop/scenarios/bgp-routes-to-frr"},
+   {"text": "The work on RPKI starts: who may announce a route?", "places": ["rpki"], "level": "started", "proof": "Our own tests only."},
+   {"text": "SSH, a web page and an AI assistant can control Ze.", "places": ["you"], "level": "started", "proof": "Our own tests only."}
+  ]},
+  {"month": "2026-04", "title": "Ze starts to write routes into Linux.", "events": [
+   {"text": "Ze starts to put its best routes, and a firewall, into the Linux kernel.", "places": ["edge"], "level": "started", "proof": "Tests came at once. First recorded result: May."},
+   {"text": "The work on L2TP starts, to connect homes.", "places": ["access"], "level": "started", "proof": "First session with another program: May."},
+   {"text": "The work on WireGuard starts.", "places": ["tunnels"], "level": "started", "proof": "First traffic with another WireGuard: October."},
+   {"text": "Ze stops announcing a service when its check fails.", "places": ["dns"], "level": "started", "proof": "Our own tests only."}
+  ]},
+  {"month": "2026-05", "title": "A home can log in through Ze in our lab.", "events": [
+   {"text": "The Linux kernel holds the routes and the firewall rules of Ze.", "places": ["edge"], "level": "works", "proof": "Real Linux in a virtual machine, {2026-05-07}.", "test": "firewall"},
+   {"text": "With L2TP, a home gets its address.", "places": ["access"], "level": "works", "proof": "xl2tpd, in a virtual machine, {2026-05-07}.", "test": "interop-l2tp/scenarios/01-ppp-ipv4"},
+   {"text": "The work on IPsec tunnels starts.", "places": ["tunnels"], "level": "started", "proof": "The first tests with strongSwan proved nothing. First real result: {2026-07-31}."},
+   {"text": "The work on MPLS starts. Ze and FRR exchange labels.", "places": ["core"], "level": "started", "proof": "Labels only. First traffic from another router: September."},
+   {"text": "The work on PPPoE for homes starts.", "places": ["access"], "level": "started", "proof": "First home with another program: August."}
+  ]},
+  {"month": "2026-06", "title": "Ze starts to find its way across a network.", "events": [
+   {"text": "The work on OSPF and IS-IS starts.", "places": ["core"], "level": "started", "proof": "Tests with FRR came at once. Later fixes: July and August."},
+   {"text": "Ze starts to detect attacks and block them.", "places": ["edge"], "level": "started", "proof": "Our own tests only."},
+   {"text": "Ze starts to check customer routes against the public registry (IRR).", "places": ["customer"], "level": "started", "proof": "Our own tests only."}
+  ]},
+  {"month": "2026-07", "title": "The work on a backup router starts.", "events": [
+   {"text": "With VRRP, a second router should take over the gateway address.", "places": ["backup-gateway"], "level": "started", "proof": "First test with another program: August."},
+   {"text": "You can build Ze without the parts you do not use.", "places": [], "level": "started", "proof": "Our own tests only."}
+  ]},
+  {"month": "2026-08", "title": "Many parts now work with other programs.", "events": [
+   {"text": "Traffic crosses an IPsec tunnel.", "places": ["tunnels"], "level": "works", "proof": "strongSwan, {2026-07-31}. Twenty faults fixed on {2026-08-02}.", "test": "interop-ipsec/scenarios/psk-site-to-site"},
+   {"text": "A home connects with PPPoE.", "places": ["access"], "level": "works", "proof": "pppd, {2026-08-13}.", "test": "interop-pppoe/scenarios/02-ze-ac-pppd-client"},
+   {"text": "IS-IS neighbours share routes.", "places": ["core"], "level": "works", "proof": "FRR, {2026-08-05}.", "test": "interop/scenarios/isis-p2p-frr"},
+   {"text": "A backup router takes over.", "places": ["backup-gateway"], "level": "works", "proof": "keepalived, {2026-08-12}.", "test": "interop/scenarios/vrrp-mastership-keepalived"},
+   {"text": "The route server passes a route on.", "places": ["route-server"], "level": "works", "proof": "From FRR to BIRD, {2026-08-16}.", "test": "interop/scenarios/bgp-route-server-frr"},
+   {"text": "Ze finds a route with the wrong origin.", "places": ["rpki"], "level": "works", "proof": "With the list from StayRTR, {2026-08-12}.", "test": "interop/scenarios/rtr-stayrtr"},
+   {"text": "A customer asks, and the kernel drops an attack.", "places": ["customer"], "level": "works", "proof": "FRR, {2026-08-13} (RFC 7999).", "test": "interop/scenarios/bgp-rfc7999-blackhole-frr"}
+  ]},
+  {"month": "2026-09", "title": "Ze can tell you why a tunnel is slow.", "events": [
+   {"text": "It measures the largest packet each IPsec tunnel can carry.", "places": ["tunnels"], "level": "works", "proof": "strongSwan, {2026-09-16}.", "test": "interop-ipsec/scenarios/mtu-tunnel-sizing-strongswan"},
+   {"text": "OSPF passes routes on, and MPLS carries traffic.", "places": ["core"], "level": "works", "proof": "FRR, {2026-09-04}. freeRtr, {2026-09-23}.", "test": "interop/scenarios/ospfv3-redist-frr"},
+   {"text": "Ze starts to give PCs their IPv6 address.", "places": ["gateway"], "level": "started", "proof": "Our own tests only."},
+   {"text": "Ze starts to send a map of your network to other tools (BGP-LS).", "places": ["network-map"], "level": "started", "proof": "Our own tests only."},
+   {"text": "You can back up the configuration while Ze runs.", "places": [], "level": "started", "proof": "Our own tests only, {2026-09-26}."}
+  ]},
+  {"month": "2026-10", "title": "The parts of a home router work in our lab.", "events": [
+   {"text": "Ze logs in to a provider with PPPoE.", "places": ["home-router"], "level": "works", "proof": "accel-ppp, first on {2026-06-20}.", "older": true, "test": "interop-pppoe/scenarios/01-pppoe-chap-ipv4"},
+   {"text": "It answers DNS questions for the local network.", "places": ["gateway"], "level": "works", "proof": "Same answers as Unbound, end of {2026-10}.", "test": "interop/scenarios/dns-resolver-forward-unbound"},
+   {"text": "Traffic crosses a WireGuard tunnel.", "places": ["tunnels"], "level": "works", "proof": "The WireGuard of Linux, {2026-10-27}.", "test": "interop-topology/scenarios/road-warrior"},
+   {"text": "One set of route rules serves BGP, OSPF and IS-IS.", "places": ["core"], "level": "started", "proof": "A test with FRR was written. We found no result.", "test": "interop/scenarios/isis-import-policy-frr"}
+  ]},
+  {"month": "2026-11", "title": "A whole Internet line runs in our lab.", "events": [
+   {"text": "A home, its access network and its provider run together. Ze plays three of the routers.", "places": ["home-router"], "level": "works", "proof": "With FreeRADIUS, {2026-11-08}.", "test": "interop-topology/scenarios/access-up"},
+   {"text": "A netlab lab runs with Ze routers.", "places": [], "level": "works", "proof": "Pings cross the lab, {2026-11-12}. The first files: August."},
+   {"text": "Ze starts to announce one route in place of many.", "places": ["edge"], "level": "started", "proof": "No test with another program yet."},
+   {"text": "One place starts to show the health of all your Ze routers.", "places": ["you"], "level": "started", "proof": "Our own tests, with 2,000 clients, {2026-11-25}."}
+  ]},
+  {"month": "2026-12", "title": "Ze runs on a real home line for the first time.", "events": [
+   {"text": "A mini PC with Ze connects a laptop to the Internet, on a second line kept for tests.", "places": ["home-router"], "level": "real", "proof": "One test on a real line, {2026-12-07}.", "post": "testing-ze-on-my-home-router"},
+   {"text": "Ze asks its neighbours to use another path before it stops.", "places": ["core"], "level": "works", "proof": "FRR, {2026-12-03}.", "test": "interop/scenarios/bgp-graceful-shutdown-drain-frr"},
+   {"text": "Two customers can use the same addresses, each in its own network instance.", "places": ["access"], "level": "works", "proof": "FRR, {2026-12-25}.", "test": "interop/scenarios/ni-ospf-frr"}
+  ]}
+ ],
+ "map": {
+  "zones": [
+   {"title": "Internet", "from": "2025-12", "wide": {"box": [6, 122, 132, 378], "name": [72, 139], "anchor": "middle"}, "tall": {"box": [6, 178, 588, 152], "name": [20, 203], "anchor": "start"}},
+   {"title": "Internet exchange", "from": "2026-02", "wide": {"box": [166, 6, 288, 110], "name": [310, 23], "anchor": "middle"}, "tall": {"box": [6, 6, 588, 160], "name": [20, 31], "anchor": "start"}},
+   {"title": "Your network", "from": "2025-12", "own": true, "wide": {"box": [166, 128, 450, 372], "name": [602, 489], "anchor": "end"}, "tall": {"box": [6, 342, 588, 414], "name": [20, 367], "anchor": "start"}},
+   {"title": "Homes", "from": "2026-04", "wide": {"box": [640, 6, 254, 118], "name": [767, 23], "anchor": "middle"}, "tall": {"box": [6, 768, 288, 154], "name": [274, 793], "anchor": "end"}},
+   {"title": "Office", "from": "2026-07", "wide": {"box": [640, 134, 254, 146], "name": [767, 151], "anchor": "middle"}, "tall": {"box": [6, 934, 288, 190], "name": [20, 959], "anchor": "start"}},
+   {"title": "Branch", "from": "2026-05", "wide": {"box": [640, 290, 254, 100], "name": [767, 307], "anchor": "middle"}, "tall": {"box": [306, 768, 288, 154], "name": [546, 793], "anchor": "end"}},
+   {"title": "Cloud", "from": "2026-04", "wide": {"box": [640, 400, 254, 100], "name": [767, 417], "anchor": "middle"}, "tall": {"box": [306, 934, 288, 190], "name": [320, 959], "anchor": "start"}}
+  ],
+  "wires": [
+   {"kind": "bgp dash", "ends": ["transit-a", "edge"], "from": "2025-12", "to": "2026-03"},
+   {"kind": "bgp dash", "ends": ["transit-b", "edge"], "from": "2025-12", "to": "2026-03"},
+   {"kind": "bgp", "ends": ["transit-a", "edge"], "from": "2026-04"},
+   {"kind": "bgp", "ends": ["transit-b", "edge"], "from": "2026-04"},
+   {"kind": "bgp", "ends": ["customer", "edge"], "from": "2026-06"},
+   {"kind": "bgp dash", "ends": ["member-a", "route-server"], "from": "2026-02"},
+   {"kind": "bgp dash", "ends": ["member-b", "route-server"], "from": "2026-02"},
+   {"kind": "bgp dash", "ends": ["route-server", "edge"], "from": "2026-02"},
+   {"kind": "api", "ends": ["program", "edge"], "from": "2026-01"},
+   {"kind": "api", "ends": ["you", "edge"], "from": "2026-03"},
+   {"kind": "api", "ends": ["dns", "edge"], "from": "2026-04"},
+   {"kind": "plain", "ends": ["edge", "access"], "from": "2026-04", "to": "2026-04"},
+   {"kind": "plain", "ends": ["edge", "tunnels"], "from": "2026-04", "to": "2026-04"},
+   {"kind": "mpls", "ends": ["edge", "core"], "from": "2026-05"},
+   {"kind": "mpls", "ends": ["core", "access"], "from": "2026-05"},
+   {"kind": "mpls", "ends": ["core", "tunnels"], "from": "2026-05"},
+   {"kind": "igp", "ends": ["edge", "core"], "from": "2026-06"},
+   {"kind": "igp", "ends": ["core", "access"], "from": "2026-06"},
+   {"kind": "igp", "ends": ["core", "tunnels"], "from": "2026-06"},
+   {"kind": "api", "ends": ["core", "network-map"], "from": "2026-09"},
+   {"kind": "tunnel", "ends": ["access", "street"], "from": "2026-04"},
+   {"kind": "tunnel", "ends": ["street", "homes"], "from": "2026-04"},
+   {"kind": "plain", "ends": ["access", "gateway"], "from": "2026-07", "tall": [[26, 780], [26, 1000]]},
+   {"kind": "faint", "ends": ["access", "backup-gateway"], "from": "2026-07", "tall": [[26, 780], [26, 1080]]},
+   {"kind": "plain", "ends": ["gateway", "pc"], "from": "2026-07", "wide": [[764, 188], [764, 214]], "tall": [[152, 1000], [152, 1030]]},
+   {"kind": "faint", "ends": ["backup-gateway", "pc"], "from": "2026-07", "wide": [[764, 250], [764, 214]], "tall": [[152, 1080], [152, 1030]]},
+   {"kind": "tunnel", "ends": ["tunnels", "branch"], "from": "2026-05"},
+   {"kind": "plain", "ends": ["branch", "branch-pcs"], "from": "2026-05", "wide": [[764, 348], [764, 340]]},
+   {"kind": "wg", "ends": ["tunnels", "cloud"], "from": "2026-04", "tall": [[574, 780], [574, 992], [375, 992]]},
+   {"kind": "plain", "ends": ["cloud", "cloud-servers"], "from": "2026-04", "wide": [[764, 456], [764, 446]]},
+   {"kind": "flood", "ends": ["attack", "dropped"], "from": "2026-06"}
+  ],
+  "labels": [
+   {"id": "rpki", "text": "RPKI", "wide": [166, 209], "tall": [189, 340], "from": "2026-03", "works": "2026-08"},
+   {"text": "RPKI", "wide": [166, 259], "tall": [264, 340], "from": "2026-03", "works": "2026-08"},
+   {"text": "IRR list", "wide": [166, 309], "tall": [350, 340], "from": "2026-06", "to": "2026-07", "not-yet": true},
+   {"text": "Drop on request", "wide": [176, 309], "tall": [384, 340], "from": "2026-08", "works": "2026-08"},
+   {"id": "dropped", "text": "dropped", "wide": [218, 360], "tall": [432, 378], "bad": true, "from": "2026-06", "works": "2026-08"},
+   {"text": "L2TP", "wide": [631, 136], "tall": [117, 768], "from": "2026-04", "to": "2026-04", "works": "2026-05"},
+   {"text": "L2TP, PPPoE", "wide": [631, 136], "tall": [117, 768], "from": "2026-05", "works": "2026-08"},
+   {"text": "WireGuard", "wide": [631, 433], "tall": [490, 992], "from": "2026-04", "works": "2026-10"},
+   {"text": "IPsec", "wide": [631, 379], "tall": [412, 768], "from": "2026-05", "works": "2026-08"},
+   {"text": "MPLS", "wide": [425, 272], "tall": [300, 498], "from": "2026-05", "to": "2026-05", "works": "2026-09"},
+   {"text": "OSPF, IS-IS, MPLS", "wide": [424, 272], "tall": [300, 498], "from": "2026-06", "works": "2026-09"},
+   {"text": "Gateway", "wide": [764, 214], "tall": [152, 1030], "from": "2026-07", "works": "2026-08"},
+   {"text": "Firewall", "wide": [290, 204], "tall": [200, 388], "from": "2026-04", "works": "2026-05"}
+  ],
+  "nodes": [
+   {"id": "transit-a", "kind": "router", "label": "Transit A", "wide": [72, 178], "tall": [75, 254], "from": "2025-12"},
+   {"id": "transit-b", "kind": "router", "label": "Transit B", "wide": [72, 266], "tall": [225, 254], "from": "2025-12"},
+   {"id": "customer", "kind": "router", "label": "Customer", "wide": [72, 354], "tall": [375, 254], "from": "2026-06"},
+   {"id": "attack", "kind": "cloud", "label": "Attack", "wide": [72, 442], "tall": [525, 254], "from": "2026-06"},
+   {"id": "member-a", "kind": "router", "label": "Member", "wide": [215, 66], "tall": [120, 88], "from": "2026-02"},
+   {"id": "route-server", "kind": "ze", "label": "Route server", "wide": [310, 66], "tall": [300, 88], "from": "2026-02", "works": "2026-08"},
+   {"id": "member-b", "kind": "router", "label": "Member", "wide": [405, 66], "tall": [480, 88], "from": "2026-02"},
+   {"id": "edge", "kind": "ze", "label": "Edge", "wide": [290, 250], "tall": [300, 420], "from": "2025-12", "works": "2026-03"},
+   {"id": "you", "kind": "host", "label": "You", "wide": [420, 164], "tall": [520, 440], "from": "2026-03", "works": "2026-12"},
+   {"id": "program", "kind": "server", "label": "Your program", "wide": [232, 430], "tall": [85, 420], "from": "2026-01", "works": "2026-03"},
+   {"id": "dns", "kind": "server", "label": "Your DNS", "wide": [335, 430], "tall": [85, 565], "from": "2026-04", "not-yet": true},
+   {"id": "network-map", "kind": "server", "label": "Network map", "wide": [440, 430], "tall": [500, 565], "from": "2026-09", "not-yet": true},
+   {"id": "core", "kind": "ze", "label": "Core", "wide": [425, 318], "tall": [300, 575], "from": "2026-05", "works": "2026-08"},
+   {"id": "access", "kind": "ze", "label": "Access", "wide": [556, 200], "tall": [150, 690], "from": "2026-04", "works": "2026-05"},
+   {"id": "tunnels", "kind": "ze", "label": "Tunnels", "wide": [556, 410], "tall": [450, 690], "from": "2026-04", "works": "2026-08"},
+   {"id": "street", "kind": "switch", "label": "", "wide": [706, 72], "tall": [85, 850], "from": "2026-04"},
+   {"id": "homes", "kind": "home", "label": "Homes", "wide": [830, 72], "tall": [225, 850], "from": "2026-04", "to": "2026-09"},
+   {"id": "home-router", "kind": "ze", "label": "Home router", "wide": [830, 72], "tall": [225, 850], "replaces": "homes", "from": "2026-10", "works": "2026-10"},
+   {"id": "gateway", "kind": "ze", "label": "", "wide": [706, 188], "tall": [75, 1000], "from": "2026-07", "works": "2026-08"},
+   {"id": "backup-gateway", "kind": "ze", "label": "", "wide": [706, 250], "tall": [75, 1080], "from": "2026-07", "works": "2026-08"},
+   {"id": "pc", "kind": "host", "label": "PCs, phones", "wide": [830, 214], "tall": [230, 1030], "from": "2026-07"},
+   {"id": "branch", "kind": "router", "label": "", "wide": [706, 348], "tall": [375, 850], "from": "2026-05"},
+   {"id": "branch-pcs", "kind": "host", "label": "PCs", "wide": [830, 340], "tall": [515, 850], "from": "2026-05"},
+   {"id": "cloud", "kind": "router", "label": "", "wide": [706, 456], "tall": [375, 1062], "from": "2026-04"},
+   {"id": "cloud-servers", "kind": "server", "label": "Servers", "wide": [830, 446], "tall": [515, 1062], "from": "2026-04"}
+  ]
+ },
+ "kinds": [
+  {"kind": "BGP", "steps": [{"from": "2026-03", "programs": "FRR, BIRD, GoBGP", "proof": "routes learned, sent and withdrawn", "test": "interop/scenarios"}, {"from": "2026-12", "programs": "FRR, BIRD, GoBGP", "proof": "also: FRR changes path before Ze stops", "test": "interop/scenarios"}]},
+  {"kind": "RPKI", "steps": [{"from": "2026-05", "programs": "FRR", "proof": "a wrong route is refused; our own list", "test": "interop/scenarios/rpki-frr"}, {"from": "2026-08", "programs": "StayRTR", "proof": "right answers from another program's list", "test": "interop/scenarios/rtr-stayrtr"}]},
+  {"kind": "OSPF, IS-IS", "steps": [{"from": "2026-06", "programs": "FRR", "proof": "neighbours find each other", "test": "interop/scenarios"}, {"from": "2026-08", "programs": "FRR", "proof": "IS-IS neighbours share routes", "test": "interop/scenarios/isis-p2p-frr"}, {"from": "2026-09", "programs": "FRR", "proof": "both share routes with FRR", "test": "interop/scenarios/ospfv3-redist-frr"}]},
+  {"kind": "MPLS", "steps": [{"from": "2026-05", "programs": "FRR", "proof": "labels are exchanged", "test": "interop-rsvpte/scenarios"}, {"from": "2026-09", "programs": "freeRtr", "proof": "traffic with labels arrives", "test": "interop-rsvpte/scenarios"}]},
+  {"kind": "Backup router", "steps": [{"from": "2026-08", "programs": "keepalived", "proof": "each takes over from the other", "test": "interop/scenarios/vrrp-mastership-keepalived"}]},
+  {"kind": "L2TP homes", "steps": [{"from": "2026-05", "programs": "xl2tpd, pppd", "proof": "a home logs in and gets its address", "test": "interop-l2tp/scenarios"}]},
+  {"kind": "PPPoE homes", "steps": [{"from": "2026-06", "programs": "accel-ppp", "proof": "Ze logs in, a ping crosses", "test": "interop-pppoe/scenarios/01-pppoe-chap-ipv4"}, {"from": "2026-08", "programs": "accel-ppp, pppd", "proof": "both sides, a ping crosses", "test": "interop-pppoe/scenarios"}]},
+  {"kind": "IPsec", "steps": [{"from": "2026-05", "programs": "strongSwan", "proof": "nothing yet: a broken Ze also passed", "test": "interop-ipsec/scenarios"}, {"from": "2026-08", "programs": "strongSwan", "proof": "traffic crosses the tunnel", "test": "interop-ipsec/scenarios"}]},
+  {"kind": "WireGuard", "steps": [{"from": "2026-10", "programs": "WireGuard of Linux", "proof": "traffic crosses the tunnel", "test": "interop-topology/scenarios/road-warrior"}]},
+  {"kind": "Login servers", "steps": [{"from": "2026-09", "programs": "FreeRADIUS", "proof": "it accepts a login from Ze", "test": "interop-radius/scenarios"}, {"from": "2026-10", "programs": "FreeRADIUS, tac_plus-ng", "proof": "it accepts or refuses users", "test": "interop-tacacs"}]},
+  {"kind": "DHCP, DNS", "steps": [{"from": "2026-10", "programs": "Kea, Unbound, Knot DNS", "proof": "address renewed, same answers", "test": "interop/scenarios/dns-resolver-forward-unbound"}]},
+  {"kind": "Reports", "steps": [{"from": "2026-09", "programs": "nfdump, sflowtool", "proof": "they can read our traffic reports", "test": "interop-flowexport"}]},
+  {"kind": "Whole networks", "steps": [{"from": "2026-11", "programs": "FreeRADIUS, 3 Ze", "proof": "a home reaches its provider", "test": "interop-topology/scenarios"}]}
+ ],
+ "checks": [
+  {"mistake": "Ze does the wrong thing", "tool": "Functional tests", "date": "2025-12-19", "how": "A test program of ours plays the other router and checks the messages Ze sends."},
+  {"mistake": "Broken data crashes Ze", "tool": "Fuzzing", "date": "2026-01-10", "how": "A tool sends strange inputs to the code that reads messages."},
+  {"mistake": "A session suddenly drops", "tool": "Chaos testing", "date": "2026-02-15", "how": "A tool cuts sessions and breaks messages on purpose. The same number gives the same faults again."},
+  {"mistake": "Another router disagrees", "tool": "FRR and BIRD labs", "date": "2026-03-10", "how": "Ze exchanges real routes with other BGP programs."},
+  {"mistake": "Routes pass too slowly", "tool": "Speed tests", "date": "2026-03-23", "how": "A tool measures the time a route needs to pass through Ze, and through other BGP programs."},
+  {"mistake": "Too many routes arrive", "tool": "Stress tests", "date": "2026-04-05", "how": "An independent tool, BNG Blaster, sends Ze up to one million routes."},
+  {"mistake": "It fails on real Linux", "tool": "Virtual machines", "date": "2026-05-07", "how": "Tests run as root on a complete Linux system."},
+  {"mistake": "A test misses a bug", "tool": "Bugs on purpose", "date": "2026-06-07", "how": "A tool changes the code. At least one test must then fail (mutation testing)."},
+  {"mistake": "A rule has no test", "tool": "RFC gate", "date": "2026-07-16", "how": "Each MUST in an RFC is linked to the test that checks it."},
+  {"mistake": "A fault happens once", "tool": "Record and replay", "date": "2026-08-04", "how": "Ze records what a neighbour sent, and a test plays it again."},
+  {"mistake": "A rule is not on the list", "tool": "RFCs read in full", "date": "2026-09-21", "how": "All 174 RFCs on the list were read in full. This found rules that were missing.", "week": true},
+  {"mistake": "A test gets weaker", "tool": "Independent judge", "date": "2026-10-26", "how": "The author of a change cannot approve a weaker test. A separate AI agent decides."},
+  {"mistake": "Faults come together", "tool": "Random fault mixes", "date": "2026-11-27", "how": "Each run mixes faults in a new way, then finds the smallest case that still fails."},
+  {"mistake": "It works only in the lab", "tool": "Home Internet line", "date": "2026-12-07", "how": "A mini PC with Ze on a second line, kept for tests. It also showed command line bugs to fix."}
+ ],
+ "pictures": [
+  {"date": "2026-05-28", "text": "The first home page: a bird, a short text and four numbers about tests. It goes online for a talk at LINX.", "pages": 5},
+  {"date": "2026-06-11", "text": "The same page, with a new section for experimental features further down.", "pages": 6},
+  {"date": "2026-07-16", "text": "A new title, menus and a search. Guides, labs, comparisons and a blog now stand behind it.", "pages": 613},
+  {"date": "2026-08-16", "text": "The test numbers move down. Six things to try or read take their place.", "pages": 706},
+  {"date": "2026-09-28", "text": "A recorded terminal comes to the top. You can watch Ze before you install it.", "pages": 992},
+  {"date": "2026-10-30", "text": "Five recordings to choose from, and a shorter page.", "pages": 1097},
+  {"date": "2026-11-24", "text": "The dark page now fills the whole screen.", "pages": 1251},
+  {"date": "2026-12-26", "text": "You can start a Ze router in your browser, from the first screen.", "pages": 1214}
+ ]
+}

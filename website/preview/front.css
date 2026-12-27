@@ -1,0 +1,120 @@
+/* website/preview/front.html. The script adds front-ready and the front-* classes, so without it only the map of the
+   last section takes a style from here. The !important marks beat the home page's own rules, which stay as they are. */
+.front-ready #top { width: min(1420px, calc(100% - 2rem)); max-width: none; margin-block: 0; padding-block: 0; }
+.front-ready .site-home { width: 100%; max-width: none; margin: 0; padding: 0; }
+.front-stage { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; min-height: calc(100svh - 5rem); padding: 0; scroll-margin-top: 4.4rem; }
+.front-ready .front-stage { margin-block: 0 !important; }
+
+/* The progress line of the slides, at the foot of the window. */
+.front-dock { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 0.7rem; margin-inline: calc(50% - 50vw); padding: 0.55rem max(1rem, calc(50vw - 50%)); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
+.front-dock button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.front-line { flex: 1; display: flex; gap: 0.9rem; }
+.front-chapter { flex: 1 1 auto; }
+.front-marks { display: flex; gap: 4px; }
+.front-marks button { position: relative; flex: 1; min-width: 1.2rem; height: 1.3rem; padding: 0; }
+.front-marks button::before, .front-marks button::after { content: ""; position: absolute; inset: 0.5rem 0 auto; height: 4px; border-radius: 2px; background: var(--line-strong); }
+.front-marks button::after { background: var(--blue); transform: scaleX(0); transform-origin: left; }
+.front-marks button:hover::before { background: var(--muted); }
+.front-marks button:is(.seen, [aria-current])::after { transform: none; }
+.front-running .front-marks button[aria-current]::after { animation: front-stay var(--stay) linear both; }
+@keyframes front-stay { from { transform: scaleX(0); } }
+.front-dock .front-label { display: block; width: 100%; padding: 0 0 0.2rem; color: var(--muted); font-size: 0.9rem; text-align: left; white-space: nowrap; }
+.front-dock .front-label:hover, .on > .front-label { color: var(--text); }
+.on > .front-label { font-weight: 650; }
+.front-now { display: none; margin: 0; }
+.front-dock > button { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border: 1px solid var(--line-strong); border-radius: 50%; }
+.front-dock > button:hover { border-color: var(--blue); }
+.front-play::before { content: ""; width: 12px; height: 14px; margin-left: 3px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.front-play.on::before { margin: 0; clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
+:is(.front-back, .front-next)::before { content: "\2192"; font-size: 1.1rem; line-height: 1; }
+.front-back::before { content: "\2190"; }
+
+/* The sky of the opening stays behind every slide, fainter once a slide covers it. */
+.home-opening.front-sky { position: absolute; inset: auto 0 0; z-index: -1; display: block; width: auto; height: 35rem; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: none !important; mask: none; pointer-events: none; }
+.front-sky .opening-sky svg { height: 42%; }
+.front-stage:not(.front-first) .front-sky { opacity: 0.45; }
+
+/* Every slide stands on its own panel, so that its text reads well over the sky. */
+.front-view { display: grid; align-items: center; overflow-x: clip; padding: 0.8rem 0; }
+.front-view > .front-part { margin-block: 0 !important; }
+.front-view > .front-part:not(.home-opening) { box-sizing: border-box; width: 100%; max-width: none; padding: clamp(1rem, 2vw, 1.8rem) !important; border: 1px solid var(--line-strong) !important; border-radius: 26px; background: color-mix(in srgb, var(--panel) 90%, transparent) !important; box-shadow: 0 24px 70px var(--shadow); }
+.front-view > .front-part.protocol-box { padding: 0 !important; }
+.front-view > .home-opening { align-self: center; gap: 1.8rem !important; min-height: 0 !important; padding-block: 0.5rem !important; background: none; }
+.front-off, .front-part[hidden] { display: none !important; }
+.front-tall { overflow-y: auto; }
+/* The feature groups have their own row of choices, and the tour turns them. */
+.front-view .protocol-controls { display: none; }
+
+/* The map of the use cases page. Its own style comes with it. */
+#front-map > h2 { margin: 0 0 0.4rem; font-size: clamp(1.7rem, 3vw, 2.4rem); letter-spacing: -0.03em; text-align: center; }
+#front-map .front-uses { width: auto; max-width: none; margin: 0; padding: 0; background: none; }
+#front-map .map-box { padding: 0; border: 0; background: none; }
+#front-map svg.map { width: 100% !important; max-width: none !important; height: auto !important; max-height: none !important; aspect-ratio: 1200 / 666; }
+
+@media (max-width: 1080px) {
+    .front-dock { flex-wrap: wrap; gap: 0.2rem 0.5rem; }
+    .front-line { flex: 0 0 100%; order: -1; gap: 4px; }
+    .front-dock .front-label { display: none; }
+    .front-marks button { min-width: 0; }
+    .front-now { display: block; flex: 1; font-weight: 600; line-height: 1.25; }
+    #front-map { padding: 0.8rem; }
+}
+
+/* Where the window is wide enough, each slide is laid out to fit its height. */
+@media (min-width: 1081px) {
+    #front-map svg.map { display: block; width: min(100%, calc((100svh - 23.5rem) * 1.8)) !important; margin-inline: auto; }
+    .front-view .section-head, .front-view #release-title { padding-bottom: 0.8rem !important; margin: 0 !important; }
+    .front-view .section-head h2, .front-view #release-title { font-size: 2rem !important; line-height: 1.15 !important; }
+    .front-view .section-head { align-items: center; }
+    .front-view #how-ze-works { margin-top: 1rem; }
+    .front-view .protocol-picker button { padding-block: 0.6rem; }
+    .front-view .protocol-slide { min-height: 0; }
+
+    /* The start section: the lab, the nightly build, the year and the numbers. */
+    .front-view > .front-part.hero { padding-block: 1rem !important; }
+    .front-view > .hero, .front-view .hero-start-panel, .front-view .home-project { gap: 0 !important; }
+    .front-view .hero-start-panel { padding: 0 !important; margin: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+    .front-view .home-project, .front-view .hero-action-row { padding-block: 0 !important; margin: 0 !important; border: 0 !important; }
+    .front-view .home-project { background: none !important; box-shadow: none !important; }
+    .front-view .home-project .hero-action-row { padding: 0.6rem 0.8rem !important; }
+    .front-view .project-heading { border: 0 !important; padding-bottom: 0 !important; }
+    .front-view .year-ring { max-width: 31rem; justify-self: center; }
+    .front-view .terminal-dots { padding-block: 0.4rem; }
+    .front-view .terminal-body { padding-block: 0.7rem !important; }
+
+    /* The road to the first release. */
+    .front-view .release-card { padding: 1rem 1.4rem !important; }
+    .front-view .release-big { font-size: 4rem !important; line-height: 1 !important; margin: 0; }
+    .front-view .release-card-top { align-items: center !important; margin-bottom: 0.3rem !important; padding-bottom: 0 !important; }
+    .front-view .release-stats > div { padding-block: 0.4rem; }
+    .front-view .release-last { margin-block: 0.2rem !important; }
+    .front-view .release-layout { grid-template-columns: minmax(0, 1fr) 17rem !important; }
+    .front-view .release-cells { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 0.5rem !important; }
+    .front-view .release-cell { min-height: 0 !important; padding: 0.5rem 0.6rem !important; }
+    .front-view .release-cell-spark { height: 22px !important; }
+    .front-view .release-cell-pct { font-size: 1.35rem !important; line-height: 1.1 !important; margin: 0 !important; }
+    .front-view .release-inspector { min-height: 0 !important; padding: 1rem !important; font-size: 0.9rem; }
+    .front-view .release-inspector p { margin-block: 0.4rem !important; font-size: 0.9rem; line-height: 1.4; }
+    .front-view .release-after-row { margin-top: 0.2rem !important; }
+
+    /* The evidence. */
+    .front-view .index4-rfc-panel, .front-view .index4-scenario-panel { padding: 1rem 1.4rem !important; }
+    .front-view .index4-evidence-heading { margin-bottom: 0.6rem !important; }
+    .front-view .scenario-card { padding: 0.8rem 1.2rem !important; }
+    .front-view .scenario-areas { display: block !important; columns: 3 !important; }
+    .front-view .scenario-area { gap: 0.6rem !important; break-inside: avoid; }
+    .front-view .scenario-covers { font-size: 0.8rem !important; line-height: 1.3 !important; }
+    .front-view .rfc-top { padding-top: 0 !important; margin-top: 0.4rem !important; }
+    .front-view .rfc-intro { max-width: none !important; margin-block: 0.2rem !important; }
+    .front-view .rfc-links { margin-block: 0.4rem !important; }
+    .front-view .rfc-methods { margin-top: 0.6rem !important; padding-top: 0.5rem !important; }
+    .front-view .vis-rfc { width: calc(100% / 0.6) !important; max-width: none !important; scale: 0.6; transform-origin: 0 0; }
+    .front-view .vis-rfc .vis-note { font-size: 1.4rem !important; }
+
+    /* The maps of the two programs. */
+    .front-view .vis-map { height: clamp(16rem, calc(100svh - 25.5rem), 32rem) !important; }
+    .front-view .vis-lead { max-width: none !important; margin: 0 0 0.6rem !important; }
+    .front-view .vis-lead + .vis-binary .vis-map { height: clamp(16rem, calc(100svh - 27.5rem), 32rem) !important; }
+}
+/* The home page's down arrows point at a section below. Here it is another slide. */
+.anniversary-link span:last-child, a svg:has(> path[d="M10 3v14m-6-6 6 6 6-6"]) { display: inline-block; rotate: -90deg; }

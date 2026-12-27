@@ -1,0 +1,73 @@
+<div class="act" data-table-columns="off">
+<header class="act-head">
+  <h1>{ours} million lines are ours. {ze} million are Ze.</h1>
+  <p>The rest of our work is there to test Ze, build it and explain it. More lines do not mean better: every line has to be read, tested and kept correct.</p>
+</header>
+<div class="act-tabs" role="tablist" aria-label="Project activity" data-live hidden>
+  <button type="button" role="tab" id="tab-size" aria-controls="view-size" aria-selected="true">What we have</button>
+  <button type="button" role="tab" id="tab-commits" aria-controls="view-commits" aria-selected="false" tabindex="-1">Commit calendar</button>
+</div>
+<noscript><p>The map, the drawings and the calendar need JavaScript. The figures below do not.</p></noscript>
+
+<section id="view-size" role="tabpanel" aria-labelledby="tab-size" data-history="{history}">
+  <p class="held">On <b>{size_day}</b> the repository held <b>{total}</b> lines.</p>
+  <div class="map-top" data-live hidden><div id="map-title" aria-live="polite"></div><button type="button" id="map-back" hidden>All parts</button></div>
+  <div id="map" data-live hidden></div>
+  <div id="map-list">{map_list}</div>
+
+  <div data-live hidden>
+    <h2>One year, part by part</h2>
+    <div class="year-tools">
+      <div class="switch" role="group" aria-label="How to divide the repository"><button type="button" data-cut="parts" aria-pressed="true">By part</button><button type="button" data-cut="types" aria-pressed="false" disabled>By type of file</button></div>
+      <div class="switch" role="group" aria-label="How to draw the year"><button type="button" data-mode="lines" aria-pressed="true">Lines</button><button type="button" data-mode="share" aria-pressed="false">Share</button><button type="button" data-mode="change" aria-pressed="false">Change</button></div>
+      <p id="year-say" aria-live="polite"></p>
+    </div>
+    <div class="year">
+      <div class="year-plot">
+        <svg id="year-chart" role="img"></svg>
+        <label class="day-pick"><span>Choose a day</span><input id="day" type="range" min="0" step="1"></label>
+      </div>
+      <div><table class="parts"><thead><tr><th id="cut-head">Part</th><th id="held-head">Lines</th><th id="more-head">Added</th><th id="less-head">Removed</th></tr></thead><tbody id="parts"></tbody></table>
+      <p class="hint">Select a row to hide it or show it.</p></div>
+    </div>
+  </div>
+
+  <details class="fold" id="types"><summary>The same day, by type of file</summary>
+    <p>This is how the size record of the site counts. It puts le and the website program together with Ze, under Go production, and it counts our notes on the RFCs together with the RFC texts. Gained and lost say how much each file grew or shrank. Added and removed, above, also count the lines that were rewritten, so they are larger. The difference between the two is the same.</p>
+    <p id="types-error" role="status" hidden></p>
+    <div class="types"><table id="by-type"><thead><tr><th>Type of file</th><th>Files</th><th>Lines</th><th>Gained</th><th>Lost</th></tr></thead><tbody>
+{type_rows}</tbody></table><div id="go">{go}</div></div>
+  </details>
+</section>
+
+<section id="view-commits" role="tabpanel" aria-labelledby="tab-commits">
+  <div class="cal-tools" data-live hidden>
+    <div class="switch" role="group" aria-label="What to count"><button type="button" data-metric="commits" aria-pressed="true">Commits</button><button type="button" data-metric="lines" aria-pressed="false">Lines added</button></div>
+    <div class="touch" role="group" aria-label="Which part of the project" id="touch"></div>
+  </div>
+  <div class="cal-sum" id="cal-sum">{calendar}</div>
+  <div data-live hidden>
+    <div class="cal-box"><div class="cal-day" id="cal-day" aria-live="polite"></div><div class="cal" id="cal"></div></div>
+    <div class="cal-key" id="cal-key"></div>
+    <h2 id="total-title"></h2>
+    <p class="total-say" id="total-say"></p>
+    <svg id="total-chart" role="img"></svg>
+    <label class="day-pick"><span>Choose a day</span><input id="total-day" type="range" step="1"></label>
+  </div>
+</section>
+
+<details class="fold"><summary>How we count</summary>
+  <ul>
+    <li>Everything comes from Git. The sizes go up to {size_day}, and the calendar counts from {start} to {end}. Lines include comments and blank lines. Pictures and other binary files count as files with no lines.</li>
+    <li>A day is a UTC day, by the author's date. The size of a day is measured at its last commit.{gaps}</li>
+    <li>On every recorded day, the parts add up to the same total as the types of file. Symbolic links are not files, so the sizes leave them out.</li>
+    <li>All tests are in Tests, wherever they are. le is without its tests and without the website program. A file that a program writes, such as code made from page templates, counts like any other.</li>
+    <li>Code from others is what we keep in {trees}. From April to June 2026 the gokrazy folder also held copies of Go modules. They count as Ze, so Ze looks larger in those months than it was.</li>
+    <li>The website was on a branch of its own before August 2026. That branch is not counted here, so the site looks younger than it is.</li>
+    <li>In the calendar, a renamed file counts as removed under its old name and added under the new one. On 2 December 2026 the RFC texts moved to another folder, which is why that day looks so large. A merge counts as one commit, without lines. A change to a binary file, or one that turns a file between text and binary, counts no lines.</li>
+    <li>The lines of the calendar leave out the code from others. The dashed line under the calendar includes it.</li>
+  </ul>
+</details>
+<nav class="act-links" aria-label="Related pages"><a href="{root}project/changes/">Changes<span>What the commits did</span></a><a href="{root}project/milestones/">Milestones<span>The main results</span></a><a href="{root}project/roadmap/">Roadmap<span>What comes next</span></a><a href="{root}quality/">Quality<span>How changes are tested</span></a><a href="{root}reference/dependencies/">Dependencies<span>The code from others</span></a></nav>
+<script type="application/json" id="act-data">{data}</script>
+</div>

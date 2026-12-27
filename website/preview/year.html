@@ -1,0 +1,40 @@
+<div class="year" style="--months: {month_count}">
+  <header class="year-head"><h1>One year of Ze, month by month</h1>
+    <p>Go back to any month to see what had only started, and what had passed a test with another program.</p>
+    <noscript><p>Without JavaScript the months do not change. The whole year is below, in words.</p></noscript>
+  </header>
+  <section class="stage" aria-label="The year, month by month">
+    <div class="when"><button type="button" id="play">Play</button>
+      <fieldset><legend class="sr-only">Month</legend>{years}{stops}</fieldset></div>
+    <div class="tabs" role="tablist" aria-label="What to look at" hidden>
+      <button type="button" role="tab" id="tab-network" aria-controls="year-network">Network</button>
+      <button type="button" role="tab" id="tab-tests" aria-controls="year-tests">Tests</button>
+      <button type="button" role="tab" id="tab-checks" aria-controls="year-checks">Checks</button>
+      <button type="button" role="tab" id="tab-site" aria-controls="year-site">Website</button>
+      <button type="button" role="tab" id="tab-words" aria-controls="year-words">In words</button>
+    </div>
+    <div class="panel network" id="year-network">
+      <div class="map">{map}<p class="hint"><span class="key"><i class="dash"></i> Started</span> <span class="key"><i></i> Works in our tests</span> <span class="key">Numbers: new this month</span></p></div>
+      <div class="say" aria-live="polite"></div>
+    </div>
+    <div class="panel tests" id="year-tests">
+      <div class="nets other"><h2>What those tests proved</h2><ul>{kinds}</ul></div>
+      <div class="grow"><h2>Tests with other programs</h2>
+        <p class="sum"><b id="met">{scenarios}</b> <span id="more">tests</span></p>
+        <div class="bars" aria-hidden="true">{bars}</div><div class="letters" aria-hidden="true">{letters}</div>
+        <ul id="programs">{programs}</ul><p class="rest" id="rest">{others}</p>
+        <script type="application/json" id="growth">{growth}</script></div>
+    </div>
+    <div class="panel" id="year-checks">
+      <div class="nets checks"><h2>What each check looks for <span id="count"></span></h2><ul>{checks}</ul></div>
+    </div>
+    <div class="panel shot" id="year-site"><h2 class="sr-only">The website</h2><div class="frame"></div></div>
+    <div class="panel words" id="year-words"><h2>The same year, in words</h2>
+      <div class="head" aria-hidden="true"><span>What was new</span><span>Tests with other programs, and other checks</span><span>The website</span></div>
+      <ol class="rows">{rows}</ol>
+      <p class="caveat">"Works in our tests" means that another program, or a real Linux kernel, agreed with Ze on the points named here, and no more. A date after a program is the day a result was recorded.
+        A scenario is one test with other programs; the count says how many existed, not how many passed. Links open the test as it is today. The network is an example, not a customer.</p>
+    </div>
+    <p class="foot">Ze is pre-release. The first release will support BGP and BMP; everything else here is experimental.</p>
+  </section>
+</div>

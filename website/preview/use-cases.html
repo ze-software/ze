@@ -1,0 +1,221 @@
+<div class="use-cases">
+<header class="cases-head"><h1>Where would you put Ze?</h1><p>Eight places in a network, and the problem Ze solves in each. Ze is pre-release, so try them in a lab first.</p></header>
+<div class="map-box"><svg class="net map" viewBox="0 0 1200 666" role="group" aria-label="A provider network, with the eight places where Ze can sit">
+  <rect class="zone" x="20" y="150" width="190" height="370" rx="26"/><text class="words zone-name" x="115" y="184" text-anchor="middle">Internet</text>
+  <rect class="zone" x="262" y="20" width="330" height="150" rx="26"/><text class="words zone-name" x="427" y="52" text-anchor="middle">Internet exchange</text>
+  <rect class="zone own" x="262" y="210" width="560" height="420" rx="26"/><text class="words zone-name" x="542" y="244" text-anchor="middle">Your network</text>
+  <rect class="zone" x="884" y="20" width="296" height="150" rx="26"/><text class="words zone-name" x="1032" y="52" text-anchor="middle">Homes</text>
+  <rect class="zone" x="884" y="196" width="296" height="176" rx="26"/><text class="words zone-name" x="1032" y="226" text-anchor="middle">Office</text>
+  <rect class="zone" x="884" y="394" width="296" height="118" rx="26"/><text class="words zone-name" x="1130" y="422" text-anchor="middle">Branch</text>
+  <rect class="zone" x="884" y="528" width="296" height="118" rx="26"/><text class="words zone-name" x="1130" y="556" text-anchor="middle">Cloud</text>
+  <path class="wire bgp" d="M115 270L350 300"/><path class="wire bgp" d="M115 420L350 440"/>
+  <path class="wire bgp dash" d="M427 105L320 105"/><path class="wire bgp dash" d="M427 105L534 105"/><path class="wire bgp" d="M350 300L534 105"/>
+  <path class="wire igp" d="M350 300L540 370"/><path class="wire igp" d="M350 440L540 370"/><path class="wire igp" d="M540 370L735 300"/><path class="wire igp" d="M540 370L735 500"/>
+  <path class="wire bgp" d="M540 370L540 475"/>
+  <path class="wire tunnel" d="M735 300L960 105"/><path class="wire plain" d="M735 300L960 290"/><path class="wire faint" d="M735 300L990 318"/>
+  <path class="wire tunnel" d="M735 500L960 445"/><path class="wire wg" d="M735 500L960 580"/>
+  <path class="wire plain" d="M960 105L1105 105"/><path class="wire plain" d="M960 295L1115 295"/><path class="wire plain" d="M960 445L1070 445"/><path class="wire plain" d="M960 580L1070 580"/>
+  <g class="chip" transform="translate(848 472)"><rect x="-25" y="-12" width="50" height="24" rx="12"/><text y="4">IPsec</text></g>
+  <g class="chip" transform="translate(848 541)"><rect x="-39" y="-12" width="79" height="24" rx="12"/><text y="4">WireGuard</text></g>
+  <path class="flood thin" d="M42 420H92"/>
+  <g class="node router" transform="translate(115 270)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Transit A</text></g>
+  <g class="node router" transform="translate(115 420)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Transit B</text></g>
+  <g class="node router" transform="translate(320 105)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Member</text></g>
+  <g class="node router" transform="translate(534 105)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g>
+  <text class="words strong" x="540" y="146" text-anchor="start">You</text><text class="words strong" x="576" y="366" text-anchor="start">Transit</text>
+  <g class="node switch" transform="translate(960 105)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-10-5H10V5H-10ZM-6 0h2M-1 0h2M4 0h2"/><text class="name" y="41">Access</text></g>
+  <g class="node home" transform="translate(1105 105)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9 0 0-8 9 0M-6-2V8H6V-2"/></g>
+  <g class="node host" transform="translate(1115 295)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/><text class="name" y="41">PCs, phones</text></g>
+  <g class="node host" transform="translate(1070 445)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/><text class="name" y="41">PCs</text></g>
+  <g class="node router" transform="translate(960 445)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Branch</text></g>
+  <g class="node router" transform="translate(960 580)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Your servers</text></g>
+  <g class="node server" transform="translate(1070 580)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/></g>
+  <g opacity=".45"><g class="node ze" transform="translate(990 318)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g></g>
+  <a href="#edge" class="spot" aria-label="1. Refuse the routes you should not accept"><g class="node ze" transform="translate(350 300)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">1</text></g><text class="name" y="41">Edge</text></g></a>
+  <a href="#exchange" class="spot" aria-label="3. One session for each exchange member"><g class="node ze" transform="translate(427 105)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">3</text></g><text class="name" y="41">Route server</text></g></a>
+  <a href="#service" class="spot" aria-label="4. Announce a service only while it works"><g class="node ze" transform="translate(540 478)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">4</text></g></g></a>
+  <text class="words strong" x="574" y="476" text-anchor="start">Beside</text><text class="words strong" x="574" y="492" text-anchor="start">your DNS</text>
+  <a href="#ddos" class="spot" aria-label="5. Drop an attack at the edge of your network"><g class="node ze" transform="translate(350 440)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">5</text></g><text class="name" y="41">Edge</text></g></a>
+  <a href="#access" class="spot" aria-label="6. Connect broadband customers"><g class="node ze" transform="translate(735 300)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">6</text></g><text class="name" y="41">Broadband</text></g></a>
+  <a href="#gateway" class="spot" aria-label="7. Keep the office online when a router fails"><g class="node ze" transform="translate(960 290)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">7</text></g></g></a>
+  <text class="words strong" x="1000" y="362" text-anchor="middle">Two gateways</text>
+  <a href="#branch" class="spot" aria-label="8. Join your sites over the Internet"><g class="node ze" transform="translate(735 500)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">8</text></g><text class="name" y="41">Tunnels</text></g></a>
+  <a href="#transit" class="spot" aria-label="2. Carry traffic between other networks"><g class="node ze" transform="translate(540 370)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">2</text></g></g></a>
+</svg>
+<ol class="map-list">
+  <li><a href="#edge"><b>1</b>Refuse the routes you should not accept</a></li>
+  <li><a href="#transit"><b>2</b>Carry traffic between other networks</a></li>
+  <li><a href="#exchange"><b>3</b>One session for each exchange member</a></li>
+  <li><a href="#service"><b>4</b>Announce a service only while it works</a></li>
+  <li><a href="#ddos"><b>5</b>Drop an attack at the edge of your network</a></li>
+  <li><a href="#access"><b>6</b>Connect broadband customers</a></li>
+  <li><a href="#gateway"><b>7</b>Keep the office online when a router fails</a></li>
+  <li><a href="#branch"><b>8</b>Join your sites over the Internet</a></li>
+</ol></div>
+
+<section class="job" id="edge"><div class="job-text"><span><b>1</b>Internet edge</span><h2>Refuse the routes you should not accept</h2>
+<p class="problem">A customer leaks a full table, or a neighbour announces somebody else's prefix. Your edge has to say no by itself.</p>
+<ul><li>Checks the origin of each route with RPKI</li><li>Builds each customer's prefix list from the IRR</li><li>Uses the same IRR list in the firewall</li></ul>
+<p class="instead">Instead of the bgpq4 job and the prefix lists it writes.</p>
+<a class="more" href="{root}use-cases/transit-edge-rpki/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 270" role="img" aria-label="Transit, exchange peers and a customer connect to a Ze edge router. RPKI checks the transit routes, an IRR firewall checks the traffic of the exchange peers, and an IRR list checks the routes of the customer.">
+  <path class="wire bgp" d="M120 45L320 130"/><path class="packet" pathLength="100" d="M120 45L320 130"/>
+  <path class="wire bgp" d="M120 130L320 130"/><path class="packet" pathLength="100" d="M120 130L320 130"/>
+  <path class="wire bgp" d="M120 215L320 130"/><path class="packet" pathLength="100" d="M120 215L320 130"/>
+  <path class="wire plain" d="M320 130L495 130"/><path class="packet" pathLength="100" d="M320 130L495 130"/>
+  <g class="chip" transform="translate(212 84)"><rect x="-21" y="-12" width="43" height="24" rx="12"/><text y="4">RPKI</text></g>
+  <g class="chip" transform="translate(212 130)"><rect x="-46" y="-12" width="92" height="24" rx="12"/><text y="4">IRR firewall</text></g>
+  <g class="chip" transform="translate(212 176)"><rect x="-36" y="-12" width="72" height="24" rx="12"/><text y="4">IRR list</text></g>
+  <g class="node router" transform="translate(120 45)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="86" y="49" text-anchor="end">Transit</text>
+  <g class="node router" transform="translate(120 130)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="86" y="134" text-anchor="end">Peers</text>
+  <g class="node router" transform="translate(120 215)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="86" y="219" text-anchor="end">Customer</text>
+  <g class="node ze" transform="translate(320 130)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Your edge</text></g>
+  <g class="node cloud" transform="translate(495 130)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Your network</text></g>
+</svg></div></section>
+
+<section class="job" id="transit"><div class="job-text"><span><b>2</b>Transit router</span><h2>Carry traffic between other networks</h2>
+<p class="problem">Your customers pay you to reach the rest of the Internet. Their traffic crosses your routers, and each router has to know every route.</p>
+<ul><li>Takes full Internet tables from several providers and picks the best path</li><li>Marks each neighbour as a customer, a peer or a provider, so routes do not leak between providers</li><li>Finds the way across your network with OSPF or IS-IS, and uses BFD to notice a dead link</li></ul>
+<a class="more" href="{root}guides/bgp-role/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 280" role="img" aria-label="Two customer networks on the left reach two transit providers on the right. Their traffic crosses two Ze routers in your network.">
+  <rect class="zone own" x="150" y="14" width="260" height="252" rx="22"/><text class="words zone-name" x="280" y="42" text-anchor="middle">Your network</text>
+  <path class="wire bgp" d="M60 85L215 140"/><path class="packet" pathLength="100" d="M60 85L215 140"/>
+  <path class="wire bgp" d="M60 200L215 140"/><path class="packet" pathLength="100" d="M60 200L215 140"/>
+  <path class="wire igp" d="M215 140L345 140"/><path class="packet" pathLength="100" d="M215 140L345 140"/>
+  <path class="wire bgp" d="M345 140L500 85"/><path class="packet" pathLength="100" d="M345 140L500 85"/>
+  <path class="wire bgp" d="M345 140L500 200"/><path class="packet" pathLength="100" d="M345 140L500 200"/>
+  <g class="node cloud" transform="translate(60 85)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Customer</text></g>
+  <g class="node cloud" transform="translate(60 200)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Customer</text></g>
+  <g class="node ze" transform="translate(215 140)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Transit</text></g>
+  <g class="node ze" transform="translate(345 140)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Transit</text></g>
+  <g class="node router" transform="translate(500 85)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Provider A</text></g>
+  <g class="node router" transform="translate(500 200)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Provider B</text></g>
+</svg></div></section>
+
+<section class="job" id="exchange"><div class="job-text"><span><b>3</b>Internet exchange</span><h2>One session for each exchange member</h2>
+<p class="problem">Without a route server, every member of an exchange needs a session with every other member.</p>
+<ul><li>Each member keeps one BGP session, with Ze</li><li>Ze passes on the routes and leaves the next hop alone</li><li>Traffic goes straight between members, never through Ze</li></ul>
+<p class="instead">Instead of a full mesh of member sessions.</p>
+<a class="more" href="{root}use-cases/route-server/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 270" role="img" aria-label="Three members send traffic to each other over the peering LAN. Each has one BGP session with the Ze route server, which is outside the traffic path.">
+  <path class="wire bgp dash" d="M280 40L90 140"/><path class="packet" pathLength="100" d="M280 40L90 140"/>
+  <path class="wire bgp dash" d="M280 40L280 140"/><path class="packet" pathLength="100" d="M280 40L280 140"/>
+  <path class="wire bgp dash" d="M280 40L470 140"/><path class="packet" pathLength="100" d="M280 40L470 140"/>
+  <path class="lan" d="M50 222H510"/>
+  <path class="wire plain" d="M90 140L90 222L470 222L470 140"/><path class="packet" pathLength="100" d="M90 140L90 222L470 222L470 140"/>
+  <path class="wire plain" d="M280 140L280 222"/>
+  <g class="node ze" transform="translate(280 40)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g><text class="words strong" x="314" y="38" text-anchor="start">Route server</text><text class="words" x="314" y="54" text-anchor="start">routes only</text>
+  <g class="node router" transform="translate(90 140)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="56" y="145" text-anchor="end">A</text>
+  <g class="node router" transform="translate(280 140)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="246" y="145" text-anchor="end">B</text>
+  <g class="node router" transform="translate(470 140)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="504" y="145" text-anchor="start">C</text>
+  <text class="words" x="280" y="246" text-anchor="middle">Peering LAN: the traffic stays here</text>
+</svg></div></section>
+
+<section class="job" id="service"><div class="job-text"><span><b>4</b>Anycast and high availability</span><h2>Announce a service only while it works</h2>
+<p class="problem">The server is up, the DNS process on it is dead, and the network still sends users there.</p>
+<ul><li>Runs your own check every few seconds</li><li>Announces the service address after the check passes</li><li>Withdraws it when the check fails, if you set <code>withdraw-on-down</code>, so users reach another site</li></ul>
+<p class="instead">Instead of ExaBGP and its healthcheck program.</p>
+<a class="more" href="{root}guides/bgp-healthcheck/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 270" role="img" aria-label="Users reach a service address through a router. Ze runs beside each DNS server. The healthy site announces the address, the failing one has withdrawn it.">
+  <path class="wire plain" d="M55 130L185 130"/><path class="packet" pathLength="100" d="M55 130L185 130"/>
+  <path class="wire bgp" d="M185 130L345 60"/><path class="packet" pathLength="100" d="M185 130L345 60"/>
+  <path class="wire broken" d="M185 130L345 200"/><path class="wire api" d="M345 60L470 60"/><path class="wire api" d="M345 200L470 200"/>
+  <g class="node host" transform="translate(55 130)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/><text class="name" y="41">Users</text></g>
+  <g class="node router" transform="translate(185 130)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Your router</text></g>
+  <g class="node ze" transform="translate(345 60)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g><g class="node ze" transform="translate(345 200)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g>
+  <g class="node server" transform="translate(470 60)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/><text class="name" y="41">DNS, answering</text></g>
+  <g class="node server" transform="translate(470 200)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/><text class="name" y="41">DNS, not answering</text></g>
+  <text class="words good" x="262" y="70" text-anchor="end">announced</text><text class="words bad" x="258" y="208" text-anchor="end">withdrawn</text>
+  <text class="words" x="408" y="50" text-anchor="middle">check</text><text class="words" x="408" y="190" text-anchor="middle">check</text>
+</svg></div></section>
+
+<section class="job" id="ddos"><div class="job-text"><span><b>5</b>DDoS protection</span><h2>Drop an attack at the edge of your network</h2>
+<p class="problem">Attack traffic enters through one router and crosses your whole network to reach the server.</p>
+<ul><li>Learns what normal traffic looks like, and raises the alarm when it changes</li><li>Sends a FlowSpec rule to your own edge routers, which drop the attack where it enters</li><li>Can start with the alarm alone, so you can check it before you trust it</li></ul>
+<a class="more" href="{root}guides/ddos-mitigation/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 290" role="img" aria-label="Attack traffic enters your network through one edge router. Ze is the router in front of the servers. It detects the attack and sends a FlowSpec rule to both of your edge routers, which drop it.">
+  <rect class="zone own" x="150" y="14" width="396" height="262" rx="22"/><text class="words zone-name" x="348" y="42" text-anchor="middle">Your network</text>
+  <path class="flood" d="M60 90H196"/>
+  <path class="wire plain" d="M60 215L210 215"/><path class="packet" pathLength="100" d="M60 215L210 215"/>
+  <path class="wire plain" d="M210 90L375 152"/><path class="packet" pathLength="100" d="M210 90L375 152"/>
+  <path class="wire plain" d="M210 215L375 152"/><path class="packet" pathLength="100" d="M210 215L375 152"/>
+  <path class="wire plain" d="M375 152L495 152"/><path class="packet" pathLength="100" d="M375 152L495 152"/>
+  <path class="wire alert" d="M362 126Q310 72 242 80"/><path class="wire alert" d="m254 70-12 10 13 7"/><path class="wire alert" d="M362 178Q315 236 243 226"/><path class="wire alert" d="m256 218-13 8 11 10"/>
+  <g class="node cloud" transform="translate(60 90)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Attack</text></g>
+  <g class="node cloud" transform="translate(60 215)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Users</text></g>
+  <g class="node router" transform="translate(210 90)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Edge</text></g>
+  <g class="node router" transform="translate(210 215)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Edge</text></g>
+  <g class="node ze" transform="translate(375 152)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g><text class="words strong" x="392" y="198" text-anchor="start">Ze raises the alarm</text>
+  <text class="words bad" x="352" y="72" text-anchor="start">FlowSpec: drop this</text>
+  <g class="node server" transform="translate(495 152)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/></g><text class="words strong" x="495" y="124" text-anchor="middle">Servers</text>
+</svg></div></section>
+
+<section class="job" id="access"><div class="job-text"><span><b>6</b>Internet provider</span><h2>Connect broadband customers</h2>
+<p class="problem">Each home needs a login, an address and a speed limit before the first packet goes through.</p>
+<ul><li>Ends the PPPoE or L2TP session of each customer</li><li>Asks your RADIUS server who they are</li><li>Gives them an address and announces the route</li></ul>
+<a class="more" href="{root}guides/pppoe/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 270" role="img" aria-label="Homes reach Ze over PPPoE through the access network. Ze checks each login with a RADIUS server and connects them to the Internet.">
+  <path class="wire tunnel" d="M60 40L190 110"/><path class="packet" pathLength="100" d="M60 40L190 110"/>
+  <path class="wire tunnel" d="M60 110L190 110"/><path class="packet" pathLength="100" d="M60 110L190 110"/>
+  <path class="wire tunnel" d="M60 180L190 110"/><path class="packet" pathLength="100" d="M60 180L190 110"/>
+  <path class="wire tunnel" d="M190 110L340 110"/><path class="packet" pathLength="100" d="M190 110L340 110"/>
+  <path class="wire plain" d="M340 110L495 110"/><path class="packet" pathLength="100" d="M340 110L495 110"/>
+  <path class="wire api" d="M340 110L340 215"/>
+  <g class="node home" transform="translate(60 40)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9 0 0-8 9 0M-6-2V8H6V-2"/></g>
+  <g class="node home" transform="translate(60 110)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9 0 0-8 9 0M-6-2V8H6V-2"/></g>
+  <g class="node home" transform="translate(60 180)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9 0 0-8 9 0M-6-2V8H6V-2"/><text class="name" y="41">Homes</text></g>
+  <g class="node switch" transform="translate(190 110)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-10-5H10V5H-10ZM-6 0h2M-1 0h2M4 0h2"/><text class="name" y="41">Access network</text></g>
+  <g class="node ze" transform="translate(340 110)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g>
+  <g class="node cloud" transform="translate(495 110)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Internet</text></g>
+  <g class="node server" transform="translate(340 212)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/></g><text class="words strong" x="374" y="217" text-anchor="start">RADIUS</text>
+  <text class="words" x="265" y="98" text-anchor="middle">PPPoE</text>
+</svg></div></section>
+
+<section class="job" id="gateway"><div class="job-text"><span><b>7</b>Office or campus</span><h2>Keep the office online when a router fails</h2>
+<p class="problem">Every PC and phone knows one gateway address. If the router that holds it dies, they all go offline.</p>
+<ul><li>Two routers share one gateway address with VRRP</li><li>The standby router takes it over when the first one fails</li><li>Nothing changes on the PCs and phones</li></ul>
+<p class="instead">Instead of keepalived beside your routing software.</p>
+<a class="more" href="{root}guides/vrrp/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 290" role="img" aria-label="Two Ze routers are on the same office network as the PCs and phones. They share one gateway address. One is active, the other is ready to take over.">
+  <path class="wire plain" d="M280 32L150 105"/><path class="packet" pathLength="100" d="M280 32L150 105"/>
+  <path class="wire faint" d="M280 32L410 105"/><path class="lan" d="M50 192H510"/>
+  <path class="wire igp" d="M150 105L150 192"/><path class="wire faint" d="M410 105L410 192"/>
+  <path class="wire plain" d="M110 192L110 240"/><path class="wire plain" d="M223 192L223 240"/><path class="wire plain" d="M337 192L337 240"/><path class="wire plain" d="M450 192L450 240"/>
+  <g class="node cloud" transform="translate(280 32)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/></g><text class="words strong" x="314" y="37" text-anchor="start">Internet</text>
+  <g class="node ze" transform="translate(150 105)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g><g class="node ze" transform="translate(410 105)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g>
+  <text class="words strong" x="116" y="103" text-anchor="end">Active</text><text class="words good" x="116" y="119" text-anchor="end">holds .1</text>
+  <text class="words strong" x="444" y="103" text-anchor="start">Standby</text><text class="words" x="444" y="119" text-anchor="start">ready for .1</text>
+  <g class="chip" transform="translate(280 192)"><rect x="-75" y="-12" width="151" height="24" rx="12"/><text y="4">Gateway 192.168.1.1</text></g>
+  <g class="node host" transform="translate(110 248)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/></g>
+  <g class="node host" transform="translate(223 248)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/></g>
+  <g class="node host" transform="translate(337 248)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/></g>
+  <g class="node host" transform="translate(450 248)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/></g>
+</svg></div></section>
+
+<section class="job" id="branch"><div class="job-text"><span><b>8</b>IPsec and WireGuard tunnels</span><h2>Join your sites over the Internet</h2>
+<p class="problem">Your branch office and your cloud servers reach the main site over ordinary Internet lines that you do not control.</p>
+<ul><li>Builds IPsec tunnels with IKEv2, to another Ze or to strongSwan</li><li>Builds WireGuard tunnels where both ends support it</li><li>Routes through both, with static routes or a routing protocol</li></ul>
+<p class="instead">Instead of strongSwan, WireGuard tools and a routing daemon set up separately.</p>
+<a class="more" href="{root}use-cases/site-to-site-vpn/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 300" role="img" aria-label="The main site runs Ze. An IPsec tunnel crosses the Internet to a branch office, and a WireGuard tunnel crosses it to cloud servers.">
+  <rect class="zone" x="190" y="14" width="164" height="272" rx="26"/><text class="words zone-name" x="272" y="40" text-anchor="middle">Internet</text>
+  <path class="wire tunnel" d="M125 150L425 75"/><path class="packet" pathLength="100" d="M125 150L425 75"/>
+  <path class="wire wg" d="M125 150L425 225"/><path class="packet" pathLength="100" d="M125 150L425 225"/>
+  <path class="wire plain" d="M45 150L125 150"/><path class="packet" pathLength="100" d="M45 150L125 150"/>
+  <path class="wire plain" d="M425 75L520 75"/><path class="packet" pathLength="100" d="M425 75L520 75"/>
+  <path class="wire plain" d="M425 225L520 225"/><path class="packet" pathLength="100" d="M425 225L520 225"/>
+  <g class="chip" transform="translate(272 113)"><rect x="-25" y="-12" width="50" height="24" rx="12"/><text y="4">IPsec</text></g>
+  <g class="chip" transform="translate(272 187)"><rect x="-39" y="-12" width="79" height="24" rx="12"/><text y="4">WireGuard</text></g>
+  <g class="node server" transform="translate(40 150)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/><text class="name" y="41">Servers</text></g>
+  <g class="node ze" transform="translate(125 150)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Main site</text></g>
+  <g class="node router" transform="translate(425 75)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Branch</text><text class="detail" y="56">Ze or strongSwan</text></g>
+  <g class="node host" transform="translate(520 75)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-9-7H9V4H-9ZM-3 8H3"/><text class="name" y="41">PCs</text></g>
+  <g class="node ze" transform="translate(425 225)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Cloud</text></g>
+  <g class="node server" transform="translate(520 225)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/><text class="name" y="41">Servers</text></g>
+</svg></div></section>
+
+<div class="others"><h2>More ways to use Ze</h2>
+<ul>
+{other_cases}</ul>
+<p>How much is tested? <a href="{root}quality/rfc-compliance/profiles/">Completion by use case</a> counts the RFC requirements that the tests verify for each role. The <a href="{root}labs/">labs</a> show Ze beside other programs, and the <a href="{root}docs/">documentation</a> describes each setting.</p></div>
+</div>

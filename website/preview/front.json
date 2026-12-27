@@ -1,0 +1,41 @@
+{
+  "source": "The blocks are those of homeTemplate in internal/le/site/homebody.go, and the map of front.html. The first name of a slide decides which section it stands in; a piece of another section moves there.",
+  "chapters": [
+    {"id": "ze", "title": "Ze", "slides": [
+      {"name": "Ze", "shows": [".home-opening"]}
+    ]},
+    {"id": "does", "title": "What does it do?", "slides": [
+      {"name": "Features", "shows": ["#features-summary"]},
+      {"name": "In short", "shows": ["#reasons-to-choose-ze", "#how-ze-works"]}
+    ]},
+    {"id": "fits", "title": "Where does it fit?", "slides": [
+      {"name": "Your network", "shows": ["#front-map"]}
+    ]},
+    {"id": "yours", "title": "Can I extend it?", "slides": [
+      {"name": "Plugins and API", "shows": ["#programmability"]},
+      {"name": "One configuration", "shows": ["#why-ze"]}
+    ]},
+    {"id": "start", "title": "How do I try it?", "slides": [
+      {"name": "In your browser", "shows": ["#browser-lab"]},
+      {"name": "Nightly build", "shows": ["#nightly"]},
+      {"name": "Quickstart", "shows": ["#try"]},
+      {"name": "Install", "shows": [".home-section-panel-run"]}
+    ]},
+    {"id": "trust", "title": "Can I trust it?", "slides": [
+      {"name": "Network standards", "shows": [".index4-rfc-panel"]},
+      {"name": "Test scenarios", "shows": [".index4-scenario-panel"]},
+      {"name": "Go tests", "shows": [".index4-evidence-heading", ".index4-test-grid", ".index4-development-note"]},
+      {"name": "Other routers", "shows": [".index4-role-path", "#interop-targets", "#bgp-benchmarks"]}
+    ]},
+    {"id": "inside", "title": "What is inside?", "slides": [
+      {"name": "The Ze binary", "shows": ["#inside-ze .section-head", "[data-vis-file$=\"/binary-map.json\"]"]},
+      {"name": "The test tools", "shows": ["#inside-ze-title", ".vis-lead", "[data-vis-file$=\"/le-map.json\"]"]},
+      {"name": "One year of work", "shows": [".project-heading"]},
+      {"name": "By the numbers", "shows": ["#figures-title", ".hero-project-metrics", ".hero-outcome-links"]}
+    ]},
+    {"id": "next", "title": "When is it ready?", "slides": [
+      {"name": "Road to release", "shows": ["#release-progress"]},
+      {"name": "Latest news", "shows": [".home-section-panel-momentum"]}
+    ]}
+  ]
+}

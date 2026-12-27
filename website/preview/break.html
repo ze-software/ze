@@ -1,0 +1,34 @@
+<div class="break" id="break">
+  <header class="break-head">
+    <h1>Break this network.</h1>
+    <p>Cut a link or switch off a router, and watch Ze find another way. <b>You can cut nine of the twelve links and keep the users online.</b> Which nine?</p>
+  </header>
+  <noscript><p>This page needs JavaScript to run the network.</p></noscript>
+  <div class="controls">
+    <div class="choice" role="group" aria-label="BFD, fast failure detection"><span>BFD</span><div>
+      <button type="button" data-set="bfd=0">Off</button><button type="button" data-set="bfd=1">On</button></div></div>
+    <div class="choice" role="group" aria-label="When something breaks, the ports"><span>When it breaks, the ports</span><div>
+      <button type="button" data-set="dark=0">stay up</button><button type="button" data-set="dark=1">go down</button></div></div>
+    <div class="acts"><button type="button" data-do="undo">Undo</button><button type="button" data-do="reset">Repair all</button></div>
+  </div>
+  <div class="play">
+    <div class="stage"><span class="tally"></span><span class="speed"></span></div>
+    <div class="story-box">
+      <div class="clock"><b>0 s</b><span></span></div>
+      <ol class="steps"></ol>
+      <button type="button" data-do="skip" hidden>Skip to the end</button>
+      <p class="say" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="under">
+    <section class="compare"><h2>The wait is the outage</h2><p></p><ul class="bars"></ul></section>
+    <section class="config"><h2>The lines that matter</h2><p></p><pre tabindex="0" aria-label="Ze configuration"></pre></section>
+  </div>
+  <p class="fine"><b>This is a simulation in your browser, not a measurement.</b> The waits are the longest the timers allow:
+    <a href="{root}guides/ospf/">OSPF</a> dead interval 40 s, with a Hello every 10 s, and 50 ms before it works out new routes;
+    <a href="{root}guides/bgp-peering/">BGP</a> hold time 90 s; <a href="{root}guides/bfd/">BFD</a> 50 ms, three times.
+    These are Ze's defaults, except BFD for BGP: without a profile it uses 300 ms, three times.
+    Ports stay up when a switch or another operator's equipment sits between two routers. The page follows the traffic in one direction only.</p>
+  <section class="real"><div><h2>Now try real routers.</h2><p>The browser lab starts two Ze routers in a virtual machine, in this browser. Nothing to install. Ze is pre-release, so a lab is the right place for it.</p></div>
+    <a href="{root}#browser-lab">Open the browser lab</a></section>
+</div>

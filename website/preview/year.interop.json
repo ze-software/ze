@@ -1,0 +1,18 @@
+{
+ "sources": "The scenarios of each suite below test/ that name a program, in the tree of the last commit of each month. A scenario may use two programs. Recorded on 2026-12-26. The site counts the scenarios themselves from the same commits.",
+ "months": [
+  {"month": "2025-12", "commit": "1a124bcc3fe993ef7267c0e7db794fbb8960abb7", "programs": {}},
+  {"month": "2026-01", "commit": "7b7a15a611523f771f499bc1def09f18d756becf", "programs": {}},
+  {"month": "2026-02", "commit": "84152b9e82ecd52240b1b88cd2344b62292882c7", "programs": {}},
+  {"month": "2026-03", "commit": "e8a1f34ee9f3a9b2abbcbed017c2c4baa87f5bb2", "programs": {"FRR": 21, "BIRD": 7, "GoBGP": 8}},
+  {"month": "2026-04", "commit": "afd25daab7da91c4fa7e0eb560f31ee377ddb7c4", "programs": {"FRR": 22, "BIRD": 7, "GoBGP": 8}},
+  {"month": "2026-05", "commit": "5d4033fe3e0c196cddbe83d1ea9f0dd60bbfba70", "programs": {"FRR": 33, "BIRD": 10, "GoBGP": 10, "strongSwan": 4, "xl2tpd": 2, "pppd": 1}},
+  {"month": "2026-06", "commit": "dc52bfd080ecea542fa1b4d0caca0f550242f7e7", "programs": {"FRR": 53, "BIRD": 10, "GoBGP": 13, "strongSwan": 4, "accel-ppp": 1, "xl2tpd": 2, "pppd": 1}},
+  {"month": "2026-07", "commit": "6ae8fb55dde2eaa001b6d99b18c49fe3ab7f6d94", "programs": {"FRR": 93, "BIRD": 13, "GoBGP": 13, "strongSwan": 12, "accel-ppp": 2, "xl2tpd": 3, "pppd": 2, "ExaBGP": 1}},
+  {"month": "2026-08", "commit": "9ef1909c9ff1e5a7e5e57d16207c76b2c1b712b9", "programs": {"FRR": 112, "BIRD": 15, "GoBGP": 16, "strongSwan": 20, "accel-ppp": 2, "xl2tpd": 4, "pppd": 3, "keepalived": 1, "StayRTR": 1, "ExaBGP": 1}},
+  {"month": "2026-09", "commit": "2276df3a664e9090b8930e71275af4918368fe4d", "programs": {"FRR": 132, "BIRD": 21, "GoBGP": 19, "strongSwan": 33, "accel-ppp": 2, "xl2tpd": 4, "pppd": 7, "keepalived": 2, "StayRTR": 1, "ExaBGP": 1, "Unbound": 1, "FreeRADIUS": 4}},
+  {"month": "2026-10", "commit": "63e8d606864e7dd7fe654b44015ad0b8a009e0a3", "programs": {"FRR": 190, "BIRD": 36, "GoBGP": 32, "strongSwan": 58, "accel-ppp": 4, "xl2tpd": 5, "pppd": 12, "keepalived": 2, "StayRTR": 2, "freeRtr": 3, "ExaBGP": 5, "Unbound": 3, "Knot DNS": 3, "dnsmasq": 2, "Kea": 2, "FreeRADIUS": 11}},
+  {"month": "2026-11", "commit": "491b6ffa99d4a4a1ca6174dae8b4651d0b90d377", "programs": {"FRR": 226, "BIRD": 43, "GoBGP": 42, "strongSwan": 82, "accel-ppp": 12, "xl2tpd": 13, "pppd": 33, "keepalived": 2, "StayRTR": 2, "freeRtr": 3, "ExaBGP": 5, "Unbound": 3, "Knot DNS": 3, "dnsmasq": 3, "Kea": 2, "dhcpcd": 2, "FreeRADIUS": 22}},
+  {"month": "2026-12", "commit": "be3b026896c218ba7e08057e6d11960cb73d7ac1", "programs": {"FRR": 254, "BIRD": 50, "GoBGP": 43, "strongSwan": 85, "accel-ppp": 12, "xl2tpd": 13, "pppd": 33, "keepalived": 2, "StayRTR": 2, "freeRtr": 4, "ExaBGP": 12, "Unbound": 3, "Knot DNS": 3, "dnsmasq": 5, "Kea": 2, "dhcpcd": 2, "FreeRADIUS": 24}}
+ ]
+}

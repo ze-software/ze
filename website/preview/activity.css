@@ -1,0 +1,162 @@
+/* The page colours are the site's tokens; the part colours pass the colour-blind check on both themes.
+   :where(.act) keeps every rule inside the page without making it stronger.
+   The types of file (--t) take the colour of the part they are closest to. */
+.act { max-width: 1280px; margin: 0 auto; padding: 1.4rem 1.5rem 6rem; --p0: #338ced; --p1: #00a888; --p2: #e76624; --p3: #9887ef; --p4: #e24d8b; --p5: #d28e05; --p6: #7d8b9c; --p7: #a3aebb; --t0: var(--p6); --t1: var(--p7); --t2: var(--p1); --t3: var(--p0); --t4: #5fcdb8; --t5: #b7a57a; --t6: var(--p5); --t7: #e8bf62; --t8: var(--p4); --t9: var(--p3); --t10: #86b8f3; --t11: var(--p2); --ink: #06101c; --l1: #1c5c52; --l2: #237e6c; --l3: #2ca58d; --l4: #63d0b6; --l5: #baf5dd; }
+:root[data-theme="light"] .act { --p6: #8794a4; --p7: #aab5c1; --l1: #c4e9e0; --l2: #8fd5c4; --l3: #45b69e; --l4: #1d7a66; --l5: #083d32; }
+.act button { font: inherit; color: inherit; cursor: pointer; }
+.act :is(button, a, input, summary):focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.act h2 { margin: 4.5rem 0 1rem; font-size: clamp(1.7rem, 3vw, 2.3rem); line-height: 1.12; letter-spacing: -0.028em; }
+.act [hidden] { display: none !important; }
+:where(.act) .act-head h1 { margin: 0; font-size: clamp(2.2rem, 4.6vw, 3.7rem); line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+:where(.act) .act-head p { max-width: 50rem; margin: 1rem 0 0; color: var(--muted); font-size: 1.15rem; line-height: 1.55; }
+:where(.act) .act-tabs { display: flex; gap: 1.8rem; margin: 2.2rem 0 1.6rem; border-bottom: 1px solid var(--line); }
+:where(.act) .act-tabs button { margin-bottom: -1px; padding: 0.7rem 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font-size: 1.08rem; font-weight: 600; }
+:where(.act) .act-tabs button[aria-selected="true"] { border-color: var(--blue); color: var(--text); }
+
+/* The map */
+:where(.act) .held { margin: 0 0 1.2rem; color: var(--muted); }
+:where(.act) .held b { color: var(--text); }
+:where(.act) .map-top { display: flex; align-items: end; justify-content: space-between; gap: 1rem; min-height: 3.6rem; margin-bottom: 0.7rem; }
+:where(.act) #map-title { display: flex; flex: 1; gap: 8px; }
+:where(.act) #map-title p { margin: 0; color: var(--muted); line-height: 1.4; }
+:where(.act) #map-title b { display: block; color: var(--text); font-size: 1.3rem; letter-spacing: -0.02em; }
+:where(.act) #map-back { flex: none; padding: 0.5rem 1.1rem; border: 1px solid var(--line-strong); border-radius: 999px; background: none; font-weight: 600; }
+:where(.act) #map-back::before { content: "\2190\00a0\00a0"; }
+:where(.act) #map { position: relative; height: 560px; }
+:where(.act) .tile { position: absolute; overflow: hidden; padding: 0; border: 0; border-radius: 8px; background: var(--tone); color: var(--ink) !important; text-align: left; }
+:where(.act) .tile.other { background: repeating-linear-gradient(135deg, var(--tone) 0 9px, color-mix(in srgb, var(--tone) 84%, #fff) 9px 11px); }
+:where(.act) .tile > i { position: absolute; border: solid color-mix(in srgb, var(--ink) 26%, transparent); border-width: 1px 1px 0 0; padding: 0.35rem 0.5rem; overflow: hidden; font-size: 0.8rem; font-style: normal; line-height: 1.25; }
+:where(.act) .tile > span { position: absolute; inset: 0; padding: 0.75rem 0.9rem; font-size: 0.92rem; line-height: 1.32; }
+:where(.act) .tile b { display: block; font-size: 1.05rem; line-height: 1.2; }
+:where(.act) .tile em { display: block; font-size: var(--big); white-space: nowrap; font-style: normal; font-weight: 700; line-height: 1.1; letter-spacing: -0.035em; }
+:where(.act) .tile.small > span { padding: 0.45rem 0.5rem; font-size: 0.8rem; }
+:where(.act) .tile.small b { font-size: 0.84rem; }
+:where(.act) .tile.tiny > span { padding: 0.25rem 0.3rem; font-size: 0.68rem; line-height: 1.15; }
+:where(.act) .tile.tiny b { font-size: 0.7rem; }
+:where(.act) button.tile:hover { filter: brightness(1.12); }
+:where(.act) .tile:focus-visible { z-index: 2; outline-offset: -5px !important; outline-color: var(--ink) !important; }
+@media (prefers-reduced-motion: no-preference) { :where(.act) .tile { transition: left 0.32s ease, top 0.32s ease, width 0.32s ease, height 0.32s ease, filter 0.15s; } }
+:where(.act) #map-list ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; margin: 1.2rem 0 0; padding: 0; list-style: none; }
+:where(.act) #map-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); line-height: 1.4; }
+:where(.act) #map-list small { grid-column: 1 / -1; color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
+:where(.act) #map-list b { font-variant-numeric: tabular-nums; }
+
+/* The year */
+:where(.act) :is(.year-tools, .cal-tools) { display: flex; align-items: center; flex-wrap: wrap; gap: 0.8rem 1.6rem; margin-bottom: 1rem; }
+:where(.act) .year-tools p { flex: 1 1 24rem; min-height: 3.1em; margin: 0; line-height: 1.55; }
+:where(.act) .switch { display: flex; padding: 4px; border: 1px solid var(--line-strong); border-radius: 999px; }
+:where(.act) .switch button { padding: 0.45rem 1.1rem; border: 0; border-radius: 999px; background: none; }
+:where(.act) .switch button:disabled { opacity: 0.45; cursor: default; }
+:where(.act) .switch button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+:where(.act) .year { display: grid; grid-template-columns: minmax(0, 1fr) 27.5rem; gap: 2rem; align-items: start; }
+:where(.act) .year-plot { min-width: 0; }
+:where(.act) :is(#year-chart, #total-chart) { display: block; width: 100%; overflow: visible; cursor: crosshair; touch-action: pan-y; }
+.act svg text { fill: var(--muted); font: 500 13px system-ui, sans-serif; }
+.act svg .name { fill: var(--ink); font-weight: 700; font-size: 14px; }
+:where(.act) .grid { stroke: var(--line); stroke-width: 1; }
+:where(.act) .at { stroke: var(--text); stroke-width: 1.6; }
+:where(.act) .gained { fill: var(--p1); }
+:where(.act) .lost { fill: var(--p2); }
+.act svg .layer { stroke: var(--bg); stroke-width: 1.2; }
+:where(.act) .day-pick { display: block; margin-left: 46px; }
+:where(.act) .day-pick span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:where(.act) .day-pick input { width: 100%; height: 28px; margin: 0; accent-color: var(--blue); }
+.act table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.act :is(th, td) { padding: 0.5rem 0; border-bottom: 1px solid var(--line); background: none; font-size: 0.95rem; text-align: right; }
+.act :is(th, td) + :is(th, td) { padding-left: 0.8rem; }
+.act td, .act thead th { white-space: nowrap; }
+.act :is(th, td):first-child { text-align: left; }
+.act thead th { color: var(--muted); font-size: 0.84rem; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.act tbody th { font-weight: 600; }
+.act tr.sum > *, .act #by-type tbody tr:last-child > * { border-bottom: 0; font-weight: 700; }
+:where(.act) .parts th button { display: flex; align-items: center; gap: 0.6rem; padding: 0.15rem 0; border: 0; background: none; font-weight: 600; text-align: left; }
+:where(.act) .parts th button::before { content: "\2713"; flex: none; display: grid; place-items: center; width: 1.15rem; height: 1.15rem; border: 2px solid var(--tone); border-radius: 5px; background: var(--tone); color: var(--ink); font-size: 0.8rem; font-weight: 800; }
+:where(.act) .parts tr.off button::before { content: ""; background: none; }
+:where(.act) .parts tr.off { color: var(--muted); }
+:where(.act) .hint { margin: 0.7rem 0 0; color: var(--muted); font-size: 0.9rem; }
+
+:where(.act) .fold { margin-top: 1.6rem; border-top: 1px solid var(--line); }
+:where(.act) section + .fold { margin-top: 3.5rem; }
+:where(.act) .fold[open] { padding-bottom: 1.2rem; }
+:where(.act) .fold summary { padding: 1rem 0; font-size: 1.08rem; font-weight: 600; cursor: pointer; }
+:where(.act) .fold :is(p, li) { max-width: 56rem; color: var(--muted); line-height: 1.55; }
+:where(.act) .fold ul { margin: 0; padding: 0 0 0.6rem 1.2rem; }
+:where(.act) .fold li { padding: 0.25rem 0; }
+:where(.act) .types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 3rem; align-items: start; }
+:where(.act) .types p { margin: 0.8rem 0; }
+
+/* The calendar */
+:where(.act) .touch { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+:where(.act) .touch button { display: flex; align-items: center; gap: 0.5rem; padding: 0.42rem 0.9rem; border: 1px solid var(--line-strong); border-radius: 999px; background: none; font-size: 0.93rem; }
+:where(.act) .touch i { width: 0.7rem; height: 0.7rem; border-radius: 3px; background: var(--tone); }
+:where(.act) .touch button[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--bg); font-weight: 600; }
+:where(.act) .cal-sum { margin: 1.4rem 0 1.6rem; color: var(--muted); font-size: 1.15rem; line-height: 1.5; }
+:where(.act) .cal-sum p { margin: 0 0 0.5rem; }
+:where(.act) .cal-sum b { color: var(--text); }
+:where(.act) .cal-box { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); gap: 2.4rem; align-items: start; }
+:where(.act) .cal-day { min-height: 20rem; padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+:where(.act) .cal-day h3 { margin: 0 0 0.8rem; font-size: 1.12rem; line-height: 1.3; }
+:where(.act) .cal-day strong { display: block; font-size: 2.3rem; line-height: 1.05; letter-spacing: -0.035em; }
+:where(.act) .cal-day p { margin: 0.2rem 0 0.8rem; color: var(--muted); line-height: 1.45; }
+:where(.act) .cal-day li { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.6rem; padding: 0.2rem 0; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+:where(.act) .cal-day ul { margin: 0; padding: 0; list-style: none; }
+:where(.act) .cal-day li i { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--tone); }
+:where(.act) .cal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.5rem 1.6rem; }
+:where(.act) .month h3 { margin: 0 0 0.45rem; font-size: 0.98rem; }
+:where(.act) .month div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+:where(.act) .month :is(button, u) { aspect-ratio: 1; padding: 0; border: 0; border-radius: 4px; background: var(--line); font-size: 0.7rem; line-height: 1; text-align: center; text-decoration: none; }
+:where(.act) .month u { background: none; }
+:where(.act) .month button { color: var(--muted); }
+:where(.act) .month .v1 { background: var(--l1); color: var(--text); }
+:where(.act) .month .v2 { background: var(--l2); color: #fff; }
+:where(.act) .month .v3 { background: var(--l3); color: var(--ink); }
+:where(.act) .month .v4 { background: var(--l4); color: var(--ink); }
+:where(.act) .month .v5 { background: var(--l5); color: var(--ink); }
+:root[data-theme="light"] :where(.act) .month .v2 { color: var(--ink); }
+:root[data-theme="light"] :where(.act) .month :is(.v4, .v5) { color: #fff; }
+:where(.act) .month button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+:where(.act) .cal-key { display: flex; flex-wrap: wrap; justify-content: end; gap: 0.4rem 1.1rem; margin-top: 1.4rem; color: var(--muted); font-size: 0.88rem; }
+:where(.act) .cal-key span { display: flex; align-items: center; gap: 0.45rem; }
+:where(.act) .cal-key i { width: 1rem; height: 1rem; border-radius: 4px; background: var(--line); }
+:where(.act) .cal-key .v1 { background: var(--l1); }
+:where(.act) .cal-key .v2 { background: var(--l2); }
+:where(.act) .cal-key .v3 { background: var(--l3); }
+:where(.act) .cal-key .v4 { background: var(--l4); }
+:where(.act) .cal-key .v5 { background: var(--l5); }
+:where(.act) .total-say { min-height: 4.7em; margin: 0 0 0.8rem; color: var(--muted); line-height: 1.55; }
+:where(.act) .total-line { fill: none; stroke: var(--p1); stroke-width: 2.4; }
+:where(.act) .total-line.all { stroke: var(--p6); stroke-dasharray: 7 5; }
+:where(.act) .total-fill { fill: var(--p1); opacity: 0.16; }
+
+:where(.act) .act-links { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.4rem; margin-top: 2.4rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+:where(.act) .act-links a { color: var(--blue); font-weight: 600; text-decoration: none; }
+:where(.act) .act-links a:hover { text-decoration: underline; }
+:where(.act) .act-links span { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+
+@media (max-width: 1100px) {
+    :where(.act) .year { grid-template-columns: minmax(0, 1fr); }
+    :where(.act) .cal { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+    .act { padding: 1.4rem 1rem 4rem; }
+    :where(.act) #map { height: 780px; }
+    :where(.act) #map-title { flex-direction: column; gap: 0; }
+    :where(.act) :is(#map-list ul, .types) { grid-template-columns: minmax(0, 1fr); }
+    :where(.act) .year-tools .switch button { padding: 0.45rem 0.8rem; }
+    :where(.act) .cal-box { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
+    :where(.act) .cal { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem 1rem; }
+    :where(.act) .month div { gap: 2px; }
+    :where(.act) .month :is(button, u) { border-radius: 3px; font-size: 0; }
+    .act :is(th, td) { font-size: 0.88rem; }
+    .act :is(th, td) + :is(th, td) { padding-left: 0.5rem; }
+    :where(.act) .parts :is(th, td), :where(.act) .parts :is(th, td) + :is(th, td) { padding-left: 0.25rem; font-size: 0.75rem; }
+    :where(.act) .parts :is(th, td):first-child { padding-left: 0; }
+    :where(.act) .parts th button { gap: 0.4rem; font-size: 0.78rem; white-space: nowrap; }
+    :where(.act) #go thead th { white-space: normal; }
+    :where(.act) #go tbody th { white-space: nowrap; letter-spacing: -0.02em; }
+    :where(.act) #go table :is(th, td) { font-size: 0.7rem; }
+    :where(.act) .types :is(th, td), :where(.act) .types :is(th, td) + :is(th, td) { padding-left: 0.3rem; font-size: 0.73rem; }
+    :where(.act) .types :is(th, td):first-child { padding-left: 0; }
+    :where(.act) .cal-key { justify-content: start; }
+    :where(.act) .act-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
