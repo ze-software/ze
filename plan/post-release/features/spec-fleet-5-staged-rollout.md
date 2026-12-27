@@ -428,6 +428,27 @@ A write or a removal that fails after a publication or at a start does not stop 
 
 "Cost of the writes" says how many writes each event makes and how they are divided.
 
+### The source of served bytes
+
+fleet-2 makes the push and the fetch entry of a device served from a template name that template and the hash of its text ("Who changed what a device was sent"). It asks the same of a reader in front of its resolver. So the admission reader answers the source of the bytes together with the version and the bytes, from one read:
+
+| Field | Value |
+|-------|-------|
+| `template`, `text-hash` | The name of the template that the bytes were rendered from, and `fleet.VersionHash` of its text. The resolver answered both with the bytes |
+| `rollout` | The id of the rollout that released the bytes to this member. Empty when none did |
+
+| Where the bytes come from | Their source |
+|---------------------------|--------------|
+| A version set | The name and hash of each member, copied by `prepare` with its bytes. A release, or a completion for an offline member, writes them into the record with the id of the rollout |
+| The member's own record | What the record holds |
+| The group's released text | The template name and the hash of that text, and no rollout id |
+| A record that holds a member at what it is served already | The source of those bytes, unchanged, with the rollout id when they have one |
+| A decision in memory, or the earlier version kept while a record is written | The source of those bytes, kept beside their version |
+| A direct file | None of the three fields |
+| An external provider that names no template | No template and no hash. A rollout that releases these bytes still gives its id |
+
+Nothing looks the source up in the present catalogue. So a commit that waits changes neither the name nor the hash of a member that it does not reach.
+
 ### Released text
 
 Each staged group has one durable group record. It holds the group's released text: the name and the text of the template that the group last completed a rollout of, or had when it came under staging. A device that joins later, or is declared again after it was removed, is served that text, and never the text of an unfinished or stopped rollout. A group can have a record that says there is no released text. Then such a device waits for a rollout.
@@ -570,7 +591,7 @@ The pause begins under the server's lock, before the preparation reads the first
 
 **A write that is running when the pause begins.** The preparation does not wait for it, so a slow store delays neither a reload nor a revert. When it is durable it is not put in force before the pause ends.
 
-The store then no longer has what the member was served before. So before the worker replaces the record of a member, it keeps the earlier version and bytes in memory. It writes one record at a time, so this is one member, and at most the 1 MiB of a configuration. The hub serves these bytes, to a fetch and to every other reader, until the new record is in force. If the write fails, the worker reads the record again, and keeps the bytes until it knows what the store holds. A member that had no record is served the released text meanwhile, as before. When it had none because its record is still owed, it is served the bytes it is held at.
+The store then no longer has what the member was served before. So before the worker replaces the record of a member, it keeps the earlier version and bytes in memory, with their source. It writes one record at a time, so this is one member, and at most the 1 MiB of a configuration. The hub serves these bytes, to a fetch and to every other reader, until the new record is in force. If the write fails, the worker reads the record again, and keeps the bytes until it knows what the store holds. A member that had no record is served the released text meanwhile, as before. When it had none because its record is still owed, it is served the bytes it is held at.
 
 | After the pause | The member's release |
 |-----------------|----------------------|
@@ -739,7 +760,7 @@ A reload with the cause `ReloadRejected` runs inside the plugin server (`interna
 
 | Rule | Detail |
 |------|--------|
-| Content | The name and text of the group's template. For each member of the group with no direct file: the served version, and the resolver's bytes and version, or its `problem` |
+| Content | The name and text of the group's template. For each member of the group with no direct file: the served version, and the resolver's bytes, version, template name and text hash, or its `problem` |
 | Name | Given by the operator as `target`. It is also the id of the rollout, and follows `fleet.ValidDeviceKeyName`. A name that an existing rollout or another group's set holds is refused. So an id names one rollout, even when an earlier one sent the same content |
 | Digest | A SHA-256 over the group and every member's name with its version or problem. `prepare` answers it, and `start` can require it with the `digest` leaf |
 | Immutable | Never rewritten. A second `prepare` in a group replaces that group's unstarted set as a whole |
@@ -901,7 +922,7 @@ A step writes one record after the other for at most one second. It then schedul
 - No record write uses the 30 seconds of a reload (`runReloadContext` in `cmd/ze/hub/main_reload.go`).
 - While a reload is in progress the steps of a release and of a completion stop, and the results and actions go on.
 
-**Memory of a decision.** With the bytes of each member in it, a decision for 4,096 members of a 64 KiB template would hold about 256 MiB until the last write. So it holds the bytes of no member, but for two rows of this table. For each member it keeps the version, which is the hash of the bytes, and where the bytes come from:
+**Memory of a decision.** With the bytes of each member in it, a decision for 4,096 members of a 64 KiB template would hold about 256 MiB until the last write. So it holds the bytes of no member, but for two rows of this table. For each member it keeps the version, which is the hash of the bytes, the source that the audit entries name (see "The source of served bytes"), and where the bytes come from:
 
 | The bytes come from | Kept until the write |
 |---------------------|----------------------|
@@ -1045,8 +1066,8 @@ The page takes the reason and the command from the hub's answer and writes neith
 
 | Key family | Holds | Bound |
 |------------|-------|-------|
-| `meta/fleet/admitted/{name}` | Version and bytes, in base64, served to one staged device, the group it was written for, and the staging mark of that group | Configuration of 1 MiB; value 2 MiB |
-| `meta/fleet/rollout/target/{id}` | Manifest of a set: group, template name and text, digest, members, versions, problems | 4,096 members; value 4 MiB |
+| `meta/fleet/admitted/{name}` | Version and bytes, in base64, served to one staged device, the source of those bytes (see "The source of served bytes"), the group it was written for, and the staging mark of that group | Configuration of 1 MiB; value 2 MiB |
+| `meta/fleet/rollout/target/{id}` | Manifest of a set: group, template name and text, digest, members, versions, the template name and text hash of each member's bytes, problems | 4,096 members; value 4 MiB |
 | `meta/fleet/rollout/text/{id}/{name}` | The bytes of one member of a set | As the first row |
 | `meta/fleet/rollout/state/{id}` | Group, digest and text hash of its set, settings, state, batches, results, actor, times | 128 records; value 4 MiB |
 | `meta/fleet/rollout/group/{id}` | One staged group: its name, its staging mark, the released template name and text or that there is none, the digest of the last target, the stop or the hold, the number of the last automatic id, the reason of a refused automatic start | 1,024 groups; a reason of 256 bytes; value 128 KiB, which holds a template of 64 KiB in base64 |
@@ -1110,6 +1131,15 @@ Authorization:
 | `rollout.prepare`, `rollout.start`, `rollout.pause`, `rollout.resume`, `rollout.abort`, `rollout.complete`, `rollout.fail` | At each such change, by an operator or by the hub. Metadata has the id, the group, the batch and the counts, and `forced` for a forced completion |
 
 An entry names no device, so the existing rule shows it only to a caller who may see every device. The six actions also have names in `internal/core/audit`, as adopt and revert have.
+
+The existing entries of a device take their metadata from the source that the admission reader answers with the bytes ("The source of served bytes"):
+
+| Entry of a member | Metadata |
+|-------------------|----------|
+| `config.push`, and `config.fetch` that serves a configuration | `template` and `text-hash`, as fleet-2 defines them. Also `rollout`, the rollout id, when a rollout released the bytes, and at a later push or fetch of the same record too |
+| The same entries of a device with a direct file | None of the three |
+
+A member that is held back is entered with the name and hash of the text it still gets, never those of the text that waits. No entry holds template text. The `rollout.start` entry with the same id names who started the rollout.
 
 This spec registers no task kind and writes no task record. fleet-ui-6 (its package 4c) registers the task of a batch and writes it from the worker of package 8.
 
@@ -1303,6 +1333,7 @@ A force-completion test must distinguish all three groups: a device already fini
 | `TestRolloutUnchangedConfirmed` | `internal/component/managed/hub/rollout_worker_test.go` | AC-33 | |
 | `TestRolloutAnswerFixedText` | `internal/component/managed/hub/rollout_worker_test.go` | AC-27: a refusal that quotes a secret leaves none of it in the record or the answer | |
 | `TestRolloutStateLimit` | `internal/component/managed/hub/rollout_store_test.go` | AC-25: the largest reachable size is refused at start, one below it is stored whole after every member settled | |
+| `TestRolloutAuditSource` | `internal/component/managed/hub/rollout_worker_test.go` | A new template text is committed and batch 1 is released. Each fetch here names no version, because a fetch answered `current` adds no entry. A held member that fetches is audited with the old hash and no id of this rollout. A released member has the new hash and the rollout id in its push and in its fetch. A fetch while the record of a member is being written has the old hash. A device with a direct file has none of the three fields. No entry holds template text | |
 | `TestRolloutDirectFileNoRecord` | `internal/component/managed/hub/rollout_worker_test.go` | AC-41: a direct file written between the start and the release | |
 | `TestRolloutReleasedText` | `internal/component/managed/hub/rollout_worker_test.go` | A normal completion moves the released text; abort, force and failure do not; a member still served the old text gets its record first | |
 | `TestRolloutAbortMidRelease` | `internal/component/managed/hub/rollout_worker_test.go` | AC-40, with a restart at each step of a stop | |
@@ -1362,7 +1393,7 @@ A force-completion test must distinguish all three groups: a device already fini
 - `cmd/ze/hub/filter_restore.go` -- `complete` and `recoverSelection`: the accept or the reject they run owns the plan and the end of the pause, also after they have returned (package 5)
 - `cmd/ze/hub/managed_server_test.go` -- its five calls of `prepareManagedReload(root, srv)` and `prepareManagedReload(editor.Tree(), srv)` do not compile with the new signature. Each gets the context of an ordinary reload, and no expectation changes (package 15). On 2026-12-27 `gopls references` finds these five calls and the one in `cmd/ze/hub/main_reload.go`, and no other
 - `internal/component/managed/hub/managed.go` -- the reason "waiting for a rollout" in the fetch answer that fleet-2 adds (package 3)
-- `internal/component/managed/hub/managed_serve.go` -- start reconciliation, dropping the record on a direct write, and starting and stopping the worker (package 3); hand fetches, finished notices and ACKs to the worker (package 7); the challenge on ping replies (package 9)
+- `internal/component/managed/hub/managed_serve.go` -- start reconciliation, dropping the record on a direct write, and starting and stopping the worker (package 3); hand fetches, finished notices and ACKs to the worker, and name the rollout id in the push and fetch entries (package 7); the challenge on ping replies (package 9)
 - `internal/component/managed/hub/managed_registry.go` -- the durable field `confirmed-version` and its changes in `recordFetch` and `recordAck` (package 2); hand a matching health report to the gate (package 9)
 - `internal/component/managed/cmd_divergence.go`, `internal/component/managed/cmd_divergence_show.go` and `internal/component/managed/doctor.go` -- read the served version through the admission reader (package 4); the rollout findings in `doctor.go` (package 12)
 - `internal/component/managed/hub/managed_apply.go` -- the decision about records and served versions in the reload plan, handing it to the worker at publication, the pause of the worker with its end at publication or drop, the order of two overlapping plans, and the refusals for an unfinished rollout and for an owed write (package 5); a revert, which no rollout rule refuses, and the end of a rollout that lost its group (package 15)
@@ -1379,7 +1410,7 @@ A force-completion test must distinguish all three groups: a device already fini
 - `internal/component/web/fleetui/sample/source.go` and `internal/component/web/fleetui/sample/rollout.go` -- a waiting group in the sample estate (package 13)
 - `internal/component/web/fleetui/fixture_source_test.go`, `internal/component/web/fleetui/dashboard_test.go`, `internal/component/web/fleetui/manage_test.go`, `internal/component/web/fleetui/register_test.go`, `internal/component/web/fleetui/summary_test.go`, `internal/component/web/fleetui/links_test.go`, `internal/component/web/fleetui/sample/source_test.go` and `internal/component/web/fleetui/sample/estate_test.go` -- the third read of `RolloutPart` (package 13; see "Tests that the third read breaks")
 - `internal/component/web/fleetui/golden_dashboard_test.go` and `internal/component/web/fleetui/golden_manage_test.go`, with the estate dashboard, the attention card and the Rollouts tab under `internal/component/web/fleetui/testdata/golden/` -- the new line and section, where the sample estate draws them (package 13)
-- `docs/architecture/fleet-config.md` -- the YANG table (package 1), the confirmed version and the local commit that the hub learns of at the next fetch (package 2), admission, released text, the device that waits and the figure of a start (package 3), reload with its figure and the pause of the worker (package 5), batches, results, the notice clock and the figure of a release (package 7), restart and a restored backup (package 8), the hub's own confirm window (package 15), the health gate (package 9), automatic start and the waiting group (package 11), audit (package 12)
+- `docs/architecture/fleet-config.md` -- the YANG table (package 1), the confirmed version and the local commit that the hub learns of at the next fetch (package 2), admission, released text, the device that waits and the figure of a start (package 3), reload with its figure and the pause of the worker (package 5), batches, results, the notice clock, the rollout id in a push and a fetch entry, and the figure of a release (package 7), restart and a restored backup (package 8), the hub's own confirm window (package 15), the health gate (package 9), automatic start and the waiting group (package 11), audit (package 12)
 - `docs/architecture/zefs-format.md` -- the key table (package 2)
 - `docs/architecture/config/syntax.md` -- the `rollout` block, beside fleet-2's group (package 1)
 - `docs/architecture/api/commands.md` -- the count and table of "Managed Config RPCs" (package 10)
@@ -1388,7 +1419,7 @@ A force-completion test must distinguish all three groups: a device already fini
 - `docs/guide/fleet-config.md` -- the `rollout` block, what waits and the four limits (package 5; the fourth, on automatic start, package 11); how to run, pause and end a rollout, a commit made on the device, and a backup taken during a rollout (package 10); no start during a confirmed commit (package 15); automatic start and a group that waits (package 11); the troubleshooting table (package 12)
 - `docs/guide/command-reference.md` -- the `waiting-version` column (package 5); the seven commands (package 10)
 - `docs/guide/command-catalogue.md` -- regenerated, never edited by hand (package 10)
-- `docs/guide/audit.md` -- the rollout audit types (package 12)
+- `docs/guide/audit.md` -- the rollout id in a push and a fetch entry (package 7); the rollout audit types (package 12)
 - `docs/features/fleet-management.md` -- the count of audit types (package 12); a bullet for staged rollout (package 14)
 - `features/fleet-management.md` -- the feature entry and its real-path tests (package 14)
 
@@ -1545,12 +1576,12 @@ Each package is one agent run of at most about 60 tool calls.
 | # | Package | Owns | Tests | Needs |
 |---|---------|------|-------|-------|
 | 1 | Model: the `rollout` block, its types, extraction and bounds | the settings behind AC-1, AC-10, AC-11 | `loader_extract_rollout_test.go` | fleet-2 package 4 |
-| 2 | Records: the five key families, protected keys, sets, rollout and group records, bounds, the largest record, eviction, and the confirmed version of a device | AC-25 (store), AC-27 (keys), AC-33 (registry) | `rollout_store_test.go`, `data_rpc_test.go`, `managed_registry_confirmed_test.go` | nothing |
-| 3 | Admission reader: serving, released text, the device that waits, start reconciliation with a refused template, the hold in a group record that a start writes, direct writes, the worker with the writes a start owes and the timer of a failed one | AC-13, AC-15 (reader), AC-30 (device, group), AC-36, AC-37, AC-41 (reader), AC-42, AC-43 (answer), AC-45 (serving), AC-49 (start) | `managed_admission_test.go`, but for the reload and the upgrade; `TestAdmissionWriteRetry`, whose refusals of `prepare` and `start` package 7 adds | 1, 2, fleet-2 packages 5 and 6, and the answer it owns |
+| 2 | Records: the five key families, protected keys, sets with the template name and text hash of each member, rollout and group records, bounds, the largest record, eviction, and the confirmed version of a device | AC-25 (store), AC-27 (keys), AC-33 (registry) | `rollout_store_test.go`, `data_rpc_test.go`, `managed_registry_confirmed_test.go` | nothing |
+| 3 | Admission reader: serving, the source of the served bytes in the record and in the answer, released text, the device that waits, start reconciliation with a refused template, the hold in a group record that a start writes, direct writes, the worker with the writes a start owes and the timer of a failed one | AC-13, AC-15 (reader), AC-30 (device, group), AC-36, AC-37, AC-41 (reader), AC-42, AC-43 (answer), AC-45 (serving), AC-49 (start) | `managed_admission_test.go`, but for the reload and the upgrade; `TestAdmissionWriteRetry`, whose refusals of `prepare` and `start` package 7 adds | 1, 2, fleet-2 packages 5 and 6, and the answer it owns |
 | 4 | Readers outside the managed service: divergence, revert, the hub version in doctor, the stopped hub | AC-15 (every reader) | `cmd_divergence_rollout_test.go` | 3, fleet-2 package 8 |
-| 5 | Reload: the decision in memory with the sources of its bytes, the pause and its end in every outcome, two overlapping reloads, the record writes after the publication in their order, served versions, the refusals, `waiting-version` | AC-18, AC-23 (reload), AC-24, AC-31, AC-45 (reload), AC-52 (the end of the pause) | `TestReloadServedVersions`, `TestManagedReloadPauseEnds` on the pause itself, `TestReloadRecordOrder` and `TestReloadOwedWriteRefused` but for the cases package 15 adds, `TestAdmissionHubUpgrade`, `TestAssignmentWaitingVersion` | 4, fleet-2 packages 7 and 9 |
+| 5 | Reload: the decision in memory with the sources of its bytes and the template name and hash that go with them, the pause and its end in every outcome, two overlapping reloads, the record writes after the publication in their order, served versions, the refusals, `waiting-version` | AC-18, AC-23 (reload), AC-24, AC-31, AC-45 (reload), AC-52 (the end of the pause) | `TestReloadServedVersions`, `TestManagedReloadPauseEnds` on the pause itself, `TestReloadRecordOrder` and `TestReloadOwedWriteRefused` but for the cases package 15 adds, `TestAdmissionHubUpgrade`, `TestAssignmentWaitingVersion` | 4, fleet-2 packages 7 and 9 |
 | 6 | State machine: partition, counting, transitions, in memory only | AC-3, AC-4, AC-6, AC-12, AC-14 (rule), AC-17 (rules) | `rollout_test.go` | nothing |
-| 7 | Worker: prepare, start, release, with the earlier bytes of a member kept during its write, the notice clock, results | AC-1, AC-2, AC-10, AC-14, AC-15, AC-16, AC-17, AC-27 (answer text), AC-29, AC-33, AC-34, AC-41 (release), AC-43 (release), AC-49 (release: the steps and their figure), AC-52 (release and `start`) | the tests of `rollout_worker_test.go` that package 8 does not name; `TestRolloutPausedByReload` but for `resume`, `abort`, the completion and automatic start; in `TestManagedReloadPauseEnds` the release after each outcome | 2, 5, 6 |
+| 7 | Worker: prepare, start, release, with the earlier bytes of a member and their source kept during its write, the rollout id in the record and in the push and fetch entries, the notice clock, results | AC-1, AC-2, AC-10, AC-14, AC-15, AC-16, AC-17, AC-27 (answer text), AC-29, AC-33, AC-34, AC-41 (release), AC-43 (release), AC-49 (release: the steps and their figure), AC-52 (release and `start`) | the tests of `rollout_worker_test.go` that package 8 does not name; `TestRolloutPausedByReload` but for `resume`, `abort`, the completion and automatic start; in `TestManagedReloadPauseEnds` the release after each outcome | 2, 5, 6 |
 | 8 | Endings and recovery: pause, resume, abort, force, offline members, restart, storage failure, the replacement of a group record that cannot be read by a `start` or a completion | AC-5, AC-9, AC-19, AC-22, AC-23, AC-26, AC-30 (rollout), AC-40, AC-45 (rollout), AC-49 (actions), AC-50, AC-52 (`resume`, `abort` and completion) | those cases of `TestRolloutPausedByReload`, `TestRolloutReleasedText`, `TestRolloutAbortMidRelease`, `TestRolloutReleaseSteps`, `TestRolloutRestoredBackup`, `TestRolloutForceComplete`, `TestRolloutOfflineMembers`, `TestRolloutRestartMidRelease`, `TestRolloutStorageFailure`, `TestRolloutStartRefusedReference`, `TestRolloutActionWait`, `TestRolloutWorkerStops` | 7 |
 | 9 | Health gate: wire fields, client, settling, verdict | AC-11, AC-28, AC-35 | `rollout_health_test.go`, `report_test.go` in both packages | 8 |
 | 10 | Commands: the seven, authorization, rows | AC-7, AC-8, AC-21 (commands), AC-25 (refusals), AC-27 (answers), AC-51 | `cmd_rollout_test.go`, `fleet-staged-rollout.ci` | 8; independent of 9 |
