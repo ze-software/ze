@@ -38,8 +38,8 @@ const (
 // RAW and unmasked: it carries the real ze:bcrypt password hashes so the
 // download can round-trip (download -> edit -> upload) byte-exactly. Because the
 // raw hash is a credential over the local CLI path, this route MUST be gated
-// behind edit-authz (editWrap in service_web.go); read-only sessions get 403.
-// Do not relax to authWrap. The download is audit-logged.
+// behind edit-authz (editorRouteEdit in editor_routes.go); read-only sessions get
+// 403. Do not relax to editorRouteRead. The download is audit-logged.
 func HandleConfigDownload(mgr *EditorManager, recorder audit.Recorder) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -73,7 +73,7 @@ func HandleConfigDownload(mgr *EditorManager, recorder audit.Recorder) http.Hand
 // the same validator the editor uses before commit; an invalid config is
 // rejected (HTTP 400) with the validation error and nothing is applied. A valid
 // config is written and the reload hook fired via EditorManager.ApplyCommittedContent,
-// then audit-logged. RBAC is enforced twice: at the route (editMutationWrap,
+// then audit-logged. RBAC is enforced twice: at the route (editorRouteEditChange,
 // read-only denied) and here (authorizeWebConfigMutation), matching web commit.
 func HandleConfigUpload(mgr *EditorManager, validate func(content, path string) error, configPath string, authorizer aaa.Authorizer, recorder audit.Recorder) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -44,6 +44,8 @@ same TLS rule.
 | `cli.go` | Legacy `POST /cli` response adapter and browser CLI completion; the adapter and dedicated CLI page share the terminal executor |
 | `cli_editor.go` | Adapts editor commands to the shared CLI model through `EditorManager.ConfigCommand` |
 | `editor.go` | Per-user `EditorManager`, working tree isolation, change tracking |
+| `editor_routes.go` | The one table of the editor's routes: the pattern, the checks and the handler of each |
+| `editor_mount.go` | `EditorMount`: serves the table at one address prefix, with the checks of each row around its handler |
 | `render.go` | `Renderer`: embedded assets, decorators, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
 | `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status and forced-commit discard notices the SSH status line shows |
@@ -475,6 +477,34 @@ refused before either factory runs, so configuration metadata never invents a
 different owner by stripping punctuation or path segments.
 
 <!-- source: internal/component/web/editor.go -- EditorManager, GetOrCreate -->
+
+### The editor mount and its routes
+
+`editorRoutes` is the one table of the editor's routes. It also holds the
+routes that run commands on the hub or show its state, which its scope column
+marks as served by the hub alone. A route under `/config/`, `/show`,
+`/fragment/`, `/monitor`, `/cli`, `/tools/`, `/admin/` or `/events` is a row of
+that table and is registered nowhere else.
+
+An `EditorMount` serves the table at one address prefix. Only the general mount
+is served now: it is the hub's own editor, and its prefix is empty. A row
+states its access and wraps nothing itself. The mount applies the checks, and a
+request meets them in this order: authentication, the mount in the request's
+context, the removal of the prefix, the edit permission, the origin, the
+handler. A row that states no access stops the server at start.
+
+The table marks the page addresses as catch-all rows. The general mount does
+not register them: the hub's `/` passes them to `EditorMount.CatchAll`. A
+registered `/show/` would make Go's `ServeMux` redirect `/show`, which answers
+a page. A catch-all row takes the checks of its own access, as a registered row
+does. The row with the longest matching pattern answers. The row `/` answers
+every address no other row takes, with the YANG editor.
+
+<!-- source: internal/component/web/editor_routes.go -- editorRoutes, EditorRoutePatterns -->
+<!-- source: internal/component/web/editor_mount.go -- EditorMount, NewGeneralEditorMount, protect, CatchAll -->
+<!-- source: cmd/ze/hub/service_web.go -- startWebServer -->
+
+### Isolation and pending changes
 
 The factory uses `NewIsolatedEditorWithStorage` explicitly. Ordinary stored CLI
 editors keep their shared draft view; isolation is a constructor choice, not an

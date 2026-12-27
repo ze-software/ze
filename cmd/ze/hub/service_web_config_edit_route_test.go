@@ -24,15 +24,16 @@ import (
 // actual HTTPS route table for /config/edit/ URLs emitted by commit/delete/CLI
 // redirects.
 //
-// VALIDATES: /config/edit/... routes through showHandler so Finder and Workbench
-// modes, authentication, and per-user EditorManager candidate readback are
-// preserved, and /config/edit (no trailing slash) resolves to root without an
-// invalid-path redirect.
-// PREVENTS: /config/edit/... falling through unconditionally to fragmentHandler
-// (forcing Workbench users back into Finder) or being parsed as YANG path
-// config/edit.
-// MUTATION: omit /config/edit/ from web.IsViewRoutePath; Workbench requests
-// render Finder (missing data-ui-mode="workbench") instead of Workbench.
+// VALIDATES: /config/edit/... reaches the page of the active UI mode
+// (EditorMount.viewHandler), so Finder and Workbench modes, authentication, and
+// per-user EditorManager candidate readback are preserved, and /config/edit (no
+// trailing slash) resolves to root without an invalid-path redirect.
+// PREVENTS: /config/edit/... falling through to the catch-all row "/", which
+// answers the YANG editor (forcing Workbench users back into Finder), or being
+// parsed as YANG path config/edit.
+// MUTATION: remove the /config/edit/ row from editorRoutes in the web package;
+// Workbench requests render Finder (missing data-ui-mode="workbench") instead
+// of Workbench.
 func TestWebConfigEditRoutePreservesUIModeAndCandidate(t *testing.T) {
 	resetAAABundleForTest(t)
 	setAPIConfigDir(t, t.TempDir())

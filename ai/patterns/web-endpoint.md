@@ -222,13 +222,17 @@ update`). Never write custom JS shims.
 
 ## Route Registration
 
-Routes are registered in startup code (`cmd/ze/hub/main.go`):
+`startWebServer` (`cmd/ze/hub/service_web.go`) registers every route. A new
+route is declared in one of two places, and not in that function:
 
-```go
-mux.HandleFunc("/myfeature/", authWrap(HandleMyFeature(renderer, schema)))
-```
+| Route | Declared as |
+|-------|-------------|
+| Of the configuration editor, or under `/cli`, `/tools/`, `/admin/`, `/events`, `/monitor` | A row of `editorRoutes` (`internal/component/web/editor_routes.go`): pattern, scope, access, handler |
+| Of a feature | `RegisterWebRoute` in the feature's `register_*.go` (`internal/component/web/webroute.go`) |
 
-All routes go through the auth dispatcher which calls `ParseURL()` to route by prefix.
+Pass a bare handler in both. The row's access, or the route's `WrapKind`, says
+which checks go around it. `TestEditorRouteTableIsComplete` fails on an editor
+route registered beside the table.
 
 ## Reference Implementations
 
@@ -252,6 +256,6 @@ All routes go through the auth dispatcher which calls `ParseURL()` to route by p
 [ ] HTMX OOB swaps for mutation responses (breadcrumb, CLI bar, commit bar)
 [ ] Content-Type headers set before writing
 [ ] JSON format supported (?format=json)
-[ ] Route registered in startup code
+[ ] Route declared as an editorRoutes row or a RegisterWebRoute call, with its access
 [ ] Functional tests in test/web/
 ```

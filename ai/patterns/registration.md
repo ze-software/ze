@@ -349,12 +349,15 @@ Enrichers mutate the base `map[string]any` in place.
 **Panic safety:** `Enrich()` recovers from panicking enrichers and logs a warning.
 **Test:** `show.ResetForTest()` clears all registrations.
 
-### Web Routes (no registry)
+### Web Routes
 
-HTTP handlers registered directly on `http.ServeMux` during hub startup. No discovery mechanism.
+A feature registers its routes with `RegisterWebRoute` in `init()`. The editor's
+own routes are rows of one table, `editorRoutes`. The hub registers both sets
+during startup.
 
-**Location:** `cmd/ze/hub/main.go`, `internal/component/web/server.go`
-**Pattern:** `srv.Handle("GET /show/...", authWrap(handler))`
+**Location:** `internal/component/web/webroute.go`, `internal/component/web/editor_routes.go`
+**Consumer:** `startWebServer` (`cmd/ze/hub/service_web.go`)
+**Pattern:** `RegisterWebRoute(WebRoute{Pattern: "GET /myfeature", Wrap: WrapAuth, Build: build})`
 
 ### Route Metadata (convention, no registry)
 

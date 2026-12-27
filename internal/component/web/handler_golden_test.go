@@ -1,5 +1,6 @@
 // Related: render.go -- the wrappers a request renders through
-// Related: webroute.go -- RegisteredWebRoutes, half of this capture's route list
+// Related: webroute.go -- RegisteredWebRoutes, the feature routes of this capture's list
+// Related: editor_routes.go -- EditorRoutePatterns, the editor's routes of that list
 // Related: golden_test.go -- the TEMPLATE capture, which bypasses those wrappers
 
 package web
@@ -490,18 +491,20 @@ func TestWebHandlerGoldenOutput(t *testing.T) {
 	golden.AssertCoversDir(t, root, "webHandlerGoldenCases", written)
 }
 
-// The one dynamic registration this capture accepts in the hub's source. Each
+// The two dynamic registrations this capture accepts in the hub's source. Each
 // is read as it is written there, the import alias included: the loop's
 // subject, then the pattern it registers.
 const (
 	webRouteRegistry    = "zeweb.RegisteredWebRoutes()"
+	webEditorRoutes     = "editorMount.Routes()"
 	webRoutePatternExpr = "route.Pattern"
 )
 
-// webLiveRoutes returns every route the hub serves. Two places decide that set.
-// One is the registry the web package fills at init. The other is the literal
-// patterns startWebServer registers. Neither is typed into this test, so a
-// route added to either one fails the coverage check by name.
+// webLiveRoutes returns every route the hub serves. Three places decide that
+// set. One is the registry the web package fills at init. One is the table of
+// the editor's routes. The last is the literal patterns startWebServer
+// registers. None is typed into this test, so a route added to any of them
+// fails the coverage check by name.
 func webLiveRoutes(t *testing.T) []string {
 	t.Helper()
 
@@ -510,29 +513,38 @@ func webLiveRoutes(t *testing.T) []string {
 	live, dynamic := golden.RoutePatterns(t, hub)
 
 	// startWebServer registers the feature routes from a loop over
-	// RegisteredWebRoutes, so their patterns are not literals in that file.
-	// That loop is the ONLY registration the source cannot name. Anything else
-	// dynamic is a route this capture would miss.
+	// RegisteredWebRoutes, and the editor's routes from a loop over its mount, so
+	// their patterns are not literals in that file. Those two loops are the ONLY
+	// registrations the source cannot name. Anything else dynamic is a route this
+	// capture would miss.
 	//
-	// What is checked is the SET the loop reads, not the spelling of its pattern
+	// What is checked is the SET each loop reads, not the spelling of its pattern
 	// expression. A loop repointed at another registry goes on writing
-	// route.Pattern. This capture reads RegisteredWebRoutes below, so the two
-	// must name one registry. Otherwise the mirror describes a set the hub no
-	// longer serves.
+	// route.Pattern. This capture reads the same two sets below, so the names
+	// must agree, and each loop must be there once. Otherwise the mirror
+	// describes a set the hub no longer serves.
+	var loops []string
 	for _, d := range dynamic {
-		if d.RangeOver == webRouteRegistry && d.Expr == webRoutePatternExpr {
+		if (d.RangeOver == webRouteRegistry || d.RangeOver == webEditorRoutes) && d.Expr == webRoutePatternExpr {
+			loops = append(loops, d.RangeOver)
 			continue
 		}
 
 		t.Errorf("%s registers a route whose pattern is %s, from a loop over %q; "+
-			"this capture mirrors %s and cannot name it", d.Pos, d.Expr, d.RangeOver, webRouteRegistry)
+			"this capture mirrors %s and %s and cannot name it",
+			d.Pos, d.Expr, d.RangeOver, webRouteRegistry, webEditorRoutes)
 	}
+
+	require.ElementsMatch(t, []string{webRouteRegistry, webEditorRoutes}, loops,
+		"the hub must register each of the two sets this capture mirrors, once")
 
 	for _, route := range RegisteredWebRoutes() {
 		live = append(live, route.Pattern)
 	}
 
-	return live
+	registered, _ := EditorRoutePatterns()
+
+	return append(live, registered...)
 }
 
 // webGoldenEnv is one server: the mux the hub builds, and a signed-in session.
@@ -546,6 +558,11 @@ type webGoldenEnv struct {
 	handler http.Handler
 	session string
 	editors *EditorManager
+	// parts and inspect are what the handlers above were built from.
+	// TestEditorMountGeneralAddressesUnchanged builds the editor mount from the
+	// same ones, and compares its answers with this handwritten mux.
+	parts   EditorParts
+	inspect CommandDispatcher
 }
 
 // webGoldenShared holds what every case reuses. The renderer, the schema and
@@ -630,6 +647,10 @@ func webGoldenCommandTree() *command.Node {
 // listeners, needs blob storage and a certificate store, and serves in a
 // goroutine. The mirror is held honest by webLiveRoutes, which reads the route
 // list from that file and fails when the two drift.
+//
+// The editor's routes stay written out here, with their checks, and are not
+// taken from the editor mount: this mux is the independent statement the mount
+// is compared with.
 func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *webGoldenEnv {
 	t.Helper()
 
@@ -745,6 +766,8 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 		editorMgr, webGoldenValidate, configPath, authorizer, nil)))
 	mux.Handle("POST /config/discard", mutationWrap(HandleConfigDiscardWithAuthorizerAndAudit(editorMgr, authorizer, nil)))
 	mux.Handle("POST /config/discard/", mutationWrap(HandleConfigDiscardWithAuthorizerAndAudit(editorMgr, authorizer, nil)))
+	mux.Handle("GET /config/recover", authWrap(HandleConfigRecovery(editorMgr, renderer, authorizer, nil)))
+	mux.Handle("POST /config/recover", mutationWrap(HandleConfigRecovery(editorMgr, renderer, authorizer, nil)))
 	mux.Handle("POST /tools/related/run", mutationWrap(HandleRelatedToolRun(renderer, schema, tree, editorMgr, dispatch)))
 
 	// Every registered route is wired, its Enabled gate included. The hub skips
@@ -769,7 +792,7 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 			return
 		}
 
-		if IsViewRoutePath(r.URL.Path) {
+		if webGoldenViewPath(r.URL.Path) {
 			authWrap(showHandler).ServeHTTP(w, r)
 
 			return
@@ -783,7 +806,26 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 		t.Fatalf("create the capture session: %v", err)
 	}
 
-	return &webGoldenEnv{mux: mux, handler: serverHandler(mux), session: session.Token, editors: editorMgr}
+	return &webGoldenEnv{
+		mux: mux, handler: serverHandler(mux), session: session.Token, editors: editorMgr,
+		parts: EditorParts{
+			Renderer: renderer, Schema: schema, Tree: tree, Manager: editorMgr, Broker: broker,
+			Authorizer: authorizer, Dispatch: dispatch, CommandTrees: inspectionTrees,
+			PowerUsers: []string{webGoldenUser}, UIMode: uiMode, Authenticate: authWrap,
+		},
+		inspect: inspectionDispatch,
+	}
+}
+
+// webGoldenViewPath names the pages that follow the UI mode, for the
+// handwritten mux. The table of the editor's routes is what it is compared with.
+func webGoldenViewPath(path string) bool {
+	for _, prefix := range []string{"/show/", "/monitor/", "/config/edit/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return path == "/config/edit"
 }
 
 // webGoldenRequest builds one case's request.

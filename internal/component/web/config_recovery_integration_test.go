@@ -45,17 +45,19 @@ func TestBrowserConfigRecoveryFromBrokenFinder(t *testing.T) {
 	mux.Handle("GET /show/", HandleFragment(renderer, schema, tree, mgr, false, fakeAuthorizer{allowEdit: true}))
 	mux.Handle("POST /config/set/", RequireSameOrigin(HandleConfigSetWithAuthorizer(mgr, schema, renderer, fakeAuthorizer{allowEdit: true})))
 	mux.HandleFunc("GET /config/changes", HandleConfigChanges(mgr, renderer, fakeAuthorizer{allowEdit: true}))
-	deps := RouteDeps{Renderer: renderer, Authorizer: fakeAuthorizer{allowEdit: true}, EditorManager: mgr, Recorder: recorder}
-	for _, route := range RegisteredWebRoutes() {
-		if !strings.HasSuffix(route.Pattern, " "+configRecoveryPath) {
+	// The whole mux is authenticated below, so the mount adds no second login.
+	mount := NewGeneralEditorMount(EditorParts{Renderer: renderer, Schema: schema, Tree: tree, Manager: mgr,
+		Authorizer: fakeAuthorizer{allowEdit: true}, Recorder: recorder,
+		Authenticate: func(next http.Handler) http.Handler { return next }}, HubHandlers{})
+	served := 0
+	for _, row := range editorRoutes() {
+		if !strings.HasSuffix(row.pattern, " "+configRecoveryPath) {
 			continue
 		}
-		handler := route.Build(deps)
-		if route.Wrap == WrapMutation {
-			handler = RequireSameOrigin(handler)
-		}
-		mux.Handle(route.Pattern, handler)
+		mux.Handle(row.pattern, mount.protect(row.access, row.build(mount)))
+		served++
 	}
+	require.Equal(t, 2, served, "the table must hold the recovery form and its action")
 	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, mux))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

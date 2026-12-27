@@ -37,21 +37,31 @@ unmarshal it back into a `map[string]any` for template rendering.
    again as `func(cmd string) (string, error)` (`cmd/ze/hub/service_lg.go`).
    Only the audit `Surface` differs between web/SSH/MCP/CLI callers.
 3. **Route table + transport.** `startWebServer`
-   (`cmd/ze/hub/service_web.go`) builds every handler closure and registers
-   routes directly via `srv.HandleFunc`/`srv.Handle`
-   (`cmd/ze/hub/service_web.go`). `internal/component/web/handler.go`'s
+   (`cmd/ze/hub/service_web.go`) registers three sets on the `WebServer`: the
+   editor's routes from `EditorMount.Routes`
+   (`internal/component/web/editor_mount.go`), whose rows are the one table
+   `editorRoutes` (`internal/component/web/editor_routes.go`, the `/cli`,
+   `/admin/` and `/events` rows included); the feature routes from
+   `RegisteredWebRoutes` (`internal/component/web/webroute.go`); and login,
+   assets, portal, health and `/` by hand.
+   `internal/component/web/handler.go`'s
    `RegisterRoutes` looks like the wiring layer but is only exercised by
-   `handler_test.go` (see gotchas). The `/cli` routes are wired there too,
-   the POST ones under `mutationWrap`. `LGServer.registerRoutes`
+   `handler_test.go` (see gotchas). `LGServer.registerRoutes`
    (`internal/component/lg/server.go`) does the LG equivalent inside
    `NewLGServer` (`internal/component/lg/server.go`). Both are hand-rolled multi-listener
    `*http.Server` wrappers: `WebServer.ListenAndServe`
    (`internal/component/web/server.go`) and `LGServer.ListenAndServe`
    (`internal/component/lg/server.go`) bind all-or-nothing and support live
    `Reconfigure`.
-4. **Auth gate.** Mutation/view routes are wrapped in `authWrap`, built on
+4. **Auth gate.** `EditorMount.protect` puts the checks a row's access names
+   around its handler: authentication always, then `RequireEditAuthz`, then
+   `RequireSameOrigin`. Feature routes take `authWrap` or `mutationWrap` by
+   their `WrapKind`. Authentication is `authWrap`, built on
    `AuthMiddlewareWithAudit` (`internal/component/web/auth.go`): a valid
-   `ze-session` cookie wins, else Basic Auth, else 401 + `loginRenderer`.
+   `ze-session` cookie wins, else Basic Auth. An `Authorization` header that is
+   wrong or unsupported gets a 401. A request with neither goes to the login
+   page (`writeWebLoginRedirect`): a 303 to `/login?return_to=...`, or a 200
+   with `HX-Redirect` for htmx.
    `mutationWrap` also requires `RequireSameOrigin`
    (`cmd/ze/hub/service_web.go`). `--insecure-web` swaps in
    `InsecureMiddleware` (`internal/component/web/auth.go`, no check at all).
@@ -59,10 +69,13 @@ unmarshal it back into a `map[string]any` for template rendering.
    `HX-Redirect`. LG has **no** auth middleware by design
    (`internal/component/lg/server.go`); only `securityHeaders`
    (`internal/component/lg/server.go`) wraps its mux.
-5. **Full-page GET `/show/<path>`, `/monitor/<path>`, `/config/edit/<path>`.** `startWebServer`
-   routes view paths matching `IsViewRoutePath` (`internal/component/web/fragment.go`)
-   through `showHandler`, which dispatches to `HandleWorkbench` or `HandleFragment`
-   according to `ReadUIModeFromRequest`. `HandleWorkbench`
+5. **Full-page GET `/show/<path>`, `/monitor/<path>`, `/config/edit/<path>`.** The hub's `/`
+   passes them to `EditorMount.CatchAll`, which picks the `catchAll` row of
+   `editorRoutes` with the longest matching pattern. The rows of these pages use
+   `handleViewByMode`, which dispatches to `HandleWorkbench` or `HandleFragment`
+   according to `ReadUIModeFromRequest`. The other `catchAll` rows (`/show`,
+   `/monitor`, `/fragment/detail/` and `/` for every other address) use
+   `HandleFragment`. `HandleWorkbench`
    (`internal/component/web/handler_workbench.go`) opens the per-user
    working tree snapshot via `mgr.viewTree(username)` (cloned under the per-user
    mutex; falls back to committed when unauthenticated), then tries
@@ -204,7 +217,8 @@ unmarshal it back into a `map[string]any` for template rendering.
 |------|------|
 | `cmd/ze/hub/service_registry.go` | Build-tag construction registry: `serviceFactory`, `buildServices`, `serviceDeps` |
 | `cmd/ze/hub/register_web.go`, `register_lg.go` | `//go:build ze_web`/`ze_lg` `init()` registering each factory |
-| `cmd/ze/hub/service_web.go` | `buildWebService`, `startWebServer`: builds every web handler and route |
+| `cmd/ze/hub/service_web.go` | `buildWebService`, `startWebServer`: builds the hub's own handlers and registers every route |
+| `internal/component/web/editor_routes.go`, `editor_mount.go` | `editorRoutes`: the one table of the editor's routes; `EditorMount`: its checks, prefix and catch-all |
 | `cmd/ze/hub/service_lg.go` | `buildLGService`: wraps the shared dispatcher for `lg.LGConfig.Dispatch` |
 | `cmd/ze/hub/main_servers.go` | `serverDispatcherWithSurface`: the `CommandDispatcher` shared by web/SSH/MCP/CLI |
 | `internal/component/web/server.go` | `WebServer`: multi-listener TLS transport, `Handle`/`HandleFunc`, `Reconfigure` |
@@ -236,9 +250,13 @@ unmarshal it back into a `map[string]any` for template rendering.
 ## Invariants & gotchas
 - **`RegisterRoutes` is not production wiring.**
   `internal/component/web/handler.go` looks authoritative but
-  `handler_test.go` is its only caller; `startWebServer` wires every route
-  by hand in `cmd/ze/hub/service_web.go`. Adding a route to `RegisterRoutes`
+  `handler_test.go` is its only caller. A live editor route is a row of
+  `editorRoutes` (`internal/component/web/editor_routes.go`), and a live feature
+  route is a `RegisterWebRoute` call. Adding a route to `RegisterRoutes`
   does not make it live.
+- **`/show/`, `/monitor/` and `/config/edit/` are never registered.** `ServeMux`
+  would redirect `/show` to a registered `/show/`. They are `catchAll` rows,
+  answered from the hub's `/`.
 - **Three unrelated OOB/response shapes.** Navigation (`oob_response`, step 6):
   breadcrumb + prompt + path bar + hidden context, shared by Workbench/Finder.
   Inline leaf edit (step 7): one re-rendered field + `oob_save_ok` commit bar,
@@ -282,7 +300,7 @@ unmarshal it back into a `map[string]any` for template rendering.
   `ze-ui-mode` switch cookie first; the legacy `ze-ui` cookie is ignored so
   stale browser state cannot strand an operator on Finder. `/fragment/detail`
   is served by the Finder handler unconditionally for both UIs so the OOB
-  contract stays identical (`cmd/ze/hub/service_web.go`).
+  contract stays identical (`internal/component/web/editor_mount.go`).
 - **`ze_web` gates the whole package; `ze_lg` gates only wiring.**
   `service_web.go` itself carries `//go:build ze_web` (the entire web daemon
   is compiled out); lg's server/handlers are always compiled, only

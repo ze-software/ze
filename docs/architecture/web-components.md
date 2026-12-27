@@ -422,7 +422,7 @@ GET replaces only the diff modal and reads the authenticated user's candidate.
 It submits no action-form fields and does not inherit that form's replacement
 target or request queue.
 <!-- source: internal/component/web/component_graphical_actions.templ -- graphicalActionPanel -->
-<!-- source: cmd/ze/hub/service_web.go -- startWebServer diffHandler -->
+<!-- source: internal/component/web/handler_config_diff.go -- handleConfigDiff, handleConfigDiffClose -->
 
 Candidate import uses native HTMX file and paste forms at `/config/import`.
 Both forms carry the selected path through the existing token URL codec and
@@ -547,7 +547,7 @@ Two ways:
 | `ze start --web-only` | Starts web UI only, no daemon (config editing, default port 3443) |
 | `environment { web { } }` in config | Detected during config load, enables web server |
 
-Both paths call `startWebServer()` in `cmd/ze/hub/service_web.go` which wires all routes, creates the EditorManager, CLI completer, and session store.
+Both paths call `startWebServer()` in `cmd/ze/hub/service_web.go` which registers all routes, the editor's from the table in `editor_routes.go`, and creates the EditorManager, CLI completer, and session store.
 
 The caller gives `startWebServer` the local credentials. It does not read them
 for itself. `liveLocalUsers` (`cmd/ze/hub/main_servers.go`) is the one producer:

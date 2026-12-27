@@ -127,6 +127,7 @@ type WebServer struct {
 	shutdownOnce  sync.Once
 	shutdownError error
 	routeClosers  []io.Closer // owned unwrapped route handlers, registered before serving
+	routePatterns []string    // every registered pattern, in order, written before serving
 }
 
 // NewWebServer creates a new WebServer from the given configuration.
@@ -282,12 +283,21 @@ func (s *WebServer) SetSourceAccess(p *sourceaccess.Policy) {
 // HandleFunc registers a handler function for the given pattern on the server's mux.
 // Patterns follow net/http ServeMux conventions (e.g., "GET /api/status").
 func (s *WebServer) HandleFunc(pattern string, handler http.HandlerFunc) {
-	s.mux.HandleFunc(pattern, handler)
+	s.Handle(pattern, handler)
 }
 
-// Handle registers a handler for the given pattern on the server's mux.
+// Handle registers a handler for the given pattern on the server's mux. The
+// caller MUST register every route before serving.
 func (s *WebServer) Handle(pattern string, handler http.Handler) {
 	s.mux.Handle(pattern, handler)
+	s.routePatterns = append(s.routePatterns, pattern)
+}
+
+// RoutePatterns answers every pattern the server registered. ServeMux cannot
+// list its own, and a check of the editor's route table needs what the server
+// really serves. The caller MUST NOT register a route at the same time.
+func (s *WebServer) RoutePatterns() []string {
+	return slices.Clone(s.routePatterns)
 }
 
 // OwnHandler registers cleanup for a route's unwrapped handler when it owns

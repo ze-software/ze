@@ -1,5 +1,6 @@
 // Design: docs/architecture/web-interface.md -- URL Scheme and view routing.
-// Related: fragment.go -- IsViewRoutePath and extractPath.
+// Related: editor_mount.go -- CatchAll, which sends a page to the active UI.
+// Related: fragment.go -- extractPath.
 
 package web
 
@@ -17,9 +18,20 @@ import (
 //
 // VALIDATES: /show/, /monitor/, /config/edit/ and /config/edit route through
 // the active UI handler while /fragment/detail and non-view paths do not.
-// PREVENTS: emitted /config/edit/... URLs falling through to fragmentHandler
+// PREVENTS: emitted /config/edit/... URLs falling through to the YANG editor
 // and stranding Workbench users in Finder.
 func TestIsViewRoutePathClassifiesViewPrefixes(t *testing.T) {
+	const viewStatus, detailStatus = http.StatusAccepted, http.StatusNoContent
+	answer := func(status int) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+	}
+	mount := &EditorMount{
+		view:   answer(viewStatus),
+		detail: answer(detailStatus),
+		parts:  EditorParts{Authenticate: func(next http.Handler) http.Handler { return next }},
+	}
+	catchAll := mount.CatchAll()
+
 	for _, tc := range []struct {
 		path string
 		want bool
@@ -35,8 +47,18 @@ func TestIsViewRoutePathClassifiesViewPrefixes(t *testing.T) {
 		{path: "/fragment/detail", want: false},
 		{path: "/fragment/detail/bgp/", want: false},
 		{path: "/nothing-here", want: false},
+		{path: "/show", want: false},
+		{path: "/showroom", want: false},
+		{path: "/monitor", want: false},
+		{path: "/show%2Fbgp", want: true},
 	} {
-		assert.Equal(t, tc.want, IsViewRoutePath(tc.path), tc.path)
+		want := detailStatus
+		if tc.want {
+			want = viewStatus
+		}
+		rec := httptest.NewRecorder()
+		catchAll.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, http.NoBody))
+		assert.Equal(t, want, rec.Code, tc.path)
 	}
 }
 

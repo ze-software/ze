@@ -563,7 +563,7 @@ marker if pasted into a configuration. The edit-authorized raw configuration
 download is also available at `GET /config/download`.
 
 <!-- source: internal/component/config/mask.go -- MaskBcrypt, RejectMaskedSecretLeaves -->
-<!-- source: cmd/ze/hub/service_web.go -- GET /config/download editWrap gate -->
+<!-- source: internal/component/web/editor_routes.go -- editorRoutes, GET /config/download -->
 
 ### Remote management listener guard
 

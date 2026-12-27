@@ -1,5 +1,6 @@
 // Design: ai/rules/plugins.md -- web route registry (registration over hardcoding)
 // Related: handler_l2tp.go, handler_isis.go, handler_ospf.go -- in-tree feature routes that self-register
+// Related: editor_routes.go -- the editor's own routes, which MUST NOT register here
 //
 // WebRoute lets in-tree web features (L2TP, IS-IS, OSPF, the gokrazy portal)
 // register their HTTP routes at init() instead of being hardcoded in the hub's
@@ -35,8 +36,9 @@ const (
 type RouteDeps struct {
 	Renderer *Renderer
 	Dispatch CommandDispatcher
-	// EditorManager and Recorder let editor routes use the shared candidate
-	// owner and audit sink without adding feature-specific wiring in the hub.
+	// EditorManager is the owner of the candidates, and Recorder the audit
+	// sink. The hub sets both, and no registered route reads either one: the
+	// editor's routes take theirs from their mount (EditorParts).
 	EditorManager *EditorManager
 	Recorder      audit.Recorder
 	// Authorizer is the hub's live authorizer, the fallback for a session

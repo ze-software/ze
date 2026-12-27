@@ -594,7 +594,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	webValidate := func(candidate, path string) error {
 		return zeconfigcmd.ValidateContentWithContext(candidate, path, zeconfig.DaemonValidationContext(store != nil))
 	}
-	var editorMgr *zeweb.EditorManager = zeweb.NewEditorManager(store, configPath, schema, configOwner.editorFactory(webValidate), newEditSessionFactory()) //nolint:modernize,staticcheck // inferdecl/QF1011: Keep the concrete editor-owner type so the error inventory can prove Diff's operator-error result.
+	editorMgr := zeweb.NewEditorManager(store, configPath, schema, configOwner.editorFactory(webValidate), newEditSessionFactory())
 	// Every web formatter reads a line with the resolver of the dispatcher
 	// dispatch runs on, set before the server serves its first request.
 	editorMgr.SetLineResolver(lineResolver)
@@ -661,86 +661,15 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// ze.web.ui-mode=workbench or an explicit current browser switch cookie.
 	uiMode := zeweb.GetUIMode()
 	adminTrees := adminCommandTrees(commandTree)
-	finderHandler := zeweb.HandleFragment(renderer, schema, tree, editorMgr, insecureWeb, authorizer, adminTrees)
-	workbenchHandler := zeweb.HandleWorkbench(renderer, schema, tree, editorMgr, insecureWeb,
-		zeweb.WithDispatch(dispatch), zeweb.WithBroker(broker), zeweb.WithPowerUsers(powerUserNames),
-		zeweb.WithAuthorizer(authorizer))
 	fmt.Fprintf(os.Stderr, "web UI default: %s\n", uiMode)
-	showHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch zeweb.ReadUIModeFromRequest(r, uiMode) {
-		case zeweb.UIModeWorkbench:
-			workbenchHandler(w, r)
-		case zeweb.UIModeFinder:
-			finderHandler(w, r)
-		default:
-			panic("BUG: unknown web UI mode")
-		}
-	})
-	// Fragment handler still serves /fragment/detail HTMX requests regardless
-	// of mode; both UIs share the same OOB swap path.
-	fragmentHandler := finderHandler
-
-	// Config set, add, and delete handlers for editing leaf values.
-	setHandler := zeweb.HandleConfigSetWithAuthorizer(editorMgr, schema, renderer, authorizer)
-	actionHandler := zeweb.HandleGraphicalAction(editorMgr, schema, renderer, authorizer, recorder, broker, adminTrees)
-	importHandler := zeweb.HandleGraphicalImport(editorMgr, schema, renderer, authorizer, adminTrees)
-	inspectionFormHandler := zeweb.HandleSuppliedInspectionForm(renderer, adminTrees)
-	inspectionHandler := zeweb.HandleSuppliedInspection(renderer, editorMgr, dispatch, adminTrees, authorizer)
-	formHandler := zeweb.HandleConfigFormWithAuthorizer(editorMgr, schema, renderer, authorizer)
-	addHandler := zeweb.HandleConfigAddWithAuthorizer(editorMgr, schema, renderer, authorizer)
-	addFormHandler := zeweb.HandleConfigAddForm(editorMgr, schema, renderer)
-	renameHandler := zeweb.HandleConfigRenameWithAuthorizer(editorMgr, schema, authorizer)
-	deleteHandler := zeweb.HandleConfigDeleteWithAuthorizer(editorMgr, authorizer)
-
-	// Commit and discard handlers.
-	commitHandler := zeweb.HandleConfigCommitWithAuthorizerAndAudit(editorMgr, renderer, broker, authorizer, recorder)
-	discardHandler := zeweb.HandleConfigDiscardWithAuthorizerAndAudit(editorMgr, authorizer, recorder)
 
 	// Config download/upload: full-config export/import via browser (AC-3/AC-4).
-	// Both go out behind the authz edit permission, download through editWrap
-	// and upload through editMutationWrap. The download is the raw config, so it
-	// carries every secret a display path masks (internal/component/web/secret.go).
-	// Upload validates through the same validator as commit and reloads on
-	// success. Both are audit-logged.
+	// The editor's route table asks for the authz edit permission on both. The
+	// download is the raw config, so it carries every secret a display path
+	// masks (internal/component/web/secret.go). Upload validates through the
+	// same validator as commit and reloads on success. Both are audit-logged.
 	downloadHandler := zeweb.HandleConfigDownload(editorMgr, recorder)
 	uploadHandler := zeweb.HandleConfigUpload(editorMgr, webValidate, configPath, authorizer, recorder)
-
-	// Diff handler: returns the diff modal HTML (open, with content).
-	diffHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		username := zeweb.GetUsernameFromRequest(r)
-		if username == "" {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		diff, err := editorMgr.Diff(username)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		count := editorMgr.ChangeCount(username)
-		html, renderErr := renderer.RenderDiffModalOpen(diff, count)
-		if renderErr != nil {
-			http.Error(w, "render error", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if _, writeErr := w.Write([]byte(html)); writeErr != nil {
-			return
-		}
-	})
-
-	// Diff close: returns the closed modal HTML.
-	diffCloseHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		html, renderErr := renderer.RenderDiffModal()
-		if renderErr != nil {
-			http.Error(w, "render error", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if _, writeErr := w.Write([]byte(html)); writeErr != nil {
-			return
-		}
-	})
 
 	// CLI handlers: command execution, autocomplete, terminal mode.
 	cliHandler := zeweb.HandleCLICommandWithAuthorizerAndAudit(editorMgr, schema, renderer, authorizer, recorder, dispatch)
@@ -769,18 +698,6 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	mutationWrap := func(h http.Handler) http.Handler {
 		return authWrap(zeweb.RequireSameOrigin(h))
 	}
-	// editWrap gates configuration-editing and admin pages behind the authz
-	// edit permission: read-only sessions get 403 (AC-1). RequireEditAuthz runs
-	// INSIDE authWrap so the username/profiles context is already set. Fail-open
-	// when no authz assignments exist (authorizer allows) preserves single-admin
-	// deployments (R-1); insecure/web-only mode has a nil authorizer and is never
-	// gated.
-	editWrap := func(h http.Handler) http.Handler {
-		return authWrap(zeweb.RequireEditAuthz(authorizer, h))
-	}
-	editMutationWrap := func(h http.Handler) http.Handler {
-		return authWrap(zeweb.RequireEditAuthz(authorizer, zeweb.RequireSameOrigin(h)))
-	}
 
 	loginHandler := zeweb.LoginHandlerWithAudit(sessionStore, webAuth, recorder)
 	assetHandler := http.StripPrefix("/assets/", renderer.AssetHandler())
@@ -798,16 +715,6 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// Serve /favicon.ico from assets so the browser's automatic request does not
 	// fall through to the catch-all and trigger an error-redirect (F14).
 	srv.Handle("GET /favicon.ico", renderer.FaviconHandler())
-	srv.Handle("/events", authWrap(broker))
-	// Admin console (operational command execution) is an edit/ops surface:
-	// read-only sessions are denied at the route (AC-1), not just per-command.
-	srv.Handle("/admin/", editMutationWrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			adminExecHandler(w, r)
-			return
-		}
-		adminViewHandler(w, r)
-	})))
 	// Page mode, history and completion need the same identity as command
 	// submission. Preserve a session-bound policy over the live fallback.
 	cliPolicy := func(next http.Handler) http.Handler {
@@ -818,43 +725,50 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 			next.ServeHTTP(w, r)
 		})
 	}
-	srv.Handle("GET /cli", authWrap(cliPolicy(zeweb.HandleCLIPageHTTP(renderer, insecureWeb, editorMgr))))
-	srv.Handle("POST /cli", mutationWrap(cliHandler))
-	srv.Handle("/cli/complete", authWrap(cliPolicy(completeHandler)))
-	srv.Handle("POST /cli/terminal", mutationWrap(terminalHandler))
-	srv.Handle("POST /cli/stream", mutationWrap(cliPolicy(streamHandler)))
-	srv.Handle("POST /cli/view/action", mutationWrap(http.HandlerFunc(views.Action)))
-	srv.Handle("POST /cli/mode", mutationWrap(cliPolicy(modeHandler)))
-	srv.Handle("/fragment/detail", authWrap(fragmentHandler))
-	srv.Handle("POST /config/set/", mutationWrap(setHandler))
-	srv.Handle("POST /config/action", mutationWrap(actionHandler))
-	srv.Handle("POST /config/import", mutationWrap(importHandler))
-	srv.Handle("GET /config/inspect/form", authWrap(inspectionFormHandler))
-	srv.Handle("POST /config/inspect", mutationWrap(inspectionHandler))
-	srv.Handle("POST /config/form/", mutationWrap(formHandler))
-	srv.Handle("POST /config/add/", mutationWrap(addHandler))
-	srv.Handle("GET /config/add-form/", editWrap(addFormHandler))
-	srv.Handle("POST /config/rename/", mutationWrap(renameHandler))
-	srv.Handle("GET /config/changes", authWrap(zeweb.HandleConfigChanges(editorMgr, renderer, authorizer)))
-	srv.Handle("POST /config/delete/", mutationWrap(deleteHandler))
-	srv.Handle("/config/diff", authWrap(diffHandler))
-	srv.Handle("/config/diff-close", authWrap(diffCloseHandler))
-	srv.Handle("/config/commit", mutationWrap(commitHandler))
-	srv.Handle("/config/commit/", mutationWrap(commitHandler))
-	// Config export and import are BOTH edit-gated: the raw download streams the
-	// committed config verbatim, including the real bcrypt password hash, so a
-	// read-only session must not fetch it (an unmasked hash is a credential over
-	// the local CLI path). editWrap denies read-only sessions (403); upload adds
-	// same-origin on top (spec-fixit-bcrypt-hash-credential AC-4).
-	srv.Handle("GET /config/download", editWrap(downloadHandler))
-	srv.Handle("POST /config/upload", editMutationWrap(uploadHandler))
-	srv.Handle("POST /config/discard", mutationWrap(discardHandler))
-	srv.Handle("POST /config/discard/", mutationWrap(discardHandler))
-	// Workbench related-tool execution. Browser submits only tool id +
-	// context path; the handler resolves the descriptor server-side and
-	// dispatches via the standard CommandDispatcher (same authz pipeline
-	// as /cli and /admin).
-	srv.Handle("POST /tools/related/run", mutationWrap(zeweb.HandleRelatedToolRun(renderer, schema, tree, editorMgr, dispatch)))
+	// The editor's routes, and the hub's own command and inspection routes beside
+	// them, come from the one table in the web package
+	// (internal/component/web/editor_routes.go). The mount puts every check of a
+	// row around its handler, so the handlers passed here are bare. A new route
+	// under the editor's addresses is a row there, never a srv.Handle here.
+	editorMount := zeweb.NewGeneralEditorMount(zeweb.EditorParts{
+		Renderer:     renderer,
+		Schema:       schema,
+		Tree:         tree,
+		Manager:      editorMgr,
+		Broker:       broker,
+		Authorizer:   authorizer,
+		Recorder:     recorder,
+		Dispatch:     dispatch,
+		CommandTrees: adminTrees,
+		PowerUsers:   powerUserNames,
+		UIMode:       uiMode,
+		Insecure:     insecureWeb,
+		Authenticate: authWrap,
+	}, zeweb.HubHandlers{
+		Events: broker,
+		Admin: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				adminExecHandler(w, r)
+				return
+			}
+			adminViewHandler(w, r)
+		}),
+		CLIPage:       cliPolicy(zeweb.HandleCLIPageHTTP(renderer, insecureWeb, editorMgr)),
+		CLICommand:    cliHandler,
+		CLIComplete:   cliPolicy(completeHandler),
+		CLITerminal:   terminalHandler,
+		CLIStream:     cliPolicy(streamHandler),
+		CLIViewAction: http.HandlerFunc(views.Action),
+		CLIMode:       cliPolicy(modeHandler),
+		Download:      downloadHandler,
+		Upload:        uploadHandler,
+		InspectForm:   zeweb.HandleSuppliedInspectionForm(renderer, adminTrees),
+		Inspect:       zeweb.HandleSuppliedInspection(renderer, editorMgr, dispatch, adminTrees, authorizer),
+		RelatedTool:   zeweb.HandleRelatedToolRun(renderer, schema, tree, editorMgr, dispatch),
+	})
+	for _, route := range editorMount.Routes() {
+		srv.Handle(route.Pattern, route.Handler)
+	}
 	// In-tree feature routes (L2TP, IS-IS, OSPF, gokrazy portal) self-register
 	// via zeweb.WebRoute in the web package; the hub wraps each by kind and
 	// serves it. Adding or removing a feature's routes needs no edit here
@@ -884,20 +798,15 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	}
 	srv.Handle("/portal/", authWrap(zeweb.HandlePortal(renderer, uiMode)))
 	srv.Handle("GET /health", authWrap(health.DefaultRegistry.Handler()))
+	// /show/, /monitor/ and /config/edit/ are answered here and not registered:
+	// ServeMux would redirect /show to a registered /show/.
+	editorCatchAll := editorMount.CatchAll()
 	srv.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.Redirect(w, r, "/show/", http.StatusFound)
 			return
 		}
-		// /show/, /monitor/ and /config/edit/ go through the active UI handler
-		// (Finder or Workbench); everything else (e.g. /fragment/detail HTMX
-		// requests) keeps using the Finder fragment handler so the OOB swap
-		// protocol is identical across both UIs.
-		if zeweb.IsViewRoutePath(r.URL.Path) {
-			authWrap(showHandler).ServeHTTP(w, r)
-			return
-		}
-		authWrap(fragmentHandler).ServeHTTP(w, r)
+		editorCatchAll.ServeHTTP(w, r)
 	})
 
 	readyCtx, readyCancel := context.WithTimeout(context.Background(), 5*time.Second)

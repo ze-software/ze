@@ -22,16 +22,18 @@ import (
 // TestConfigRecoveryRoutesRegistered proves that an operator can reach recovery
 // without first opening the broken candidate through another handler.
 func TestConfigRecoveryRoutesRegistered(t *testing.T) {
-	patterns := make(map[string]WrapKind)
-	for _, route := range RegisteredWebRoutes() {
-		patterns[route.Pattern] = route.Wrap
+	rows := make(map[string]editorRoute)
+	for _, row := range editorRoutes() {
+		rows[row.pattern] = row
 	}
-	getWrap, ok := patterns["GET /config/recover"]
+	get, ok := rows["GET /config/recover"]
 	assert.True(t, ok, "the recovery form must be reachable without a candidate")
-	assert.Equal(t, WrapAuth, getWrap)
-	postWrap, ok := patterns["POST /config/recover"]
+	assert.Equal(t, editorRouteRead, get.access)
+	assert.False(t, get.catchAll, "the recovery form must be a registered route")
+	post, ok := rows["POST /config/recover"]
 	assert.True(t, ok, "the confirmed recovery action must have its own mutation route")
-	assert.Equal(t, WrapMutation, postWrap)
+	assert.Equal(t, editorRouteChange, post.access)
+	assert.False(t, post.catchAll, "the recovery action must be a registered route")
 }
 
 const corruptRecoveryContent = "set bgp { private-unparseable-secret"

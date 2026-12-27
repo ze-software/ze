@@ -295,21 +295,6 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 	}
 }
 
-// IsViewRoutePath reports whether path belongs to the active UI view handler
-// (Finder or Workbench, selected per request by ReadUIModeFromRequest).
-func IsViewRoutePath(path string) bool {
-	if strings.HasPrefix(path, showPathPrefix) {
-		return true
-	}
-	if strings.HasPrefix(path, "/monitor/") {
-		return true
-	}
-	if strings.HasPrefix(path, configEditPath) {
-		return true
-	}
-	return path == "/config/edit"
-}
-
 // extractPath parses the YANG path from the URL, handling /show/X, /monitor/X,
 // /config/edit/X, /fragment/detail/X and ?path=X.
 func extractPath(r *http.Request) ([]string, error) {

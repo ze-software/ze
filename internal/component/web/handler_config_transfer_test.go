@@ -68,7 +68,7 @@ func TestConfigDownloadRouteGatedByEditAuthz(t *testing.T) {
 	mgr, _ := newHandlerTestManager(t)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
-	// Matches the production wiring: editWrap = auth + RequireEditAuthz.
+	// Matches the production wiring: editorRouteEdit = auth + RequireEditAuthz.
 	download := HandleConfigDownload(mgr, recorder)
 
 	newReq := func() *http.Request {
