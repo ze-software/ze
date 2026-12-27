@@ -641,6 +641,21 @@ func parseReadbackProbe(output string) (string, error) {
 	return "", errors.New(tbDetail("the readback probe reported no readback-ok line: ", output))
 }
 
+// readVPPOutboundSACounters queries `show ipsec sa <saIndex>` for an outbound
+// VPP SA (which prints `outbound seq` rather than `inbound seq`) and parses its
+// tx/rx packet, byte, and outbound-seq counters.
+func (v *VPP) readVPPOutboundSACounters(container, saIndex string) (vppSACounters, string, error) {
+	detail, err := v.query(container, vppCommand(vppShowIPsecSACmd, saIndex))
+	if err != nil {
+		return vppSACounters{}, "", err
+	}
+	counters, err := parseVPPOutboundSACounters(detail)
+	if err != nil {
+		return vppSACounters{}, detail, vppSACounterParseError{err: err}
+	}
+	return counters, detail, nil
+}
+
 // readVPPSACounters queries `show ipsec sa <saIndex>` and parses its per-SA
 // packet, byte, inbound-seq, and replay counters. A container query failure
 // returns the operating error with empty detail; a parse failure returns
@@ -1189,22 +1204,43 @@ func decryptedProbePacket(packet []byte, frame vppCleartextProbeFrame) error {
 	return nil
 }
 
-// appendHexUint32 appends v as lowercase unpadded hexadecimal into tb,
-// matching VPP's `0x%x` SPI format without allocating.
-func appendHexUint32(tb *textbuf.Buffer, v uint32) {
+// appendHexUint32Padded appends v as 8-digit zero-padded lowercase hexadecimal
+// into tb, matching VPP v26.06 format_ipsec_sa (`0x%08x`).
+func appendHexUint32Padded(tb *textbuf.Buffer, v uint32) {
 	const digits = "0123456789abcdef"
 	var buf [8]byte
 	for i := 7; i >= 0; i-- {
 		buf[i] = digits[v&0xf]
 		v >>= 4
 	}
-	start := 0
-	for start < 7 && buf[start] == '0' {
-		start++
-	}
-	for _, b := range buf[start:] {
+	for _, b := range buf {
 		tb.Byte(b)
 	}
+}
+
+// vppLineMatchesSPI reports whether the remainder of a `[N] ...` line from
+// `show ipsec sa` carries ` spi <dec> (0x<hex>)` where both the decimal and
+// hexadecimal values equal spi (accepting both VPP's 8-digit zero-padded
+// `0x%08x` and unpadded `0x%x`).
+func vppLineMatchesSPI(after string, spi uint32) bool {
+	var tb textbuf.Buffer
+	tb.Str(" spi ").Uint32(spi).Str(" (0x")
+	_, rest, ok := strings.Cut(after, tb.String())
+	if !ok {
+		return false
+	}
+	hexField, _, hasClose := strings.Cut(rest, ")")
+	if !hasClose {
+		return false
+	}
+	if hexField == "" {
+		return false
+	}
+	parsed, err := strconv.ParseUint(hexField, 16, 32)
+	if err != nil {
+		return false
+	}
+	return parsed == uint64(spi)
 }
 
 // findVPPSAIndexBySPI locates the VPP runtime SA index (the decimal N in
@@ -1214,10 +1250,10 @@ func findVPPSAIndexBySPI(summary string, spi uint32) (string, error) {
 	if spi == 0 {
 		return "", errors.New("show ipsec sa lookup requires a non-zero SPI")
 	}
-	var tb textbuf.Buffer
-	tb.Str(" spi ").Uint32(spi).Str(" (0x")
-	appendHexUint32(&tb, spi)
-	needle := tb.Byte(')').String()
+	var label textbuf.Buffer
+	label.Str("spi ").Uint32(spi).Str(" (0x")
+	appendHexUint32Padded(&label, spi)
+	spiLabel := label.Byte(')').String()
 	foundIndex := ""
 	for line := range strings.SplitSeq(summary, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -1232,18 +1268,53 @@ func findVPPSAIndexBySPI(summary string, spi uint32) (string, error) {
 		if _, err := strconv.ParseUint(indexField, 10, 32); err != nil {
 			continue
 		}
-		if !strings.Contains(after, needle) {
+		if !vppLineMatchesSPI(after, spi) {
 			continue
 		}
 		if foundIndex != "" {
-			return "", errors.New(tbDetail("show ipsec sa matched multiple SAs for ", strings.TrimSpace(needle)))
+			return "", errors.New(tbDetail("show ipsec sa matched multiple SAs for ", spiLabel))
 		}
 		foundIndex = indexField
 	}
 	if foundIndex == "" {
-		return "", errors.New(tbDetail("show ipsec sa has no SA for ", strings.TrimSpace(needle)))
+		return "", errors.New(tbDetail("show ipsec sa has no SA for ", spiLabel))
 	}
 	return foundIndex, nil
+}
+
+// parseVPPOutboundSACounters parses the per-SA counters VPP v26.06
+// format_ipsec_sa prints for an outbound SA (`show ipsec sa <index>`):
+// `tx/rx:[packets:%Ld bytes:%Ld]` and `outbound seq %lu`. Missing or
+// unparseable lines fail closed with an explicit error.
+func parseVPPOutboundSACounters(detail string) (vppSACounters, error) {
+	var counters vppSACounters
+	var haveTxRx, haveSeq bool
+	for line := range strings.SplitSeq(detail, "\n") {
+		trimmed := strings.TrimSpace(line)
+		packets, bytes, ok, err := parseVPPTxRx(trimmed)
+		if err != nil {
+			return vppSACounters{}, err
+		}
+		if ok {
+			counters.Packets = packets
+			counters.Bytes = bytes
+			haveTxRx = true
+		}
+		_, ok, err = parseVPPSeqLine(trimmed, "outbound seq ")
+		if err != nil {
+			return vppSACounters{}, err
+		}
+		if ok {
+			haveSeq = true
+		}
+	}
+	if !haveTxRx {
+		return vppSACounters{}, errors.New("show ipsec sa detail is missing tx/rx packet counters")
+	}
+	if !haveSeq {
+		return vppSACounters{}, errors.New("show ipsec sa detail is missing outbound seq")
+	}
+	return counters, nil
 }
 
 // parseVPPSACounters parses the per-SA counters VPP v26.06 format_ipsec_sa
@@ -1318,7 +1389,11 @@ func parseVPPTxRx(trimmed string) (packets, bytes uint64, found bool, err error)
 }
 
 func parseVPPInboundSeq(trimmed string) (uint64, bool, error) {
-	before, rest, ok := strings.Cut(trimmed, "inbound seq ")
+	return parseVPPSeqLine(trimmed, "inbound seq ")
+}
+
+func parseVPPSeqLine(trimmed, label string) (uint64, bool, error) {
+	before, rest, ok := strings.Cut(trimmed, label)
 	if !ok {
 		return 0, false, nil
 	}
@@ -1329,11 +1404,11 @@ func parseVPPInboundSeq(trimmed string) (uint64, bool, error) {
 	}
 	fields := strings.Fields(rest)
 	if len(fields) == 0 {
-		return 0, false, errors.New("show ipsec sa detail has empty inbound seq value")
+		return 0, false, errors.New(tbDetail("show ipsec sa detail has empty ", strings.TrimSpace(label), " value"))
 	}
 	seq, err := strconv.ParseUint(fields[0], 10, 64)
 	if err != nil {
-		return 0, false, errors.New(tbDetail("show ipsec sa detail has invalid inbound seq ", fields[0]))
+		return 0, false, errors.New(tbDetail("show ipsec sa detail has invalid ", strings.TrimSpace(label), " ", fields[0]))
 	}
 	return seq, true, nil
 }

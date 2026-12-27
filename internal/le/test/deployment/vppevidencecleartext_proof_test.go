@@ -273,6 +273,7 @@ func TestParseVPPSACountersReadsPacketsSeqAndReplay(t *testing.T) {
 // or malformed entries from `show ipsec sa`.
 func TestFindVPPSAIndexBySPI(t *testing.T) {
 	summary := `[0] sa 1 (0x1) spi 1 (0x1) protocol:esp flags:[outbound ]
+[1] sa 4 (0x4) spi 139286958 (0x084d59ae) protocol:esp flags:[tunnel ]
 [2] sa 2 (0x2) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]
 [3] sa 3 (0x3) spi 1162149890 (0x45450002) protocol:esp flags:[anti-replay inbound udp-encap ]
 `
@@ -292,6 +293,20 @@ func TestFindVPPSAIndexBySPI(t *testing.T) {
 		t.Fatalf("SA #2 index = %q, want \"3\"", idx2)
 	}
 
+	// Leading-zero 8-digit hex SPI printed by VPP v26.06 format_ipsec_sa (`0x%08x`).
+	idxPad, err := findVPPSAIndexBySPI(summary, 0x084d59ae)
+	if err != nil {
+		t.Fatalf("find zero-padded SPI 0x084d59ae: %v", err)
+	}
+	if idxPad != "1" {
+		t.Fatalf("zero-padded SPI index = %q, want \"1\"", idxPad)
+	}
+
+	mismatchedHex := "[5] sa 5 (0x5) spi 139286958 (0x084d59af) protocol:esp flags:[tunnel ]\n"
+	if got, err := findVPPSAIndexBySPI(mismatchedHex, 0x084d59ae); err == nil {
+		t.Fatalf("mismatched decimal/hex SPI resolved to %q, want error", got)
+	}
+
 	if got, err := findVPPSAIndexBySPI(summary, 0xdeadbeef); err == nil {
 		t.Fatalf("missing SPI resolved to %q, want error", got)
 	}
@@ -305,6 +320,40 @@ func TestFindVPPSAIndexBySPI(t *testing.T) {
 	badIndex := "[bad] sa 2 (0x2) spi 1162149889 (0x45450001) protocol:esp flags:[inbound ]\n"
 	if got, err := findVPPSAIndexBySPI(badIndex, vppcleartext.SPI); err == nil {
 		t.Fatalf("non-numeric index resolved to %q, want error", got)
+	}
+}
+
+// VALIDATES: parseVPPOutboundSACounters extracts tx/rx packet and byte counters
+// from an outbound VPP `show ipsec sa <index>` detail block (which prints
+// `outbound seq` and no `inbound seq`), and fails closed on missing or
+// malformed counters.
+// PREVENTS: rejecting valid outbound VPP SAs for lacking `inbound seq` or
+// accepting unparseable counter lines.
+func TestParseVPPOutboundSACounters(t *testing.T) {
+	outboundDetail := `[1] sa 2 (0x2) spi 139286958 (0x084d59ae) protocol:esp flags:[tunnel ]
+   outbound thread-index:0
+   outbound seq 5
+   crypto alg aes-gcm-256 key [redacted]
+   tx/rx:[packets:5 bytes:420]
+`
+	got, err := parseVPPOutboundSACounters(outboundDetail)
+	if err != nil {
+		t.Fatalf("parse outbound detail: %v", err)
+	}
+	if got.Packets != 5 || got.Bytes != 420 {
+		t.Fatalf("outbound counters = %+v, want packets=5 bytes=420", got)
+	}
+	for _, tc := range []struct {
+		name   string
+		detail string
+	}{
+		{"missing tx/rx", "outbound seq 5\n"},
+		{"missing outbound seq", "tx/rx:[packets:5 bytes:420]\n"},
+		{"invalid outbound seq", "outbound seq nope\ntx/rx:[packets:5 bytes:420]\n"},
+	} {
+		if counters, err := parseVPPOutboundSACounters(tc.detail); err == nil {
+			t.Errorf("%s: parsed %+v, want error", tc.name, counters)
+		}
 	}
 }
 

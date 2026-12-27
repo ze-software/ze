@@ -674,7 +674,7 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 		return failVPPCheck(ipsecTunnelCheckTraffic,
 			tbDetail("post-traffic inbound VPP SA lookup failed: ", err.Error()), saSummary, gwSeen), nil
 	}
-	outCounters, outDetail, err := v.readVPPSACounters(container, outIdx)
+	outCounters, outDetail, err := v.readVPPOutboundSACounters(container, outIdx)
 	if err != nil {
 		if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
 			return failVPPCheck(ipsecTunnelCheckTraffic,
