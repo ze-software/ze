@@ -46,7 +46,7 @@ type refusingMPLSSwapBackend struct {
 	err error
 }
 
-func (b *refusingMPLSSwapBackend) addMPLSSwap(_ uint32, _ []uint32, _ netip.Addr, _ uint32, _ bool) error {
+func (b *refusingMPLSSwapBackend) addMPLSSwap(_ uint32, _ []uint32, _ netip.Addr, _, _ uint32, _ bool) error {
 	return b.err
 }
 

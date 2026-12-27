@@ -105,3 +105,78 @@ func TestMPLSForwardingRowsNameTheTable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, capped, 2, "the cap counts rows of every table")
 }
+
+// VALIDATES: spec-vrf-8a AC-1 -- AF_MPLS pop routes pointing at a *netlink.Vrf
+// master device in VRFTables (1000..1999) populate Entry.TableID with the VRF
+// table ID, while loopback/non-VRF pops, out-of-range VRF tables, swaps, and
+// next-hop PHP pops leave Entry.TableID nil.
+// PREVENTS: `show mpls forwarding` omitting table-id on VRF DEAG pop rows or
+// misattributing default-table / swap / non-VRF rows to a VRF table.
+func TestDumpMPLSRoutesVRFPopTableID(t *testing.T) {
+	devLink := func(idx int, name string) *netlink.Device {
+		d := &netlink.Device{}
+		d.Index, d.Name = idx, name
+		return d
+	}
+	dummyLink := func(idx int, name string) *netlink.Dummy {
+		d := &netlink.Dummy{}
+		d.Index, d.Name = idx, name
+		return d
+	}
+	vrfLink := func(idx int, name string, table uint32) *netlink.Vrf {
+		vrf := &netlink.Vrf{Table: table}
+		vrf.Index = idx
+		vrf.Name = name
+		return vrf
+	}
+	links := []netlink.Link{
+		devLink(1, "lo"),
+		dummyLink(2, "eth0"),
+		vrfLink(10, "vrf-red", 1000),
+		vrfLink(11, "vrf-blue", 1999),
+		vrfLink(12, "vrf-low", 999),
+		vrfLink(13, "vrf-high", 2000),
+		vrfLink(14, "vrf-main", 254),
+	}
+	idxName, vrfTableByIdx := buildLinkMaps(links)
+	assert.Equal(t, map[int]uint32{10: 1000, 11: 1999}, vrfTableByIdx, "only VRFTables 1000..1999 are mapped")
+
+	lbl := func(v int) *int { return &v }
+	routes := []netlink.Route{
+		{MPLSDst: lbl(80000), LinkIndex: 10},
+		{MPLSDst: lbl(80001), LinkIndex: 11, NewDst: &netlink.MPLSDestination{Labels: []int{3}}},
+		{MPLSDst: lbl(80002), LinkIndex: 1},
+		{MPLSDst: lbl(80003), LinkIndex: 2, Via: &netlink.Via{Addr: net.ParseIP("10.0.0.2")}},
+		{MPLSDst: lbl(80004), LinkIndex: 10, NewDst: &netlink.MPLSDestination{Labels: []int{200}}},
+		{MPLSDst: lbl(80005), LinkIndex: 10, Gw: net.ParseIP("10.0.0.2")},
+		{MPLSDst: lbl(80006), LinkIndex: 10, Via: &netlink.Via{Addr: net.ParseIP("10.0.0.2")}},
+		{MPLSDst: lbl(80007), LinkIndex: 12},
+		{MPLSDst: lbl(80008), LinkIndex: 13},
+		{MPLSDst: lbl(80009), LinkIndex: 14},
+	}
+
+	got := appendMPLSLabelEntries(nil, routes, idxName, vrfTableByIdx, 0)
+	require.Len(t, got, len(routes))
+
+	byLabel := make(map[int]mplsfib.ForwardingEntry, len(got))
+	for _, entry := range got {
+		byLabel[entry.InLabel] = entry
+	}
+
+	require.NotNil(t, byLabel[80000].TableID, "VRF 1000 pop must carry TableID")
+	assert.Equal(t, uint32(1000), *byLabel[80000].TableID)
+	assert.Equal(t, "pop", byLabel[80000].Operation)
+	assert.Equal(t, "vrf-red", byLabel[80000].Device)
+
+	require.NotNil(t, byLabel[80001].TableID, "VRF 1999 implicit-null pop must carry TableID")
+	assert.Equal(t, uint32(1999), *byLabel[80001].TableID)
+	assert.Equal(t, "pop", byLabel[80001].Operation)
+	assert.Equal(t, "vrf-blue", byLabel[80001].Device)
+
+	for _, nonVRFLbl := range []int{80002, 80003, 80004, 80005, 80006, 80007, 80008, 80009} {
+		assert.Nil(t, byLabel[nonVRFLbl].TableID, "in-label %d must leave TableID nil", nonVRFLbl)
+	}
+
+	capped := appendMPLSLabelEntries(nil, routes, idxName, vrfTableByIdx, 2)
+	assert.Len(t, capped, 2, "limit caps AF_MPLS rows")
+}

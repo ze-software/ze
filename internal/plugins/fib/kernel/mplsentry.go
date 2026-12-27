@@ -26,6 +26,7 @@ import (
 	"syscall"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // mplsBackend programs AF_MPLS swap/pop entries (in-label keyed). Implemented by
@@ -33,9 +34,11 @@ import (
 type mplsBackend interface {
 	// addMPLSSwap installs an AF_MPLS route: packets arriving with inLabel are
 	// forwarded to nextHop with outLabels imposed (a single-element stack is a
-	// swap; an empty stack is a pop / disposition). replace is true only when
-	// this producer already owns the incoming label.
-	addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop netip.Addr, pathMTU uint32, replace bool) error
+	// swap; an empty stack is a pop / disposition). When nextHop is invalid on a
+	// pop, popTableID selects the target routing table (0 or DefaultTableID uses
+	// loopback; 1000..1999 resolves the owning VRF master device). replace is
+	// true only when this producer already owns the incoming label.
+	addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop netip.Addr, popTableID, pathMTU uint32, replace bool) error
 	// delMPLSSwap removes the AF_MPLS route for inLabel.
 	delMPLSSwap(inLabel uint32) error
 }
@@ -108,12 +111,19 @@ func (f *fibKernel) handleMPLSEntry(batch *mplsfibevents.EntryBatch) {
 			result = errors.Join(result, err)
 			continue
 		}
-		// ValidateEntry already refused a swap or pop carrying a table, and a
-		// push at table zero, so a nonzero table here is a private packet-mark
-		// push context.
-		if e.TableID != 0 {
+		// ValidateEntry already refused a swap carrying a table, a pop with a
+		// next-hop and a table, and a push at table zero. Private packet-mark
+		// push contexts are restricted to the bypass mark namespace; VRF pops
+		// require a valid route table (254 or 1000..1999).
+		if e.Op == mplsfibevents.OpPush && e.TableID != 0 {
 			if e.TableID&mplsContextMask != mplsContextMark {
 				result = errors.Join(result, fmt.Errorf("mpls-fib: private table %#x is outside the bypass namespace", e.TableID))
+				continue
+			}
+		}
+		if e.Op == mplsfibevents.OpPop && e.TableID != 0 {
+			if err := networkinstance.ValidateRouteTable(e.TableID); err != nil {
+				result = errors.Join(result, fmt.Errorf("mpls-fib: pop table %d invalid: %w", e.TableID, err))
 				continue
 			}
 		}
@@ -247,7 +257,7 @@ func (f *fibKernel) addMPLSSwapOrPopLocked(
 			return fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
 				e.InLabel, owner, e.Source, syscall.EEXIST)
 		}
-		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, true); err != nil {
+		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.TableID, e.PathMTU, true); err != nil {
 			logger().Error("fib-kernel: mpls swap/pop install failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
 			f.recordMPLSAddErrorLocked()
 			return err
@@ -266,7 +276,7 @@ func (f *fibKernel) addMPLSSwapOrPopLocked(
 			return fmt.Errorf("mpls-fib: in-label %d belongs to previous-run source %d, not %d: %w",
 				e.InLabel, staleEntry.source, e.Source, syscall.EEXIST)
 		}
-		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, true); err != nil {
+		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.TableID, e.PathMTU, true); err != nil {
 			logger().Error("fib-kernel: mpls swap/pop reclaim failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
 			f.recordMPLSAddErrorLocked()
 			return err
@@ -276,7 +286,7 @@ func (f *fibKernel) addMPLSSwapOrPopLocked(
 		return nil
 	}
 
-	if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, false); err != nil {
+	if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.TableID, e.PathMTU, false); err != nil {
 		if _, planned := plannedAdds[e.InLabel]; planned {
 			pass3Buckets[labelOwnerBucket(e.InLabel)] = struct{}{}
 		}

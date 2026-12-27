@@ -13,9 +13,10 @@ import (
 )
 
 type mplsSwapRec struct {
-	in  uint32
-	out []uint32
-	nh  netip.Addr
+	in         uint32
+	out        []uint32
+	nh         netip.Addr
+	popTableID uint32
 }
 
 // mplsMockBackend implements routeBackend, richRouteBackend (promoted) and
@@ -26,8 +27,8 @@ type mplsMockBackend struct {
 	swapsDeleted []uint32
 }
 
-func (m *mplsMockBackend) addMPLSSwap(in uint32, out []uint32, nh netip.Addr, _ uint32, _ bool) error { //nolint:unparam // mock satisfies the mplsBackend error contract
-	m.swapsAdded = append(m.swapsAdded, mplsSwapRec{in: in, out: out, nh: nh})
+func (m *mplsMockBackend) addMPLSSwap(in uint32, out []uint32, nh netip.Addr, popTableID, _ uint32, _ bool) error { //nolint:unparam // mock satisfies the mplsBackend error contract
+	m.swapsAdded = append(m.swapsAdded, mplsSwapRec{in: in, out: out, nh: nh, popTableID: popTableID})
 	return nil
 }
 

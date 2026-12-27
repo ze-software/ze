@@ -37,10 +37,7 @@ func dumpMPLSRoutes(limit int) ([]mplsfib.ForwardingEntry, error) {
 	if lerr != nil {
 		return nil, fmt.Errorf("mpls: link list: %w", lerr)
 	}
-	idxName := make(map[int]string, len(links))
-	for _, l := range links {
-		idxName[l.Attrs().Index] = l.Attrs().Name
-	}
+	idxName, vrfTableByIdx := buildLinkMaps(links)
 
 	out := make([]mplsfib.ForwardingEntry, 0, limit)
 
@@ -49,9 +46,44 @@ func dumpMPLSRoutes(limit int) ([]mplsfib.ForwardingEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mpls: route list: %w", err)
 	}
+	out = appendMPLSLabelEntries(out, mplsRoutes, idxName, vrfTableByIdx, limit)
+	if limit > 0 && len(out) >= limit {
+		return out, nil
+	}
+
+	// IP tables: label-imposition (push) routes are ze-owned IP routes carrying
+	// an MPLS label encap (BGP labeled-unicast or LDP/RSVP-TE ingress). Without
+	// these, `show mpls forwarding` would omit every push entry.
+	return appendPushEntries(out, netlink.RouteListFiltered, idxName, limit)
+}
+
+func buildLinkMaps(links []netlink.Link) (map[int]string, map[int]uint32) {
+	idxName := make(map[int]string, len(links))
+	vrfTableByIdx := make(map[int]uint32)
+	for _, l := range links {
+		attrs := l.Attrs()
+		idxName[attrs.Index] = attrs.Name
+		vrf, isVRF := l.(*netlink.Vrf)
+		if !isVRF {
+			continue
+		}
+		if iprule.VRFTables.Contains(vrf.Table) {
+			vrfTableByIdx[attrs.Index] = vrf.Table
+		}
+	}
+	return idxName, vrfTableByIdx
+}
+
+func appendMPLSLabelEntries(
+	out []mplsfib.ForwardingEntry,
+	mplsRoutes []netlink.Route,
+	idxName map[int]string,
+	vrfTableByIdx map[int]uint32,
+	limit int,
+) []mplsfib.ForwardingEntry {
 	for i := range mplsRoutes {
 		if limit > 0 && len(out) >= limit {
-			return out, nil
+			return out
 		}
 		if mplsRoutes[i].MPLSDst == nil {
 			continue
@@ -67,13 +99,15 @@ func dumpMPLSRoutes(limit int) ([]mplsfib.ForwardingEntry, error) {
 			entry.OutLabels = dst.Labels
 		}
 		entry.Operation = mplsfib.LabelOperation(entry.OutLabels)
+		if entry.Operation == "pop" && entry.NextHop == "" && mplsRoutes[i].Via == nil {
+			if tbl, ok := vrfTableByIdx[mplsRoutes[i].LinkIndex]; ok {
+				t := tbl
+				entry.TableID = &t
+			}
+		}
 		out = append(out, entry)
 	}
-
-	// IP tables: label-imposition (push) routes are ze-owned IP routes carrying
-	// an MPLS label encap (BGP labeled-unicast or LDP/RSVP-TE ingress). Without
-	// these, `show mpls forwarding` would omit every push entry.
-	return appendPushEntries(out, netlink.RouteListFiltered, idxName, limit)
+	return out
 }
 
 // appendPushEntries adds the push rows of every route table to out, up to

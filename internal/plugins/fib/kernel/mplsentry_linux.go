@@ -23,9 +23,10 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
-func (n *netlinkBackend) addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop netip.Addr, pathMTU uint32, replace bool) error {
+func (n *netlinkBackend) addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop netip.Addr, popTableID, pathMTU uint32, replace bool) error {
 	n.contexts.mu.Lock()
 	defer n.contexts.mu.Unlock()
 	if n.contexts.closed {
@@ -66,17 +67,11 @@ func (n *netlinkBackend) addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop
 		}
 		route.Via = &netlink.Via{AddrFamily: af, Addr: nextHop.AsSlice()}
 	} else {
-		// Egress disposition (pop with no next-hop, e.g. LDP/RSVP-TE ultimate-hop
-		// popping): the de-encapsulated inner packet must be routed by a normal IP
-		// FIB lookup. Linux requires an output device on every AF_MPLS route, so
-		// emit it out loopback -- that re-injects the inner packet into the IP
-		// receive path, where the kernel delivers it locally or forwards it
-		// onward. Without a device the kernel rejects the route ("no such device").
-		lo, err := n.handle.LinkByName("lo")
+		index, err := n.resolvePopDevice(inLabel, popTableID)
 		if err != nil {
-			return fmt.Errorf("mpls pop in-label %d: loopback lookup: %w", inLabel, err)
+			return err
 		}
-		route.LinkIndex = lo.Attrs().Index
+		route.LinkIndex = index
 	}
 	// The first install is exclusive even if another writer uses our protocol
 	// number. Only a source-owned update can request Replace, and an external
@@ -98,6 +93,60 @@ func (n *netlinkBackend) addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop
 		return fmt.Errorf("mpls label install in-label %d: %w", inLabel, err)
 	}
 	return nil
+}
+
+// resolvePopDevice selects the Linux output interface for an unaddressed MPLS
+// egress pop: loopback for default-table lookup (0 or 254), or the owning VRF
+// master device (l3mdev) for VRF tables (1000..1999).
+func (n *netlinkBackend) resolvePopDevice(inLabel, popTableID uint32) (int, error) {
+	if popTableID == 0 {
+		return n.loopbackIndex(inLabel)
+	}
+	if popTableID == networkinstance.DefaultTableID {
+		return n.loopbackIndex(inLabel)
+	}
+	return n.resolveVRFDevice(popTableID)
+}
+
+func (n *netlinkBackend) loopbackIndex(inLabel uint32) (int, error) {
+	// Egress disposition into the default table: Linux requires an output
+	// device on every AF_MPLS route, so emit it out loopback to re-inject the
+	// popped packet into the IP receive path.
+	lo, err := n.handle.LinkByName("lo")
+	if err != nil {
+		return 0, fmt.Errorf("mpls pop in-label %d: loopback lookup: %w", inLabel, err)
+	}
+	return lo.Attrs().Index, nil
+}
+
+// resolveVRFDevice finds the single Linux VRF master device whose Table equals
+// popTableID. It fails closed when zero or multiple VRF devices match so a VRF
+// pop never falls back to loopback or an unintended table.
+func (n *netlinkBackend) resolveVRFDevice(popTableID uint32) (int, error) {
+	links, err := n.handle.LinkList()
+	if err != nil {
+		return 0, fmt.Errorf("fib-kernel: list links for VRF table %d: %w", popTableID, err)
+	}
+	matchedIdx := 0
+	matches := 0
+	for _, link := range links {
+		vrf, isVRF := link.(*netlink.Vrf)
+		if !isVRF {
+			continue
+		}
+		if vrf.Table != popTableID {
+			continue
+		}
+		matchedIdx = vrf.Attrs().Index
+		matches++
+	}
+	if matches == 0 {
+		return 0, fmt.Errorf("fib-kernel: no VRF device found for table %d", popTableID)
+	}
+	if matches > 1 {
+		return 0, fmt.Errorf("fib-kernel: multiple VRF devices found for table %d", popTableID)
+	}
+	return matchedIdx, nil
 }
 
 func (n *netlinkBackend) delMPLSSwap(inLabel uint32) error {

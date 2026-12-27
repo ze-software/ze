@@ -180,7 +180,7 @@ func (b *fakeMPLSListBackend) listZeMPLSSwaps() ([]uint32, error) {
 	return slices.Clone(b.listed), nil
 }
 
-func (b *fakeMPLSListBackend) addMPLSSwap(inLabel uint32, _ []uint32, _ netip.Addr, _ uint32, replace bool) error {
+func (b *fakeMPLSListBackend) addMPLSSwap(inLabel uint32, _ []uint32, _ netip.Addr, _, _ uint32, replace bool) error {
 	b.mu.Lock()
 	b.addCalls = append(b.addCalls, fakeMPLSAddCall{inLabel: inLabel, replace: replace})
 	errFn := b.addErr
