@@ -75,6 +75,7 @@ var scenarioCheckers = map[string]scenarioCheck{
 	"esp-integrity-only-null":                {run: checkESPIntegrityOnlyNull},
 	"ike-aes-ccm16":                          {run: checkIKEAESCCM16},
 	"ike-padded-probe-strongswan":            {run: checkIKEPaddedProbeStrongSwan, writesPeerSysctl: true},
+	"ike-proposal-esn-refused":               {run: checkIKEProposalESNRefused},
 	"ike-rekey-retries-in-the-named-group":   {run: checkIKERekeyRetriesInTheNamedGroup},
 	"initiator-rekey-answer-narrows":         {run: checkInitiatorRekeyAnswerNarrows},
 	"invalid-ke-retry":                       {run: checkInvalidKERetry},

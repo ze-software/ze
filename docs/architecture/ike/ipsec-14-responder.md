@@ -185,6 +185,14 @@ assignment.
   answers NO_PROPOSAL_CHOSEN, which keeps it.
 - An IKE SA is built only from a proposal for protocol IKE, in IKE_SA_INIT and in
   a rekey. A proposal for another protocol is passed over (`wireProposalsToIKE`).
+- An IKE SA proposal carrying a Transform Type outside `{ENCR, PRF, INTEG*, D-H}` —
+  including Transform Type 5 (`ESN`), which RFC 7296 Section 3.3.2 assigns to AH and
+  ESP only — is refused as unacceptable (`TransformTypeUnderstoodIKE`,
+  `ikeProposalComplete` returning `ErrTransformTypeNotUnderstood` wrapping
+  `ErrNoProposalChosen`), while subsequent clean proposals in the same SA payload are
+  still evaluated (RFC 7296 Sections 3.3.3 and 3.3.6). When every offered IKE proposal
+  is refused, `handleSAInitRequest` logs the refusal error and answers
+  `NO_PROPOSAL_CHOSEN`.
 - An offer that holds a proposal numbered 0 is refused whole, in every exchange,
   although another of its proposals is good. RFC 7296 Section 3.3.1 numbers the first
   proposal 1 and each later one a step higher, so no valid offer has a 0. IKE_AUTH and
@@ -203,6 +211,7 @@ assignment.
 <!-- source: internal/component/ike/engine/create_child.go -- selectNewChildESP -->
 <!-- source: internal/component/ike/engine/rekey.go -- respondChildRekey, acceptIKERekeyOffer, ikeSPIFromSA -->
 <!-- test: internal/component/ike/engine/accepted_proposal_refusal_test.go -- TestResponderPassesOverAProposalWithoutAUsableSPI, TestIKERekeyPassesOverAProposalWithSPIZero, TestIKEOfferPassesOverAnotherProtocol -->
+<!-- test: internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go -- TestResponderRefusesIKESAProposalWithESN, TestResponderIKERekeyRefusesProposalWithESN -->
 <!-- source: internal/component/ike/crypto/proposal.go -- IKEProposal.IntegrityOffered -->
 <!-- test: internal/component/ike/engine/accepted_proposal_test.go -- TestIKEAnswerNamesIntegrityOnlyWhenOffered, TestIKEAuthPassesOverAProposalWithOnlyARealGroup, TestResponderSendsOnTheAcceptedProposalSPI, TestIKERekeyUsesTheAcceptedProposalSPI, TestIKERekeyRefusesAnOfferWithNoUsableProposal -->
 <!-- test: internal/component/ike/engine/rfc7296_none_answer_test.go -- TestRFC7296AnswerCarriesEachTypeOfferedAsNone, TestAEADOfferWithIntegrityBesideNoneSelectsNone -->
@@ -569,4 +578,13 @@ live SPIs, checks that
 rose once per forgery, then releases the hold and requires charon's
 retransmission to complete the exchange and pass traffic.
 
+`ike-proposal-esn-refused` (plus `test/ipsec/ike-proposal-esn-refused.ci` using the
+`ipsec/ike-esn-offer` relay) proves literal RFC 7296 Sections 3.3.2, 3.3.3, and 3.3.6
+Transform Type 5 (`ESN`) refusal on IKE SA proposals: strongSwan `6.1.0` (`ze-esn-only`,
+with `EXTENDED_SEQUENCE_NUMBERS` encoded on `PROTO_IKE`) is refused with
+`NO_PROPOSAL_CHOSEN` and Ze logs `ErrTransformTypeNotUnderstood`, while
+`ze-esn-fallback` (Proposal 1 ESN followed by clean Proposal 2) establishes on Proposal 2
+and passes bidirectional ESP traffic.
+
 <!-- source: internal/le/interoplab/ipsec/unprotected_eap.go -- checkResponderEAPSurvivesUnprotectedAuth -->
+<!-- source: internal/le/interoplab/ipsec/ike_esn_refused.go -- checkIKEProposalESNRefused -->

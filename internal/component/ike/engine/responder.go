@@ -243,7 +243,10 @@ func handleSAInitRequest(sa *SA, msg *wire.Message, rawMsg []byte, tr *transport
 	remoteProposals := wireProposalsToIKE(remoteSA.Proposals)
 	chosen, err := crypto.NegotiateIKE(remoteProposals, localProposals)
 	if err != nil {
-		log.Warn("ike: no acceptable proposal from initiator", "peer", sa.PeerName)
+		// RFC 7296 Sections 3.3.2, 3.3.3, and 3.3.6: IKE supports ENCR, PRF, INTEG*,
+		// and D-H only; proposals carrying any other Transform Type (including Type 5 ESN)
+		// fail negotiation while remaining proposals in the SA payload are still tried.
+		log.Warn("ike: no acceptable proposal from initiator", "peer", sa.PeerName, "error", err)
 		sendSAInitNotify(sa, tr, remote, wire.NotifyNoProposalChosen, nil, log)
 		sa.State = StateDead
 		return

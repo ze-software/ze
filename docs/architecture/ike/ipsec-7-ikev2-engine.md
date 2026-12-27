@@ -671,7 +671,10 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
   request offered no group.
 - RFC 7296 Sections 3.3.2 and 3.3.3 define Transform Type 5 (ESN) with IDs `0`
   (No ESN) and `1` (ESN) for AH and ESP only. `wireIKEOffer` emits zero ESN
-  transforms in IKE SA proposals. `espProposalWire` emits `[0]` for
+  transforms in IKE SA proposals, and inbound `wireProposalsToIKE` / `appendIKECombinations`
+  and `TransformTypeUnderstoodIKE` refuse any IKE SA proposal carrying Transform Type 5
+  (`ErrTransformTypeNotUnderstood` wrapping `ErrNoProposalChosen`) while still evaluating
+  clean fallback proposals in the same SA payload (`RFC 7296 Section 3.3.6`). `espProposalWire` emits `[0]` for
   `ESNDisabled`, `[1]` for `ESNRequired`, and `[0, 1]` for `ESNOptional`.
 - On the responder, `esnNegotiate` picks one agreed ESN value from the peer's
   offered IDs and the local `ESNMode`. It prefers `1` when both peers permit
@@ -690,6 +693,7 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
 <!-- source: internal/component/ike/engine/responder.go -- esnNegotiate, matchOfferedESPWithESN, selectResponderESP -->
 <!-- source: internal/component/ike/engine/fsm.go -- handleSAInitResponse -->
 <!-- test: internal/component/ike/engine/accepted_proposal_refusal_test.go -- TestInitiatorRefusesTwoProposalsInTheSAInitAnswer, TestInitiatorRefusesARepeatedTransformInAnAnswer -->
+<!-- test: internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go -- TestResponderRefusesIKESAProposalWithESN, TestResponderIKERekeyRefusesProposalWithESN -->
 <!-- test: internal/component/ike/engine/accepted_proposal_test.go -- TestInitiatorRefusesAnInconsistentESPAnswer, TestInitiatorRefusesASecondGroupInAPFSAnswer, TestInitiatorRefusesTwoProposalsInAnIKERekeyAnswer -->
 <!-- source: internal/component/ike/engine/sa.go -- NATDetected, BehindNAT, PeerBehindNAT, OriginalTSiAddr, OriginalTSrAddr, IKEAuthChildless, eapChildRefusal -->
 <!-- source: internal/component/ike/engine/fsm.go -- handleAuthResponse, runInitiator -->
