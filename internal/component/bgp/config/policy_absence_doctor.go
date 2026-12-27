@@ -2,13 +2,16 @@
 // Related: register.go -- the same resolved peer walk as config validate.
 package bgpconfig
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 // This config-phase check reads the supplied saved tree, never a live session.
 // It MUST clone that shared tree because the peer resolver prunes inactive nodes.
 func doctorCheckBGPPolicyAbsences(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
-	if tree == nil || tree.GetContainer("bgp") == nil {
+	if !config.HasAnyBGPBlock(tree) {
 		return nil
 	}
 	absences, err := policyAbsencesFromTree(tree.Clone())

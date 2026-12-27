@@ -22,18 +22,15 @@ import (
 // the subsystem, never a blank.
 const listenOwnerUnknown = "bgp"
 
-// listenRefusal is the operator error for a BGP listener on addr:port the
-// kernel refused, cause being what the listener factory returned. It names the
-// configured address and port and what configured them (listenOwner), and
-// network.ListenError gives the why and the fix: CAP_NET_BIND_SERVICE with its
-// remedy for a privileged port, the holder of an address in use, the address
-// list for an address no interface holds.
+// listenRefusalInInstance is the operator error for a BGP listener on addr:port
+// in instance the kernel refused. For a named network instance, the owner names
+// the instance ("network instance <name> bgp ...") and the fix inspects it.
 // Caller MUST hold r.mu (read or write).
-func (r *Reactor) listenRefusal(addr netip.Addr, port int, cause error) *opererr.Error {
+func (r *Reactor) listenRefusalInInstance(instance string, addr netip.Addr, port int, cause error) *opererr.Error {
 	return network.ListenError(network.ListenSite{
 		Network:  "tcp",
 		Endpoint: netip.AddrPortFrom(addr, uint16(port)), //nolint:gosec // peerListenPort answers a configured TCP port, which fits a uint16
-		Owner:    r.listenOwner(addr, port),
+		Owner:    r.listenOwnerInInstance(instance, addr, port),
 	}, cause)
 }
 
@@ -55,28 +52,33 @@ func listenerDoctorFailure(refusal *opererr.Error) listenerFailure {
 	return listenerFailure{cause: message, fix: fix}
 }
 
-// listenOwner names what in the running configuration asks for a listener on
-// addr:port, as the operator wrote it: "bgp peer upstream1", "bgp group
-// rs-clients". Several claimants share one listener, so it names the first in
-// sort order and counts the rest: a map walk alone would name a different one
-// on each refusal. It reads the same claim listenerSpecs and listenPortsAt
-// read: a passive peer or dynamic group at that local address and listen port.
-// Caller MUST hold r.mu (read or write).
+// listenOwner names what in the default instance asks for a listener on
+// addr:port. Caller MUST hold r.mu (read or write).
 func (r *Reactor) listenOwner(addr netip.Addr, port int) string {
+	return r.listenOwnerInInstance("", addr, port)
+}
+
+// listenOwnerInInstance names what in instance asks for a listener on addr:port,
+// as the operator wrote it: "bgp peer upstream1" in the default instance or
+// "network instance red bgp peer upstream1" in a named VRF.
+// Caller MUST hold r.mu (read or write).
+func (r *Reactor) listenOwnerInInstance(instance string, addr netip.Addr, port int) string {
+	inst := canonicalInstance(instance)
+	prefix := operatorInstancePrefix(inst)
 	var owners []string
-	for _, peer := range r.peers {
+	for _, peer := range r.peerMapLocked(inst) {
 		settings := peer.Settings()
 		if r.claimsListener(settings, addr, port) {
 			owners = append(owners, peerListenOwner(settings))
 		}
 	}
-	for _, dg := range r.dynamicGroups {
+	for _, dg := range r.dynamicGroupsLocked(inst) {
 		if r.claimsListener(dg.Settings, addr, port) {
-			owners = append(owners, "bgp group "+dg.GroupName)
+			owners = append(owners, prefix+"bgp group "+dg.GroupName)
 		}
 	}
 	if len(owners) == 0 {
-		return listenOwnerUnknown
+		return prefix + listenOwnerUnknown
 	}
 	slices.Sort(owners)
 	owners = slices.Compact(owners)
@@ -106,18 +108,19 @@ func (r *Reactor) claimsListener(settings *PeerSettings, addr netip.Addr, port i
 
 // peerListenOwner names a peer as the operator configured it: a dynamic peer
 // by the group whose template made it, a configured peer by its name, or by its
-// address when it has none.
+// address when it has none. Named-instance peers carry "network instance <name> ".
 func peerListenOwner(settings *PeerSettings) string {
+	prefix := operatorInstancePrefix(settings.NetworkInstance)
 	if settings.IsDynamic {
-		return "bgp group " + settings.GroupName
+		return prefix + "bgp group " + settings.GroupName
 	}
 	if settings.GroupName != "" && settings.Name != "" {
-		return "bgp group " + settings.GroupName + " peer " + settings.Name
+		return prefix + "bgp group " + settings.GroupName + " peer " + settings.Name
 	}
 	if settings.Name != "" {
-		return "bgp peer " + settings.Name
+		return prefix + "bgp peer " + settings.Name
 	}
-	return "bgp peer " + settings.Address.String()
+	return prefix + "bgp peer " + settings.Address.String()
 }
 
 // logListenRefusal logs a failed BGP bind that leaves an existing listener

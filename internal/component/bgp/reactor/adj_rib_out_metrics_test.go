@@ -46,7 +46,7 @@ var adjOutCounterNames = []string{
 // adjOutSeriesName is the name and label set of one per-peer Adj-RIB-Out
 // counter, as the exposition line starts.
 func adjOutSeriesName(name, peer string) string {
-	return name + `{peer="` + peer + `"}`
+	return name + `{network_instance="default",peer="` + peer + `"}`
 }
 
 // adjOutSeries is the exposition line of one per-peer Adj-RIB-Out counter.

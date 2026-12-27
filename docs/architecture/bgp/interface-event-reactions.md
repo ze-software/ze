@@ -74,27 +74,38 @@ with the one last applied.** An address in the new read and not the old is an
 addition, one in the old and not the new a removal. A change of prefix length
 alone re-settles the common-subnet condition without touching a listener.
 
-**The read covers the default network instance.** `network.InterfacePrefixes`
-leaves out the addresses of the interfaces in a named instance, and those of the
-instance's own VRF device: they are neither connected nor local to the default
-instance. It knows an instance by the VRF device that carries Ze's mark
-(`vrfnet.OwnedAliasPrefix`), so a VRF made by hand changes nothing. It asks for
-the links only when the router has or had an instance, or when nobody watches the
-links and the kernel holds the l3mdev rule, which comes with the first VRF device
+**One shared watch serves every configured network instance.** The single
+multi-VRF `Reactor` runs one kernel address watch and one IPv6 neighbor watch
+across the default instance and every configured named network instance.
+`network.InterfacePrefixes` reads the default instance (leaving out interfaces
+enslaved to a Ze-owned VRF device carrying `vrfnet.OwnedAliasPrefix` and the
+VRF devices themselves), while `network.InterfacePrefixesInInstance` reads the
+prefixes of a named instance. On each signal, `addressSync.apply` re-reads the
+active instances, applies per-instance additions and removals independently,
+refreshes every peer's link scope from its own instance's prefixes
+(`readLinkTablesForInstance`), and wakes dormant peers across all instances. It
+asks for the links only when the router has or had an instance, or when nobody
+watches the links and the kernel holds the l3mdev rule, which comes with the
+first VRF device
 ([how it knows](../iface/management.md#a-host-address-is-an-address-of-the-default-network-instance)):
-with no instance, a table of links that changes under every read cannot fail this one. An interface
-that joins or leaves an instance with its IPv4 address sends no address message,
-so the watch also reads the link messages: it signals when a device has another
-master, and when a VRF device gains or loses Ze's mark. The first message of each
-link signals too, because the watch does not know what the link was before.
-On a router with no instance no link message signals, so a subscriber session
-that comes or goes costs no read. The watch looks for an instance when it starts,
-and a message about a VRF device with Ze's mark tells it of a later one. If that
-first look fails, the watch signals on link messages as if there were an instance.
+with no instance, a table of links that changes under every read cannot fail
+this one. An interface that joins or leaves an instance with its IPv4 address
+sends no address message, so the watch also reads the link messages: it signals
+when a device has another master, and when a VRF device gains or loses Ze's
+mark. The first message of each link signals too, because the watch does not
+know what the link was before. On a router with no instance no link message
+signals, so a subscriber session that comes or goes costs no read. The watch
+looks for an instance when it starts, and a message about a VRF device with
+Ze's mark tells it of a later one. If that first look fails, the watch signals
+on link messages as if there were an instance.
 <!-- source: internal/plugins/iface/netlink/address_watch_linux.go -- moved, lookForInstances -->
 <!-- source: internal/core/vrfnet/inuse.go -- MarkInUse, InUse -->
 <!-- test: internal/plugins/iface/netlink/address_watch_master_linux_test.go TestAddressWatchSignalsNewMaster -->
 <!-- source: internal/core/network/connected_linux.go -- InterfaceAddrs -->
+<!-- source: internal/core/network/connected.go -- InterfacePrefixesInInstance -->
+<!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- readAddressTableInInstance, addressSync.apply -->
+<!-- source: internal/component/bgp/reactor/reactor_iface.go -- readLinkTablesForInstance, refreshPeerLinkScopes -->
+<!-- test: internal/component/bgp/reactor/vrf_reactor_test.go TestReactorReadsAddressesOfItsInstance -->
 <!-- source: internal/core/vrfnet/links_linux.go -- InstanceLinks -->
 <!-- test: internal/core/network/instance_linux_test.go TestConnectedPrefixesLeaveOutMembers -->
 
@@ -128,12 +139,16 @@ the two questions. A detection that failed is over, so it is a refusal.
 
 The interface component answers the first question through
 `network.RegisterAddressOwed`, so the reactor imports no interface code. An address
-is owed from the start of its commit until the interface apply has ended well. An
-apply that waits for VPP, that failed after VPP connected, or that a VPP restart
-made necessary owes its addresses until it succeeds. The kernel backend owes nothing,
-and neither does an interface of a named network instance. A build with no interface
-component owes nothing, so its listeners are refused. The answer waits for no apply,
-because the reactor asks under its own lock.
+is owed from the start of its commit until the interface apply has ended well,
+scoped to the network instance of that interface (`network.AddressOwedInInstance`),
+and IPv6 duplicate address detection is checked in the listener's own instance as
+well (`network.AddressInDetectionInInstance`). An apply that waits for VPP, that
+failed after VPP connected, or that a VPP restart made necessary owes its
+addresses until it succeeds. The kernel backend owes nothing. An interface of a
+named network instance owes its addresses strictly to listeners of that instance
+(and never to the default instance or another VRF). A build with no interface
+component owes nothing, so its listeners are refused. The answer waits for no
+apply, because the reactor asks under its own lock.
 
 BGP starts after the interface component handled its configuration
 (`StartAfter` in the BGP registration), so what the interfaces owe is known when
@@ -462,10 +477,13 @@ withdrawal that clears the forked store without resurrection.
 
 Everything above reacts to the kernel. A commit is judged before it reaches the kernel.
 `verifyLocalAddressKept` is a candidate verifier (`config.RegisterCandidateVerifier`), so
-the editor, the web interface, the API and the reload of the daemon all run it. It refuses
-a commit when three things hold together: a BGP value of the new configuration names an
-address, an interface of the default network instance had that address before, and none has
-it after. It lists every such value.
+the editor, the web interface, the API and the reload of the daemon all run it. It walks
+every BGP block (the default instance and each named network instance) and refuses a
+commit when three things hold together for an instance: a BGP value of the new
+configuration in that instance names an address, an interface of that instance had that
+address before (`networkinstance.AddressesOf(instance)`), and none in that instance has
+it after. Moving an address out of an instance counts as removal from that instance. It
+lists every such value with its full instance path.
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept, localAddressJudge.refusal -->
 <!-- source: internal/component/bgp/config/register_local_address.go -- init -->
 <!-- test: internal/component/bgp/config/local_address_removed_test.go TestLocalAddressRemovedRefused, TestLocalAddressRemovedByDisableRefused, TestLocalAddressRemovedAccepted -->
@@ -516,9 +534,12 @@ sessions do not survive the move
 <!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, peerBindingDisturbed -->
 
 BGP sends `bgp/listener-ready` for an address once every listener the address
-owes is up. An address that only peers dialling out are bound to owes none, so
-the event goes out as soon as it appears. An address no peer or group names gets
-no event.
+owes in that instance is up. The payload carries an optional `network-instance`
+field (`omitempty`, absent for the default instance) so operation settlement
+waiters wake only the matching instance's wait. An address that only peers
+dialling out are bound to owes none, so the event goes out as soon as it
+appears. An address no peer or group in that instance names gets no event.
+<!-- source: internal/component/bgp/reactor/reactor_iface.go -- bgpListenerReadyPayload, handleAddressAddedInInstance -->
 
 ## Facts
 

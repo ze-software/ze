@@ -349,7 +349,7 @@ func (r *Reactor) validateCandidatePeerOpenSize(settings *PeerSettings) error {
 		case r.pluginCapabilitySeam != nil:
 			injected = r.pluginCapabilitySeam(capabilitySelectors(settings)...)
 		case r.api != nil:
-			injected = r.api.GetPluginCapabilitiesForSelectors(capabilitySelectors(settings)...)
+			injected = r.api.GetPluginCapabilitiesForSelectorsInInstance(settings.NetworkInstance, capabilitySelectors(settings)...)
 		}
 		if len(injected) > 0 {
 			caps := make([]capability.Capability, len(injected))
@@ -370,7 +370,7 @@ func (r *Reactor) validateCandidatePeerOpenSize(settings *PeerSettings) error {
 			if g == nil {
 				return nil
 			}
-			return r.api.DecodeFamiliesForPlugins(g.ProcessListForPeer(addr))
+			return r.api.DecodeFamiliesForPlugins(g.ProcessListForPeerInInstance(settings.NetworkInstance, addr))
 		}
 	}
 	_, err := buildOpenMessage(settings, settings.Capabilities, familiesGetter, nil, plugins)

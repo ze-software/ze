@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -110,4 +111,43 @@ func TestBGPGRMarkerDamagedLocalRecordStartsCold(t *testing.T) {
 		}
 	}
 	t.Fatal("missing startup diagnostic for corrupt local GR marker")
+}
+
+// TestBGPGRMarkerVRFOnlyUsesZGR2Tables verifies AC-50 and Phase 14 ZGR2
+// preparation: a router running BGP in a named network instance only (no
+// top-level `bgp` capability) reserves and prepares its VRF table via
+// PrepareRestartMarkerTables without arming table 254.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-50 & ZGR2 multi-instance GR marker.
+// PREVENTS: request restart failing or arming table 254 on a BGP-in-VRF-only router.
+func TestBGPGRMarkerVRFOnlyUsesZGR2Tables(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	prevReg := networkinstance.GetRegistry()
+	t.Cleanup(func() { networkinstance.SetRegistry(prevReg) })
+	reg, err := networkinstance.NewRegistry([]networkinstance.Instance{
+		{Name: "red", TableID: 1001, Interfaces: []string{"eth1"}},
+	})
+	require.NoError(t, err)
+	networkinstance.SetRegistry(reg)
+
+	store, err := storage.Create(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	vrfCaps := []plugin.InjectedCapability{
+		{NetworkInstance: "red", Code: 64, Value: []byte{0, 90}, PeerAddr: "192.0.2.2", Plugin: "bgp-gr"},
+	}
+	reserveGRMarker(vrfCaps, store)
+	require.NoError(t, prepareGRMarker(vrfCaps, store, ""))
+
+	owner, err := storage.RestartMarkerFor(store)
+	require.NoError(t, err)
+	now := time.Now()
+	deadlines, err := owner.ConsumeRestartMarkerTables(now)
+	require.NoError(t, err)
+	require.NotContains(t, deadlines, networkinstance.DefaultTableID, "table 254 must not be armed for VRF-only GR")
+	require.Contains(t, deadlines, uint32(1001))
+	require.WithinDuration(t, now.Add(90*time.Second), deadlines[1001], 2*time.Second)
 }

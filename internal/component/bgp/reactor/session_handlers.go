@@ -152,7 +152,7 @@ func (s *Session) refuseUnexpectedOpenLocked() error {
 		// true whether or not the NOTIFICATION made it onto a socket the peer may
 		// already have abandoned.
 		if s.prefixMetrics != nil {
-			s.prefixMetrics.openInEstablished.With(s.addrLabel).Inc()
+			s.prefixMetrics.openInEstablished.With(s.addrLabel, s.networkInstanceLabel()).Inc()
 		}
 		s.notifyFSMMessageError(state, msgtype.TypeOPEN)
 		// MUST fire the FSM event, not just close the socket. Section 8.2.2's

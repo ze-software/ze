@@ -29,9 +29,10 @@ const interfaceSection = "interface"
 const uncheckedAddresses = "bgp: the local addresses of this commit could not be checked"
 
 // verifyLocalAddressKept refuses a commit that takes a local address away from a
-// BGP value that names it: an address that an interface of the default network
-// instance has in previous, and that none has in candidate. Every such value is
-// in the answer.
+// BGP value that names it in any BGP block (default or named network instance):
+// an address that an interface of that block's network instance has in previous,
+// and that none of that instance has in candidate. Every such value is in the
+// answer.
 //
 // It is registered with config.RegisterCandidateVerifier, so each commit and
 // each reload calls it. It reads the BGP values of candidate alone, so a commit
@@ -39,9 +40,9 @@ const uncheckedAddresses = "bgp: the local addresses of this commit could not be
 // interface had before is accepted too, because this commit does not remove it.
 func verifyLocalAddressKept(previous, candidate map[string]any) error {
 	before, after := config.PluginConfigMap(previous), config.PluginConfigMap(candidate)
-	uses := localAddressUses(after)
+	groups := localAddressUsesByInstance(after)
 	// refuse-by-default: guards localAddressJudge -- a configuration whose BGP names no local address can lose none.
-	if len(uses) == 0 {
+	if len(groups) == 0 {
 		return nil
 	}
 	// refuse-by-default: guards localAddressJudge -- with no previous interface section nothing is removed: previous is nil for one file, the start of the daemon and a return to an earlier configuration.
@@ -63,18 +64,25 @@ func verifyLocalAddressKept(previous, candidate map[string]any) error {
 			"the network instances say which interfaces BGP can use, and they cannot be read",
 			"correct the block network of this configuration"))
 	}
-	judge := localAddressJudge{
-		before: ni.AddressesOf(ni.DefaultName, oldInstances, before, kinds),
-		after:  ni.AddressesOf(ni.DefaultName, newInstances, after, kinds),
-		scope:  "no other interface",
-	}
-	if len(newInstances.Named()) > 0 {
-		judge.scope = "no other interface of the default network instance"
-	}
 	var refusals []error
-	for i := range uses {
-		if refusal := judge.refusal(&uses[i]); refusal != nil {
-			refusals = append(refusals, refusedLocalAddress(refusal))
+	for i := range groups {
+		g := &groups[i]
+		scope := "no other interface of network instance " + g.instance
+		if g.instance == ni.DefaultName {
+			scope = "no other interface"
+			if len(newInstances.Named()) > 0 {
+				scope = "no other interface of the default network instance"
+			}
+		}
+		judge := localAddressJudge{
+			before: ni.AddressesOf(g.instance, oldInstances, before, kinds),
+			after:  ni.AddressesOf(g.instance, newInstances, after, kinds),
+			scope:  scope,
+		}
+		for j := range g.uses {
+			if refusal := judge.refusal(&g.uses[j]); refusal != nil {
+				refusals = append(refusals, refusedLocalAddress(refusal))
+			}
 		}
 	}
 	return errors.Join(refusals...)

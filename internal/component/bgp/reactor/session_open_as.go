@@ -175,7 +175,7 @@ func (s *Session) rejectOpenPeerAS() {
 	s.mu.RUnlock()
 
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.openBadPeerAS.With(s.addrLabel).Inc()
+		s.prefixMetrics.openBadPeerAS.With(s.addrLabel, s.networkInstanceLabel()).Inc()
 	}
 	s.logNotifyErr(conn, message.NotifyOpenMessage, message.NotifyOpenBadPeerAS, nil)
 	s.logFSMEvent(fsm.EventBGPOpenMsgErr)

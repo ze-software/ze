@@ -118,7 +118,7 @@ func (p *Peer) run() {
 			"attempt", attempt,
 		)
 		if p.reactor != nil && p.reactor.rmetrics != nil {
-			p.reactor.rmetrics.peerConnectAttempts.With(peerLabel).Inc()
+			p.reactor.rmetrics.peerConnectAttempts.With(peerLabel, p.networkInstanceLabel()).Inc()
 		}
 
 		// Attempt connection with panic recovery.
@@ -142,7 +142,7 @@ func (p *Peer) run() {
 			"error", err,
 		)
 		if p.reactor != nil && p.reactor.rmetrics != nil {
-			p.reactor.rmetrics.peerConnectAttemptSeconds.With(peerLabel).Observe(sessionElapsed.Seconds())
+			p.reactor.rmetrics.peerConnectAttemptSeconds.With(peerLabel, p.networkInstanceLabel()).Observe(sessionElapsed.Seconds())
 		}
 
 		if err != nil {
@@ -258,7 +258,7 @@ func (p *Peer) run() {
 				// filters that held the peer have their data.
 				// Restart runOnce immediately without doubling delay.
 				if p.reactor != nil && p.reactor.rmetrics != nil {
-					p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel).Observe(p.clock.Now().Sub(backoffStart).Seconds())
+					p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel, p.networkInstanceLabel()).Observe(p.clock.Now().Sub(backoffStart).Seconds())
 				}
 				delay = p.reconnectMin
 				continue
@@ -271,7 +271,7 @@ func (p *Peer) run() {
 			}
 
 			if p.reactor != nil && p.reactor.rmetrics != nil {
-				p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel).Observe(p.clock.Now().Sub(backoffStart).Seconds())
+				p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel, p.networkInstanceLabel()).Observe(p.clock.Now().Sub(backoffStart).Seconds())
 			}
 			if retry != nil {
 				// This interval is the FSM's retry, not a failed backoff wait.
@@ -764,7 +764,7 @@ func (p *Peer) runOnce() (runErr error) {
 					"error", err,
 				)
 				if p.reactor != nil && p.reactor.rmetrics != nil {
-					p.reactor.rmetrics.peerDialSeconds.With(dialLabel, "fail").Observe(dialElapsed.Seconds())
+					p.reactor.rmetrics.peerDialSeconds.With(dialLabel, "fail", p.networkInstanceLabel()).Observe(dialElapsed.Seconds())
 				}
 				return err
 			}
@@ -773,7 +773,7 @@ func (p *Peer) runOnce() (runErr error) {
 				"peer", p.settings.Address,
 			)
 			if p.reactor != nil && p.reactor.rmetrics != nil {
-				p.reactor.rmetrics.peerDialSeconds.With(dialLabel, "ok").Observe(dialElapsed.Seconds())
+				p.reactor.rmetrics.peerDialSeconds.With(dialLabel, "ok", p.networkInstanceLabel()).Observe(dialElapsed.Seconds())
 			}
 		} else {
 			dialElapsed := p.clock.Now().Sub(dialStart)
@@ -783,7 +783,7 @@ func (p *Peer) runOnce() (runErr error) {
 				"elapsed_dial", dialElapsed,
 			)
 			if p.reactor != nil && p.reactor.rmetrics != nil {
-				p.reactor.rmetrics.peerDialSeconds.With(dialLabel, "ok").Observe(dialElapsed.Seconds())
+				p.reactor.rmetrics.peerDialSeconds.With(dialLabel, "ok", p.networkInstanceLabel()).Observe(dialElapsed.Seconds())
 			}
 		}
 	}
@@ -930,7 +930,7 @@ func (p *Peer) cleanup() {
 	// A held-down peer that stops is no longer held: the warning describes a
 	// peer waiting for an operator, and this one is gone. Unconditional, like
 	// the other clears here -- ClearWarning on an unraised subject is a no-op.
-	clearPrefixHold(p.peerAddrLabel())
+	clearPrefixHoldInInstance(p.networkInstance(), p.peerAddrLabel())
 	p.clearOpQueueFull()
 	p.setFilterWait("")
 	p.endAddressWait()
@@ -1068,7 +1068,7 @@ func (p *Peer) holdDownAfterPrefixTeardown(cause *prefixLimitError) {
 		p.mu.Unlock()
 	}()
 	p.setState(PeerStateIdleHold)
-	raisePrefixHold(p.peerAddrLabel(), peerListenOwner(p.settings), fam)
+	raisePrefixHoldInInstance(p.networkInstance(), p.peerAddrLabel(), peerListenOwner(p.settings), fam)
 	peerLogger().Error("prefix limit teardown, peer held down",
 		"code", codeDoctorBGPPrefixHold, "fix", prefixMaximumFix(peerListenOwner(p.settings), fam),
 		"peer", p.settings.Address,

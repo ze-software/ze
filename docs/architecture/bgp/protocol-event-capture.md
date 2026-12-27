@@ -41,9 +41,15 @@ twice the cap on disk. `on-limit stop` closes the file and captures nothing
 further, so a peer uses at most the cap. `ze doctor` reports a directory the
 daemon cannot write, under the code `doctor-bgp-capture-directory`.
 
-One file per peer, named `bgp-<peer-address>.jsonl`. A new session moves the
-previous session's file to `<file>.1` rather than truncating it: the session
-that failed is the one an operator wants, and a peer reconnects within seconds.
+One file per peer, named `bgp-<peer-address>.jsonl` in the default instance and
+`bgp-<instance>-<peer-address>.jsonl` in a named network instance
+(`captureFileNameForInstance`), so peers sharing the same neighbor IP in two
+instances write separate files in the same capture directory. A new session
+moves the previous session's file to `<file>.1` rather than truncating it: the
+session that failed is the one an operator wants, and a peer reconnects within
+seconds.
+<!-- source: internal/component/bgp/reactor/capture_replay.go -- captureFileName, captureFileNameForInstance, capturePathForInstance -->
+<!-- test: internal/component/bgp/reactor/vrf_reactor_test.go TestCaptureFileNamesInstance -->
 
 An independent incoming candidate records into the same bounded input queue
 before it can be selected. It owns no file while the incumbent is still
@@ -134,7 +140,7 @@ a queue of fixed depth. A full queue SHEDS the event and counts it: a stalled
 BGP read loop is a far worse outcome than a gap in a debug capture. The count is
 written into the stream as a `drops` event, so a replay never mistakes a gap for
 a quiet peer, and it is exported as `ze_bgp_capture_dropped_events_total`,
-labelled by peer.
+labelled by `peer` and `network_instance` (`"default"` for the default instance).
 
 A config payload is the only unbounded field, because a reconcile carries the
 whole BGP config tree. One that would cross the line bound is replaced by a

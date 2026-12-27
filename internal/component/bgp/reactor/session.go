@@ -917,6 +917,10 @@ type Session struct {
 	// Set by Peer at creation time.
 	sourceID source.SourceID
 
+	// vrfDevice is the Linux VRF device to bind outbound TCP sockets to
+	// (SO_BINDTODEVICE), empty for the default network instance.
+	vrfDevice string
+
 	// pluginCapabilityGetter captures the raw declarations and their wire
 	// capabilities from one injector read. Set by Peer before the session runs.
 	pluginCapabilityGetter func() pluginCapabilitySnapshot
@@ -1125,7 +1129,8 @@ type Session struct {
 
 // NewSession creates a new BGP session for a peer.
 func NewSession(settings *PeerSettings) *Session {
-	dialer := &network.RealDialer{}
+	vrfDevice := canonicalInstance(settings.NetworkInstance)
+	dialer := &network.RealDialer{Device: vrfDevice}
 	if settings.LocalAddress.IsValid() {
 		dialer.LocalAddr = &net.TCPAddr{IP: settings.LocalAddress.AsSlice(), Zone: settings.LocalAddress.Zone()}
 	}
@@ -1148,6 +1153,7 @@ func NewSession(settings *PeerSettings) *Session {
 		timers:           fsm.NewTimers(),
 		clock:            clock.RealClock{},
 		dialer:           dialer,
+		vrfDevice:        vrfDevice,
 		writeBuf:         wire.NewSessionBuffer(false), // Start with 4096, resize if Extended Message
 		errChan:          make(chan error, 2),          // Buffer 2: normal error + teardown
 		done:             make(chan struct{}),
@@ -1158,7 +1164,9 @@ func NewSession(settings *PeerSettings) *Session {
 		coalesceEnabled:  coalesceEnabled(),
 		addrLabel:        settings.Address.String(),
 		nextHopLog:       new(nextHopLog),
-		readLinkTables:   readLinkTablesUnnumbered,
+		readLinkTables: func() linkTableRead {
+			return readLinkTablesUnnumberedForInstance(settings.NetworkInstance)
+		},
 		// A session with no Peer (tests) has no worker to wake.
 		wakeSenderRecheck: func() {},
 	}
@@ -1243,6 +1251,15 @@ func (s *Session) peerAddrLabel() string {
 	return "unknown-peer"
 }
 
+// networkInstanceLabel returns the Prometheus network_instance label for s
+// ("default" for the default instance, or the VRF name).
+func (s *Session) networkInstanceLabel() string {
+	if s != nil && s.settings != nil {
+		return metricInstanceLabel(s.settings.NetworkInstance)
+	}
+	return metricInstanceLabel("")
+}
+
 // SetClock sets the clock used for deadline and sleep operations.
 // Must be called before Run.
 func (s *Session) SetClock(c clock.Clock) {
@@ -1262,6 +1279,13 @@ func (s *Session) SetDialer(d network.Dialer) {
 
 func (s *Session) mergedRealDialer(base *network.RealDialer) *network.RealDialer {
 	merged := *base
+	if s.vrfDevice != "" {
+		merged.Device = s.vrfDevice
+	} else if s.settings != nil {
+		if dev := canonicalInstance(s.settings.NetworkInstance); dev != "" {
+			merged.Device = dev
+		}
+	}
 	if s.settings.LocalAddress.IsValid() {
 		merged.LocalAddr = &net.TCPAddr{IP: s.settings.LocalAddress.AsSlice(), Zone: s.settings.LocalAddress.Zone()}
 	}

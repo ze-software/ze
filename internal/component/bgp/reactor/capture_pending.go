@@ -29,6 +29,7 @@ type protocolCapture interface {
 	stoppedCapture() *captureStop
 	Drops() uint64
 	peerAddress() string
+	peerInstance() string
 	protocolCapture()
 }
 
@@ -51,6 +52,7 @@ type captureInput struct {
 	sendMu    sync.RWMutex
 	closed    bool
 	drops     atomic.Uint64
+	instance  string
 	path      string
 	limit     int64
 	onLimit   CaptureLimitAction
@@ -64,14 +66,16 @@ type captureInput struct {
 
 func newCaptureInput(ps *PeerSettings, coalesce bool, c clock.Clock, onDrop func()) *captureInput {
 	started := c.Now()
+	inst := canonicalInstance(ps.NetworkInstance)
 	input := &captureInput{
 		clock: c, onDrop: onDrop,
 		ch:       make(chan *captureItem, captureQueueDepth),
 		finished: make(chan struct{}), stop: make(chan struct{}),
-		path:    capturePath(ps.Capture, ps.Address),
-		limit:   int64(ps.Capture.MaximumSize) << 20,
-		onLimit: ps.Capture.OnLimit,
-		started: started,
+		instance: inst,
+		path:     capturePathForInstance(ps.Capture, inst, ps.Address),
+		limit:    int64(ps.Capture.MaximumSize) << 20,
+		onLimit:  ps.Capture.OnLimit,
+		started:  started,
 		header: capture.Header{
 			Peer: ps.Address.String(), Started: started.UTC().Format(capture.TimeFormat),
 			DaemonVersion: version.Short(), LocalAS: ps.LocalAS, PeerAS: ps.PeerAS,
@@ -82,9 +86,10 @@ func newCaptureInput(ps *PeerSettings, coalesce bool, c clock.Clock, onDrop func
 	return input
 }
 
-func (input *captureInput) Path() string        { return input.path }
-func (input *captureInput) Drops() uint64       { return input.drops.Load() }
-func (input *captureInput) peerAddress() string { return input.header.Peer }
+func (input *captureInput) Path() string         { return input.path }
+func (input *captureInput) Drops() uint64        { return input.drops.Load() }
+func (input *captureInput) peerAddress() string  { return input.header.Peer }
+func (input *captureInput) peerInstance() string { return input.instance }
 
 // captureWorker is constructed together with its input. A worker MUST own that
 // input for its entire lifetime; promotion runs the active file writer on the
@@ -375,8 +380,9 @@ func (p *Peer) prepareSessionCapture(session *Session) {
 	if p.reactor != nil {
 		if p.reactor.rmetrics != nil {
 			label := settings.Address.String()
+			instLabel := metricInstanceLabel(settings.NetworkInstance)
 			metric := p.reactor.rmetrics.captureDroppedEvents
-			onDrop = func() { metric.With(label).Inc() }
+			onDrop = func() { metric.With(label, instLabel).Inc() }
 		}
 	}
 	pending, publisher := newProposalSessionCapture(settings, session.coalesceEnabled, p.clock, onDrop, p.reactor)
@@ -390,7 +396,7 @@ func (p *Peer) prepareSessionCapture(session *Session) {
 			pending.Close()
 			return
 		}
-		if p.reactor.peers[settings.PeerKey()] != p {
+		if p.reactor.peerMapLocked(settings.NetworkInstance)[settings.PeerKey()] != p {
 			p.reactor.mu.RUnlock()
 			pending.Close()
 			return

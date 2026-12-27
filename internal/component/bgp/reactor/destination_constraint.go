@@ -14,7 +14,13 @@ import (
 // names an established original Session, never a current address replacement.
 // Permission remains the ordinary filterPermittedPeers decision.
 func (a *reactorAPIAdapter) matchBoundDestination(sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
-	peer, _, err := a.matchCapturedDestination(sel, origin.sender)
+	return a.matchBoundDestinationInInstance("", sel, origin, routes...)
+}
+
+// matchBoundDestinationInInstance runs under reactor.mu, scoped strictly to the
+// named network instance.
+func (a *reactorAPIAdapter) matchBoundDestinationInInstance(instance string, sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
+	peer, _, err := a.matchCapturedDestinationInInstance(instance, sel, origin.sender)
 	if err != nil {
 		return nil, err
 	}
@@ -29,15 +35,22 @@ func (a *reactorAPIAdapter) matchBoundDestination(sel *selector.Selector, origin
 // The caller MUST preserve the returned original Session and apply the actual
 // operation's permission before writing to it.
 func (a *reactorAPIAdapter) matchCapturedDestination(sel *selector.Selector, sender plugin.Sender) (*Peer, *Session, error) {
+	return a.matchCapturedDestinationInInstance("", sel, sender)
+}
+
+// matchCapturedDestinationInInstance runs under reactor.mu, matching strictly
+// within instance.
+func (a *reactorAPIAdapter) matchCapturedDestinationInInstance(instance string, sel *selector.Selector, sender plugin.Sender) (*Peer, *Session, error) {
+	inst := canonicalInstance(instance)
 	owner, session := sender.Destination()
-	for _, peer := range a.r.peers {
+	for _, peer := range a.r.peerMapLocked(inst) {
 		if peer.sourceOwner != owner {
 			continue
 		}
 		var matches bool
 		switch sel.SelectorKind() {
 		case selector.KindName, selector.KindASN:
-			matches = slices.Contains(a.matchPositive(sel), peer)
+			matches = slices.Contains(a.matchPositiveInInstance(inst, sel), peer)
 			if sel.IsExclude() {
 				matches = !matches
 			}
@@ -107,7 +120,7 @@ func (target announceTarget) settlePriorDestinationWrites(ctx context.Context) e
 		return nil
 	}
 	if pool := target.peer.reactor.fwdPool; pool != nil {
-		if err := pool.barrierPeer(ctx, target.peer.settings.PeerKey()); err != nil {
+		if err := pool.barrierPeerForKey(ctx, target.peer.fwdKey()); err != nil {
 			return err
 		}
 	}

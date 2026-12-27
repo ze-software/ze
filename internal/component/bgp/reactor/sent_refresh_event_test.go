@@ -122,7 +122,7 @@ func TestEveryRouteRefreshWrittenIsPublishedOnce(t *testing.T) {
 			require.Equal(t, refreshMarkerWire(tc.subtype), conn.written())
 			require.Len(t, *sent, 1)
 			requireSentRefresh(t, &(*sent)[0], peer, tc.subtype)
-			require.Contains(t, scrapePromMetrics(t, registry), `ze_wire_bytes_sent_total{peer="192.0.2.2"} 23`)
+			require.Contains(t, scrapePromMetrics(t, registry), `ze_wire_bytes_sent_total{network_instance="default",peer="192.0.2.2"} 23`)
 			require.False(t, peer.Stats().LastWriteTime.IsZero())
 		})
 	}

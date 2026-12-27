@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -42,8 +43,16 @@ import (
 // No selected peer is an error (route.ErrNoPeersMatch): the clear did nothing,
 // and the caller must be able to tell that from a table that was empty.
 func (a *reactorAPIAdapter) WithdrawAdvertised(ctx context.Context, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) (int, error) {
+	return a.WithdrawAdvertisedInInstance(ctx, command.InstanceFromContext(ctx), sel, afi, safi, sender)
+}
+
+// WithdrawAdvertisedInInstance withdraws every route each selected peer's
+// current session holds in its Adj-RIB-Out, scoped strictly to networkInstance.
+func (a *reactorAPIAdapter) WithdrawAdvertisedInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) (int, error) {
+	inst := canonicalInstance(networkInstance)
+	ctx = command.ContextWithInstance(ctx, inst)
 	a.r.mu.RLock()
-	peers, err := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, err := a.getMatchingPeersSelInInstance(inst, sel, announceOrigin(sender))
 	a.r.mu.RUnlock()
 	if err != nil {
 		return 0, err

@@ -22,10 +22,21 @@ import (
 // backend's init().
 var watchAddressTable = network.WatchAddresses
 
-// readAddressTable is the address table read a watch signal repeats. It is
-// network.InterfacePrefixes, the read refreshPeerLinkScopes makes too; a test
-// replaces it and restores it in t.Cleanup.
+// readAddressTable is the address table read a watch signal repeats for the
+// default instance. It is network.InterfacePrefixes, the read
+// refreshPeerLinkScopes makes too; a test replaces it and restores it in
+// t.Cleanup.
 var readAddressTable = network.InterfacePrefixes
+
+// readAddressTableInInstance reads the interface address table scoped to
+// instance. For the default instance ("") it delegates to readAddressTable so
+// existing default-instance tests keep working.
+var readAddressTableInInstance = func(instance string) ([]netip.Prefix, error) {
+	if canonicalInstance(instance) == "" {
+		return readAddressTable()
+	}
+	return network.InterfacePrefixesInInstance(instance)
+}
 
 // waitAddressWatch is the wait between two address watch starts. It is
 // waitTableWatchRetry; a test replaces it to skip the delay, and restores it
@@ -124,119 +135,171 @@ func addressWatchRemedy(err error) string {
 	return "none if the watch starts again, which ze logs; if this repeats, look for the netlink error ze logged just before this line, and for kernel messages with: dmesg | grep -i netlink"
 }
 
-// addressSync holds the address table addressWatchWorker last applied. Only
-// that worker reads or writes it once startAddressWatch handed it over, so it
-// needs no lock.
-type addressSync struct {
-	r *Reactor
-	// applied is every local address the worker has acted on: an address it
-	// started a listener for, or one no peer needed. An address whose
-	// listener could not bind YET is left out, so the next read tries it
-	// again (handleAddressAdded). The address of a listener that waits is
-	// taken out by apply, and by nothing else: the start and a reload hand it
-	// over through Reactor.bindFailures. Bounded by the host's address table.
+// instanceAddressSync holds the address table addressWatchWorker last applied
+// for one network instance.
+type instanceAddressSync struct {
+	// applied is every local address the worker has acted on in this instance.
 	applied map[netip.Addr]struct{}
-	// prefixes is the table as last read, host bits and lengths kept, so a
-	// change of prefix length alone re-settles the connected subnets.
+	// prefixes is the table as last read in this instance, host bits and
+	// lengths kept, so a change of prefix length alone re-settles connected
+	// subnets.
 	prefixes []netip.Prefix
 }
 
-// apply reads the table and acts on what changed since the last read: each
-// address that appeared, each one that went away, then one re-settling of
-// every live peer's link scope when the table differs at all.
+// addressSync holds the per-instance address tables addressWatchWorker last
+// applied. Only that worker reads or writes it once startAddressWatch handed
+// it over, so it needs no lock.
 //
-// An address that a listener waits for counts as new, although an earlier read
-// had it: an address in duplicate address detection is in the table from the
-// start. The waits are read BEFORE the table. The detection can end in between
-// with no later signal, and then this pass binds the address. MUST be called
-// without r.mu held.
-//
-// The first read acts on nothing else: it only records the table.
-//
-// Last, each peer without an Established session is woken, so it asks about its
-// local address (awaitLocalAddress). The listeners are open by then, so a passive
-// peer that starts can take a connection at once. A failed read wakes nobody: a
-// waiting peer asks on its own after localAddressAskInterval.
+// applied aliases the default instance's applied map so single-instance callers
+// and tests can inspect the default table directly.
+type addressSync struct {
+	r          *Reactor
+	applied    map[netip.Addr]struct{}
+	byInstance map[string]*instanceAddressSync
+}
+
+func (s *addressSync) stateFor(inst string) *instanceAddressSync {
+	if s.byInstance == nil {
+		s.byInstance = make(map[string]*instanceAddressSync)
+	}
+	st := s.byInstance[inst]
+	if st == nil {
+		st = &instanceAddressSync{}
+		s.byInstance[inst] = st
+	}
+	return st
+}
+
+// apply reads the per-instance address tables for every active network
+// instance and acts on what changed since the last read: each address that
+// went away, one re-settling of every live peer's link scope when any
+// instance's table differs, each address that appeared, and waking dormant
+// peers across all instances. MUST be called without r.mu held.
 func (s *addressSync) apply() {
-	awaited := s.r.awaitedAddresses()
-	prefixes, read := s.read()
-	if !read {
+	awaitedByInst := s.r.awaitedAddressesByInstance()
+	instances := s.r.activeInstances()
+
+	activeSet := make(map[string]struct{}, len(instances))
+	for _, inst := range instances {
+		activeSet[inst] = struct{}{}
+	}
+	for inst := range s.byInstance {
+		if _, ok := activeSet[inst]; !ok {
+			delete(s.byInstance, inst)
+		}
+	}
+
+	type instRead struct {
+		inst    string
+		st      *instanceAddressSync
+		current map[netip.Addr]struct{}
+	}
+	reads := make([]instRead, 0, len(instances))
+	anyChanged := false
+	anyRead := false
+
+	for _, inst := range instances {
+		prefixes, read := s.readInstance(inst)
+		if !read {
+			continue
+		}
+		anyRead = true
+		st := s.stateFor(inst)
+		current := addressSet(prefixes)
+		if st.applied == nil {
+			st.prefixes = prefixes
+			st.applied = maps.Clone(current)
+			if inst == "" {
+				s.applied = st.applied
+			}
+		}
+		for addr := range st.applied {
+			if _, present := current[addr]; present {
+				continue
+			}
+			delete(st.applied, addr)
+			s.r.handleAddressRemovedInInstance(inst, addr)
+		}
+		if !slices.Equal(st.prefixes, prefixes) {
+			st.prefixes = prefixes
+			anyChanged = true
+		}
+		reads = append(reads, instRead{inst: inst, st: st, current: current})
+	}
+	if !anyRead {
 		return
 	}
-	current := addressSet(prefixes)
-	if s.applied == nil {
-		s.prefixes = prefixes
-		s.applied = maps.Clone(current)
-	}
-	for addr := range s.applied {
-		if _, present := current[addr]; present {
-			continue
-		}
-		delete(s.applied, addr)
-		s.r.handleAddressRemoved(addr)
-	}
 	// RFC 2545 Section 3: an address added or removed changes which subnets
-	// this host is attached to, for every peer and not only the ones bound to
-	// it, so the condition is re-settled before a listener accepts a session.
-	if !slices.Equal(s.prefixes, prefixes) {
-		s.prefixes = prefixes
+	// this host is attached to in that instance, so the condition is re-settled
+	// before a listener accepts a session.
+	if anyChanged {
 		s.r.refreshPeerLinkScopes()
 	}
-	for addr := range awaited {
-		delete(s.applied, addr.Unmap())
-	}
-	for addr := range current {
-		if _, known := s.applied[addr]; known {
-			continue
+	for _, rd := range reads {
+		awaited := awaitedByInst[rd.inst]
+		for addr := range awaited {
+			delete(rd.st.applied, addr.Unmap())
 		}
-		if s.r.handleAddressAdded(addr) {
-			s.applied[addr] = struct{}{}
+		for addr := range rd.current {
+			if _, known := rd.st.applied[addr]; known {
+				continue
+			}
+			if s.r.handleAddressAddedInInstance(rd.inst, addr) {
+				rd.st.applied[addr] = struct{}{}
+			}
 		}
-	}
-	// The table has no zones, so an address with one never matches it above.
-	for addr := range awaited {
-		if addr.Zone() == "" {
-			continue
-		}
-		if _, present := current[addr.WithZone("")]; present {
-			s.r.handleAddressAdded(addr)
+		// The table has no zones, so an address with one never matches it above.
+		for addr := range awaited {
+			if addr.Zone() == "" {
+				continue
+			}
+			if _, present := rd.current[addr.WithZone("")]; present {
+				s.r.handleAddressAddedInInstance(rd.inst, addr)
+			}
 		}
 	}
 	s.r.wakeAddressWaits()
 }
 
-// wakeAddressWaits makes every peer without an Established session ask about its
-// local address. An Established session is left alone: the loss of its address
-// ends it through its own timers. MUST be called without r.mu held.
+// wakeAddressWaits makes every peer without an Established session across all
+// network instances ask about its local address. An Established session is left
+// alone: the loss of its address ends it through its own timers. MUST be called
+// without r.mu held.
 func (r *Reactor) wakeAddressWaits() {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		if peer.State() != PeerStateEstablished {
 			peer.wakeAddress()
 		}
-	}
+	})
 }
 
 // record makes the first read, on which the listeners of the start are built:
 // startAddressWatch calls it before they start, with r.mu held, so it takes no
 // lock and acts on nothing.
 func (s *addressSync) record() {
-	prefixes, read := s.read()
-	if !read {
-		return
+	for _, inst := range s.r.activeInstancesLocked() {
+		prefixes, read := s.readInstance(inst)
+		if !read {
+			continue
+		}
+		st := s.stateFor(inst)
+		st.prefixes = prefixes
+		st.applied = addressSet(prefixes)
+		if inst == "" {
+			s.applied = st.applied
+		}
 	}
-	s.prefixes = prefixes
-	s.applied = addressSet(prefixes)
 }
 
-// read reads the table. It reports false, and tells the operator, when the
-// table cannot be read.
-func (s *addressSync) read() (prefixes []netip.Prefix, read bool) {
-	prefixes, err := readAddressTable()
+// readInstance reads the address table for inst. It reports false, and tells
+// the operator, when the table cannot be read.
+func (s *addressSync) readInstance(inst string) (prefixes []netip.Prefix, read bool) {
+	prefixes, err := readAddressTableInInstance(inst)
 	if err != nil {
 		s.r.addressTableFailure.Store(&watchRefreshFailure{err})
-		reactorLogger().Error("read the interface address table", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
+		reactorLogger().Error("read the interface address table", "network-instance", metricInstanceLabel(inst), "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
 		return nil, false
 	}
 	s.r.addressTableFailure.Store(nil)

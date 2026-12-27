@@ -12,6 +12,7 @@ package bgpconfig
 
 import (
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -58,7 +59,7 @@ var readNeighborTable = network.ReadNeighbors
 // the fix the daemon's own warning names (reactor.NeighborTableFix).
 func checkBGPNeighborTable(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
-	if tree == nil || tree.GetContainer("bgp") == nil {
+	if !config.HasAnyBGPBlock(tree) {
 		return nil
 	}
 	_, err := readNeighborTable()

@@ -205,7 +205,7 @@ func TestPeerAwaitsFilterDataFindingSpansConnections(t *testing.T) {
 // PREVENTS: a wait only show bgp peer tells, and a series that outlives its
 // peer.
 func TestPeerFilterDataWaitGauge(t *testing.T) {
-	const series = `ze_peer_filter_data_wait{peer="127.0.0.1:179"} `
+	const series = `ze_peer_filter_data_wait{network_instance="default",peer="127.0.0.1:179"} `
 	start := func(t *testing.T, configure ...func(*PeerSettings, *Reactor, *scriptedReadiness)) (*peerWait, *Reactor, func(string)) {
 		t.Helper()
 		reg := metrics.NewPrometheusRegistry()

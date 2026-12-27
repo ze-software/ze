@@ -10,6 +10,7 @@ package reactor
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"strconv"
@@ -37,19 +38,27 @@ func parsePeerAddrToKey(s string) netip.AddrPort {
 	return netip.AddrPort{}
 }
 
-// findPeerByAddr looks up a peer by address, trying default port first.
-// Falls back to iterating peers by IP for non-standard port peers, and for a
-// link-local peer whose interface is spelled another way or is that of its local
-// address (peerIsAt).
+// findPeerByAddr looks up a peer by address in the default instance, trying
+// default port first.
 // Must be called with r.mu held (RLock or Lock).
 func (r *Reactor) findPeerByAddr(addr netip.Addr) (*Peer, bool) {
+	return r.findPeerByAddrInInstance("", addr)
+}
+
+// findPeerByAddrInInstance looks up a peer by address in instance, trying
+// default port first. Falls back to iterating peers by IP for non-standard port
+// peers, and for a link-local peer whose interface is spelled another way or is
+// that of its local address (peerIsAt).
+// Must be called with r.mu held (RLock or Lock).
+func (r *Reactor) findPeerByAddrInInstance(instance string, addr netip.Addr) (*Peer, bool) {
+	peers := r.peerMapLocked(instance)
 	// Fast path: default port (standard BGP)
-	if peer, ok := r.peers[peerKeyFromAddrPort(addr, DefaultBGPPort)]; ok {
+	if peer, ok := peers[peerKeyFromAddrPort(addr, DefaultBGPPort)]; ok {
 		return peer, true
 	}
 	// A default-port peer still wins when its interface is spelled as an alias, or
 	// comes from its local address.
-	for key, peer := range r.peers {
+	for key, peer := range peers {
 		if key.Port() != DefaultBGPPort {
 			continue
 		}
@@ -58,7 +67,7 @@ func (r *Reactor) findPeerByAddr(addr netip.Addr) (*Peer, bool) {
 		}
 	}
 	// Slow path: search by IP (custom per-peer ports)
-	for _, peer := range r.peers {
+	for _, peer := range peers {
 		if peerIsAt(peer.Settings(), addr) {
 			return peer, true
 		}
@@ -66,14 +75,21 @@ func (r *Reactor) findPeerByAddr(addr netip.Addr) (*Peer, bool) {
 	return nil, false
 }
 
-// findPeerKeyByAddr looks up a peer's map key and peer by address.
-// Must be called with r.mu held.
+// findPeerKeyByAddr looks up a peer's map key and peer by address in the
+// default instance. Must be called with r.mu held.
 func (r *Reactor) findPeerKeyByAddr(addr netip.Addr) (netip.AddrPort, *Peer, bool) {
+	return r.findPeerKeyByAddrInInstance("", addr)
+}
+
+// findPeerKeyByAddrInInstance looks up a peer's map key and peer by address in
+// instance. Must be called with r.mu held.
+func (r *Reactor) findPeerKeyByAddrInInstance(instance string, addr netip.Addr) (netip.AddrPort, *Peer, bool) {
+	peers := r.peerMapLocked(instance)
 	key := peerKeyFromAddrPort(addr, DefaultBGPPort)
-	if peer, ok := r.peers[key]; ok {
+	if peer, ok := peers[key]; ok {
 		return key, peer, true
 	}
-	for k, peer := range r.peers {
+	for k, peer := range peers {
 		if k.Port() != DefaultBGPPort {
 			continue
 		}
@@ -81,7 +97,7 @@ func (r *Reactor) findPeerKeyByAddr(addr netip.Addr) (netip.AddrPort, *Peer, boo
 			return k, peer, true
 		}
 	}
-	for k, peer := range r.peers {
+	for k, peer := range peers {
 		if peerIsAt(peer.Settings(), addr) {
 			return k, peer, true
 		}
@@ -97,7 +113,7 @@ func (r *Reactor) findPeerKeyByAddr(addr netip.Addr) (netip.AddrPort, *Peer, boo
 // until 2026-09-06, so a config naming both listened on the port of the peer
 // rather than the port the operator asked for (peer_settings.go).
 func (r *Reactor) peerListenPort(s *PeerSettings) int {
-	return listenPortFor(s, r.config.Port)
+	return listenPortFor(s, r.instancePortLocked(s.NetworkInstance))
 }
 
 // listenPortFor is peerListenPort with the daemon's port passed in, so the
@@ -140,9 +156,17 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	if address := settings.Address.Unmap(); address != settings.Address {
 		settings.Address = address
 	}
+	inst := canonicalInstance(settings.NetworkInstance)
+	if settings.NetworkInstance != inst {
+		settings.NetworkInstance = inst
+	}
+	if err := r.validateInstanceExistsLocked(inst); err != nil {
+		return err
+	}
 
 	key := settings.PeerKey()
-	if _, exists := r.peers[key]; exists {
+	peers := r.peerMapLocked(inst)
+	if _, exists := peers[key]; exists {
 		return ErrPeerExists
 	}
 
@@ -209,7 +233,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// current kernel interfaces; deferred VPP work may remain owed. This covers
 	// the listener-open window while running and peersStarted are still false.
 	if r.listenersStarted {
-		if err := r.validatePeerTransportsLocked(settings); err != nil {
+		if err := r.validatePeerTransportsInInstanceLocked(inst, settings); err != nil {
 			return err
 		}
 	}
@@ -223,7 +247,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// A reload that restarts a peer builds this Peer while the RIB's sent routes
 	// for the address survive, and their export decisions were the old Peer's.
 	peer.raiseExportPolicyFrom(nextMsgID())
-	r.putPeerLocked(key, peer)
+	r.putPeerInInstanceLocked(inst, key, peer)
 	r.peerGeneration.Add(1)
 
 	// Track peer's prefix demand for pool auto-sizing (AC-28).
@@ -235,13 +259,14 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// Default to 4K (standard); re-registered with 64K in notifyPeerEstablished
 	// if Extended Message (RFC 8654) is negotiated.
 	if r.fwdPool != nil {
-		r.fwdPool.registerOutgoingPool(fwdKey{peerAddr: key}, message.MaxMsgLen)
+		r.fwdPool.registerOutgoingPool(fwdKey{instance: inst, peerAddr: key}, message.MaxMsgLen)
 	}
 
 	// Update Prometheus gauges if metrics are configured.
 	if r.rmetrics != nil {
-		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
-		r.rmetrics.peersAddedTotal.Inc()
+		instLabel := metricInstanceLabel(inst)
+		r.rmetrics.peersConfigured.With(instLabel).Set(float64(len(r.peerMapLocked(inst))))
+		r.rmetrics.peersAddedTotal.With(instLabel).Inc()
 		r.setPrefixConfigMetricsLocked(peer, settings, r.clock.Now())
 	}
 
@@ -256,12 +281,13 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	// The oldest per-family date drives both surfaces, so the alarm stays
 	// raised while any one family is stale.
 	oldestUpdated := settings.oldestPrefixUpdated()
-	raisePrefixStale(settings.Address.String(), oldestUpdated, r.clock.Now())
+	raisePrefixStaleInInstance(inst, settings.Address.String(), oldestUpdated, r.clock.Now())
 
 	// Log staleness warning if prefix data is outdated.
 	if isPrefixDataStale(oldestUpdated, r.clock.Now()) {
 		reactorLogger().Warn("prefix data is stale",
-			"code", CodeDoctorBGPPrefixStale, "fix", prefixRefreshFix(settings.Address.String()),
+			"code", CodeDoctorBGPPrefixStale, "fix", prefixRefreshFixInInstance(inst, settings.Address.String()),
+			"network-instance", metricInstanceLabel(inst),
 			"peer", settings.Address,
 			"updated", oldestUpdated,
 		)
@@ -295,22 +321,22 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	if r.listenersStarted && !r.stopping {
 		if settings.LocalAddress.IsValid() && settings.Connection.IsPassive() {
 			listenPort := r.peerListenPort(settings)
-			lkey, existing, hasListener := r.listenerForAddressPort(settings.LocalAddress, listenPort)
+			lkey, existing, hasListener := r.listenerForAddressPortInInstance(inst, settings.LocalAddress, listenPort)
 			if !hasListener {
 				// A listener that waits for its address is no error, and the peer stays.
-				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
+				if err := r.startListenerForAddressPortInInstance(inst, settings.LocalAddress, listenPort); err != nil {
 					// Rollback peer addition
-					r.dropPeerLocked(key)
+					r.dropPeerInInstanceLocked(inst, key)
 					r.releasePeerForwardingLocked(key, peer)
 					return err
 				}
-			} else if r.listenerPasswordStaleLocked(settings, existing) {
+			} else if r.listenerPasswordStaleInInstanceLocked(inst, settings, existing) {
 				// The listener exists, and its socket can hold another password
 				// for this address than the peer has.
 				var err error
-				lastAccepted, err = r.reopenListenerLocked(lkey, existing, settings.LocalAddress, listenPort)
+				lastAccepted, err = r.reopenListenerInInstanceLocked(inst, lkey, existing, settings.LocalAddress, listenPort)
 				if err != nil {
-					r.dropPeerLocked(key)
+					r.dropPeerInInstanceLocked(inst, key)
 					r.releasePeerForwardingLocked(key, peer)
 					logListenRefusal(err)
 					return err
@@ -319,7 +345,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 		}
 	}
 	// Before r.mu is released, so no connection finds this peer first.
-	r.recordPasswordChangeLocked(peer, lastAccepted)
+	r.recordPasswordChangeInInstanceLocked(inst, peer, lastAccepted)
 	if r.running && !r.stopping {
 		if r.peersStarted {
 			peer.StartWithContext(r.ctx)
@@ -352,7 +378,14 @@ func (r *Reactor) RemovePeer(addr netip.Addr) error {
 // its local address (peerIsAt). What the reactor keeps by the address of a peer MUST be
 // deleted by the answer, never by addr.
 func (r *Reactor) removePeerAt(addr netip.Addr) (netip.Addr, error) {
-	removal, err := r.doRemovePeer(addr)
+	return r.removePeerInInstanceAt("", addr)
+}
+
+// removePeerInInstanceAt removes the peer at addr in instance and returns the
+// peer's configured address.
+func (r *Reactor) removePeerInInstanceAt(instance string, addr netip.Addr) (netip.Addr, error) {
+	inst := canonicalInstance(instance)
+	removal, err := r.doRemovePeerInInstance(inst, addr)
 	if err != nil {
 		return netip.Addr{}, err
 	}
@@ -361,7 +394,7 @@ func (r *Reactor) removePeerAt(addr netip.Addr) (netip.Addr, error) {
 		norm = removal.source.Settings().Address.Unmap()
 	}
 	r.mu.Lock()
-	delete(r.createdPeerMeta, norm)
+	delete(r.createdPeerMetaLocked(inst), norm)
 	r.mu.Unlock()
 	// The Cease, the removal down and the index without the peer, in that
 	// order, after releasing r.mu (completeRemovals).
@@ -376,42 +409,56 @@ func (r *Reactor) removePeerAt(addr netip.Addr) (netip.Addr, error) {
 	return norm, nil
 }
 
-// doRemovePeer performs the locked peer-removal work and returns its complete
-// terminal obligation, including the captured recipients. The caller MUST pass
-// it to completeRemovals exactly once after releasing r.mu. The removed peer
-// is sent a Cease with subcode Peer De-configured.
+// doRemovePeer performs the locked peer-removal work in the default instance
+// and returns its complete terminal obligation, including the captured
+// recipients. The caller MUST pass it to completeRemovals exactly once after
+// releasing r.mu. The removed peer is sent a Cease with subcode Peer
+// De-configured.
 func (r *Reactor) doRemovePeer(addr netip.Addr) (peerRemoval, error) {
+	return r.doRemovePeerInInstance("", addr)
+}
+
+// doRemovePeerInInstance performs the locked peer-removal work in instance.
+func (r *Reactor) doRemovePeerInInstance(instance string, addr netip.Addr) (peerRemoval, error) {
+	inst := canonicalInstance(instance)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	// Normalize address for consistent lookup (handles IPv4-mapped IPv6)
 	addr = addr.Unmap()
 
-	key, peer, exists := r.findPeerKeyByAddr(addr)
+	key, peer, exists := r.findPeerKeyByAddrInInstance(inst, addr)
 	if !exists {
 		return peerRemoval{}, ErrPeerNotFound
 	}
 	// RFC 4486 Section 4: subcode 3 "Peer De-configured".
-	return r.removePeerLocked(key, peer, message.NotifyCeasePeerDeconfigured), nil
+	return r.removePeerInInstanceLocked(inst, key, peer, message.NotifyCeasePeerDeconfigured), nil
 }
 
 // releasePeerForwardingLocked gives back what adding peer under key registered
 // with the forward pool: its prefix demand, which sizes the buffers every peer
 // shares, its outgoing pool and its source statistics. The caller MUST hold r.mu
-// for writing, and MUST have dropped the peer from r.peers.
+// for writing, and MUST have dropped the peer from its instance's peer map.
 func (r *Reactor) releasePeerForwardingLocked(key netip.AddrPort, peer *Peer) {
 	if r.fwdWeights != nil {
 		r.fwdWeights.RemovePeer(peer.peerAddrLabel())
 	}
 	if r.fwdPool != nil {
-		r.fwdPool.unregisterOutgoingPool(fwdKey{peerAddr: key})
+		r.fwdPool.unregisterOutgoingPool(fwdKey{instance: peer.networkInstance(), peerAddr: key})
 		r.fwdPool.removeSourceStats(peer.Settings().Address)
 	}
 }
 
-// removePeerLocked removes the selected endpoint. The caller MUST hold r.mu
-// and MUST pass the result to completeRemovals after releasing it.
+// removePeerLocked removes the selected endpoint in its instance. The caller
+// MUST hold r.mu and MUST pass the result to completeRemovals after releasing it.
 func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8) peerRemoval {
+	return r.removePeerInInstanceLocked(peer.networkInstance(), key, peer, subcode)
+}
+
+// removePeerInInstanceLocked removes key/peer from instance. The caller MUST
+// hold r.mu and MUST pass the result to completeRemovals after releasing it.
+func (r *Reactor) removePeerInInstanceLocked(instance string, key netip.AddrPort, peer *Peer, subcode uint8) peerRemoval {
+	inst := canonicalInstance(instance)
 	settings := peer.Settings()
 	localAddr := settings.LocalAddress
 	listenPort := r.peerListenPort(settings)
@@ -428,12 +475,12 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 	// answer the legitimate new session with Bad BGP Identifier, decided purely
 	// by scheduling. The peer's own later release is a no-op that cannot touch a
 	// new holder's entry (routerIDClaims.release checks holder.peer == p).
-	peer.releaseRouterIDClaim()
+	peer.releaseRouterIDClaimWith(inst, r.routerIDsForLocked(inst))
 
 	// Clear any prefix-stale warning for this peer from the report bus.
 	// Threshold warnings are cleared by Session.ClearReportedWarnings
 	// during the session teardown defer in peer_run.go.
-	clearPrefixStale(key.Addr().String())
+	clearPrefixStaleInInstance(inst, key.Addr().String())
 
 	if peer.health != nil {
 		peer.health.stop()
@@ -446,85 +493,80 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 	// read as the replacement it is.
 	fwdPathIDs.releaseSource(fwdPathSource{sourceID: peer.SourceID(), peerOwner: peer.sourceOwner})
 
-	r.dropPeerLocked(key)
+	r.dropPeerInInstanceLocked(inst, key)
 	r.peerGeneration.Add(1)
 
 	// Update Prometheus metrics if configured.
 	if r.rmetrics != nil {
-		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
-		r.rmetrics.peersRemovedTotal.Inc()
+		instLabel := metricInstanceLabel(inst)
+		r.rmetrics.peersConfigured.With(instLabel).Set(float64(len(r.peerMapLocked(inst))))
+		r.rmetrics.peersRemovedTotal.With(instLabel).Inc()
 
 		// Remove per-peer label entries so removed peers don't linger in /metrics.
 		label := peer.peerAddrLabel()
-		r.rmetrics.peerState.Delete(label)
-		r.rmetrics.overflowItems.Delete(label)
-		r.rmetrics.overflowRatio.Delete(label)
-		r.rmetrics.sessionDuration.Delete(label)
-		r.rmetrics.connectRetryCounter.Delete(label)
+		r.rmetrics.peerState.Delete(label, instLabel)
+		r.rmetrics.overflowItems.Delete(label, instLabel)
+		r.rmetrics.overflowRatio.Delete(label, instLabel)
+		r.rmetrics.sessionDuration.Delete(label, instLabel)
+		r.rmetrics.connectRetryCounter.Delete(label, instLabel)
 
-		// Message counters have peer + type labels.
+		// Message counters have peer + type + network_instance labels.
 		for _, msgType := range msgTypeNames {
-			r.rmetrics.peerMsgRecv.Delete(label, msgType)
-			r.rmetrics.peerMsgSent.Delete(label, msgType)
+			r.rmetrics.peerMsgRecv.Delete(label, msgType, instLabel)
+			r.rmetrics.peerMsgSent.Delete(label, msgType, instLabel)
 		}
 
-		// Session lifecycle counters (single-label: peer).
-		r.rmetrics.sessionsEstablished.Delete(label)
-		r.rmetrics.sessionFlaps.Delete(label)
+		// Session lifecycle counters (peer + network_instance).
+		r.rmetrics.sessionsEstablished.Delete(label, instLabel)
+		r.rmetrics.sessionFlaps.Delete(label, instLabel)
 
-		// Multi-label counters (peer + from/to or peer + code/subcode).
-		// stateTransitions, notifSent, notifRecv have bounded cardinality
-		// (FSM states x FSM states, notification codes x subcodes) so we
-		// clean all observed combinations by iterating known states/codes.
+		// Multi-label counters (peer + from/to + network_instance or peer + code/subcode + network_instance).
 		for _, from := range peerStateNames {
 			for _, to := range peerStateNames {
-				r.rmetrics.stateTransitions.Delete(label, from, to)
+				r.rmetrics.stateTransitions.Delete(label, from, to, instLabel)
 			}
 		}
-		// Notification codes: enumerate known BGP error codes (RFC 4271 + common).
-		// This covers all standard notifications; exotic codes leave stale entries
-		// but those are extremely rare in practice.
 		for _, code := range notifCodeNames {
 			for _, sub := range notifSubcodeNames {
-				r.rmetrics.notifSent.Delete(label, code, sub)
-				r.rmetrics.notifRecv.Delete(label, code, sub)
+				r.rmetrics.notifSent.Delete(label, code, sub, instLabel)
+				r.rmetrics.notifRecv.Delete(label, code, sub, instLabel)
 			}
 		}
-		// Wire-layer metrics (wireBytesRecv, etc.) are single-label.
-		r.rmetrics.wireBytesRecv.Delete(label)
-		r.rmetrics.wireBytesSent.Delete(label)
-		r.rmetrics.wireReadErrors.Delete(label)
-		r.rmetrics.wireWriteErrors.Delete(label)
-		r.rmetrics.attrSpanSpill.Delete(label)
-		r.rmetrics.typedNLRIMalformed.Delete(label, typedNLRIActionWithdrawn)
-		r.rmetrics.typedNLRIMalformed.Delete(label, typedNLRIActionDiscarded)
-		r.rmetrics.openBadPeerAS.Delete(label)
-		r.rmetrics.fwdCongestionEvents.Delete(label)
-		r.rmetrics.fwdCongestionResume.Delete(label)
-		r.rmetrics.prefixTeardownTotal.Delete(label)
-		r.rmetrics.prefixStale.Delete(label)
-		r.rmetrics.peerConnectAttempts.Delete(label)
-		r.rmetrics.peerConnectAttemptSeconds.Delete(label)
-		r.rmetrics.peerDialSeconds.Delete(label, "ok")
-		r.rmetrics.peerDialSeconds.Delete(label, "fail")
-		r.rmetrics.peerBackoffSeconds.Delete(label)
-		r.rmetrics.captureDroppedEvents.Delete(label)
-		r.rmetrics.adjOutSuppressed.Delete(label)
-		r.rmetrics.adjOutWithheld.Delete(label)
-		r.rmetrics.adjOutHeldForRIB.Delete(label)
+		// Wire-layer metrics.
+		r.rmetrics.wireBytesRecv.Delete(label, instLabel)
+		r.rmetrics.wireBytesSent.Delete(label, instLabel)
+		r.rmetrics.wireReadErrors.Delete(label, instLabel)
+		r.rmetrics.wireWriteErrors.Delete(label, instLabel)
+		r.rmetrics.attrSpanSpill.Delete(label, instLabel)
+		r.rmetrics.typedNLRIMalformed.Delete(label, typedNLRIActionWithdrawn, instLabel)
+		r.rmetrics.typedNLRIMalformed.Delete(label, typedNLRIActionDiscarded, instLabel)
+		r.rmetrics.openBadPeerAS.Delete(label, instLabel)
+		r.rmetrics.fwdCongestionEvents.Delete(label, instLabel)
+		r.rmetrics.fwdCongestionResume.Delete(label, instLabel)
+		r.rmetrics.prefixTeardownTotal.Delete(label, instLabel)
+		r.rmetrics.prefixStale.Delete(label, instLabel)
+		r.rmetrics.peerConnectAttempts.Delete(label, instLabel)
+		r.rmetrics.peerConnectAttemptSeconds.Delete(label, instLabel)
+		r.rmetrics.peerDialSeconds.Delete(label, "ok", instLabel)
+		r.rmetrics.peerDialSeconds.Delete(label, "fail", instLabel)
+		r.rmetrics.peerBackoffSeconds.Delete(label, instLabel)
+		r.rmetrics.captureDroppedEvents.Delete(label, instLabel)
+		r.rmetrics.adjOutSuppressed.Delete(label, instLabel)
+		r.rmetrics.adjOutWithheld.Delete(label, instLabel)
+		r.rmetrics.adjOutHeldForRIB.Delete(label, instLabel)
 	}
 
 	r.releasePeerForwardingLocked(key, peer)
 
-	// Count all claims of the stored socket, not just one address spelling.
-	// Its exact configured key stays authoritative when TCP translates a
-	// wildcard; another spelling can identify its original declaration or
-	// observed endpoint. A dynamic group or unknown alias retains the socket.
-	// This scan is bounded by the configured per-address listeners and never
-	// touches the global listener.
+	// Count all claims of the stored socket in this instance, not just one
+	// address spelling. Its exact configured key stays authoritative when TCP
+	// translates a wildcard; another spelling can identify its original
+	// declaration or observed endpoint. A dynamic group or unknown alias
+	// retains the socket.
 	if localAddr.IsValid() {
+		listeners := r.listenerMapLocked(inst)
 		configuredKey := net.JoinHostPort(localAddr.String(), strconv.Itoa(listenPort))
-		for lkey, listener := range r.listeners {
+		for lkey, listener := range listeners {
 			binding := newListenerBinding(netip.Addr{}, listenPort, listener).withStoredDeclaration(lkey)
 			if lkey != configuredKey {
 				if !binding.bound.IsValid() {
@@ -538,7 +580,7 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 					}
 				}
 			}
-			claimants, _, known := r.listenerClaimantsForBinding(binding)
+			claimants, _, known := r.listenerClaimantsForBindingInInstance(inst, binding)
 			if !known {
 				continue
 			}
@@ -549,7 +591,7 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 			waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = listener.Wait(waitCtx)
 			cancel()
-			delete(r.listeners, lkey)
+			delete(listeners, lkey)
 		}
 	}
 
@@ -580,27 +622,42 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 // addr under `connection > remote > ip`. The caller MUST supply
 // `connection > local > ip` (an address or "auto"); nothing is invented here.
 func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
-	return r.AddDynamicPeerWithGrant(addr, tree, "", nil)
+	return r.AddDynamicPeerWithGrantInInstance("", addr, tree, "", nil)
 }
 
-// AddDynamicPeerWithGrant adds a peer at addr from tree and records its
-// runtime creator (createdBy, empty for operator-created peers), granted bus
-// endpoints (grantedEndpoints), and inherited RIB lines derived from createdBy's
-// compiled filter. After publishing the peer and delivery graph, running peers'
-// dissemination owners are re-resolved over the updated node set and only peers
-// whose effective owner changed are re-established.
+// AddDynamicPeerInInstance adds a peer to networkInstance from tree and starts it.
+func (r *Reactor) AddDynamicPeerInInstance(networkInstance string, addr netip.Addr, tree map[string]any) error {
+	return r.AddDynamicPeerWithGrantInInstance(networkInstance, addr, tree, "", nil)
+}
+
+// AddDynamicPeerWithGrant adds a peer at addr in the default instance from tree
+// and records its runtime creator, granted bus endpoints, and inherited RIB
+// lines.
 func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, createdBy string, grantedEndpoints []string) error {
+	return r.AddDynamicPeerWithGrantInInstance("", addr, tree, createdBy, grantedEndpoints)
+}
+
+// AddDynamicPeerWithGrantInInstance adds a peer at addr strictly within
+// networkInstance from tree and records its runtime creator, granted bus
+// endpoints, and inherited RIB lines.
+func (r *Reactor) AddDynamicPeerWithGrantInInstance(networkInstance string, addr netip.Addr, tree map[string]any, createdBy string, grantedEndpoints []string) error {
+	inst := canonicalInstance(networkInstance)
 	addr = addr.Unmap()
 	name := peerConfigNameFor(addr)
 
 	// Refuse before mutating tree, building settings, or publishing a peer when
-	// the derived name already belongs to another peer, or a dynamic group
-	// already accepts the address (both rechecked under the write lock below
+	// the target instance is not configured, the derived name already belongs
+	// to another peer in that instance, or a dynamic group in that instance
+	// already accepts the address (all rechecked under the write lock below
 	// before addPeerLocked publishes anything).
 	r.mu.RLock()
-	collisionErr := r.createdPeerNameCollisionLocked(addr, name)
-	rangeErr := r.createdPeerInRangeLocked(addr)
+	instErr := r.validateInstanceExistsLocked(inst)
+	collisionErr := r.createdPeerNameCollisionInInstanceLocked(inst, addr, name)
+	rangeErr := r.createdPeerInRangeInInstanceLocked(inst, addr)
 	r.mu.RUnlock()
+	if instErr != nil {
+		return instErr
+	}
 	if collisionErr != nil {
 		return collisionErr
 	}
@@ -611,10 +668,11 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 	conn := treeContainer(tree, "connection")
 	treeContainer(conn, "remote")["ip"] = addr.String()
 
-	settings, err := r.createdPeerSettings(addr, tree)
+	settings, err := r.createdPeerSettingsInInstance(inst, addr, tree)
 	if err != nil {
 		return err
 	}
+	settings.NetworkInstance = inst
 
 	meta := r.computeCreatedPeerMeta(createdBy, grantedEndpoints)
 
@@ -625,42 +683,43 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 	defer r.publishGTSMWithJoining([]*PeerSettings{settings})()
 
 	r.mu.Lock()
+	if err := r.validateInstanceExistsLocked(inst); err != nil {
+		r.mu.Unlock()
+		return err
+	}
 	normAddr := settings.Address.Unmap()
-	if _, exists := r.peers[settings.PeerKey()]; exists {
+	pm := r.peerMapLocked(inst)
+	if _, exists := pm[settings.PeerKey()]; exists {
 		r.mu.Unlock()
 		return ErrPeerExists
 	}
 	// The address belongs to a configured peer that a commit removed and is
 	// about to add again (peer_replacement.go). A created peer would take it
 	// first, and the addition, or the rollback, would then be refused.
-	if r.replacementForLocked(normAddr) != nil {
+	if r.replacementForInInstanceLocked(inst, normAddr) != nil {
 		r.mu.Unlock()
 		return ErrPeerExists
 	}
-	if err := r.createdPeerNameCollisionLocked(normAddr, settings.Name); err != nil {
+	if err := r.createdPeerNameCollisionInInstanceLocked(inst, normAddr, settings.Name); err != nil {
 		r.mu.Unlock()
 		return err
 	}
-	if err := r.createdPeerInRangeLocked(normAddr); err != nil {
+	if err := r.createdPeerInRangeInInstanceLocked(inst, normAddr); err != nil {
 		r.mu.Unlock()
 		return err
 	}
 	// Stage the created-peer mark and metadata before addPeerLocked publishes
 	// the delivery graph so the very first published graph carries the creator
 	// grant and inherited RIB lines with no ungranted window.
-	if r.createdPeers == nil {
-		r.createdPeers = make(map[netip.Addr]string)
-	}
-	r.createdPeers[normAddr] = settings.Name
+	created := r.ensureCreatedPeersLocked(inst)
+	created[normAddr] = settings.Name
 	if !meta.isEmpty() {
-		if r.createdPeerMeta == nil {
-			r.createdPeerMeta = make(map[netip.Addr]createdPeerMeta)
-		}
-		r.createdPeerMeta[normAddr] = meta
+		createdMeta := r.ensureCreatedPeerMetaLocked(inst)
+		createdMeta[normAddr] = meta
 	}
 	if err := r.addPeerLocked(settings); err != nil {
-		delete(r.createdPeers, normAddr)
-		delete(r.createdPeerMeta, normAddr)
+		delete(created, normAddr)
+		delete(r.createdPeerMetaLocked(inst), normAddr)
 		r.mu.Unlock()
 		return err
 	}
@@ -671,17 +730,17 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 	// marked, it would remove, while this call went on to mark and record a
 	// peer that no longer runs. The address is the one addPeerLocked
 	// normalized, which is the one the reload compares the marks against.
-	if err := r.recordCreatedPeerLocked(settings.Address, settings.Name, tree); err != nil {
-		delete(r.createdPeers, normAddr)
-		delete(r.createdPeerMeta, normAddr)
-		r.dropPeerLocked(settings.PeerKey())
+	if err := r.recordCreatedPeerInInstanceLocked(inst, settings.Address, settings.Name, tree); err != nil {
+		delete(created, normAddr)
+		delete(r.createdPeerMetaLocked(inst), normAddr)
+		r.dropPeerInInstanceLocked(inst, settings.PeerKey())
 		if r.deliveryPublished {
 			r.publishDeliveryGraphLocked()
 		}
 		r.mu.Unlock()
 		return err
 	}
-	addedPeer := r.peers[settings.PeerKey()]
+	addedPeer := pm[settings.PeerKey()]
 	r.mu.Unlock()
 
 	r.reconcileRunningDisseminationOwners(addedPeer)
@@ -757,6 +816,11 @@ func (r *Reactor) CreatedPeerBusPath(addr netip.Addr) (string, bool) {
 // CreateReactorFromTree (../config/loader_create.go) gives every reactor one,
 // whether its config came from a file or from stdin.
 func (r *Reactor) createdPeerSettings(addr netip.Addr, tree map[string]any) (*PeerSettings, error) {
+	return r.createdPeerSettingsInInstance("", addr, tree)
+}
+
+func (r *Reactor) createdPeerSettingsInInstance(instance string, addr netip.Addr, tree map[string]any) (*PeerSettings, error) {
+	inst := canonicalInstance(instance)
 	name := peerConfigNameFor(addr)
 	r.mu.RLock()
 	treeReloadFn := r.treeReloadFunc
@@ -766,7 +830,15 @@ func (r *Reactor) createdPeerSettings(addr netip.Addr, tree map[string]any) (*Pe
 	if treeReloadFn == nil {
 		return nil, fmt.Errorf("dynamic peer %s: this reactor holds no configuration pipeline to build it (SetTreeReloadFunc was never called): %w", addr, ErrIncompleteConfig)
 	}
-	settings, err := createdPeerFromRunning(treeReloadFn, running, name, tree)
+	var (
+		settings *PeerSettings
+		err      error
+	)
+	if inst == "" {
+		settings, err = createdPeerFromRunning(treeReloadFn, running, name, tree)
+	} else {
+		settings, err = createdPeerFromRunningInInstance(inst, treeReloadFn, running, name, tree)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("dynamic peer %s: %w", addr, err)
 	}
@@ -785,6 +857,7 @@ func (r *Reactor) createdPeerSettings(addr netip.Addr, tree map[string]any) (*Pe
 	// operation that names that entry finds this peer (runningPeerSettings,
 	// operation.go) and a file that later declares it compares equal by name.
 	settings.Name = name
+	settings.NetworkInstance = inst
 
 	// The test port override reaches a peer built HERE as well as one built by
 	// the config loader, which applies it in applyPortOverride
@@ -821,6 +894,25 @@ func createdPeerFromRunning(build TreeReloadFunc, running map[string]any, name s
 		}
 	}
 	return nil, fmt.Errorf("the configuration pipeline built no peer %s from its entry: %w", name, ErrIncompleteConfig)
+}
+
+// createdPeerFromRunningInInstance builds a dynamic peer for a named network
+// instance by projecting its network > instance > <instance> > bgp block into
+// the top-level bgp position of a cloned running tree so TreeReloadFunc runs
+// the full resolution, schema-default, and policy pipeline against it.
+func createdPeerFromRunningInInstance(instance string, build TreeReloadFunc, running map[string]any, name string, entry map[string]any) (*PeerSettings, error) {
+	synthetic := maps.Clone(running)
+	if synthetic == nil {
+		synthetic = make(map[string]any)
+	}
+	instBGP, _ := bgpSubtreeInConfigTree(running, instance)
+	synthetic[configRootNameBGP] = maps.Clone(instBGP)
+	settings, err := createdPeerFromRunning(build, synthetic, name, entry)
+	if err != nil {
+		return nil, err
+	}
+	settings.NetworkInstance = canonicalInstance(instance)
+	return settings, nil
 }
 
 // PortOverrideFromEnv answers the process-wide override for the port Ze dials.

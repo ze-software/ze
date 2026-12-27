@@ -50,6 +50,12 @@ func (r *Reactor) setGlobals(globals Globals) {
 	r.config.LocalAS = globals.LocalAS
 	r.config.DrainOnShutdownSec = globals.DrainOnShutdownSec
 	r.sharedRouterID.Store(uint32(globals.SharedRouterID))
+	if ic := r.instances[""]; ic != nil {
+		ic.RouterID = globals.RouterID
+		ic.LocalAS = globals.LocalAS
+		ic.DrainOnShutdownSec = globals.DrainOnShutdownSec
+		ic.SharedRouterID = globals.SharedRouterID
+	}
 	// The warning asks whether the sharing is intended, and Accept is the
 	// answer. A rollback does not raise it again: the peer's next OPEN does.
 	if globals.SharedRouterID == SharedRouterIDAccept {
@@ -57,13 +63,13 @@ func (r *Reactor) setGlobals(globals Globals) {
 			clearRouterIDShared(p.peerAddrLabel())
 		}
 	}
-	if globals.LocalAS != 0 {
-		ribpolicy.PublishLocalOriginAS(networkinstance.DefaultTableID, globals.LocalAS)
-	}
+	// Always publish (including 0 when local-as is cleared) so stale RPKI/RIB
+	// origin AS never lingers on the default table (AC-42).
+	ribpolicy.PublishLocalOriginAS(networkinstance.DefaultTableID, globals.LocalAS)
 	if r.rmetrics == nil {
 		return
 	}
-	r.rmetrics.setInfo(localRouterIDString(globals.RouterID), textbuf.StringUint(uint64(globals.LocalAS)))
+	r.rmetrics.setInfoForInstance("", localRouterIDString(globals.RouterID), textbuf.StringUint(uint64(globals.LocalAS)))
 }
 
 // sharedRouterIDPolicy returns the shared router-id policy in force. Safe for

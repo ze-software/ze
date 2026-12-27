@@ -20,6 +20,13 @@ import (
 // only for this destination's previously admitted forwards. It never queues a
 // marker into a successor's initial replay. Safe for concurrent use.
 func (a *reactorAPIAdapter) SendBoundRefresh(ctx context.Context, sel *selector.Selector, afi uint16, safi uint8, action rpc.SelectedRefreshAction, sender plugin.Sender) error {
+	return a.SendBoundRefreshInInstance(ctx, "", sel, afi, safi, action, sender)
+}
+
+// SendBoundRefreshInInstance is SendBoundRefresh scoped strictly to
+// networkInstance.
+func (a *reactorAPIAdapter) SendBoundRefreshInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, action rpc.SelectedRefreshAction, sender plugin.Sender) error {
+	inst := canonicalInstance(networkInstance)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -56,7 +63,7 @@ func (a *reactorAPIAdapter) SendBoundRefresh(ctx context.Context, sel *selector.
 		return errAdjOutSession // Open external action input.
 	}
 	a.r.mu.RLock()
-	peer, session, err := a.matchCapturedDestination(sel, sender)
+	peer, session, err := a.matchCapturedDestinationInInstance(inst, sel, sender)
 	a.r.mu.RUnlock()
 	if err != nil {
 		return err

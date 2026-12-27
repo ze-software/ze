@@ -136,8 +136,22 @@ func peerIsAt(s *PeerSettings, addr netip.Addr) bool {
 // One immutable listing and one key map keep the pass linear in peer count.
 // Settings and their configured PeerKeys are never rewritten.
 func (r *Reactor) validatePeerTransportsLocked(candidate *PeerSettings) error {
-	settings := make([]*PeerSettings, 0, len(r.peers)+1)
-	for _, peer := range r.peers {
+	if candidate != nil {
+		return r.validatePeerTransportsInInstanceLocked(canonicalInstance(candidate.NetworkInstance), candidate)
+	}
+	for _, inst := range r.activeInstancesLocked() {
+		if err := r.validatePeerTransportsInInstanceLocked(inst, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Reactor) validatePeerTransportsInInstanceLocked(instance string, candidate *PeerSettings) error {
+	inst := canonicalInstance(instance)
+	pm := r.peerMapLocked(inst)
+	settings := make([]*PeerSettings, 0, len(pm)+1)
+	for _, peer := range pm {
 		settings = append(settings, peer.Settings())
 	}
 	if candidate != nil {
@@ -291,11 +305,17 @@ func transportZoneIndex(zone string, interfaces []net.Interface) (int, bool) {
 // An address event or a reload may spell its interface differently. The caller
 // MUST hold r.mu; a returned key MUST be used to remove or replace that entry.
 func (r *Reactor) listenerForAddressPort(addr netip.Addr, port int) (string, *Listener, bool) {
+	return r.listenerForAddressPortInInstance("", addr, port)
+}
+
+func (r *Reactor) listenerForAddressPortInInstance(instance string, addr netip.Addr, port int) (string, *Listener, bool) {
+	inst := canonicalInstance(instance)
+	lmap := r.listenerMapLocked(inst)
 	key := net.JoinHostPort(addr.String(), strconv.Itoa(port))
-	if listener, found := r.listeners[key]; found {
+	if listener, found := lmap[key]; found {
 		return key, listener, true
 	}
-	for key, listener := range r.listeners {
+	for key, listener := range lmap {
 		binding := newListenerBinding(netip.Addr{}, port, listener)
 		if !binding.bound.IsValid() {
 			// Simulation listeners may have no TCP endpoint. Their exact
@@ -368,7 +388,11 @@ func (binding listenerBinding) withStoredDeclaration(key string) listenerBinding
 // listenerBindingForAddressPort keeps the observed socket when runtime lookup
 // established one. The caller MUST hold r.mu until the binding is no longer used.
 func (r *Reactor) listenerBindingForAddressPort(addr netip.Addr, port int) listenerBinding {
-	key, listener, found := r.listenerForAddressPort(addr, port)
+	return r.listenerBindingForAddressPortInInstance("", addr, port)
+}
+
+func (r *Reactor) listenerBindingForAddressPortInInstance(instance string, addr netip.Addr, port int) listenerBinding {
+	key, listener, found := r.listenerForAddressPortInInstance(instance, addr, port)
 	if !found {
 		return newListenerBinding(addr, port, nil)
 	}

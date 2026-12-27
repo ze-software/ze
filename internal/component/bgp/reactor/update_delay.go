@@ -702,6 +702,26 @@ func (r *Reactor) UpdateDelayStatus() plugin.UpdateDelayStatus {
 	return r.updateDelay.report(settings)
 }
 
+// UpdateDelayStatusInInstance reports the startup convergence hold scoped to
+// networkInstance ("" or "default" = default instance).
+func (r *Reactor) UpdateDelayStatusInInstance(networkInstance string) plugin.UpdateDelayStatus {
+	inst := canonicalInstance(networkInstance)
+	if inst == "" {
+		return r.UpdateDelayStatus()
+	}
+	r.mu.RLock()
+	ic := r.instances[inst]
+	var settings UpdateDelay
+	if ic != nil {
+		settings = ic.UpdateDelay
+	}
+	r.mu.RUnlock()
+	if ic == nil {
+		return (&updateDelayHold{}).report(UpdateDelay{})
+	}
+	return ic.updateDelay.report(settings)
+}
+
 // report renders the hold's state. settings is passed in rather than read from
 // h, because an unarmed hold has none: a daemon that has parsed the leaves and
 // not yet started its peers must still print what it will do.

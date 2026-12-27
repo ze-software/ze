@@ -16,9 +16,10 @@ Primary design document for the BGP engine subsystem (`internal/component/bgp`),
 
 ### Reactor, Peer Lifecycle, and FSM
 
-`Reactor` manages BGP peer sessions, listener and outbound dialing, the session read/write loops, the recent-UPDATE cache (`msg-id`), and callbacks into the plugin event dispatcher. Peers start only after all plugin phases finish. A peer whose import filter still lacks its data, such as an IRR prefix list, waits for that data before its session comes up ([the wait for a filter's data](../behavior/peer-lifecycle.md#the-wait-for-a-filters-data)). Each peer runs an RFC 4271 Section 8 `FSM` tracking state transitions, hold/keepalive/connect-retry timers, passive mode, graceful drain, and BFD strict gating. See [../behavior/fsm.md](../behavior/fsm.md) and `ai/digests/bgp-reactor.md`.
+A single multi-VRF `Reactor` manages BGP peer sessions, listeners, outbound dialing, session read/write loops, the recent-UPDATE cache (`msg-id`), shared kernel address and neighbor watches, and callbacks into the plugin event dispatcher across `default` and every configured named network instance. Peers and listeners are keyed by `(network-instance, address)` (`peerKey`, `listenerKey`), with per-instance `instanceBGPConfig` (`router-id`, `local-as`, timers, dynamic groups, and GR deadlines), VRF-bound `vrffollow` listeners and dialers (`SO_BINDTODEVICE`), per-instance GTSM publisher slices, and `network_instance`-labeled metrics. Peers start only after all plugin phases finish. A peer whose import filter still lacks its data, such as an IRR prefix list, waits for that data before its session comes up ([the wait for a filter's data](../behavior/peer-lifecycle.md#the-wait-for-a-filters-data)). Each peer runs an RFC 4271 Section 8 `FSM` tracking state transitions, hold/keepalive/connect-retry timers, passive mode, graceful drain, and BFD strict gating. See [../behavior/fsm.md](../behavior/fsm.md) and `ai/digests/bgp-reactor.md`.
 
 <!-- source: internal/component/bgp/reactor/reactor.go -- Reactor, New, Reactor.Start -->
+<!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig, peerKey, listenerKey -->
 <!-- source: internal/component/bgp/fsm/fsm.go -- FSM, New, StateCallback -->
 
 ### Zero-Copy Wire Path (`wireu`, `EncodingContext`, `message`)
@@ -53,7 +54,14 @@ Forwarding compares the source and destination `EncodingContext` values via thei
 
 `internal/component/bgp/plugin/register.go` registers the BGP component, its YANG configuration/API modules, and coordinator lifecycle hooks. `server.EventDispatcher` fans peer state changes and wire messages out to plugins over EventBus and DirectBridge, and invokes registered plugin codecs (in-process `InProcess*` hooks or external RPC). New families, capabilities, attributes, and filters register from their own `init()` rather than editing central switches. See [../api/architecture.md](../api/architecture.md) and [../api/process-protocol.md](../api/process-protocol.md).
 
-For multi-VRF Option B2 plumbing (`4e-1`), `importobserve.Session` carries `NetworkInstance`, `bgp/server` keys its per-event `formatCache` (`fmtCache` via `instanceFormatCacheKey` and `peerForFormatting`) and `updateEnvelopeCache` on `(encoding, format, omitInstance)` (8 slots) so VRF-aware plugins receive `"network-instance":"<vrf>"` / `network-instance <vrf>` while `default` and VRF-pinned external endpoints (`omitInstance = true`) stay byte-identical, and `ze-bgp-conf.yang` shares `grouping bgp-instance-config` between top-level `bgp` and `/network/instance/*/bgp`. Live multi-VRF BGP sessions in the reactor land in `4e-2+`.
+Under Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), each built-in VRF-capable BGP plugin runs as **one VRF-aware process** serving `default` and all named network instances from `bgp` and `network/instance/*/bgp` sections:
+
+- **`bgp-rib`** (`ribPlugin`) holds one `RIBManager` per configured instance (bound to `locrib.Table(tableID)` and `routeinstall.NewForTable(tableID)`) over shared `attrpool` shards and one compaction scheduler, positioning `bgp-rib` for in-memory RFC 4364 L3VPN and EVPN Route-Target import/export.
+- **`bgp-rpki`** (`rPKIPlugin`) shares one `ROACache`, one `aSPACache`, and one default-instance RTR session group across all VRFs while isolating per-instance trackers, retention verdicts, delivered updates, and peer actions in `rpkiInstanceState`.
+- **`bgp-filter-irr`** (`irrPlugin`) shares one compiled `datasets` cache, one `storeReader`, and one `statestore` key (`meta/irr-interest/bgp-filter-irr`) across all VRFs while keeping per-instance policies, commit windows, members, re-admission state, and peer waits in `irrInstanceState`.
+- **`bgp-adj-rib-in`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-community`, `bgp-filter-path-asn`, `bgp-filter-family`, `bgp-rpki-decorator`, `bgp-aigp`, and capability plugins (`bgp-hostname`, `bgp-softver`, `bgp-llnh`, `bgp-route-refresh`)** each isolate state by instance inside one process. Default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`) and non-unicast families remain default-instance-only and are refused by name inside a VRF.
+
+Across the boundary, `importobserve.Session` carries `NetworkInstance`, `bgp/server` keys its per-event `formatCache` (`fmtCache` through `instanceFormatCacheKey` and `peerForFormatting`) and `updateEnvelopeCache` on `(encoding, format, omitInstance)` (8 slots) so VRF-aware plugins receive `"network-instance":"<vrf>"` / `network-instance <vrf>` while `default` and VRF-pinned external endpoints (`omitInstance = true`) stay byte-identical, and `ze-bgp-conf.yang` shares `grouping bgp-instance-config` between top-level `bgp` and `/network/instance/*/bgp`.
 
 <!-- source: internal/component/bgp/plugin/register.go -- init, runBGPEngine, parseBGPSection -->
 <!-- source: internal/component/bgp/server/event_dispatcher.go -- EventDispatcher, NewEventDispatcher -->
@@ -61,6 +69,10 @@ For multi-VRF Option B2 plumbing (`4e-1`), `importobserve.Session` carries `Netw
 <!-- source: internal/component/bgp/server/event_update_receipt.go -- updateEnvelopeCache -->
 <!-- source: internal/component/bgp/importobserve/receive.go -- Session -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
+<!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- ribPlugin -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_instance.go -- rpkiInstanceState -->
+<!-- source: internal/component/bgp/plugins/filter_irr/instance.go -- irrInstanceState -->
+<!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks -->
 
 ## Load-Bearing Wire and Filter Invariants
 

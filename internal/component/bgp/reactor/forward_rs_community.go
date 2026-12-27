@@ -29,16 +29,21 @@ type rsCommunityEdits struct {
 // Telemetry can be off, so a reactor with no registry (rmetrics nil) counts
 // nothing: counting never changes what the client is written.
 func (r *Reactor) recordRSCommunityEdits(edits rsCommunityEdits) {
+	r.recordRSCommunityEditsInInstance("", edits)
+}
+
+func (r *Reactor) recordRSCommunityEditsInInstance(instance string, edits rsCommunityEdits) {
 	if r == nil {
 		return
 	}
 	if r.rmetrics == nil {
 		return
 	}
+	instLabel := metricInstanceLabel(instance)
 	if edits.prepended {
-		r.rmetrics.rsPrependApplied.Inc()
+		r.rmetrics.rsPrependApplied.With(instLabel).Inc()
 	}
 	if edits.largeStrippedValues > 0 {
-		r.rmetrics.rsLargeControlStripped.Add(float64(edits.largeStrippedValues))
+		r.rmetrics.rsLargeControlStripped.With(instLabel).Add(float64(edits.largeStrippedValues))
 	}
 }

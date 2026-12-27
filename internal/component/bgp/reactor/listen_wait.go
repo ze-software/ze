@@ -21,10 +21,30 @@ import (
 // because the registry behind it is a one-shot slot.
 var addressOwed = network.AddressOwed
 
+// addressOwedInInstance is the instance-scoped question whether interfaces in
+// instance still owe an address. For the default instance ("") it delegates to
+// addressOwed so existing default-instance tests keep working.
+var addressOwedInInstance = func(instance string, addr netip.Addr) bool {
+	if canonicalInstance(instance) == "" {
+		return addressOwed(addr)
+	}
+	return network.AddressOwedInInstance(instance, addr)
+}
+
 // addressInDetection is the question whether an address is in duplicate address
 // detection. It is network.AddressInDetection; a test replaces it and restores
 // it in t.Cleanup.
 var addressInDetection = network.AddressInDetection
+
+// addressInDetectionInInstance is the instance-scoped question whether an
+// address in instance is in duplicate address detection. For the default
+// instance ("") it delegates to addressInDetection.
+var addressInDetectionInInstance = func(instance string, addr netip.Addr) (bool, error) {
+	if canonicalInstance(instance) == "" {
+		return addressInDetection(addr)
+	}
+	return network.AddressInDetectionInInstance(instance, addr)
+}
 
 // listenerWait is what a listener waits for. The zero value is nothing: the
 // refusal of its bind stands.
@@ -56,19 +76,20 @@ func (w listenerWait) message() string {
 	return ""
 }
 
-// listenerWaitFor answers what a listener on addr waits for, once the kernel
-// said that no device holds addr (EADDRNOTAVAIL). No other refusal may wait. An
-// address that is neither owed nor in detection is a mistake of the
-// configuration, so its refusal stands.
-func listenerWaitFor(addr netip.Addr) listenerWait {
-	if addressOwed(addr) {
+// listenerWaitForInInstance answers what a listener on addr in instance waits
+// for, once the kernel said that no device holds addr (EADDRNOTAVAIL). No other
+// refusal may wait. An address that is neither owed nor in detection in
+// instance is a mistake of the configuration, so its refusal stands.
+func listenerWaitForInInstance(instance string, addr netip.Addr) listenerWait {
+	inst := canonicalInstance(instance)
+	if addressOwedInInstance(inst, addr) {
 		return listenerWaitOwed
 	}
-	detecting, err := addressInDetection(addr)
-	// refuse-by-default: guards startListenerForAddressPort -- an address table that cannot be read shows no detection, so the refusal stands
+	detecting, err := addressInDetectionInInstance(inst, addr)
+	// refuse-by-default: guards startListenerForAddressPortInInstance -- an address table that cannot be read shows no detection, so the refusal stands
 	if err != nil {
 		reactorLogger().Warn("cannot tell whether a BGP listen address is in duplicate address detection, so its listener does not wait",
-			"code", codeDoctorBGPAddressReadFailed, "address", addr, "error", err, "fix", "ze show interface | summary")
+			"code", codeDoctorBGPAddressReadFailed, "network-instance", metricInstanceLabel(inst), "address", addr, "error", err, "fix", "ze show interface | summary")
 		return listenerWaitNone
 	}
 	if detecting {
@@ -77,25 +98,22 @@ func listenerWaitFor(addr netip.Addr) listenerWait {
 	return listenerWaitNone
 }
 
-// awaitAddressLocked records the listener on addr:port, whose bind answered
-// refusal, as one that waits, and hands the address to addressWatchWorker. The
-// worker owns what the watch has acted on (addressSync.applied), so nothing
-// here edits it.
-//
-// Only a wait that is new wakes the worker. The worker itself tries a waiting
-// listener again on each read, and a wake from there would have no end.
-// Caller MUST hold r.mu for writing.
-func (r *Reactor) awaitAddressLocked(addr netip.Addr, port int, refusal *opererr.Error, wait listenerWait) {
+// awaitAddressInInstanceLocked records the listener on addr:port in instance,
+// whose bind answered refusal, as one that waits, and hands the address to
+// addressWatchWorker. Caller MUST hold r.mu for writing.
+func (r *Reactor) awaitAddressInInstanceLocked(instance string, addr netip.Addr, port int, refusal *opererr.Error, wait listenerWait) {
+	inst := canonicalInstance(instance)
 	failure := listenerDoctorFailure(refusal)
 	failure.cause += " " + wait.message()
 	failure.waits = true
-	waited := r.listenerWaitsLocked(addr, port)
-	r.recordBindFailureLocked(addr, port, failure)
+	waited := r.listenerWaitsInInstanceLocked(inst, addr, port)
+	r.recordBindFailureInInstanceLocked(inst, addr, port, failure)
 	if waited {
 		return
 	}
 	reactorLogger().Warn("bgp listener waits for its address",
-		"code", codeDoctorBGPListenerDown, "address", addr, "port", port,
+		"code", codeDoctorBGPListenerDown, "network-instance", metricInstanceLabel(inst),
+		"address", addr, "port", port,
 		"why", wait.message(), "error", refusal.Unwrap(), "fix", failure.fix)
 	select {
 	case r.addressAwaited <- struct{}{}:
@@ -104,22 +122,15 @@ func (r *Reactor) awaitAddressLocked(addr netip.Addr, port int, refusal *opererr
 	}
 }
 
-// waitGoesOnLocked reports whether the listener on addr:port waits already and
-// refused, the answer to its bind, still says that no device holds the address.
-// The record then stays as it is: the claimant that waits was accepted, and the
-// record says what a wait that does not end means.
-// Caller MUST hold r.mu (read or write).
-func (r *Reactor) waitGoesOnLocked(addr netip.Addr, port int, refused error) bool {
+func (r *Reactor) waitGoesOnInInstanceLocked(instance string, addr netip.Addr, port int, refused error) bool {
 	if !errors.Is(refused, syscall.EADDRNOTAVAIL) {
 		return false
 	}
-	return r.listenerWaitsLocked(addr, port)
+	return r.listenerWaitsInInstanceLocked(instance, addr, port)
 }
 
-// listenerWaitsLocked reports whether the listener on addr:port is recorded as
-// one that waits for its address. Caller MUST hold r.mu (read or write).
-func (r *Reactor) listenerWaitsLocked(addr netip.Addr, port int) bool {
-	for spec, failure := range r.bindFailures {
+func (r *Reactor) listenerWaitsInInstanceLocked(instance string, addr netip.Addr, port int) bool {
+	for spec, failure := range r.bindFailuresLocked(instance) {
 		if !failure.waits {
 			continue
 		}
@@ -133,32 +144,51 @@ func (r *Reactor) listenerWaitsLocked(addr netip.Addr, port int) bool {
 	return false
 }
 
-// recordBindFailureLocked keeps failure for each configured endpoint that
-// addr:port serves. Caller MUST hold r.mu for writing.
-func (r *Reactor) recordBindFailureLocked(addr netip.Addr, port int, failure listenerFailure) {
-	if r.bindFailures == nil {
-		r.bindFailures = make(map[listenerSpec]listenerFailure)
+func (r *Reactor) recordBindFailureInInstanceLocked(instance string, addr netip.Addr, port int, failure listenerFailure) {
+	inst := canonicalInstance(instance)
+	failures := r.bindFailuresLocked(inst)
+	if failures == nil {
+		failures = make(map[listenerSpec]listenerFailure)
+		r.setBindFailuresLocked(inst, failures)
 	}
-	for _, spec := range r.listenerSpecs() {
+	for _, spec := range r.listenerSpecsInInstance(inst) {
 		if spec.port != port {
 			continue
 		}
 		if sameTransportAddress(spec.addr, addr) {
-			r.bindFailures[spec] = failure
+			failures[spec] = failure
 		}
 	}
 }
 
-// awaitedAddresses answers the address of each listener that waits, as the
-// configuration spells it. MUST be called without r.mu held.
+// awaitedAddresses answers the address of each default-instance listener that
+// waits, as the configuration spells it. MUST be called without r.mu held.
 func (r *Reactor) awaitedAddresses() map[netip.Addr]struct{} {
+	byInst := r.awaitedAddressesByInstance()
+	if m := byInst[""]; m != nil {
+		return m
+	}
+	return make(map[netip.Addr]struct{})
+}
+
+// awaitedAddressesByInstance answers, per canonical instance, the address of
+// each listener that waits for its address. MUST be called without r.mu held.
+func (r *Reactor) awaitedAddressesByInstance() map[string]map[netip.Addr]struct{} {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	awaited := make(map[netip.Addr]struct{})
-	for spec, failure := range r.bindFailures {
-		if failure.waits {
-			awaited[spec.addr] = struct{}{}
+	out := make(map[string]map[netip.Addr]struct{})
+	for _, inst := range r.activeInstancesLocked() {
+		for spec, failure := range r.bindFailuresLocked(inst) {
+			if !failure.waits {
+				continue
+			}
+			m := out[inst]
+			if m == nil {
+				m = make(map[netip.Addr]struct{})
+				out[inst] = m
+			}
+			m[spec.addr] = struct{}{}
 		}
 	}
-	return awaited
+	return out
 }

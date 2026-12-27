@@ -48,10 +48,16 @@ type refreshTarget struct {
 // callback of a write reads r.mu too (notifyOneMessage), so a writer queued
 // between the two reads would block the sender on itself for good.
 func (a *reactorAPIAdapter) chooseRefreshTargets(sel *selector.Selector, sender plugin.Sender) ([]refreshTarget, error) {
+	return a.chooseRefreshTargetsInInstance("", sel, sender)
+}
+
+// chooseRefreshTargetsInInstance resolves sel strictly within instance to the
+// peers sender may refresh.
+func (a *reactorAPIAdapter) chooseRefreshTargetsInInstance(instance string, sel *selector.Selector, sender plugin.Sender) ([]refreshTarget, error) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
 
-	peers, err := a.getMatchingPeersSel(sel, refreshOrigin(sender))
+	peers, err := a.getMatchingPeersSelInInstance(instance, sel, refreshOrigin(sender))
 	if err != nil {
 		return nil, err
 	}

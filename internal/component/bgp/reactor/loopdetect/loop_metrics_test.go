@@ -39,7 +39,7 @@ func TestASPathLoopMetricIncrements(t *testing.T) {
 	assert.False(t, accept(ibgpPeer(), body), "AS loop must be rejected")
 
 	out := scrapeLoopMetrics(t, reg)
-	assert.Contains(t, out, `ze_bgp_as_path_loop_detected_total{peer="192.0.2.1"} 1`,
+	assert.Contains(t, out, `ze_bgp_as_path_loop_detected_total{network_instance="default",peer="192.0.2.1"} 1`,
 		"AS-path loop must increment the per-peer counter")
 }
 

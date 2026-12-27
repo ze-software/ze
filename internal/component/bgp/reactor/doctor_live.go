@@ -24,16 +24,15 @@ type listenerFailure struct {
 
 type watchRefreshFailure struct{ cause error }
 
-// pruneBindFailures drops a bind refusal when the last claimant goes away.
-// The caller holds r.mu, immediately after changing the peer or group set.
-func (r *Reactor) pruneBindFailures() {
-	if len(r.bindFailures) == 0 {
+func (r *Reactor) pruneBindFailuresInInstance(instance string) {
+	failures := r.bindFailuresLocked(instance)
+	if len(failures) == 0 {
 		return
 	}
-	wanted := r.listenerSpecs()
-	for spec := range r.bindFailures {
+	wanted := r.listenerSpecsInInstance(instance)
+	for spec := range failures {
 		if !slices.Contains(wanted, spec) {
-			delete(r.bindFailures, spec)
+			delete(failures, spec)
 		}
 	}
 }
@@ -47,22 +46,33 @@ func liveDiagnostic(code string, severity diagnostic.Severity, message, fix stri
 func (r *Reactor) liveReactorFindings() []diagnostic.Diagnostic {
 	rows := r.pluginReadinessFindings()
 	if r.listenersStarted && r.listener == nil {
-		for _, spec := range r.listenerSpecs() {
-			if _, listener, exists := r.listenerForAddressPort(spec.addr, spec.port); exists && listener.Running() {
+		for _, spec := range r.allListenerSpecsLocked() {
+			if _, listener, exists := r.listenerForAddressPortInInstance(spec.instance, spec.addr, spec.port); exists && listener.Running() {
 				continue
 			}
 			endpoint := net.JoinHostPort(spec.addr.String(), strconv.Itoa(spec.port))
-			failure := r.bindFailures[spec]
+			lspec := listenerSpec{addr: spec.addr, port: spec.port}
+			failure := r.bindFailuresLocked(spec.instance)[lspec]
 			if failure.cause == "" {
-				failure = listenerFailure{
-					cause: "No listener accepts connections on " + endpoint +
-						". Check that this address is assigned to a local interface. On the host, run ip address show to " + spec.addr.WithZone("").String() + ".",
-					fix: "ze show interface",
+				if spec.instance == "" {
+					failure = listenerFailure{
+						cause: "No listener accepts connections on " + endpoint +
+							". Check that this address is assigned to a local interface. On the host, run ip address show to " + spec.addr.WithZone("").String() + ".",
+						fix: "ze show interface",
+					}
+				} else {
+					failure = listenerFailure{
+						cause: "No listener accepts connections on " + endpoint + " in network instance " + spec.instance +
+							". Check that this address is assigned to an interface in network instance " + spec.instance +
+							". On the host, run ip address show vrf " + r.instanceVRFDeviceLocked(spec.instance) + " to " + spec.addr.WithZone("").String() + ".",
+						fix: "ze show network instance " + spec.instance,
+					}
 				}
 			}
 			rows = append(rows, liveDiagnostic(codeDoctorBGPListenerDown, diagnostic.SeverityError, failure.cause, failure.fix))
 		}
 	}
+	rows = append(rows, r.vrfListenerWaitFindings()...)
 	if watch := r.addressWatch.Load(); watch != nil && watch.status == neighborWatchStopped {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPAddressWatchStopped, diagnostic.SeverityWarning,
 			"Interface address changes are no longer delivered to BGP listeners: "+watch.err.Error()+". "+addressWatchRemedy(watch.err), addressWatchFix(watch.err)))
@@ -75,11 +85,12 @@ func (r *Reactor) liveReactorFindings() []diagnostic.Diagnostic {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPAddressReadFailed, diagnostic.SeverityWarning,
 			"BGP could not refresh listener addresses from the kernel: "+failure.cause.Error(), "ze show interface | summary"))
 	}
-	if failure := r.linkScopeFailure.Load(); failure != nil && len(r.peers) != 0 {
+	totalPeers := r.totalPeerCountLocked()
+	if failure := r.linkScopeFailure.Load(); failure != nil && totalPeers != 0 {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPAddressReadFailed, diagnostic.SeverityWarning,
 			"BGP could not refresh peer next-hop addresses from the kernel: "+failure.cause.Error(), "ze show interface | summary"))
 	}
-	if failure := r.neighborRefreshFailure.Load(); failure != nil && len(r.peers) != 0 {
+	if failure := r.neighborRefreshFailure.Load(); failure != nil && totalPeers != 0 {
 		rows = append(rows, liveDiagnostic(codeDoctorBGPNeighborWatchStopped, diagnostic.SeverityWarning,
 			"The last refresh of BGP peer neighbor tables failed: "+failure.cause.Error()+". "+NeighborTableFix(failure.cause), "ze show neighbor | limit family ipv6"))
 	}
@@ -168,7 +179,7 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 	}
 	if session != nil {
 		if !session.tearingDown.Load() {
-			request := "request peer " + p.addrString
+			request := "request " + operatorInstancePrefix(settings.NetworkInstance) + "peer " + p.addrString
 			if session.bindingRestartRefused.Load() {
 				rows = append(rows, liveDiagnostic(codeDoctorBGPTeardownNotQueued, diagnostic.SeverityError,
 					"BGP peer "+p.addrString+" could not queue a session restart to catch up newly attached processes. The newly attached processes may lack routes received before their attachment. Retry the restart when the queue drains.", request+" teardown 6"))
@@ -248,7 +259,7 @@ func (p *Peer) prefixHoldFinding(settings *PeerSettings, hold *prefixLimitError)
 	if hold.Family == "" {
 		return liveDiagnostic(codeDoctorBGPPrefixHold, diagnostic.SeverityError,
 			"BGP peer "+p.addrString+" is held down after exceeding a prefix limit. The session did not record which family exceeded its maximum.",
-			peerShowFix(p.addrString))
+			peerShowFixInInstance(settings.NetworkInstance, p.addrString))
 	}
 	var message textbuf.Buffer
 	message.Str("BGP peer ").Str(p.addrString).Str(" is held down after ").Str(hold.Family).

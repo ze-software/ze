@@ -201,50 +201,59 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	snapshot := doctorSnapshot{peers: make([]peerDoctorSnapshot, 0, len(r.peers))}
-	for _, group := range r.dynamicGroups {
-		if last := group.Refusals.last.Load(); last != nil {
-			var message textbuf.Buffer
-			snapshot.groups = append(snapshot.groups, diagnostic.Diagnostic{
-				Code: CodeDoctorBGPDynamicPeerRefused, Severity: diagnostic.SeverityError,
-				Message: message.Str("BGP group ").Str(group.GroupName).Str(" refused ").
-					Uint(group.Refusals.Count()).Str(" incoming connections. Last refusal at ").
-					Str(last.at.UTC().Format(time.RFC3339)).Str(": ").Str(last.cause).String(),
-				Fix: last.fix,
-			})
+	snapshot := doctorSnapshot{peers: make([]peerDoctorSnapshot, 0, r.totalPeerCountLocked())}
+	for _, inst := range r.activeInstancesLocked() {
+		instPrefix := operatorInstancePrefix(inst)
+		for _, group := range r.dynamicGroupsLocked(inst) {
+			if last := group.Refusals.last.Load(); last != nil {
+				var message textbuf.Buffer
+				snapshot.groups = append(snapshot.groups, diagnostic.Diagnostic{
+					Code: CodeDoctorBGPDynamicPeerRefused, Severity: diagnostic.SeverityError,
+					Message: message.Str(instPrefix).Str("BGP group ").Str(group.GroupName).Str(" refused ").
+						Uint(group.Refusals.Count()).Str(" incoming connections. Last refusal at ").
+						Str(last.at.UTC().Format(time.RFC3339)).Str(": ").Str(last.cause).String(),
+					Fix: last.fix,
+				})
+			}
 		}
 	}
-	for key, peer := range r.peers {
+	r.forEachPeerLocked(func(k peerKey, peer *Peer) {
 		status := peer.doctorSnapshot()
-		if row, ok := r.fwdPool.forwardCongestionFinding(key, peer); ok {
+		if row, ok := r.fwdPool.forwardCongestionFinding(k.addr, peer); ok {
 			status.runtimeFindings = append(status.runtimeFindings, row)
 		}
 		snapshot.peers = append(snapshot.peers, status)
-	}
+	})
 	slices.SortFunc(snapshot.peers, func(a, b peerDoctorSnapshot) int {
-		return strings.Compare(a.address, b.address)
+		if cmp := strings.Compare(a.address, b.address); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.owner, b.owner)
 	})
 
 	if r.peerStartRefusal != nil {
-		addressCount := make(map[netip.Addr]int, len(r.peers))
-		for key := range r.peers {
-			addressCount[key.Addr()]++
-		}
-		held := make(map[netip.AddrPort]*Peer)
-		for key, peer := range r.peers {
+		addressCount := make(map[netip.Addr]int, r.totalPeerCountLocked())
+		r.forEachPeerLocked(func(k peerKey, _ *Peer) {
+			addressCount[k.addr.Addr()]++
+		})
+		held := make(map[peerKey]*Peer)
+		r.forEachPeerLocked(func(k peerKey, peer *Peer) {
 			if !peer.releasedAfterRefusal {
-				held[key] = peer
+				held[k] = peer
 				label := peer.addrString
-				if addressCount[key.Addr()] > 1 {
-					label = key.String()
+				if addressCount[k.addr.Addr()] > 1 {
+					label = k.addr.String()
+				}
+				if k.instance != "" {
+					label = k.instance + "/" + label
 				}
 				snapshot.peerStart.heldPeers = append(snapshot.peerStart.heldPeers, label)
 			}
-		}
+		})
 		slices.Sort(snapshot.peerStart.heldPeers)
 		snapshot.peerStart.refused = len(held) != 0
 		snapshot.peerStart.fix = peerStartCommitFix
-		if current := r.validatePeerFamilies(held); current != nil {
+		if current := r.validatePeerFamiliesByKey(held); current != nil {
 			snapshot.peerStart.peer = current.address.String()
 			snapshot.peerStart.family = current.family
 			snapshot.peerStart.fix = current.fix()
@@ -261,10 +270,14 @@ func (r *Reactor) doctorSnapshot() doctorSnapshot {
 		snapshot.listeners = append(snapshot.listeners,
 			listenerSnapshot{endpoint: r.config.ListenAddr, running: r.listener.Running()})
 	}
-	for endpoint, listener := range r.listeners {
+	r.forEachListenerLocked(func(k listenerKey, listener *Listener) {
+		endpoint := k.addr
+		if k.instance != "" {
+			endpoint += " (" + k.instance + ")"
+		}
 		snapshot.listeners = append(snapshot.listeners,
 			listenerSnapshot{endpoint: endpoint, running: listener.Running()})
-	}
+	})
 	slices.SortFunc(snapshot.listeners, func(a, b listenerSnapshot) int {
 		return strings.Compare(a.endpoint, b.endpoint)
 	})

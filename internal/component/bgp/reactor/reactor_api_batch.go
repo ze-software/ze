@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -694,8 +695,9 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	}
 	batch.NextHop = replayInputNextHop(&batch)
 	batch.Wire = replayInputWire(&batch)
+	inst := canonicalInstance(command.InstanceFromContext(ctx))
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender), permissionRoutes{routes: len(batch.NLRIs)})
+	peers, permErr := a.getMatchingPeersSelInInstance(inst, sel, announceOrigin(sender), permissionRoutes{routes: len(batch.NLRIs)})
 	if batch.DestinationOwner != 0 {
 		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != batch.DestinationOwner })
 	}
@@ -703,7 +705,7 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	var initialGeneration uint64
 	var initialState PeerState
 	if batch.InitialReplay != 0 && !batch.InitialLocal && batch.InitialSourceOwner != 0 {
-		for _, peer := range a.r.peers {
+		for _, peer := range a.r.peerMapLocked(inst) {
 			if peer.sourceOwner == batch.InitialSourceOwner && peer.addrString == batch.InitialSourcePeer {
 				initialSource = peer
 				initialGeneration = peer.forwardGeneration.Load()
@@ -1683,8 +1685,9 @@ func (a *reactorAPIAdapter) withdrawNLRIBatch(ctx context.Context, sel *selector
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	inst := canonicalInstance(command.InstanceFromContext(ctx))
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender), permissionRoutes{routes: len(batch.NLRIs)})
+	peers, permErr := a.getMatchingPeersSelInInstance(inst, sel, announceOrigin(sender), permissionRoutes{routes: len(batch.NLRIs)})
 	if batch.DestinationOwner != 0 {
 		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != batch.DestinationOwner })
 	}
@@ -3482,11 +3485,12 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseAttempt(ctx context.Context, tar
 	// and the destination peer's LLGR capability; it writes into mods.
 	body := fwdPackUpdateBody(update)
 	dest := filterapi.PeerFilterInfo{
-		PeerOwner:    peer.sourceOwner,
-		ConnectionID: connectionIDOf(target.session),
-		Address:      peer.Settings().Address,
-		PeerAS:       peer.PeerAS(), // guarded: dest may be a dynamic peer still resolving its ASN
-		LocalAS:      facts.prepend.primary,
+		NetworkInstance: canonicalInstance(peer.Settings().NetworkInstance),
+		PeerOwner:       peer.sourceOwner,
+		ConnectionID:    connectionIDOf(target.session),
+		Address:         peer.Settings().Address,
+		PeerAS:          peer.PeerAS(), // guarded: dest may be a dynamic peer still resolving its ASN
+		LocalAS:         facts.prepend.primary,
 		// Name/GroupName complete the destination identity. The other six
 		// PeerFilterInfo fills in this package carry them
 		// (reactor_api_forward.go, reactor_api_forward_batch.go,

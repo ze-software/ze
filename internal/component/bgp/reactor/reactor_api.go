@@ -17,13 +17,12 @@ import (
 	"strings"
 	"time"
 
-	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
-
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
+	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
@@ -104,6 +103,7 @@ func (o *apiStateObserver) OnPeerClosed(peer *Peer, closed sessionClose) {
 	// its AS, and the settings can hold the one of the session before it.
 	peerAS := peer.peerASOn(peer.currentSession())
 	peerInfo := plugin.PeerInfo{
+		NetworkInstance: canonicalInstance(s.NetworkInstance),
 		PeerOwner:       peer.sourceOwner,
 		Address:         s.Address,
 		LocalAddress:    s.LocalAddress,
@@ -171,21 +171,53 @@ func (a *reactorAPIAdapter) Peers() []plugin.PeerInfo {
 	if pool := a.r.fwdPool; pool != nil {
 		for i, key := range peerKeys {
 			info := &result[i]
-			info.OutgoingQueueWorkItems, info.OutgoingBufferBytes, info.OutgoingQueueMeasured = pool.outboundSnapshot(key)
+			info.OutgoingQueueWorkItems, info.OutgoingBufferBytes, info.OutgoingQueueMeasured = pool.outboundSnapshotForKey(key)
 			info.OutgoingBufferMeasured = true
 		}
 	}
 	return result
 }
 
-func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort) {
+func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []fwdKey) {
+	return a.peerSnapshotsFiltered(false, "")
+}
+
+func (a *reactorAPIAdapter) peerSnapshotsInInstance(instance string) ([]plugin.PeerInfo, []fwdKey) {
+	return a.peerSnapshotsFiltered(true, canonicalInstance(instance))
+}
+
+func (a *reactorAPIAdapter) peerSnapshotsFiltered(filterInstance bool, inst string) ([]plugin.PeerInfo, []fwdKey) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
 
-	peerKeys := slices.SortedFunc(maps.Keys(a.r.peers), netip.AddrPort.Compare)
-	result := make([]plugin.PeerInfo, 0, len(peerKeys))
-	for _, peerKey := range peerKeys {
-		p := a.r.peers[peerKey]
+	type peerEntry struct {
+		key  peerKey
+		peer *Peer
+	}
+	var entries []peerEntry
+	if filterInstance {
+		pm := a.r.peerMapLocked(inst)
+		entries = make([]peerEntry, 0, len(pm))
+		for addr, p := range pm {
+			entries = append(entries, peerEntry{key: peerKey{instance: inst, addr: addr}, peer: p})
+		}
+	} else {
+		entries = make([]peerEntry, 0, a.r.totalPeerCountLocked())
+		a.r.forEachPeerLocked(func(k peerKey, p *Peer) {
+			entries = append(entries, peerEntry{key: k, peer: p})
+		})
+	}
+	slices.SortFunc(entries, func(x, y peerEntry) int {
+		if cmp := strings.Compare(x.key.instance, y.key.instance); cmp != 0 {
+			return cmp
+		}
+		return x.key.addr.Compare(y.key.addr)
+	})
+	keys := make([]fwdKey, 0, len(entries))
+	result := make([]plugin.PeerInfo, 0, len(entries))
+	for _, entry := range entries {
+		p := entry.peer
+		keys = append(keys, fwdKey{instance: entry.key.instance, peerAddr: entry.key.addr})
 		s := p.Settings()
 		// PeerAS, the label, the filter chains and the prefix dates via the guarded
 		// accessors: this API snapshot runs on a command goroutine that can race a
@@ -221,6 +253,7 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 		reason, reasonDetail, nextRetry := p.stateReasonLocked(state, fsmState, bfdSubState, &stats)
 		p.mu.RUnlock()
 		info := plugin.PeerInfo{
+			NetworkInstance:      canonicalInstance(s.NetworkInstance),
 			PeerOwner:            p.sourceOwner,
 			Address:              s.Address,
 			LocalAddress:         local,
@@ -346,7 +379,7 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 		populateSessionFactsSnapshot(&info, s, session, neg)
 		result = append(result, info)
 	}
-	return result, peerKeys
+	return result, keys
 }
 
 // policyStatus reports both directions' effective policy from one p.mu
@@ -445,7 +478,13 @@ func policySessionOf(peerAS uint32, internal bool) policySession {
 // It writes to the sessions chosen at its start and holds no reactor lock
 // meanwhile (chooseRefreshTargets).
 func (a *reactorAPIAdapter) SoftClearPeer(sel *selector.Selector, sender plugin.Sender) ([]string, error) {
-	targets, err := a.chooseRefreshTargets(sel, sender)
+	return a.SoftClearPeerInInstance("", sel, sender)
+}
+
+// SoftClearPeerInInstance sends ROUTE-REFRESH for all negotiated families of
+// matching peers strictly within networkInstance.
+func (a *reactorAPIAdapter) SoftClearPeerInInstance(networkInstance string, sel *selector.Selector, sender plugin.Sender) ([]string, error) {
+	targets, err := a.chooseRefreshTargetsInInstance(networkInstance, sel, sender)
 	if err != nil {
 		return nil, err
 	}
@@ -817,16 +856,25 @@ const configListNamePeer = "peer"
 // Refuses with an operator error when name already belongs to another peer at a
 // different address, leaving r.createdPeers and r.configTree untouched.
 func (r *Reactor) recordCreatedPeerLocked(addr netip.Addr, name string, peerTree map[string]any) error {
+	return r.recordCreatedPeerInInstanceLocked("", addr, name, peerTree)
+}
+
+// recordCreatedPeerInInstanceLocked writes one peer's configuration into the
+// running configuration under bgp > peer > name (default) or
+// network > instance > <instance> > bgp > peer > name (named VRF).
+// Caller MUST hold r.mu for writing.
+func (r *Reactor) recordCreatedPeerInInstanceLocked(instance string, addr netip.Addr, name string, peerTree map[string]any) error {
+	inst := canonicalInstance(instance)
 	addr = addr.Unmap()
-	if err := r.createdPeerNameCollisionLocked(addr, name); err != nil {
+	if err := r.createdPeerNameCollisionInInstanceLocked(inst, addr, name); err != nil {
 		return err
 	}
-	if r.createdPeers == nil {
-		r.createdPeers = make(map[netip.Addr]string)
+	created := r.ensureCreatedPeersLocked(inst)
+	if created != nil {
+		created[addr] = name
 	}
-	r.createdPeers[addr] = name
 
-	root, bgp, peers := copyToPeerList(r.configTree)
+	root, bgp, peers := copyToPeerListInInstance(r.configTree, inst)
 	order := peerEntryOrder(bgp, peers)
 	if _, known := peers[name]; !known {
 		// Last, because the operator created it after everything the file
@@ -841,17 +889,25 @@ func (r *Reactor) recordCreatedPeerLocked(addr netip.Addr, name string, peerTree
 }
 
 // createdPeerNameCollisionLocked reports an operator error when name already
-// belongs to a configured or running peer at an address other than addr.
-// Caller MUST hold r.mu (read or write).
+// belongs to a configured or running peer in the default instance at an address
+// other than addr. Caller MUST hold r.mu (read or write).
 func (r *Reactor) createdPeerNameCollisionLocked(addr netip.Addr, name string) error {
+	return r.createdPeerNameCollisionInInstanceLocked("", addr, name)
+}
+
+// createdPeerNameCollisionInInstanceLocked reports an operator error when name
+// already belongs to a configured or running peer in instance at an address
+// other than addr. Caller MUST hold r.mu (read or write).
+func (r *Reactor) createdPeerNameCollisionInInstanceLocked(instance string, addr netip.Addr, name string) error {
+	inst := canonicalInstance(instance)
 	target := addr.Unmap()
-	for _, peer := range r.peers {
+	for _, peer := range r.peerMapLocked(inst) {
 		s := peer.Settings()
 		if s.Name == name && s.Address.Unmap() != target {
 			return createdPeerNameCollisionError(target, name, s.Address.Unmap())
 		}
 	}
-	if bgp, ok := r.configTree[configRootNameBGP].(map[string]any); ok {
+	if bgp, ok := bgpSubtreeInConfigTree(r.configTree, inst); ok {
 		if peers, ok := bgp[configListNamePeer].(map[string]any); ok {
 			if entry, exists := peers[name]; exists {
 				existingAddr, hasAddr := peerEntryRemoteAddr(entry)
@@ -902,16 +958,24 @@ func createdPeerNameCollisionError(addr netip.Addr, name string, existingAddr ne
 // configuration. The configuration file keeps the peer until `update bgp
 // config` writes the running set out, for the reason recordCreatedPeerLocked states.
 func (a *reactorAPIAdapter) dropPeerConfig(name string) {
+	a.dropPeerConfigInInstance("", name)
+}
+
+func (a *reactorAPIAdapter) dropPeerConfigInInstance(instance, name string) {
 	a.r.mu.Lock()
 	defer a.r.mu.Unlock()
 
-	a.r.dropPeerConfigLocked(name)
+	a.r.dropPeerConfigInInstanceLocked(instance, name)
 }
 
 // dropPeerConfigLocked is dropPeerConfig for a caller that holds r.mu for
 // writing.
 func (r *Reactor) dropPeerConfigLocked(name string) {
-	root, bgp, peers := copyToPeerList(r.configTree)
+	r.dropPeerConfigInInstanceLocked("", name)
+}
+
+func (r *Reactor) dropPeerConfigInInstanceLocked(instance, name string) {
+	root, bgp, peers := copyToPeerListInInstance(r.configTree, instance)
 	if _, known := peers[name]; !known {
 		return
 	}
@@ -926,10 +990,14 @@ func (r *Reactor) dropPeerConfigLocked(name string) {
 // under, which is the key of its entry in the peer list. false says the reactor
 // holds no peer at that address.
 func (a *reactorAPIAdapter) peerConfigName(addr netip.Addr) (string, bool) {
+	return a.peerConfigNameInInstance("", addr)
+}
+
+func (a *reactorAPIAdapter) peerConfigNameInInstance(instance string, addr netip.Addr) (string, bool) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
 
-	peer, exists := a.r.findPeerByAddr(addr)
+	peer, exists := a.r.findPeerByAddrInInstance(instance, addr)
 	if !exists {
 		return "", false
 	}
@@ -964,17 +1032,80 @@ func peerConfigNameFor(addr netip.Addr) string {
 // A level the tree does not hold yet is created, so a reactor that was given no
 // configuration tree still records the peers a command creates.
 func copyToPeerList(tree map[string]any) (root, bgp, peers map[string]any) {
+	return copyToPeerListInInstance(tree, "")
+}
+
+// bgpSubtreeInConfigTree reads the BGP block for instance from tree without
+// mutating it: tree["bgp"] for default, tree["network"]["instance"][inst]["bgp"]
+// for a named VRF.
+func bgpSubtreeInConfigTree(tree map[string]any, instance string) (map[string]any, bool) {
+	inst := canonicalInstance(instance)
+	if inst == "" {
+		bgp, ok := tree[configRootNameBGP].(map[string]any)
+		return bgp, ok
+	}
+	netMap, ok := tree["network"].(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	instances, ok := netMap["instance"].(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	instMap, ok := instances[inst].(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	bgp, ok := instMap[configRootNameBGP].(map[string]any)
+	return bgp, ok
+}
+
+// copyToPeerListInInstance answers a copy of a config tree whose target
+// instance's bgp block and peer list are fresh maps the caller may write, every
+// other subtree shared.
+func copyToPeerListInInstance(tree map[string]any, instance string) (root, bgp, peers map[string]any) {
+	inst := canonicalInstance(instance)
 	root = maps.Clone(tree)
 	if root == nil {
 		root = make(map[string]any)
 	}
 
-	bgp, _ = root[configRootNameBGP].(map[string]any)
-	bgp = maps.Clone(bgp)
-	if bgp == nil {
-		bgp = make(map[string]any)
+	if inst == "" {
+		bgp, _ = root[configRootNameBGP].(map[string]any)
+		bgp = maps.Clone(bgp)
+		if bgp == nil {
+			bgp = make(map[string]any)
+		}
+		root[configRootNameBGP] = bgp
+	} else {
+		netMap, _ := root["network"].(map[string]any)
+		netMap = maps.Clone(netMap)
+		if netMap == nil {
+			netMap = make(map[string]any)
+		}
+		root["network"] = netMap
+
+		instances, _ := netMap["instance"].(map[string]any)
+		instances = maps.Clone(instances)
+		if instances == nil {
+			instances = make(map[string]any)
+		}
+		netMap["instance"] = instances
+
+		instMap, _ := instances[inst].(map[string]any)
+		instMap = maps.Clone(instMap)
+		if instMap == nil {
+			instMap = make(map[string]any)
+		}
+		instances[inst] = instMap
+
+		bgp, _ = instMap[configRootNameBGP].(map[string]any)
+		bgp = maps.Clone(bgp)
+		if bgp == nil {
+			bgp = make(map[string]any)
+		}
+		instMap[configRootNameBGP] = bgp
 	}
-	root[configRootNameBGP] = bgp
 
 	peers, _ = bgp[configListNamePeer].(map[string]any)
 	peers = maps.Clone(peers)
@@ -1644,7 +1775,8 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 					// it. Closing that fully needs the peer marked as removed so a
 					// late claim is refused -- not done here, and it is the residual
 					// this comment must not paper over.
-					peer.releaseRouterIDClaim()
+					inst := peer.networkInstance()
+					peer.releaseRouterIDClaimWith(inst, r.routerIDsForLocked(inst))
 					// Clear any prefix-stale warning for this peer from the
 					// report bus. Threshold warnings are cleared by the session
 					// teardown defer in peer_run.go via Session.ClearReportedWarnings.
@@ -1713,6 +1845,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				}
 				r.mu.Lock()
 				peer, ok := r.peers[addKey]
+				// refuse-by-default: guards rollback undo -- if the peer is already absent from r.peers, undoing its addition is already satisfied.
 				if !ok {
 					r.mu.Unlock()
 					return nil
@@ -2002,53 +2135,27 @@ func capabilitiesEqual(a, b []capability.Capability) bool {
 // TeardownPeer closes a peer session with the NOTIFICATION an operator named
 // (Peer.TeardownNotification): code, subcode and Data field.
 func (a *reactorAPIAdapter) TeardownPeer(addr netip.Addr, code, subcode uint8, data []byte) error {
-	a.r.mu.RLock()
-	peer, exists := a.r.findPeerByAddr(addr)
-	a.r.mu.RUnlock()
-
-	if !exists {
-		return ErrPeerNotFound
-	}
-
-	// Signal teardown with subcode - peer will send NOTIFICATION and close.
-	// If session exists, teardown happens immediately.
-	// If not connected, teardown is queued to maintain operation order. A peer
-	// that waits for its local address queues nothing and asks for it again.
-	// RFC 4271 Section 4.5
-	return peer.TeardownNotification(code, subcode, data)
+	return a.TeardownPeerInInstance("", addr, code, subcode, data)
 }
 
 // DisablePeer holds a peer administratively down (Peer.Disable).
 func (a *reactorAPIAdapter) DisablePeer(addr netip.Addr, shutdownMsg string) error {
-	a.r.mu.RLock()
-	peer, exists := a.r.findPeerByAddr(addr)
-	a.r.mu.RUnlock()
-	if !exists {
-		return ErrPeerNotFound
-	}
-	return peer.Disable(shutdownMsg)
+	return a.DisablePeerInInstance("", addr, shutdownMsg)
 }
 
 // EnablePeer releases a peer's administrative hold (Peer.Enable).
 func (a *reactorAPIAdapter) EnablePeer(addr netip.Addr) error {
-	a.r.mu.RLock()
-	peer, exists := a.r.findPeerByAddr(addr)
-	a.r.mu.RUnlock()
-	if !exists {
-		return ErrPeerNotFound
-	}
-	peer.Enable()
-	return nil
+	return a.EnablePeerInInstance("", addr)
 }
 
 // PausePeer pauses reading from a specific peer's session.
 func (a *reactorAPIAdapter) PausePeer(ctx context.Context, addr netip.Addr, owner, connection uint64) error {
-	return a.r.PausePeer(ctx, addr, owner, connection)
+	return a.PausePeerInInstance(ctx, "", addr, owner, connection)
 }
 
 // ResumePeer resumes reading from a specific peer's session.
 func (a *reactorAPIAdapter) ResumePeer(ctx context.Context, addr netip.Addr, owner, connection uint64) error {
-	return a.r.ResumePeer(ctx, addr, owner, connection)
+	return a.ResumePeerInInstance(ctx, "", addr, owner, connection)
 }
 
 // FlushForwardPool blocks until all forward pool workers have drained their queued items.
@@ -2060,11 +2167,7 @@ func (a *reactorAPIAdapter) FlushForwardPool(ctx context.Context) error {
 // FlushForwardPoolPeer blocks until the forward pool worker for a specific peer
 // address has drained its queued items. Returns nil immediately if no worker exists.
 func (a *reactorAPIAdapter) FlushForwardPoolPeer(ctx context.Context, addr string) error {
-	ap := parsePeerAddrToKey(addr)
-	if !ap.IsValid() {
-		return fmt.Errorf("invalid peer address %q", addr)
-	}
-	return a.r.fwdPool.barrierPeer(ctx, ap)
+	return a.FlushForwardPoolPeerInInstance(ctx, "", addr)
 }
 
 // DrainPeerSync blocks until no peer has pending route work -- for every peer,
@@ -2164,19 +2267,7 @@ func waitForCondition(ctx context.Context, tick time.Duration, cond func() bool)
 // (SetConfigTree above), and a reload that fails partway must not leave a peer
 // the file still declares missing from it.
 func (a *reactorAPIAdapter) RemovePeer(addr netip.Addr) error {
-	// Read before the removal: afterwards the reactor holds no peer to ask.
-	name, held := a.peerConfigName(addr)
-	configured, err := a.r.removePeerAt(addr)
-	if err != nil {
-		return err
-	}
-	a.r.mu.Lock()
-	delete(a.r.createdPeers, configured)
-	a.r.mu.Unlock()
-	if held {
-		a.dropPeerConfig(name)
-	}
-	return nil
+	return a.RemovePeerInInstance("", addr)
 }
 
 // AddDynamicPeer adds a peer from a YANG-parsed config tree.
@@ -2254,6 +2345,14 @@ func (a *reactorAPIAdapter) ClearRIBIn() int {
 //
 // Caller must hold a.r.mu (read or write).
 func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
+	return a.getMatchingPeersSelInInstance("", sel, origin, routes...)
+}
+
+// getMatchingPeersSelInInstance resolves the peers a send command may reach,
+// scoped strictly to instance ("" or "default" = default instance).
+// Caller must hold a.r.mu (read or write).
+func (a *reactorAPIAdapter) getMatchingPeersSelInInstance(instance string, sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
+	inst := canonicalInstance(instance)
 	// Refused before the selector runs, and before the operator exemption below.
 	// A command nobody claimed has no attach block to consult, and the operator's
 	// exemption is the operator's: granting it here would give a dispatch path
@@ -2265,23 +2364,24 @@ func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin s
 	}
 
 	if owner, _ := origin.sender.Destination(); owner != 0 {
-		return a.matchBoundDestination(sel, origin, routes...)
+		return a.matchBoundDestinationInInstance(inst, sel, origin, routes...)
 	}
+	peerMap := a.r.peerMapLocked(inst)
 	var matched []*Peer
 	if sel.IsExclude() {
-		included := a.matchPositive(sel)
+		included := a.matchPositiveInInstance(inst, sel)
 		excludeSet := make(map[*Peer]struct{}, len(included))
 		for _, p := range included {
 			excludeSet[p] = struct{}{}
 		}
-		matched = make([]*Peer, 0, len(a.r.peers)-len(included))
-		for _, peer := range a.r.peers {
+		matched = make([]*Peer, 0, len(peerMap)-len(included))
+		for _, peer := range peerMap {
 			if _, skip := excludeSet[peer]; !skip {
 				matched = append(matched, peer)
 			}
 		}
 	} else {
-		matched = a.matchPositive(sel)
+		matched = a.matchPositiveInInstance(inst, sel)
 	}
 
 	// An operator said this, so there is no attach block to consult and nothing
@@ -2294,22 +2394,24 @@ func (a *reactorAPIAdapter) getMatchingPeersSel(sel *selector.Selector, origin s
 	return permitted, nil
 }
 
-// matchPositive resolves the positive (non-excluded) peers for a selector.
-// Caller must hold a.r.mu (read or write).
-func (a *reactorAPIAdapter) matchPositive(sel *selector.Selector) []*Peer {
+// matchPositiveInInstance resolves the positive (non-excluded) peers for a
+// selector strictly within instance. Caller must hold a.r.mu (read or write).
+func (a *reactorAPIAdapter) matchPositiveInInstance(instance string, sel *selector.Selector) []*Peer {
+	inst := canonicalInstance(instance)
+	peerMap := a.r.peerMapLocked(inst)
 	switch sel.SelectorKind() {
 	case 0:
 		// A zero Selector matches no peers.
 		return nil
 	case selector.KindAll:
-		peers := make([]*Peer, 0, len(a.r.peers))
-		for _, peer := range a.r.peers {
+		peers := make([]*Peer, 0, len(peerMap))
+		for _, peer := range peerMap {
 			peers = append(peers, peer)
 		}
 		return peers
 
 	case selector.KindAddr:
-		if peer := a.peerAtAddr(sel.IP()); peer != nil {
+		if peer := a.peerAtAddrInInstance(inst, sel.IP()); peer != nil {
 			return []*Peer{peer}
 		}
 		return nil
@@ -2317,7 +2419,7 @@ func (a *reactorAPIAdapter) matchPositive(sel *selector.Selector) []*Peer {
 	case selector.KindAddrs:
 		var peers []*Peer
 		for _, ip := range sel.IPs() {
-			if peer := a.peerAtAddr(ip); peer != nil {
+			if peer := a.peerAtAddrInInstance(inst, ip); peer != nil {
 				peers = append(peers, peer)
 			}
 		}
@@ -2325,7 +2427,7 @@ func (a *reactorAPIAdapter) matchPositive(sel *selector.Selector) []*Peer {
 
 	case selector.KindName:
 		name := sel.NameValue()
-		for _, peer := range a.r.peers {
+		for _, peer := range peerMap {
 			if peer.settings.Name == name {
 				return []*Peer{peer}
 			}
@@ -2336,14 +2438,14 @@ func (a *reactorAPIAdapter) matchPositive(sel *selector.Selector) []*Peer {
 		// Name has priority over ASN: a peer named "as65001" matches before ASN 65001.
 		// Use a fresh non-excluded ASN selector for the name string (sel.String() would include "!" for excluded selectors).
 		asnName := selector.ASN(sel.ASNValue()).String()
-		for _, peer := range a.r.peers {
+		for _, peer := range peerMap {
 			if peer.settings.Name == asnName {
 				return []*Peer{peer}
 			}
 		}
 		asn := sel.ASNValue()
 		var peers []*Peer
-		for _, peer := range a.r.peers {
+		for _, peer := range peerMap {
 			// Guarded PeerAS read: peer selection runs on an API/plugin goroutine that
 			// can race a dynamic peer's establishment write (caller holds r.mu).
 			if peer.PeerAS() == asn {
@@ -2354,7 +2456,7 @@ func (a *reactorAPIAdapter) matchPositive(sel *selector.Selector) []*Peer {
 
 	case selector.KindGlob:
 		var peers []*Peer
-		for addrPort, peer := range a.r.peers {
+		for addrPort, peer := range peerMap {
 			if sel.Matches(addrPort.Addr()) {
 				peers = append(peers, peer)
 			}
@@ -2365,20 +2467,18 @@ func (a *reactorAPIAdapter) matchPositive(sel *selector.Selector) []*Peer {
 	}
 }
 
-// peerAtAddr returns the peer an address selector names, or nil when no peer has
-// that address. The map key carries the session port, so the port-179 key is the
-// fast path and a peer on another port (a test harness, a non-standard session)
-// is found by its address or its name. A list selector resolves each address the
-// same way, so `a,b` matches what `a` and `b` match alone.
+// peerAtAddrInInstance returns the peer an address selector names strictly
+// within instance, or nil when no peer in that instance has that address.
 // Caller must hold a.r.mu (read or write).
-func (a *reactorAPIAdapter) peerAtAddr(ip netip.Addr) *Peer {
+func (a *reactorAPIAdapter) peerAtAddrInInstance(instance string, ip netip.Addr) *Peer {
+	peerMap := a.r.peerMapLocked(instance)
 	if key := addrToKey(ip); key.IsValid() {
-		if peer, ok := a.r.peers[key]; ok {
+		if peer, ok := peerMap[key]; ok {
 			return peer
 		}
 	}
 	addrStr := ip.String()
-	for _, peer := range a.r.peers {
+	for _, peer := range peerMap {
 		if peer.settings.Name == addrStr || peer.settings.Address == ip {
 			return peer
 		}
@@ -2436,28 +2536,5 @@ func (a *reactorAPIAdapter) SignalPeerUpBarrier(peerAddr string) {
 // that holds the peer's End-of-RIB. An operator is exempt, as on every other
 // rail, and an unnamed sender is refused.
 func (a *reactorAPIAdapter) SendRawMessage(peerAddr netip.Addr, msgType uint8, payload []byte, sender plugin.Sender) error {
-	origin := rawOrigin(sender)
-	if !origin.sender.IsSet() {
-		sendNoSenderDenied(peerTarget(peerAddr), origin)
-		return fmt.Errorf("%w: peer %s, send type %s", errSendNoSender, peerAddr, origin.sendType)
-	}
-
-	a.r.mu.RLock()
-	peer, exists := a.r.findPeerByAddr(peerAddr)
-	permitted := false
-	if exists {
-		var kept []*Peer
-		kept, _ = filterPermittedPeers([]*Peer{peer}, origin)
-		permitted = len(kept) == 1
-	}
-	a.r.mu.RUnlock()
-
-	if !exists {
-		return ErrPeerNotFound
-	}
-	if !permitted {
-		return sendNotPermitted("peer "+peerAddr.String(), origin)
-	}
-
-	return peer.SendRawMessage(msgType, payload)
+	return a.SendRawMessageInInstance("", peerAddr, msgType, payload, sender)
 }

@@ -22,6 +22,7 @@
 package reactor
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -107,9 +108,30 @@ func (r *Reactor) WithdrawGTSMKernelState() {
 	r.gtsmPublishMu.Lock()
 	defer r.gtsmPublishMu.Unlock()
 	if gtsmPublisher.Load() == r {
+		for _, inst := range slices.Sorted(maps.Keys(r.gtsmPublishedInstances)) {
+			reportGTSMPublication(removeGTSMInstance(inst))
+		}
+		clear(r.gtsmPublishedInstances)
 		reportGTSMPublication(setGTSMPeers(nil, nil))
 	}
 	r.closeGTSMLocked()
+}
+
+// withdrawGTSMInstance withdraws only instance's GTSM host routes and rules
+// from the kernel without disturbing any other instance. Safe for concurrent
+// use. The caller MUST NOT hold r.mu.
+func (r *Reactor) withdrawGTSMInstance(instance string) {
+	inst := canonicalInstance(instance)
+	if inst == "" {
+		return
+	}
+	r.gtsmPublishMu.Lock()
+	defer r.gtsmPublishMu.Unlock()
+	if !r.publishesGTSMLocked() {
+		return
+	}
+	reportGTSMPublication(removeGTSMInstance(inst))
+	delete(r.gtsmPublishedInstances, inst)
 }
 
 // publishGTSMWithJoining publishes the current set with the peers of joining
@@ -135,55 +157,123 @@ func (r *Reactor) publishGTSMWithJoining(joining []*PeerSettings) (end func()) {
 	}
 }
 
-// publishGTSMLocked publishes the peers of the reactor and the joining ones, or
-// nothing when the reactor does not publish now (publishesGTSMLocked). The caller
-// MUST hold gtsmPublishMu and MUST NOT hold r.mu.
+// gtsmInstanceSnapshot holds the GTSM peers, ranges, and kernel binding read
+// for one network instance in a single hold of r.mu.
+type gtsmInstanceSnapshot struct {
+	instance  string
+	tableID   uint32
+	vrfDevice string
+	peers     []gtsm.Peer
+	ranges    []gtsm.Range
+}
+
+// publishGTSMLocked publishes the peers of every active network instance and
+// the joining ones, or nothing when the reactor does not publish now
+// (publishesGTSMLocked). The caller MUST hold gtsmPublishMu and MUST NOT hold
+// r.mu.
 func (r *Reactor) publishGTSMLocked() {
 	if !r.publishesGTSMLocked() {
 		return
 	}
-	peers, ranges := r.gtsmSessions()
+	snapshots := r.gtsmAllSessions()
+	activeNamed := make(map[string]struct{}, len(snapshots))
 
 	// RFC 5082 Section 3: the set names every GTSM-enabled session, so the
 	// gtsm component can tell a Dangerous packet from an Unknown one.
-	publish := setGTSMPeers
-	if r.gtsmRoutesHeld {
-		publish = setGTSMFilter
+	for _, snap := range snapshots {
+		if snap.instance == "" {
+			publish := setGTSMPeers
+			if r.gtsmRoutesHeld {
+				publish = setGTSMFilter
+			}
+			reportGTSMPublication(publish(snap.peers, snap.ranges))
+			continue
+		}
+		activeNamed[snap.instance] = struct{}{}
+		if r.gtsmPublishedInstances == nil {
+			r.gtsmPublishedInstances = make(map[string]struct{})
+		}
+		r.gtsmPublishedInstances[snap.instance] = struct{}{}
+		publish := setGTSMPeersForInstance
+		if r.gtsmRoutesHeld {
+			publish = setGTSMFilterForInstance
+		}
+		reportGTSMPublication(publish(snap.instance, snap.tableID, snap.vrfDevice, snap.peers, snap.ranges))
 	}
-	reportGTSMPublication(publish(peers, ranges))
+	for _, inst := range slices.Sorted(maps.Keys(r.gtsmPublishedInstances)) {
+		if _, ok := activeNamed[inst]; ok {
+			continue
+		}
+		reportGTSMPublication(removeGTSMInstance(inst))
+		delete(r.gtsmPublishedInstances, inst)
+	}
 }
 
-// gtsmSessions answers the set to publish: the peers of the reactor and the
-// joining ones. A joining peer whose address already has a peer is left out: its
-// addition ended or is about to be refused, and the running peer's rules stand.
-//
-// All of it is read in one hold of r.mu. A joining peer can enter r.peers at any
-// moment, and between two holds it would be neither a peer nor a joining one.
+// gtsmAllSessions reads the GTSM slices for the default instance and every
+// active named network instance in one hold of r.mu.
 // The caller MUST hold gtsmPublishMu and MUST NOT hold r.mu.
-func (r *Reactor) gtsmSessions() ([]gtsm.Peer, []gtsm.Range) {
+func (r *Reactor) gtsmAllSessions() []gtsmInstanceSnapshot {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	peers, ranges := r.gtsmPeersLocked(), r.gtsmRangesLocked()
+	instances := r.activeInstancesLocked()
+	snapshots := make([]gtsmInstanceSnapshot, 0, len(instances))
+	for _, inst := range instances {
+		var tableID uint32
+		var vrfDevice string
+		if inst != "" {
+			ic := r.instanceConfigLocked(inst)
+			if ic == nil {
+				continue
+			}
+			tableID = ic.TableID
+			vrfDevice = r.instanceVRFDeviceLocked(inst)
+		}
+		peers, ranges := r.gtsmSessionsInInstanceLocked(inst)
+		snapshots = append(snapshots, gtsmInstanceSnapshot{
+			instance:  inst,
+			tableID:   tableID,
+			vrfDevice: vrfDevice,
+			peers:     peers,
+			ranges:    ranges,
+		})
+	}
+	return snapshots
+}
+
+// gtsmSessionsInInstanceLocked answers the set to publish for instance: its
+// peers and joining peers. A joining peer whose address already has a peer in
+// instance is left out: its addition ended or is about to be refused, and the
+// running peer's rules stand.
+// The caller MUST hold gtsmPublishMu and r.mu (read or write).
+func (r *Reactor) gtsmSessionsInInstanceLocked(instance string) ([]gtsm.Peer, []gtsm.Range) {
+	inst := canonicalInstance(instance)
+	daemonPort := r.instancePortLocked(inst)
+	peers, ranges := r.gtsmPeersInInstanceLocked(inst), r.gtsmRangesInInstanceLocked(inst)
 	for i, s := range r.gtsmJoining {
-		addr := scopedPeerAddress(s).Unmap() // as addPeerLocked stores it, on its interface
-		if _, taken := r.findPeerByAddr(addr); taken {
+		if canonicalInstance(s.NetworkInstance) != inst {
 			continue
 		}
-		// Two commands can be creating the same address. One of them is refused.
-		sameAddress := func(earlier *PeerSettings) bool { return scopedPeerAddress(earlier).Unmap() == addr }
+		addr := scopedPeerAddress(s).Unmap() // as addPeerLocked stores it, on its interface
+		if _, taken := r.findPeerByAddrInInstance(inst, addr); taken {
+			continue
+		}
+		// Two commands can be creating the same address in this instance. One is refused.
+		sameAddress := func(earlier *PeerSettings) bool {
+			return canonicalInstance(earlier.NetworkInstance) == inst && scopedPeerAddress(earlier).Unmap() == addr
+		}
 		if slices.ContainsFunc(r.gtsmJoining[:i], sameAddress) {
 			continue
 		}
 		host, link, owns := gtsmSourceOf(s)
 		// The listener gives a SYN to a static peer before any group
-		// (gtsmRangesLocked), so a group's range of this one address on this
-		// interface yields to it, whatever the local address of the group.
+		// (gtsmRangesInInstanceLocked), so a group's range of this one address on
+		// this interface yields to it, whatever the local address of the group.
 		ranges = slices.DeleteFunc(ranges, func(held gtsm.Range) bool {
 			sameLink := link == "" || held.Link == link
 			return owns && sameLink && held.Prefix.Masked() == host
 		})
-		if peer, enabled := gtsmPeerOf(s, r.config.Port); enabled {
+		if peer, enabled := gtsmPeerOf(s, daemonPort); enabled {
 			peer.Addr = peer.Addr.Unmap()
 			peers = append(peers, peer)
 			continue
@@ -191,7 +281,7 @@ func (r *Reactor) gtsmSessions() ([]gtsm.Peer, []gtsm.Range) {
 		if !owns {
 			continue
 		}
-		ranges = append(ranges, gtsm.Range{Prefix: host, Link: link, Port: uint16(listenPortFor(s, r.config.Port))}) //nolint:gosec // listenPortFor answers a port, which is a uint16 everywhere it is parsed
+		ranges = append(ranges, gtsm.Range{Prefix: host, Link: link, Port: uint16(listenPortFor(s, daemonPort))}) //nolint:gosec // listenPortFor answers a port, which is a uint16 everywhere it is parsed
 	}
 	return peers, ranges
 }
@@ -216,7 +306,10 @@ func reportGTSMPublication(err error) {
 // RFC 5082 Section 3: "The TTL field in all IP packets used for transmission of messages associated with GTSM-enabled protocol sessions MUST be set to 255.  This also applies to the related ICMP error handling messages."
 func (r *Reactor) publishGTSMForPeer(settings *PeerSettings) {
 	if settings.IsDynamic {
-		if _, enabled := gtsmPeerOf(settings, r.config.Port); !enabled {
+		r.mu.RLock()
+		port := r.instancePortLocked(settings.NetworkInstance)
+		r.mu.RUnlock()
+		if _, enabled := gtsmPeerOf(settings, port); !enabled {
 			return
 		}
 	}
@@ -244,11 +337,15 @@ func (r *Reactor) publishGTSMAfterUndo() func(undo func() error) func() error {
 }
 
 // setGTSMPeers is the gtsm component's reconcile entry point, and setGTSMFilter
-// the one that leaves the host routes owed. They are vars so a test can read the
-// set this reactor derives without a kernel to publish it to.
+// the one that leaves the host routes owed. The *ForInstance and remove seams
+// reconcile named network instances. They are vars so a test can read the set
+// this reactor derives without a kernel to publish it to.
 var (
-	setGTSMPeers  = gtsm.SetPeers
-	setGTSMFilter = gtsm.SetFilter
+	setGTSMPeers             = gtsm.SetPeers
+	setGTSMFilter            = gtsm.SetFilter
+	setGTSMPeersForInstance  = gtsm.SetPeersForInstance
+	setGTSMFilterForInstance = gtsm.SetFilterForInstance
+	removeGTSMInstance       = gtsm.RemoveInstance
 )
 
 // gtsmRangesLocked is each dynamic group's ranges, with the floor and the listen
@@ -283,6 +380,12 @@ var (
 //
 // The caller MUST hold r.mu, for reading or writing.
 func (r *Reactor) gtsmRangesLocked() []gtsm.Range {
+	return r.gtsmRangesInInstanceLocked("")
+}
+
+func (r *Reactor) gtsmRangesInInstanceLocked(instance string) []gtsm.Range {
+	inst := canonicalInstance(instance)
+	daemonPort := r.instancePortLocked(inst)
 	var ranges []gtsm.Range
 	type sourceKey struct {
 		prefix netip.Prefix
@@ -291,7 +394,7 @@ func (r *Reactor) gtsmRangesLocked() []gtsm.Range {
 		port   uint16
 	}
 	held := make(map[sourceKey]bool)
-	for _, p := range r.peers {
+	for _, p := range r.peerMapLocked(inst) {
 		s := p.Settings()
 		if s.IsDynamic {
 			continue
@@ -303,19 +406,19 @@ func (r *Reactor) gtsmRangesLocked() []gtsm.Range {
 		// No port: the listener gives the peer a connection on any port, or refuses it.
 		source := sourceKey{prefix: host, link: link}
 		held[source] = true
-		if _, enabled := gtsmPeerOf(s, r.config.Port); enabled {
+		if _, enabled := gtsmPeerOf(s, daemonPort); enabled {
 			continue
 		}
-		port := uint16(listenPortFor(s, r.config.Port)) //nolint:gosec // listenPortFor answers a port, which is a uint16 everywhere it is parsed
+		port := uint16(listenPortFor(s, daemonPort)) //nolint:gosec // listenPortFor answers a port, which is a uint16 everywhere it is parsed
 		ranges = append(ranges, gtsm.Range{Prefix: source.prefix, Link: source.link, Port: port})
 	}
-	for _, group := range r.dynamicGroups {
+	for _, group := range r.dynamicGroupsLocked(inst) {
 		// A group with no template settings has no session, so no source.
 		if group.Settings == nil {
 			continue
 		}
-		source := gtsm.Range{Port: uint16(listenPortFor(group.Settings, r.config.Port))} //nolint:gosec // listenPortFor answers a port, which is a uint16 everywhere it is parsed
-		if template, enabled := gtsmPeerOf(group.Settings, r.config.Port); enabled {
+		source := gtsm.Range{Port: uint16(listenPortFor(group.Settings, daemonPort))} //nolint:gosec // listenPortFor answers a port, which is a uint16 everywhere it is parsed
+		if template, enabled := gtsmPeerOf(group.Settings, daemonPort); enabled {
 			source.Floor = template.Floor
 		}
 		for _, prefix := range group.Ranges {
@@ -341,7 +444,8 @@ func (r *Reactor) gtsmRangesLocked() []gtsm.Range {
 	return ranges
 }
 
-// gtsmPeersLocked is the peer set with GTSM enabled, as the gtsm component reads it.
+// gtsmPeersLocked is the default-instance peer set with GTSM enabled, as the
+// gtsm component reads it.
 //
 // A peer is in the set when its configuration derived either TTL value.
 // parseTTLSettings (config.go) writes both from one `ttl` block, so a peer
@@ -351,10 +455,12 @@ func (r *Reactor) gtsmRangesLocked() []gtsm.Range {
 // quoted TCP header inside an ICMP error with that session.
 //
 // The caller MUST hold r.mu, for reading or writing.
-func (r *Reactor) gtsmPeersLocked() []gtsm.Peer {
+func (r *Reactor) gtsmPeersInInstanceLocked(instance string) []gtsm.Peer {
+	inst := canonicalInstance(instance)
+	daemonPort := r.instancePortLocked(inst)
 	var peers []gtsm.Peer
-	for _, p := range r.peers {
-		if gtsmPeer, enabled := gtsmPeerOf(p.Settings(), r.config.Port); enabled {
+	for _, p := range r.peerMapLocked(inst) {
+		if gtsmPeer, enabled := gtsmPeerOf(p.Settings(), daemonPort); enabled {
 			peers = append(peers, gtsmPeer)
 		}
 	}

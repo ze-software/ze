@@ -21,8 +21,9 @@ func boundPeerInfo(peer *Peer, session *Session) plugin.PeerInfo {
 	copy(updateSendGrants, senders)
 	peerAS := peer.PeerAS()
 	info := plugin.PeerInfo{
-		PeerOwner: peer.sourceOwner,
-		Address:   settings.Address, AddressStr: peer.addrString,
+		NetworkInstance: canonicalInstance(settings.NetworkInstance),
+		PeerOwner:       peer.sourceOwner,
+		Address:         settings.Address, AddressStr: peer.addrString,
 		LocalAddress: settings.LocalAddress, LocalAddressStr: peer.localAddrString,
 		Name: settings.Name, GroupName: settings.GroupName,
 		LocalAS:              settings.LocalAS,

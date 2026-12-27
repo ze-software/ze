@@ -155,11 +155,13 @@ steps in order:
 
 ### The wait for the local address
 
-Before each start, a retry included, the loop asks whether an interface has the
-peer's local address. While the answer is no, the peer dials nothing, opens no
-BFD session and asks no plugin. It enters `PeerStateIdleHold` with the reason
-`address-wait`. `askLocalAddress` asks the kernel, by binding a socket to the
-address (`network.ProbeLocalAddress`).
+Before each start, a retry included, the loop asks whether an interface in the
+peer's network instance has the peer's local address. While the answer is no,
+the peer dials nothing, opens no BFD session and asks no plugin. It enters
+`PeerStateIdleHold` with the reason `address-wait`. `askLocalAddress` asks the
+kernel, by binding a socket to the address (passing `SO_BINDTODEVICE` for a
+named instance's VRF device, or `""` in the default instance:
+`network.ProbeLocalAddress`).
 
 A peer that waits asks again on `Peer.wakeAddress`, when a neighbor connects, and
 after 10 seconds. A teardown wakes it, and so does each read of the kernel address
@@ -195,8 +197,10 @@ which exists because its neighbor connected.
 | A disable, a stop or a removal | The wait ends. An enabled peer asks again |
 
 `Peer.addressWait` holds the address and the time the wait began, and the gauge
-`ze_peer_address_wait` follows it. After one minute `ze show doctor` reports the
-peer as `doctor-bgp-peer-awaits-address`.
+`ze_peer_address_wait` (labelled by `peer` and `network_instance`) follows it.
+After one minute `ze show doctor` reports the peer as
+`doctor-bgp-peer-awaits-address`, naming `in network instance <name>` and the
+`set network instance <name> bgp ...` fix when the peer belongs to a named VRF.
 
 <!-- source: internal/component/bgp/reactor/peer_local_address.go -- awaitLocalAddress, localAddressAllowsStart, askLocalAddress, setAddressWaitLocked, addressWaitFinding -->
 <!-- source: internal/component/bgp/reactor/peer.go -- teardownOfResult -->
@@ -1358,15 +1362,20 @@ none of them. These closes write no such line:
 
 ### What a refused listener tells the operator
 
-Every BGP listening socket is born in `startListenerForAddressPort`, so every
-route that opens one reports the same refusal when the kernel refuses the bind:
-the start, `AddPeer` (a reload, a config operation, an API call), a dynamic
-group a reload added, and an address the kernel reported added. The refusal is
-an operator error built by `network.ListenError`. Its first line names the
-configured address and port and what configured them (`listenOwner`: the peer
-by its name, else its address; a dynamic group or its member by the group; the
-first in sort order and a count of the rest when several share the listener).
-Its why and its fix follow the kernel's answer:
+Every BGP listening socket is born in `startListenerForAddressPortInInstance`,
+so every route that opens one reports the same refusal when the kernel refuses
+the bind: the start, `AddPeer` (a reload, a config operation, an API call), a
+dynamic group a reload added, and an address the kernel reported added. The
+refusal is an operator error built by `network.ListenError`. Its first line
+names the configured address and port and what configured them
+(`listenOwnerInInstance`: the peer by its name, else its address; a dynamic
+group or its member by the group; prefixed with `network instance <name> ` for
+a named VRF; the first in sort order and a count of the rest when several share
+the listener). Named-instance listeners wrap `vrffollow.Listener` so a missing
+or recreated VRF device waits cleanly, re-applying TCP-MD5 keys and GTSM listen
+TTL on every open, and reports `doctor-bgp-listener-down` naming
+`network instance <name>` and the VRF device while waiting. Its why and its fix
+follow the kernel's answer:
 
 | The kernel's answer | Why | Fix |
 |---------------------|-----|-----|
@@ -1397,7 +1406,9 @@ address that is on its way").
 (`docs/architecture/doctor-and-health-checks.md`, the `listeners` check).
 
 <!-- source: internal/core/network/listen_error.go — ListenError, ListenSite, UnprivilegedPortStart, permissionRefusal -->
-<!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusal, listenOwner, peerListenOwner, logListenRefusal -->
+<!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusal, listenRefusalInInstance, listenOwner, listenOwnerInInstance, peerListenOwner, logListenRefusal -->
+<!-- source: internal/component/bgp/reactor/instance.go — vrfListenerFactory, vrfListenerWaitFindings -->
+<!-- test: internal/component/bgp/reactor/vrf_reactor_test.go TestClientSessionFollowsInstance, TestSingleReactorIsolatesOverlappingVRFs, TestPeerOfInstanceIsDormantWithoutItsAddress -->
 <!-- source: internal/component/bgp/reactor/listen_wait.go — listenerWaitFor, awaitAddressLocked -->
 <!-- test: internal/component/bgp/reactor/reactor_listener_owed_test.go TestListenerWaitsForOwedAddress, TestListenerRefusesUnownedAddress -->
 <!-- source: internal/component/bgp/reactor/reactor.go — startListenerForAddressPort -->

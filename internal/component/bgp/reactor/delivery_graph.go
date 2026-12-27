@@ -415,11 +415,11 @@ func (r *Reactor) releaseAbsentReplayFenceOwnersLocked(g *busgraph.DeliveryGraph
 	if g == nil {
 		return
 	}
-	for _, peer := range r.peers {
-		if peer.releaseReplayFenceAbsentOwners(g.ProcessListForPeer(peer.addrString)) {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
+		if peer.releaseReplayFenceAbsentOwners(g.ProcessListForPeerInInstance(peer.networkInstance(), peer.addrString)) {
 			peer.wakeForwardOverflow()
 		}
-	}
+	})
 }
 
 // resolveRegistrationName maps a configured endpoint/process name to its

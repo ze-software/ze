@@ -100,12 +100,19 @@ func (r *Reactor) findDynamicGroup(addr netip.Addr) *DynamicGroupConfig {
 }
 
 // findDynamicGroupEligible chooses the longest matching remote prefix among
-// templates eligible for this admission. It never publishes or counts a peer.
+// templates eligible for this admission in the default instance.
 // Must be called with r.mu held (RLock or Lock).
 func (r *Reactor) findDynamicGroupEligible(addr netip.Addr, eligible func(*PeerSettings) bool) *DynamicGroupConfig {
+	return r.findDynamicGroupEligibleInInstance("", addr, eligible)
+}
+
+// findDynamicGroupEligibleInInstance chooses the longest matching remote prefix
+// among templates eligible for this admission in instance. It never publishes
+// or counts a peer. Must be called with r.mu held (RLock or Lock).
+func (r *Reactor) findDynamicGroupEligibleInInstance(instance string, addr netip.Addr, eligible func(*PeerSettings) bool) *DynamicGroupConfig {
 	var best *DynamicGroupConfig
 	bestBits := -1
-	for _, dg := range r.dynamicGroups {
+	for _, dg := range r.dynamicGroupsLocked(instance) {
 		if dg.Settings == nil {
 			continue
 		}
@@ -126,18 +133,34 @@ func (r *Reactor) findDynamicGroupEligible(addr netip.Addr, eligible func(*PeerS
 	return best
 }
 
-// createDynamicPeer creates a new peer from a dynamic group template for the given
-// remote address. Returns the created peer or an error if max-peers is exceeded.
+// createDynamicPeer creates a new peer from a dynamic group template for the
+// given remote address in the template's network instance.
 // Must be called with r.mu held (Lock).
 func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Addr) (*Peer, error) {
+	inst := ""
+	if dg != nil && dg.Settings != nil {
+		inst = canonicalInstance(dg.Settings.NetworkInstance)
+	}
+	return r.createDynamicPeerInInstance(inst, dg, remoteAddr)
+}
+
+// createDynamicPeerInInstance creates a new peer from a dynamic group template
+// in instance for remoteAddr. Returns the created peer or an error if max-peers
+// is exceeded. Must be called with r.mu held (Lock).
+func (r *Reactor) createDynamicPeerInInstance(instance string, dg *DynamicGroupConfig, remoteAddr netip.Addr) (*Peer, error) {
 	if dg.MaxPeers > 0 && dg.ActivePeers.Load() >= int32(dg.MaxPeers) {
 		return nil, ErrDynamicMaxPeers
+	}
+	inst := canonicalInstance(instance)
+	if err := r.validateInstanceExistsLocked(inst); err != nil {
+		return nil, err
 	}
 
 	ps, settingsErr := r.buildDynamicPeerSettings(dg, remoteAddr)
 	if settingsErr != nil {
 		return nil, settingsErr
 	}
+	ps.NetworkInstance = inst
 	peer := NewPeer(ps)
 	peer.builtFrom = dg
 	peer.SetClock(r.clock)
@@ -148,7 +171,7 @@ func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Add
 	peer.raiseExportPolicyFrom(nextMsgID())
 
 	key := ps.PeerKey()
-	r.putPeerLocked(key, peer)
+	r.putPeerInInstanceLocked(inst, key, peer)
 	dg.ActivePeers.Add(1)
 	// A member whose session never reaches Established has no down to start its
 	// idle time, and would keep its place under max-peers for good.
@@ -158,11 +181,12 @@ func (r *Reactor) createDynamicPeer(dg *DynamicGroupConfig, remoteAddr netip.Add
 		r.fwdWeights.AddPeer(peer.peerAddrLabel(), totalPrefixMax(ps.PrefixMaximum), len(ps.PrefixMaximum))
 	}
 	if r.fwdPool != nil {
-		r.fwdPool.registerOutgoingPool(fwdKey{peerAddr: key}, 4096)
+		r.fwdPool.registerOutgoingPool(fwdKey{instance: inst, peerAddr: key}, 4096)
 	}
 	if r.rmetrics != nil {
-		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
-		r.rmetrics.peersAddedTotal.Inc()
+		instLabel := metricInstanceLabel(inst)
+		r.rmetrics.peersConfigured.With(instLabel).Set(float64(len(r.peerMapLocked(inst))))
+		r.rmetrics.peersAddedTotal.With(instLabel).Inc()
 	}
 
 	// The index is keyed on the peer ADDRESS and this peer has one, so it enters
@@ -270,24 +294,26 @@ func (r *Reactor) buildDynamicPeerSettings(dg *DynamicGroupConfig, remoteAddr ne
 // releasing r.mu (peerRemoval).
 func (r *Reactor) removeDynamicPeer(peer *Peer, subcode uint8) peerRemoval {
 	settings := peer.Settings()
+	inst := canonicalInstance(settings.NetworkInstance)
 	key := settings.PeerKey()
 	// Same synchronous release as removePeer and the reload-remove path: Stop
 	// only cancels a context, so a dynamic peer removed and recreated (the
 	// remove/recreate path this function serves) would otherwise race its own
 	// stale claim and refuse the new session with Bad BGP Identifier.
-	peer.releaseRouterIDClaim()
-	clearPrefixStale(settings.Address.String())
+	peer.releaseRouterIDClaimWith(inst, r.routerIDsForLocked(inst))
+	clearPrefixStaleInInstance(inst, settings.Address.String())
 	if peer.health != nil {
 		peer.health.stop()
 	}
-	r.dropPeerLocked(key)
+	r.dropPeerInInstanceLocked(inst, key)
 	r.releasePeerForwardingLocked(key, peer)
 	if r.rmetrics != nil {
-		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
-		r.rmetrics.peersRemovedTotal.Inc()
+		instLabel := metricInstanceLabel(inst)
+		r.rmetrics.peersConfigured.With(instLabel).Set(float64(len(r.peerMapLocked(inst))))
+		r.rmetrics.peersRemovedTotal.With(instLabel).Inc()
 	}
 
-	for _, dg := range r.dynamicGroups {
+	for _, dg := range r.dynamicGroupsLocked(inst) {
 		if dg.GroupName == settings.GroupName {
 			dg.ActivePeers.Add(-1)
 			break
@@ -612,10 +638,19 @@ func (r *Reactor) tryCreateDynamicPeer(addr netip.Addr) *Peer {
 // ephemeral source port.
 // Thread-safe: acquires r.mu internally through tryCreateDynamicPeerEligible.
 func (r *Reactor) tryCreateDynamicPeerAt(addr netip.Addr, local netip.AddrPort) *Peer {
+	return r.tryCreateDynamicPeerAtInInstance("", addr, local)
+}
+
+// tryCreateDynamicPeerAtInInstance admits a new or existing dynamic member in
+// instance only on its configured local address or wildcard bind, and its
+// listen port. The caller MUST supply the actual accepted socket's local
+// endpoint, never its remote ephemeral source port.
+// Thread-safe: acquires r.mu internally through tryCreateDynamicPeerEligibleInInstance.
+func (r *Reactor) tryCreateDynamicPeerAtInInstance(instance string, addr netip.Addr, local netip.AddrPort) *Peer {
 	if !local.IsValid() {
 		return nil
 	}
-	return r.tryCreateDynamicPeerEligible(addr, func(settings *PeerSettings) bool {
+	return r.tryCreateDynamicPeerEligibleInInstance(instance, addr, func(settings *PeerSettings) bool {
 		// A mapped IPv4 wildcard has the same bind semantics as its canonical
 		// address. Normalize this comparison, never the template declaration.
 		localAddress := settings.LocalAddress.Unmap()
@@ -668,7 +703,11 @@ func (r *Reactor) dynamicPeerAcceptsPort(settings *PeerSettings, port uint16) bo
 // A nil result means no member is admitted; the socket caller MUST close it.
 // Thread-safe: acquires r.mu internally. The caller MUST NOT hold it.
 func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*PeerSettings) bool) *Peer {
-	peer, created := r.admitDynamicPeer(addr, eligible)
+	return r.tryCreateDynamicPeerEligibleInInstance("", addr, eligible)
+}
+
+func (r *Reactor) tryCreateDynamicPeerEligibleInInstance(instance string, addr netip.Addr, eligible func(*PeerSettings) bool) *Peer {
+	peer, created := r.admitDynamicPeerInInstance(instance, addr, eligible)
 	if created {
 		// RFC 5082 Section 3
 		r.publishGTSMForPeer(peer.Settings())
@@ -676,16 +715,17 @@ func (r *Reactor) tryCreateDynamicPeerEligible(addr netip.Addr, eligible func(*P
 	return peer
 }
 
-// admitDynamicPeer applies one admission decision to both the locked
-// existing-member recheck and candidate selection before publication. It also
-// reports whether it created the peer it returns. A nil peer means no member is
-// admitted. Thread-safe: acquires r.mu internally.
-func (r *Reactor) admitDynamicPeer(addr netip.Addr, eligible func(*PeerSettings) bool) (*Peer, bool) {
+// admitDynamicPeerInInstance applies one admission decision in instance to both
+// the locked existing-member recheck and candidate selection before
+// publication. It also reports whether it created the peer it returns. A nil
+// peer means no member is admitted. Thread-safe: acquires r.mu internally.
+func (r *Reactor) admitDynamicPeerInInstance(instance string, addr netip.Addr, eligible func(*PeerSettings) bool) (*Peer, bool) {
+	inst := canonicalInstance(instance)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	// Re-check: another goroutine may have created this peer concurrently.
-	if peer, exists := r.findPeerByAddr(addr); exists {
+	if peer, exists := r.findPeerByAddrInInstance(inst, addr); exists {
 		settings := peer.Settings()
 		if settings.IsDynamic {
 			if !eligible(settings) {
@@ -702,33 +742,20 @@ func (r *Reactor) admitDynamicPeer(addr netip.Addr, eligible func(*PeerSettings)
 		return peer, false
 	}
 
-	// A stop that has begun must not gain a peer. Reactor.stop closes the
-	// listeners under this same lock (reactor.go), so the only connection that
-	// still reaches here is one a Listener had already accepted at that
-	// instant, and its handler goroutine is holding it. Building a peer for it
-	// would put a session in OpenSent that no shutdownNotify will ever cover --
-	// its snapshot was taken before the peer existed -- and the cancel would
-	// then close that socket with nothing on the wire to say why, which is the
-	// RFC 4271 Section 8.2.2 ManualStop miss the stop exists to prevent.
-	// The caller closes the connection (reactor_connection.go).
 	if r.stopping {
 		return nil, false
 	}
 
-	// The address belongs to a configured peer that a commit removed and is
-	// about to add again. A member created here would take the address first:
-	// the addition, or the rollback that puts the old peer back, would then be
-	// refused with ErrPeerExists. The caller waits for the peer (routeInbound).
-	if r.replacementForLocked(addr) != nil {
+	if r.replacementForInInstanceLocked(inst, addr) != nil {
 		return nil, false
 	}
 
-	dg := r.findDynamicGroupEligible(addr, eligible)
+	dg := r.findDynamicGroupEligibleInInstance(inst, addr, eligible)
 	if dg == nil {
 		return nil, false
 	}
 
-	peer, err := r.createDynamicPeer(dg, addr)
+	peer, err := r.createDynamicPeerInInstance(inst, dg, addr)
 	// refuse-by-default: guards routeInbound -- no member is admitted, so the connection is closed, and the cause is logged and kept for doctor
 	if err != nil {
 		// The caller closes this member's connection. Keep the cause and
@@ -736,42 +763,44 @@ func (r *Reactor) admitDynamicPeer(addr netip.Addr, eligible func(*PeerSettings)
 		fix := dynamicPeerRefusalFix(dg, err)
 		dg.Refusals.record(err, fix, r.clock.Now())
 		reactorLogger().Error("dynamic peer refused: its group could not build the session, the connection is closed",
-			"addr", addr, "group", dg.GroupName, "error", err,
+			"addr", addr, "group", dg.GroupName, "network-instance", metricInstanceLabel(inst), "error", err,
 			"code", CodeDoctorBGPDynamicPeerRefused,
 			"fix", fix)
 		return nil, false
 	}
 
-	reactorLogger().Info("dynamic peer created", "addr", addr, "group", dg.GroupName)
+	reactorLogger().Info("dynamic peer created", "addr", addr, "group", dg.GroupName, "network-instance", metricInstanceLabel(inst))
 	return peer, true
 }
 
 // SetDynamicGroups installs the reactor's dynamic group configs at load.
-//
-// It reconciles nothing: the boot path calls it once, on a reactor with no
-// dynamic peer yet. A reload reaches the dynamic population through the
-// journaled dynamic step instead (reconcileDynamicGroupsJournaled), which
-// shares installDynamicGroupsLocked with this function.
 func (r *Reactor) SetDynamicGroups(groups []*DynamicGroupConfig) {
 	r.mu.Lock()
 	r.installDynamicGroupsLocked(groups)
 	r.mu.Unlock()
 }
 
-// installDynamicGroupsLocked makes groups the reactor's dynamic group set,
-// recounts each group's ActivePeers from r.peers, and opens a listener for a
-// group that has none. The caller MUST hold r.mu for writing.
-//
-// The recount starts every group at zero, so it is right for a fresh group set
-// and for a previous one a journal undo puts back, whose counters the step's
-// removals already moved.
+// installDynamicGroupsLocked installs groups in the default instance.
 func (r *Reactor) installDynamicGroupsLocked(groups []*DynamicGroupConfig) {
-	r.dynamicGroups = groups
-	r.pruneBindFailures()
+	r.installDynamicGroupsInInstanceLocked("", groups)
+}
+
+// installDynamicGroupsInInstanceLocked makes groups the dynamic group set of
+// instance, recounts each group's ActivePeers from instance's peers, and opens
+// a listener for a group that has none. The caller MUST hold r.mu for writing.
+func (r *Reactor) installDynamicGroupsInInstanceLocked(instance string, groups []*DynamicGroupConfig) {
+	inst := canonicalInstance(instance)
+	for _, g := range groups {
+		if g != nil && g.Settings != nil && canonicalInstance(g.Settings.NetworkInstance) != inst {
+			g.Settings.NetworkInstance = inst
+		}
+	}
+	r.setDynamicGroupsLocked(inst, groups)
+	r.pruneBindFailuresInInstance(inst)
 	for _, g := range groups {
 		g.ActivePeers.Store(0)
 	}
-	for _, peer := range r.peers {
+	for _, peer := range r.peerMapLocked(inst) {
 		settings := peer.Settings()
 		if !settings.IsDynamic {
 			continue
@@ -784,15 +813,6 @@ func (r *Reactor) installDynamicGroupsLocked(groups []*DynamicGroupConfig) {
 		}
 	}
 
-	// Open a listener for a group that has none. On the startup path this does
-	// nothing: the reactor is not running yet, and startMultiListeners
-	// (reactor.go) opens every listener once it is. On a reload it is what makes
-	// a group added to a running daemon reachable. Nothing else opens a socket
-	// for a group.
-	//
-	// A listener no claimant needs is left alone here. Closing an accepting
-	// socket is the peer-removal path's decision (reactor_peers.go), and a group
-	// removal that shared the socket with a peer must not take it down.
 	if !r.running || r.stopping {
 		return
 	}
@@ -804,7 +824,7 @@ func (r *Reactor) installDynamicGroupsLocked(groups []*DynamicGroupConfig) {
 		// The reload that added the group is applied, so a listener that does
 		// not start is logged, not refused: the refusal names the group, the
 		// address and port, the cause and the fix (logListenRefusal).
-		if err := r.startListenerForAddressPort(s.LocalAddress, r.peerListenPort(s)); err != nil {
+		if err := r.startListenerForAddressPortInInstance(inst, s.LocalAddress, r.peerListenPort(s)); err != nil {
 			logListenRefusal(err)
 		}
 	}

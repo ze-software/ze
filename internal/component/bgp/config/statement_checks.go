@@ -216,10 +216,7 @@ type statementMEDExportRef struct {
 // restricts MED deletion to import chains.
 func doctorCheckBGPStatementMEDExport(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
-	if tree == nil {
-		return nil
-	}
-	if tree.GetContainer("bgp") == nil {
+	if !config.HasAnyBGPBlock(tree) {
 		return nil
 	}
 	if tree.GetContainer(policy.RootName) == nil {
@@ -229,8 +226,8 @@ func doctorCheckBGPStatementMEDExport(ctx diagnostic.DoctorCheckContext) []diagn
 	if schema, err := config.YANGSchema(); err == nil {
 		config.PruneInactive(clone, schema)
 	}
-	bgp := clone.GetContainer("bgp")
-	if bgp == nil {
+	blocks := config.BGPBlocks(clone)
+	if len(blocks) == 0 {
 		return nil
 	}
 	policyTree := clone.GetContainer(policy.RootName)
@@ -263,17 +260,23 @@ func doctorCheckBGPStatementMEDExport(ctx diagnostic.DoctorCheckContext) []diagn
 		}
 	}
 
-	collect("bgp export", bgp)
-	for _, p := range bgp.GetListOrdered("peer") {
-		var tb textbuf.Buffer
-		collect(tb.Str("peer ").Str(p.Key).Str(" export").String(), p.Value)
-	}
-	for _, g := range bgp.GetListOrdered("group") {
-		var gtb textbuf.Buffer
-		collect(gtb.Str("group ").Str(g.Key).Str(" export").String(), g.Value)
-		for _, p := range g.Value.GetListOrdered("peer") {
-			var ptb textbuf.Buffer
-			collect(ptb.Str("peer ").Str(p.Key).Str(" (group ").Str(g.Key).Str(") export").String(), p.Value)
+	for _, block := range blocks {
+		prefix := ""
+		if block.Instance != "" {
+			prefix = block.OperatorPath + " "
+		}
+		collect(block.OperatorPath+" export", block.Tree)
+		for _, p := range block.Tree.GetListOrdered("peer") {
+			var tb textbuf.Buffer
+			collect(tb.Str(prefix).Str("peer ").Str(p.Key).Str(" export").String(), p.Value)
+		}
+		for _, g := range block.Tree.GetListOrdered("group") {
+			var gtb textbuf.Buffer
+			collect(gtb.Str(prefix).Str("group ").Str(g.Key).Str(" export").String(), g.Value)
+			for _, p := range g.Value.GetListOrdered("peer") {
+				var ptb textbuf.Buffer
+				collect(ptb.Str(prefix).Str("peer ").Str(p.Key).Str(" (group ").Str(g.Key).Str(") export").String(), p.Value)
+			}
 		}
 	}
 

@@ -25,9 +25,10 @@ func (p *Peer) emitConnected(session *Session) {
 	}
 	settings := session.openSettingsSnapshot()
 	info := plugin.PeerInfo{
-		PeerOwner:    p.sourceOwner,
-		ConnectionID: connectionIDOf(session),
-		Address:      settings.Address, AddressStr: p.addrString,
+		NetworkInstance: canonicalInstance(settings.NetworkInstance),
+		PeerOwner:       p.sourceOwner,
+		ConnectionID:    connectionIDOf(session),
+		Address:         settings.Address, AddressStr: p.addrString,
 		LocalAddress: settings.LocalAddress, LocalAddressStr: p.localAddrString,
 		Name: settings.Name, GroupName: settings.GroupName,
 		LocalAS: settings.LocalAS, RouterID: settings.RouterID,
@@ -74,6 +75,7 @@ func fsmEventPeerInfo(peer *Peer) plugin.PeerInfo {
 	local, localString := connectedLocalEndpoint(peer, s.LocalAddress, peer.localAddrString)
 	peerAS := peer.peerASOn(peer.currentSession())
 	return plugin.PeerInfo{
+		NetworkInstance: canonicalInstance(s.NetworkInstance),
 		PeerOwner:       peer.sourceOwner,
 		Address:         s.Address,
 		LocalAddress:    local,

@@ -20,7 +20,11 @@ import (
 // generation is rechecked before waiting, so an ended retained source cannot
 // borrow the same Peer's successor publication or processing position.
 func (a *reactorAPIAdapter) coldBoundRelaySource(ctx context.Context, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) (relaySource, error) {
-	source, err := a.originalRelayFacts(address, route, sender)
+	return a.coldBoundRelaySourceInInstance(ctx, "", address, route, sender, bound)
+}
+
+func (a *reactorAPIAdapter) coldBoundRelaySourceInInstance(ctx context.Context, instance string, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) (relaySource, error) {
+	source, err := a.originalRelayFactsInInstance(instance, address, route, sender)
 	if err != nil {
 		return relaySource{}, err
 	}
@@ -38,7 +42,7 @@ func (a *reactorAPIAdapter) coldBoundRelaySource(ctx context.Context, address ne
 	if err := cut.wait(ctx); err != nil {
 		return relaySource{}, err
 	}
-	current, err := a.originalRelayFacts(address, route, sender)
+	current, err := a.originalRelayFactsInInstance(instance, address, route, sender)
 	if err != nil {
 		return relaySource{}, err
 	}

@@ -584,8 +584,8 @@ func TestWellKnownSuppressedCounted(t *testing.T) {
 
 	vec := reg.counterVec("ze_bgp_wellknown_community_suppressed_total")
 	require.NotNil(t, vec, "the counter must be registered")
-	assert.Equal(t, 1.0, vec.get("no-export").Value())
-	assert.Equal(t, 1.0, vec.get("no-advertise").Value())
-	assert.Nil(t, vec.get("no-export-subconfed"),
+	assert.Equal(t, 1.0, vec.get("no-export", "default").Value())
+	assert.Equal(t, 1.0, vec.get("no-advertise", "default").Value())
+	assert.Nil(t, vec.get("no-export-subconfed", "default"),
 		"an allowed destination must contribute no observation")
 }

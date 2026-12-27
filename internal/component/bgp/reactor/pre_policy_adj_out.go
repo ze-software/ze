@@ -154,6 +154,7 @@ func (r *Reactor) emitPrePolicyAdjRIBOut(peer *Peer, facts *peerForwardFacts, bo
 		State:           peer.State().PluginState(),
 	}
 	if s != nil {
+		peerInfo.NetworkInstance = canonicalInstance(s.NetworkInstance)
 		peerInfo.Address = s.Address
 		peerInfo.LocalAddress = s.LocalAddress
 		peerInfo.GroupName = s.GroupName

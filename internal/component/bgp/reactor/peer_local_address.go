@@ -159,12 +159,13 @@ func (p *Peer) localAddressAllowsStart() (local netip.Addr, allows bool) {
 	if local.IsUnspecified() {
 		return local, true
 	}
-	// BGP runs in the default network instance only, which has no device.
-	presence, err := askLocalAddress(local, "")
+	device := p.vrfDevice()
+	presence, err := askLocalAddress(local, device)
 	unanswered := presence == network.AddressPresenceUnknown
 	if p.noteAddressUnanswered(unanswered) {
 		peerLogger().Warn("cannot tell whether this router has the local address of a BGP peer, so the peer starts",
-			"code", codeDoctorBGPAddressReadFailed, "peer", p.settings.Address, "address", local,
+			"code", codeDoctorBGPAddressReadFailed, "network-instance", p.networkInstanceLabel(),
+			"peer", p.settings.Address, "address", local, "device", device,
 			"error", err, "fix", interfaceShowFix)
 	}
 	return local, presence != network.AddressAbsent
@@ -273,6 +274,9 @@ func (p *Peer) addressWaitFinding(settings *PeerSettings) (row diagnostic.Diagno
 	message.Str("BGP peer ").Str(p.addrString)
 	if settings.Name != "" {
 		message.Str(" (").Str(settings.Name).Byte(')')
+	}
+	if inst := canonicalInstance(settings.NetworkInstance); inst != "" {
+		message.Str(" in network instance ").Str(inst)
 	}
 	message.Str(" has waited since ").Str(since.UTC().Format(time.RFC3339)).
 		Str(" for its local address ").Str(local.String()).

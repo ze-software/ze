@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -103,8 +104,9 @@ func (a *reactorAPIAdapter) replayForwardInput(ctx context.Context, sel *selecto
 			return err
 		}
 	}
+	inst := canonicalInstance(command.InstanceFromContext(ctx))
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, permErr := a.getMatchingPeersSelInInstance(inst, sel, announceOrigin(sender))
 	if batch.DestinationOwner != 0 {
 		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != batch.DestinationOwner })
 	}
@@ -129,7 +131,7 @@ func (a *reactorAPIAdapter) replayForwardInput(ctx context.Context, sel *selecto
 	}
 	if len(held) != 0 {
 		replay := relayReplay{heldReceipt: batch.SentOwnerMessage, metadata: metadata}
-		if err := a.relayRoutesToPeers(ctx, sel, held, routes, sender, bound, replay); err != nil {
+		if err := a.relayRoutesToPeersInInstance(ctx, inst, sel, held, routes, sender, bound, replay); err != nil {
 			return err
 		}
 	}

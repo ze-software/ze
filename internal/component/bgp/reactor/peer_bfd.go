@@ -957,6 +957,7 @@ func bfdRequestFor(s *PeerSettings) api.SessionRequest {
 		Local: s.LocalAddress,
 		Mode:  mode,
 	}
+	applyBFDRequestVRF(&req, s)
 	if s.BFD != nil {
 		req.Interface = s.BFD.Interface
 		req.MinTTL = s.BFD.MinTTL

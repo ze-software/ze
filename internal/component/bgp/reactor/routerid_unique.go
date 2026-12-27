@@ -294,24 +294,37 @@ func (c *routerIDClaims) holder(peerAS, bgpID uint32) (*Peer, bool) {
 // until p gives up its last claim, or a reload says the sharing is intended.
 func (p *Peer) warnRouterIDShared(other netip.Addr, peerAS, bgpID uint32) {
 	peer := p.peerAddrLabel()
+	inst := p.networkInstance()
 	identifier := bgpIDString(bgpID)
+	fix := fixSharedRouterID
+	if inst != "" {
+		fix = "set network instance " + inst + " bgp session allow-shared-router-id true"
+	}
 	var b textbuf.Buffer
-	report.RaiseWarningFix(
+	report.RaiseWarningFixInInstance(
+		inst,
 		reportSourceBGP,
 		codeDoctorBGPRouterIDShared,
 		peer,
 		b.Str("opened with router-id ").Str(identifier).Str(", which neighbor ").Str(other.String()).
 			Str(" in AS ").Uint32(peerAS).
 			Str(" already used. This is normal when both are one router. Two routers must not share a router-id.").String(),
-		fixSharedRouterID,
+		fix,
 		map[string]any{"router-id": identifier, "other-peer": other.String(), "peer-as": peerAS},
 	)
 	routesLogger().Warn("session accepted with a router-id that another neighbor in the same AS uses",
-		"code", codeDoctorBGPRouterIDShared, "fix", fixSharedRouterID,
+		"code", codeDoctorBGPRouterIDShared, "fix", fix, "network-instance", metricInstanceLabel(inst),
 		"peer", peer, "other-peer", other, "peer-as", peerAS, "router-id", identifier)
 }
 
-// clearRouterIDShared removes the shared router-id warning of one peer.
+// clearRouterIDShared removes the shared router-id warning of one
+// default-instance peer.
 func clearRouterIDShared(peerAddr string) {
-	report.ClearWarning(reportSourceBGP, codeDoctorBGPRouterIDShared, peerAddr)
+	clearRouterIDSharedInInstance("", peerAddr)
+}
+
+// clearRouterIDSharedInInstance removes the shared router-id warning of one
+// peer in instance.
+func clearRouterIDSharedInInstance(instance, peerAddr string) {
+	report.ClearWarningInInstance(canonicalInstance(instance), reportSourceBGP, codeDoctorBGPRouterIDShared, peerAddr)
 }

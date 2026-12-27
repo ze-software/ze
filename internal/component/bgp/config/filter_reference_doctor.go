@@ -57,8 +57,8 @@ func checkFilterReferences(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 		return nil
 	}
 
-	bgpBlock := tree.GetContainer("bgp")
-	if bgpBlock == nil {
+	blocks := config.BGPBlocks(tree)
+	if len(blocks) == 0 {
 		return nil
 	}
 
@@ -76,32 +76,38 @@ func checkFilterReferences(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 	}
 
 	var diags []diagnostic.Diagnostic
-	if filter := bgpBlock.GetContainer("filter"); filter != nil {
-		diags = append(diags, undefinedFilterRefs(filter, defined, "bgp/filter", "bgp", false)...)
-	}
-
 	var tb, cfgTB textbuf.Buffer
-	for _, group := range bgpBlock.GetListOrdered("group") {
-		groupPath := tb.Reset().Str("bgp/group/").Str(group.Key).Str("/filter").String()
-		groupCfgPath := cfgTB.Reset().Str("bgp group ").Str(group.Key).String()
-		dynamic := config.IsDynamicBGPGroup(group.Value.ToMap())
-		if filter := group.Value.GetContainer("filter"); filter != nil {
-			diags = append(diags, undefinedFilterRefs(filter, defined, groupPath, groupCfgPath, dynamic)...)
+	for _, block := range blocks {
+		pathBase := doctorComponentBGP
+		if block.Instance != "" {
+			pathBase = "network/instance/" + block.Instance + "/bgp"
 		}
-		for _, peer := range group.Value.GetListOrdered("peer") {
-			peerPath := tb.Reset().Str("bgp/group/").Str(group.Key).Str("/peer/").Str(peer.Key).Str("/filter").String()
-			peerCfgPath := cfgTB.Reset().Str("bgp group ").Str(group.Key).Str(" peer ").Str(peer.Key).String()
+		if filter := block.Tree.GetContainer("filter"); filter != nil {
+			diags = append(diags, undefinedFilterRefs(filter, defined, pathBase+"/filter", block.OperatorPath, false)...)
+		}
+
+		for _, group := range block.Tree.GetListOrdered("group") {
+			groupPath := tb.Reset().Str(pathBase).Str("/group/").Str(group.Key).Str("/filter").String()
+			groupCfgPath := cfgTB.Reset().Str(block.OperatorPath).Str(" group ").Str(group.Key).String()
+			dynamic := config.IsDynamicBGPGroup(group.Value.ToMap())
+			if filter := group.Value.GetContainer("filter"); filter != nil {
+				diags = append(diags, undefinedFilterRefs(filter, defined, groupPath, groupCfgPath, dynamic)...)
+			}
+			for _, peer := range group.Value.GetListOrdered("peer") {
+				peerPath := tb.Reset().Str(pathBase).Str("/group/").Str(group.Key).Str("/peer/").Str(peer.Key).Str("/filter").String()
+				peerCfgPath := cfgTB.Reset().Str(block.OperatorPath).Str(" group ").Str(group.Key).Str(" peer ").Str(peer.Key).String()
+				if filter := peer.Value.GetContainer("filter"); filter != nil {
+					diags = append(diags, undefinedFilterRefs(filter, defined, peerPath, peerCfgPath, false)...)
+				}
+			}
+		}
+
+		for _, peer := range block.Tree.GetListOrdered("peer") {
+			peerPath := tb.Reset().Str(pathBase).Str("/peer/").Str(peer.Key).Str("/filter").String()
+			peerCfgPath := cfgTB.Reset().Str(block.OperatorPath).Str(" peer ").Str(peer.Key).String()
 			if filter := peer.Value.GetContainer("filter"); filter != nil {
 				diags = append(diags, undefinedFilterRefs(filter, defined, peerPath, peerCfgPath, false)...)
 			}
-		}
-	}
-
-	for _, peer := range bgpBlock.GetListOrdered("peer") {
-		peerPath := tb.Reset().Str("bgp/peer/").Str(peer.Key).Str("/filter").String()
-		peerCfgPath := cfgTB.Reset().Str("bgp peer ").Str(peer.Key).String()
-		if filter := peer.Value.GetContainer("filter"); filter != nil {
-			diags = append(diags, undefinedFilterRefs(filter, defined, peerPath, peerCfgPath, false)...)
 		}
 	}
 

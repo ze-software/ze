@@ -16,7 +16,11 @@ var errRelayOriginalSource = errors.New("stored relay original source is missing
 // rows resolve only their original Session. The all-zero operator variant is
 // intentional manual reconstruction and cannot be reached by a partial tuple.
 func (a *reactorAPIAdapter) originalRelaySource(address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender) (relaySource, error) {
-	source, err := a.originalRelayFacts(address, route, sender)
+	return a.originalRelaySourceInInstance("", address, route, sender)
+}
+
+func (a *reactorAPIAdapter) originalRelaySourceInInstance(instance string, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender) (relaySource, error) {
+	source, err := a.originalRelayFactsInInstance(instance, address, route, sender)
 	if err != nil {
 		return relaySource{}, err
 	}
@@ -27,6 +31,11 @@ func (a *reactorAPIAdapter) originalRelaySource(address netip.Addr, route *rpc.S
 }
 
 func (a *reactorAPIAdapter) originalRelayFacts(address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender) (relaySource, error) {
+	return a.originalRelayFactsInInstance("", address, route, sender)
+}
+
+func (a *reactorAPIAdapter) originalRelayFactsInInstance(instance string, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender) (relaySource, error) {
+	inst := canonicalInstance(instance)
 	if route.SourceOwner == 0 {
 		if route.SourceReceipt != 0 {
 			return relaySource{}, errRelayOriginalSource
@@ -37,7 +46,7 @@ func (a *reactorAPIAdapter) originalRelayFacts(address netip.Addr, route *rpc.St
 		if !sender.IsOperator() {
 			return relaySource{}, errRelayOriginalSource
 		}
-		return a.resolveRelaySource(address), nil
+		return a.resolveRelaySourceInInstance(inst, address), nil
 	}
 	if route.SourceReceipt == 0 {
 		return relaySource{}, errRelayOriginalSource
@@ -47,6 +56,9 @@ func (a *reactorAPIAdapter) originalRelayFacts(address netip.Addr, route *rpc.St
 	}
 	source := sourceReceipts.recoverySource(route.SourceReceipt, route.SourceOwner)
 	if !source.ok {
+		return relaySource{}, errRelayOriginalSource
+	}
+	if source.info.peer != nil && source.info.peer.networkInstance() != inst {
 		return relaySource{}, errRelayOriginalSource
 	}
 	if source.addr != address {

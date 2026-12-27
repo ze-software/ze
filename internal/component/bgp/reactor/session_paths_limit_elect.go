@@ -105,7 +105,7 @@ func (w *adjOutWrite) owePathsLimitRoutes(changes *pathsLimitChanges) bool {
 // which still honor the peer's limit (D-8). Safe for concurrent use.
 func (s *Session) pathsLimitElectionFailed(fam family.Family, cause error) {
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.pathsLimitElectionFailed.With(s.peerLabel(), fam.String()).Inc()
+		s.prefixMetrics.pathsLimitElectionFailed.With(s.peerLabel(), fam.String(), s.networkInstanceLabel()).Inc()
 	}
 	if _, warned := s.pathsLimitElectionWarned.LoadOrStore(fam, struct{}{}); warned {
 		return

@@ -123,9 +123,13 @@ type relaySource struct {
 // filter decode a four-octet AS_PATH at two octets. Everything else that
 // context declares, the ADD-PATH map included, is preserved by the relabel.
 func (a *reactorAPIAdapter) resolveRelaySource(srcAddr netip.Addr) relaySource {
+	return a.resolveRelaySourceInInstance("", srcAddr)
+}
+
+func (a *reactorAPIAdapter) resolveRelaySourceInInstance(instance string, srcAddr netip.Addr) relaySource {
 	out := relaySource{addr: srcAddr}
 	a.r.mu.RLock()
-	srcPeer, found := a.r.findPeerByAddr(srcAddr)
+	srcPeer, found := a.r.findPeerByAddrInInstance(instance, srcAddr)
 	if found && srcPeer.State() == PeerStateEstablished {
 		out = relaySourceForPeer(srcPeer, fwdContextIDWithASN4(srcPeer.recvContextID(), true), srcPeer.sessionAdvertisedLLGR())
 	}
@@ -203,10 +207,19 @@ func (a *reactorAPIAdapter) relayPolicyReload(destination netip.Addr, routes []r
 }
 
 func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) error {
-	return a.relayStoredRoutesAs(ctx, destination, routes, sender, bound, relayReplay{})
+	return a.relayStoredRoutesInInstance(ctx, "", destination, routes, sender, bound)
+}
+
+func (a *reactorAPIAdapter) relayStoredRoutesInInstance(ctx context.Context, instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) error {
+	return a.relayStoredRoutesAsInInstance(ctx, instance, destination, routes, sender, bound, relayReplay{})
 }
 
 func (a *reactorAPIAdapter) relayStoredRoutesAs(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
+	return a.relayStoredRoutesAsInInstance(ctx, "", destination, routes, sender, bound, replay)
+}
+
+func (a *reactorAPIAdapter) relayStoredRoutesAsInInstance(ctx context.Context, instance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
+	inst := canonicalInstance(instance)
 	if err := requireBoundForwardContext(sender, bound); err != nil {
 		return err
 	}
@@ -224,7 +237,7 @@ func (a *reactorAPIAdapter) relayStoredRoutesAs(ctx context.Context, destination
 	// Resolve the destination once, reusing the batch resolver so this call
 	// matches ForwardUpdatesDirect's semantics (Addr-based match, preserving
 	// zone scope when specified).
-	matchingPeers, err := a.relayDestinationPeers(destination, sender, bound, permissionRoutes{routes: len(routes)})
+	matchingPeers, err := a.relayDestinationPeersInInstance(inst, destination, sender, bound, permissionRoutes{routes: len(routes)})
 	if err != nil {
 		fwdLogger().Debug("relay-stored-route: destination did not resolve",
 			"destination", destination, "routes", len(routes), "err", err)
@@ -238,7 +251,7 @@ func (a *reactorAPIAdapter) relayStoredRoutesAs(ctx context.Context, destination
 	if refused > 0 {
 		return sendNotPermitted("destination "+destination.String(), origin)
 	}
-	return a.relayRoutesToPeers(ctx, destination, permitted, routes, sender, bound, replay)
+	return a.relayRoutesToPeersInInstance(ctx, inst, destination, permitted, routes, sender, bound, replay)
 }
 
 // relayReplay is what the engine adds to a stored relay. A refresh of a held
@@ -271,6 +284,11 @@ func (replay *relayReplay) relayKind(route *rpc.StoredRoute) fwdRelayKind {
 // log lines only: an address, or the selector a replay request carried. With a
 // bound request the caller MUST have passed requireBoundForwardContext.
 func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination any, matchingPeers []*Peer, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
+	return a.relayRoutesToPeersInInstance(ctx, "", destination, matchingPeers, routes, sender, bound, replay)
+}
+
+func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, instance string, destination any, matchingPeers []*Peer, routes []rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest, replay relayReplay) error {
+	inst := canonicalInstance(instance)
 	if len(routes) == 0 {
 		return nil
 	}
@@ -328,7 +346,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			i += run
 			continue
 		}
-		src, sourceErr := a.relaySourceForRequest(ctx, srcAddr, route, sender, bound)
+		src, sourceErr := a.relaySourceForRequestInInstance(ctx, inst, srcAddr, route, sender, bound)
 		if sourceErr != nil {
 			for _, peer := range matchingPeers {
 				if peer.Settings().Address != srcAddr {

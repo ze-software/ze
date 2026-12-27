@@ -208,7 +208,7 @@ func (s *Session) reportPathsLimitRefusals(changes *pathsLimitChanges) {
 			continue
 		}
 		if s.prefixMetrics != nil {
-			s.prefixMetrics.pathsLimitRefused.With(s.peerLabel(), change.family.family.String()).Inc()
+			s.prefixMetrics.pathsLimitRefused.With(s.peerLabel(), change.family.family.String(), s.networkInstanceLabel()).Inc()
 		}
 		if !change.warn {
 			continue

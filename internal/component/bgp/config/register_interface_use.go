@@ -6,7 +6,9 @@ package bgpconfig
 
 import (
 	"net/netip"
+	"slices"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
@@ -19,21 +21,26 @@ const (
 	blockConnectionBFD    = "connection/bfd"
 )
 
-// init declares the interfaces and the local addresses BGP names. It runs in
-// the default network instance only, so a config that names an interface of
-// another one, or an address only such interfaces hold, is refused.
+// init declares the interfaces and the local addresses BGP names in both the
+// default network instance and named network instances. A default-instance BGP
+// block naming an interface or address of a named instance is refused, and a
+// named instance's BGP block naming an interface or address outside that
+// instance is refused.
 func init() {
-	levels := []string{"bgp/peer/", "bgp/group/", "bgp/group/peer/"}
+	levels := []string{
+		"bgp/peer/", "bgp/group/", "bgp/group/peer/",
+		"network/instance/bgp/peer/", "network/instance/bgp/group/", "network/instance/bgp/group/peer/",
+	}
 	names := make([]string, 0, 2*len(levels))
-	addresses := make([]string, 0, 2*len(levels)+1)
+	addresses := make([]string, 0, 2*len(levels)+2)
 	for _, level := range levels {
 		names = append(names, level+blockConnectionRemote+"/ip", level+blockConnectionBFD+"/interface")
 		addresses = append(addresses, level+blockConnectionLocal+"/ip", level+configBlockSession+"/link-local")
 	}
-	addresses = append(addresses, "bgp/aggregate/next-hop")
+	addresses = append(addresses, "bgp/aggregate/next-hop", "network/instance/bgp/aggregate/next-hop")
 	for _, use := range []ni.InterfaceUse{
-		{Feature: "BGP", SchemaPaths: names, Kind: ni.InterfaceUseName, Values: peerInterfaceValues},
-		{Feature: "BGP", SchemaPaths: addresses, Kind: ni.InterfaceUseLocalAddress, Values: localAddressValues},
+		{Feature: "BGP", SchemaPaths: names, Kind: ni.InterfaceUseName, Values: peerInterfaceValues, InInstance: instancePeerInterfaceValues},
+		{Feature: "BGP", SchemaPaths: addresses, Kind: ni.InterfaceUseLocalAddress, Values: localAddressValues, InInstance: instanceLocalAddressValues},
 	} {
 		if err := ni.RegisterInterfaceUse(use); err != nil {
 			panic("BUG: bgp: interface use: " + err.Error())
@@ -52,14 +59,21 @@ type peerLevel struct {
 	fields map[string]any
 }
 
-// peerLevels answers each peerLevel as it is written. A setting a peer takes
-// from its group is found at the group alone, and one that no peer takes counts
-// too: it would be refused on the day a peer takes it.
+// peerLevels answers each peerLevel of the default-instance bgp block as it is
+// written. A setting a peer takes from its group is found at the group alone,
+// and one that no peer takes counts too: it would be refused on the day a peer
+// takes it.
 func peerLevels(root map[string]any) []peerLevel {
-	section := configvalue.Section(configRootBGP, root)
-	levels := peerListLevels(section[configListPeer], "bgp peer ")
+	return peerLevelsInSection(configRootBGP, configvalue.Section(configRootBGP, root))
+}
+
+func peerLevelsInSection(opPath string, section map[string]any) []peerLevel {
+	if len(section) == 0 {
+		return nil
+	}
+	levels := peerListLevels(section[configListPeer], opPath+" peer ")
 	for _, group := range configvalue.ListEntries(section[configListGroup]) {
-		path := "bgp group " + configtext.QuoteCommandWord(group.Key)
+		path := opPath + " group " + configtext.QuoteCommandWord(group.Key)
 		levels = append(levels, peerLevel{path: path, name: group.Key, group: true, fields: group.Fields})
 		levels = append(levels, peerListLevels(group.Fields[configListPeer], path+" peer ")...)
 	}
@@ -76,11 +90,14 @@ func peerListLevels(list any, prefix string) []peerLevel {
 }
 
 // peerInterfaceValues answers the zone of each peer address, such as eth0 in
-// fe80::1%eth0, and the interface of each BFD session. A suspended session, or
-// one in a mode that does not read the interface, counts too.
+// fe80::1%eth0, and the interface of each BFD session in the default instance.
 func peerInterfaceValues(root map[string]any) []ni.InterfaceUseValue {
+	return peerInterfaceValuesForLevels(peerLevels(root))
+}
+
+func peerInterfaceValuesForLevels(levels []peerLevel) []ni.InterfaceUseValue {
 	var values []ni.InterfaceUseValue
-	for _, level := range peerLevels(root) {
+	for _, level := range levels {
 		remote, isAddress := addressLeaf(configvalue.Section(blockConnectionRemote, level.fields), "ip")
 		if isAddress && remote.Zone() != "" {
 			values = append(values, ni.InterfaceUseValue{Value: remote.Zone(), Path: level.path + " connection remote ip"})
@@ -88,6 +105,28 @@ func peerInterfaceValues(root map[string]any) []ni.InterfaceUseValue {
 		name, _ := configvalue.Section(blockConnectionBFD, level.fields)["interface"].(string) // an unset leaf names no interface
 		if name != "" {
 			values = append(values, ni.InterfaceUseValue{Value: name, Path: level.path + " connection bfd interface"})
+		}
+	}
+	return values
+}
+
+// instancePeerInterfaceValues answers the peer interface references inside
+// every named network instance's bgp block.
+func instancePeerInterfaceValues(root map[string]any) []ni.InstanceInterfaceValue {
+	netSection := configvalue.Section(ni.ConfigRoot, root)
+	entries := configvalue.ListEntries(netSection[ni.InstanceListKey])
+	if len(entries) == 0 {
+		return nil
+	}
+	var values []ni.InstanceInterfaceValue
+	for _, entry := range entries {
+		bgpSection := configvalue.Section(configRootBGP, entry.Fields)
+		if len(bgpSection) == 0 {
+			continue
+		}
+		levels := peerLevelsInSection(config.BGPOperatorPath(entry.Key), bgpSection)
+		for _, v := range peerInterfaceValuesForLevels(levels) {
+			values = append(values, ni.InstanceInterfaceValue{Instance: entry.Key, InterfaceUseValue: v})
 		}
 	}
 	return values
@@ -123,9 +162,57 @@ type localAddressUse struct {
 	name string
 }
 
-// localAddressUses answers the addresses BGP expects this router to hold. The
-// value `auto` names none.
+// instanceLocalAddressUses pairs one network instance name (ni.DefaultName or
+// a named VRF) with the local-address uses configured in its BGP block.
+type instanceLocalAddressUses struct {
+	instance string
+	uses     []localAddressUse
+}
+
+// localAddressUses answers the addresses the default-instance BGP block expects
+// this router to hold. The value `auto` names none.
 func localAddressUses(root map[string]any) []localAddressUse {
+	return localAddressUsesInSection(configRootBGP, configvalue.Section(configRootBGP, root))
+}
+
+// localAddressUsesByInstance answers the local-address uses of every BGP block
+// in root: the default instance first (if present), followed by each named
+// network instance sorted by name.
+func localAddressUsesByInstance(root map[string]any) []instanceLocalAddressUses {
+	var groups []instanceLocalAddressUses
+	if uses := localAddressUses(root); len(uses) > 0 {
+		groups = append(groups, instanceLocalAddressUses{instance: ni.DefaultName, uses: uses})
+	}
+	netSection := configvalue.Section(ni.ConfigRoot, root)
+	entries := configvalue.ListEntries(netSection[ni.InstanceListKey])
+	if len(entries) == 0 {
+		return groups
+	}
+	slices.SortFunc(entries, func(a, b configvalue.ListEntry) int {
+		if a.Key < b.Key {
+			return -1
+		}
+		if a.Key > b.Key {
+			return 1
+		}
+		return 0
+	})
+	for _, entry := range entries {
+		bgpSection := configvalue.Section(configRootBGP, entry.Fields)
+		if len(bgpSection) == 0 {
+			continue
+		}
+		if uses := localAddressUsesInSection(config.BGPOperatorPath(entry.Key), bgpSection); len(uses) > 0 {
+			groups = append(groups, instanceLocalAddressUses{instance: entry.Key, uses: uses})
+		}
+	}
+	return groups
+}
+
+func localAddressUsesInSection(opPath string, section map[string]any) []localAddressUse {
+	if len(section) == 0 {
+		return nil
+	}
 	var uses []localAddressUse
 	add := func(block map[string]any, leaf string, use localAddressUse) {
 		address, isAddress := addressLeaf(block, leaf)
@@ -136,7 +223,7 @@ func localAddressUses(root map[string]any) []localAddressUse {
 		use.text, _ = block[leaf].(string) // addressLeaf found an address in it, so it is a string
 		uses = append(uses, use)
 	}
-	for _, level := range peerLevels(root) {
+	for _, level := range peerLevelsInSection(opPath, section) {
 		kind := localAddressPeer
 		if level.group {
 			kind = localAddressGroup
@@ -148,8 +235,8 @@ func localAddressUses(root map[string]any) []localAddressUse {
 			kind: localAddressLinkLocal, path: level.path + " session link-local", owner: level.path, name: level.name,
 		})
 	}
-	for _, aggregate := range configvalue.ListEntries(configvalue.Section(configRootBGP, root)["aggregate"]) {
-		owner := "bgp aggregate " + configtext.QuoteCommandWord(aggregate.Key)
+	for _, aggregate := range configvalue.ListEntries(section["aggregate"]) {
+		owner := opPath + " aggregate " + configtext.QuoteCommandWord(aggregate.Key)
 		add(aggregate.Fields, "next-hop", localAddressUse{
 			kind: localAddressAggregate, path: owner + " next-hop", owner: owner, name: aggregate.Key,
 		})
@@ -163,6 +250,25 @@ func localAddressValues(root map[string]any) []ni.InterfaceUseValue {
 	values := make([]ni.InterfaceUseValue, 0, len(uses))
 	for _, use := range uses {
 		values = append(values, ni.InterfaceUseValue{Value: use.text, Path: use.path})
+	}
+	return values
+}
+
+// instanceLocalAddressValues answers the local-address uses of every named
+// network instance's bgp block for ni.ValidateInterfaceUses.
+func instanceLocalAddressValues(root map[string]any) []ni.InstanceInterfaceValue {
+	var values []ni.InstanceInterfaceValue
+	for _, group := range localAddressUsesByInstance(root) {
+		if group.instance == ni.DefaultName {
+			continue
+		}
+		for _, use := range group.uses {
+			values = append(values, ni.InstanceInterfaceValue{
+				Instance: group.instance,
+				Value:    use.text,
+				Path:     use.path,
+			})
+		}
 	}
 	return values
 }

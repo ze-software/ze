@@ -50,10 +50,7 @@ func init() {
 // collides with a BGP group name in the active configuration tree.
 func doctorCheckBGPPeerGroupNameCollision(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
-	if tree == nil {
-		return nil
-	}
-	if tree.GetContainer("bgp") == nil {
+	if !config.HasAnyBGPBlock(tree) {
 		return nil
 	}
 	cloned := tree.Clone()

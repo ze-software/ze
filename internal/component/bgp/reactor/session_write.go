@@ -262,7 +262,7 @@ func (s *Session) writeMessageHeld(msg message.Message) error {
 	if err != nil {
 		s.retireWrite(err)
 		if s.prefixMetrics != nil {
-			s.prefixMetrics.wireWriteErrors.With(s.settings.Address.String()).Inc()
+			s.prefixMetrics.wireWriteErrors.With(s.settings.Address.String(), s.networkInstanceLabel()).Inc()
 		}
 		return err
 	}
@@ -286,7 +286,7 @@ func (s *Session) writeMessageHeld(msg message.Message) error {
 // The UPDATE writer does its own accounting. The caller MUST hold writeMu.
 func (s *Session) noteControlWritten(octets int) {
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.wireBytesSent.With(s.settings.Address.String()).Add(float64(octets))
+		s.prefixMetrics.wireBytesSent.With(s.settings.Address.String(), s.networkInstanceLabel()).Add(float64(octets))
 	}
 	if s.onWrite != nil {
 		s.onWrite()
@@ -1311,7 +1311,7 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 	}
 	if err != nil {
 		if s.prefixMetrics != nil {
-			s.prefixMetrics.wireWriteErrors.With(s.settings.Address.String()).Inc()
+			s.prefixMetrics.wireWriteErrors.With(s.settings.Address.String(), s.networkInstanceLabel()).Inc()
 		}
 		return opaque, err
 	}
@@ -1345,7 +1345,7 @@ func (s *Session) writeUpdateBodyWithOptions(body []byte, raw, allowASSet bool, 
 	}
 
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.wireBytesSent.With(s.settings.Address.String()).Add(float64(totalLen))
+		s.prefixMetrics.wireBytesSent.With(s.settings.Address.String(), s.networkInstanceLabel()).Add(float64(totalLen))
 	}
 
 	// Ownership is speculative until flush, but its receipt describes exactly
@@ -1415,7 +1415,7 @@ func (s *Session) flushWrites() error {
 	if err := s.bufWriter.Flush(); err != nil {
 		s.retireWrite(err)
 		if s.prefixMetrics != nil {
-			s.prefixMetrics.wireWriteErrors.With(s.settings.Address.String()).Inc()
+			s.prefixMetrics.wireWriteErrors.With(s.settings.Address.String(), s.networkInstanceLabel()).Inc()
 		}
 		return err
 	}

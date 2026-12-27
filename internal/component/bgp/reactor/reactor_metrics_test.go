@@ -270,8 +270,8 @@ func TestPeerFSMStateGauge(t *testing.T) {
 	require.NoError(t, r.StartWithContext(t.Context()))
 	t.Cleanup(func() { stopAndWait(t, r) })
 
-	const firstSeries = `ze_peer_fsm_state{peer="[2001:db8::7]:179"} `
-	const secondSeries = `ze_peer_fsm_state{peer="[2001:db8::7]:1179"} `
+	const firstSeries = `ze_peer_fsm_state{network_instance="default",peer="[2001:db8::7]:179"} `
+	const secondSeries = `ze_peer_fsm_state{network_instance="default",peer="[2001:db8::7]:1179"} `
 	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"1\n", "peer present before metrics bind")
 	peers := r.Peers()
 	require.Len(t, peers, 1)
@@ -339,7 +339,7 @@ func TestPeerFSMStateGauge(t *testing.T) {
 	require.Contains(t, response, firstSeries+"1\n", "the new peer independently owns its endpoint")
 	require.Contains(t, response, secondSeries+"1\n", "the other port retains its series")
 
-	const dynamicSeries = `ze_peer_fsm_state{peer="198.51.100.7:179"} `
+	const dynamicSeries = `ze_peer_fsm_state{network_instance="default",peer="198.51.100.7:179"} `
 	member := r.tryCreateDynamicPeer(netip.MustParseAddr("198.51.100.7"))
 	require.NotNil(t, member)
 	require.Contains(t, scrapePromMetrics(t, reg), dynamicSeries+"1\n", "learned peer starts at Idle")
@@ -366,7 +366,7 @@ func TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup(t *testing.T) {
 		require.NoError(t, r.AddPeer(settings))
 		require.NoError(t, r.StartWithContext(t.Context()))
 
-		const series = `ze_peer_fsm_state{peer="192.0.2.10:179"} `
+		const series = `ze_peer_fsm_state{network_instance="default",peer="192.0.2.10:179"} `
 		require.Contains(t, scrapePromMetrics(t, reg), series+"1\n", "started reactor publishes peer series")
 		peer := r.Peers()[0]
 
@@ -394,7 +394,7 @@ func TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup(t *testing.T) {
 		require.Error(t, r.StartWithContext(t.Context()))
 		require.NotNil(t, r.rmetrics, "startup must have initialized metrics before aborting")
 
-		const series = `ze_peer_fsm_state{peer="192.0.2.11:179"} `
+		const series = `ze_peer_fsm_state{network_instance="default",peer="192.0.2.11:179"} `
 		require.NotContains(t, scrapePromMetrics(t, reg), series, "abortStartup must delete peer FSM state series")
 		peer := r.Peers()[0]
 		peer.mu.RLock()
@@ -458,14 +458,14 @@ func TestUpdatePeriodicMetrics_SetsOverflowGauges(t *testing.T) {
 	// AC-16: per-source overflow ratio gauge was set for source A.
 	overflowRatioVec := reg.gaugeVec("ze_bgp_overflow_ratio")
 	require.NotNil(t, overflowRatioVec, "ze_bgp_overflow_ratio should be registered")
-	srcGauge := overflowRatioVec.get("10.0.0.1")
+	srcGauge := overflowRatioVec.get("10.0.0.1", "default")
 	require.NotNil(t, srcGauge, "overflow ratio should have been set for source 10.0.0.1")
 	assert.InDelta(t, 0.2, srcGauge.Value(), 0.001, "source A: 2/10 = 0.2")
 
 	// AC-17: per-destination overflow depth gauge was set.
 	overflowItemsVec := reg.gaugeVec("ze_bgp_overflow_items")
 	require.NotNil(t, overflowItemsVec, "ze_bgp_overflow_items should be registered")
-	destGauge := overflowItemsVec.get("192.168.1.1")
+	destGauge := overflowItemsVec.get("192.168.1.1", "default")
 	require.NotNil(t, destGauge, "overflow items should have been set for destination 192.168.1.1")
 	// Worker channel is not blocked, so overflow buffer should be empty.
 	assert.Equal(t, 0.0, destGauge.Value(), "overflow depth should be 0 for non-congested peer")
@@ -544,7 +544,7 @@ func TestForwardDispatch_RecordForwarded_UpdatesMetrics(t *testing.T) {
 	// Verify the overflow ratio gauge reflects the source stats.
 	overflowRatioVec := reg.gaugeVec("ze_bgp_overflow_ratio")
 	require.NotNil(t, overflowRatioVec)
-	srcGauge := overflowRatioVec.get("10.0.0.1")
+	srcGauge := overflowRatioVec.get("10.0.0.1", "default")
 	require.NotNil(t, srcGauge, "overflow ratio should be set for source 10.0.0.1")
 	assert.InDelta(t, 1.0/3.0, srcGauge.Value(), 0.001,
 		"overflow ratio gauge should reflect 1 overflowed / 3 total")
@@ -552,7 +552,7 @@ func TestForwardDispatch_RecordForwarded_UpdatesMetrics(t *testing.T) {
 	// Verify overflow items gauge shows the overflow buffer depth.
 	overflowItemsVec := reg.gaugeVec("ze_bgp_overflow_items")
 	require.NotNil(t, overflowItemsVec)
-	destGauge := overflowItemsVec.get("192.168.1.1")
+	destGauge := overflowItemsVec.get("192.168.1.1", "default")
 	require.NotNil(t, destGauge, "overflow items should be set for destination")
 	assert.Equal(t, 1.0, destGauge.Value(), "overflow buffer should have 1 item")
 
@@ -589,7 +589,7 @@ func TestUpdatePeriodicMetrics_PublishesConnectRetryCounter(t *testing.T) {
 
 	vec := reg.gaugeVec("ze_bgp_connect_retry_counter")
 	require.NotNil(t, vec, "ze_bgp_connect_retry_counter should be registered")
-	g := vec.get(peer.peerAddrLabel())
+	g := vec.get(peer.peerAddrLabel(), "default")
 	require.NotNil(t, g, "the gauge should have been written for this peer")
 	assert.Equal(t, 5.0, g.Value(),
 		"the gauge must carry the peer's ConnectRetryCounter, not a constant")
@@ -606,7 +606,6 @@ func TestMetricNames_MatchRegistration(t *testing.T) {
 
 	// Verify all expected scalar gauge names are registered.
 	expectedGauges := []string{
-		"ze_peers_configured",
 		"ze_uptime_seconds",
 		"ze_cache_entries",
 		"ze_forward_workers_active",
@@ -620,6 +619,7 @@ func TestMetricNames_MatchRegistration(t *testing.T) {
 	// Verify all expected gauge vec names are registered.
 	expectedGaugeVecs := []string{
 		"ze_info",
+		"ze_peers_configured",
 		"ze_peer_state",
 		"ze_peer_fsm_state",
 		"ze_bgp_overflow_items",
@@ -641,8 +641,6 @@ func TestMetricNames_MatchRegistration(t *testing.T) {
 	// Verify all expected scalar counter names are registered.
 	expectedCounters := []string{
 		"ze_config_reloads_total",
-		"ze_peers_added_total",
-		"ze_peers_removed_total",
 	}
 	for _, name := range expectedCounters {
 		reg.mu.Lock()
@@ -653,6 +651,8 @@ func TestMetricNames_MatchRegistration(t *testing.T) {
 
 	// Verify all expected counter vec names are registered.
 	expectedCounterVecs := []string{
+		"ze_peers_added_total",
+		"ze_peers_removed_total",
 		"ze_peer_messages_received_total",
 		"ze_peer_messages_sent_total",
 		"ze_peer_sessions_established_total",
@@ -699,12 +699,12 @@ func TestInitReactorMetricsRegistersAllMetrics(t *testing.T) {
 	_ = initReactorMetrics(reg, "1.0.0", "1.2.3.4", "65000")
 
 	expectedGaugeLabels := map[string][]string{
-		"ze_bgp_prefix_count":            {metricLabelPeer, metricLabelFamily, metricLabelMode},
-		"ze_bgp_prefix_ratio":            {metricLabelPeer, metricLabelFamily, metricLabelMode},
-		"ze_bgp_prefix_warning_exceeded": {metricLabelPeer, metricLabelFamily, metricLabelMode},
-		"ze_bgp_prefix_maximum":          {metricLabelPeer, metricLabelFamily},
-		"ze_bgp_prefix_warning":          {metricLabelPeer, metricLabelFamily},
-		"ze_bgp_prefix_stale":            {metricLabelPeer},
+		"ze_bgp_prefix_count":            {metricLabelPeer, metricLabelFamily, metricLabelMode, metricLabelNetworkInstance},
+		"ze_bgp_prefix_ratio":            {metricLabelPeer, metricLabelFamily, metricLabelMode, metricLabelNetworkInstance},
+		"ze_bgp_prefix_warning_exceeded": {metricLabelPeer, metricLabelFamily, metricLabelMode, metricLabelNetworkInstance},
+		"ze_bgp_prefix_maximum":          {metricLabelPeer, metricLabelFamily, metricLabelNetworkInstance},
+		"ze_bgp_prefix_warning":          {metricLabelPeer, metricLabelFamily, metricLabelNetworkInstance},
+		"ze_bgp_prefix_stale":            {metricLabelPeer, metricLabelNetworkInstance},
 	}
 	for name, wantLabels := range expectedGaugeLabels {
 		gv := reg.gaugeVec(name)
@@ -713,8 +713,8 @@ func TestInitReactorMetricsRegistersAllMetrics(t *testing.T) {
 	}
 
 	expectedCounterLabels := map[string][]string{
-		"ze_bgp_prefix_maximum_exceeded_total": {metricLabelPeer, metricLabelFamily, metricLabelMode},
-		"ze_bgp_prefix_teardown_total":         {metricLabelPeer},
+		"ze_bgp_prefix_maximum_exceeded_total": {metricLabelPeer, metricLabelFamily, metricLabelMode, metricLabelNetworkInstance},
+		"ze_bgp_prefix_teardown_total":         {metricLabelPeer, metricLabelNetworkInstance},
 	}
 	for name, wantLabels := range expectedCounterLabels {
 		cv := reg.counterVec(name)
@@ -727,18 +727,18 @@ func TestInitReactorMetricsRegistersAllMetrics(t *testing.T) {
 	promReg := metrics.NewPrometheusRegistry()
 	rm := initReactorMetrics(promReg, "1.0.0", "1.2.3.4", "65000")
 	assert.NotPanics(t, func() {
-		rm.prefixCount.With("10.0.0.1", "ipv4/unicast", "offered").Set(1)
-		rm.prefixRatio.With("10.0.0.1", "ipv4/unicast", "offered").Set(0.5)
-		rm.prefixWarningExceeded.With("10.0.0.1", "ipv4/unicast", "offered").Set(1)
-		rm.prefixExceededTotal.With("10.0.0.1", "ipv4/unicast", "offered").Inc()
-		rm.prefixMaximum.With("10.0.0.1", "ipv4/unicast").Set(2)
-		rm.prefixWarning.With("10.0.0.1", "ipv4/unicast").Set(1)
-		rm.prefixTeardownTotal.With("10.0.0.1").Inc()
-		rm.prefixStale.With("10.0.0.1").Set(0)
+		rm.prefixCount.With("10.0.0.1", "ipv4/unicast", "offered", "default").Set(1)
+		rm.prefixRatio.With("10.0.0.1", "ipv4/unicast", "offered", "default").Set(0.5)
+		rm.prefixWarningExceeded.With("10.0.0.1", "ipv4/unicast", "offered", "default").Set(1)
+		rm.prefixExceededTotal.With("10.0.0.1", "ipv4/unicast", "offered", "default").Inc()
+		rm.prefixMaximum.With("10.0.0.1", "ipv4/unicast", "default").Set(2)
+		rm.prefixWarning.With("10.0.0.1", "ipv4/unicast", "default").Set(1)
+		rm.prefixTeardownTotal.With("10.0.0.1", "default").Inc()
+		rm.prefixStale.With("10.0.0.1", "default").Set(0)
 
-		assert.True(t, rm.prefixCount.Delete("10.0.0.1", "ipv4/unicast", "offered"))
-		assert.True(t, rm.prefixRatio.Delete("10.0.0.1", "ipv4/unicast", "offered"))
-		assert.True(t, rm.prefixWarningExceeded.Delete("10.0.0.1", "ipv4/unicast", "offered"))
-		assert.True(t, rm.prefixExceededTotal.Delete("10.0.0.1", "ipv4/unicast", "offered"))
+		assert.True(t, rm.prefixCount.Delete("10.0.0.1", "ipv4/unicast", "offered", "default"))
+		assert.True(t, rm.prefixRatio.Delete("10.0.0.1", "ipv4/unicast", "offered", "default"))
+		assert.True(t, rm.prefixWarningExceeded.Delete("10.0.0.1", "ipv4/unicast", "offered", "default"))
+		assert.True(t, rm.prefixExceededTotal.Delete("10.0.0.1", "ipv4/unicast", "offered", "default"))
 	})
 }

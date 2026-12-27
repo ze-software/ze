@@ -148,9 +148,10 @@ func (r *Reactor) dispatchObservedWire(epoch *plugin.PeerInfo, wire []byte, ctxI
 
 func wireObserverPeer(epoch *plugin.PeerInfo, ctxID bgpctx.ContextID, endpoints *sessionTransport) *plugin.PeerInfo {
 	peer := plugin.PeerInfo{
-		PeerOwner:    epoch.PeerOwner,
-		ConnectionID: epoch.ConnectionID,
-		Address:      epoch.Address, AddressStr: epoch.AddressStr,
+		NetworkInstance: epoch.NetworkInstance,
+		PeerOwner:       epoch.PeerOwner,
+		ConnectionID:    epoch.ConnectionID,
+		Address:         epoch.Address, AddressStr: epoch.AddressStr,
 		LocalAddress: epoch.LocalAddress, LocalAddressStr: epoch.LocalAddressStr,
 		LocalAS: epoch.LocalAS, PeerAS: epoch.PeerAS, RouterID: epoch.RouterID,
 		IsIBGP:               epoch.IsIBGP,

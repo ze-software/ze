@@ -475,11 +475,12 @@ func (s *Session) logTypedNLRIMalformed(fam family.Family, code uint8, retained 
 	if s.prefixMetrics == nil {
 		return
 	}
+	instLabel := s.networkInstanceLabel()
 	if retained.WithdrawnCount > 0 {
-		s.prefixMetrics.typedNLRIMalformed.With(s.addrLabel, typedNLRIActionWithdrawn).Add(float64(retained.WithdrawnCount))
+		s.prefixMetrics.typedNLRIMalformed.With(s.addrLabel, typedNLRIActionWithdrawn, instLabel).Add(float64(retained.WithdrawnCount))
 	}
 	if retained.UnkeyableCount > 0 {
-		s.prefixMetrics.typedNLRIMalformed.With(s.addrLabel, typedNLRIActionDiscarded).Add(float64(retained.UnkeyableCount))
+		s.prefixMetrics.typedNLRIMalformed.With(s.addrLabel, typedNLRIActionDiscarded, instLabel).Add(float64(retained.UnkeyableCount))
 	}
 }
 

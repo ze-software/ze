@@ -36,10 +36,12 @@ func TestBGPInterfaceUses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("schema: %v", err)
 	}
-	want := []string{"bgp/aggregate/next-hop"}
-	for _, level := range []string{"bgp/peer", "bgp/group", "bgp/group/peer"} {
-		want = append(want, level+"/connection/local/ip", level+"/connection/remote/ip",
-			level+"/connection/bfd/interface", level+"/session/link-local")
+	want := []string{"bgp/aggregate/next-hop", "network/instance/bgp/aggregate/next-hop"}
+	for _, root := range []string{"bgp", "network/instance/bgp"} {
+		for _, level := range []string{root + "/peer", root + "/group", root + "/group/peer"} {
+			want = append(want, level+"/connection/local/ip", level+"/connection/remote/ip",
+				level+"/connection/bfd/interface", level+"/session/link-local")
+		}
 	}
 	var covered []string
 	for _, use := range ni.InterfaceUses() {

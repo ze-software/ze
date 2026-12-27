@@ -32,10 +32,22 @@ const reportSourceBGP = "bgp"
 // an error (an event, not a state) because the drop already happened even if
 // the count recovers.
 
-// peerShowFix gives the operator the command to inspect the affected peer.
+// peerShowFix gives the operator the command to inspect the affected
+// default-instance peer.
 func peerShowFix(peerAddr string) string {
+	return peerShowFixInInstance("", peerAddr)
+}
+
+// peerShowFixInInstance gives the operator the command to inspect the affected
+// peer in instance ("ze show bgp peer | limit ip <addr>" in default, or
+// "ze show network instance <name> bgp peer | limit ip <addr>" in a VRF).
+func peerShowFixInInstance(instance, peerAddr string) string {
 	var b textbuf.Buffer
-	return b.Str(exampleShowBGPPeer).Str(" | limit ip ").Str(peerAddr).String()
+	inst := canonicalInstance(instance)
+	if inst == "" {
+		return b.Str(exampleShowBGPPeer).Str(" | limit ip ").Str(peerAddr).String()
+	}
+	return b.Str("ze show network instance ").Str(inst).Str(" bgp peer | limit ip ").Str(peerAddr).String()
 }
 
 // prefixMaximumFix is the command that raises one family's prefix maximum,
@@ -47,10 +59,16 @@ func prefixMaximumFix(owner, fam string) string {
 	return b.Str("set ").Str(owner).Str(" session family ").Str(fam).Str(" prefix maximum <n>").String()
 }
 
-// prefixRefreshFix is the editor command that fetches a peer's prefix limits
-// and their updated date from PeeringDB again.
+// prefixRefreshFix is the editor command that fetches a default-instance peer's
+// prefix limits and their updated date from PeeringDB again.
 func prefixRefreshFix(peerAddr string) string {
-	return "update bgp peer " + peerAddr + " prefix"
+	return prefixRefreshFixInInstance("", peerAddr)
+}
+
+// prefixRefreshFixInInstance is the editor command that fetches a peer's prefix
+// limits and their updated date from PeeringDB again in instance.
+func prefixRefreshFixInInstance(instance, peerAddr string) string {
+	return "update " + operatorInstancePrefix(instance) + "bgp peer " + peerAddr + " prefix"
 }
 
 // minRouteCountAnomalyThreshold is the minimum aggregate prefix count before
@@ -115,13 +133,18 @@ func prefixThresholdSubject(peerAddr, family string) string {
 	return peerAddr + "/" + family
 }
 
-// raisePrefixThreshold pushes a prefix-threshold warning onto the report bus.
-// The producer is responsible for hot-path dedup (prefixCounts.warned), so
-// this is called only on the upward edge. owner names the peer as its
-// configuration does (peerListenOwner), for the fix.
+// raisePrefixThreshold pushes a prefix-threshold warning onto the report bus
+// for a default-instance peer.
 func raisePrefixThreshold(peerAddr, owner, fam string, count, warning, maximum uint32) {
+	raisePrefixThresholdInInstance("", peerAddr, owner, fam, count, warning, maximum)
+}
+
+// raisePrefixThresholdInInstance pushes a prefix-threshold warning scoped to
+// instance onto the report bus.
+func raisePrefixThresholdInInstance(instance, peerAddr, owner, fam string, count, warning, maximum uint32) {
 	var b textbuf.Buffer
-	report.RaiseWarningFix(
+	report.RaiseWarningFixInInstance(
+		canonicalInstance(instance),
 		reportSourceBGP,
 		CodeDoctorBGPPrefixThreshold,
 		prefixThresholdSubject(peerAddr, fam),
@@ -136,25 +159,29 @@ func raisePrefixThreshold(peerAddr, owner, fam string, count, warning, maximum u
 	)
 }
 
-// clearPrefixThreshold removes a prefix-threshold warning from the report bus.
-// Called on the downward edge.
-func clearPrefixThreshold(peerAddr, fam string) {
-	report.ClearWarning(
+// clearPrefixThresholdInInstance removes a prefix-threshold warning scoped to
+// instance from the report bus.
+func clearPrefixThresholdInInstance(instance, peerAddr, fam string) {
+	report.ClearWarningInInstance(
+		canonicalInstance(instance),
 		reportSourceBGP,
 		CodeDoctorBGPPrefixThreshold,
 		prefixThresholdSubject(peerAddr, fam),
 	)
 }
 
-// raisePrefixHold pushes a prefix-hold warning onto the report bus when a peer
-// is held down after a prefix-limit teardown. It stays raised for as long as the
-// peer is held, which is until an operator recreates the peer, so `ze show
-// warnings` and the login banner can tell a deliberate hold from a broken peer.
-// The fix is the configuration change that recreates the peer once committed.
-// owner names the peer as its configuration does (peerListenOwner).
+// raisePrefixHold pushes a default-instance prefix-hold warning onto the report
+// bus when a peer is held down after a prefix-limit teardown.
 func raisePrefixHold(peerAddr, owner, fam string) {
+	raisePrefixHoldInInstance("", peerAddr, owner, fam)
+}
+
+// raisePrefixHoldInInstance pushes a prefix-hold warning scoped to instance
+// onto the report bus.
+func raisePrefixHoldInInstance(instance, peerAddr, owner, fam string) {
 	var b textbuf.Buffer
-	report.RaiseWarningFix(
+	report.RaiseWarningFixInInstance(
+		canonicalInstance(instance),
 		reportSourceBGP,
 		codeDoctorBGPPrefixHold,
 		peerAddr,
@@ -164,35 +191,47 @@ func raisePrefixHold(peerAddr, owner, fam string) {
 	)
 }
 
-// clearPrefixHold removes any prefix-hold warning for a peer. Called from
-// Peer.cleanup, so a peer that stops or is recreated leaves no stale warning.
-func clearPrefixHold(peerAddr string) {
-	report.ClearWarning(reportSourceBGP, codeDoctorBGPPrefixHold, peerAddr)
+// clearPrefixHoldInInstance removes any prefix-hold warning for a peer in
+// instance. Called from Peer.cleanup, so a peer that stops or is recreated
+// leaves no stale warning.
+func clearPrefixHoldInInstance(instance, peerAddr string) {
+	report.ClearWarningInInstance(canonicalInstance(instance), reportSourceBGP, codeDoctorBGPPrefixHold, peerAddr)
 }
 
-// raisePrefixStale pushes a prefix-stale warning for a peer if its
-// PrefixUpdated date is older than stalenessThreshold. Otherwise it clears
-// any existing prefix-stale warning for the peer. Called at peer add and
-// peer config reload.
+// raisePrefixStale pushes a default-instance prefix-stale warning for a peer if
+// its PrefixUpdated date is older than stalenessThreshold, else clears it.
 func raisePrefixStale(peerAddr, prefixUpdated string, now time.Time) {
+	raisePrefixStaleInInstance("", peerAddr, prefixUpdated, now)
+}
+
+// raisePrefixStaleInInstance pushes or clears a prefix-stale warning scoped to
+// instance.
+func raisePrefixStaleInInstance(instance, peerAddr, prefixUpdated string, now time.Time) {
+	inst := canonicalInstance(instance)
 	if isPrefixDataStale(prefixUpdated, now) {
-		report.RaiseWarningFix(
+		report.RaiseWarningFixInInstance(
+			inst,
 			reportSourceBGP,
 			CodeDoctorBGPPrefixStale,
 			peerAddr,
 			"prefix data updated "+prefixUpdated+" (>180 days old)",
-			prefixRefreshFix(peerAddr),
+			prefixRefreshFixInInstance(inst, peerAddr),
 			map[string]any{"updated": prefixUpdated},
 		)
 		return
 	}
-	report.ClearWarning(reportSourceBGP, CodeDoctorBGPPrefixStale, peerAddr)
+	report.ClearWarningInInstance(inst, reportSourceBGP, CodeDoctorBGPPrefixStale, peerAddr)
 }
 
-// clearPrefixStale removes any prefix-stale warning for a peer. Called on
-// peer remove so cleared peers do not linger on the report bus.
+// clearPrefixStale removes any default-instance prefix-stale warning for a peer.
 func clearPrefixStale(peerAddr string) {
-	report.ClearWarning(reportSourceBGP, CodeDoctorBGPPrefixStale, peerAddr)
+	clearPrefixStaleInInstance("", peerAddr)
+}
+
+// clearPrefixStaleInInstance removes any prefix-stale warning for a peer in
+// instance so cleared peers do not linger on the report bus.
+func clearPrefixStaleInInstance(instance, peerAddr string) {
+	report.ClearWarningInInstance(canonicalInstance(instance), reportSourceBGP, CodeDoctorBGPPrefixStale, peerAddr)
 }
 
 // raiseRouteCountAnomaly pushes a route-count-anomaly error event onto the
@@ -788,7 +827,7 @@ func (s *Session) applyPrefixDelta(fk uint32, delta int64) {
 		if s.prefixCounts.warned[fk] {
 			s.prefixCounts.warned[fk] = false
 			s.setPrefixWarningExceededMetric(famName, 0)
-			clearPrefixThreshold(s.peerLabel(), famName)
+			clearPrefixThresholdInInstance(s.settings.NetworkInstance, s.peerLabel(), famName)
 		}
 	}
 }
@@ -812,7 +851,7 @@ func (s *Session) applyPrefixCheck(fk uint32, delta int64) (*message.Notificatio
 		if !s.prefixCounts.warned[fk] {
 			s.prefixCounts.warned[fk] = true
 			s.setPrefixWarningExceededMetric(famName, 1)
-			raisePrefixThreshold(s.peerLabel(), peerListenOwner(s.settings), famName, uint32(current), warning, maximum) //nolint:gosec // current bounded by maximum (uint32) before this branch
+			raisePrefixThresholdInInstance(s.settings.NetworkInstance, s.peerLabel(), peerListenOwner(s.settings), famName, uint32(current), warning, maximum) //nolint:gosec // current bounded by maximum (uint32) before this branch
 			sessionLogger().Warn("prefix count reached warning threshold",
 				"code", CodeDoctorBGPPrefixThreshold,
 				"peer", s.settings.Address,
@@ -900,11 +939,15 @@ func (s *Session) clearReportedWarnings() {
 		return
 	}
 	peerAddr := s.peerLabel()
+	inst := ""
+	if s.settings != nil {
+		inst = s.settings.NetworkInstance
+	}
 	for fk, warned := range s.prefixCounts.warned {
 		if !warned {
 			continue
 		}
-		clearPrefixThreshold(peerAddr, s.prefixFamilyName(fk))
+		clearPrefixThresholdInInstance(inst, peerAddr, s.prefixFamilyName(fk))
 	}
 }
 
@@ -1047,11 +1090,12 @@ func (s *Session) setPrefixCountMetric(family string, count int64) {
 	s.recordPrefixMetricEmission(family, mode)
 	modeLabel := mode.String()
 	peerAddr := s.peerLabel()
-	s.prefixMetrics.prefixCount.With(peerAddr, family, modeLabel).Set(float64(count))
+	instLabel := s.networkInstanceLabel()
+	s.prefixMetrics.prefixCount.With(peerAddr, family, modeLabel, instLabel).Set(float64(count))
 
 	// Update ratio: count / maximum.
 	if maximum, ok := s.settings.PrefixMaximum[family]; ok && maximum > 0 {
-		s.prefixMetrics.prefixRatio.With(peerAddr, family, modeLabel).Set(float64(count) / float64(maximum))
+		s.prefixMetrics.prefixRatio.With(peerAddr, family, modeLabel, instLabel).Set(float64(count) / float64(maximum))
 	}
 }
 
@@ -1061,7 +1105,7 @@ func (s *Session) setPrefixWarningExceededMetric(family string, val float64) {
 	}
 	mode := s.settings.prefixCountFor(family)
 	s.recordPrefixMetricEmission(family, mode)
-	s.prefixMetrics.prefixWarningExceeded.With(s.peerLabel(), family, mode.String()).Set(val)
+	s.prefixMetrics.prefixWarningExceeded.With(s.peerLabel(), family, mode.String(), s.networkInstanceLabel()).Set(val)
 }
 
 func (s *Session) incrPrefixExceededMetric(family string) {
@@ -1070,14 +1114,14 @@ func (s *Session) incrPrefixExceededMetric(family string) {
 	}
 	mode := s.settings.prefixCountFor(family)
 	s.recordPrefixMetricEmission(family, mode)
-	s.prefixMetrics.prefixExceededTotal.With(s.peerLabel(), family, mode.String()).Inc()
+	s.prefixMetrics.prefixExceededTotal.With(s.peerLabel(), family, mode.String(), s.networkInstanceLabel()).Inc()
 }
 
 func (s *Session) incrPrefixTeardownMetric() {
 	if !s.prefixMetricsActive() {
 		return
 	}
-	s.prefixMetrics.prefixTeardownTotal.With(s.peerLabel()).Inc()
+	s.prefixMetrics.prefixTeardownTotal.With(s.peerLabel(), s.networkInstanceLabel()).Inc()
 }
 
 func oppositePrefixCountMode(mode PrefixCountMode) PrefixCountMode {
@@ -1087,12 +1131,12 @@ func oppositePrefixCountMode(mode PrefixCountMode) PrefixCountMode {
 	return PrefixCountInstalled
 }
 
-func deletePrefixModeSeries(m *reactorMetrics, peerAddr, fam string, mode PrefixCountMode) {
+func deletePrefixModeSeries(m *reactorMetrics, peerAddr, instLabel, fam string, mode PrefixCountMode) {
 	modeLabel := mode.String()
-	m.prefixCount.Delete(peerAddr, fam, modeLabel)
-	m.prefixRatio.Delete(peerAddr, fam, modeLabel)
-	m.prefixWarningExceeded.Delete(peerAddr, fam, modeLabel)
-	m.prefixExceededTotal.Delete(peerAddr, fam, modeLabel)
+	m.prefixCount.Delete(peerAddr, fam, modeLabel, instLabel)
+	m.prefixRatio.Delete(peerAddr, fam, modeLabel, instLabel)
+	m.prefixWarningExceeded.Delete(peerAddr, fam, modeLabel, instLabel)
+	m.prefixExceededTotal.Delete(peerAddr, fam, modeLabel, instLabel)
 }
 
 // recordPrefixMetricFamily records that this Peer has emitted count-derived
@@ -1173,11 +1217,16 @@ func deletePeerPrefixMetrics(r *Reactor, peer *Peer) {
 	r.deleteUnownedPeerPrefixMetricsLocked(peer, peer.Settings(), peer.snapshotPrefixMetricFamilies())
 }
 
-// activePeersAtLabelLocked returns all non-stopping peers in r.peers other than
-// exclude whose Prometheus peer label equals label. Caller MUST hold r.mu.
+// activePeersAtLabelLocked returns all non-stopping peers in exclude's network
+// instance other than exclude whose Prometheus peer label equals label.
+// Caller MUST hold r.mu.
 func (r *Reactor) activePeersAtLabelLocked(exclude *Peer, label string) []*Peer {
+	inst := ""
+	if exclude != nil {
+		inst = exclude.networkInstance()
+	}
 	var activeSameAddr []*Peer
-	for _, other := range r.peers {
+	for _, other := range r.peerMapLocked(inst) {
 		if other == exclude {
 			continue
 		}
@@ -1193,8 +1242,8 @@ func (r *Reactor) activePeersAtLabelLocked(exclude *Peer, label string) []*Peer 
 
 // deleteUnownedPeerPrefixMetricsLocked deletes every candidate (family, mode)
 // count-derived series and static maximum/warning gauge belonging to peer that
-// is not currently owned by another active peer at the same peer label.
-// Caller MUST hold r.mu (read or write).
+// is not currently owned by another active peer at the same peer label in the
+// same network instance. Caller MUST hold r.mu (read or write).
 func (r *Reactor) deleteUnownedPeerPrefixMetricsLocked(peer *Peer, settings *PeerSettings, emitted []prefixMetricKey) {
 	rm := r.rmetrics
 	if rm == nil {
@@ -1205,6 +1254,7 @@ func (r *Reactor) deleteUnownedPeerPrefixMetricsLocked(peer *Peer, settings *Pee
 		return
 	}
 	label := peer.peerAddrLabel()
+	instLabel := peer.networkInstanceLabel()
 	activeSameAddr := r.activePeersAtLabelLocked(peer, label)
 
 	for key := range modeKeys {
@@ -1216,7 +1266,7 @@ func (r *Reactor) deleteUnownedPeerPrefixMetricsLocked(peer *Peer, settings *Pee
 			}
 		}
 		if !owned {
-			deletePrefixModeSeries(rm, label, key.family, key.mode)
+			deletePrefixModeSeries(rm, label, instLabel, key.family, key.mode)
 		}
 	}
 	for fam := range families {
@@ -1235,10 +1285,10 @@ func (r *Reactor) deleteUnownedPeerPrefixMetricsLocked(peer *Peer, settings *Pee
 			}
 		}
 		if !maxOwned {
-			rm.prefixMaximum.Delete(label, fam)
+			rm.prefixMaximum.Delete(label, fam, instLabel)
 		}
 		if !warnOwned {
-			rm.prefixWarning.Delete(label, fam)
+			rm.prefixWarning.Delete(label, fam, instLabel)
 		}
 	}
 }
@@ -1303,6 +1353,7 @@ func (r *Reactor) setPrefixConfigMetricsLocked(peer *Peer, settings *PeerSetting
 		return
 	}
 	peerAddr := settings.Address.String()
+	instLabel := metricInstanceLabel(settings.NetworkInstance)
 	setPrefixStaticConfigMetrics(r.rmetrics, peerAddr, settings, now)
 	activeSameAddr := r.activePeersAtLabelLocked(peer, peerAddr)
 	retireOpposite := func(fam string) {
@@ -1312,7 +1363,7 @@ func (r *Reactor) setPrefixConfigMetricsLocked(peer *Peer, settings *PeerSetting
 				return
 			}
 		}
-		deletePrefixModeSeries(r.rmetrics, peerAddr, fam, opp)
+		deletePrefixModeSeries(r.rmetrics, peerAddr, instLabel, fam, opp)
 	}
 	for fam := range settings.PrefixMaximum {
 		retireOpposite(fam)
@@ -1331,16 +1382,17 @@ func setPrefixStaticConfigMetrics(m *reactorMetrics, peerAddr string, settings *
 	if m == nil {
 		return
 	}
+	instLabel := metricInstanceLabel(settings.NetworkInstance)
 	for fam, maximum := range settings.PrefixMaximum {
-		m.prefixMaximum.With(peerAddr, fam).Set(float64(maximum))
+		m.prefixMaximum.With(peerAddr, fam, instLabel).Set(float64(maximum))
 	}
 	for fam, warning := range settings.PrefixWarning {
-		m.prefixWarning.With(peerAddr, fam).Set(float64(warning))
+		m.prefixWarning.With(peerAddr, fam, instLabel).Set(float64(warning))
 	}
 
 	// Staleness: set metric based on the oldest per-family updated date, so the
 	// gauge stays set while any one family is stale.
-	setPrefixStaleMetric(m, peerAddr, settings.oldestPrefixUpdated(), now)
+	setPrefixStaleMetricInInstance(m, peerAddr, settings.NetworkInstance, settings.oldestPrefixUpdated(), now)
 }
 
 // stalenessThreshold is the age beyond which prefix data is considered stale.
@@ -1359,8 +1411,9 @@ func isPrefixDataStale(updated string, now time.Time) bool {
 	return now.Sub(t) > stalenessThreshold
 }
 
-// setPrefixStaleMetric sets the ze_bgp_prefix_stale gauge for a peer.
-func setPrefixStaleMetric(m *reactorMetrics, peerAddr, updated string, now time.Time) {
+// setPrefixStaleMetricInInstance sets the ze_bgp_prefix_stale gauge for a peer
+// in instance.
+func setPrefixStaleMetricInInstance(m *reactorMetrics, peerAddr, instance, updated string, now time.Time) {
 	if m == nil {
 		return
 	}
@@ -1368,5 +1421,5 @@ func setPrefixStaleMetric(m *reactorMetrics, peerAddr, updated string, now time.
 	if isPrefixDataStale(updated, now) {
 		val = 1
 	}
-	m.prefixStale.With(peerAddr).Set(val)
+	m.prefixStale.With(peerAddr, metricInstanceLabel(instance)).Set(val)
 }

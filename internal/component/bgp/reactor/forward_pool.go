@@ -50,8 +50,10 @@ import (
 var fwdLogger = slogutil.LazyLoggerWithDesc("bgp.forward", "BGP per-peer forward worker pool")
 
 // fwdKey identifies a per-destination-peer forward worker.
-// Uses netip.AddrPort to distinguish peers on different ports sharing the same IP.
+// Uses (instance, netip.AddrPort) to distinguish peers across network instances
+// and across ports sharing the same IP.
 type fwdKey struct {
+	instance string
 	peerAddr netip.AddrPort
 }
 
@@ -1023,6 +1025,9 @@ type fwdWorker struct {
 	// Set on TryDispatch failure, cleared when channel drains below low-water.
 	// Transitions fire pool-level onCongested/onResumed callbacks.
 	congested bool
+
+	// instance is the canonical network instance of the destination peer.
+	instance string
 }
 
 // policyParkedEnd locates the end of the already parked live prefix. Replay
@@ -1624,6 +1629,7 @@ func (fp *fwdPool) newWorker(key fwdKey) *fwdWorker {
 		ch:              make(chan fwdItem, fp.cfg.chanSize),
 		done:            make(chan struct{}),
 		addrLabel:       key.peerAddr.Addr().String(),
+		instance:        key.instance,
 		overflowPending: new(atomic.Int64),
 	}
 	fp.workers[key] = w
@@ -1695,12 +1701,9 @@ func (fp *fwdPool) WorkerCount() int {
 	return int(fp.count.Load())
 }
 
-// outboundSnapshot samples waiting work and allocated per-peer buffer bytes.
-// A live pool without a worker has no queued work. A stopped pool may still
-// be draining, so its queue depth is unavailable. Buffer bytes describe the
-// currently registered allocation throughout either state.
-func (fp *fwdPool) outboundSnapshot(peerAddr netip.AddrPort) (depth int, bufferBytes uint64, queueMeasured bool) {
-	key := fwdKey{peerAddr: peerAddr}
+// outboundSnapshotForKey samples waiting work and allocated per-peer buffer
+// bytes for the composite forward-pool key.
+func (fp *fwdPool) outboundSnapshotForKey(key fwdKey) (depth int, bufferBytes uint64, queueMeasured bool) {
 	fp.mu.RLock()
 	worker := fp.workers[key]
 	buffers := fp.outgoingPools[key]
@@ -1720,6 +1723,27 @@ func (fp *fwdPool) outboundSnapshot(peerAddr netip.AddrPort) (depth int, bufferB
 	depth = len(worker.ch) + len(worker.overflow)
 	worker.overflowMu.Unlock()
 	return depth, bufferBytes, true
+}
+
+// instanceOverflowKey pairs a canonical network instance with a peer IP label
+// for per-instance Prometheus overflow depth metrics.
+type instanceOverflowKey struct {
+	instance string
+	peer     string
+}
+
+// overflowDepthsByInstance returns a snapshot of per-destination-peer overflow
+// depth scoped by network instance.
+func (fp *fwdPool) overflowDepthsByInstance() map[instanceOverflowKey]int {
+	fp.mu.RLock()
+	result := make(map[instanceOverflowKey]int, len(fp.workers))
+	for _, w := range fp.workers {
+		w.overflowMu.Lock()
+		result[instanceOverflowKey{instance: w.instance, peer: w.addrLabel}] += len(w.overflow)
+		w.overflowMu.Unlock()
+	}
+	fp.mu.RUnlock()
+	return result
 }
 
 // overflowDepths returns a snapshot of per-destination-peer overflow depth.

@@ -134,7 +134,7 @@ func TestBGPOperationCollectorsRefuseMalformedSubtree(t *testing.T) {
 		t.Run("effective "+name, func(t *testing.T) {
 			var root map[string]any
 			require.NoError(t, json.Unmarshal([]byte(malformed[name]), &root))
-			_, err := collectBGPEffectivePeers(root)
+			_, err := collectBGPEffectivePeers(configRootBGP, root)
 			require.Error(t, err, "effective peers of %s", malformed[name])
 		})
 	}
@@ -143,7 +143,7 @@ func TestBGPOperationCollectorsRefuseMalformedSubtree(t *testing.T) {
 	layers, err := collectBGPImportLayers(root)
 	require.NoError(t, err)
 	assert.Contains(t, layers["edge"].layers, "p:a")
-	peers, err := collectBGPEffectivePeers(root)
+	peers, err := collectBGPEffectivePeers(configRootBGP, root)
 	require.NoError(t, err)
 	assert.Contains(t, peers, "edge")
 }

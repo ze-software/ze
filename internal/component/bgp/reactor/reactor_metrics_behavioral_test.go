@@ -124,22 +124,22 @@ func TestPeerEventsIncrementChurnCounters(t *testing.T) {
 	}
 	recv := reg.counterVec("ze_peer_messages_received_total")
 	require.NotNil(t, recv, "ze_peer_messages_received_total must be registered")
-	updates := recv.get(label, "update")
+	updates := recv.get(label, "update", "default")
 	require.NotNil(t, updates, "the update-type series must exist after incrUpdatesReceived")
 	assert.Equal(t, 3.0, updates.Value(), "three received UPDATEs must count as three")
 
 	// Session churn: Active -> Established records an establishment + transition.
 	peer.updatePeerStateMetric(PeerStatePassive, PeerStateEstablished)
-	est := reg.counterVec("ze_peer_sessions_established_total").get(label)
+	est := reg.counterVec("ze_peer_sessions_established_total").get(label, "default")
 	require.NotNil(t, est, "reaching Established must create the established series")
 	assert.Equal(t, 1.0, est.Value(), "reaching Established must increment the established counter")
-	trans := reg.counterVec("ze_peer_state_transitions_total").get(label, "passive", "established")
+	trans := reg.counterVec("ze_peer_state_transitions_total").get(label, "passive", "established", "default")
 	require.NotNil(t, trans, "the passive->established transition series must exist")
 	assert.Equal(t, 1.0, trans.Value())
 
 	// Session churn: Established -> Active records a flap.
 	peer.updatePeerStateMetric(PeerStateEstablished, PeerStatePassive)
-	flaps := reg.counterVec("ze_peer_session_flaps_total").get(label)
+	flaps := reg.counterVec("ze_peer_session_flaps_total").get(label, "default")
 	require.NotNil(t, flaps, "dropping from Established must create the flap series")
 	assert.Equal(t, 1.0, flaps.Value(), "one drop from Established must count as one flap")
 }
@@ -197,7 +197,7 @@ func TestSessionReadIncrementsWireBytesCounter(t *testing.T) {
 	// wireBytesRecv accumulates hdr.Length per message: OPEN + KEEPALIVE.
 	recv := reg.counterVec("ze_wire_bytes_received_total")
 	require.NotNil(t, recv, "ze_wire_bytes_received_total must be registered")
-	bytesForPeer := recv.get(session.addrLabel)
+	bytesForPeer := recv.get(session.addrLabel, "default")
 	require.NotNil(t, bytesForPeer, "per-peer wire byte series must exist after reads")
 	assert.Equal(t, float64(len(openBytes)+len(keepaliveBytes)), bytesForPeer.Value(),
 		"wire bytes received must equal the OPEN + KEEPALIVE message lengths")
@@ -256,7 +256,7 @@ func TestRefusedOpenIncrementsCounter(t *testing.T) {
 	// Before the gate is reachable the counter must be untouched: an OPEN in
 	// OpenSent is the NORMAL path and counting it would make the metric useless.
 	require.Equal(t, fsm.StateOpenSent, session.State(), "precondition: OPEN sent, awaiting theirs")
-	assert.Nil(t, vec.get(session.addrLabel),
+	assert.Nil(t, vec.get(session.addrLabel, "default"),
 		"a legitimate OPEN in OpenSent must not be counted as a refusal")
 
 	require.NoError(t, session.fsm.Event(fsm.EventBGPOpen))
@@ -265,7 +265,7 @@ func TestRefusedOpenIncrementsCounter(t *testing.T) {
 
 	require.Error(t, session.handleOpen(nil), "a second OPEN in Established must be refused")
 
-	refused := vec.get(session.addrLabel)
+	refused := vec.get(session.addrLabel, "default")
 	require.NotNil(t, refused, "the counter must carry a series for this peer")
 	assert.Equal(t, 1.0, refused.Value(), "one refused OPEN must advance the counter once")
 }

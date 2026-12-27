@@ -64,10 +64,11 @@ var errNoPeersMatch = errors.New("forward-cached: no established peers match des
 // it is not an identity anything trusts. A refused batch still acks every id,
 // for the reason the destination-resolution branch below already states.
 func (a *reactorAPIAdapter) ForwardUpdatesDirect(updateIDs []uint64, destinations []netip.AddrPort, pluginName string, sender plugin.Sender) error {
-	return a.forwardUpdates(updateIDs, destinations, pluginName, sender, nil)
+	return a.forwardUpdatesInInstance("", updateIDs, destinations, pluginName, sender, nil)
 }
 
-func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []netip.AddrPort, pluginName string, sender plugin.Sender, bound *boundForwardRequest) error {
+func (a *reactorAPIAdapter) forwardUpdatesInInstance(instance string, updateIDs []uint64, destinations []netip.AddrPort, pluginName string, sender plugin.Sender, bound *boundForwardRequest) error {
+	inst := canonicalInstance(instance)
 	if err := requireBoundForwardContext(sender, bound); err != nil {
 		if bound == nil {
 			a.ackBatch(updateIDs, pluginName)
@@ -104,7 +105,7 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 	// The peer set is a batch-level snapshot: peers that join or leave during
 	// the flush window (~50ms) are not reflected, which is acceptable for a
 	// route-server flush window.
-	matchingPeers, resolveErr := a.cachedDestinationPeers(destinations, sender, bound, permissionRoutes{cachedIDs: updateIDs})
+	matchingPeers, resolveErr := a.cachedDestinationPeersInInstance(inst, destinations, sender, bound, permissionRoutes{cachedIDs: updateIDs})
 	if resolveErr != nil {
 		// Refusing the batch is not a reason to keep its cache entries. The
 		// caller took delivery of every id, so the cache-consumer contract owes
@@ -293,6 +294,11 @@ func (a *reactorAPIAdapter) ackBatch(updateIDs []uint64, pluginName string) {
 // peer with the same link-local address. Unscoped destinations match peers
 // by their zone-stripped address.
 func (a *reactorAPIAdapter) resolveDestinationPeers(destinations []netip.AddrPort) ([]*Peer, error) {
+	return a.resolveDestinationPeersInInstance("", destinations)
+}
+
+func (a *reactorAPIAdapter) resolveDestinationPeersInInstance(instance string, destinations []netip.AddrPort) ([]*Peer, error) {
+	inst := canonicalInstance(instance)
 	if len(destinations) == 0 {
 		return nil, errNoDestinations
 	}
@@ -319,7 +325,7 @@ func (a *reactorAPIAdapter) resolveDestinationPeers(destinations []netip.AddrPor
 	a.r.mu.RLock()
 	var peersBuf [16]*Peer
 	matched := peersBuf[:0]
-	for _, peer := range a.r.peers {
+	for _, peer := range a.r.peerMapLocked(inst) {
 		if a.r.matchesAnyDestination(addrs, peer.Settings().Address) {
 			matched = append(matched, peer)
 		}

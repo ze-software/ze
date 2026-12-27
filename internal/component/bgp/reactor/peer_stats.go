@@ -347,7 +347,7 @@ func (p *Peer) peerAddrLabel() string {
 func (p *Peer) incrUpdatesReceived() {
 	p.counters.updatesReceived.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeUpdate).Inc()
+		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeUpdate, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -356,7 +356,7 @@ func (p *Peer) incrUpdatesReceived() {
 func (p *Peer) incrUpdatesSent() {
 	p.counters.updatesSent.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeUpdate).Inc()
+		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeUpdate, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -365,7 +365,7 @@ func (p *Peer) incrUpdatesSent() {
 func (p *Peer) incrKeepalivesReceived() {
 	p.counters.keepalivesReceived.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeKeepalive).Inc()
+		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeKeepalive, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -374,7 +374,7 @@ func (p *Peer) incrKeepalivesReceived() {
 func (p *Peer) incrKeepalivesSent() {
 	p.counters.keepalivesSent.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeKeepalive).Inc()
+		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeKeepalive, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -383,7 +383,7 @@ func (p *Peer) incrKeepalivesSent() {
 func (p *Peer) incrEORReceived() {
 	p.counters.eorReceived.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeEOR).Inc()
+		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeEOR, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -406,7 +406,7 @@ func (p *Peer) incrEORReceived() {
 func (p *Peer) incrEORSent() {
 	p.counters.eorSent.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeEOR).Inc()
+		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeEOR, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -436,7 +436,7 @@ func notificationCodeLabel(code uint8) string {
 func (p *Peer) incrOpensReceived() {
 	p.counters.opensReceived.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeOpen).Inc()
+		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeOpen, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -444,7 +444,7 @@ func (p *Peer) incrOpensReceived() {
 func (p *Peer) incrOpensSent() {
 	p.counters.opensSent.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeOpen).Inc()
+		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeOpen, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -571,12 +571,14 @@ func (p *Peer) incrNotificationSent(code, subcode uint8) {
 	p.notificationExchanged.Store(true)
 	raiseNotificationError("sent", p.peerAddrLabel(), code, subcode)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
+		instLabel := p.networkInstanceLabel()
 		p.reactor.rmetrics.notifSent.With(
 			p.peerAddrLabel(),
 			notificationCodeLabel(code),
 			textbuf.StringUint8(subcode),
+			instLabel,
 		).Inc()
-		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeNotification).Inc()
+		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeNotification, instLabel).Inc()
 	}
 }
 
@@ -591,12 +593,14 @@ func (p *Peer) incrNotificationReceived(code, subcode uint8) {
 	p.notificationExchanged.Store(true)
 	raiseNotificationError("received", p.peerAddrLabel(), code, subcode)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
+		instLabel := p.networkInstanceLabel()
 		p.reactor.rmetrics.notifRecv.With(
 			p.peerAddrLabel(),
 			notificationCodeLabel(code),
 			textbuf.StringUint8(subcode),
+			instLabel,
 		).Inc()
-		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeNotification).Inc()
+		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeNotification, instLabel).Inc()
 	}
 }
 
@@ -604,7 +608,7 @@ func (p *Peer) incrNotificationReceived(code, subcode uint8) {
 func (p *Peer) incrRefreshReceived() {
 	p.counters.refreshReceived.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeRefresh).Inc()
+		p.reactor.rmetrics.peerMsgRecv.With(p.peerAddrLabel(), msgTypeRefresh, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -612,7 +616,7 @@ func (p *Peer) incrRefreshReceived() {
 func (p *Peer) incrRefreshSent() {
 	p.counters.refreshSent.Add(1)
 	if p.reactor != nil && p.reactor.rmetrics != nil {
-		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeRefresh).Inc()
+		p.reactor.rmetrics.peerMsgSent.With(p.peerAddrLabel(), msgTypeRefresh, p.networkInstanceLabel()).Inc()
 	}
 }
 
@@ -709,15 +713,16 @@ func (p *Peer) updatePeerStateMetric(oldState, newState PeerState) {
 	}
 	m := p.reactor.rmetrics
 	addr := p.peerAddrLabel()
+	instLabel := p.networkInstanceLabel()
 
-	m.peerState.With(addr).Set(float64(newState))
-	m.stateTransitions.With(addr, oldState.String(), newState.String()).Inc()
+	m.peerState.With(addr, instLabel).Set(float64(newState))
+	m.stateTransitions.With(addr, oldState.String(), newState.String(), instLabel).Inc()
 
 	if newState == PeerStateEstablished {
-		m.sessionsEstablished.With(addr).Inc()
+		m.sessionsEstablished.With(addr, instLabel).Inc()
 	}
 	if oldState == PeerStateEstablished && newState != PeerStateEstablished {
-		m.sessionFlaps.With(addr).Inc()
-		m.sessionDuration.With(addr).Set(0)
+		m.sessionFlaps.With(addr, instLabel).Inc()
+		m.sessionDuration.With(addr, instLabel).Set(0)
 	}
 }

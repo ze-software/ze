@@ -76,11 +76,12 @@ func (r *Reactor) removalLocked(peer *Peer, stop peerStop) peerRemoval {
 	// registration MUST hold r.mu for reading and recheck that membership;
 	// this close therefore joins every old input and no late one can appear.
 	// Every removal path MUST finish this release before publishing an add.
-	r.closeCapturesForPeer(settings.Address)
+	r.closeCapturesForPeerInInstance(canonicalInstance(settings.NetworkInstance), settings.Address)
 	peer.advanceForwardGeneration()
 	destinationSession, _ := peer.selectedStateDestination()
 	peerAS := peer.PeerAS()
 	removal := peerRemoval{source: peer, stop: stop, removed: &plugin.PeerInfo{
+		NetworkInstance:      canonicalInstance(settings.NetworkInstance),
 		PeerOwner:            peer.sourceOwner,
 		ConnectionID:         connectionIDOf(peer.currentSession()),
 		Address:              settings.Address,

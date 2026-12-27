@@ -156,7 +156,7 @@ func (s *Session) headerReadFailed(err error) error {
 	}
 	// Actual read error (timeout, network failure): count it.
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.wireReadErrors.With(s.addrLabel).Inc()
+		s.prefixMetrics.wireReadErrors.With(s.addrLabel, s.networkInstanceLabel()).Inc()
 	}
 	return err
 }
@@ -176,7 +176,7 @@ func (s *Session) observeReceivedFrame(kind msgtype.MessageType, wire []byte) {
 	s.teeCapture(uint8(kind), wire)
 	s.observeReceivedWire(wire)
 	if s.prefixMetrics != nil {
-		s.prefixMetrics.wireBytesRecv.With(s.addrLabel).Add(float64(len(wire)))
+		s.prefixMetrics.wireBytesRecv.With(s.addrLabel, s.networkInstanceLabel()).Add(float64(len(wire)))
 	}
 }
 

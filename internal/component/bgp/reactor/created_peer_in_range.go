@@ -43,10 +43,18 @@ func (a *reactorAPIAdapter) BeginConfigReturn() (end func()) {
 }
 
 // createdPeerInRangeLocked refuses the creation of a peer at addr when a
-// running dynamic group's range contains the address.
+// running dynamic group's range in the default instance contains the address.
 // Caller MUST hold r.mu (read or write).
 func (r *Reactor) createdPeerInRangeLocked(addr netip.Addr) error {
-	for _, group := range r.dynamicGroups {
+	return r.createdPeerInRangeInInstanceLocked("", addr)
+}
+
+// createdPeerInRangeInInstanceLocked refuses the creation of a peer at addr in
+// instance when a running dynamic group's range in that instance contains addr.
+// Caller MUST hold r.mu (read or write).
+func (r *Reactor) createdPeerInRangeInInstanceLocked(instance string, addr netip.Addr) error {
+	inst := canonicalInstance(instance)
+	for _, group := range r.dynamicGroupsLocked(inst) {
 		held, inside := config.BGPRangeHolding(group.Ranges, addr)
 		if !inside {
 			continue

@@ -261,6 +261,14 @@ func compareFamily(a, b family.Family) int {
 // configuration tree, skipping incomplete peers and excluding addressless
 // dynamic templates. Authentication secrets are never included.
 func (a *reactorAPIAdapter) AppliedStaticPeers() ([]plugin.AppliedPeerInfo, error) {
+	return a.AppliedStaticPeersInInstance("")
+}
+
+// AppliedStaticPeersInInstance resolves concrete static peers belonging
+// strictly to networkInstance ("" or "default" = top-level bgp; named VRF =
+// network > instance > <name> > bgp).
+func (a *reactorAPIAdapter) AppliedStaticPeersInInstance(networkInstance string) ([]plugin.AppliedPeerInfo, error) {
+	inst := canonicalInstance(networkInstance)
 	tree := a.GetConfigTree()
 	// refuse-by-default: guards reactorAPIAdapter -- an empty applied tree declares no static BGP peers.
 	if len(tree) == 0 {
@@ -272,22 +280,50 @@ func (a *reactorAPIAdapter) AppliedStaticPeers() ([]plugin.AppliedPeerInfo, erro
 	a.r.mu.RUnlock()
 
 	var resolved []*PeerSettings
-	if resolver != nil {
-		var err error
-		resolved, err = resolver(tree)
-		if err != nil {
-			return nil, err
+	if inst == "" {
+		if resolver != nil {
+			var err error
+			resolved, err = resolver(tree)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			bgpTree, ok := tree[configRootNameBGP].(map[string]any)
+			// refuse-by-default: guards reactorAPIAdapter -- an applied tree without a bgp section declares no static BGP peers.
+			if !ok {
+				return nil, nil
+			}
+			var err error
+			resolved, _, err = PeersAndSkippedFromTree(bgpTree)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
-		bgpTree, ok := tree[configRootNameBGP].(map[string]any)
-		// refuse-by-default: guards reactorAPIAdapter -- an applied tree without a bgp section declares no static BGP peers.
+		bgpTree, ok := bgpSubtreeInConfigTree(tree, inst)
+		// refuse-by-default: guards reactorAPIAdapter -- an applied tree without this instance's bgp section declares no static BGP peers.
 		if !ok {
 			return nil, nil
 		}
-		var err error
-		resolved, _, err = PeersAndSkippedFromTree(bgpTree)
-		if err != nil {
-			return nil, err
+		if resolver != nil {
+			synthetic := maps.Clone(tree)
+			synthetic[configRootNameBGP] = bgpTree
+			var err error
+			resolved, err = resolver(synthetic)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			var err error
+			resolved, _, err = PeersAndSkippedFromTree(bgpTree)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, ps := range resolved {
+			if ps != nil {
+				ps.NetworkInstance = inst
+			}
 		}
 	}
 

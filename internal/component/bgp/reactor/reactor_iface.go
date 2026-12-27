@@ -22,9 +22,11 @@ import (
 
 // bgpListenerReadyPayload is the JSON payload emitted by the reactor on
 // (bgp, listener-ready) so config-transaction readiness waiters know a peer's
-// local address is bound and ready.
+// local address is bound and ready. NetworkInstance is omitted for the default
+// instance and carries the VRF name for named instances.
 type bgpListenerReadyPayload struct {
-	Address string `json:"address"`
+	Address         string `json:"address"`
+	NetworkInstance string `json:"network-instance,omitempty"`
 }
 
 // refreshPeerLinkScopesMu serializes refreshPeerLinkScopes across its two
@@ -160,14 +162,21 @@ func maskedConnectedPrefixes(addresses []netip.Prefix) []netip.Prefix {
 	return connected
 }
 
-// readLinkTables reads the host interface address table and neighbor table
-// under the leaf mutex readLinkTablesMu (taking no other lock) and numbers the
-// read monotonically so every publisher (watch fan-out, reload, establishment)
-// can keep the newer read inside Peer.scopePublishMu.
+// readLinkTables reads the default-instance interface address table and
+// neighbor table under the leaf mutex readLinkTablesMu.
 func (r *Reactor) readLinkTables() linkTableRead {
+	return r.readLinkTablesForInstance("")
+}
+
+// readLinkTablesForInstance reads the interface address table of instance and
+// the neighbor table under the leaf mutex readLinkTablesMu (taking no other
+// lock) and numbers the read monotonically so every publisher (watch fan-out,
+// reload, establishment) can keep the newer read inside Peer.scopePublishMu.
+func (r *Reactor) readLinkTablesForInstance(instance string) linkTableRead {
+	inst := canonicalInstance(instance)
 	watch := r.neighborWatchState()
 	r.readLinkTablesMu.Lock()
-	addresses, addrErr := readAddressTable()
+	addresses, addrErr := readAddressTableInInstance(inst)
 	neighbors := readNeighborView(watch)
 	r.linkTableSeq++
 	seq := r.linkTableSeq
@@ -182,20 +191,19 @@ func (r *Reactor) readLinkTables() linkTableRead {
 	}
 }
 
-// readLinkTables reads the host interface address table and neighbor table
-// through the peer's reactor when one is attached, or directly in reactorless
-// unit tests.
+// readLinkTables reads the interface address table of p's network instance and
+// the neighbor table through the peer's reactor when one is attached, or
+// directly in reactorless unit tests.
 func (p *Peer) readLinkTables() linkTableRead {
+	inst := p.networkInstance()
 	if p.reactor != nil {
-		return p.reactor.readLinkTables()
+		return p.reactor.readLinkTablesForInstance(inst)
 	}
-	return readLinkTablesUnnumbered()
+	return readLinkTablesUnnumberedForInstance(inst)
 }
 
-// readLinkTablesUnnumbered reads both tables for a peer or a session that has no
-// reactor to number the read.
-func readLinkTablesUnnumbered() linkTableRead {
-	addresses, addrErr := readAddressTable()
+func readLinkTablesUnnumberedForInstance(instance string) linkTableRead {
+	addresses, addrErr := readAddressTableInInstance(canonicalInstance(instance))
 	neighbors := readNeighborView(neighborWatchState{})
 	return linkTableRead{
 		addresses: addresses,
@@ -205,51 +213,68 @@ func readLinkTablesUnnumbered() linkTableRead {
 	}
 }
 
-// refreshPeerLinkScopes re-reads the host interface and neighbor tables once
-// through readLinkTables and publishes the new scope (and forwarding facts for
-// live sessions) for every peer. When a live peer's effective RFC 2545 /
-// RFC 4659 / third-party Link-Local answer changes, refreshForwardFactsIfLiveFrom
-// raises Peer.scopeGeneration and signals the peer's readvertise worker.
-//
-// Section 3 decides the next-hop wire form against the subnets this host is
-// attached to, and the snapshot that answers it is published at session
-// establishment, at config reload, and here on address or neighbor watch events.
-// Storing the scope for peers without a session (while leaving their fwdFacts
-// nil) ensures an establishment whose table read preceded a change finds the
-// newer scope under Peer.scopePublishMu.
-//
-// It runs on addressWatchWorker for an address change and on
-// neighborWatchWorker for a neighbor change; refreshPeerLinkScopesMu serializes
-// the two watches, while Peer.scopePublishMu orders every publisher of one peer.
-// It MUST NOT hold reactor.mu while refreshing, so the peer list is copied
-// under the read lock and the lock is released before any peer is touched.
+// refreshPeerLinkScopes re-reads the interface address table for each needed
+// network instance and the IPv6 neighbor table once under readLinkTablesMu, and
+// publishes the new scope (and forwarding facts for live sessions) for every
+// peer across all network instances.
 func (r *Reactor) refreshPeerLinkScopes() {
 	refreshPeerLinkScopesMu.Lock()
 	defer refreshPeerLinkScopesMu.Unlock()
 	r.mu.RLock()
-	peers := make([]*Peer, 0, len(r.peers))
-	for _, peer := range r.peers {
+	peers := make([]*Peer, 0, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peers = append(peers, peer)
-	}
+	})
 	r.mu.RUnlock()
 
 	if len(peers) == 0 {
 		return
 	}
 
-	tables := r.readLinkTables()
-	if tables.addrErr != nil {
-		r.linkScopeFailure.Store(&watchRefreshFailure{tables.addrErr})
-		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", tables.addrErr, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
+	watch := r.neighborWatchState()
+	byInst := make(map[string]linkTableRead)
+	for _, peer := range peers {
+		inst := peer.networkInstance()
+		if _, ok := byInst[inst]; !ok {
+			byInst[inst] = linkTableRead{}
+		}
+	}
+
+	r.readLinkTablesMu.Lock()
+	neighbors := readNeighborView(watch)
+	r.linkTableSeq++
+	seq := r.linkTableSeq
+	var firstAddrErr error
+	for inst := range byInst {
+		addresses, addrErr := readAddressTableInInstance(inst)
+		if addrErr != nil {
+			if firstAddrErr == nil {
+				firstAddrErr = addrErr
+			}
+			reactorLogger().Error("refresh receive NEXT_HOP addresses", "network-instance", metricInstanceLabel(inst), "error", addrErr, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
+		}
+		byInst[inst] = linkTableRead{
+			addresses: addresses,
+			addrErr:   addrErr,
+			connected: maskedConnectedPrefixes(addresses),
+			neighbors: neighbors,
+			seq:       seq,
+		}
+	}
+	r.readLinkTablesMu.Unlock()
+
+	if firstAddrErr != nil {
+		r.linkScopeFailure.Store(&watchRefreshFailure{firstAddrErr})
 	} else {
 		r.linkScopeFailure.Store(nil)
 	}
-	if tables.neighbors.err != nil {
-		r.neighborRefreshFailure.Store(&watchRefreshFailure{tables.neighbors.err})
+	if neighbors.err != nil {
+		r.neighborRefreshFailure.Store(&watchRefreshFailure{neighbors.err})
 	} else {
 		r.neighborRefreshFailure.Store(nil)
 	}
 	for _, peer := range peers {
+		tables := byInst[peer.networkInstance()]
 		peer.mu.RLock()
 		session := peer.session
 		peer.mu.RUnlock()
@@ -266,18 +291,6 @@ func (r *Reactor) refreshPeerLinkScopes() {
 				}
 			}
 		}
-		// An interface burst delivers one event per address, and the kernel already
-		// holds every address of the burst by the time the first event is delivered.
-		// Events 2..N therefore read a table identical to the one this peer's scope
-		// was built from, and rebuilding on an identical table allocates a linkScope
-		// and a forwarding-facts snapshot per peer per event to reach the same
-		// answer. advanceScopeTableSeq still records the newer tableSeq under
-		// scopePublishMu so an in-flight older read cannot overwrite it.
-		//
-		// This guard belongs here and NOT in refreshForwardFactsIfLiveFrom
-		// (peer_forward_facts.go). That function is also the settings-apply path
-		// (peer_settings_apply.go), which changes inputs the interface table says
-		// nothing about, and must rebuild every time.
 		if scope := peer.llScope.Load(); scope != nil && slices.Equal(scope.connected, tables.connected) && scope.neighbors.equal(tables.neighbors) {
 			if peer.advanceScopeTableSeq(tables.seq, tables.connected, tables.neighbors) {
 				continue
@@ -287,14 +300,15 @@ func (r *Reactor) refreshPeerLinkScopes() {
 	}
 }
 
-// listenPortsAt returns the ports the configuration wants a listener on at
-// addr, by the rule the start uses (listenerSpecs): a passive peer or dynamic
-// group bound to addr, each at its own listen port. It is empty when nothing
-// accepts connections on addr.
-// Caller MUST hold r.mu (read or write).
+// listenPortsAt returns the ports the default instance wants a listener on at
+// addr. Caller MUST hold r.mu (read or write).
 func (r *Reactor) listenPortsAt(addr netip.Addr) []int {
+	return r.listenPortsAtInInstance("", addr)
+}
+
+func (r *Reactor) listenPortsAtInInstance(instance string, addr netip.Addr) []int {
 	var ports []int
-	for _, spec := range r.listenerSpecs() {
+	for _, spec := range r.listenerSpecsInInstance(instance) {
 		if sameTransportAddress(spec.addr, addr) {
 			ports = append(ports, spec.port)
 		}
@@ -302,16 +316,19 @@ func (r *Reactor) listenPortsAt(addr netip.Addr) []int {
 	return ports
 }
 
-// addressBound reports whether any peer or dynamic group names addr as its
-// local address, whether it listens or only dials out.
-// Caller MUST hold r.mu (read or write).
+// addressBound reports whether any default-instance peer or dynamic group names
+// addr as its local address. Caller MUST hold r.mu (read or write).
 func (r *Reactor) addressBound(addr netip.Addr) bool {
-	for _, peer := range r.peers {
+	return r.addressBoundInInstance("", addr)
+}
+
+func (r *Reactor) addressBoundInInstance(instance string, addr netip.Addr) bool {
+	for _, peer := range r.peerMapLocked(instance) {
 		if sameTransportAddress(peer.Settings().LocalAddress, addr) {
 			return true
 		}
 	}
-	for _, dg := range r.dynamicGroups {
+	for _, dg := range r.dynamicGroupsLocked(instance) {
 		if dg.Settings == nil {
 			continue
 		}
@@ -322,35 +339,27 @@ func (r *Reactor) addressBound(addr netip.Addr) bool {
 	return false
 }
 
-// handleAddressAdded starts the listeners the configuration wants on an
-// address that appeared (listenPortsAt): one per listen port of the passive
-// peers and dynamic groups bound to it, and none for a peer that only dials
-// out. When every one of them is up it emits (bgp, listener-ready) so config
-// transaction readiness waiters can settle. An address bound only by peers
-// that dial out owes no listener, so it is ready as soon as it appears and the
-// event goes out at once. It runs on addressWatchWorker and MUST be called
-// without reactor.mu held.
-//
-// It answers false only when the address cannot be bound YET: an IPv6
-// address still in duplicate address detection is in the table, and the
-// kernel refuses to bind it (EADDRNOTAVAIL) until DAD clears its tentative
-// flag. startListenerForAddressPort then answers nil and opens nothing, because
-// the listener waits. That clearing is an address update of its own, so the worker leaves
-// the address unrecorded and tries again on the next signal. The retry
-// re-opens nothing already up, because startListenerForAddressPort returns
-// nil for a key it already holds.
+// handleAddressAdded starts the default-instance listeners wanted on addr.
 func (r *Reactor) handleAddressAdded(addr netip.Addr) bool {
+	return r.handleAddressAddedInInstance("", addr)
+}
+
+// handleAddressAddedInInstance starts the listeners instance wants on an
+// address that appeared, and emits (bgp, listener-ready) carrying
+// network-instance (omitted for default) when every one is ready.
+func (r *Reactor) handleAddressAddedInInstance(instance string, addr netip.Addr) bool {
+	inst := canonicalInstance(instance)
 	r.mu.Lock()
-	bound := r.addressBound(addr)
-	ports := r.listenPortsAt(addr)
+	bound := r.addressBoundInInstance(inst, addr)
+	ports := r.listenPortsAtInInstance(inst, addr)
 	startErrs := make([]error, len(ports))
 	waits := false
 	for i, port := range ports {
-		startErrs[i] = r.startListenerForAddressPort(addr, port)
+		startErrs[i] = r.startListenerForAddressPortInInstance(inst, addr, port)
 		if startErrs[i] != nil {
 			continue
 		}
-		if _, _, open := r.listenerForAddressPort(addr, port); !open {
+		if _, _, open := r.listenerForAddressPortInInstance(inst, addr, port); !open {
 			waits = true
 		}
 	}
@@ -361,7 +370,7 @@ func (r *Reactor) handleAddressAdded(addr netip.Addr) bool {
 	}
 	if len(ports) > 0 {
 		reactorLogger().Info("iface: address added, starting listeners",
-			"address", addr, "ports", ports)
+			"network-instance", metricInstanceLabel(inst), "address", addr, "ports", ports)
 	}
 
 	usable := !waits
@@ -372,37 +381,32 @@ func (r *Reactor) handleAddressAdded(addr netip.Addr) bool {
 		}
 		ready = false
 		port := ports[i]
-		// A stopping reactor refuses the listener by design (reactor.go, the
-		// r.stopping read in startListenerForAddressPort), and this handler runs
-		// on the address watch worker, which ends only with the cancel -- so any
-		// address change during a shutdown lands here. That is the seal working,
-		// not an operator's problem, and Error would put it in front of them on
-		// every stop that meets an address change.
 		if errors.Is(startErr, errReactorStopping) {
 			reactorLogger().Debug("iface: listener not started, reactor is stopping",
-				"address", addr, "port", port)
+				"network-instance", metricInstanceLabel(inst), "address", addr, "port", port)
 			continue
 		}
 		if errors.Is(startErr, syscall.EADDRNOTAVAIL) {
 			reactorLogger().Info("iface: address not usable yet, the listener starts when the kernel reports it usable",
-				"address", addr, "port", port, "error", startErr)
+				"network-instance", metricInstanceLabel(inst), "address", addr, "port", port, "error", startErr)
 			usable = false
 			continue
 		}
-		// The refusal names the address, port and owner, and its own fix:
-		// CAP_NET_BIND_SERVICE for a privileged port, the holder of a port in
-		// use (startListenerForAddressPort, listenRefusal).
 		logListenRefusal(startErr)
 	}
 	if !ready {
 		return usable
 	}
 	if r.eventBus != nil {
-		readyPayload, _ := json.Marshal(bgpListenerReadyPayload{Address: addr.String()})
+		readyPayload, _ := json.Marshal(bgpListenerReadyPayload{
+			Address:         addr.String(),
+			NetworkInstance: inst,
+		})
 		if _, emitErr := r.eventBus.Emit(bgpevents.Namespace, bgpevents.EventListenerReady, string(readyPayload)); emitErr != nil {
 			addrStr := addr.String()
 			reactorLogger().Warn("iface: listener-ready event not delivered",
 				"code", bgpserver.CodeDoctorBGPPluginEventsUndelivered,
+				"network-instance", metricInstanceLabel(inst),
 				"address", addrStr,
 				"event", bgpevents.EventListenerReady,
 				"why", "interface migration waiters or plugins watching listener readiness may time out or miss this address",
@@ -416,26 +420,26 @@ func (r *Reactor) handleAddressAdded(addr netip.Addr) bool {
 	return true
 }
 
-// handleAddressRemoved stops every listener on an address that was removed,
-// at any port. Nothing can accept on an address the host no longer holds, so
-// the stop does not ask the configuration which ports it wants: a peer on a
-// port of its own loses its listener, and so does a listener a reload left
-// with no claimant (installDynamicGroupsLocked leaves a removed group's socket
-// open, because it may be shared with a peer and closing it is the
-// peer-removal path's decision). It runs on addressWatchWorker and MUST be
-// called without reactor.mu held.
+// handleAddressRemoved stops every default-instance listener on addr.
 func (r *Reactor) handleAddressRemoved(addr netip.Addr) {
+	r.handleAddressRemovedInInstance("", addr)
+}
+
+// handleAddressRemovedInInstance stops every listener in instance on an address
+// that was removed, at any port.
+func (r *Reactor) handleAddressRemovedInInstance(instance string, addr netip.Addr) {
+	inst := canonicalInstance(instance)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for lkey, listener := range r.listeners {
-		// startListenerForAddressPort builds every key with net.JoinHostPort,
-		// so each one parses back to the address and port it was bound to.
+	listeners := r.listenerMapLocked(inst)
+	for lkey, listener := range listeners {
 		bound, err := netip.ParseAddrPort(lkey)
 		if err != nil {
 			reportEngineDefect("listener address",
 				"Ze could not read the address of a listener it installed. That listener is still running.")
 			reactorLogger().Error("iface: listener key is not an address and port, its listener is left running",
 				"code", diagnostic.CodeDoctorInternalDefect,
+				"network-instance", metricInstanceLabel(inst),
 				"key", lkey, "error", err,
 				"fix", "none: this is a ze defect, report it with this log line")
 			continue
@@ -444,8 +448,8 @@ func (r *Reactor) handleAddressRemoved(addr netip.Addr) {
 			continue
 		}
 		reactorLogger().Info("iface: address removed, stopping listener",
-			"address", addr, "port", bound.Port())
+			"network-instance", metricInstanceLabel(inst), "address", addr, "port", bound.Port())
 		listener.Stop()
-		delete(r.listeners, lkey)
+		delete(listeners, lkey)
 	}
 }

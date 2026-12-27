@@ -134,12 +134,16 @@ func noteEORNotEstablished(row *bgptypes.PeerCommitResult, peer *Peer, fam famil
 // a marker queued or written, or a replay's marker stood down. A report that is
 // not nil takes each peer's outcome in place of the error.
 func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Family, sender plugin.Sender, once bool, report *bgptypes.PeerReport) error {
+	return a.announceEORInInstance("", sel, fam, sender, once, report)
+}
+
+func (a *reactorAPIAdapter) announceEORInInstance(instance string, sel *selector.Selector, fam family.Family, sender plugin.Sender, once bool, report *bgptypes.PeerReport) error {
 	update := message.BuildEOR(fam)
 
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
 
-	peers, err := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, err := a.getMatchingPeersSelInInstance(instance, sel, announceOrigin(sender))
 	if err != nil {
 		return err
 	}
@@ -425,11 +429,15 @@ func (a *reactorAPIAdapter) SendEoRR(sel *selector.Selector, afi uint16, safi ui
 // so a program that may ask for a refresh is not thereby allowed to originate
 // routes. That is the whole point of the two send types being separate words.
 func (a *reactorAPIAdapter) sendRouteRefresh(sel *selector.Selector, afi uint16, safi uint8, subtype message.RouteRefreshSubtype, sender plugin.Sender) error {
+	return a.sendRouteRefreshInInstance("", sel, afi, safi, subtype, sender)
+}
+
+func (a *reactorAPIAdapter) sendRouteRefreshInInstance(instance string, sel *selector.Selector, afi uint16, safi uint8, subtype message.RouteRefreshSubtype, sender plugin.Sender) error {
 	owner, _ := sender.Destination()
 	if owner != 0 {
 		return errors.New("bound route refresh requires its request context; use the original destination command")
 	}
-	return a.sendRouteRefreshContext(context.Background(), sel, afi, safi, subtype, sender)
+	return a.sendRouteRefreshContextInInstance(context.Background(), instance, sel, afi, safi, subtype, sender)
 }
 
 // SendRefreshBound sends a normal ROUTE-REFRESH message bound to the exact
@@ -438,6 +446,13 @@ func (a *reactorAPIAdapter) sendRouteRefresh(sel *selector.Selector, afi uint16,
 // carry their authenticated OriginProducerFromContext and stay bound to its
 // process context cancellation.
 func (a *reactorAPIAdapter) SendRefreshBound(ctx context.Context, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
+	return a.SendRefreshBoundInInstance(ctx, "", sel, afi, safi, sender)
+}
+
+// SendRefreshBoundInInstance is SendRefreshBound scoped strictly to
+// networkInstance.
+func (a *reactorAPIAdapter) SendRefreshBoundInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
+	inst := canonicalInstance(networkInstance)
 	owner, session := sender.Destination()
 	if owner == 0 {
 		return errAdjOutSession
@@ -446,7 +461,7 @@ func (a *reactorAPIAdapter) SendRefreshBound(ctx context.Context, sel *selector.
 		return errAdjOutSession
 	}
 	if sender.IsOperator() {
-		return a.sendRouteRefreshContext(ctx, sel, afi, safi, message.RouteRefreshNormal, sender)
+		return a.sendRouteRefreshContextInInstance(ctx, inst, sel, afi, safi, message.RouteRefreshNormal, sender)
 	}
 	lifetime, err := plugin.OriginProducerFromContext(ctx)
 	if err != nil {
@@ -466,16 +481,16 @@ func (a *reactorAPIAdapter) SendRefreshBound(ctx context.Context, sel *selector.
 	stop := context.AfterFunc(process, cancel)
 	defer func() { stop(); cancel() }()
 	ctx = work
-	return a.sendRouteRefreshContext(ctx, sel, afi, safi, message.RouteRefreshNormal, sender)
+	return a.sendRouteRefreshContextInInstance(ctx, inst, sel, afi, safi, message.RouteRefreshNormal, sender)
 }
 
-// sendRouteRefreshContext is the shared body of every operator and process
-// refresh: normal, BoRR, EoRR, bound and unbound. A peer that is not
+// sendRouteRefreshContextInInstance is the shared body of every operator and
+// process refresh: normal, BoRR, EoRR, bound and unbound. A peer that is not
 // Established, or that lacks the capability the subtype needs, is skipped in
 // silence. A peer whose session does not carry the family is skipped too: with
 // another peer to write to the skip is logged and the command succeeds, and
 // with none the command answers refreshFamilyRefused, because it sent nothing.
-func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *selector.Selector, afi uint16, safi uint8, subtype message.RouteRefreshSubtype, sender plugin.Sender) error {
+func (a *reactorAPIAdapter) sendRouteRefreshContextInInstance(ctx context.Context, instance string, sel *selector.Selector, afi uint16, safi uint8, subtype message.RouteRefreshSubtype, sender plugin.Sender) error {
 	requiresEnhancedRR := subtype == message.RouteRefreshBoRR || subtype == message.RouteRefreshEoRR
 	fam := family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}
 
@@ -487,7 +502,7 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 
 	data := message.PackTo(rr, nil)
 
-	targets, err := a.chooseRefreshTargets(sel, sender)
+	targets, err := a.chooseRefreshTargetsInInstance(instance, sel, sender)
 	if err != nil {
 		return err
 	}
@@ -638,11 +653,18 @@ func (a *reactorAPIAdapter) sendRouteRefreshContext(ctx context.Context, sel *se
 // (4096 without Extended Message, 65535 with), it is split into multiple
 // smaller UPDATEs that each fit within the limit.
 func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint64, pluginName string, sender plugin.Sender) error {
+	return a.ForwardUpdateInInstance("", sel, updateID, pluginName, sender)
+}
+
+// ForwardUpdateInInstance forwards a cached UPDATE strictly to peers matching
+// sel within networkInstance.
+func (a *reactorAPIAdapter) ForwardUpdateInInstance(networkInstance string, sel *selector.Selector, updateID uint64, pluginName string, sender plugin.Sender) error {
+	inst := canonicalInstance(networkInstance)
 	origin := announceOrigin(sender)
 	update, ok := a.r.recentUpdates.getRetained(updateID)
 	if !ok {
 		if origin.sender.IsSet() && requireBoundForwardContext(sender, nil) == nil {
-			a.recordUnavailableForward(sel, origin, nil, nil, forwardCacheExpired)
+			a.recordUnavailableForwardInInstance(inst, sel, origin, nil, nil, forwardCacheExpired)
 		}
 		return ErrUpdateExpired
 	}
@@ -671,7 +693,7 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	}
 	srcInfo, sourceErr := originalCachedSource(update)
 	if sourceErr != nil {
-		a.recordUnavailableForward(sel, origin, update.receivedPeer, update.WireUpdate, forwardSourceMissing)
+		a.recordUnavailableForwardInInstance(inst, sel, origin, update.receivedPeer, update.WireUpdate, forwardSourceMissing)
 		return sourceErr
 	}
 	// Resolve destinations only after immutable original source validation. A
@@ -679,7 +701,7 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	a.r.mu.RLock()
 	var peersBuf [16]*Peer
 	matchingPeers := peersBuf[:0]
-	for _, peer := range a.r.peers {
+	for _, peer := range a.r.peerMapLocked(inst) {
 		if peer == srcInfo.peer {
 			continue
 		}
@@ -722,10 +744,14 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 // A cached-source admission failure precedes normal destination selection.
 // Count only a destination the command addressed and was authorized to reach.
 func (a *reactorAPIAdapter) recordUnavailableForward(sel *selector.Selector, origin sendOrigin, source *Peer, update *wireu.WireUpdate, reason refusalReason) {
+	a.recordUnavailableForwardInInstance("", sel, origin, source, update, reason)
+}
+
+func (a *reactorAPIAdapter) recordUnavailableForwardInInstance(instance string, sel *selector.Selector, origin sendOrigin, source *Peer, update *wireu.WireUpdate, reason refusalReason) {
 	count := refusedWireUnits(update)
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
-	for _, peer := range a.r.peers {
+	for _, peer := range a.r.peerMapLocked(instance) {
 		if peer == source {
 			continue
 		}

@@ -108,14 +108,14 @@ func TestReloadMovesInfoGauge(t *testing.T) {
 	j := &internalJournal{}
 	require.NoError(t, adapter.reconcilePeersJournaled(nil, Globals{RouterID: 0x02020202, LocalAS: 65100}, dynamicGroupsNotRead, "test", j))
 
-	reloaded := info.get("test", "2.2.2.2", "65100")
+	reloaded := info.get("test", "2.2.2.2", "65100", "default")
 	require.NotNil(t, reloaded, "ze_info must carry the reloaded router-id and local AS")
 	assert.InDelta(t, 1.0, reloaded.Value(), 0)
-	assert.Nil(t, info.get("test", "1.2.3.4", "65000"), "the startup series must be deleted")
+	assert.Nil(t, info.get("test", "1.2.3.4", "65000", "default"), "the startup series must be deleted")
 
 	assert.Empty(t, j.Rollback())
-	restored := info.get("test", "1.2.3.4", "65000")
+	restored := info.get("test", "1.2.3.4", "65000", "default")
 	require.NotNil(t, restored, "a rolled back reload must restore the startup series")
 	assert.InDelta(t, 1.0, restored.Value(), 0)
-	assert.Nil(t, info.get("test", "2.2.2.2", "65100"), "the rolled back series must be deleted")
+	assert.Nil(t, info.get("test", "2.2.2.2", "65100", "default"), "the rolled back series must be deleted")
 }

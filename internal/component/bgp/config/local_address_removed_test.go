@@ -419,3 +419,89 @@ func TestReturnThatAddsPeerOnAbsentAddress(t *testing.T) {
 		assert.False(t, settings.Connection.Accept)
 	})
 }
+
+// TestCommitThatTakesPeerAddressIsRefusedInItsInstance verifies AC-32:
+// verifyLocalAddressKept checks every BGP block against its own network
+// instance's addresses, refusing deletion or movement of a bound local IP out
+// of that instance (even when another VRF holds the same IP) while accepting
+// commits that remove or re-bind the peer in the same commit.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-32 -- per-instance local-address
+// removal and movement refusal in verifyLocalAddressKept.
+// PREVENTS: a commit taking 192.0.2.1 from eth1 in red while peer customer-a
+// in red binds it, or letting blue's identical 192.0.2.1 mask red's loss.
+func TestCommitThatTakesPeerAddressIsRefusedInItsInstance(t *testing.T) {
+	baseLines := []string{
+		"set interface ethernet eth1 unit 0 ipv4 address 192.0.2.1/24",
+		"set interface ethernet eth2 unit 0 ipv4 address 192.0.2.1/24",
+		"set network instance red table 1001",
+		"set network instance red interface [ eth1 ]",
+		"set network instance red bgp router-id 192.0.2.1",
+		"set network instance red bgp peer customer-a connection local ip 192.0.2.1",
+		"set network instance red bgp peer customer-a connection remote ip 192.0.2.2",
+		"set network instance blue table 1002",
+		"set network instance blue interface [ eth2 ]",
+		"set network instance blue bgp router-id 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection local ip 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection remote ip 192.0.2.2",
+	}
+	previous := treeOf(t, baseLines...)
+
+	// 1. Deleting 192.0.2.1 from eth1 (in red) while blue's eth2 still holds
+	// 192.0.2.1 is refused naming red, customer-a, and 192.0.2.1.
+	deleteAddrInRed := treeOf(t,
+		"set interface ethernet eth1 unit 0 ipv4 address 198.51.100.1/24",
+		"set interface ethernet eth2 unit 0 ipv4 address 192.0.2.1/24",
+		"set network instance red table 1001",
+		"set network instance red interface [ eth1 ]",
+		"set network instance red bgp router-id 192.0.2.1",
+		"set network instance red bgp peer customer-a connection local ip 192.0.2.1",
+		"set network instance red bgp peer customer-a connection remote ip 192.0.2.2",
+		"set network instance blue table 1002",
+		"set network instance blue interface [ eth2 ]",
+		"set network instance blue bgp router-id 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection local ip 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection remote ip 192.0.2.2",
+	)
+	err := verifyLocalAddressKept(previous, deleteAddrInRed)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "network instance red bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface eth1, and no other interface of network instance red has it")
+	assert.Contains(t, err.Error(), "customer-a")
+	assert.Contains(t, err.Error(), "delete network instance red bgp peer customer-a")
+
+	// 2. Moving eth1 from red to blue while customer-a in red binds 192.0.2.1
+	// is refused naming red, customer-a, 192.0.2.1, and the move to blue.
+	moveEth1ToBlue := treeOf(t,
+		"set interface ethernet eth1 unit 0 ipv4 address 192.0.2.1/24",
+		"set interface ethernet eth2 unit 0 ipv4 address 192.0.2.1/24",
+		"set network instance red table 1001",
+		"set network instance red bgp router-id 192.0.2.1",
+		"set network instance red bgp peer customer-a connection local ip 192.0.2.1",
+		"set network instance red bgp peer customer-a connection remote ip 192.0.2.2",
+		"set network instance blue table 1002",
+		"set network instance blue interface [ eth1 eth2 ]",
+		"set network instance blue bgp router-id 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection local ip 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection remote ip 192.0.2.2",
+	)
+	err = verifyLocalAddressKept(previous, moveEth1ToBlue)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "network instance red bgp peer customer-a connection local ip")
+	assert.Contains(t, err.Error(), "moves eth1 to network instance blue")
+
+	// 3. Removing 192.0.2.1 from eth1 AND removing customer-a in the same
+	// commit succeeds while blue remains intact.
+	removeBothInRed := treeOf(t,
+		"set interface ethernet eth1 unit 0 ipv4 address 198.51.100.1/24",
+		"set interface ethernet eth2 unit 0 ipv4 address 192.0.2.1/24",
+		"set network instance red table 1001",
+		"set network instance red interface [ eth1 ]",
+		"set network instance red bgp router-id 192.0.2.1",
+		"set network instance blue table 1002",
+		"set network instance blue interface [ eth2 ]",
+		"set network instance blue bgp router-id 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection local ip 192.0.2.1",
+		"set network instance blue bgp peer customer-b connection remote ip 192.0.2.2",
+	)
+	assert.NoError(t, verifyLocalAddressKept(previous, removeBothInRed))
+}

@@ -50,44 +50,57 @@ type inboundWait struct {
 // It reports false when key's replacement was already in progress: whoever
 // began that one ends it.
 func (r *Reactor) beginPeerReplacement(key netip.AddrPort) bool {
+	return r.beginPeerReplacementInInstance("", key)
+}
+
+func (r *Reactor) beginPeerReplacementInInstance(instance string, key netip.AddrPort) bool {
+	inst := canonicalInstance(instance)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, exists := r.replacements[key]; exists {
+	repls := r.replacementsLocked(inst)
+	if _, exists := repls[key]; exists {
 		return false
 	}
-	if r.replacements == nil {
-		r.replacements = make(map[netip.AddrPort]*peerReplacement)
+	if repls == nil {
+		repls = make(map[netip.AddrPort]*peerReplacement)
+		r.setReplacementsLocked(inst, repls)
 	}
 	replacement := &peerReplacement{address: key.Addr(), done: make(chan struct{})}
-	if leaving, held := r.findPeerByAddr(key.Addr()); held {
+	if leaving, held := r.findPeerByAddrInInstance(inst, key.Addr()); held {
 		replacement.leaving = leaving
 	}
-	r.replacements[key] = replacement
+	repls[key] = replacement
 	return true
 }
 
-// endPeerReplacement lets the connection that waited for key's peer go on. A
-// key with no replacement in progress is nothing to end. It settles the
-// passwords of the listening sockets (settleListenersLocked). The caller MUST
-// NOT hold r.mu.
+// endPeerReplacement lets the connection that waited for key's peer in the
+// default instance go on.
 func (r *Reactor) endPeerReplacement(key netip.AddrPort) {
+	r.endPeerReplacementInInstance("", key)
+}
+
+func (r *Reactor) endPeerReplacementInInstance(instance string, key netip.AddrPort) {
+	inst := canonicalInstance(instance)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	replacement, exists := r.replacements[key]
+	repls := r.replacementsLocked(inst)
+	replacement, exists := repls[key]
 	if !exists {
 		return
 	}
-	delete(r.replacements, key)
-	r.settleListenersLocked(replacement)
+	delete(repls, key)
+	r.settleListenersInInstanceLocked(inst, replacement)
 	close(replacement.done)
 }
 
 // replacementForLocked returns the replacement in progress for the peer at
-// source, or nil. The key holds the address as it is written, so the interface of
-// a link-local peer that names it in the local address alone is read from the
-// peer that leaves. The caller MUST hold r.mu.
+// source in the default instance, or nil. The caller MUST hold r.mu.
 func (r *Reactor) replacementForLocked(source netip.Addr) *peerReplacement {
-	for _, replacement := range r.replacements {
+	return r.replacementForInInstanceLocked("", source)
+}
+
+func (r *Reactor) replacementForInInstanceLocked(instance string, source netip.Addr) *peerReplacement {
+	for _, replacement := range r.replacementsLocked(instance) {
 		if sameTransportAddress(replacement.address, source) {
 			return replacement
 		}
@@ -101,35 +114,28 @@ func (r *Reactor) replacementForLocked(source netip.Addr) *peerReplacement {
 	return nil
 }
 
-// peerBeingReplaced reports whether the peer at source is being replaced. The
-// caller MUST NOT hold r.mu.
+// peerBeingReplaced reports whether the peer at source in the default instance
+// is being replaced. The caller MUST NOT hold r.mu.
 func (r *Reactor) peerBeingReplaced(source netip.Addr) bool {
+	return r.peerBeingReplacedInInstance("", source)
+}
+
+func (r *Reactor) peerBeingReplacedInInstance(instance string, source netip.Addr) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.replacementForLocked(source) != nil
+	return r.replacementForInInstanceLocked(instance, source) != nil
 }
 
 // joinPeerReplacement makes the connection numbered arrival the one that waits
-// for the peer at source, in place of an earlier one. It reports false when no
-// peer at source is being replaced. The caller MUST NOT hold r.mu.
-//
-// One connection waits for each peer, so a neighbor cannot hold any number of
-// sockets open for as long as a commit takes. The later one stays, as in the
-// inbound slot (setInboundConnection): a neighbor opens another connection when
-// it gave up on the one before, so the earlier one can be dead.
-//
-// RFC 4271 Section 8.2.1: "A BGP implementation will have, at most, one FSM for each configured peering, plus one FSM for each incoming TCP connection for which the peer has not yet been identified."
-// The address identifies the peer here, so its one state machine, which the
-// new Peer starts, answers the one connection that waits.
-//
-// RFC 4271 Section 6.8: "Note that a connection collision cannot be detected with connections that are in Idle, Connect, or Active states."
-// No OPEN was exchanged on a waiting connection, so closing the earlier one is
-// no collision resolution. The connection that stays meets Section 6.8 when
-// the new Peer takes it (acceptOrReject).
+// for the peer at source in the default instance, in place of an earlier one.
 func (r *Reactor) joinPeerReplacement(source netip.Addr, arrival uint64) (inboundWait, bool) {
+	return r.joinPeerReplacementInInstance("", source, arrival)
+}
+
+func (r *Reactor) joinPeerReplacementInInstance(instance string, source netip.Addr, arrival uint64) (inboundWait, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	replacement := r.replacementForLocked(source)
+	replacement := r.replacementForInInstanceLocked(instance, source)
 	if replacement == nil {
 		return inboundWait{}, false
 	}
@@ -151,19 +157,16 @@ func (r *Reactor) joinPeerReplacement(source netip.Addr, arrival uint64) (inboun
 }
 
 // awaitPeerReplacement holds an accepted connection while the peer at source
-// is being replaced. It answers inboundKept when the caller may go on and
-// attribute the connection. It answers inboundRefusedSuperseded, with the Peer
-// that reports it or nil, when a later connection took its place. arrival
-// orders the connections (Reactor.inboundArrivals).
-//
-// It runs on the goroutine the listener gave this one connection, so it holds
-// up no other connection. It ends with the replacement, with a later
-// connection, or with the reactor. The caller MUST NOT hold r.mu.
+// in the default instance is being replaced.
 func (r *Reactor) awaitPeerReplacement(source netip.Addr, arrival uint64) (*Peer, inboundOutcome) {
-	if !r.peerBeingReplaced(source) {
+	return r.awaitPeerReplacementInInstance("", source, arrival)
+}
+
+func (r *Reactor) awaitPeerReplacementInInstance(instance string, source netip.Addr, arrival uint64) (*Peer, inboundOutcome) {
+	if !r.peerBeingReplacedInInstance(instance, source) {
 		return nil, inboundKept
 	}
-	wait, waits := r.joinPeerReplacement(source, arrival)
+	wait, waits := r.joinPeerReplacementInInstance(instance, source, arrival)
 	if !waits {
 		return nil, inboundKept
 	}

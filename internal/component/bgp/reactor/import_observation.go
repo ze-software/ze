@@ -93,10 +93,11 @@ func (r *Reactor) openImportObservation(peer *Peer) {
 func importSessionOf(peer *Peer, session *Session, connection uint64) importobserve.Session {
 	settings := peer.Settings()
 	return importobserve.Session{
-		Address:    settings.Address,
-		Name:       settings.Name,
-		Owner:      peer.sourceOwner,
-		Connection: connection,
-		AS:         rpc.RemoteASOf(session.negotiatedPeerASNoWait()),
+		NetworkInstance: canonicalInstance(settings.NetworkInstance),
+		Address:         settings.Address,
+		Name:            settings.Name,
+		Owner:           peer.sourceOwner,
+		Connection:      connection,
+		AS:              rpc.RemoteASOf(session.negotiatedPeerASNoWait()),
 	}
 }

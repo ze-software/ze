@@ -19,10 +19,15 @@ func (fp *fwdPool) Barrier(ctx context.Context) error {
 	return fp.barrier(ctx, nil)
 }
 
-// barrierPeer blocks until the worker for a specific peer address has drained.
-// Returns nil immediately if no worker exists for that peer.
+// barrierPeer blocks until the worker for a specific peer address in the
+// default instance has drained. Returns nil immediately if no worker exists.
 func (fp *fwdPool) barrierPeer(ctx context.Context, peerAddr netip.AddrPort) error {
-	target := fwdKey{peerAddr: peerAddr}
+	return fp.barrierPeerForKey(ctx, fwdKey{peerAddr: peerAddr})
+}
+
+// barrierPeerForKey blocks until the worker for a specific composite peer key
+// has drained. Returns nil immediately if no worker exists for that key.
+func (fp *fwdPool) barrierPeerForKey(ctx context.Context, target fwdKey) error {
 	return fp.barrier(ctx, func(k fwdKey) bool { return k == target })
 }
 

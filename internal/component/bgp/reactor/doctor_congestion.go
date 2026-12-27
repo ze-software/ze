@@ -25,7 +25,7 @@ func (fp *fwdPool) forwardCongestionFinding(key netip.AddrPort, peer *Peer) (dia
 	var congested bool
 	if fp != nil {
 		fp.mu.RLock()
-		if worker := fp.workers[fwdKey{peerAddr: key}]; worker != nil {
+		if worker := fp.workers[fwdKey{instance: peer.networkInstance(), peerAddr: key}]; worker != nil {
 			worker.overflowMu.Lock()
 			depth, congested = len(worker.overflow), worker.congested
 			worker.overflowMu.Unlock()
@@ -45,7 +45,11 @@ func (fp *fwdPool) forwardCongestionFinding(key netip.AddrPort, peer *Peer) (dia
 		return diagnostic.Diagnostic{}, false
 	}
 	var message textbuf.Buffer
-	message.Str("BGP peer ").Str(key.String()).Str(": ").Str(reason).Str(". Forward overflow depth: ").Int(int64(depth)).Byte('.')
+	message.Str("BGP peer ").Str(key.String())
+	if inst := peer.networkInstance(); inst != "" {
+		message.Str(" in network instance ").Str(inst)
+	}
+	message.Str(": ").Str(reason).Str(". Forward overflow depth: ").Int(int64(depth)).Byte('.')
 	return diagnostic.Diagnostic{Code: codeDoctorBGPPeerCongested, Severity: diagnostic.SeverityWarning,
-		Message: message.String(), Fix: peerShowFix(peer.addrString)}, true
+		Message: message.String(), Fix: peerShowFixInInstance(peer.networkInstance(), peer.addrString)}, true
 }

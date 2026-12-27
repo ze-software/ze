@@ -987,7 +987,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		addrString:      addrStr,
 		localAddrString: settings.LocalAddress.String(),
 		history:         newFSMHistory(),
-		health:          newSessionHealth(addrStr, clk),
+		health:          newSessionHealthInInstance(settings.NetworkInstance, addrStr, clk),
 	}
 	p.adjOut.giveBackWake = make(chan struct{}, 1)
 	p.advanceSourcePolicyEpoch()
@@ -1910,10 +1910,12 @@ func (p *Peer) pluginCapabilitySnapshot() pluginCapabilitySnapshot {
 	declarations := pluginDeclarationIndex(injected)
 	p.mu.RLock()
 	r := p.reactor
+	inst := canonicalInstance(p.settings.NetworkInstance)
 	p.mu.RUnlock()
 
-	inRestartWindow := !r.config.RestartUntil.IsZero() && p.clock.Now().Before(r.config.RestartUntil)
-	injected = restartFlagsFor(injected, inRestartWindow, r.config.ForwardingPreserved)
+	restartUntil, forwardingPreserved := r.instanceRestartFlags(inst)
+	inRestartWindow := !restartUntil.IsZero() && p.clock.Now().Before(restartUntil)
+	injected = restartFlagsFor(injected, inRestartWindow, forwardingPreserved)
 
 	caps := make([]capability.Capability, len(injected))
 	for i, ic := range injected {
@@ -1939,7 +1941,7 @@ func (p *Peer) pluginCapabilityDeclarations() []plugin.InjectedCapability {
 	case r.pluginCapabilitySeam != nil:
 		return r.pluginCapabilitySeam(capabilitySelectors(settings)...)
 	case r.api != nil:
-		return r.api.GetPluginCapabilitiesForSelectors(capabilitySelectors(settings)...)
+		return r.api.GetPluginCapabilitiesForSelectorsInInstance(settings.NetworkInstance, capabilitySelectors(settings)...)
 	}
 	return nil
 }
@@ -1989,7 +1991,7 @@ func (p *Peer) openPolicyPlugins() []string {
 		return nil
 	}
 
-	return r.api.PluginsWithPerPeerOpenPolicy(capabilitySelectors(settings)...)
+	return r.api.PluginsWithPerPeerOpenPolicyInInstance(settings.NetworkInstance, capabilitySelectors(settings)...)
 }
 
 // getPluginFamilies returns decode families declared by plugins attached to
@@ -2013,7 +2015,7 @@ func (p *Peer) getPluginFamilies() []string {
 		return nil
 	}
 
-	return r.api.DecodeFamiliesForPlugins(g.ProcessListForPeer(p.addrString))
+	return r.api.DecodeFamiliesForPlugins(g.ProcessListForPeerInInstance(p.networkInstance(), p.addrString))
 }
 
 // checkOpenSize builds this peer's OPEN message through the single OPEN
@@ -2083,9 +2085,11 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 	// identifier from an internal peer), which Session.validateOpenIdentifier has already
 	// rejected on both OPEN rails and which no policy relaxes.
 	peerAS := proposal.judgedPeerAS(remote)
-	switch r.sharedRouterIDPolicy() {
+	inst := canonicalInstance(settings.NetworkInstance)
+	routerIDs := r.routerIDsFor(inst)
+	switch r.sharedRouterIDPolicyFor(inst) {
 	case SharedRouterIDRefuse:
-		conflictAddr, claimed := r.routerIDs.claim(p, session, settings.Address, peerAS, remote.BGPIdentifier)
+		conflictAddr, claimed := routerIDs.claim(p, session, settings.Address, peerAS, remote.BGPIdentifier)
 		if !claimed {
 			return &routerIDConflictError{
 				conflictAddr: conflictAddr,
@@ -2094,9 +2098,9 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 			}
 		}
 	case SharedRouterIDAccept:
-		r.routerIDs.claimShared(p, session, settings.Address, peerAS, remote.BGPIdentifier)
+		routerIDs.claimShared(p, session, settings.Address, peerAS, remote.BGPIdentifier)
 	case SharedRouterIDUnset:
-		other, shared := r.routerIDs.claimShared(p, session, settings.Address, peerAS, remote.BGPIdentifier)
+		other, shared := routerIDs.claimShared(p, session, settings.Address, peerAS, remote.BGPIdentifier)
 		if shared {
 			p.warnRouterIDShared(other, peerAS, remote.BGPIdentifier)
 		}
@@ -2224,12 +2228,13 @@ func openAdvertisedAS(remote *message.Open, localASN4 bool) uint32 {
 func (p *Peer) releaseSessionRouterIDClaim(session *Session) {
 	p.mu.RLock()
 	r := p.reactor
+	inst := canonicalInstance(p.settings.NetworkInstance)
 	p.mu.RUnlock()
 	if r == nil {
 		return
 	}
-	if r.routerIDs.releaseSession(p, session) {
-		clearRouterIDShared(p.peerAddrLabel())
+	if r.routerIDsFor(inst).releaseSession(p, session) {
+		clearRouterIDSharedInInstance(inst, p.peerAddrLabel())
 	}
 }
 
@@ -2240,15 +2245,27 @@ func (p *Peer) releaseSessionRouterIDClaim(session *Session) {
 func (p *Peer) releaseRouterIDClaim() {
 	p.mu.RLock()
 	r := p.reactor
+	inst := canonicalInstance(p.settings.NetworkInstance)
 	p.mu.RUnlock()
 
 	if r == nil {
 		return
 	}
+	p.releaseRouterIDClaimWith(inst, r.routerIDsFor(inst))
+}
+
+// releaseRouterIDClaimWith drops every identifier held by this Peer from claims
+// without reacquiring r.mu. Callers already holding r.mu pass
+// r.routerIDsForLocked(inst) here so removing a named-instance peer never
+// deadlocks on r.mu.
+func (p *Peer) releaseRouterIDClaimWith(inst string, claims *routerIDClaims) {
+	if claims == nil {
+		return
+	}
 	// Only the release that dropped a claim clears the warning. A later one can
 	// run after a new Peer at the same address raised its own.
-	if r.routerIDs.release(p) {
-		clearRouterIDShared(p.peerAddrLabel())
+	if claims.release(p) {
+		clearRouterIDSharedInInstance(inst, p.peerAddrLabel())
 	}
 }
 
@@ -3438,6 +3455,7 @@ func (p *Peer) QueueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 // The caller MUST NOT hold p.mu: report.RaiseWarningFix takes its own locks and
 // runs the subscriber chain.
 func (p *Peer) raiseOpQueueFull(size, limit int, operation string) {
+	inst := p.networkInstance()
 	var message textbuf.Buffer
 	message.Str("peer operation queue holds ").Int(int64(size)).Str(" entries with a limit of ").Int(int64(limit)).
 		Str(": Ze dropped the ").Str(operation).Byte('.')
@@ -3447,10 +3465,10 @@ func (p *Peer) raiseOpQueueFull(size, limit int, operation string) {
 		fix = "set " + peerListenOwner(p.settings) + " behavior op-queue-size " + textbuf.StringInt(int64(next))
 	} else {
 		message.Str(" The queue is at the largest supported size. Reduce the operation rate and retry the dropped operation after the queue drains.")
-		fix = peerShowFix(p.addrString)
+		fix = peerShowFixInInstance(inst, p.addrString)
 	}
 	p.opQueueFullWarned.Store(true)
-	report.RaiseWarningFix(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString, message.String(), fix,
+	report.RaiseWarningFixInInstance(inst, reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString, message.String(), fix,
 		map[string]any{"operation": operation, "queue-size": size, "queue-max": limit})
 }
 
@@ -3459,7 +3477,7 @@ func (p *Peer) raiseOpQueueFull(size, limit int, operation string) {
 // unraised subject is a no-op). Caller MUST NOT hold p.mu.
 func (p *Peer) clearOpQueueFull() {
 	p.opQueueFullWarned.Store(false)
-	report.ClearWarning(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
+	report.ClearWarningInInstance(p.networkInstance(), reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
 }
 
 // clearOpQueueFullIfWarned clears the op-queue-full warning once the operation
@@ -3467,7 +3485,7 @@ func (p *Peer) clearOpQueueFull() {
 // drains where the warning was never raised. Caller MUST NOT hold p.mu.
 func (p *Peer) clearOpQueueFullIfWarned() {
 	if p.opQueueFullWarned.Swap(false) {
-		report.ClearWarning(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
+		report.ClearWarningInInstance(p.networkInstance(), reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
 	}
 }
 

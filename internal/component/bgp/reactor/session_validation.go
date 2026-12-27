@@ -548,7 +548,7 @@ func (s *Session) publishBase(wu *wireu.WireUpdate) *wireu.WireUpdate {
 		return wu
 	}
 	if attrs != nil && attrs.Spilled() && s.prefixMetrics != nil {
-		s.prefixMetrics.attrSpanSpill.With(s.addrLabel).Inc()
+		s.prefixMetrics.attrSpanSpill.With(s.addrLabel, s.networkInstanceLabel()).Inc()
 	}
 	return wu
 }

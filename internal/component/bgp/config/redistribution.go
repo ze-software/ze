@@ -21,30 +21,33 @@ func extractFilterPolicies(tree *config.Tree, path string) (policy.Chain, policy
 	return importChain, exportChain, err
 }
 
-// validateFilterPolicies visits the bounded BGP/group/peer hierarchy before
-// resolving defaults, including layers that have no peer or dynamic template.
+// validateFilterPolicies visits the bounded BGP/group/peer hierarchy across
+// every BGP block (default and named network instances) before resolving
+// defaults, including layers that have no peer or dynamic template.
 func validateFilterPolicies(tree *config.Tree) error {
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
-		return nil
-	}
-	if err := validatePolicyLayer(bgp, "bgp"); err != nil {
-		return err
-	}
-	for _, group := range bgp.GetListOrdered("group") {
-		path := "bgp/group/" + group.Key
-		if err := validatePolicyLayer(group.Value, path); err != nil {
+	for _, block := range config.BGPBlocks(tree) {
+		base := doctorComponentBGP
+		if block.Instance != "" {
+			base = block.OperatorPath
+		}
+		if err := validatePolicyLayer(block.Tree, base); err != nil {
 			return err
 		}
-		for _, peer := range group.Value.GetListOrdered("peer") {
-			if err := validatePolicyLayer(peer.Value, path+"/peer/"+peer.Key); err != nil {
+		for _, group := range block.Tree.GetListOrdered("group") {
+			path := base + "/group/" + group.Key
+			if err := validatePolicyLayer(group.Value, path); err != nil {
 				return err
 			}
+			for _, peer := range group.Value.GetListOrdered("peer") {
+				if err := validatePolicyLayer(peer.Value, path+"/peer/"+peer.Key); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	for _, peer := range bgp.GetListOrdered("peer") {
-		if err := validatePolicyLayer(peer.Value, "bgp/peer/"+peer.Key); err != nil {
-			return err
+		for _, peer := range block.Tree.GetListOrdered("peer") {
+			if err := validatePolicyLayer(peer.Value, base+"/peer/"+peer.Key); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

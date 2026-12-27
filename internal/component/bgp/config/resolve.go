@@ -456,12 +456,23 @@ func (c peerGroupNameCollision) doctorMessage() string {
 }
 
 // peerGroupNameCollisions finds every BGP peer whose name equals any BGP group
-// name in tree, in deterministic config order.
+// name in the same BGP block across tree (top-level `bgp` and every named
+// network instance's `bgp` block), in deterministic config order.
 func peerGroupNameCollisions(tree *config.Tree) []peerGroupNameCollision {
 	if tree == nil {
 		return nil
 	}
-	bgp := tree.GetContainer("bgp")
+	var collisions []peerGroupNameCollision
+	for _, block := range config.BGPBlocks(tree) {
+		collisions = append(collisions, peerGroupNameCollisionsInBlock(block)...)
+	}
+	return collisions
+}
+
+// peerGroupNameCollisionsInBlock finds every BGP peer whose name equals any
+// BGP group name within one BGP block, naming paths with block.OperatorPath.
+func peerGroupNameCollisionsInBlock(block config.BGPBlock) []peerGroupNameCollision {
+	bgp := block.Tree
 	if bgp == nil {
 		return nil
 	}
@@ -476,6 +487,7 @@ func peerGroupNameCollisions(tree *config.Tree) []peerGroupNameCollision {
 		groupDynamic[groupEntry.Key] = config.IsDynamicBGPGroup(fields)
 	}
 
+	prefix := block.OperatorPath
 	var collisions []peerGroupNameCollision
 	for _, groupEntry := range groups {
 		groupName := groupEntry.Key
@@ -484,8 +496,8 @@ func peerGroupNameCollisions(tree *config.Tree) []peerGroupNameCollision {
 			if isDyn, exists := groupDynamic[peerName]; exists {
 				collisions = append(collisions, peerGroupNameCollision{
 					name:         peerName,
-					peerPath:     "bgp group " + groupName + " peer " + peerName,
-					groupPath:    "bgp group " + peerName,
+					peerPath:     prefix + " group " + groupName + " peer " + peerName,
+					groupPath:    prefix + " group " + peerName,
 					dynamicGroup: isDyn,
 				})
 			}
@@ -496,8 +508,8 @@ func peerGroupNameCollisions(tree *config.Tree) []peerGroupNameCollision {
 		if isDyn, exists := groupDynamic[peerName]; exists {
 			collisions = append(collisions, peerGroupNameCollision{
 				name:         peerName,
-				peerPath:     "bgp peer " + peerName,
-				groupPath:    "bgp group " + peerName,
+				peerPath:     prefix + " peer " + peerName,
+				groupPath:    prefix + " group " + peerName,
 				dynamicGroup: isDyn,
 			})
 		}
@@ -539,7 +551,7 @@ func refuseLeftOutPeersInTree(tree *config.Tree) error {
 	if tree == nil {
 		return nil
 	}
-	if tree.GetContainer("bgp") == nil {
+	if !config.HasAnyBGPBlock(tree) {
 		return nil
 	}
 	cloned := tree.Clone()

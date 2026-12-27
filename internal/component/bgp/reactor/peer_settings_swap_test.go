@@ -549,7 +549,7 @@ func TestReloadFreshPrefixDatesClearStaleAlarm(t *testing.T) {
 
 	require.True(t, prefixStaleRaised(), "the fixture must start with the prefix-stale warning raised")
 	require.NotNil(t, staleGauge, "ze_bgp_prefix_stale must be registered")
-	require.Equal(t, float64(1), staleGauge.get(prefixStaleTestPeer).Value(),
+	require.Equal(t, float64(1), staleGauge.get(prefixStaleTestPeer, "default").Value(),
 		"the fixture must start with ze_bgp_prefix_stale at 1")
 
 	adapter := &reactorAPIAdapter{r: r}
@@ -557,7 +557,7 @@ func TestReloadFreshPrefixDatesClearStaleAlarm(t *testing.T) {
 
 	assert.False(t, prefixStaleRaised(),
 		"refreshed prefix dates must clear the prefix-stale warning without a daemon restart")
-	assert.Equal(t, float64(0), staleGauge.get(prefixStaleTestPeer).Value(),
+	assert.Equal(t, float64(0), staleGauge.get(prefixStaleTestPeer, "default").Value(),
 		"refreshed prefix dates must drive ze_bgp_prefix_stale back to 0")
 }
 
@@ -575,7 +575,7 @@ func TestReloadStalePrefixDatesRaiseStaleAlarm(t *testing.T) {
 	peer.state.Store(int32(PeerStateEstablished))
 
 	require.False(t, prefixStaleRaised(), "the fixture must start with no prefix-stale warning")
-	require.Equal(t, float64(0), staleGauge.get(prefixStaleTestPeer).Value(),
+	require.Equal(t, float64(0), staleGauge.get(prefixStaleTestPeer, "default").Value(),
 		"the fixture must start with ze_bgp_prefix_stale at 0")
 
 	adapter := &reactorAPIAdapter{r: r}
@@ -583,7 +583,7 @@ func TestReloadStalePrefixDatesRaiseStaleAlarm(t *testing.T) {
 
 	assert.True(t, prefixStaleRaised(),
 		"dates that cross the staleness threshold must raise the warning on the running peer")
-	assert.Equal(t, float64(1), staleGauge.get(prefixStaleTestPeer).Value(),
+	assert.Equal(t, float64(1), staleGauge.get(prefixStaleTestPeer, "default").Value(),
 		"dates that cross the staleness threshold must drive ze_bgp_prefix_stale to 1")
 }
 

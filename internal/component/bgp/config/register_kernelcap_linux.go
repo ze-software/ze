@@ -23,27 +23,22 @@ func init() {
 // A dynamic group can accept peers without a declared member. A static group
 // supplies a default only, and each member can clear it with an empty key.
 func bgpTCPMD5InUse(tree *config.Tree) bool {
-	if tree == nil {
-		return false
-	}
-	bgp := tree.GetContainer(configRootBGP)
-	if bgp == nil {
-		return false
-	}
-	for _, peer := range bgp.GetListOrdered(configListPeer) {
-		if md5Configured(nil, peer.Value) {
-			return true
-		}
-	}
-	for _, group := range bgp.GetListOrdered(configListGroup) {
-		if isDynamicGroupTree(group.Value) {
-			if md5Configured(nil, group.Value) {
+	for _, block := range config.BGPBlocks(tree) {
+		for _, peer := range block.Tree.GetListOrdered(configListPeer) {
+			if md5Configured(nil, peer.Value) {
 				return true
 			}
 		}
-		for _, peer := range group.Value.GetListOrdered(configListPeer) {
-			if md5Configured(group.Value, peer.Value) {
-				return true
+		for _, group := range block.Tree.GetListOrdered(configListGroup) {
+			if isDynamicGroupTree(group.Value) {
+				if md5Configured(nil, group.Value) {
+					return true
+				}
+			}
+			for _, peer := range group.Value.GetListOrdered(configListPeer) {
+				if md5Configured(group.Value, peer.Value) {
+					return true
+				}
 			}
 		}
 	}

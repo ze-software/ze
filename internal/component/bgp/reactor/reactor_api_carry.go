@@ -25,9 +25,15 @@ import (
 // negotiate it. Whether a configured family was NEGOTIATED is the announce's
 // own question, answered per session when it sends.
 func (a *reactorAPIAdapter) SelectedPeersCarry(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
+	return a.SelectedPeersCarryInInstance("", sel, afi, safi, sender)
+}
+
+// SelectedPeersCarryInInstance answers SelectedPeersCarry strictly within
+// networkInstance.
+func (a *reactorAPIAdapter) SelectedPeersCarryInInstance(networkInstance string, sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
 	fam := family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}
 	a.r.mu.RLock()
-	peers, err := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, err := a.getMatchingPeersSelInInstance(networkInstance, sel, announceOrigin(sender))
 	a.r.mu.RUnlock()
 	if err != nil {
 		return err

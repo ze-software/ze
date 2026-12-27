@@ -35,5 +35,8 @@ func TestMain(m *testing.M) {
 	// test that reads the set replaces these again and puts them back.
 	setGTSMPeers = func([]gtsm.Peer, []gtsm.Range) error { return nil }
 	setGTSMFilter = func([]gtsm.Peer, []gtsm.Range) error { return nil }
+	setGTSMPeersForInstance = func(string, uint32, string, []gtsm.Peer, []gtsm.Range) error { return nil }
+	setGTSMFilterForInstance = func(string, uint32, string, []gtsm.Peer, []gtsm.Range) error { return nil }
+	removeGTSMInstance = func(string) error { return nil }
 	os.Exit(m.Run())
 }

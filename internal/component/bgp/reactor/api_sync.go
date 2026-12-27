@@ -244,11 +244,18 @@ func (r *Reactor) WaitForPluginStartupComplete() {
 // credited to the one that sent it
 // and to nothing else (Peer.SignalAPIReady).
 func (r *Reactor) SignalPeerAPIReady(ctx context.Context, peerAddr string, sender plugin.Sender, initialReplay uint64) error {
+	return r.SignalPeerAPIReadyInInstance(ctx, "", peerAddr, sender, initialReplay)
+}
+
+// SignalPeerAPIReadyInInstance routes a peer-specific API readiness signal to
+// the peer in networkInstance.
+func (r *Reactor) SignalPeerAPIReadyInInstance(ctx context.Context, networkInstance, peerAddr string, sender plugin.Sender, initialReplay uint64) error {
+	inst := canonicalInstance(networkInstance)
 	owner, session := sender.Destination()
 	if owner != 0 {
 		r.mu.RLock()
 		defer r.mu.RUnlock()
-		for _, peer := range r.peers {
+		for _, peer := range r.peerMapLocked(inst) {
 			if peer.sourceOwner != owner {
 				continue
 			}
@@ -262,15 +269,15 @@ func (r *Reactor) SignalPeerAPIReady(ctx context.Context, peerAddr string, sende
 		}
 		return ErrPeerNotFound
 	}
-	peer, ok := r.lookupPeer(peerAddr)
+	peer, ok := r.lookupPeerInInstance(inst, peerAddr)
 	if !ok {
 		reportUncreditedReadiness(peerAddr, "Replay ready signal arrived for an unknown peer")
 		slog.Warn("Replay ready signal arrived for an unknown peer", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
-			"peer", peerAddr, "process", sender.String())
+			"network_instance", metricInstanceLabel(inst), "peer", peerAddr, "process", sender.String())
 		return ErrPeerNotFound
 	}
 
-	slog.Debug("peer api ready signal", "peer", peerAddr, "process", sender.String())
+	slog.Debug("peer api ready signal", "network_instance", metricInstanceLabel(inst), "peer", peerAddr, "process", sender.String())
 	return peer.signalAPIReadyContext(ctx, sender, initialReplay)
 }
 
@@ -281,11 +288,18 @@ func (r *Reactor) SignalPeerAPIReady(ctx context.Context, peerAddr string, sende
 // the barrier would publish an End-of-RIB that no longer means what the peer
 // reads it to mean, and no downstream layer can tell.
 func (r *Reactor) SetPeerUpBarrier(peerAddr string, expected int) {
-	peer, ok := r.lookupPeer(peerAddr)
+	r.SetPeerUpBarrierInInstance("", peerAddr, expected)
+}
+
+// SetPeerUpBarrierInInstance declares the peer-up barrier count for peerAddr in
+// networkInstance.
+func (r *Reactor) SetPeerUpBarrierInInstance(networkInstance, peerAddr string, expected int) {
+	inst := canonicalInstance(networkInstance)
+	peer, ok := r.lookupPeerInInstance(inst, peerAddr)
 	if !ok {
 		reportUncreditedReadiness(peerAddr, "Peer-up barrier registration arrived for an unknown peer")
 		slog.Warn("Peer-up barrier registration arrived for an unknown peer", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
-			"peer", peerAddr, "expected", expected)
+			"network_instance", metricInstanceLabel(inst), "peer", peerAddr, "expected", expected)
 		return
 	}
 	peer.SetPeerUpBarrier(expected)
@@ -294,31 +308,51 @@ func (r *Reactor) SetPeerUpBarrier(peerAddr string, expected int) {
 // SignalPeerUpBarrier records that one barrier plugin has taken delivery of the
 // peer-up event for peerAddr. See Peer.SignalPeerUpBarrier.
 func (r *Reactor) SignalPeerUpBarrier(peerAddr string) {
-	peer, ok := r.lookupPeer(peerAddr)
+	r.SignalPeerUpBarrierInInstance("", peerAddr)
+}
+
+// SignalPeerUpBarrierInInstance records one barrier acknowledgement for
+// peerAddr in networkInstance.
+func (r *Reactor) SignalPeerUpBarrierInInstance(networkInstance, peerAddr string) {
+	inst := canonicalInstance(networkInstance)
+	peer, ok := r.lookupPeerInInstance(inst, peerAddr)
 	if !ok {
 		reportUncreditedReadiness(peerAddr, "Peer-up acknowledgement arrived for an unknown peer")
 		slog.Warn("Peer-up acknowledgement arrived for an unknown peer", "code", codeDoctorBGPReadinessUncredited, "fix", exampleShowBGPPeerList,
-			"peer", peerAddr)
+			"network_instance", metricInstanceLabel(inst), "peer", peerAddr)
 		return
 	}
 	peer.SignalPeerUpBarrier()
 }
 
-// lookupPeer resolves an "ip:port" or bare-IP peer address to its Peer.
-// Shared by the peer-scoped readiness signals; see SignalPeerAPIReady for why
-// the bare-IP fallback (findPeerByAddr) is needed rather than the map read
-// alone.
+// lookupPeer resolves an "ip:port" or bare-IP peer address in the default
+// instance to its Peer.
 func (r *Reactor) lookupPeer(peerAddr string) (*Peer, bool) {
+	return r.lookupPeerInInstance("", peerAddr)
+}
+
+// lookupPeerInInstance resolves an "ip:port" or bare-IP peer address strictly
+// within instance.
+func (r *Reactor) lookupPeerInInstance(instance, peerAddr string) (*Peer, bool) {
+	inst := canonicalInstance(instance)
 	key := parsePeerAddrToKey(peerAddr)
 
 	r.mu.RLock()
-	peer, ok := r.peers[key]
+	pm := r.peerMapLocked(inst)
+	var peer *Peer
+	var ok bool
+	if pm != nil {
+		peer, ok = pm[key]
+	}
 	if !ok {
-		peer, ok = r.findPeerByAddr(key.Addr())
+		peer, ok = r.findPeerByAddrInInstance(inst, key.Addr())
 	}
 	r.mu.RUnlock()
 
-	if !ok || peer == nil {
+	if !ok {
+		return nil, false
+	}
+	if peer == nil {
 		return nil, false
 	}
 	return peer, true

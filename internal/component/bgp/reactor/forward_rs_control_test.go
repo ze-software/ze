@@ -296,12 +296,14 @@ func TestRecordRSCommunityEditsCountsEachUpdateWritten(t *testing.T) {
 	assert.Equal(t, 6.0, rsCounterValue(t, reg, "ze_bgp_rs_large_control_community_stripped_total"), "no edit, no count")
 }
 
-// rsCounterValue reads a registered scalar counter from the spy registry.
+// rsCounterValue reads a registered network_instance-labeled counter from the spy registry.
 func rsCounterValue(t *testing.T, reg *spyRegistry, name string) float64 {
 	t.Helper()
-	reg.mu.Lock()
-	c, ok := reg.counters[name]
-	reg.mu.Unlock()
-	require.True(t, ok, "counter %q must be registered", name)
-	return c.Value()
+	cv := reg.counterVec(name)
+	require.NotNil(t, cv, "counter %q must be registered", name)
+	s := cv.get("default")
+	if s == nil {
+		return 0
+	}
+	return s.Value()
 }

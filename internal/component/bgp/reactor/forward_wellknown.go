@@ -101,11 +101,15 @@ func (l *wellKnownScanLog) allow(now int64) (emit bool, suppressed uint64) {
 // Safe on a nil receiver and a nil registry: the RFC answer never depends on
 // whether metrics are configured.
 func (r *Reactor) wellKnownAllowsEgress(w wireu.WellKnown, isIBGP bool) bool {
+	return r.wellKnownAllowsEgressInInstance("", w, isIBGP)
+}
+
+func (r *Reactor) wellKnownAllowsEgressInInstance(instance string, w wireu.WellKnown, isIBGP bool) bool {
 	if w.AllowsEgressTo(isIBGP) {
 		return true
 	}
 	if r != nil && r.rmetrics != nil {
-		r.rmetrics.wellKnownSuppressed.With(w.BlockingName(isIBGP)).Inc()
+		r.rmetrics.wellKnownSuppressed.With(w.BlockingName(isIBGP), metricInstanceLabel(instance)).Inc()
 	}
 	return false
 }

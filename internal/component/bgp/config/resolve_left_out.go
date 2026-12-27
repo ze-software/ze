@@ -39,16 +39,13 @@ func leftOutOfStart(collisions []peerGroupNameCollision, inRanges []config.BGPPe
 }
 
 // peersInRangesOf answers the single peers of tree inside a dynamic group's
-// range. The caller MUST have pruned the inactive entries of tree.
+// range across every BGP block (default and named network instances). The
+// caller MUST have pruned the inactive entries of tree.
 func peersInRangesOf(tree *config.Tree) []config.BGPPeerInRange {
 	if tree == nil {
 		return nil
 	}
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
-		return nil
-	}
-	return config.BGPPeersInRanges(bgp.ToMap(), activePolicyLookup(tree))
+	return config.BGPPeersInRangesForTree(tree, activePolicyLookup(tree))
 }
 
 // resolvedPeersInRanges answers what ResolveBGPTree carried in bgpTree.

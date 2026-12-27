@@ -393,7 +393,7 @@ func TestBFDHoldDownPeekOwnsItsReadError(t *testing.T) {
 			require.ErrorIs(t, f.session.awaitBFDHoldDownRelease(bufio.NewReader(tc.wire)), tc.want)
 
 			var count float64
-			if series := registry.counterVec("ze_wire_read_errors_total").get(f.session.addrLabel); series != nil {
+			if series := registry.counterVec("ze_wire_read_errors_total").get(f.session.addrLabel, "default"); series != nil {
 				count = series.Value()
 			}
 			require.InDelta(t, tc.count, count, 0)

@@ -18,14 +18,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"sync"
+	"time"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/gtsm"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -33,8 +37,10 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/capture"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/locatororigin"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -59,7 +65,15 @@ var (
 
 // pluginNameBGP is the name the BGP daemon registers under, and the owner it
 // stamps on the config operations it decomposes (operation.go).
-const pluginNameBGP = "bgp"
+const (
+	pluginNameBGP = "bgp"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads BGP when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
+)
 
 func bgpDirTags() []rpc.MessageTagDecl {
 	return []rpc.MessageTagDecl{{
@@ -183,7 +197,7 @@ func init() {
 		Description:      "BGP routing daemon",
 		Features:         "yang",
 		YANG:             bgpyang.ZeBGPConf,
-		ConfigRoots:      []string{configRootBGP},
+		ConfigRoots:      []string{configRootBGP, instanceRootBGP},
 		ParticipantNodes: busparticipant.Peers(),
 		Sends:            bgpBusSends(),
 		Receives:         bgpBusReceives(),
@@ -234,6 +248,13 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp: registration failed: " + err.Error())
 	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{pluginNameBGP},
+	}); err != nil {
+		panic("BUG: bgp: config need of the network instances: " + err.Error())
+	}
 	if err := config.RegisterServiceBlock("bgp/peer[*]", "BGP peer"); err != nil {
 		panic("BUG: bgp: peer service block registration: " + err.Error())
 	}
@@ -276,6 +297,57 @@ func parseBGPSection(data string) (map[string]any, error) {
 	bgpTree, ok := inner.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("bgp section: the bgp value holds %T, not an object", inner)
+	}
+	return bgpTree, nil
+}
+
+// parseInstanceBGPSection answers the unwrapped `bgp` tree from one delivered
+// `network/instance/*/bgp` section. Its data is
+// `{"network":{"instance":{"<name>":{"bgp":{...}}}}}` or `{}` when the block
+// was removed. Malformed JSON, missing/mismatched instance names, or invalid
+// VRF table IDs fail closed.
+func parseInstanceBGPSection(s sdk.ConfigSection) (map[string]any, error) {
+	if s.NetworkInstance == "" {
+		return nil, errors.New("network instance bgp section: missing network-instance name")
+	}
+	if s.NetworkInstance == ni.DefaultName {
+		return nil, fmt.Errorf("network instance %s bgp section: default instance belongs at top-level bgp", s.NetworkInstance)
+	}
+	var section map[string]any
+	if err := json.Unmarshal([]byte(s.Data), &section); err != nil {
+		return nil, fmt.Errorf("network instance %s bgp section: unmarshal: %w", s.NetworkInstance, err)
+	}
+	if section == nil {
+		return nil, fmt.Errorf("network instance %s bgp section: null is not an object", s.NetworkInstance)
+	}
+	if len(section) == 0 {
+		return map[string]any{}, nil
+	}
+	networkMap := configvalue.Section(ni.ConfigRoot, section)
+	if networkMap == nil {
+		return nil, fmt.Errorf("network instance %s bgp section: missing %s container", s.NetworkInstance, ni.ConfigRoot)
+	}
+	entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+	if len(entries) == 0 {
+		return map[string]any{}, nil
+	}
+	if len(entries) > 1 {
+		return nil, fmt.Errorf("network instance %s bgp section: holds %d instances, want 1", s.NetworkInstance, len(entries))
+	}
+	entry := entries[0]
+	if entry.Key != s.NetworkInstance {
+		return nil, fmt.Errorf("network instance %s bgp section: holds instance %q", s.NetworkInstance, entry.Key)
+	}
+	rawBGP, present := entry.Fields[configRootBGP]
+	if !present {
+		return nil, fmt.Errorf("network instance %s bgp section: missing %s container", s.NetworkInstance, configRootBGP)
+	}
+	bgpTree, ok := rawBGP.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("network instance %s bgp section: bgp value holds %T, not an object", s.NetworkInstance, rawBGP)
+	}
+	if err := ni.ValidateTableID(s.NetworkInstance, s.Table); err != nil {
+		return nil, err
 	}
 	return bgpTree, nil
 }
@@ -373,10 +445,18 @@ func verifyStartupPeerBFDProfiles(h registry.BGPReactorHandle, sections []sdk.Co
 		}
 	}
 	for _, s := range sections {
-		if s.Root != configRootBGP {
+		var (
+			bgpTree map[string]any
+			err     error
+		)
+		switch s.Root {
+		case configRootBGP:
+			bgpTree, err = parseBGPSection(s.Data)
+		case instanceRootBGP:
+			bgpTree, err = parseInstanceBGPSection(s)
+		default:
 			continue
 		}
-		bgpTree, err := parseBGPSection(s.Data)
 		if err != nil {
 			return fmt.Errorf("bgp configure: %w", err)
 		}
@@ -385,6 +465,172 @@ func verifyStartupPeerBFDProfiles(h registry.BGPReactorHandle, sections []sdk.Co
 		}
 	}
 	return nil
+}
+
+// bgpInstanceRestartMarkerSetter is satisfied by *reactor.Reactor to receive
+// per-instance ZGR2 graceful-restart deadlines and forwarding-state flags
+// without importing internal/component/bgp/reactor.
+type bgpInstanceRestartMarkerSetter interface {
+	SetInstanceRestartMarker(instance string, until time.Time, forwardingPreserved bool)
+}
+
+// bgpInstanceRemover is satisfied by *reactor.Reactor to tear down a removed
+// named network instance without disturbing any other instance.
+type bgpInstanceRemover interface {
+	RemoveInstance(instance string) error
+}
+
+// bgpInstanceReconciler is an optional narrow interface for section-level
+// reconciliation of a named network instance's BGP block with journal undo.
+type bgpInstanceReconciler interface {
+	ReconcileInstanceWithJournal(instance string, tableID uint32, vrfDevice string, members []string, bgpTree map[string]any, j registry.ConfigJournal) error
+}
+
+// bgpInstancePeerStarter is an optional narrow interface for activating peers
+// in a specific subset of network instances (per-distance Phase 5b buckets).
+type bgpInstancePeerStarter interface {
+	StartPeersInInstances(instances []string) error
+}
+
+// activeInstanceBGP records the last applied metadata of one named network
+// instance's BGP block inside runBGPEngine.
+type activeInstanceBGP struct {
+	table      uint32
+	interfaces []string
+	tree       map[string]any
+}
+
+// pendingInstanceBGP holds one verified named network instance BGP section
+// staged between OnConfigVerifyWithContext and OnConfigApply / commit.
+type pendingInstanceBGP struct {
+	instance   string
+	table      uint32
+	interfaces []string
+	tree       map[string]any
+	removed    bool
+}
+
+// consumeStartupGRMarkers consumes per-table RFC 4724 ZGR2 restart deadlines
+// once from store at startup. Returns an empty map when store is nil or cold.
+func consumeStartupGRMarkers(store storage.Storage, now time.Time) (map[uint32]time.Time, error) {
+	if store == nil {
+		return map[uint32]time.Time{}, nil
+	}
+	owner, err := storage.RestartMarkerFor(store)
+	if err != nil {
+		return nil, err
+	}
+	return owner.ConsumeRestartMarkerTables(now)
+}
+
+// collectStartupInstanceTables returns the routing table ID for every named
+// network instance carrying a BGP block in sections or selected.
+func collectStartupInstanceTables(selected map[string]any, sections []sdk.ConfigSection) map[string]uint32 {
+	tables := make(map[string]uint32)
+	for _, s := range sections {
+		if s.Root != instanceRootBGP {
+			continue
+		}
+		if s.NetworkInstance == "" {
+			continue
+		}
+		if s.NetworkInstance == ni.DefaultName {
+			continue
+		}
+		if s.Table == 0 {
+			continue
+		}
+		tables[s.NetworkInstance] = s.Table
+	}
+	if len(selected) == 0 {
+		return tables
+	}
+	entries, err := config.DeclaredRootEntries(nil, selected, []string{instanceRootBGP})
+	if err != nil {
+		return tables
+	}
+	for i := range entries {
+		e := &entries[i]
+		if !e.InCandidate {
+			continue
+		}
+		if e.NetworkInstance == "" {
+			continue
+		}
+		if e.Table == 0 {
+			continue
+		}
+		if _, exists := tables[e.NetworkInstance]; !exists {
+			tables[e.NetworkInstance] = e.Table
+		}
+	}
+	return tables
+}
+
+// applyStartupGRMarkers installs per-table ZGR2 restart deadlines and
+// per-instance Forwarding State flags onto handle (RFC 4724 Section 4.1).
+// For named instances, Forwarding State requires both a forwarding plane that
+// preserves routes and iface confirming the VRF device already existed with
+// its configured table at startup (AC-27, AC-50).
+func applyStartupGRMarkers(handle registry.BGPReactorHandle, selected map[string]any, instanceTables map[string]uint32, deadlines map[uint32]time.Time) {
+	if handle == nil {
+		return
+	}
+	if len(deadlines) == 0 {
+		return
+	}
+	planePreserved := registry.ForwardingStatePreserved(selected)
+	setter, hasInstanceSetter := handle.(bgpInstanceRestartMarkerSetter)
+	grLog := slogutil.Logger("bgp.gr")
+
+	if expiry, ok := deadlines[ni.DefaultTableID]; ok && !expiry.IsZero() {
+		if hasInstanceSetter {
+			setter.SetInstanceRestartMarker("", expiry, planePreserved)
+		} else {
+			handle.SetRestartUntil(expiry)
+		}
+		grLog.Info("GR restart marker applied",
+			"network-instance", ni.DefaultName,
+			"table", ni.DefaultTableID,
+			"expires", expiry,
+			"forwarding-preserved", planePreserved)
+	}
+
+	if !hasInstanceSetter {
+		return
+	}
+	for _, inst := range slices.Sorted(maps.Keys(instanceTables)) {
+		tableID := instanceTables[inst]
+		expiry, ok := deadlines[tableID]
+		if !ok {
+			continue
+		}
+		if expiry.IsZero() {
+			continue
+		}
+		preserved := planePreserved && ni.InstanceForwardingPreserved(inst)
+		setter.SetInstanceRestartMarker(inst, expiry, preserved)
+		grLog.Info("GR restart marker applied",
+			"network-instance", inst,
+			"table", tableID,
+			"expires", expiry,
+			"forwarding-preserved", preserved)
+	}
+}
+
+// withdrawStoppedInstancesGTSM withdraws kernel GTSM rules and host routes for
+// every named instance previously tracked by a stopped BGP engine when the
+// daemon continues running. A daemon stop leaves kernel state for the next run.
+func withdrawStoppedInstancesGTSM(instances []string) {
+	if registry.DaemonStopping() {
+		return
+	}
+	for _, inst := range instances {
+		if err := gtsm.RemoveInstance(inst); err != nil {
+			slogutil.Logger("bgp.plugin").Warn("withdraw named-instance GTSM kernel state failed",
+				"code", gtsm.CodeDoctorKernelState, "network-instance", inst, "error", err, "fix", "ze show doctor")
+		}
+	}
 }
 
 // runBGPEngine is the engine-mode entry point for the BGP plugin.
@@ -400,6 +646,9 @@ func runBGPEngine(conn net.Conn) (result int) {
 	var reactorMu sync.RWMutex
 	var attachedCoord registry.CoordinatorAccessor
 	var attachment any
+	var activeTreeMu sync.RWMutex
+	var activeTree map[string]any
+	activeInstances := make(map[string]activeInstanceBGP)
 	defer func() {
 		// Cleanup also runs when Stage 2 or a later startup stage refuses.
 		// An attachment MUST survive Stop and Wait, then detach by its exact identity.
@@ -413,7 +662,11 @@ func runBGPEngine(conn net.Conn) (result int) {
 				log.Error("bgp reactor cleanup failed", "code", process.CodeDoctorPluginStopCleanupLate, "error", err)
 				result = 1
 			}
+			activeTreeMu.RLock()
+			stoppedInstances := slices.Sorted(maps.Keys(activeInstances))
+			activeTreeMu.RUnlock()
 			withdrawStoppedKernelState(bgpReactor)
+			withdrawStoppedInstancesGTSM(stoppedInstances)
 		}
 		if attachment != nil {
 			if err := attachedCoord.DetachReactor(attachment); err != nil {
@@ -422,9 +675,6 @@ func runBGPEngine(conn net.Conn) (result int) {
 			}
 		}
 	}()
-
-	var activeTreeMu sync.RWMutex
-	var activeTree map[string]any
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		bgpMu.Lock()
@@ -450,6 +700,16 @@ func runBGPEngine(conn net.Conn) (result int) {
 		if err != nil {
 			return fmt.Errorf("bgp: select Configure authority: %w", err)
 		}
+		instanceTables := collectStartupInstanceTables(selected, sections)
+		var grDeadlines map[uint32]time.Time
+		if len(instanceTables) > 0 {
+			var grErr error
+			grDeadlines, grErr = consumeStartupGRMarkers(coord.Bootstrap().Store, time.Now())
+			if grErr != nil {
+				slogutil.Logger("bgp.gr").Warn("BGP could not consume per-table graceful restart markers",
+					"code", "doctor-bgp-gr-marker", "error", grErr, "fix", "ze show errors")
+			}
+		}
 		createdReactor, err := factoryFn(coord, selected)
 		if err != nil {
 			return fmt.Errorf("bgp: create reactor: %w", err)
@@ -472,6 +732,42 @@ func runBGPEngine(conn net.Conn) (result int) {
 		if err := verifyStartupPeerBFDProfiles(bgpReactor, sections); err != nil {
 			return err
 		}
+
+		// Track configured named network instances and reconcile any section
+		// whose reactor supports section-level per-instance reconciliation
+		// before applying per-table ZGR2 restart markers.
+		startupInstances := make(map[string]activeInstanceBGP, len(instanceTables))
+		reconciler, hasReconciler := bgpReactor.(bgpInstanceReconciler)
+		for _, s := range sections {
+			if s.Root != instanceRootBGP {
+				continue
+			}
+			instTree, parseErr := parseInstanceBGPSection(s)
+			if parseErr != nil {
+				return fmt.Errorf("bgp configure: %w", parseErr)
+			}
+			if len(instTree) == 0 {
+				continue
+			}
+			if hasReconciler {
+				j := sdk.NewJournal()
+				if err := reconciler.ReconcileInstanceWithJournal(s.NetworkInstance, s.Table, s.NetworkInstance, s.Interfaces, instTree, j); err != nil {
+					_ = j.Rollback()
+					return fmt.Errorf("bgp configure network instance %s: %w", s.NetworkInstance, err)
+				}
+			}
+			startupInstances[s.NetworkInstance] = activeInstanceBGP{
+				table:      s.Table,
+				interfaces: slices.Clone(s.Interfaces),
+				tree:       instTree,
+			}
+		}
+		activeTreeMu.Lock()
+		clear(activeInstances)
+		maps.Copy(activeInstances, startupInstances)
+		activeTreeMu.Unlock()
+
+		applyStartupGRMarkers(bgpReactor, selected, instanceTables, grDeadlines)
 
 		// Wire reactor to hub-owned infrastructure.
 		bgpMu.Lock()
@@ -529,8 +825,10 @@ func runBGPEngine(conn net.Conn) (result int) {
 
 	// Activate BGP peers when the hub dispatches Stage 3 routing-activate
 	// in administrative-distance order (after management services and all
-	// lower-distance routing protocols have applied).
-	p.OnRoutingActivate(func(_ context.Context) error {
+	// lower-distance routing protocols have applied). Multi-VRF routers with
+	// distinct eBGP and iBGP distance buckets deliver one bucket's
+	// NetworkInstances per call (AC-25).
+	p.OnRoutingActivateInput(func(_ context.Context, input rpc.RoutingActivateInput) error {
 		reactorMu.RLock()
 		r := bgpReactor
 		peers := initialPeers
@@ -554,6 +852,16 @@ func runBGPEngine(conn net.Conn) (result int) {
 		if rebuildErr := peers.resolve(r.RebuildRunningPeers); rebuildErr != nil {
 			return rebuildErr
 		}
+		if len(input.NetworkInstances) > 0 {
+			if starter, ok := r.(bgpInstancePeerStarter); ok {
+				// refuse-by-default: guards runBGPEngine -- held peers remain down with a doctor warning rather than crashing the daemon.
+				if peerErr := starter.StartPeersInInstances(input.NetworkInstances); peerErr != nil {
+					log.Error("bgp: start peers failed", "code", configop.CodeDoctorBGPPeersNotStarted, "fix", "ze show doctor", "network-instances", input.NetworkInstances, "error", peerErr)
+					return nil
+				}
+				return nil
+			}
+		}
 		// The daemon keeps running when StartPeers refuses (a configured
 		// family with no decoder): each held peer is named in an error
 		// log (docs/architecture/api/process-protocol.md).
@@ -567,6 +875,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 
 	// Transaction protocol: verify, apply with journal, rollback.
 	var pendingTree map[string]any
+	var pendingInstances map[string]pendingInstanceBGP
 	var activeJournal *sdk.Journal
 	operationJournals := make(map[string]*bgpOperationJournal)
 	var operationMu sync.Mutex
@@ -585,57 +894,168 @@ func runBGPEngine(conn net.Conn) (result int) {
 		activeTreeMu.RLock()
 		runningTree := activeTree
 		activeTreeMu.RUnlock()
-		var warnings []rpc.VerifyWarning
+		var (
+			warnings             []rpc.VerifyWarning
+			nextPendingTree      map[string]any
+			nextPendingInstances map[string]pendingInstanceBGP
+		)
 		for _, s := range sections {
-			if s.Root != configRootBGP {
-				continue
-			}
-			bgpTree, err := parseBGPSection(s.Data)
-			if err != nil {
-				return nil, wrapBGPVerifyErr(err)
-			}
-			if err := verifyBGPDrainOnShutdown(bgpTree); err != nil {
-				return nil, wrapBGPVerifyErr(err)
-			}
-			if err := verifyBGPDynamicGroupRanges(bgpTree, policyLookup); err != nil {
-				return nil, wrapBGPVerifyErr(err)
-			}
-			// Validate via reactor (checks peer field constraints).
-			if bgpReactor != nil {
-				if _, err := bgpReactor.PeerDiffCount(bgpTree); err != nil {
+			switch s.Root {
+			case configRootBGP:
+				bgpTree, err := parseBGPSection(s.Data)
+				if err != nil {
 					return nil, wrapBGPVerifyErr(err)
 				}
-				if err := bgpReactor.VerifyPeerBFDProfiles(bgpTree, bfdData); err != nil {
+				if err := verifyBGPDrainOnShutdown(bgpTree); err != nil {
 					return nil, wrapBGPVerifyErr(err)
 				}
+				if err := verifyBGPDynamicGroupRanges(bgpTree, policyLookup); err != nil {
+					return nil, wrapBGPVerifyErr(err)
+				}
+				// Validate via reactor (checks peer field constraints).
+				if bgpReactor != nil {
+					if _, err := bgpReactor.PeerDiffCount(bgpTree); err != nil {
+						return nil, wrapBGPVerifyErr(err)
+					}
+					if err := bgpReactor.VerifyPeerBFDProfiles(bgpTree, bfdData); err != nil {
+						return nil, wrapBGPVerifyErr(err)
+					}
+				}
+				warnings = append(warnings, checkBGPRiskWarnings(runningTree, bgpTree, origin)...)
+				nextPendingTree = bgpTree
+			case instanceRootBGP:
+				bgpTree, err := parseInstanceBGPSection(s)
+				if err != nil {
+					return nil, wrapBGPVerifyErr(err)
+				}
+				if len(bgpTree) > 0 {
+					if err := verifyBGPDynamicGroupRanges(bgpTree, policyLookup); err != nil {
+						return nil, wrapBGPVerifyErr(err)
+					}
+					if bgpReactor != nil {
+						if err := bgpReactor.VerifyPeerBFDProfiles(bgpTree, bfdData); err != nil {
+							return nil, wrapBGPVerifyErr(err)
+						}
+					}
+				}
+				if nextPendingInstances == nil {
+					nextPendingInstances = make(map[string]pendingInstanceBGP)
+				}
+				nextPendingInstances[s.NetworkInstance] = pendingInstanceBGP{
+					instance:   s.NetworkInstance,
+					table:      s.Table,
+					interfaces: slices.Clone(s.Interfaces),
+					tree:       bgpTree,
+					removed:    len(bgpTree) == 0,
+				}
 			}
-			warnings = append(warnings, checkBGPRiskWarnings(runningTree, bgpTree, origin)...)
-			pendingTree = bgpTree
 		}
+		pendingTree = nextPendingTree
+		pendingInstances = nextPendingInstances
 		return warnings, nil
 	})
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
 		tree := pendingTree
+		instChanges := pendingInstances
 		pendingTree = nil
-		if tree == nil {
+		pendingInstances = nil
+		if tree == nil && len(instChanges) == 0 {
 			return nil
 		}
 		if bgpReactor == nil {
 			return errBgpApplyNoReactorAvailable
 		}
 		j := sdk.NewJournal()
-		if err := bgpReactor.ReconcilePeersWithJournal(tree, j); err != nil {
+		rollbackAll := func(cause error) error {
 			if rollbackErrs := j.Rollback(); len(rollbackErrs) > 0 {
 				recordBGPRollbackFailure(bgpReactor)
 				log.Error("bgp apply: rollback errors", "code", configop.CodeDoctorBGPConfigNotInEffect, "fix", "ze show config diff", "count", len(rollbackErrs))
 			}
 			completeBGPExportReconcileSection(bgpReactor, false)
-			return fmt.Errorf("bgp apply: %w", err)
+			return fmt.Errorf("bgp apply: %w", cause)
 		}
-		activeTreeMu.Lock()
-		activeTree = tree
-		activeTreeMu.Unlock()
+		if tree != nil {
+			if err := bgpReactor.ReconcilePeersWithJournal(tree, j); err != nil {
+				return rollbackAll(err)
+			}
+		}
+		remover, hasRemover := bgpReactor.(bgpInstanceRemover)
+		reconciler, hasReconciler := bgpReactor.(bgpInstanceReconciler)
+		for _, inst := range slices.Sorted(maps.Keys(instChanges)) {
+			change := instChanges[inst]
+			activeTreeMu.RLock()
+			prev, hadPrev := activeInstances[inst]
+			activeTreeMu.RUnlock()
+			if change.removed {
+				if hadPrev && hasRemover {
+					if err := remover.RemoveInstance(inst); err != nil {
+						return rollbackAll(fmt.Errorf("remove network instance %s: %w", inst, err))
+					}
+				}
+				if !registry.DaemonStopping() {
+					if err := gtsm.RemoveInstance(inst); err != nil {
+						log.Warn("withdraw removed instance GTSM kernel state failed",
+							"code", gtsm.CodeDoctorKernelState, "network-instance", inst, "error", err, "fix", "ze show doctor")
+					}
+				}
+				if err := j.Record(
+					func() error {
+						activeTreeMu.Lock()
+						delete(activeInstances, inst)
+						activeTreeMu.Unlock()
+						return nil
+					},
+					func() error {
+						if !hadPrev {
+							return nil
+						}
+						activeTreeMu.Lock()
+						activeInstances[inst] = prev
+						activeTreeMu.Unlock()
+						return nil
+					},
+				); err != nil {
+					return rollbackAll(err)
+				}
+				continue
+			}
+			if hasReconciler {
+				if err := reconciler.ReconcileInstanceWithJournal(inst, change.table, inst, change.interfaces, change.tree, j); err != nil {
+					return rollbackAll(fmt.Errorf("reconcile network instance %s: %w", inst, err))
+				}
+			}
+			nextState := activeInstanceBGP{
+				table:      change.table,
+				interfaces: slices.Clone(change.interfaces),
+				tree:       change.tree,
+			}
+			if err := j.Record(
+				func() error {
+					activeTreeMu.Lock()
+					activeInstances[inst] = nextState
+					activeTreeMu.Unlock()
+					return nil
+				},
+				func() error {
+					activeTreeMu.Lock()
+					if hadPrev {
+						activeInstances[inst] = prev
+					} else {
+						delete(activeInstances, inst)
+					}
+					activeTreeMu.Unlock()
+					return nil
+				},
+			); err != nil {
+				return rollbackAll(err)
+			}
+		}
+		if tree != nil {
+			activeTreeMu.Lock()
+			activeTree = tree
+			activeTreeMu.Unlock()
+		}
 		activeJournal = j
 		log.Info("bgp config applied via transaction")
 		return nil
@@ -643,9 +1063,11 @@ func runBGPEngine(conn net.Conn) (result int) {
 
 	p.OnConfigRollback(func(_ string) error {
 		pendingTree = nil
+		pendingInstances = nil
 		j := activeJournal
 		activeJournal = nil
 		completeBGPExportReconcileSection(bgpReactor, false)
+		// refuse-by-default: guards sdk.Plugin.OnConfigRollback -- rollback invoked when verify aborted before apply has no journal to undo
 		if j == nil {
 			return nil
 		}
@@ -707,14 +1129,43 @@ func runBGPEngine(conn net.Conn) (result int) {
 	})
 
 	p.OnConfigOperationCommit(func(input sdk.ConfigOperationCommitInput) error {
-		if pendingTree != nil {
+		if pendingTree != nil || len(pendingInstances) > 0 {
 			activeTreeMu.Lock()
-			activeTree = pendingTree
+			if pendingTree != nil {
+				activeTree = pendingTree
+			}
+			for inst, change := range pendingInstances {
+				if change.removed {
+					delete(activeInstances, inst)
+				} else {
+					activeInstances[inst] = activeInstanceBGP{
+						table:      change.table,
+						interfaces: slices.Clone(change.interfaces),
+						tree:       change.tree,
+					}
+				}
+			}
 			activeTreeMu.Unlock()
 		}
+		removedInstances := make([]string, 0)
+		for inst, change := range pendingInstances {
+			if change.removed {
+				removedInstances = append(removedInstances, inst)
+			}
+		}
+		slices.Sort(removedInstances)
 		pendingTree = nil
+		pendingInstances = nil
 		if err := handleBGPOperationCommit(input.TransactionID, bgpReactor); err != nil {
 			return err
+		}
+		if !registry.DaemonStopping() {
+			for _, inst := range removedInstances {
+				if err := gtsm.RemoveInstance(inst); err != nil {
+					log.Warn("withdraw removed instance GTSM kernel state failed",
+						"code", gtsm.CodeDoctorKernelState, "network-instance", inst, "error", err, "fix", "ze show doctor")
+				}
+			}
 		}
 		log.Info("bgp config operation journal committed")
 		return nil
@@ -742,20 +1193,32 @@ func runBGPEngine(conn net.Conn) (result int) {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:      []string{configRootBGP},
+		WantsConfig:      []string{configRootBGP, instanceRootBGP},
 		ParticipantNodes: busparticipant.Peers(),
 		Sends:            bgpBusSends(),
 		Receives:         bgpBusReceives(),
-		ConfigOperations: []sdk.ConfigOperationDecl{{
-			Root:      configRootBGP,
-			Decompose: true,
-			Operations: []sdk.ConfigOperationType{
-				configop.AddPeer,
-				configop.RemovePeer,
-				configop.ModifyPeer,
-				configop.ReconcilePeers,
+		ConfigOperations: []sdk.ConfigOperationDecl{
+			{
+				Root:      configRootBGP,
+				Decompose: true,
+				Operations: []sdk.ConfigOperationType{
+					configop.AddPeer,
+					configop.RemovePeer,
+					configop.ModifyPeer,
+					configop.ReconcilePeers,
+				},
 			},
-		}},
+			{
+				Root:      instanceRootBGP,
+				Decompose: true,
+				Operations: []sdk.ConfigOperationType{
+					configop.AddPeer,
+					configop.RemovePeer,
+					configop.ModifyPeer,
+					configop.ReconcilePeers,
+				},
+			},
+		},
 		VerifyBudget: 5,
 		ApplyBudget:  30,
 		DrainBudget:  bgpDrainBudgetSeconds,

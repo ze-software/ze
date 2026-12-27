@@ -42,6 +42,7 @@ const (
 // for a single peer. All methods are safe for concurrent use.
 type sessionHealth struct {
 	mu           sync.Mutex
+	instance     string
 	peerAddr     string
 	clock        clock.Clock
 	stuckTick    clock.Timer
@@ -63,7 +64,12 @@ type sessionHealth struct {
 }
 
 func newSessionHealth(peerAddr string, clk clock.Clock) *sessionHealth {
+	return newSessionHealthInInstance("", peerAddr, clk)
+}
+
+func newSessionHealthInInstance(instance, peerAddr string, clk clock.Clock) *sessionHealth {
 	return &sessionHealth{
+		instance:     canonicalInstance(instance),
 		peerAddr:     peerAddr,
 		clock:        clk,
 		stuckTimeout: env.GetDuration(envKeyTestSessionStuckTimeout, sessionStuckTimeout),
@@ -81,7 +87,7 @@ func (sh *sessionHealth) onStateChange(from, to PeerState) {
 	switch to {
 	case PeerStateEstablished:
 		sh.clearStuckLocked()
-		report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
+		report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
 
 	// A held-down peer is treated like a stopped one here. It is deliberately
 	// making no progress after a prefix-limit teardown, so the stuck timer
@@ -91,15 +97,15 @@ func (sh *sessionHealth) onStateChange(from, to PeerState) {
 	case PeerStateStopped, PeerStateIdleHold:
 		sh.clearStuckLocked()
 		sh.clearEORLocked()
-		report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
-		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
+		report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
+		report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 
 	case PeerStateConnecting, PeerStatePassive:
 		if from == PeerStateEstablished {
 			sh.recordFlapLocked()
 		}
 		sh.clearEORLocked()
-		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
+		report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 		sh.startStuckTimerLocked()
 	default:
 		panic("BUG: invalid peer state")
@@ -116,13 +122,14 @@ func (sh *sessionHealth) startStuckTimerLocked() {
 		}
 		addr := sh.peerAddr
 		var b textbuf.Buffer
-		report.RaiseWarningFix(
+		report.RaiseWarningFixInInstance(
+			sh.instance,
 			reportSourceBGP,
 			codeDoctorBGPSessionStuck,
 			addr,
 			b.Str("peer has not reached Established for ").Str(sh.stuckTimeout.String()).
 				Str(": it is in state ").Str(sh.state.String()).String(),
-			peerShowFix(addr),
+			peerShowFixInInstance(sh.instance, addr),
 			map[string]any{"state": sh.state.String()},
 		)
 		sh.mu.Unlock()
@@ -165,12 +172,13 @@ func (sh *sessionHealth) startEORTimer(restartSeconds uint16, familyCount int) {
 			return
 		}
 		addr := sh.peerAddr
-		report.RaiseWarningFix(
+		report.RaiseWarningFixInInstance(
+			sh.instance,
 			reportSourceBGP,
 			codeDoctorBGPEORTimeout,
 			addr,
 			"End-of-RIB incomplete: "+textbuf.StringInt(int64(remaining))+" of "+textbuf.StringInt(int64(sh.eorExpected))+" families pending after "+textbuf.StringInt(int64(restartSeconds))+"s",
-			peerShowFix(addr),
+			peerShowFixInInstance(sh.instance, addr),
 			map[string]any{"restart_time": restartSeconds, "pending": remaining, "expected": sh.eorExpected},
 		)
 		sh.mu.Unlock()
@@ -187,7 +195,7 @@ func (sh *sessionHealth) onEORReceived() {
 	sh.eorReceived++
 	if sh.eorExpected > 0 && sh.eorReceived >= sh.eorExpected {
 		sh.clearEORLocked()
-		report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
+		report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 	}
 }
 
@@ -223,12 +231,13 @@ func (sh *sessionHealth) recordFlapLocked() {
 		if now.Sub(oldest) <= flapWindow {
 			if !sh.flapWarn {
 				sh.flapWarn = true
-				report.RaiseWarningFix(
+				report.RaiseWarningFixInInstance(
+					sh.instance,
 					reportSourceBGP,
 					codeDoctorBGPSessionFlap,
 					sh.peerAddr,
 					"session flapping: "+textbuf.StringInt(int64(flapThreshold))+" transitions in "+textbuf.StringInt(int64(now.Sub(oldest)/time.Second))+" seconds",
-					peerShowFix(sh.peerAddr),
+					peerShowFixInInstance(sh.instance, sh.peerAddr),
 					map[string]any{"transitions": flapThreshold},
 				)
 			}
@@ -241,7 +250,7 @@ func (sh *sessionHealth) recordFlapLocked() {
 		oldest := sh.flapTimes[len(sh.flapTimes)-flapThreshold]
 		if now.Sub(oldest) > flapWindow {
 			sh.flapWarn = false
-			report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionFlap, sh.peerAddr)
+			report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPSessionFlap, sh.peerAddr)
 		}
 	}
 }
@@ -256,7 +265,7 @@ func (sh *sessionHealth) stop() {
 	sh.clearEORLocked()
 	sh.flapTimes = nil
 	sh.flapWarn = false
-	report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
-	report.ClearWarning(reportSourceBGP, codeDoctorBGPSessionFlap, sh.peerAddr)
-	report.ClearWarning(reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
+	report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPSessionStuck, sh.peerAddr)
+	report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPSessionFlap, sh.peerAddr)
+	report.ClearWarningInInstance(sh.instance, reportSourceBGP, codeDoctorBGPEORTimeout, sh.peerAddr)
 }

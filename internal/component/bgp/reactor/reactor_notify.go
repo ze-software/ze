@@ -246,6 +246,7 @@ func (r *Reactor) notifyPeerNegotiated(peer *Peer, session *Session, neg *capabi
 	// already resolved the current OPEN's full-width remote identity.
 	peer.mu.RLock()
 	peerInfo := plugin.PeerInfo{
+		NetworkInstance:      canonicalInstance(peer.settings.NetworkInstance),
 		ConnectionID:         connectionIDOf(session),
 		PeerOwner:            peer.sourceOwner,
 		Address:              peer.settings.Address,
@@ -313,6 +314,7 @@ func (r *Reactor) emitCongestionEvent(peerAddr netip.Addr, eventType string) {
 	addrStr := peer.addrString
 	peerAS := peer.PeerAS()
 	peerInfo := plugin.PeerInfo{
+		NetworkInstance: canonicalInstance(s.NetworkInstance),
 		PeerOwner:       peer.sourceOwner,
 		Address:         s.Address,
 		LocalAddress:    s.LocalAddress,
@@ -640,6 +642,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			peerAS = session.negotiatedPeerASNoWait()
 		}
 		peerInfo = plugin.PeerInfo{
+			NetworkInstance: canonicalInstance(s.NetworkInstance),
 			PeerOwner:       peer.sourceOwner,
 			ConnectionID:    connectionIDOf(captured),
 			Address:         s.Address,
@@ -956,6 +959,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			LLGRAdvertised: llgrAdvertised,
 		}
 		if hasPeer {
+			src.NetworkInstance = canonicalInstance(peer.settings.NetworkInstance)
 			src.PeerOwner = peer.sourceOwner
 			src.ConnectionID = connectionIDOf(captured)
 			src.Name = peer.settings.Name

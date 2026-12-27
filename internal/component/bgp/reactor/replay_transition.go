@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -720,7 +721,7 @@ func (a *reactorAPIAdapter) handleReplayControl(ctx context.Context, sel *select
 	if destSession == 0 {
 		return errReplayRequiresBoundSession
 	}
-	peer, session, err := a.resolveReplayTarget(sel, destOwner, destSession, sender)
+	peer, session, err := a.resolveReplayTarget(ctx, sel, destOwner, destSession, sender)
 	if err != nil {
 		return err
 	}
@@ -745,9 +746,10 @@ func (a *reactorAPIAdapter) handleReplayControl(ctx context.Context, sel *select
 	}
 }
 
-func (a *reactorAPIAdapter) resolveReplayTarget(sel *selector.Selector, destOwner, destSession uint64, sender plugin.Sender) (*Peer, *Session, error) {
+func (a *reactorAPIAdapter) resolveReplayTarget(ctx context.Context, sel *selector.Selector, destOwner, destSession uint64, sender plugin.Sender) (*Peer, *Session, error) {
+	inst := canonicalInstance(command.InstanceFromContext(ctx))
 	a.r.mu.RLock()
-	peers, permErr := a.getMatchingPeersSel(sel, announceOrigin(sender))
+	peers, permErr := a.getMatchingPeersSelInInstance(inst, sel, announceOrigin(sender))
 	if destOwner != 0 {
 		peers = slices.DeleteFunc(peers, func(peer *Peer) bool { return peer.sourceOwner != destOwner })
 	}

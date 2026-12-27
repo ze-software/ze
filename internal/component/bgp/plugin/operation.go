@@ -28,7 +28,9 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/capture"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -189,6 +191,10 @@ func init() {
 		slog.Error("register bgp operation decomposer", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		panic("BUG: register bgp operation decomposer failed")
 	}
+	if err := configtx.RegisterOperationDecomposer(instanceRootBGP, decomposeBGPOperations); err != nil {
+		slog.Error("register bgp instance operation decomposer", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		panic("BUG: register bgp instance operation decomposer failed")
+	}
 	// This root registers no constraint rule. Its four rules each said one
 	// thing, that a peer or a listener needs its local address to exist, and
 	// each had to spell the `interface` root's operation labels to say it.
@@ -207,20 +213,51 @@ func init() {
 }
 
 func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([]configtx.ConfigOperation, error) {
-	if req.Root != configRootBGP {
+	isInstanceRoot := false
+	switch req.Root {
+	case configRootBGP:
+	case instanceRootBGP:
+		isInstanceRoot = true
+	default:
 		return nil, nil
 	}
-	touchesPeer, err := bgpDiffTouchesPeer(req.Diff)
+	rawInstance := cmp.Or(req.NetworkInstance, req.Diff.NetworkInstance)
+	var instance string
+	if isInstanceRoot {
+		if rawInstance == "" {
+			return nil, fmt.Errorf("bgp operation decompose: %s requires a named network instance", instanceRootBGP)
+		}
+		if rawInstance == ni.DefaultName {
+			return nil, fmt.Errorf("bgp operation decompose: %s requires a named network instance", instanceRootBGP)
+		}
+		instance = rawInstance
+	} else if rawInstance != "" && rawInstance != ni.DefaultName {
+		return nil, fmt.Errorf("bgp operation decompose: %s does not accept network instance %q", configRootBGP, rawInstance)
+	}
+
+	touchesPeer, err := bgpDiffTouchesPeer(req.Diff, instance)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose diff: %w", err)
 	}
-	activeRoot, err := parseBGPSection(req.ActiveRoot)
-	if err != nil {
-		return nil, fmt.Errorf("bgp operation decompose active: %w", err)
-	}
-	candidateRoot, err := parseBGPSection(req.CandidateRoot)
-	if err != nil {
-		return nil, fmt.Errorf("bgp operation decompose candidate: %w", err)
+	var activeRoot, candidateRoot map[string]any
+	if isInstanceRoot {
+		activeRoot, err = parseInstanceBGPOperationSection(instance, req.ActiveRoot)
+		if err != nil {
+			return nil, fmt.Errorf("bgp operation decompose active: %w", err)
+		}
+		candidateRoot, err = parseInstanceBGPOperationSection(instance, req.CandidateRoot)
+		if err != nil {
+			return nil, fmt.Errorf("bgp operation decompose candidate: %w", err)
+		}
+	} else {
+		activeRoot, err = parseBGPSection(req.ActiveRoot)
+		if err != nil {
+			return nil, fmt.Errorf("bgp operation decompose active: %w", err)
+		}
+		candidateRoot, err = parseBGPSection(req.CandidateRoot)
+		if err != nil {
+			return nil, fmt.Errorf("bgp operation decompose candidate: %w", err)
+		}
 	}
 	activePeers, err := collectBGPImportLayers(activeRoot)
 	if err != nil {
@@ -233,8 +270,21 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 	// A commit that disturbs an address reaches this root with no diff at all.
 	// Stop and start the sessions bound to it even if their settings stay equal.
 	disturbed := req.DisturbedAddresses
-	if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) {
-		return nil, nil
+	peersDiffer := bgpOperationPeersDiffer(activePeers, candidatePeers)
+	blockAddedOrRemoved := (len(activeRoot) == 0) != (len(candidateRoot) == 0)
+	hasDiff := bgpDiffHasChanges(req.Diff)
+	skeletonChanged, err := bgpPeerlessSkeletonChanged(req.Root, activeRoot, candidateRoot)
+	if err != nil {
+		return nil, fmt.Errorf("bgp operation decompose skeleton: %w", err)
+	}
+	if isInstanceRoot {
+		if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) && !peersDiffer && !blockAddedOrRemoved && !hasDiff && !skeletonChanged {
+			return nil, nil
+		}
+	} else {
+		if !touchesPeer && len(disturbed) == 0 && !bgpImportLayersChanged(activePeers, candidatePeers) && !peersDiffer && !blockAddedOrRemoved {
+			return nil, nil
+		}
 	}
 	// Find endpoints that change owners before moving any session.
 	// The reactor refuses a peer for either reading of its endpoint: the address
@@ -260,8 +310,18 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 	// replace stops a peer and starts it again. A peer that takes the endpoint of
 	// another one starts after every stop, so the former owner has left.
 	replace := func(name string, active, candidate *bgpOperationPeer) {
-		ops = append(ops, bgpPeerOperation(configop.RemovePeer, name, active.localAddress, candidate.raw, active.raw, disturbed))
-		add := bgpPeerOperation(configop.AddPeer, name, candidate.localAddress, candidate.raw, nil, disturbed)
+		if instance == "" && req.Root == configRootBGP {
+			ops = append(ops, bgpPeerOperation(configop.RemovePeer, name, active.localAddress, candidate.raw, active.raw, disturbed))
+			add := bgpPeerOperation(configop.AddPeer, name, candidate.localAddress, candidate.raw, nil, disturbed)
+			if reassigned[name] {
+				replacements = append(replacements, add)
+				return
+			}
+			ops = append(ops, add)
+			return
+		}
+		ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.RemovePeer, name, active.localAddress, candidate.raw, active.raw, disturbed))
+		add := bgpPeerOperationInInstance(req.Root, instance, configop.AddPeer, name, candidate.localAddress, candidate.raw, nil, disturbed)
 		if reassigned[name] {
 			replacements = append(replacements, add)
 			return
@@ -273,7 +333,7 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		activePeer := activePeers[name]
 		candidatePeer, exists := candidatePeers[name]
 		if !exists {
-			ops = append(ops, bgpPeerOperation(configop.RemovePeer, name, activePeer.localAddress, nil, activePeer.raw, disturbed))
+			ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.RemovePeer, name, activePeer.localAddress, nil, activePeer.raw, disturbed))
 			continue
 		}
 		// Phase 2 and phase 5 of the requirement: the session is stopped
@@ -302,10 +362,10 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 		movesEndpoint := reassigned[change.name] && change.active.remote != change.candidate.remote
 		movesRouterID := rotatingIDs && change.active.routerID != change.candidate.routerID
 		if movesEndpoint || movesRouterID {
-			ops = append(ops, bgpPeerOperation(configop.RemovePeer, change.name, change.active.localAddress, change.candidate.raw, change.active.raw, disturbed))
-			replacements = append(replacements, bgpPeerOperation(configop.AddPeer, change.name, change.candidate.localAddress, change.candidate.raw, nil, disturbed))
+			ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.RemovePeer, change.name, change.active.localAddress, change.candidate.raw, change.active.raw, disturbed))
+			replacements = append(replacements, bgpPeerOperationInInstance(req.Root, instance, configop.AddPeer, change.name, change.candidate.localAddress, change.candidate.raw, nil, disturbed))
 		} else {
-			ops = append(ops, bgpModifyPeerOperation(change.name, change.candidate.localAddress, change.candidate.raw, change.active.raw, disturbed))
+			ops = append(ops, bgpModifyPeerOperationInInstance(req.Root, instance, change.name, change.candidate.localAddress, change.candidate.raw, change.active.raw, disturbed))
 		}
 	}
 	ops = append(ops, replacements...)
@@ -314,9 +374,10 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 			continue
 		}
 		candidatePeer := candidatePeers[name]
-		ops = append(ops, bgpPeerOperation(configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed))
+		ops = append(ops, bgpPeerOperationInInstance(req.Root, instance, configop.AddPeer, name, candidatePeer.localAddress, candidatePeer.raw, nil, disturbed))
 	}
-	residual, err := bgpResidualOperation(activeRoot, candidateRoot, ops, disturbed)
+	forceCover := len(ops) == 0 && (blockAddedOrRemoved || (isInstanceRoot && (hasDiff || skeletonChanged)))
+	residual, err := bgpResidualOperation(req.Root, instance, activeRoot, candidateRoot, ops, disturbed, forceCover)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose residual: %w", err)
 	}
@@ -328,31 +389,35 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 // path (operationNodes in the transaction package), so a change no operation
 // carries would never be applied: a bgp-level leaf such as router-id, a group
 // level such as another group's hold-time, a dynamic group (a group-level
-// template with no static peer), beside an operation for a peer. It answers one
-// reconcile-peers operation when the bgp root without its static peer bodies
-// differs on the two sides (bgpPeerlessSkeleton), whether or not every peer
-// is covered, or when a peer that no operation in ops names resolves to other
-// settings, and nothing otherwise. Its apply is the section apply's reconcile
-// (globals, dynamic groups, peers) under the operation's journal. The
-// operation carries the candidate root and consumes every peer ops produce,
-// so the graph runs it after them and the peers they already moved are
+// template with no static peer), beside an operation for a peer, or a changed
+// named-instance BGP block whose section owes coverage under
+// checkOperationRootCoverage (AC-53). It answers one reconcile-peers operation
+// when the bgp root without its static peer bodies differs on the two sides
+// (bgpPeerlessSkeleton), whether or not every peer is covered, when a peer that
+// no operation in ops names resolves to other settings, or when forceCover is
+// set for a changed section with zero peer operations. Its apply is the section
+// apply's reconcile (globals, dynamic groups, peers) under the operation's
+// journal. The operation carries the candidate root and consumes every peer ops
+// produce, so the graph runs it after them and the peers they already moved are
 // unchanged by it; it consumes the local address of each residual peer the
 // candidate keeps, as a binder does.
-func bgpResidualOperation(activeRoot, candidateRoot map[string]any, ops []configtx.ConfigOperation, disturbed []string) ([]configtx.ConfigOperation, error) {
-	if len(ops) == 0 {
+func bgpResidualOperation(root, instance string, activeRoot, candidateRoot map[string]any, ops []configtx.ConfigOperation, disturbed []string, forceCover bool) ([]configtx.ConfigOperation, error) {
+	if len(ops) == 0 && !forceCover {
 		return nil, nil
 	}
-	active, err := collectBGPEffectivePeers(activeRoot)
+	active, err := collectBGPEffectivePeers(root, activeRoot)
 	if err != nil {
 		return nil, fmt.Errorf("active: %w", err)
 	}
-	candidate, err := collectBGPEffectivePeers(candidateRoot)
+	candidate, err := collectBGPEffectivePeers(root, candidateRoot)
 	if err != nil {
 		return nil, fmt.Errorf("candidate: %w", err)
 	}
 	covered := make(map[string]bool, len(ops))
 	for i := range ops {
-		covered[ops[i].Params.Peer] = true
+		if ops[i].Params.Peer != "" {
+			covered[ops[i].Params.Peer] = true
+		}
 	}
 	var residual []string
 	for _, name := range slices.Sorted(maps.Keys(active)) {
@@ -374,11 +439,11 @@ func bgpResidualOperation(activeRoot, candidateRoot map[string]any, ops []config
 		}
 		residual = append(residual, name)
 	}
-	skeletonChanged, err := bgpPeerlessSkeletonChanged(activeRoot, candidateRoot)
+	skeletonChanged, err := bgpPeerlessSkeletonChanged(root, activeRoot, candidateRoot)
 	if err != nil {
 		return nil, err
 	}
-	if len(residual) == 0 && !skeletonChanged {
+	if len(residual) == 0 && !skeletonChanged && !forceCover {
 		return nil, nil
 	}
 	data, err := json.Marshal(candidateRoot)
@@ -387,33 +452,35 @@ func bgpResidualOperation(activeRoot, candidateRoot map[string]any, ops []config
 	}
 	var consumes []configtx.ResourceRef
 	for _, name := range slices.Sorted(maps.Keys(covered)) {
-		consumes = append(consumes, configtx.ResourceRef{Kind: configtx.ResourcePeer, Peer: name})
+		consumes = append(consumes, configtx.ResourceRef{Kind: configtx.ResourcePeer, Peer: name, NetworkInstance: instance})
 	}
 	for _, name := range residual {
 		if peer, kept := candidate[name]; kept {
-			consumes = append(consumes, peerAddressConsumes(peer.localAddress, disturbed)...)
+			consumes = append(consumes, peerAddressConsumesInInstance(peer.localAddress, instance, disturbed)...)
 		}
 	}
 	return []configtx.ConfigOperation{{
-		ID:       "bgp-reconcile-peers",
-		Root:     configRootBGP,
-		Owner:    pluginNameBGP,
-		Type:     configop.ReconcilePeers,
-		Verb:     configtx.VerbModify,
-		Target:   configtx.ResourceRef{Kind: configtx.ResourcePeer},
-		Consumes: consumes,
-		Params:   configtx.ConfigOperationParams{Config: data},
+		ID:              bgpOperationID(instance, "bgp-reconcile-peers"),
+		Root:            root,
+		Owner:           pluginNameBGP,
+		Type:            configop.ReconcilePeers,
+		Verb:            configtx.VerbModify,
+		Target:          configtx.ResourceRef{Kind: configtx.ResourcePeer, NetworkInstance: instance},
+		Consumes:        consumes,
+		Params:          configtx.ConfigOperationParams{Config: data},
+		NetworkInstance: instance,
 	}}, nil
 }
 
 // stripBGPChildPluginRoots deletes top-level keys of a cloned bgp map that are
-// owned by nested child plugins registered under "bgp/<child>" (for example
-// bgp/epe, bgp/ls-export, bgp/pre-policy-rib). Those plugins own their own
-// config roots and transaction paths; keeping their containers in bgp's
-// skeleton or effective-peer view would make a child-plugin edit look like a
-// bgp global change affecting every peer.
-func stripBGPChildPluginRoots(m map[string]any) {
-	for _, child := range registry.ChildConfigRoots(configRootBGP) {
+// owned by nested child plugins registered under "<root>/<child>" (for example
+// bgp/epe, bgp/ls-export, bgp/pre-policy-rib, or
+// network/instance/*/bgp/pre-policy-rib). Those plugins own their own config
+// roots and transaction paths; keeping their containers in bgp's skeleton or
+// effective-peer view would make a child-plugin edit look like a bgp global
+// change affecting every peer.
+func stripBGPChildPluginRoots(root string, m map[string]any) {
+	for _, child := range registry.ChildConfigRoots(root) {
 		delete(m, child)
 	}
 }
@@ -424,12 +491,12 @@ func stripBGPChildPluginRoots(m map[string]any) {
 // template and ranges among them), and the set and order of the groups. A
 // change there is applied by the reconcile (globals, dynamic groups), never by
 // a peer operation.
-func bgpPeerlessSkeletonChanged(activeRoot, candidateRoot map[string]any) (bool, error) {
-	active, err := bgpPeerlessSkeleton(activeRoot)
+func bgpPeerlessSkeletonChanged(root string, activeRoot, candidateRoot map[string]any) (bool, error) {
+	active, err := bgpPeerlessSkeleton(root, activeRoot)
 	if err != nil {
 		return false, fmt.Errorf("active: %w", err)
 	}
-	candidate, err := bgpPeerlessSkeleton(candidateRoot)
+	candidate, err := bgpPeerlessSkeleton(root, candidateRoot)
 	if err != nil {
 		return false, fmt.Errorf("candidate: %w", err)
 	}
@@ -440,10 +507,10 @@ func bgpPeerlessSkeletonChanged(activeRoot, candidateRoot map[string]any) (bool,
 // level and in every group) and registered child-plugin sub-roots removed.
 // encoding/json sorts map keys, so two equal skeletons marshal to the same
 // string.
-func bgpPeerlessSkeleton(root map[string]any) (string, error) {
+func bgpPeerlessSkeleton(configRoot string, root map[string]any) (string, error) {
 	skeleton := maps.Clone(root)
 	delete(skeleton, "peer")
-	stripBGPChildPluginRoots(skeleton)
+	stripBGPChildPluginRoots(configRoot, skeleton)
 	if groups, ok := root["group"].(map[string]any); ok {
 		levels := make(map[string]any, len(groups))
 		for name, body := range groups {
@@ -475,11 +542,11 @@ type bgpEffectivePeer struct {
 // registered child-plugin sub-roots), its group's name and own leaves, and its
 // body (config.PeersFromTree layers them in that order). Two sides that map a
 // peer to the same string resolve it alike.
-func collectBGPEffectivePeers(root map[string]any) (map[string]bgpEffectivePeer, error) {
+func collectBGPEffectivePeers(configRoot string, root map[string]any) (map[string]bgpEffectivePeer, error) {
 	level := maps.Clone(root)
 	delete(level, "peer")
 	delete(level, "group")
-	stripBGPChildPluginRoots(level)
+	stripBGPChildPluginRoots(configRoot, level)
 	peers := make(map[string]bgpEffectivePeer)
 	add := func(layer map[string]any, group string, groupLevel map[string]any) error {
 		peerMap, err := bgpSubtree(layer, "peer")
@@ -650,16 +717,19 @@ func bgpSubtree(layer map[string]any, key string) (map[string]any, error) {
 }
 
 func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
+	instance := cmp.Or(input.Active.NetworkInstance, input.Candidate.NetworkInstance, input.Diff.NetworkInstance)
 	ops, err := decomposeBGPOperations(ctx, configtx.DecomposeRequest{
-		TransactionID: input.TransactionID,
-		Root:          input.Root,
-		ActiveRoot:    input.Active.Data,
-		CandidateRoot: input.Candidate.Data,
+		TransactionID:   input.TransactionID,
+		Root:            input.Root,
+		NetworkInstance: instance,
+		ActiveRoot:      input.Active.Data,
+		CandidateRoot:   input.Candidate.Data,
 		Diff: configtx.DiffSection{
-			Root:    input.Diff.Root,
-			Added:   input.Diff.Added,
-			Removed: input.Diff.Removed,
-			Changed: input.Diff.Changed,
+			Root:            input.Diff.Root,
+			Added:           input.Diff.Added,
+			Removed:         input.Diff.Removed,
+			Changed:         input.Diff.Changed,
+			NetworkInstance: instance,
 		},
 		DisturbedAddresses: input.DisturbedAddresses,
 	})
@@ -667,6 +737,106 @@ func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDe
 		return nil, err
 	}
 	return &sdk.ConfigOperationDecomposeOutput{Status: rpc.StatusOK, Operations: ops}, nil
+}
+
+// parseInstanceBGPOperationSection extracts the BGP subtree from one side of a
+// network/instance/*/bgp decomposition request. It accepts the wrapped
+// {"network":{"instance":{"<name>":{"bgp":{...}}}}} form produced by
+// marshalOperationRoot, "{}" for an absent/removed block, or a direct
+// {"bgp":{...}} object, and fails closed on null, malformed JSON, wrong
+// instance name, or unexpected keys.
+func parseInstanceBGPOperationSection(instance, data string) (map[string]any, error) {
+	if data == "" {
+		return map[string]any{}, nil
+	}
+	var section map[string]any
+	if err := json.Unmarshal([]byte(data), &section); err != nil {
+		return nil, fmt.Errorf("network instance %s bgp section: unmarshal: %w", instance, err)
+	}
+	if section == nil {
+		return nil, fmt.Errorf("network instance %s bgp section: null is not an object", instance)
+	}
+	if len(section) == 0 {
+		return map[string]any{}, nil
+	}
+	if networkMap := configvalue.Section(ni.ConfigRoot, section); networkMap != nil {
+		entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+		if len(entries) == 0 {
+			return map[string]any{}, nil
+		}
+		if len(entries) > 1 {
+			return nil, fmt.Errorf("network instance %s bgp section: holds %d instances, want 1", instance, len(entries))
+		}
+		entry := entries[0]
+		if entry.Key != instance {
+			return nil, fmt.Errorf("network instance %s bgp section: holds instance %q", instance, entry.Key)
+		}
+		rawBGP, present := entry.Fields[configRootBGP]
+		if !present {
+			return nil, fmt.Errorf("network instance %s bgp section: missing %s container", instance, configRootBGP)
+		}
+		bgpTree, ok := rawBGP.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("network instance %s bgp section: bgp value holds %T, not an object", instance, rawBGP)
+		}
+		return bgpTree, nil
+	}
+	if inner, present := section[configRootBGP]; present && len(section) == 1 {
+		bgpTree, ok := inner.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("network instance %s bgp section: bgp value holds %T, not an object", instance, inner)
+		}
+		return bgpTree, nil
+	}
+	return nil, fmt.Errorf("network instance %s bgp section: missing %s container", instance, ni.ConfigRoot)
+}
+
+func bgpOperationPeersDiffer(active, candidate map[string]bgpOperationPeer) bool {
+	if len(active) != len(candidate) {
+		return true
+	}
+	for name, a := range active {
+		c, ok := candidate[name]
+		if !ok {
+			return true
+		}
+		if string(a.raw) != string(c.raw) {
+			return true
+		}
+		if a.layers != c.layers {
+			return true
+		}
+		if a.remote != c.remote {
+			return true
+		}
+		if a.localAddress != c.localAddress {
+			return true
+		}
+		if a.routerID != c.routerID {
+			return true
+		}
+	}
+	return false
+}
+
+func bgpDiffHasChanges(diff configtx.DiffSection) bool {
+	if diff.Resolved != "" {
+		return true
+	}
+	for _, raw := range []string{diff.Added, diff.Removed, diff.Changed} {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed != "" && trimmed != "{}" {
+			return true
+		}
+	}
+	return false
+}
+
+func bgpOperationID(instance, baseID string) string {
+	if instance == "" {
+		return baseID
+	}
+	return instance + ":" + baseID
 }
 
 type bgpOperationPeer struct {
@@ -699,11 +869,18 @@ func injectBGPGlobalPeerDefaults(root, peer map[string]any) {
 	}
 }
 
-// bgpPeerOperation builds an add-peer or a remove-peer. A remove-peer that
-// carries config is the remove half of a remove and add pair: the peer stays
-// configured under that config, so the reactor ends its session with the Cease
-// for a configuration change rather than for a removal (RFC 4486 Section 4).
+// bgpPeerOperation builds an add-peer or a remove-peer for the default
+// instance.
 func bgpPeerOperation(opType configtx.ConfigOperationType, name, localAddress string, config, oldConfig json.RawMessage, disturbed []string) configtx.ConfigOperation {
+	return bgpPeerOperationInInstance(configRootBGP, "", opType, name, localAddress, config, oldConfig, disturbed)
+}
+
+// bgpPeerOperationInInstance builds an add-peer or a remove-peer for root and
+// instance ("" for default, or a named VRF). A remove-peer that carries config
+// is the remove half of a remove and add pair: the peer stays configured under
+// that config, so the reactor ends its session with the Cease for a
+// configuration change rather than for a removal (RFC 4486 Section 4).
+func bgpPeerOperationInInstance(root, instance string, opType configtx.ConfigOperationType, name, localAddress string, config, oldConfig json.RawMessage, disturbed []string) configtx.ConfigOperation {
 	verb := configtx.VerbCreate
 	word := "add"
 	if opType == configop.RemovePeer {
@@ -718,49 +895,49 @@ func bgpPeerOperation(opType configtx.ConfigOperationType, name, localAddress st
 		params.OldConfig = oldConfig
 	}
 	return configtx.ConfigOperation{
-		ID:     "bgp-" + word + "-peer-" + sanitizeBGPOperationID(name),
-		Root:   configRootBGP,
+		ID:     bgpOperationID(instance, "bgp-"+word+"-peer-"+sanitizeBGPOperationID(name)),
+		Root:   root,
 		Owner:  pluginNameBGP,
 		Type:   opType,
 		Verb:   verb,
-		Target: peerResource(name, localAddress),
+		Target: peerResourceInInstance(instance, name, localAddress),
 		// The session is what this operation owns, and the local address it
-		// binds is what it needs the `interface` root to have put on a device.
-		// The create then runs after that address exists and the destroy runs
-		// before it goes, which is the ordering the four deleted rules
-		// hand-wrote for this one pair.
-		Produces: []configtx.ResourceRef{{Kind: configtx.ResourcePeer, Peer: name}},
-		Consumes: peerAddressConsumes(localAddress, disturbed),
-		Params:   params,
+		// binds is what it needs the `interface` root to have put on a device
+		// in the same instance. The create then runs after that address exists
+		// and the destroy runs before it goes, strictly within that VRF.
+		Produces:        []configtx.ResourceRef{{Kind: configtx.ResourcePeer, Peer: name, NetworkInstance: instance}},
+		Consumes:        peerAddressConsumesInInstance(localAddress, instance, disturbed),
+		Params:          params,
+		NetworkInstance: instance,
 	}
 }
 
-// peerResource is the peer a peer operation targets. The address rides along
-// because the settlement rule reads it (SettlementResourceAddress), and it is
-// no part of the peer's identity.
-func peerResource(name, localAddress string) configtx.ResourceRef {
+// peerResourceInInstance is the peer a peer operation targets. The address
+// rides along because the settlement rule reads it (SettlementResourceAddress),
+// and it is no part of the peer's identity.
+func peerResourceInInstance(instance, name, localAddress string) configtx.ResourceRef {
 	return configtx.ResourceRef{
-		Kind:    configtx.ResourcePeer,
-		Peer:    name,
-		Address: localAddress,
+		Kind:            configtx.ResourcePeer,
+		Peer:            name,
+		Address:         localAddress,
+		NetworkInstance: instance,
 	}
 }
 
-// peerAddressConsumes declares the addresses a peer operation waits for.
+// peerAddressConsumesInInstance declares the addresses a peer operation waits
+// for within instance ("" for default, or a named VRF).
 //
-// A peer with a configured local address declares that address, and the graph
-// puts its create after the address arrives and its destroy before the address
-// goes.
+// A peer with a configured local address declares that address in its instance,
+// and the graph puts its create after the address arrives and its destroy
+// before the address goes.
 //
 // A peer whose `connection.local.ip` is absent or `auto` lets the KERNEL pick
 // the source address, so Ze cannot say which address the session holds. Where
-// this commit disturbs none, there is nothing to wait for and the operation
-// declares nothing, as it always has. Where it disturbs some, the peer
-// declares every one of them, because its source could be any of them: that is
-// the fail-safe default, and it is what orders the stop ahead of the removals
-// and the start behind the additions. Guessing that the kernel picked an
-// address this commit leaves alone is the reading that leaves a session
-// holding an address that is gone (ai/rules/principles.md).
+// this commit disturbs none in this instance, there is nothing to wait for and
+// the operation declares nothing, as it always has. Where it disturbs some in
+// this instance, the peer declares every one of them, because its source could
+// be any of them: that is the fail-safe default, and it is what orders the stop
+// ahead of the removals and the start behind the additions.
 //
 // The addresses arrive sorted from the core, and the order is kept, because it
 // decides the order of the edges the graph derives from them.
@@ -768,18 +945,18 @@ func peerResource(name, localAddress string) configtx.ResourceRef {
 // An entry naming no address would be refused by ValidateOperations, and it is
 // the operation that must not carry one rather than the check that must
 // tolerate it.
-func peerAddressConsumes(localAddress string, disturbed []string) []configtx.ResourceRef {
+func peerAddressConsumesInInstance(localAddress, instance string, disturbed []string) []configtx.ResourceRef {
 	if localAddress == "" {
 		if len(disturbed) == 0 {
 			return nil
 		}
 		refs := make([]configtx.ResourceRef, 0, len(disturbed))
 		for _, address := range disturbed {
-			refs = append(refs, configtx.ResourceRef{Kind: configtx.ResourceAddress, Address: address})
+			refs = append(refs, configtx.ResourceRef{Kind: configtx.ResourceAddress, Address: address, NetworkInstance: instance})
 		}
 		return refs
 	}
-	return []configtx.ResourceRef{{Kind: configtx.ResourceAddress, Address: localAddress}}
+	return []configtx.ResourceRef{{Kind: configtx.ResourceAddress, Address: localAddress, NetworkInstance: instance}}
 }
 
 // peerBindingDisturbed reports whether this commit takes away the address the
@@ -813,25 +990,30 @@ func peerBindingDisturbed(disturbed []string, localAddress string) bool {
 }
 
 func bgpModifyPeerOperation(name, localAddress string, config, oldConfig json.RawMessage, disturbed []string) configtx.ConfigOperation {
+	return bgpModifyPeerOperationInInstance(configRootBGP, "", name, localAddress, config, oldConfig, disturbed)
+}
+
+func bgpModifyPeerOperationInInstance(root, instance, name, localAddress string, config, oldConfig json.RawMessage, disturbed []string) configtx.ConfigOperation {
 	return configtx.ConfigOperation{
-		ID:     "bgp-modify-peer-" + sanitizeBGPOperationID(name),
-		Root:   configRootBGP,
+		ID:     bgpOperationID(instance, "bgp-modify-peer-"+sanitizeBGPOperationID(name)),
+		Root:   root,
 		Owner:  pluginNameBGP,
 		Type:   configop.ModifyPeer,
 		Verb:   configtx.VerbModify,
-		Target: peerResource(name, localAddress),
+		Target: peerResourceInInstance(instance, name, localAddress),
 		// A modify keeps the session it changes, so it produces the peer as
 		// the create does. It still binds the local address, which is what
 		// puts it after that address where one transaction moves the address
-		// and changes the peer.
-		Produces: []configtx.ResourceRef{{Kind: configtx.ResourcePeer, Peer: name}},
-		Consumes: peerAddressConsumes(localAddress, disturbed),
+		// and changes the peer within the same instance.
+		Produces: []configtx.ResourceRef{{Kind: configtx.ResourcePeer, Peer: name, NetworkInstance: instance}},
+		Consumes: peerAddressConsumesInInstance(localAddress, instance, disturbed),
 		Params: configtx.ConfigOperationParams{
 			Peer:      name,
 			Address:   localAddress,
 			Config:    config,
 			OldConfig: oldConfig,
 		},
+		NetworkInstance: instance,
 	}
 }
 
@@ -845,7 +1027,11 @@ func bgpModifyPeerOperation(name, localAddress string, config, oldConfig json.Ra
 // (buildDiffSections, internal/component/plugin/server/reload_tx.go), so this
 // aborts the transaction rather than guessing on behalf of a plugin that sent
 // something else.
-func bgpDiffTouchesPeer(diff configtx.DiffSection) (bool, error) {
+func bgpDiffTouchesPeer(diff configtx.DiffSection, instance string) (bool, error) {
+	instancePrefix := ""
+	if instance != "" {
+		instancePrefix = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + instance + "/"
+	}
 	for _, raw := range []string{diff.Added, diff.Removed, diff.Changed} {
 		if raw == "" {
 			continue
@@ -855,6 +1041,9 @@ func bgpDiffTouchesPeer(diff configtx.DiffSection) (bool, error) {
 			return false, err
 		}
 		for key := range entries {
+			if instancePrefix != "" {
+				key = strings.TrimPrefix(key, instancePrefix)
+			}
 			if key == "bgp/peer" || strings.HasPrefix(key, "bgp/peer/") || key == "peer" || strings.HasPrefix(key, "peer/") {
 				return true, nil
 			}

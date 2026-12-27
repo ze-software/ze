@@ -341,7 +341,7 @@ func TestDormantPeerAdmin(t *testing.T) {
 // never comes. Remove the Set of setAddressWaitLocked, and the gauge stays 0.
 // Remove the Delete of deletePeerGauges, and "removed" keeps its series.
 func TestDormantPeerReported(t *testing.T) {
-	const series = `ze_peer_address_wait{peer="127.0.0.1:179"} `
+	const series = `ze_peer_address_wait{network_instance="default",peer="127.0.0.1:179"} `
 	for name, tc := range map[string]struct {
 		end   func(*testing.T, *peerWait, *scriptedAddress, *Reactor, func())
 		gauge string

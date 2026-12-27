@@ -253,13 +253,17 @@ const modifyFailurePhrase = "modification failed, suppressing route"
 // Safe on a nil receiver and a nil registry, which is the state whenever metrics
 // are not configured.
 func (r *Reactor) countModifyFailure(f modifyFailure) (emit bool, suppressed uint64) {
+	return r.countModifyFailureInInstance("", f)
+}
+
+func (r *Reactor) countModifyFailureInInstance(instance string, f modifyFailure) (emit bool, suppressed uint64) {
 	if !f.failed() || r == nil {
 		return false, 0
 	}
 	// The counter is never rate-limited: it is the record of how often this
 	// fires, which is exactly the number the log is throwing away.
 	if r.rmetrics != nil {
-		r.rmetrics.updateModifyFailed.With(f.String()).Inc()
+		r.rmetrics.updateModifyFailed.With(f.String(), metricInstanceLabel(instance)).Inc()
 	}
 	return r.modifyFailLog.allow(f, r.nowUnixNano())
 }

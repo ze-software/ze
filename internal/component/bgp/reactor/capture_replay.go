@@ -139,19 +139,38 @@ type sessionCapture struct {
 	dropsMarked uint64
 }
 
-// captureFileName returns a path-safe file name for a peer's capture. IPv6
-// colons become underscores so the name is usable on every filesystem.
+// captureFileName returns a path-safe file name for a default-instance peer's
+// capture. IPv6 colons become underscores so the name is usable on every
+// filesystem.
 func captureFileName(peer netip.Addr) string {
+	return captureFileNameForInstance("", peer)
+}
+
+// captureFileNameForInstance returns a path-safe file name for a peer's
+// capture: `bgp-<peer-address>.jsonl` in the default instance and
+// `bgp-<instance>-<peer-address>.jsonl` in a named network instance. IPv6
+// colons become underscores so the name is usable on every filesystem.
+func captureFileNameForInstance(instance string, peer netip.Addr) string {
+	inst := canonicalInstance(instance)
 	var b textbuf.Buffer
-	name := b.Str("bgp-").Addr(peer).Str(".jsonl").String()
+	b.Str("bgp-")
+	if inst != "" {
+		b.Str(inst).Byte('-')
+	}
+	name := b.Addr(peer).Str(".jsonl").String()
 	return strings.ReplaceAll(name, ":", "_")
 }
 
-// capturePath is the file one peer's capture writes to. It is the one place the
-// path is built, so the exclusivity check in startCapture and the file the
-// writer opens can never disagree.
+// capturePath is the file one default-instance peer's capture writes to.
 func capturePath(settings CaptureSettings, peer netip.Addr) string {
-	return filepath.Join(settings.Directory, captureFileName(peer))
+	return capturePathForInstance(settings, "", peer)
+}
+
+// capturePathForInstance is the file one peer's capture in instance writes to.
+// It is the one place the path is built, so the exclusivity check in
+// startCapture and the file the writer opens can never disagree.
+func capturePathForInstance(settings CaptureSettings, instance string, peer netip.Addr) string {
+	return filepath.Join(settings.Directory, captureFileNameForInstance(instance, peer))
 }
 
 // newSessionCapture opens a selected ordinary Session's capture file and
@@ -550,15 +569,23 @@ func (r *Reactor) captureHeldForPath(path string) bool {
 //
 // Closing twice is safe: the session's own deferred stopCapture (peer_run.go)
 // still runs and Close is idempotent.
+// closeCapturesForPeer ends every live capture of one default-instance peer.
 func (r *Reactor) closeCapturesForPeer(addr netip.Addr) {
+	r.closeCapturesForPeerInInstance("", addr)
+}
+
+// closeCapturesForPeerInInstance ends every live capture of one peer in
+// instance and waits for the files to be terminated.
+func (r *Reactor) closeCapturesForPeerInInstance(instance string, addr netip.Addr) {
 	if r == nil {
 		return
 	}
+	inst := canonicalInstance(instance)
 	want := addr.Unmap().String()
 	r.sessionCapturesMu.Lock()
 	var doomed []protocolCapture
 	for sc := range r.sessionCaptures {
-		if sc.peerAddress() == want {
+		if sc.peerInstance() == inst && sc.peerAddress() == want {
 			doomed = append(doomed, sc)
 		}
 	}

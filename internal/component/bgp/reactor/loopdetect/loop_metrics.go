@@ -6,11 +6,12 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // loopMetrics holds the loop-filter Prometheus metrics.
 type loopMetrics struct {
-	asPathLoopDetected metrics.CounterVec // labels: peer
+	asPathLoopDetected metrics.CounterVec // labels: peer, network_instance
 }
 
 // loopMetricsPtr stores the loop-filter metrics, set by SetMetricsRegistry.
@@ -31,14 +32,18 @@ func SetMetricsRegistry(reg metrics.Registry) {
 		asPathLoopDetected: reg.CounterVec(
 			"ze_bgp_as_path_loop_detected_total",
 			"Routes rejected on ingress for an AS_PATH loop (local ASN in AS_PATH, RFC 4271 Section 9).",
-			[]string{"peer"},
+			[]string{"peer", "network_instance"},
 		),
 	})
 }
 
 // recordASPathLoop increments the per-peer AS_PATH-loop counter, if wired.
-func recordASPathLoop(peer string) {
+func recordASPathLoop(peer, instance string) {
 	if m := loopMetricsPtr.Load(); m != nil {
-		m.asPathLoopDetected.With(peer).Inc()
+		inst := instance
+		if inst == "" {
+			inst = networkinstance.DefaultName
+		}
+		m.asPathLoopDetected.With(peer, inst).Inc()
 	}
 }

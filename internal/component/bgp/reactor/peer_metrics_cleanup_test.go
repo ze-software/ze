@@ -85,7 +85,7 @@ func TestRemovedPeerLeavesNoMessageCounters(t *testing.T) {
 func seriesForPeer(vec *spyCounterVec, peerLabel string) []string {
 	types := make([]string, 0, len(msgTypeNames))
 	for _, labels := range vec.labelSets() {
-		if len(labels) == 2 && labels[0] == peerLabel {
+		if len(labels) == 3 && labels[0] == peerLabel && labels[2] == "default" {
 			types = append(types, labels[1])
 		}
 	}

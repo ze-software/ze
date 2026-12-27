@@ -72,20 +72,22 @@ type BGPPolicyValidator func(tree *config.Tree) ([]BGPPolicyAbsence, error)
 // BGPPeerSummary is one peer as the daemon builds it from the config: group
 // inheritance and schema defaults applied by the engine's own peer parser.
 type BGPPeerSummary struct {
-	Name    string // the peer's list key
-	Group   string // the group it inherits from; empty for a standalone peer
-	Address string // connection > remote > ip
-	PeerAS  uint32 // session > asn > remote, after inheritance; never 0 for a built peer
-	LocalAS uint32 // the effective local AS, after inheritance; never 0 for a built peer
-	Connect bool   // connection > remote > connect, after defaults
-	Accept  bool   // connection > local > accept, after defaults
+	Instance string // network instance name; empty for the default instance
+	Name     string // the peer's list key
+	Group    string // the group it inherits from; empty for a standalone peer
+	Address  string // connection > remote > ip
+	PeerAS   uint32 // session > asn > remote, after inheritance; never 0 for a built peer
+	LocalAS  uint32 // the effective local AS, after inheritance; never 0 for a built peer
+	Connect  bool   // connection > remote > connect, after defaults
+	Accept   bool   // connection > local > accept, after defaults
 }
 
 // BGPIncompletePeer is a configured peer the daemon skips, with the parser's
 // reason: the setting its resolved config lacks.
 type BGPIncompletePeer struct {
-	Name   string // the peer's list key
-	Reason string // e.g. "missing required session > asn > remote"
+	Instance string // network instance name; empty for the default instance
+	Name     string // the peer's list key
+	Reason   string // e.g. "missing required session > asn > remote"
 }
 
 // BGPPeerSummaries answers which peers the daemon would start from a config,
@@ -177,7 +179,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 	if tree == nil {
 		return map[string]any{}, nil
 	}
-	if tree.GetContainer("bgp") == nil {
+	if !config.HasAnyBGPBlock(tree) {
 		return map[string]any{}, nil
 	}
 	if bgpTreeResolver == nil {
@@ -217,7 +219,7 @@ func ValidateBGPPeersWithPolicy(tree *config.Tree) ([]BGPPolicyAbsence, error) {
 // an empty answer there would print a summary of peers nobody checked.
 func SummarizeBGPPeers(tree *config.Tree) (BGPPeerSummaries, error) {
 	if bgpPeerSummarizer == nil {
-		if tree != nil && tree.GetContainer("bgp") != nil {
+		if config.HasAnyBGPBlock(tree) {
 			return BGPPeerSummaries{}, errNoBGPEngine
 		}
 		return BGPPeerSummaries{}, nil

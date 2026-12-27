@@ -837,35 +837,35 @@ func TestPrefixMetricsCarryCountModeLabel(t *testing.T) {
 	body := scrapePromMetrics(t, promReg)
 
 	// Offered peer assertions.
-	assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",peer="10.0.0.1"} 3`)
-	assert.Contains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",peer="10.0.0.1"} 1.5`)
-	assert.Contains(t, body, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="offered",peer="10.0.0.1"} 1`)
-	assert.Contains(t, body, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="offered",peer="10.0.0.1"} 1`)
-	assert.NotContains(t, body, `mode="installed",peer="10.0.0.1"`)
+	assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.1"} 3`)
+	assert.Contains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.1"} 1.5`)
+	assert.Contains(t, body, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.1"} 1`)
+	assert.NotContains(t, body, `mode="installed",network_instance="default",peer="10.0.0.1"`)
 
 	// Installed peer assertions.
-	assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",peer="10.0.0.2"} 2`)
-	assert.Contains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="installed",peer="10.0.0.2"} 1`)
-	assert.Contains(t, body, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="installed",peer="10.0.0.2"} 1`)
-	assert.Contains(t, body, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="installed",peer="10.0.0.2"} 1`)
-	assert.NotContains(t, body, `mode="offered",peer="10.0.0.2"`)
+	assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.0.0.2"} 2`)
+	assert.Contains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.0.0.2"} 1`)
+	assert.Contains(t, body, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.0.0.2"} 1`)
+	assert.Contains(t, body, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.0.0.2"} 1`)
+	assert.NotContains(t, body, `mode="offered",network_instance="default",peer="10.0.0.2"`)
 
 	// Boundary maximum == 0 assertions.
-	assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",peer="10.0.0.3"} 1`)
-	assert.Contains(t, body, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="offered",peer="10.0.0.3"} 1`)
-	assert.NotContains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",peer="10.0.0.3"}`)
+	assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.3"} 1`)
+	assert.Contains(t, body, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.3"} 1`)
+	assert.NotContains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.0.0.3"}`)
 
 	// Static config gauges and peer-level metrics intentionally omit mode.
-	assert.Contains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",peer="10.0.0.1"} 2`)
-	assert.Contains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",peer="10.0.0.1"} 1`)
-	assert.Contains(t, body, `ze_bgp_prefix_stale{peer="10.0.0.1"} 0`)
+	assert.Contains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",network_instance="default",peer="10.0.0.1"} 2`)
+	assert.Contains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",network_instance="default",peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_bgp_prefix_stale{network_instance="default",peer="10.0.0.1"} 0`)
 
 	// Warning clear updates the same mode series to 0 rather than creating another tuple.
 	checkOK(t, sInstalled, singleIPv4WithdrawBody(1, 1))
 	checkOK(t, sInstalled, singleIPv4WithdrawBody(1, 2))
 	bodyAfterClear := scrapePromMetrics(t, promReg)
-	assert.Contains(t, bodyAfterClear, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="installed",peer="10.0.0.2"} 0`)
-	assert.NotContains(t, bodyAfterClear, `mode="offered",peer="10.0.0.2"`)
+	assert.Contains(t, bodyAfterClear, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.0.0.2"} 0`)
+	assert.NotContains(t, bodyAfterClear, `mode="offered",network_instance="default",peer="10.0.0.2"`)
 }
 
 // TestPrefixModeReloadRetiresObsoleteSeries verifies that reloading a peer's
@@ -896,10 +896,10 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 		require.True(t, drop)
 
 		before := scrapePromMetrics(t, promReg)
-		assert.Contains(t, before, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",peer="10.1.0.1"} 3`)
-		assert.Contains(t, before, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",peer="10.1.0.1"} 1.5`)
-		assert.Contains(t, before, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="offered",peer="10.1.0.1"} 1`)
-		assert.Contains(t, before, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="offered",peer="10.1.0.1"} 1`)
+		assert.Contains(t, before, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.1"} 3`)
+		assert.Contains(t, before, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.1"} 1.5`)
+		assert.Contains(t, before, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.1"} 1`)
+		assert.Contains(t, before, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.1"} 1`)
 
 		// Reload offered -> installed: restarts peer through removalLocked + AddPeer.
 		psInstalled := newPrefixModeTestSettings("10.1.0.1", 2, 1, PrefixCountInstalled, 0x01010101)
@@ -910,7 +910,7 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 		_, _ = s1.checkPrefixLimits(testWireUpdate(singleIPv4AnnounceBody(0, 4)))
 
 		afterToInstalled := scrapePromMetrics(t, promReg)
-		assert.NotContains(t, afterToInstalled, `mode="offered",peer="10.1.0.1"`,
+		assert.NotContains(t, afterToInstalled, `mode="offered",network_instance="default",peer="10.1.0.1"`,
 			"all four offered series must be deleted when reloading to installed")
 
 		p2 := r.peers[psInstalled.PeerKey()]
@@ -925,18 +925,18 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 
 		// Even if a stale offered sample had been written in the narrow pre-fence window,
 		// p1.cleanup() sweeps it while leaving p2's live installed series intact.
-		r.rmetrics.prefixCount.With("10.1.0.1", "ipv4/unicast", "offered").Set(99)
+		r.rmetrics.prefixCount.With("10.1.0.1", "ipv4/unicast", "offered", "default").Set(99)
 		p1.cleanup()
 
 		liveInstalled := scrapePromMetrics(t, promReg)
-		assert.NotContains(t, liveInstalled, `mode="offered",peer="10.1.0.1"`,
+		assert.NotContains(t, liveInstalled, `mode="offered",network_instance="default",peer="10.1.0.1"`,
 			"Peer.cleanup must sweep any residual obsolete mode series")
-		assert.Contains(t, liveInstalled, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",peer="10.1.0.1"} 2`)
-		assert.Contains(t, liveInstalled, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="installed",peer="10.1.0.1"} 1`)
-		assert.Contains(t, liveInstalled, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="installed",peer="10.1.0.1"} 1`)
-		assert.Contains(t, liveInstalled, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="installed",peer="10.1.0.1"} 1`)
-		assert.Contains(t, liveInstalled, `ze_bgp_prefix_maximum{family="ipv4/unicast",peer="10.1.0.1"} 2`)
-		assert.Contains(t, liveInstalled, `ze_bgp_prefix_warning{family="ipv4/unicast",peer="10.1.0.1"} 1`)
+		assert.Contains(t, liveInstalled, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.1"} 2`)
+		assert.Contains(t, liveInstalled, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.1"} 1`)
+		assert.Contains(t, liveInstalled, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.1"} 1`)
+		assert.Contains(t, liveInstalled, `ze_bgp_prefix_maximum_exceeded_total{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.1"} 1`)
+		assert.Contains(t, liveInstalled, `ze_bgp_prefix_maximum{family="ipv4/unicast",network_instance="default",peer="10.1.0.1"} 2`)
+		assert.Contains(t, liveInstalled, `ze_bgp_prefix_warning{family="ipv4/unicast",network_instance="default",peer="10.1.0.1"} 1`)
 
 		// Reload installed -> offered.
 		psOfferedAgain := newPrefixModeTestSettings("10.1.0.1", 2, 1, PrefixCountOffered, 0x01010101)
@@ -944,14 +944,14 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 		p2.cleanup()
 
 		afterToOffered := scrapePromMetrics(t, promReg)
-		assert.NotContains(t, afterToOffered, `mode="installed",peer="10.1.0.1"`,
+		assert.NotContains(t, afterToOffered, `mode="installed",network_instance="default",peer="10.1.0.1"`,
 			"all four installed series must be deleted when reloading back to offered")
 
 		p3 := r.peers[psOfferedAgain.PeerKey()]
 		require.NotNil(t, p3)
 		s3 := p3.newSession()
 		checkOK(t, s3, singleIPv4AnnounceBody(2, 1))
-		assert.Contains(t, scrapePromMetrics(t, promReg), `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",peer="10.1.0.1"} 1`)
+		assert.Contains(t, scrapePromMetrics(t, promReg), `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.1"} 1`)
 
 		// Full peer removal removes all per-family and peer-level prefix metrics.
 		require.NoError(t, r.RemovePeer(psOfferedAgain.Address))
@@ -992,12 +992,12 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 		p1.cleanup()
 
 		body := scrapePromMetrics(t, promReg)
-		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",peer="10.1.0.2"} 3`,
+		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.2"} 3`,
 			"Peer.cleanup must preserve the active replacement peer's live count series")
-		assert.Contains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",peer="10.1.0.2"} 0.75`)
-		assert.Contains(t, body, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="offered",peer="10.1.0.2"} 1`)
-		assert.Contains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",peer="10.1.0.2"} 4`)
-		assert.Contains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",peer="10.1.0.2"} 2`)
+		assert.Contains(t, body, `ze_bgp_prefix_ratio{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.2"} 0.75`)
+		assert.Contains(t, body, `ze_bgp_prefix_warning_exceeded{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.2"} 1`)
+		assert.Contains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",network_instance="default",peer="10.1.0.2"} 4`)
+		assert.Contains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",network_instance="default",peer="10.1.0.2"} 2`)
 	})
 
 	t.Run("concurrent updates during mode reload and removal are race free", func(t *testing.T) {
@@ -1044,11 +1044,11 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 			checkOK(t, sNew, singleIPv4AnnounceBody(9, 1))
 
 			body := scrapePromMetrics(t, promReg)
-			assert.NotContains(t, body, `mode="offered",peer="10.1.0.3"`,
+			assert.NotContains(t, body, `mode="offered",network_instance="default",peer="10.1.0.3"`,
 				"iter %d: no obsolete offered series may survive after Peer.cleanup", iter)
-			assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",peer="10.1.0.3"} 1`,
+			assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.3"} 1`,
 				"iter %d: replacement installed series must be present", iter)
-			assert.True(t, strings.Contains(body, `ze_bgp_prefix_maximum{family="ipv4/unicast",peer="10.1.0.3"} 2`))
+			assert.True(t, strings.Contains(body, `ze_bgp_prefix_maximum{family="ipv4/unicast",network_instance="default",peer="10.1.0.3"} 2`))
 
 			require.NoError(t, r.RemovePeer(psNew.Address))
 			pNew.cleanup()
@@ -1082,8 +1082,8 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 		checkOK(t, sInst, singleIPv4AnnounceBody(2, 1))
 
 		body := scrapePromMetrics(t, promReg)
-		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",peer="10.1.0.9"} 1`)
-		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",peer="10.1.0.9"} 1`)
+		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.9"} 1`)
+		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.9"} 1`)
 
 		// Removing the offered peer via reconcile must retire only its unowned
 		// mode="offered" series while leaving the surviving :1179 peer's
@@ -1092,18 +1092,18 @@ func TestPrefixModeReloadRetiresObsoleteSeries(t *testing.T) {
 		pOff.cleanup()
 
 		body = scrapePromMetrics(t, promReg)
-		assert.NotContains(t, body, `mode="offered",peer="10.1.0.9"`)
-		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",peer="10.1.0.9"} 1`)
-		assert.Contains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",peer="10.1.0.9"} 5`)
-		assert.Contains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",peer="10.1.0.9"} 2`)
+		assert.NotContains(t, body, `mode="offered",network_instance="default",peer="10.1.0.9"`)
+		assert.Contains(t, body, `ze_bgp_prefix_count{family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.9"} 1`)
+		assert.Contains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",network_instance="default",peer="10.1.0.9"} 5`)
+		assert.Contains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",network_instance="default",peer="10.1.0.9"} 2`)
 
 		require.NoError(t, adapter.reconcilePeersJournaled(nil, Globals{}, dynamicGroupsNotRead, "test", noopJournal{}))
 		pInst.cleanup()
 		body = scrapePromMetrics(t, promReg)
-		assert.NotContains(t, body, `family="ipv4/unicast",mode="offered",peer="10.1.0.9"`)
-		assert.NotContains(t, body, `family="ipv4/unicast",mode="installed",peer="10.1.0.9"`)
-		assert.NotContains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",peer="10.1.0.9"}`)
-		assert.NotContains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",peer="10.1.0.9"}`)
+		assert.NotContains(t, body, `family="ipv4/unicast",mode="offered",network_instance="default",peer="10.1.0.9"`)
+		assert.NotContains(t, body, `family="ipv4/unicast",mode="installed",network_instance="default",peer="10.1.0.9"`)
+		assert.NotContains(t, body, `ze_bgp_prefix_maximum{family="ipv4/unicast",network_instance="default",peer="10.1.0.9"}`)
+		assert.NotContains(t, body, `ze_bgp_prefix_warning{family="ipv4/unicast",network_instance="default",peer="10.1.0.9"}`)
 	})
 
 	t.Run("reactor shutdown with running peer does not deadlock on r.mu", func(t *testing.T) {

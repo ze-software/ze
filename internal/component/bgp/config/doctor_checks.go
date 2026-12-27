@@ -208,29 +208,44 @@ func doctorTree(ctx diagnostic.DoctorCheckContext) *config.Tree {
 // operator trap this check exists to close.
 func doctorCheckBGPPeerConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
-	if tree == nil || tree.GetContainer("bgp") == nil {
+	blocks := config.BGPBlocks(tree)
+	if len(blocks) == 0 {
 		return nil
+	}
+	if err := validateInstanceBGPBlocks(tree); err != nil {
+		return []diagnostic.Diagnostic{bgpPeerConfigDiagnostic(err)}
 	}
 	// A peer/group name collision and a single peer inside a dynamic group's
 	// range are isolated per-peer at startup and reported by checks of their own
 	// (CodeDoctorBGPPeerGroupNameCollision, CodeDoctorBGPPeerInDynamicRange;
 	// 2026-12-01 ruling), so the read-only peer build is run here rather than
 	// the commit-strict validatePeersFromTree gate.
-	_, _, err := peersAndDynamicGroupsCollected(tree.Clone(), nil)
-	if err == nil {
-		return nil
+	for _, block := range blocks {
+		var err error
+		if block.Instance == "" {
+			_, _, err = peersAndDynamicGroupsCollected(tree.Clone(), nil)
+		} else {
+			_, _, _, err = buildPeerPopulationsCollectedInInstance(scopedTreeForBlock(tree, block), block.Instance, nil)
+		}
+		if err != nil {
+			return []diagnostic.Diagnostic{bgpPeerConfigDiagnostic(err)}
+		}
 	}
+	return nil
+}
+
+func bgpPeerConfigDiagnostic(err error) diagnostic.Diagnostic {
 	fix := "ze config edit <file>"
 	if cause, ok := errors.AsType[*opererr.Error](err); ok {
 		fix = cause.Fix()
 	}
 	var tb textbuf.Buffer
-	return []diagnostic.Diagnostic{{
+	return diagnostic.Diagnostic{
 		Code:     diagnosticBGPPeerConfig,
 		Severity: diagnostic.SeverityError,
 		Message:  tb.Str("bgp peer configuration rejected (the daemon will not start on it): ").Err(err).String(),
 		Fix:      fix,
-	}}
+	}
 }
 
 // doctorCheckBGPMD5 reports the first peer or group that asks for TCP MD5 on a
@@ -241,27 +256,37 @@ func doctorCheckBGPMD5(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 		return nil
 	}
 	tree := doctorTree(ctx)
-	if tree == nil {
-		return nil
-	}
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
+	blocks := config.BGPBlocks(tree)
+	if len(blocks) == 0 {
 		return nil
 	}
 
 	var tb textbuf.Buffer
-	for _, p := range bgp.GetListOrdered("peer") {
-		if md5Configured(nil, p.Value) {
-			return []diagnostic.Diagnostic{md5Unsupported(tb.Reset().Str("BGP peer ").Str(p.Key))}
+	suffix := func(instance string) {
+		if instance != "" {
+			tb.Str(" in network instance ").Str(instance)
 		}
 	}
-	for _, g := range bgp.GetListOrdered("group") {
-		if md5Configured(nil, g.Value) {
-			return []diagnostic.Diagnostic{md5Unsupported(tb.Reset().Str("BGP group ").Str(g.Key))}
+	for _, block := range blocks {
+		for _, p := range block.Tree.GetListOrdered("peer") {
+			if md5Configured(nil, p.Value) {
+				tb.Reset().Str("BGP peer ").Str(p.Key)
+				suffix(block.Instance)
+				return []diagnostic.Diagnostic{md5Unsupported(&tb)}
+			}
 		}
-		for _, p := range g.Value.GetListOrdered("peer") {
-			if md5Configured(g.Value, p.Value) {
-				return []diagnostic.Diagnostic{md5Unsupported(tb.Reset().Str("BGP peer ").Str(g.Key).Byte('/').Str(p.Key))}
+		for _, g := range block.Tree.GetListOrdered("group") {
+			if md5Configured(nil, g.Value) {
+				tb.Reset().Str("BGP group ").Str(g.Key)
+				suffix(block.Instance)
+				return []diagnostic.Diagnostic{md5Unsupported(&tb)}
+			}
+			for _, p := range g.Value.GetListOrdered("peer") {
+				if md5Configured(g.Value, p.Value) {
+					tb.Reset().Str("BGP peer ").Str(g.Key).Byte('/').Str(p.Key)
+					suffix(block.Instance)
+					return []diagnostic.Diagnostic{md5Unsupported(&tb)}
+				}
 			}
 		}
 	}
@@ -313,17 +338,14 @@ func md5Password(node *config.Tree) (string, bool) {
 // a directory that does not exist is not a finding.
 func doctorCheckBGPCaptureDirectory(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
-	if tree == nil {
-		return nil
-	}
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
+	blocks := config.BGPBlocks(tree)
+	if len(blocks) == 0 {
 		return nil
 	}
 	var diags []diagnostic.Diagnostic
 	seen := make(map[string]bool)
 
-	probe := func(peerName string, peer *config.Tree) {
+	probe := func(opPath, peerName string, peer *config.Tree) {
 		capture := peer.GetContainer("capture")
 		if !captureEnabled(capture) {
 			return
@@ -340,9 +362,9 @@ func doctorCheckBGPCaptureDirectory(ctx diagnostic.DoctorCheckContext) []diagnos
 			var tb textbuf.Buffer
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     reactor.CodeDoctorBGPCaptureDirectory,
-				Fix:      "set bgp peer " + peerName + " capture directory <writable-path>",
+				Fix:      "set " + opPath + " peer " + peerName + " capture directory <writable-path>",
 				Severity: diagnostic.SeverityWarning,
-				Message: tb.Str("bgp peer ").Str(peerName).
+				Message: tb.Str(opPath).Str(" peer ").Str(peerName).
 					Str(" enables protocol event capture but its directory is not usable: ").
 					Str(dir).Str(": ").Err(err).String(),
 				Path: dir,
@@ -350,12 +372,14 @@ func doctorCheckBGPCaptureDirectory(ctx diagnostic.DoctorCheckContext) []diagnos
 		}
 	}
 
-	for _, p := range bgp.GetListOrdered("peer") {
-		probe(p.Key, p.Value)
-	}
-	for _, g := range bgp.GetListOrdered("group") {
-		for _, p := range g.Value.GetListOrdered("peer") {
-			probe(p.Key, p.Value)
+	for _, block := range blocks {
+		for _, p := range block.Tree.GetListOrdered("peer") {
+			probe(block.OperatorPath, p.Key, p.Value)
+		}
+		for _, g := range block.Tree.GetListOrdered("group") {
+			for _, p := range g.Value.GetListOrdered("peer") {
+				probe(block.OperatorPath, p.Key, p.Value)
+			}
 		}
 	}
 	return diags

@@ -34,6 +34,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session.peerWireMessages = &p.counters.wireMessages
 	session.bfdOptIn = p.bfdSettings
 	session.typedNLRIHeld = &p.typedNLRIHeld
+	session.vrfDevice = p.vrfDevice()
 	session.SetClock(p.clock)
 	session.SetDialer(p.dialer)
 	session.SetSourceID(p.sourceID)
@@ -95,9 +96,10 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	if p.reactor != nil {
 		settings := p.openingSettings()
 		wirePeer := plugin.PeerInfo{
-			PeerOwner:    p.sourceOwner,
-			ConnectionID: session.connectionID,
-			Address:      settings.Address, AddressStr: p.addrString,
+			NetworkInstance: canonicalInstance(settings.NetworkInstance),
+			PeerOwner:       p.sourceOwner,
+			ConnectionID:    session.connectionID,
+			Address:         settings.Address, AddressStr: p.addrString,
 			LocalAddress: settings.LocalAddress, LocalAddressStr: p.localAddrString,
 			LocalAS: settings.LocalAS, PeerAS: rpc.RemoteASOf(settings.PeerAS), RouterID: settings.RouterID,
 			IsIBGP:               settings.IsIBGP(),

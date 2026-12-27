@@ -118,11 +118,14 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 	internal := false
 	found := false
 	r.mu.RLock()
-	for _, p := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, p *Peer) {
+		if found {
+			return
+		}
 		p.mu.RLock()
 		if p.sourceOwner != peerOwner {
 			p.mu.RUnlock()
-			continue
+			return
 		}
 		found = true
 		peerAddr = p.settings.Address.String()
@@ -150,8 +153,7 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 			policy = p.settings.ExportPolicy
 		}
 		p.mu.RUnlock()
-		break
-	}
+	})
 	r.mu.RUnlock()
 
 	if !found {

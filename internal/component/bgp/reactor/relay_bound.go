@@ -95,15 +95,28 @@ func newBoundForwardRequest(ctx context.Context, sender plugin.Sender, owner plu
 	return &boundForwardRequest{ctx: ctx, sender: sender, owner: owner}, nil
 }
 func (a *reactorAPIAdapter) RelayStoredRouteBound(ctx context.Context, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, owner plugin.SelectedOwner) error {
+	return a.RelayStoredRouteBoundInInstance(ctx, "", destination, routes, sender, owner)
+}
+
+// RelayStoredRouteBoundInInstance is RelayStoredRouteBound scoped strictly to
+// networkInstance.
+func (a *reactorAPIAdapter) RelayStoredRouteBoundInInstance(ctx context.Context, networkInstance string, destination netip.Addr, routes []rpc.StoredRoute, sender plugin.Sender, owner plugin.SelectedOwner) error {
 	request, err := newBoundForwardRequest(ctx, sender, owner)
 	if err != nil {
 		return err
 	}
 	request.batchManaged = true
 	defer request.closeFlushContext()
-	return a.relayStoredRoutes(ctx, destination, routes, sender, request)
+	return a.relayStoredRoutesInInstance(ctx, networkInstance, destination, routes, sender, request)
 }
+
 func (a *reactorAPIAdapter) ForwardUpdatesBound(ctx context.Context, ids []uint64, targets []rpc.ForwardTarget, name string, sender plugin.Sender, owner plugin.SelectedOwner) error {
+	return a.ForwardUpdatesBoundInInstance(ctx, "", ids, targets, name, sender, owner)
+}
+
+// ForwardUpdatesBoundInInstance is ForwardUpdatesBound scoped strictly to
+// networkInstance.
+func (a *reactorAPIAdapter) ForwardUpdatesBoundInInstance(ctx context.Context, networkInstance string, ids []uint64, targets []rpc.ForwardTarget, name string, sender plugin.Sender, owner plugin.SelectedOwner) error {
 	if !sender.SameIssuer(owner.Sender()) {
 		return errAdjOutProvenance
 	}
@@ -151,19 +164,21 @@ func (a *reactorAPIAdapter) ForwardUpdatesBound(ctx context.Context, ids []uint6
 		}
 		destinations = append(destinations, netip.AddrPortFrom(address, 0))
 	}
-	return a.forwardUpdates(ids, destinations, name, sender, request)
+	return a.forwardUpdatesInInstance(networkInstance, ids, destinations, name, sender, request)
 }
-func (a *reactorAPIAdapter) relayDestinationPeers(address netip.Addr, sender plugin.Sender, bound *boundForwardRequest, routes permissionRoutes) ([]*Peer, error) {
+
+func (a *reactorAPIAdapter) relayDestinationPeersInInstance(instance string, address netip.Addr, sender plugin.Sender, bound *boundForwardRequest, routes permissionRoutes) ([]*Peer, error) {
 	if bound == nil {
-		return a.resolveDestinationPeers([]netip.AddrPort{netip.AddrPortFrom(address, 0)})
+		return a.resolveDestinationPeersInInstance(instance, []netip.AddrPort{netip.AddrPortFrom(address, 0)})
 	}
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
-	return a.matchBoundDestination(selector.Addr(address), announceOrigin(sender), routes)
+	return a.matchBoundDestinationInInstance(instance, selector.Addr(address), announceOrigin(sender), routes)
 }
-func (a *reactorAPIAdapter) cachedDestinationPeers(destinations []netip.AddrPort, sender plugin.Sender, bound *boundForwardRequest, routes permissionRoutes) ([]*Peer, error) {
+
+func (a *reactorAPIAdapter) cachedDestinationPeersInInstance(instance string, destinations []netip.AddrPort, sender plugin.Sender, bound *boundForwardRequest, routes permissionRoutes) ([]*Peer, error) {
 	if bound == nil {
-		return a.resolveDestinationPeers(destinations)
+		return a.resolveDestinationPeersInInstance(instance, destinations)
 	}
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()
@@ -179,7 +194,7 @@ func (a *reactorAPIAdapter) cachedDestinationPeers(destinations []netip.AddrPort
 			bound.targetError = errors.Join(bound.targetError, err)
 			continue
 		}
-		matching, err := a.matchBoundDestination(selector.Addr(address), announceOrigin(narrowed), routes)
+		matching, err := a.matchBoundDestinationInInstance(instance, selector.Addr(address), announceOrigin(narrowed), routes)
 		if err != nil {
 			bound.targetError = errors.Join(bound.targetError, err)
 			continue
@@ -220,10 +235,14 @@ func relayOtherPeers(peers []*Peer, source *Peer) []*Peer {
 	return selected
 }
 func (a *reactorAPIAdapter) relaySourceForRequest(ctx context.Context, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) (relaySource, error) {
+	return a.relaySourceForRequestInInstance(ctx, "", address, route, sender, bound)
+}
+
+func (a *reactorAPIAdapter) relaySourceForRequestInInstance(ctx context.Context, instance string, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) (relaySource, error) {
 	if bound == nil {
-		return a.originalRelaySource(address, route, sender)
+		return a.originalRelaySourceInInstance(instance, address, route, sender)
 	}
-	return a.coldBoundRelaySource(ctx, address, route, sender, bound)
+	return a.coldBoundRelaySourceInInstance(ctx, instance, address, route, sender, bound)
 }
 
 // boundForwardStage borrows the existing exact process-owned source write until

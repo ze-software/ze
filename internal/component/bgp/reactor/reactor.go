@@ -24,7 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/netip"
 	"reflect"
@@ -37,7 +36,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
-
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 
 	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
@@ -70,6 +68,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 )
 
 var errServerNotReady = errors.New("server not ready")
@@ -297,6 +296,21 @@ type Reactor struct {
 	// Set before handlers run; nil keeps the kernel reader for partial reactors.
 	readInterfaces func() ([]net.Interface, error)
 
+	// instances holds per-instance BGP configuration and (for named VRFs)
+	// isolated runtime maps, keyed by canonical "" for default and "<vrf>" for
+	// named network instances. Guarded by mu.
+	instances map[string]*instanceBGPConfig
+	// vrfFollower watches Linux VRF device create/delete transitions for all
+	// named-instance listeners. Guarded by mu.
+	vrfFollower     *vrffollow.Follower
+	vrfFollowerStop func()
+	vrfLinkIndexes  func() (map[string]int, error)
+	// vrfWaitMu is a leaf mutex guarding vrfListenerWaits (NEVER nested around
+	// r.mu, because vrffollow.Listener invokes Waiting inside ListenNowOrLater
+	// and Close while callers hold r.mu).
+	vrfWaitMu        sync.Mutex
+	vrfListenerWaits map[listenerKey]vrfDeviceWaitState
+
 	peers map[netip.AddrPort]*Peer // keyed by netip.AddrPort (zero-alloc lookup)
 	// peerList is the peers of r.peers as one immutable slice, for a reader
 	// that MUST NOT wait on r.mu (publishedPeers). r.peers is its source:
@@ -499,6 +513,10 @@ type Reactor struct {
 	// gtsmJoining is the peers that a command or an undo is about to add
 	// (publishGTSMWithJoining). All access holds gtsmPublishMu.
 	gtsmJoining []*PeerSettings
+	// gtsmPublishedInstances tracks named network instances whose GTSM slices
+	// this reactor has published so removal and shutdown withdraw every one.
+	// All access holds gtsmPublishMu.
+	gtsmPublishedInstances map[string]struct{}
 	// bindFailures retains the last refusal only while the endpoint is configured.
 	// It is also the record of the listeners that wait for their address
 	// (listenerFailure.waits). All access holds r.mu.
@@ -738,10 +756,24 @@ func New(config *Config) *Reactor {
 		listenerFactory:   network.RealListenerFactory{},
 		pluginServerMaker: pluginserver.NewServer,
 		readInterfaces:    net.Interfaces,
-		peers:             make(map[netip.AddrPort]*Peer),
-		listeners:         make(map[string]*Listener),
-		addressAwaited:    make(chan struct{}, 1),
-		recentUpdates:     newRecentUpdateCache(maxEntries),
+		instances: map[string]*instanceBGPConfig{
+			"": {
+				Name:                "",
+				TableID:             networkinstance.DefaultTableID,
+				Port:                config.Port,
+				RouterID:            config.RouterID,
+				LocalAS:             config.LocalAS,
+				SharedRouterID:      config.SharedRouterID,
+				UpdateDelay:         config.UpdateDelay,
+				DrainOnShutdownSec:  config.DrainOnShutdownSec,
+				RestartUntil:        config.RestartUntil,
+				ForwardingPreserved: config.ForwardingPreserved,
+			},
+		},
+		peers:          make(map[netip.AddrPort]*Peer),
+		listeners:      make(map[string]*Listener),
+		addressAwaited: make(chan struct{}, 1),
+		recentUpdates:  newRecentUpdateCache(maxEntries),
 		fwdPool: newFwdPool(fwdBatchHandler, fwdPoolConfig{
 			chanSize:   fwdChanSize,
 			batchLimit: fwdBatchLimit,
@@ -866,14 +898,14 @@ func New(config *Config) *Reactor {
 		reactorLogger().Warn("forward peer congested", "code", codeDoctorBGPPeerCongested, "fix", peerShowFix(peerAddr.Addr().String()), "peer", peerAddr)
 		r.emitCongestionEvent(peerAddr.Addr(), bgpevents.EventCongested)
 		if r.rmetrics != nil {
-			r.rmetrics.fwdCongestionEvents.With(peerAddr.Addr().String()).Inc()
+			r.rmetrics.fwdCongestionEvents.With(peerAddr.Addr().String(), networkinstance.DefaultName).Inc()
 		}
 	}
 	r.fwdPool.onResumed = func(peerAddr netip.AddrPort) {
 		reactorLogger().Info("forward peer resumed", "peer", peerAddr)
 		r.emitCongestionEvent(peerAddr.Addr(), bgpevents.EventResumed)
 		if r.rmetrics != nil {
-			r.rmetrics.fwdCongestionResume.With(peerAddr.Addr().String()).Inc()
+			r.rmetrics.fwdCongestionResume.With(peerAddr.Addr().String(), networkinstance.DefaultName).Inc()
 		}
 	}
 
@@ -905,9 +937,9 @@ func (r *Reactor) SetClock(c clock.Clock) {
 	r.clock = c
 	r.recentUpdates.SetClock(c)
 	r.fwdPool.SetClock(c)
-	for _, p := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, p *Peer) {
 		p.SetClock(c)
-	}
+	})
 }
 
 // SetDialer sets the dialer used for outbound connections.
@@ -982,21 +1014,23 @@ func (r *Reactor) StartPeers() error {
 		r.mu.RUnlock()
 		return nil
 	}
-	configured := make(map[netip.AddrPort]*Peer, len(r.peers))
-	maps.Copy(configured, r.peers)
+	configured := make(map[peerKey]*Peer, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(k peerKey, peer *Peer) {
+		configured[k] = peer
+	})
 	r.mu.RUnlock()
 
-	if err := r.validatePeerFamilies(configured); err != nil {
+	if err := r.validatePeerFamiliesByKey(configured); err != nil {
 		r.refusePeerStart(err)
 		return err
 	}
 
-	r.preparePeerStartup(configured)
+	r.preparePeerStartupByKey(configured)
 
 	// Lift the barrier and take the start set in one critical section: a peer
 	// AddPeer or a dynamic-group accept adds after this is started by that
 	// path, and one added before it is in this copy (Reactor.peersStarted).
-	peersToStart := r.openPeerStartBarrier()
+	peersToStart := r.openPeerStartBarrierByKey()
 	for _, peer := range peersToStart {
 		r.startPeerOrHoldOpenTooLarge(peer)
 	}
@@ -1007,6 +1041,14 @@ func (r *Reactor) StartPeers() error {
 // preparePeerStartup establishes the common preconditions before the first
 // ordinary or repaired peer starts.
 func (r *Reactor) preparePeerStartup(configured map[netip.AddrPort]*Peer) {
+	byKey := make(map[peerKey]*Peer, len(configured))
+	for k, p := range configured {
+		byKey[peerKey{instance: "", addr: k}] = p
+	}
+	r.preparePeerStartupByKey(byKey)
+}
+
+func (r *Reactor) preparePeerStartupByKey(configured map[peerKey]*Peer) {
 	// Arm the startup convergence hold BEFORE the first peer starts, so no peer
 	// can reach Established through the unheld path while the hold is being set
 	// up. These peers are the expected set BY IDENTITY: a dynamic-group member
@@ -1014,7 +1056,7 @@ func (r *Reactor) preparePeerStartup(configured map[netip.AddrPort]*Peer) {
 	// one accepted during plugin startup and so already in r.peers, and a peer
 	// a later config reload adds is not part of this startup's convergence
 	// either (updateDelayHold.arm).
-	r.updateDelay.arm(r.ctx, r.clock, r.config.UpdateDelay, peerSlice(configured))
+	r.updateDelay.arm(r.ctx, r.clock, r.config.UpdateDelay, peerSliceByKey(configured))
 
 	// Before the first peer dials, and after Ze's static routes: this call
 	// writes the host routes. StartWithContext published the filter before the
@@ -1043,28 +1085,47 @@ func peerSlice(peers map[netip.AddrPort]*Peer) []*Peer {
 	return out
 }
 
-// openPeerStartBarrier sets peersStarted and returns every peer in r.peers at
-// that instant, taken under the same write lock. The caller MUST start every
-// returned peer. Safe for concurrent use; MUST NOT be called with r.mu held.
-func (r *Reactor) openPeerStartBarrier() map[netip.AddrPort]*Peer {
+func peerSliceByKey(peers map[peerKey]*Peer) []*Peer {
+	out := make([]*Peer, 0, len(peers))
+	for _, peer := range peers {
+		if peer.Settings().IsDynamic {
+			continue
+		}
+		out = append(out, peer)
+	}
+	return out
+}
+
+func (r *Reactor) openPeerStartBarrierByKey() map[peerKey]*Peer {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.openPeerStartBarrierLocked()
+	return r.openPeerStartBarrierByKeyLocked()
 }
 
 // openPeerStartBarrierLocked is openPeerStartBarrier for a caller that already
 // holds r.mu for writing, and MUST be called with it held.
 func (r *Reactor) openPeerStartBarrierLocked() map[netip.AddrPort]*Peer {
+	byKey := r.openPeerStartBarrierByKeyLocked()
+	peers := make(map[netip.AddrPort]*Peer, len(r.peers))
+	for k, peer := range byKey {
+		if k.instance == "" {
+			peers[k.addr] = peer
+		}
+	}
+	return peers
+}
+
+func (r *Reactor) openPeerStartBarrierByKeyLocked() map[peerKey]*Peer {
 	r.peersStarted = true
 	r.peerStartRefusal = nil
-	peers := make(map[netip.AddrPort]*Peer, len(r.peers))
-	for key, peer := range r.peers {
+	peers := make(map[peerKey]*Peer, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(k peerKey, peer *Peer) {
 		if !peer.releasedAfterRefusal {
-			peers[key] = peer
+			peers[k] = peer
 		}
 		peer.releasedAfterRefusal = false
-	}
+	})
 	r.releasedDynamicGroups = nil
 	return peers
 }
@@ -1081,11 +1142,11 @@ func (r *Reactor) refusePeerStart(refusal *undecodedFamilyRefusal) {
 		return
 	}
 	r.peerStartRefusal = refusal
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		if !peer.releasedAfterRefusal {
 			logPeerHeldAfterRefusal(peer, refusal)
 		}
-	}
+	})
 }
 
 // logPeerHeldByRefusalLocked names a peer added behind a refused barrier.
@@ -1094,7 +1155,11 @@ func (r *Reactor) logPeerHeldByRefusalLocked(peer *Peer) {
 	if r.peerStartRefusal == nil {
 		return
 	}
-	logPeerHeldAfterRefusal(peer, r.validatePeerFamilies(r.peers))
+	all := make(map[peerKey]*Peer, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(k peerKey, p *Peer) {
+		all[k] = p
+	})
+	logPeerHeldAfterRefusal(peer, r.validatePeerFamiliesByKey(all))
 }
 
 // logPeerHeldAfterRefusal reports the remedy that applies to the held peer.
@@ -1365,15 +1430,15 @@ func (r *Reactor) Running() bool {
 	return r.running
 }
 
-// Peers returns all configured peers.
+// Peers returns all configured peers across all instances.
 func (r *Reactor) Peers() []*Peer {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	peers := make([]*Peer, 0, len(r.peers))
-	for _, p := range r.peers {
+	peers := make([]*Peer, 0, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(_ peerKey, p *Peer) {
 		peers = append(peers, p)
-	}
+	})
 	return peers
 }
 
@@ -1519,7 +1584,7 @@ func (r *Reactor) ListenAddr() net.Addr {
 	return nil
 }
 
-// ListenAddrs returns all addresses the reactor is listening on.
+// ListenAddrs returns all addresses the reactor is listening on across all instances.
 func (r *Reactor) ListenAddrs() []net.Addr {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -1533,12 +1598,12 @@ func (r *Reactor) ListenAddrs() []net.Addr {
 		}
 	}
 
-	// Include all multi-listeners
-	for _, l := range r.listeners {
+	// Include all multi-listeners across default and named instances
+	r.forEachListenerLocked(func(_ listenerKey, l *Listener) {
 		if addr := l.Addr(); addr != nil {
 			addrs = append(addrs, addr)
 		}
-	}
+	})
 	return addrs
 }
 
@@ -1549,9 +1614,36 @@ func (r *Reactor) Stats() *Stats {
 
 	stats := &Stats{
 		StartTime: r.startTime,
-		PeerCount: len(r.peers),
+		PeerCount: r.totalPeerCountLocked(),
 		RouterID:  r.config.RouterID,
 		LocalAS:   r.config.LocalAS,
+	}
+	if r.running {
+		stats.Uptime = r.clock.Now().Sub(r.startTime)
+	}
+	return stats
+}
+
+// StatsInInstance returns reactor statistics scoped to one network instance
+// ("" or "default" = default instance). A named instance never echoes the
+// default instance's RouterID or LocalAS.
+func (r *Reactor) StatsInInstance(networkInstance string) *Stats {
+	inst := canonicalInstance(networkInstance)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	stats := &Stats{
+		StartTime: r.startTime,
+		PeerCount: len(r.peerMapLocked(inst)),
+	}
+	if inst == "" {
+		if r.config != nil {
+			stats.RouterID = r.config.RouterID
+			stats.LocalAS = r.config.LocalAS
+		}
+	} else if ic := r.instances[inst]; ic != nil {
+		stats.RouterID = ic.RouterID
+		stats.LocalAS = ic.LocalAS
 	}
 	if r.running {
 		stats.Uptime = r.clock.Now().Sub(r.startTime)
@@ -1620,10 +1712,10 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	r.peerStartRefusal = nil
 	r.peerStartPublication = nil
 	r.releasedDynamicGroups = nil
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peer.releasedAfterRefusal = false
 		peer.stopping.Store(false)
-	}
+	})
 
 	r.ctx, r.cancel = context.WithCancel(ctx)
 	if r.originReceipts == nil {
@@ -1645,10 +1737,17 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		routerID := ridBuf.Reset().Uint(uint64(r.config.RouterID >> 24 & 0xFF)).Byte('.').Uint(uint64(r.config.RouterID >> 16 & 0xFF)).Byte('.').Uint(uint64(r.config.RouterID >> 8 & 0xFF)).Byte('.').Uint(uint64(r.config.RouterID & 0xFF)).String()
 		r.rmetrics = initReactorMetrics(r.metricsRegistry, version,
 			routerID, textbuf.StringUint(uint64(r.config.LocalAS)))
-		r.rmetrics.peersConfigured.Set(float64(len(r.peers)))
-		for key, peer := range r.peers {
-			r.rmetrics.bindPeerGauges(key, peer)
+		for _, inst := range r.activeInstancesLocked() {
+			r.rmetrics.peersConfigured.With(metricInstanceLabel(inst)).Set(float64(len(r.peerMapLocked(inst))))
+			if inst != "" {
+				if ic := r.instances[inst]; ic != nil {
+					r.rmetrics.setInfoForInstance(inst, localRouterIDString(ic.RouterID), textbuf.StringUint(uint64(ic.LocalAS)))
+				}
+			}
 		}
+		r.forEachPeerLocked(func(k peerKey, peer *Peer) {
+			r.rmetrics.bindPeerGauges(k.addr, peer)
+		})
 		// ze_task_panics_total{component="bgp"}: the BGP panic boundary's count.
 		bgpPanics().guard.SetMetricsRegistry(r.metricsRegistry)
 		// The attribute-modification contract counters. The AttrMod handlers
@@ -1754,8 +1853,10 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 
 	// Copy peer map before releasing lock — map alias would race with
 	// concurrent AddDynamicPeer (concurrent map read+write panics in Go).
-	peersToStart := make(map[netip.AddrPort]*Peer, len(r.peers))
-	maps.Copy(peersToStart, r.peers)
+	peersToStart := make(map[peerKey]*Peer, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(k peerKey, p *Peer) {
+		peersToStart[k] = p
+	})
 
 	// Release the lock before waiting for the API: plugins take r.mu.RLock through
 	// the reactor adapter during their startup protocol, so holding the write lock
@@ -1789,7 +1890,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 
 	if !r.externalServer {
 		// Validate peer families against available plugin decoders.
-		if err := r.validatePeerFamilies(peersToStart); err != nil {
+		if err := r.validatePeerFamiliesByKey(peersToStart); err != nil {
 			r.mu.Lock()
 			r.abortStartup()
 			return err
@@ -1815,7 +1916,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		// there left `bgp update-delay` accepted by the config and silently
 		// doing nothing on this path. arm is idempotent and refuses a second
 		// call, so the two sites cannot both arm one reactor (update_delay.go).
-		r.preparePeerStartup(peersToStart)
+		r.preparePeerStartupByKey(peersToStart)
 
 		// Start all peers (passive peers wait for incoming connections). The
 		// start set is taken again as the barrier lifts: a dynamic member
@@ -1826,7 +1927,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		// running write below would be in neither (Reactor.running).
 		r.mu.Lock()
 		r.running = true
-		barrierPeers := r.openPeerStartBarrierLocked()
+		barrierPeers := r.openPeerStartBarrierByKeyLocked()
 		r.mu.Unlock()
 		for _, peer := range barrierPeers {
 			r.startPeerOrHoldOpenTooLarge(peer)
@@ -1859,8 +1960,8 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 // that waits for its address is no failure (startListenerForAddressPort).
 // Caller MUST hold r.mu.
 func (r *Reactor) startMultiListeners() error {
-	for _, spec := range r.listenerSpecs() {
-		if err := r.startListenerForAddressPort(spec.addr, spec.port); err != nil {
+	for _, spec := range r.allListenerSpecsLocked() {
+		if err := r.startListenerForAddressPortInInstance(spec.instance, spec.addr, spec.port); err != nil {
 			return err
 		}
 	}
@@ -1876,43 +1977,10 @@ type listenerSpec struct {
 }
 
 // listenerSpecs returns one listenerSpec per unique (local address, port) pair
-// the configuration accepts connections on: the local address of a passive
-// peer or dynamic group, at the port peerListenPort answers for it. A peer
-// that only dials out accepts nothing, so it contributes no pair.
-//
-// A dynamic group contributes a pair of its own. No configuration names the
-// peers it will serve. Without this, a route-server config that declares only
-// groups binds no socket, and the kernel refuses every member it exists for.
-//
-// The start (startMultiListeners) and an address the kernel adds
-// (handleAddressAdded, through listenPortsAt) both read it, so the two cannot
-// disagree on a peer's port or on whether the peer listens at all.
-// Distinct scope spellings remain separate declarations: a later provider
-// apply can create either literal name. startListenerForAddressPort compares
-// actual bound sockets to deduplicate physical aliases at runtime.
+// the default instance's configuration accepts connections on.
 // Caller MUST hold r.mu (read or write).
 func (r *Reactor) listenerSpecs() []listenerSpec {
-	seen := make(map[string]struct{})
-	var specs []listenerSpec
-	add := func(s *PeerSettings) {
-		if s == nil || !s.LocalAddress.IsValid() || !s.Connection.IsPassive() {
-			return
-		}
-		listenPort := r.peerListenPort(s)
-		lkey := net.JoinHostPort(s.LocalAddress.String(), strconv.Itoa(listenPort))
-		if _, ok := seen[lkey]; ok {
-			return
-		}
-		seen[lkey] = struct{}{}
-		specs = append(specs, listenerSpec{addr: s.LocalAddress, port: listenPort})
-	}
-	for _, peer := range r.peers {
-		add(peer.Settings())
-	}
-	for _, dg := range r.dynamicGroups {
-		add(dg.Settings)
-	}
-	return specs
+	return r.listenerSpecsInInstance("")
 }
 
 // startAPIServer creates or wires the plugin server, event dispatcher,
@@ -2114,14 +2182,14 @@ func (r *Reactor) abortStartup() {
 	// after a failed start, so no signalStop ends that timer: it is ended
 	// here, or it fires one connect-retry later on this torn-down reactor and
 	// removes the member.
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		discardInbound(peer.takeUnstartedInbound())
 		peer.stopIdleTimerLocked()
-	}
+	})
 	if r.rmetrics != nil {
-		for key, peer := range r.peers {
-			r.rmetrics.deletePeerGauges(key, peer)
-		}
+		r.forEachPeerLocked(func(k peerKey, peer *Peer) {
+			r.rmetrics.deletePeerGauges(k.addr, peer)
+		})
 	}
 	r.recentUpdates.Stop()
 	if r.cancel != nil {
@@ -2286,19 +2354,19 @@ func (r *Reactor) stop(notify bool) {
 		return
 	}
 
-	peers := make([]*Peer, 0, len(r.peers))
-	for _, peer := range r.peers {
+	peers := make([]*Peer, 0, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peers = append(peers, peer)
 		peer.stopping.Store(true)
-	}
+	})
 
 	r.stopping = true
 	if r.listener != nil {
 		r.listener.Stop()
 	}
-	for _, listener := range r.listeners {
+	r.forEachListenerLocked(func(_ listenerKey, listener *Listener) {
 		listener.Stop()
-	}
+	})
 
 	r.mu.Unlock()
 
@@ -2360,14 +2428,21 @@ func (r *Reactor) notifyPeersShutdown(peers []*Peer) {
 // endPeerReplacement MUST settle the sockets (settleListenersLocked). The
 // caller MUST hold r.mu.
 func (r *Reactor) listenSettingsLocked(listenPort int) []*PeerSettings {
-	onPort := make([]*PeerSettings, 0, len(r.peers)+len(r.replacements))
-	for _, peer := range r.peers {
+	return r.listenSettingsInInstanceLocked("", listenPort)
+}
+
+func (r *Reactor) listenSettingsInInstanceLocked(instance string, listenPort int) []*PeerSettings {
+	inst := canonicalInstance(instance)
+	pm := r.peerMapLocked(inst)
+	repl := r.replacementsLocked(inst)
+	onPort := make([]*PeerSettings, 0, len(pm)+len(repl))
+	for _, peer := range pm {
 		settings := peer.Settings()
 		if r.peerListenPort(settings) == listenPort {
 			onPort = append(onPort, settings)
 		}
 	}
-	if len(r.replacements) == 0 {
+	if len(repl) == 0 {
 		return onPort
 	}
 	current := onPort
@@ -2375,7 +2450,7 @@ func (r *Reactor) listenSettingsLocked(listenPort int) []*PeerSettings {
 	for _, settings := range current {
 		held[settings.Address] = true
 	}
-	for _, replacement := range r.replacements {
+	for _, replacement := range repl {
 		if replacement.leaving == nil {
 			continue
 		}
@@ -2403,11 +2478,14 @@ func (r *Reactor) listenSettingsLocked(listenPort int) []*PeerSettings {
 }
 
 // md5PeersForListener collects the TCP-MD5 entries for a listener on the given
-// port, one for each peer with a password that listenSettingsLocked answers.
-// Must be called with r.mu held.
+// port in the default instance. Must be called with r.mu held.
 func (r *Reactor) md5PeersForListener(listenPort int) []network.MD5Peer {
+	return r.md5PeersForListenerInInstance("", listenPort)
+}
+
+func (r *Reactor) md5PeersForListenerInInstance(instance string, listenPort int) []network.MD5Peer {
 	var md5Peers []network.MD5Peer
-	for _, s := range r.listenSettingsLocked(listenPort) {
+	for _, s := range r.listenSettingsInInstanceLocked(instance, listenPort) {
 		if s.MD5Key == "" {
 			continue
 		}
@@ -2420,19 +2498,15 @@ func (r *Reactor) md5PeersForListener(listenPort int) []network.MD5Peer {
 }
 
 // listenTTLForListener returns the outgoing TTL to apply to a listener on the
-// given port: 255 when a peer listenSettingsLocked answers sends with TTL 255
-// (GTSM, the test gtsmPeerOf makes), and 0, the system default, otherwise. The
-// listen socket is shared and has one TTL, so the SYN-ACK to every neighbor of
-// the port carries it. 255 is safe for a neighbor without GTSM: it does not
-// gate on the TTL. A lower value is not: with the TTL 2 of one multihop peer,
-// no SYN-ACK reaches a neighbor further away. That peer needs no TTL here. Its
-// own connection gets its OutTTL when the session takes the socket
-// (tuneTCPConnectionForSettings), before the OPEN is sent.
-// Must be called with r.mu held.
+// given port in the default instance. Must be called with r.mu held.
 //
 // RFC 5082 Section 3: "The TTL field in all IP packets used for transmission of messages associated with GTSM-enabled protocol sessions MUST be set to 255."
 func (r *Reactor) listenTTLForListener(listenPort int) uint8 {
-	for _, s := range r.listenSettingsLocked(listenPort) {
+	return r.listenTTLForListenerInInstance("", listenPort)
+}
+
+func (r *Reactor) listenTTLForListenerInInstance(instance string, listenPort int) uint8 {
+	for _, s := range r.listenSettingsInInstanceLocked(instance, listenPort) {
 		if s.OutTTL == 255 {
 			return s.OutTTL
 		}
@@ -2440,77 +2514,90 @@ func (r *Reactor) listenTTLForListener(listenPort int) uint8 {
 	return 0
 }
 
-// newListenerFactory builds the listener factory for a port, applying MD5 peers
-// and the GTSM listen-socket TTL. Returns the configured RealListenerFactory, or
-// the reactor's injected factory (chaos/test) when neither applies.
+// newListenerFactory builds the listener factory for a port in the default
+// instance, applying MD5 peers and the GTSM listen-socket TTL.
 // Must be called with r.mu held.
 func (r *Reactor) newListenerFactory(port int) network.ListenerFactory {
-	md5Peers := r.md5PeersForListener(port)
-	listenTTL := r.listenTTLForListener(port)
-	if len(md5Peers) > 0 || listenTTL != 0 {
-		return network.RealListenerFactory{MD5Peers: md5Peers, ListenTTL: listenTTL}
-	}
-	return r.listenerFactory
+	return r.newListenerFactoryInInstance("", "", port)
 }
 
-// startListenerForAddressPort creates and starts a listener on addr:port. A
-// bind the kernel refuses answers listenRefusal's operator error, which names
-// the address, port and owner with the cause and its fix.
-//
-// One refusal is no error: no device holds the address yet, and the interfaces
-// still owe it or duplicate address detection still runs on it
-// (listenerWaitFor). The listener then waits: the answer is nil, addr:port has no
-// listener, bindFailures holds the refusal, and the address watch opens the
-// listener once the address is usable. That is decided here alone, so the
-// start and a reload cannot differ.
-//
-// serveListenerConnection (reactor_connection.go) attributes every connection
-// it accepts. That decision is taken per connection, not here, because a
-// listener outlives the configuration it was born under.
-// Must be called with r.mu held.
-//
-// This is the only place a listening socket is born after the reactor has
-// started, so it is where the stop's seal is read. Reactor.stop shuts the
-// listeners under r.mu, and this refusal is what keeps them shut for the whole
-// notify budget: r.ctx stays live until the notify finishes, so a listener
-// started inside that window would accept, answer with an OPEN, and then be
-// closed by the cancel with nothing on the wire to say why (RFC 4271 Section
-// 8.2.2, ManualStop). All five call sites hold r.mu: startMultiListeners in this
-// file, AddPeer for a new listener (reactor_peers.go), reopenListenerLocked in
-// this file for one whose MD5 peer set changed, installDynamicGroupsLocked (reactor_dynamic.go,
-// for a group a reload added) and handleAddressAdded
-// (reactor_iface.go). The last one is an address the kernel reports added,
-// applied on addressWatchWorker, which stops applying only once the cancel
-// ends its context. Gating the callers instead is what left this rail open.
+func (r *Reactor) newListenerFactoryInInstance(instance, lkey string, port int) network.ListenerFactory {
+	inst := canonicalInstance(instance)
+	md5Peers := r.md5PeersForListenerInInstance(inst, port)
+	listenTTL := r.listenTTLForListenerInInstance(inst, port)
+	if inst == "" {
+		if len(md5Peers) > 0 || listenTTL != 0 {
+			return network.RealListenerFactory{MD5Peers: md5Peers, ListenTTL: listenTTL}
+		}
+		return r.listenerFactory
+	}
+
+	vrfDevice := r.instanceVRFDeviceLocked(inst)
+	_, isReal := r.listenerFactory.(network.RealListenerFactory)
+	if r.vrfFollower == nil && !isReal {
+		// Injected mock ListenerFactory with no vrffollow.Follower: use mock directly.
+		return r.listenerFactory
+	}
+
+	follower := r.ensureVRFFollowerLocked()
+	opts := new(atomic.Pointer[vrfSocketOpts])
+	opts.Store(&vrfSocketOpts{
+		md5Peers:  md5Peers,
+		listenTTL: listenTTL,
+		device:    vrfDevice,
+	})
+	var openBase func(ctx context.Context, factory network.RealListenerFactory, nw, address string) (net.Listener, error)
+	if !isReal {
+		injected := r.listenerFactory
+		openBase = func(openCtx context.Context, _ network.RealListenerFactory, nw, address string) (net.Listener, error) {
+			return injected.Listen(openCtx, nw, address)
+		}
+	}
+	return &vrfListenerFactory{
+		r:        r,
+		follower: follower,
+		instance: inst,
+		lkey:     lkey,
+		opts:     opts,
+		openBase: openBase,
+	}
+}
+
 func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
+	return r.startListenerForAddressPortInInstance("", addr, port)
+}
+
+func (r *Reactor) startListenerForAddressPortInInstance(instance string, addr netip.Addr, port int) error {
+	inst := canonicalInstance(instance)
 	if r.stopping {
 		return fmt.Errorf("listen on %s: %w", net.JoinHostPort(addr.String(), strconv.Itoa(port)), errReactorStopping)
 	}
 
 	lkey := net.JoinHostPort(addr.String(), strconv.Itoa(port))
 
-	if _, _, exists := r.listenerForAddressPort(addr, port); exists {
+	if _, _, exists := r.listenerForAddressPortInInstance(inst, addr, port); exists {
 		return nil // Already listening
 	}
 
 	listener := NewListener(lkey)
 	listener.SetClock(r.clock)
-	// Build listener factory with MD5 peers and GTSM listen-socket TTL for this port.
-	listener.SetListenerFactory(r.newListenerFactory(port))
+	// Build listener factory with MD5 peers, GTSM listen-socket TTL, and (for
+	// named VRFs) vrffollow device binding.
+	listener.SetListenerFactory(r.newListenerFactoryInInstance(inst, lkey, port))
 
 	localAddr := addr
 	listenPort := port
 	listener.SetHandlerSource(func() connectionHandler {
 		arrival := r.inboundArrivals.Add(1)
 		return func(conn net.Conn) {
-			r.serveListenerConnection(conn, arrival, localAddr, listenPort)
+			r.serveListenerConnectionInInstance(inst, conn, arrival, localAddr, listenPort)
 		}
 	})
 
 	err := listener.StartWithContext(r.ctx)
 	wait := listenerWaitNone
 	if errors.Is(err, syscall.EADDRNOTAVAIL) {
-		wait = listenerWaitFor(addr)
+		wait = listenerWaitForInInstance(inst, addr)
 		if wait == listenerWaitNone {
 			// The address can have become usable between the refusal and the
 			// questions, which then both answer no.
@@ -2522,57 +2609,54 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 		// an API call, a dynamic group a reload added, an address the kernel
 		// added) reports this one refusal, so the operator reads the same
 		// address, port, owner, cause and fix whichever route met it.
-		refusal := r.listenRefusal(addr, port, err)
+		refusal := r.listenRefusalInInstance(inst, addr, port, err)
 		if wait != listenerWaitNone {
-			r.awaitAddressLocked(addr, port, refusal, wait)
+			r.awaitAddressInInstanceLocked(inst, addr, port, refusal, wait)
 			return nil
 		}
-		if !r.waitGoesOnLocked(addr, port, err) {
-			r.recordBindFailureLocked(addr, port, listenerDoctorFailure(refusal))
+		if !r.waitGoesOnInInstanceLocked(inst, addr, port, err) {
+			r.recordBindFailureInInstanceLocked(inst, addr, port, listenerDoctorFailure(refusal))
 		}
 		return refusal
 	}
 
-	r.listeners[lkey] = listener
-	for spec := range r.bindFailures {
+	lmap := r.listenerMapLocked(inst)
+	lmap[lkey] = listener
+	bf := r.bindFailuresLocked(inst)
+	for spec := range bf {
 		if spec.port == port && sameTransportAddress(spec.addr, addr) {
-			delete(r.bindFailures, spec)
+			delete(bf, spec)
 		}
 	}
 	return nil
 }
 
-// reopenListenerLocked closes listener, which is stored under key, and opens
-// one on addr:port with the TCP-MD5 passwords the configuration has now. Go
-// sets them when it creates the socket and at no other time
-// (newListenerFactory). It returns the number of the last connection that the
-// old socket accepted (Reactor.inboundArrivals): Wait returned, so each of them
-// is numbered, and the new socket has accepted none yet. An error is the
-// refusal of the bind, and then no listener is left there. The caller MUST hold
-// r.mu for writing.
-func (r *Reactor) reopenListenerLocked(key string, listener *Listener, addr netip.Addr, port int) (uint64, error) {
+func (r *Reactor) reopenListenerInInstanceLocked(instance, key string, listener *Listener, addr netip.Addr, port int) (uint64, error) {
+	inst := canonicalInstance(instance)
 	listener.Stop()
 	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = listener.Wait(waitCtx)
 	cancel()
-	delete(r.listeners, key)
+	delete(r.listenerMapLocked(inst), key)
 	lastAccepted := r.inboundArrivals.Load()
-	return lastAccepted, r.startListenerForAddressPort(addr, port)
+	return lastAccepted, r.startListenerForAddressPortInInstance(inst, addr, port)
 }
 
-// stopAllListeners stops all multi-listeners and waits for them to finish, and
-// records that the listeners are no longer started (Reactor.listenersStarted),
-// so a peer added after a stop or an aborted start opens no socket.
+// stopAllListeners stops all multi-listeners across all instances and waits
+// for them to finish, and records that the listeners are no longer started.
 // Must be called with r.mu held.
 func (r *Reactor) stopAllListeners() {
 	r.listenersStarted = false
-	clear(r.bindFailures)
-	for key, listener := range r.listeners {
-		listener.Stop()
-		waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = listener.Wait(waitCtx)
-		cancel()
-		delete(r.listeners, key)
+	for _, inst := range r.activeInstancesLocked() {
+		clear(r.bindFailuresLocked(inst))
+		lmap := r.listenerMapLocked(inst)
+		for key, listener := range lmap {
+			listener.Stop()
+			waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = listener.Wait(waitCtx)
+			cancel()
+			delete(lmap, key)
+		}
 	}
 }
 
@@ -2598,6 +2682,16 @@ var nativeFamilies = map[string]bool{
 //
 // Returns error if any configured family lacks a decoder, preventing startup.
 func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) *undecodedFamilyRefusal {
+	decoders := r.peerFamilyDecoders()
+	for _, peer := range peers {
+		if refused := decoders.refusal(peer); refused != nil {
+			return refused
+		}
+	}
+	return nil
+}
+
+func (r *Reactor) validatePeerFamiliesByKey(peers map[peerKey]*Peer) *undecodedFamilyRefusal {
 	decoders := r.peerFamilyDecoders()
 	for _, peer := range peers {
 		if refused := decoders.refusal(peer); refused != nil {
@@ -2720,9 +2814,9 @@ func (r *Reactor) cleanup() {
 	// reads Peer.stopping alone).
 	r.mu.Lock()
 	r.stopping = true
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peer.stopping.Store(true)
-	}
+	})
 	api := r.api
 	r.mu.Unlock()
 
@@ -2827,31 +2921,14 @@ func (r *Reactor) signalStop() stopWaits {
 	if r.signals != nil {
 		r.signals.Stop()
 	}
-	waits := stopWaits{listener: r.listener, signals: r.signals, peers: make([]*Peer, 0, len(r.peers))}
-	for _, peer := range r.peers {
+	waits := stopWaits{listener: r.listener, signals: r.signals, peers: make([]*Peer, 0, r.totalPeerCountLocked())}
+	r.forEachPeerLocked(func(k peerKey, peer *Peer) {
 		waits.peers = append(waits.peers, peer)
 		peer.stopIdleTimerLocked()
 		peer.Stop()
 		peer.clearReadvertiseWarning()
-		// The capture is terminated HERE and not left to the peer goroutine's
-		// own defer. A capture file is an operator artifact for handover, so
-		// its terminating event must not depend on how long a session takes to
-		// unwind, nor on the shutdown completing at all: an init system that
-		// SIGKILLs after its own grace would otherwise hand the operator a file
-		// with no capture-stop and no drop tally. removalLocked also closes
-		// captures this way for the same reason, and closeCapturesForPeer
-		// documents the double close as safe, because the session's deferred
-		// stopCapture still runs and Close is idempotent.
-		//
-		// Ordering, decided here rather than left to whichever goroutine wins:
-		// the file ends with the Cease this shutdown already sent, then
-		// capture-stop and the drop tally. The session-disconnect event
-		// stopCapture would have written lands on a closed capture and is
-		// dropped, which is the right trade: a reader can see the session end
-		// from the NOTIFICATION on the wire, and cannot recover a terminator
-		// that was never written.
-		r.closeCapturesForPeer(peer.settings.Address)
-	}
+		r.closeCapturesForPeerInInstance(k.instance, peer.settings.Address)
+	})
 	return waits
 }
 
@@ -2860,13 +2937,14 @@ func (r *Reactor) signalStop() stopWaits {
 // can leave or be added while cleanup waits with r.mu free. The caller MUST NOT
 // hold r.mu.
 func (r *Reactor) finishStop() {
+	r.stopVRFFollower()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.rmetrics != nil {
-		for key, peer := range r.peers {
-			r.rmetrics.deletePeerGauges(key, peer)
-		}
+		r.forEachPeerLocked(func(k peerKey, peer *Peer) {
+			r.rmetrics.deletePeerGauges(k.addr, peer)
+		})
 	}
 	r.recentUpdates.Stop()
 

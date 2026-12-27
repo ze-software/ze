@@ -89,24 +89,29 @@ func strictPeersWithoutEngine(tree *config.Tree) []string {
 	if tree.GetContainer("bfd") != nil {
 		return nil
 	}
-	bgpTree, err := ResolveBGPTree(tree)
-	if err != nil {
-		return nil
-	}
-	peers, err := reactor.PeersFromTree(bgpTree)
-	if err != nil {
-		return nil
-	}
-	names := make([]string, 0, len(peers))
-	for _, ps := range peers {
-		if ps.BFD == nil || !ps.BFD.Enabled || !ps.BFD.Strict {
+	var names []string
+	for _, block := range config.BGPBlocks(tree) {
+		bgpTree, err := ResolveBGPTree(scopedTreeForBlock(tree, block))
+		if err != nil {
 			continue
 		}
-		name := ps.Name
-		if name == "" {
-			name = ps.Address.String()
+		peers, err := reactor.PeersFromTree(bgpTree)
+		if err != nil {
+			continue
 		}
-		names = append(names, name)
+		for _, ps := range peers {
+			if ps.BFD == nil || !ps.BFD.Enabled || !ps.BFD.Strict {
+				continue
+			}
+			name := ps.Name
+			if name == "" {
+				name = ps.Address.String()
+			}
+			if block.Instance != "" {
+				name = block.OperatorPath + " peer " + name
+			}
+			names = append(names, name)
+		}
 	}
 	return names
 }

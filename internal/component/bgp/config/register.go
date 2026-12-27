@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -140,6 +141,9 @@ func init() {
 	if err := zeconfig.RegisterTreeValidator("bgp-filter-policy", validateFilterPolicies); err != nil {
 		panic("BUG: BGP filter policy validator registration failed: " + err.Error())
 	}
+	if err := zeconfig.RegisterTreeValidator("bgp-network-instance", validateInstanceBGPBlocks); err != nil {
+		panic("BUG: BGP network-instance validator registration failed: " + err.Error())
+	}
 	zeconfig.RegisterBusSecondaryPathResolver(zeconfig.BusSecondaryPathResolver{
 		Prefix:  bgpSecondaryIPPrefix,
 		Resolve: resolveBGPSecondaryIPPath,
@@ -201,26 +205,55 @@ func doctorRegistrationFailed(check string, err error) {
 
 // resolveBGPTreeForInfra wraps ResolveBGPTree for the always-on infra seam
 // (diff and dump), stripping the internal left-out keys so external map
-// walkers never observe a synthetic key.
+// walkers never observe a synthetic key. When only named-instance bgp blocks
+// are present (no top-level bgp), each instance block is still resolved to
+// surface any structural error and an empty top-level map is returned.
 func resolveBGPTreeForInfra(tree *zeconfig.Tree) (map[string]any, error) {
-	resolved, err := ResolveBGPTree(tree)
-	if err != nil {
-		return nil, err
+	blocks := zeconfig.BGPBlocks(tree)
+	if len(blocks) == 0 {
+		return map[string]any{}, nil
 	}
-	dropLeftOutKeys(resolved)
-	delete(resolved, heldPeersKey)
-	return resolved, nil
+	topResolved := map[string]any{}
+	for _, block := range blocks {
+		if block.Instance == "" {
+			resolved, err := ResolveBGPTree(tree)
+			if err != nil {
+				return nil, err
+			}
+			dropLeftOutKeys(resolved)
+			delete(resolved, heldPeersKey)
+			topResolved = resolved
+			continue
+		}
+		if _, err := ResolveBGPTree(scopedTreeForBlock(tree, block)); err != nil {
+			return nil, fmt.Errorf("%s: %w", block.OperatorPath, err)
+		}
+	}
+	return topResolved, nil
 }
 
 // validatePeersFromTree adapts PeersFromConfigTree to the infra.BGPPeerValidator
 // seam: callers use it purely as a gate, and the built []*reactor.PeerSettings
 // is a BGP type the always-on side must not name.
 func validatePeersFromTree(tree *zeconfig.Tree) error {
+	if err := validateInstanceBGPBlocks(tree); err != nil {
+		return err
+	}
 	if err := refuseLeftOutPeersInTree(tree); err != nil {
 		return err
 	}
-	_, _, err := peersAndDynamicGroupsCollected(tree, nil)
-	return err
+	for _, block := range zeconfig.BGPBlocks(tree) {
+		if block.Instance == "" {
+			if _, _, err := peersAndDynamicGroupsCollected(tree, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, _, _, err := buildPeerPopulationsCollectedInInstance(scopedTreeForBlock(tree, block), block.Instance, nil); err != nil {
+			return fmt.Errorf("%s: %w", block.OperatorPath, err)
+		}
+	}
+	return nil
 }
 
 // policyAbsencesFromTree adapts peersAndDynamicGroups to the
@@ -234,22 +267,45 @@ func validatePeersFromTree(tree *zeconfig.Tree) error {
 // reactor warns then. The zero PeerAS is that "decided by the OPEN" case, not
 // a missing answer.
 func policyAbsencesFromTree(tree *zeconfig.Tree) ([]infra.BGPPolicyAbsence, error) {
+	if err := validateInstanceBGPBlocks(tree); err != nil {
+		return nil, err
+	}
 	if err := refuseLeftOutPeersInTree(tree); err != nil {
 		return nil, err
 	}
-	peers, groups, err := peersAndDynamicGroupsCollected(tree, nil)
-	if err != nil {
-		return nil, err
-	}
 	var absences []infra.BGPPolicyAbsence
-	for _, ps := range peers {
-		absences = appendPolicyAbsences(absences, "peer "+ps.Name, ps)
-	}
-	for _, group := range groups {
-		if group.Settings.PeerAS == 0 {
-			continue
+	for _, block := range zeconfig.BGPBlocks(tree) {
+		var peers []*reactor.PeerSettings
+		var groups []*reactor.DynamicGroupConfig
+		var err error
+		if block.Instance == "" {
+			peers, groups, err = peersAndDynamicGroupsCollected(tree, nil)
+		} else {
+			peers, groups, _, err = buildPeerPopulationsCollectedInInstance(scopedTreeForBlock(tree, block), block.Instance, nil)
 		}
-		absences = appendPolicyAbsences(absences, "group "+group.GroupName, group.Settings)
+		if err != nil {
+			if block.Instance != "" {
+				return nil, fmt.Errorf("%s: %w", block.OperatorPath, err)
+			}
+			return nil, err
+		}
+		for _, ps := range peers {
+			owner := "peer " + ps.Name
+			if block.Instance != "" {
+				owner = block.OperatorPath + " peer " + ps.Name
+			}
+			absences = appendPolicyAbsences(absences, owner, block.OperatorPath, ps)
+		}
+		for _, group := range groups {
+			if group.Settings.PeerAS == 0 {
+				continue
+			}
+			owner := "group " + group.GroupName
+			if block.Instance != "" {
+				owner = block.OperatorPath + " group " + group.GroupName
+			}
+			absences = appendPolicyAbsences(absences, owner, block.OperatorPath, group.Settings)
+		}
 	}
 	return absences, nil
 }
@@ -264,39 +320,58 @@ func policyAbsencesFromTree(tree *zeconfig.Tree) ([]infra.BGPPolicyAbsence, erro
 // nodes in place.
 func peerSummariesFromTree(tree *zeconfig.Tree) (infra.BGPPeerSummaries, error) {
 	var summaries infra.BGPPeerSummaries
-	if tree == nil || tree.GetContainer("bgp") == nil {
+	blocks := zeconfig.BGPBlocks(tree)
+	if len(blocks) == 0 {
 		return summaries, nil
 	}
-	parsed, err := peerSettingsFromTree(tree.Clone())
-	if err != nil {
-		return summaries, err
-	}
-	for _, ps := range parsed.peers {
-		summaries.Peers = append(summaries.Peers, infra.BGPPeerSummary{
-			Name:    ps.Name,
-			Group:   ps.GroupName,
-			Address: ps.Address.String(),
-			PeerAS:  ps.PeerAS,
-			LocalAS: ps.LocalAS,
-			Connect: ps.Connection.Connect,
-			Accept:  ps.Connection.Accept,
-		})
-	}
-	for _, skipped := range parsed.skipped {
-		summaries.Incomplete = append(summaries.Incomplete, infra.BGPIncompletePeer{Name: skipped.Name, Reason: skipped.Reason})
-	}
-	// The reactor accepts a commit that corrects a peer it does not run only
-	// when this list names it (runningPeerSettings, ../reactor/operation.go).
-	for _, hold := range resolvedPeerHolds(parsed.resolved) {
-		summaries.Incomplete = append(summaries.Incomplete, infra.BGPIncompletePeer{Name: hold.Peer, Reason: hold.Reason})
+	for _, block := range blocks {
+		parsed, err := peerSettingsFromTree(scopedTreeForBlock(tree, block))
+		if err != nil {
+			if block.Instance != "" {
+				return summaries, fmt.Errorf("%s: %w", block.OperatorPath, err)
+			}
+			return summaries, err
+		}
+		for _, ps := range parsed.peers {
+			summaries.Peers = append(summaries.Peers, infra.BGPPeerSummary{
+				Instance: block.Instance,
+				Name:     ps.Name,
+				Group:    ps.GroupName,
+				Address:  ps.Address.String(),
+				PeerAS:   ps.PeerAS,
+				LocalAS:  ps.LocalAS,
+				Connect:  ps.Connection.Connect,
+				Accept:   ps.Connection.Accept,
+			})
+		}
+		for _, skipped := range parsed.skipped {
+			summaries.Incomplete = append(summaries.Incomplete, infra.BGPIncompletePeer{
+				Instance: block.Instance,
+				Name:     skipped.Name,
+				Reason:   skipped.Reason,
+			})
+		}
+		// The reactor accepts a commit that corrects a peer it does not run only
+		// when this list names it (runningPeerSettings, ../reactor/operation.go).
+		for _, hold := range resolvedPeerHolds(parsed.resolved) {
+			summaries.Incomplete = append(summaries.Incomplete, infra.BGPIncompletePeer{
+				Instance: block.Instance,
+				Name:     hold.Peer,
+				Reason:   hold.Reason,
+			})
+		}
 	}
 	return summaries, nil
 }
 
 // appendPolicyAbsences appends the policy absences of one resolved session template.
-func appendPolicyAbsences(absences []infra.BGPPolicyAbsence, owner string, ps *reactor.PeerSettings) []infra.BGPPolicyAbsence {
+func appendPolicyAbsences(absences []infra.BGPPolicyAbsence, owner, opPath string, ps *reactor.PeerSettings) []infra.BGPPolicyAbsence {
 	for _, a := range reactor.PolicyAbsences(ps, ps.DisseminationOwner) {
-		absences = append(absences, infra.BGPPolicyAbsence{Owner: owner, Direction: a.Direction, Message: a.Message, Fix: a.Fix, Code: a.Code})
+		fix := a.Fix
+		if opPath != configRootBGP {
+			fix = strings.Replace(fix, "set bgp ", "set "+opPath+" ", 1)
+		}
+		absences = append(absences, infra.BGPPolicyAbsence{Owner: owner, Direction: a.Direction, Message: a.Message, Fix: fix, Code: a.Code})
 	}
 	return absences
 }
@@ -325,17 +400,21 @@ func reserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
 	report.ClearWarning(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, grReservationSubject)
 }
 
-// prepareGRMarker uses the accepted capabilities. A zero-second window
-// cannot authorize an OPEN on the next boot.
+// prepareGRMarker uses the accepted capabilities across the default instance
+// and every configured network instance, publishing per-table ZGR2 deadlines
+// through PrepareRestartMarkerTables. A zero-second window cannot authorize an
+// OPEN on the next boot.
 func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, recoveryID string) error {
-	maxRestart, declaration := grmarker.RestartWindow(caps)
-	if maxRestart == 0 {
+	tables, declaration, err := grRestartTables(caps)
+	if err != nil {
+		return err
+	}
+	if len(tables) == 0 {
 		return nil
 	}
 	owner, err := storage.RestartMarkerFor(store)
 	if err == nil {
-		expiresAt := time.Now().Add(time.Duration(maxRestart) * time.Second)
-		err = owner.PrepareRestartMarker(expiresAt, recoveryID)
+		err = owner.PrepareRestartMarkerTables(time.Now(), tables, recoveryID)
 	}
 	if err != nil {
 		fix := grReservationFix(declaration)
@@ -343,6 +422,60 @@ func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, re
 		return fmt.Errorf("BGP could not prepare its graceful restart marker: %w. Correct the filesystem failure, run %s to retry the reservation, then repeat the requested operation", err, fix)
 	}
 	return nil
+}
+
+// grRestartTables computes the maximum RFC 4724 restart window (in seconds)
+// per routing table from caps: table 254 for default-instance capabilities, and
+// each named network instance's configured table ID from networkinstance.GetRegistry.
+func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint16, *plugin.InjectedCapability, error) {
+	byInstance := make(map[string][]plugin.InjectedCapability)
+	for _, ic := range caps {
+		inst := ic.NetworkInstance
+		if inst == networkinstance.DefaultName {
+			inst = ""
+		}
+		byInstance[inst] = append(byInstance[inst], ic)
+	}
+	var (
+		tables      map[uint32]uint16
+		declaration *plugin.InjectedCapability
+		bestWindow  int
+	)
+	for inst, group := range byInstance {
+		window, decl := grmarker.RestartWindow(group)
+		if window == 0 {
+			continue
+		}
+		if declaration == nil || window > bestWindow {
+			bestWindow = window
+			declaration = decl
+		}
+		tableID, err := grTableForInstance(inst)
+		if err != nil {
+			return nil, declaration, err
+		}
+		if tables == nil {
+			tables = make(map[uint32]uint16)
+		}
+		clamped := min(window, int(storage.MaxGRRestartSeconds))
+		tables[tableID] = uint16(clamped) //nolint:gosec // clamped to storage.MaxGRRestartSeconds (4095)
+	}
+	return tables, declaration, nil
+}
+
+func grTableForInstance(instance string) (uint32, error) {
+	if instance == "" {
+		return networkinstance.DefaultTableID, nil
+	}
+	reg := networkinstance.GetRegistry()
+	if reg != nil {
+		for _, entry := range reg.Named() {
+			if entry.Name == instance {
+				return entry.TableID, nil
+			}
+		}
+	}
+	return 0, fmt.Errorf("BGP could not resolve routing table for network instance %q when preparing its graceful restart marker", instance)
 }
 
 // The declaration originates at a named live endpoint. Restarting that endpoint

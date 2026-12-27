@@ -92,9 +92,14 @@ const inboundRouteAttempts = 8
 // the wait: the one that was accepted before the TCP-MD5 settings the peer has
 // now took effect (acceptedUnderAnotherPassword). The caller MUST NOT hold r.mu.
 func (r *Reactor) routeInbound(conn net.Conn, arrival uint64, source netip.Addr, attribute func() (*Peer, connectionCallback, inboundOutcome)) {
+	r.routeInboundInInstance("", conn, arrival, source, attribute)
+}
+
+func (r *Reactor) routeInboundInInstance(instance string, conn net.Conn, arrival uint64, source netip.Addr, attribute func() (*Peer, connectionCallback, inboundOutcome)) {
+	inst := canonicalInstance(instance)
 	var left *Peer
 	for range inboundRouteAttempts {
-		if leaving, waited := r.awaitPeerReplacement(source, arrival); waited != inboundKept {
+		if leaving, waited := r.awaitPeerReplacementInInstance(inst, source, arrival); waited != inboundKept {
 			r.refuseInbound(conn, leaving, waited, nil)
 			return
 		}
@@ -106,7 +111,7 @@ func (r *Reactor) routeInbound(conn net.Conn, arrival uint64, source netip.Addr,
 				return
 			}
 			if peer == left {
-				// Still in r.peers and still leaving: the daemon is stopping.
+				// Still in peer map and still leaving: the daemon is stopping.
 				r.refuseInbound(conn, peer, inboundPeerLeft, nil)
 				return
 			}
@@ -123,7 +128,7 @@ func (r *Reactor) routeInbound(conn net.Conn, arrival uint64, source netip.Addr,
 		// The lookup and the replacement mark are two reads. A replacement
 		// that began between them is still marked, and one that also ended
 		// moved peerGeneration.
-		if r.peerBeingReplaced(source) {
+		if r.peerBeingReplacedInInstance(inst, source) {
 			continue
 		}
 		if r.peerGeneration.Load() != generation {
@@ -135,11 +140,19 @@ func (r *Reactor) routeInbound(conn net.Conn, arrival uint64, source netip.Addr,
 }
 
 // peerForListener attributes a connection that arrived on the listener bound
-// to listenerAddr. Static peers must match that declaration or a verified
-// address of the same stored socket. Dynamic peers are already qualified by
-// the accepted endpoint, which can differ from a wildcard declaration.
+// to listenerAddr in the default instance.
 func (r *Reactor) peerForListener(conn net.Conn, source, listenerAddr netip.Addr) (*Peer, connectionCallback, inboundOutcome) {
-	peer, cb := r.peerForConnection(conn, source)
+	return r.peerForListenerInInstance("", conn, source, listenerAddr)
+}
+
+// peerForListenerInInstance attributes a connection that arrived on the
+// listener bound to listenerAddr in instance. Static peers must match that
+// declaration or a verified address of the same stored socket. Dynamic peers
+// are already qualified by the accepted endpoint, which can differ from a
+// wildcard declaration.
+func (r *Reactor) peerForListenerInInstance(instance string, conn net.Conn, source, listenerAddr netip.Addr) (*Peer, connectionCallback, inboundOutcome) {
+	inst := canonicalInstance(instance)
+	peer, cb := r.peerForConnectionInInstance(inst, conn, source)
 	if peer == nil {
 		return nil, nil, inboundRefusedNoPeer
 	}
@@ -170,7 +183,7 @@ func (r *Reactor) peerForListener(conn net.Conn, source, listenerAddr netip.Addr
 		return peer, cb, inboundRefusedLocalAddress
 	}
 	r.mu.RLock()
-	binding := r.listenerBindingForAddressPort(listenerAddr, port)
+	binding := r.listenerBindingForAddressPortInInstance(inst, listenerAddr, port)
 	match := binding.matches(r, settings.LocalAddress)
 	r.mu.RUnlock()
 	if match != transportAddressSame {
@@ -179,14 +192,23 @@ func (r *Reactor) peerForListener(conn net.Conn, source, listenerAddr netip.Addr
 	return peer, cb, inboundKept
 }
 
-// peerForConnection preserves configured static-peer attribution, then qualifies
-// every dynamic admission and reuse by the accepted socket's actual local
-// endpoint. It MUST supply that endpoint to tryCreateDynamicPeerAt before any
-// member can be published. A caller receiving nil MUST close the connection.
-// Thread-safe: peer lookup and creation acquire r.mu internally.
+// peerForConnection preserves configured static-peer attribution in the default
+// instance, then qualifies every dynamic admission and reuse by the accepted
+// socket's actual local endpoint.
 func (r *Reactor) peerForConnection(conn net.Conn, addr netip.Addr) (*Peer, connectionCallback) {
+	return r.peerForConnectionInInstance("", conn, addr)
+}
+
+// peerForConnectionInInstance preserves configured static-peer attribution in
+// instance, then qualifies every dynamic admission and reuse by the accepted
+// socket's actual local endpoint. It MUST supply that endpoint to
+// tryCreateDynamicPeerAtInInstance before any member can be published. A caller
+// receiving nil MUST close the connection.
+// Thread-safe: peer lookup and creation acquire r.mu internally.
+func (r *Reactor) peerForConnectionInInstance(instance string, conn net.Conn, addr netip.Addr) (*Peer, connectionCallback) {
+	inst := canonicalInstance(instance)
 	r.mu.RLock()
-	peer, exists := r.findPeerByAddr(addr)
+	peer, exists := r.findPeerByAddrInInstance(inst, addr)
 	cb := r.connCallback
 	r.mu.RUnlock()
 	if exists {
@@ -201,7 +223,7 @@ func (r *Reactor) peerForConnection(conn net.Conn, addr netip.Addr) (*Peer, conn
 	}
 	endpoint := local.AddrPort()
 	endpoint = netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
-	peer = r.tryCreateDynamicPeerAt(addr, endpoint)
+	peer = r.tryCreateDynamicPeerAtInInstance(inst, addr, endpoint)
 	if peer == nil {
 		return nil, nil
 	}
@@ -220,30 +242,26 @@ func (r *Reactor) handleListenerConnection(conn net.Conn, listenerAddr netip.Add
 }
 
 // serveListenerConnection attributes an inbound connection that arrived on the
-// listener bound to addr:port. arrival is its number in the order of acceptance
-// (Reactor.inboundArrivals).
-//
-// The attribution is decided HERE, per connection, and not when the socket was
-// created. A listener outlives the configuration it was born under. A reload can
-// add a peer or a dynamic group that claims the same address and port. A socket
-// carrying a peer key captured at birth would then serve every later connection
-// under the departed configuration's peer.
-//
-// listenerPeerKey returns a key only while exactly one claimant owns the socket.
-// The direct route below can therefore never take a connection from a claimant
-// it was not opened for. Every other case attributes by remote IP, which is what
-// the default-port listener has always done.
+// default-instance listener bound to addr:port.
 func (r *Reactor) serveListenerConnection(conn net.Conn, arrival uint64, listenerAddr netip.Addr, port int) {
+	r.serveListenerConnectionInInstance("", conn, arrival, listenerAddr, port)
+}
+
+// serveListenerConnectionInInstance attributes an inbound connection that
+// arrived on the listener bound to addr:port in instance. arrival is its number
+// in the order of acceptance (Reactor.inboundArrivals).
+func (r *Reactor) serveListenerConnectionInInstance(instance string, conn net.Conn, arrival uint64, listenerAddr netip.Addr, port int) {
+	inst := canonicalInstance(instance)
 	source := inboundSource(conn)
-	r.routeInbound(conn, arrival, source, func() (*Peer, connectionCallback, inboundOutcome) {
-		// listenerPeerKey answers the key of a peer that is the sole claimant
-		// of the socket, so that peer takes the connection with no remote
-		// address match. A peer with a TCP-MD5 password takes it that way only
-		// from the address the password is bound to (passwordCoversSource). Any
-		// other address is matched against the configured peers, like every
-		// address on a shared socket.
+	r.routeInboundInInstance(inst, conn, arrival, source, func() (*Peer, connectionCallback, inboundOutcome) {
+		// listenerPeerKeyInInstance answers the key of a peer that is the sole
+		// claimant of the socket, so that peer takes the connection with no
+		// remote address match. A peer with a TCP-MD5 password takes it that
+		// way only from the address the password is bound to
+		// (passwordCoversSource). Any other address is matched against the
+		// configured peers of this instance.
 		r.mu.RLock()
-		sole := r.peers[r.listenerPeerKey(listenerAddr, port)]
+		sole := r.peerMapLocked(inst)[r.listenerPeerKeyInInstance(inst, listenerAddr, port)]
 		cb := r.connCallback
 		r.mu.RUnlock()
 		if sole != nil {
@@ -251,7 +269,7 @@ func (r *Reactor) serveListenerConnection(conn net.Conn, arrival uint64, listene
 				return sole, cb, inboundKept
 			}
 		}
-		peer, cb, outcome := r.peerForListener(conn, source, listenerAddr)
+		peer, cb, outcome := r.peerForListenerInInstance(inst, conn, source, listenerAddr)
 		if outcome != inboundKept {
 			return peer, cb, outcome
 		}
@@ -265,34 +283,19 @@ func (r *Reactor) serveListenerConnection(conn net.Conn, arrival uint64, listene
 	})
 }
 
-// listenerPeerKey returns the peer a listener on addr:port routes every inbound
-// connection to, or the zero AddrPort when the listener MUST attribute by remote
-// IP instead.
-//
-// A key is returned only when both hold:
-//   - ownership is known and exactly one object in the configuration claims
-//     that address and port, and it is a passive peer. listenerClaimants counts
-//     a dynamic group too, because a group accepts on the same socket.
-//   - the socket is not on the well-known BGP port. A peer that names no local
-//     address gets no listener here at all: its inbound arrives on the daemon's
-//     global socket, which attributes by remote IP (serveConnection). On port
-//     179 that global socket and this one can both be bound, the specific
-//     address wins, and a peer expecting the global one lands here.
-//
-// The test is the LISTEN port, not the peer's own Port. Port is the remote
-// endpoint, the port Ze dials, and it says nothing about which socket an inbound
-// connection arrived on. It was read here until 2026-09-06, when one field
-// carried both endpoints (peer_settings.go).
-//
-// The direct route reads no remote address at all. A second claimant on
-// the same socket would therefore be served under the first one's policy.
-// Refusing the key is what stops that: the caller then attributes by remote IP
-// and closes what it cannot match. For a peer with a TCP-MD5 password the
-// caller MUST also check the remote address before it takes the direct route
-// (serveListenerConnection).
-// Must be called with r.mu held.
+// listenerPeerKey returns the peer a default-instance listener on addr:port
+// routes every inbound connection to, or the zero AddrPort when the listener
+// MUST attribute by remote IP instead. Must be called with r.mu held.
 func (r *Reactor) listenerPeerKey(addr netip.Addr, port int) netip.AddrPort {
-	count, only, known := r.listenerClaimants(addr, port)
+	return r.listenerPeerKeyInInstance("", addr, port)
+}
+
+// listenerPeerKeyInInstance returns the peer a listener in instance on
+// addr:port routes every inbound connection to, or the zero AddrPort when the
+// listener MUST attribute by remote IP instead. Must be called with r.mu held.
+func (r *Reactor) listenerPeerKeyInInstance(instance string, addr netip.Addr, port int) netip.AddrPort {
+	inst := canonicalInstance(instance)
+	count, only, known := r.listenerClaimantsInInstance(inst, addr, port)
 	if !known {
 		return netip.AddrPort{}
 	}
@@ -305,19 +308,16 @@ func (r *Reactor) listenerPeerKey(addr netip.Addr, port int) netip.AddrPort {
 	if port == DefaultBGPPort {
 		return netip.AddrPort{}
 	}
-	if r.hasWildcardDynamicGroupOnPort(port) {
+	if r.hasWildcardDynamicGroupOnPortInInstance(inst, port) {
 		return netip.AddrPort{}
 	}
 	return only.PeerKey()
 }
 
-// hasWildcardDynamicGroupOnPort reports whether any passive dynamic group
-// without a specific local address (auto-local or wildcard 0.0.0.0/::) accepts
-// connections on port. Such a group relies on remote-IP attribution on every
-// local address bound to that port, because a specific-address socket wins
-// kernel delivery over a wildcard listener on the same port.
-// Must be called with r.mu held.
-func (r *Reactor) hasWildcardDynamicGroupOnPort(port int) bool {
+// hasWildcardDynamicGroupOnPortInInstance reports whether any passive dynamic
+// group in instance without a specific local address accepts connections on
+// port. Must be called with r.mu held.
+func (r *Reactor) hasWildcardDynamicGroupOnPortInInstance(instance string, port int) bool {
 	if port <= 0 {
 		return false
 	}
@@ -325,7 +325,7 @@ func (r *Reactor) hasWildcardDynamicGroupOnPort(port int) bool {
 		return false
 	}
 	listenPort := uint16(port)
-	for _, dg := range r.dynamicGroups {
+	for _, dg := range r.dynamicGroupsLocked(instance) {
 		if dg.Settings == nil {
 			continue
 		}
@@ -343,33 +343,30 @@ func (r *Reactor) hasWildcardDynamicGroupOnPort(port int) bool {
 	return false
 }
 
-// listenerClaimants reports how many configured objects need the binding at
-// addr:port, and the settings of the single passive peer among them when there
-// is exactly one claimant and no dynamic group. The final result says whether
-// the count is known: an unreadable interface table leaves possible aliases
-// unknown, so callers MUST NOT infer exclusive ownership or an unused socket.
-//
-// A claimant is a passive peer or dynamic group on this listen port whose local
-// declaration identifies this stored socket or its actual endpoint. With no
-// stored socket, only the supplied address is known. A dynamic group accepts
-// connections nothing in the configuration names. That is why it opens a
-// listener of its own (startMultiListeners), and why a listener it shares must
-// attribute by remote IP.
-// Must be called with r.mu held.
+// listenerClaimants reports how many configured objects in the default instance
+// need the binding at addr:port. Must be called with r.mu held.
 func (r *Reactor) listenerClaimants(addr netip.Addr, port int) (int, *PeerSettings, bool) {
-	return r.listenerClaimantsForBinding(r.listenerBindingForAddressPort(addr, port))
+	return r.listenerClaimantsInInstance("", addr, port)
 }
 
-// listenerClaimantsForBinding counts each configured claimant once across the
-// declaration and observed endpoint of one stored socket. The caller MUST hold
-// r.mu while constructing and counting the binding.
-func (r *Reactor) listenerClaimantsForBinding(binding listenerBinding) (int, *PeerSettings, bool) {
+// listenerClaimantsInInstance reports how many configured objects in instance
+// need the binding at addr:port. Must be called with r.mu held.
+func (r *Reactor) listenerClaimantsInInstance(instance string, addr netip.Addr, port int) (int, *PeerSettings, bool) {
+	inst := canonicalInstance(instance)
+	return r.listenerClaimantsForBindingInInstance(inst, r.listenerBindingForAddressPortInInstance(inst, addr, port))
+}
+
+// listenerClaimantsForBindingInInstance counts each configured claimant in
+// instance once across the declaration and observed endpoint of one stored
+// socket. The caller MUST hold r.mu while constructing and counting the binding.
+func (r *Reactor) listenerClaimantsForBindingInInstance(instance string, binding listenerBinding) (int, *PeerSettings, bool) {
 	if binding.declarationErr != nil {
 		return 0, nil, false
 	}
+	inst := canonicalInstance(instance)
 	count := 0
 	var only *PeerSettings
-	for _, peer := range r.peers {
+	for _, peer := range r.peerMapLocked(inst) {
 		s := peer.Settings()
 		if !s.LocalAddress.IsValid() || !s.Connection.IsPassive() {
 			continue
@@ -387,7 +384,7 @@ func (r *Reactor) listenerClaimantsForBinding(binding listenerBinding) (int, *Pe
 		count++
 		only = s
 	}
-	for _, dg := range r.dynamicGroups {
+	for _, dg := range r.dynamicGroupsLocked(inst) {
 		if dg.Settings == nil || !dg.Settings.LocalAddress.IsValid() || !dg.Settings.Connection.IsPassive() {
 			continue
 		}
@@ -597,11 +594,31 @@ func (r *Reactor) ResumePeer(ctx context.Context, addr netip.Addr, owner, connec
 	return r.peerReadControl(ctx, addr, owner, connection, false)
 }
 
-// peerReadControl resolves an original owner before touching any Session. The
-// reactor and peer locks keep that original map entry and physical session
-// current until Pause/Resume finishes. An address is only a constraint beside
-// numeric identity. The explicit zero pair retains operator address selection.
+// PausePeerInInstance pauses reading from a specific peer's session in
+// networkInstance.
+func (r *Reactor) PausePeerInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64) error {
+	return r.peerReadControlInInstance(ctx, networkInstance, addr, owner, connection, true)
+}
+
+// ResumePeerInInstance resumes reading from a specific peer's session in
+// networkInstance.
+func (r *Reactor) ResumePeerInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64) error {
+	return r.peerReadControlInInstance(ctx, networkInstance, addr, owner, connection, false)
+}
+
+// peerReadControl resolves an original owner before touching any Session in the
+// default instance.
 func (r *Reactor) peerReadControl(ctx context.Context, addr netip.Addr, owner, connection uint64, pause bool) error {
+	return r.peerReadControlInInstance(ctx, "", addr, owner, connection, pause)
+}
+
+// peerReadControlInInstance resolves an original owner strictly inside
+// networkInstance before touching any Session. The reactor and peer locks keep
+// that original map entry and physical session current until Pause/Resume
+// finishes. An address is only a constraint beside numeric identity. The
+// explicit zero pair retains operator address selection.
+func (r *Reactor) peerReadControlInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64, pause bool) error {
+	inst := canonicalInstance(networkInstance)
 	if owner == 0 {
 		if connection != 0 {
 			return errors.New("physical peer flow control requires its original peer-owner")
@@ -615,17 +632,17 @@ func (r *Reactor) peerReadControl(ctx context.Context, addr netip.Addr, owner, c
 	defer r.mu.RUnlock()
 	var original *Peer
 	if owner == 0 {
-		_, peer, ok := r.findPeerKeyByAddr(addr)
+		_, peer, ok := r.findPeerKeyByAddrInInstance(inst, addr)
 		if !ok {
 			return ErrPeerNotFound
 		}
 		original = peer
 	} else {
-		for key, peer := range r.peers {
+		for k, peer := range r.peerMapLocked(inst) {
 			if peer.sourceOwner != owner {
 				continue
 			}
-			if key.Addr() != addr {
+			if k.Addr() != addr {
 				continue
 			}
 			original = peer
@@ -658,22 +675,22 @@ func (r *Reactor) peerReadControl(ctx context.Context, addr netip.Addr, owner, c
 	return session.peerReadControl(ctx, pause)
 }
 
-// pauseAllReads pauses reading from all peers' sessions.
+// pauseAllReads pauses reading from all peers' sessions across all instances.
 func (r *Reactor) pauseAllReads() {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peer.pauseReading()
-	}
+	})
 }
 
-// resumeAllReads resumes reading from all peers' sessions.
+// resumeAllReads resumes reading from all peers' sessions across all instances.
 func (r *Reactor) resumeAllReads() {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	for _, peer := range r.peers {
+	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 		peer.resumeReading()
-	}
+	})
 }

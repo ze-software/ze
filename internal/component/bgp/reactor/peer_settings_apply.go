@@ -783,8 +783,9 @@ func (p *Peer) refreshPrefixStale() {
 	p.mu.RUnlock()
 
 	now := p.clock.Now()
-	raisePrefixStale(p.addrString, oldest, now)
+	inst := p.networkInstance()
+	raisePrefixStaleInInstance(inst, p.addrString, oldest, now)
 	if p.reactor != nil {
-		setPrefixStaleMetric(p.reactor.rmetrics, p.addrString, oldest, now)
+		setPrefixStaleMetricInInstance(p.reactor.rmetrics, p.addrString, inst, oldest, now)
 	}
 }
