@@ -65,9 +65,10 @@ const (
 
 // TacacsServer holds configuration for a single TACACS+ server.
 type TacacsServer struct {
-	Address       string // "host:port"
-	Key           []byte // shared encryption key (RFC 8907 "shared secret")
-	SourceAddress string // outbound local source IP or "auto"
+	Address         string // "host:port"
+	Key             []byte // shared encryption key (RFC 8907 "shared secret")
+	SourceAddress   string // outbound local source IP or "auto"
+	NetworkInstance string // network instance (VRF) name; "" or "default" uses the default instance
 }
 
 // TacacsClientConfig holds configuration for the TACACS+ client.
@@ -983,19 +984,30 @@ func parseServerSource(srv TacacsServer) (network.SourceAddress, error) {
 	return src, nil
 }
 
-// dialContext creates a TCP connection to srv with the configured timeout and
-// srv.SourceAddress. It ends early when ctx does. A failure to connect is a
-// silenceError; an unstated or invalid source-address returns before dialing.
+// dialTacacsContext is a test seam over RealDialer.DialContext.
+var dialTacacsContext = defaultDialTacacsContext
+
+func defaultDialTacacsContext(ctx context.Context, dialer *network.RealDialer, nw, address string) (net.Conn, error) {
+	return dialer.DialContext(ctx, nw, address)
+}
+
+// dialContext creates a TCP connection to srv with the configured timeout,
+// srv.SourceAddress, and srv.NetworkInstance. It ends early when ctx does. A
+// failure to connect is a silenceError; an unstated or invalid source-address
+// returns before dialing. Named network instances never fall back to default.
 func (c *TacacsClient) dialContext(ctx context.Context, srv TacacsServer) (net.Conn, error) {
 	src, err := parseServerSource(srv)
 	if err != nil {
 		return nil, err
 	}
-	dialer := &network.RealDialer{Timeout: c.config.Timeout}
+	dialer := &network.RealDialer{
+		Timeout: c.config.Timeout,
+		Device:  network.NormalizeDevice(srv.NetworkInstance),
+	}
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return nil, err
 	}
-	conn, err := dialer.DialContext(ctx, "tcp", srv.Address)
+	conn, err := dialTacacsContext(ctx, dialer, "tcp", srv.Address)
 	if err != nil {
 		return nil, silenceError{err}
 	}

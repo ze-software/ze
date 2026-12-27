@@ -80,23 +80,34 @@ const (
 	networkTCP = "tcp"
 )
 
-// exchange sends query to up over nw ("udp" or "tcp") bound to src and
-// returns the first reply that matches it, before deadline. An unstated or
-// unresolved src returns an error without opening a socket.
+// exchange sends query to up over nw ("udp" or "tcp") bound to src in the
+// default network instance and returns the first reply that matches it, before
+// deadline. An unstated or unresolved src returns an error without opening a
+// socket.
 func exchange(nw string, up netip.AddrPort, src network.SourceAddress, query *dns.Msg, deadline time.Time) (*dns.Msg, error) {
+	return exchangeInDevice(nw, up, src, "", query, deadline)
+}
+
+// exchangeInDevice sends query to up over nw ("udp" or "tcp") bound to src in
+// device (empty for default instance) and returns the first reply that matches
+// it, before deadline. An unstated or unresolved src or an unavailable device
+// returns an error without opening a socket or falling back to default.
+func exchangeInDevice(nw string, up netip.AddrPort, src network.SourceAddress, device string, query *dns.Msg, deadline time.Time) (*dns.Msg, error) {
 	wire, err := query.Pack()
 	if err != nil {
 		return nil, err
 	}
-	reply, _, err := exchangeWire(nw, up, src, query, wire, upstreamUDPSize, deadline)
+	reply, _, err := exchangeWireInDevice(nw, up, src, device, query, wire, upstreamUDPSize, deadline)
 	return reply, err
 }
 
-// exchangeWire sends wire, the packed form of query, to up over nw ("udp" or
-// "tcp") bound to src and returns the first reply that matches query, parsed
-// and as received, before deadline. A datagram reply is read into
-// datagramOctets; a stream reply may be as long as a DNS message can be. An
-// unstated or unresolved src returns an error without opening a socket.
+// exchangeWireInDevice sends wire, the packed form of query, to up over nw
+// ("udp" or "tcp") bound to src in device (empty for default instance) and
+// returns the first reply that matches query, parsed and as received, before
+// deadline. A datagram reply is read into datagramOctets; a stream reply may be
+// as long as a DNS message can be. An unstated or unresolved src or an
+// unavailable device returns an error without opening a socket or falling back
+// to default.
 //
 // RFC 5452 Section 9.2: "Use an unpredictable source port for outgoing
 // queries from the range of available ports (53, or 1024 and above) that is
@@ -108,21 +119,24 @@ func exchange(nw string, up netip.AddrPort, src network.SourceAddress, query *dn
 // that does not match, or does not parse, is ignored and the read goes on
 // until the deadline; on TCP the stream carries one reply, so a mismatch
 // fails the exchange.
-func exchangeWire(nw string, up netip.AddrPort, src network.SourceAddress, query *dns.Msg, wire []byte, datagramOctets int, deadline time.Time) (*dns.Msg, []byte, error) {
+func exchangeWireInDevice(nw string, up netip.AddrPort, src network.SourceAddress, device string, query *dns.Msg, wire []byte, datagramOctets int, deadline time.Time) (*dns.Msg, []byte, error) {
 	if !src.IsStated() {
 		return nil, nil, network.ErrUnstatedSource
 	}
 	var c net.Conn
 	var err error
 	if nw == networkUDP {
-		c, err = network.DialUDP(networkUDP, src, net.UDPAddrFromAddrPort(up))
+		c, err = network.DialUDPInDevice(networkUDP, src, net.UDPAddrFromAddrPort(up), device)
 		if err != nil {
 			return nil, nil, err
 		}
 	} else {
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
-		d := &network.RealDialer{Timeout: time.Until(deadline)}
+		d := &network.RealDialer{
+			Timeout: time.Until(deadline),
+			Device:  network.NormalizeDevice(device),
+		}
 		if err := d.SetSourceAddress(src); err != nil {
 			return nil, nil, err
 		}

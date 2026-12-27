@@ -128,11 +128,12 @@ func parseReply(response string) (payload string, status replyStatus, detail str
 // IRR queries an IRR database via the RPSL whois protocol.
 // Results are cached for 1h to avoid redundant whois queries.
 type IRR struct {
-	server        string // host:port of the IRR whois server
-	timeout       time.Duration
-	sourceAddress string
-	asSetCache    *cache.Cache[[]uint32]
-	prefixCache   *cache.Cache[PrefixList]
+	server          string // host:port of the IRR whois server
+	timeout         time.Duration
+	sourceAddress   string
+	networkInstance string
+	asSetCache      *cache.Cache[[]uint32]
+	prefixCache     *cache.Cache[PrefixList]
 }
 
 // NewIRR creates an IRR client for the given whois server.
@@ -186,6 +187,17 @@ func (c *IRR) ClearCachedASSet(asSet string) int {
 // SetSourceAddress sets the local IP address for outbound whois connections.
 func (c *IRR) SetSourceAddress(addr string) {
 	c.sourceAddress = addr
+}
+
+// SetNetworkInstance sets the network-instance (VRF) device for outbound whois
+// connections. Empty or "default" clears it to the default network instance.
+func (c *IRR) SetNetworkInstance(instance string) {
+	c.networkInstance = network.NormalizeDevice(instance)
+}
+
+// NetworkInstance returns the normalized network-instance device configured on c.
+func (c *IRR) NetworkInstance() string {
+	return c.networkInstance
 }
 
 // maxRecursionDepth limits AS-SET expansion to prevent resource exhaustion
@@ -398,7 +410,10 @@ func (c *IRR) query(ctx context.Context, command string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("irr: %w", err)
 	}
-	dialer := &network.RealDialer{Timeout: c.timeout}
+	dialer := &network.RealDialer{
+		Timeout: c.timeout,
+		Device:  network.NormalizeDevice(c.networkInstance),
+	}
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return "", fmt.Errorf("irr: %w", err)
 	}

@@ -51,11 +51,12 @@ func init() {
 		}
 	}
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "system-irr-source-address",
-		Path:    configPathIRR,
-		Service: "system irr",
-		Feature: "the IRR client",
-		Effect:  "keeps stored IRR lists enforced without contacting any whois server",
+		Name:                    "system-irr-source-address",
+		Path:                    configPathIRR,
+		Service:                 "system irr",
+		Feature:                 "the IRR client",
+		Effect:                  "keeps stored IRR lists enforced without contacting any whois server",
+		SupportsNetworkInstance: true,
 		Target: func(node *config.Tree, _ string) string {
 			srv, _ := node.Get("server")
 			return srv

@@ -52,6 +52,9 @@ type Server struct {
 	// "system authentication radius server 192.0.2.1". The unsigned-answer
 	// error builds its fix command from it. Empty for a caller with no config.
 	ConfigPath string
+	// NetworkInstance is the network instance whose VRF device sends packets
+	// to this server ("default" or "" for the default network instance).
+	NetworkInstance string
 }
 
 // ErrUnsignedResponse reports that a server answered an Access-Request only
@@ -90,14 +93,37 @@ type ClientConfig struct {
 	Clock clock.Clock
 }
 
+// socketKey identifies one UDP socket by normalized VRF device ("" for the
+// default network instance) and outbound source address.
+type socketKey struct {
+	instance string
+	source   network.SourceAddress
+}
+
+// listenUDPInDevice is a test seam over network.ListenUDPInDevice.
+var listenUDPInDevice = network.ListenUDPInDevice
+
+type vrfBindError struct {
+	instance string
+	cause    error
+}
+
+func (e vrfBindError) Error() string {
+	return "radius: listen in network-instance " + e.instance + ": " + e.cause.Error()
+}
+
+func (e vrfBindError) Unwrap() []error {
+	return []error{errServerSilent, e.cause}
+}
+
 // Client is a RADIUS UDP client with retransmit, failover, and one IPv4 UDP
-// socket per distinct outbound source address.
+// socket per distinct (network-instance, source-address) pair.
 type Client struct {
 	config  ClientConfig
 	logger  *slog.Logger
 	nextID  atomic.Uint32
 	mu      sync.Mutex
-	sockets map[network.SourceAddress]*clientSocket
+	sockets map[socketKey]*clientSocket
 	closed  bool
 	done    chan struct{}
 	wait    map[responseKey][]*responseWaiter
@@ -167,7 +193,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	c := &Client{
 		config:      cfg,
 		logger:      logger,
-		sockets:     make(map[network.SourceAddress]*clientSocket),
+		sockets:     make(map[socketKey]*clientSocket),
 		done:        make(chan struct{}),
 		wait:        make(map[responseKey][]*responseWaiter),
 		unsignedLog: make(map[string]*unsignedLogState),
@@ -178,7 +204,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := c.openSocketLocked(src); err != nil {
+		if _, err := c.openSocketLocked(socketKey{source: src}); err != nil {
 			return nil, err
 		}
 	} else {
@@ -191,10 +217,25 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 				c.closeAllSocketsLocked()
 				return nil, err
 			}
-			if _, exists := c.sockets[src]; exists {
+			key := socketKey{
+				instance: network.NormalizeDevice(srv.NetworkInstance),
+				source:   src,
+			}
+			if _, exists := c.sockets[key]; exists {
 				continue
 			}
-			if _, err := c.openSocketLocked(src); err != nil {
+			if _, err := c.openSocketLocked(key); err != nil {
+				if key.instance != "" {
+					// A named VRF device may be absent at startup; leave the socket
+					// unopened so Exchange fails over cleanly without falling back
+					// to the default instance.
+					logger.Warn("radius: could not bind socket for network-instance; server will fail over until device exists",
+						"code", doctorCodeAdminUnreachable,
+						"server", srv.Address,
+						"network-instance", key.instance,
+						"error", err)
+					continue
+				}
 				c.closeAllSocketsLocked()
 				return nil, err
 			}
@@ -230,19 +271,22 @@ func (c *Client) effectiveSource(srv Server) (network.SourceAddress, error) {
 	return c.defaultSource()
 }
 
-// openSocketLocked binds one udp4 socket for src and starts its reader
+// openSocketLocked binds one udp4 socket for key and starts its reader
 // goroutine. Caller MUST hold c.mu (or be inside NewClient before publication).
-func (c *Client) openSocketLocked(src network.SourceAddress) (*clientSocket, error) {
-	conn, err := network.ListenUDP("udp4", src)
+func (c *Client) openSocketLocked(key socketKey) (*clientSocket, error) {
+	conn, err := listenUDPInDevice("udp4", key.source, key.instance)
 	if err != nil {
+		if key.instance != "" {
+			return nil, vrfBindError{instance: key.instance, cause: err}
+		}
 		return nil, fmt.Errorf("radius: listen: %w", err)
 	}
 	sock := &clientSocket{
-		source: src,
+		source: key.source,
 		conn:   conn,
 		done:   make(chan struct{}),
 	}
-	c.sockets[src] = sock
+	c.sockets[key] = sock
 	go c.readLoop(sock)
 	return sock, nil
 }
@@ -266,15 +310,19 @@ func (c *Client) socketForServer(srv Server) (*clientSocket, network.SourceAddre
 	if err != nil {
 		return nil, network.SourceAddress{}, err
 	}
+	key := socketKey{
+		instance: network.NormalizeDevice(srv.NetworkInstance),
+		source:   src,
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return nil, network.SourceAddress{}, errors.New("radius: client closed")
 	}
-	if sock, ok := c.sockets[src]; ok {
+	if sock, ok := c.sockets[key]; ok {
 		return sock, src, nil
 	}
-	sock, err := c.openSocketLocked(src)
+	sock, err := c.openSocketLocked(key)
 	if err != nil {
 		return nil, network.SourceAddress{}, err
 	}

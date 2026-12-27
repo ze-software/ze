@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/eap"
 	"github.com/ze-software/ze/internal/core/network"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -97,9 +98,11 @@ func ExtractConfig(tree *config.Tree) (ExtractedConfig, error) {
 		// read as unreachable (fail-safe: login falls through to local, and
 		// doctor-radius-admin-unreachable flags it). RADIUS admin auth is IPv4
 		// only; see the YANG address leaf and docs/guide/radius.md.
+		niRaw, _ := item.Value.Get("network-instance")
 		srv := Server{
-			Address:    net.JoinHostPort(item.Key, strconv.Itoa(int(port))),
-			ConfigPath: "system authentication radius server " + item.Key,
+			Address:         net.JoinHostPort(item.Key, strconv.Itoa(int(port))),
+			NetworkInstance: normalizeNetworkInstance(niRaw),
+			ConfigPath:      "system authentication radius server " + item.Key,
 		}
 		v, ok := item.Value.Get("key")
 		// RFC 2865 Section 3: "The secret MUST NOT be empty (length 0) since this
@@ -211,6 +214,13 @@ func missingServerSourceErr(configPath string) error {
 		"Ze opens this connection, so the configuration states the address it sends from",
 		"set "+configPath+" source-address auto",
 	)
+}
+
+func normalizeNetworkInstance(raw string) string {
+	if raw == "" {
+		return ni.DefaultName
+	}
+	return raw
 }
 
 // profileAttrType maps the YANG profile-attribute enum to a RADIUS attribute

@@ -90,7 +90,7 @@ func newResolvers(tree *zeconfig.Tree, sc *system.SystemConfig) (resolvers *reso
 
 	dnsResolver := resolveDNS.NewResolver(cfg)
 	var applied atomic.Uint64
-	unwatchDNS := system.ProcessResolvers().Watch(func(snapshot *dnssource.Snapshot) {
+	unwatchDNS := system.ProcessResolvers().WatchWithInstances(func(snapshot *dnssource.Snapshot, instances []string) {
 		// Watch delivers in order; the sequence check is the subscriber's
 		// half of the Snapshot contract all the same.
 		if snapshot.Sequence < applied.Load() {
@@ -115,7 +115,15 @@ func newResolvers(tree *zeconfig.Tree, sc *system.SystemConfig) (resolvers *reso
 			if i < len(snapshot.Router.ServerPorts) && snapshot.Router.ServerPorts[i] != 0 {
 				serverAddr = netip.AddrPortFrom(addr, snapshot.Router.ServerPorts[i]).String()
 			}
-			servers[i] = resolveDNS.Server{Address: serverAddr, Source: src}
+			networkInstance := ""
+			if i < len(instances) {
+				networkInstance = instances[i]
+			}
+			servers[i] = resolveDNS.Server{
+				Address:         serverAddr,
+				Source:          src,
+				NetworkInstance: networkInstance,
+			}
 		}
 		dnsResolver.SetServerEntries(servers)
 		if len(servers) > 0 {
@@ -157,11 +165,13 @@ func reloadResolvers(parsedTree *zeconfig.Tree) {
 }
 
 func applyResolversFromTree(res *resolve.Resolvers, tree *zeconfig.Tree) {
-	var irrServer, irrSource, pdbURL, pdbSource, asnLookupZone string
+	var irrServer, irrSource, irrInstance, pdbURL, pdbSource, asnLookupZone string
 	if tree != nil {
 		if block := tree.GetContainerPath("system/irr"); block != nil {
 			irrServer, _ = block.Get("server")
 			irrSource, _ = block.Get("source-address")
+			rawNI, _ := block.Get("network-instance")
+			irrInstance = network.NormalizeDevice(rawNI)
 		}
 		if block := tree.GetContainerPath("system/peeringdb"); block != nil {
 			pdbURL, _ = block.Get("url")
@@ -174,9 +184,10 @@ func applyResolversFromTree(res *resolve.Resolvers, tree *zeconfig.Tree) {
 
 	curIRR, curIRRServer, curIRRSource := res.IRRClient()
 	if irrServer != "" && usableResolverSource(irrSource, irrServer) {
-		if curIRR == nil || curIRRServer != irrServer || curIRRSource != irrSource {
+		if curIRR == nil || curIRRServer != irrServer || curIRRSource != irrSource || curIRR.NetworkInstance() != irrInstance {
 			if client, err := irr.NewIRR(irrServer); err == nil {
 				client.SetSourceAddress(irrSource)
+				client.SetNetworkInstance(irrInstance)
 				res.SetIRR(client, irrServer, irrSource)
 			} else {
 				res.SetIRR(nil, irrServer, irrSource)

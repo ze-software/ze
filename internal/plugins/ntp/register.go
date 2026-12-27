@@ -122,11 +122,12 @@ func init() {
 		panic("BUG: ntp: registration failed: " + err.Error())
 	}
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "ntp-server-source-address",
-		Path:    "environment/ntp/server[*]",
-		Service: "NTP",
-		Feature: "the NTP client",
-		Effect:  "keeps this server in the configuration without asking it; DHCP-offered servers are not asked either",
+		Name:                    "ntp-server-source-address",
+		Path:                    "environment/ntp/server[*]",
+		Service:                 "NTP",
+		Feature:                 "the NTP client",
+		Effect:                  "keeps this server in the configuration without asking it; DHCP-offered servers are not asked either",
+		SupportsNetworkInstance: true,
 		Target: func(node *config.Tree, _ string) string {
 			addr, _ := node.Get("address")
 			return addr

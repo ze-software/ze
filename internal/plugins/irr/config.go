@@ -39,6 +39,9 @@ type ownerConfig struct {
 	// sourceAddress is the address (or "auto") bound on the whois connection,
 	// empty when absent.
 	sourceAddress string
+	// networkInstance is the normalized VRF device for outbound whois
+	// connections, empty for the default network instance.
+	networkInstance string
 	// refreshInterval is how long after the server last answered a dataset is
 	// fetched again. Zero is manual only, never "due at once".
 	refreshInterval time.Duration
@@ -159,6 +162,9 @@ func applyIRRBlock(cfg *ownerConfig, system map[string]any) error {
 	}
 	if address, ok := block["source-address"].(string); ok {
 		cfg.sourceAddress = address
+	}
+	if inst, ok := block["network-instance"].(string); ok {
+		cfg.networkInstance = network.NormalizeDevice(inst)
 	}
 	if raw, ok := block["refresh-interval"]; ok {
 		seconds, err := readSeconds(raw)

@@ -9,6 +9,10 @@ module ze-radius-conf {
 
     description "RADIUS admin-authentication configuration for Ze (RFC 2865)";
 
+    revision 2026-12-27 {
+        description "Add per-server network-instance leaf";
+    }
+
     revision 2026-12-24 {
         description "Move mandatory IPv4 source-address onto each server entry";
     }
@@ -68,6 +72,17 @@ module ze-radius-conf {
                 uses zt:radius-authentication;
 
                 uses zt:ipv4-source-address;
+
+                leaf network-instance {
+                    type zt:network-instance-name;
+                    default "default";
+                    description
+                        "The network instance whose VRF device sends packets to
+                         this RADIUS server. When omitted or set to default, Ze
+                         uses the default network instance.";
+                    ze:help
+                        "Network instance used to reach this RADIUS server.";
+                }
             }
 
             leaf timeout {

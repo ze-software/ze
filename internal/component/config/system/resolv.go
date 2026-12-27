@@ -194,6 +194,7 @@ type Resolvers struct {
 	static          []netip.Addr             // usable system { name-server } entries
 	staticSources   map[netip.Addr]string    // source-address text per usable static entry
 	staticPorts     map[netip.Addr]uint16    // optional non-default port per usable static entry
+	staticInstances map[netip.Addr]string    // normalized network-instance device per usable static entry
 	staticHeld      bool                     // true when any system { name-server } entry is configured
 	firstSourceless string                   // first configured system name-server entry lacking a usable source-address
 	list            dnssource.List           // system dns-source; zero: the built-in default
@@ -214,9 +215,10 @@ type Resolvers struct {
 	// written is a guard: an empty server set rewrites the file only once ze
 	// has written servers to it, so a resolv.conf ze never managed is never
 	// replaced by an empty one.
-	written  bool
-	last     []string           // the servers the file holds, valid when written
-	snapshot dnssource.Snapshot // the current published state
+	written       bool
+	last          []string           // the servers the file holds, valid when written
+	lastInstances []string           // normalized network-instance devices aligned with snapshot.Router.Servers
+	snapshot      dnssource.Snapshot // the current published state
 	// consumers holds each consumer's last Publication, keyed by its name;
 	// the registry names no consumer, it keeps what each one publishes.
 	consumers map[string][]dnssource.ConsumerSelection
@@ -227,10 +229,11 @@ type Resolvers struct {
 
 	// notifyMu serializes delivery to watchers, so each watcher sees the
 	// snapshots in sequence order. It is taken before mu, never inside it.
-	notifyMu    sync.Mutex
-	delivered   uint64
-	watchers    map[uint64]func(*dnssource.Snapshot)
-	watcherNext uint64
+	notifyMu         sync.Mutex
+	delivered        uint64
+	watchers         map[uint64]func(*dnssource.Snapshot)
+	instanceWatchers map[uint64]func(*dnssource.Snapshot, []string)
+	watcherNext      uint64
 }
 
 // errUnnamedResolverSource refuses the zero ResolverSource: servers recorded
@@ -263,15 +266,16 @@ func (r *Resolvers) Prepare(static []NameServer, list dnssource.List) error {
 	if list.IsZero() {
 		return errNoRouterList
 	}
-	usable, sources, ports, held, firstSourceless := parseConfiguredNameServers(static)
+	parsed := parseConfiguredNameServers(static)
 	r.mu.Lock()
 	r.holdWrites = true
 	r.list = list
-	r.static = usable
-	r.staticSources = sources
-	r.staticPorts = ports
-	r.staticHeld = held
-	r.firstSourceless = firstSourceless
+	r.static = parsed.usable
+	r.staticSources = parsed.sources
+	r.staticPorts = parsed.ports
+	r.staticInstances = parsed.instances
+	r.staticHeld = parsed.held
+	r.firstSourceless = parsed.firstSourceless
 	reportAction, err := r.refresh()
 	r.mu.Unlock()
 	r.syncNoServerReport(reportAction)
@@ -294,7 +298,7 @@ func (r *Resolvers) Configure(path string, static []NameServer, list dnssource.L
 	if !resolvConfSupported {
 		path = ""
 	}
-	usable, sources, ports, held, firstSourceless := parseConfiguredNameServers(static)
+	parsed := parseConfiguredNameServers(static)
 	r.mu.Lock()
 	r.holdWrites = false
 	r.list = list
@@ -302,11 +306,12 @@ func (r *Resolvers) Configure(path string, static []NameServer, list dnssource.L
 		r.written = false
 	}
 	r.path = path
-	r.static = usable
-	r.staticSources = sources
-	r.staticPorts = ports
-	r.staticHeld = held
-	r.firstSourceless = firstSourceless
+	r.static = parsed.usable
+	r.staticSources = parsed.sources
+	r.staticPorts = parsed.ports
+	r.staticInstances = parsed.instances
+	r.staticHeld = parsed.held
+	r.firstSourceless = parsed.firstSourceless
 	reportAction, err := r.refresh()
 	r.mu.Unlock()
 	r.syncNoServerReport(reportAction)
@@ -427,6 +432,21 @@ func (r *Resolvers) Snapshot() dnssource.Snapshot {
 	return r.snapshot
 }
 
+// ServerNetworkInstances answers the normalized network-instance device names
+// aligned with Snapshot().Router.Servers. Nil means every server uses the
+// default instance.
+func (r *Resolvers) ServerNetworkInstances() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.lastInstances)
+}
+
+func (r *Resolvers) snapshotWithInstances() (dnssource.Snapshot, []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.snapshot, slices.Clone(r.lastInstances)
+}
+
 // Watch registers fn, calls it at once with the current snapshot, then on
 // every change, in sequence order, until the returned stop is called. fn
 // runs on the goroutine that made the change and MUST NOT call back into r
@@ -447,6 +467,27 @@ func (r *Resolvers) Watch(fn func(*dnssource.Snapshot)) (stop func()) {
 		r.notifyMu.Lock()
 		defer r.notifyMu.Unlock()
 		delete(r.watchers, id)
+	}
+}
+
+// WatchWithInstances registers fn, calls it at once with the current snapshot
+// and its aligned normalized network-instance device names, then on every
+// change until the returned stop is called.
+func (r *Resolvers) WatchWithInstances(fn func(*dnssource.Snapshot, []string)) (stop func()) {
+	r.notifyMu.Lock()
+	defer r.notifyMu.Unlock()
+	if r.instanceWatchers == nil {
+		r.instanceWatchers = make(map[uint64]func(*dnssource.Snapshot, []string))
+	}
+	id := r.watcherNext
+	r.watcherNext++
+	r.instanceWatchers[id] = fn
+	current, instances := r.snapshotWithInstances()
+	fn(&current, instances)
+	return func() {
+		r.notifyMu.Lock()
+		defer r.notifyMu.Unlock()
+		delete(r.instanceWatchers, id)
 	}
 }
 
@@ -542,13 +583,16 @@ func emitDNSSnapshot(bus ze.EventBus, snapshot *dnssource.Snapshot) {
 func (r *Resolvers) deliver() {
 	r.notifyMu.Lock()
 	defer r.notifyMu.Unlock()
-	current := r.Snapshot()
+	current, instances := r.snapshotWithInstances()
 	if current.Sequence == r.delivered {
 		return
 	}
 	r.delivered = current.Sequence
 	for _, fn := range r.watchers {
 		fn(&current)
+	}
+	for _, fn := range r.instanceWatchers {
+		fn(&current, instances)
 	}
 }
 
@@ -586,14 +630,16 @@ func (r *Resolvers) refresh() (noServerReportAction, error) {
 	router := dnssource.NewConsumerSelection(list, "", selection)
 	router.ServerSources = serverSourcesFor(list, candidates, selection, r.staticSources)
 	router.ServerPorts = serverPortsFor(list, candidates, selection, r.staticPorts)
+	instances := serverInstancesFor(list, candidates, selection, r.staticInstances)
 	// Sequence 0 is the zero Resolvers' snapshot, which was never delivered,
 	// so the first refresh always publishes.
-	if r.snapshot.Sequence == 0 || !dnssource.SameRecords(records, r.snapshot.Records) || !router.Equal(&r.snapshot.Router) {
+	if r.snapshot.Sequence == 0 || !dnssource.SameRecords(records, r.snapshot.Records) || !router.Equal(&r.snapshot.Router) || !slices.Equal(instances, r.lastInstances) {
 		r.snapshot = dnssource.Snapshot{
 			Sequence: r.snapshot.Sequence + 1,
 			Records:  records,
 			Router:   router,
 		}
+		r.lastInstances = slices.Clone(instances)
 	}
 	reportAction := noServerReportNone
 	if len(selection.Servers) > 0 {
@@ -654,19 +700,30 @@ func (r *Resolvers) flush(servers []string) error {
 	return nil
 }
 
+type configuredNameServers struct {
+	usable          []netip.Addr
+	sources         map[netip.Addr]string
+	ports           map[netip.Addr]uint16
+	instances       map[netip.Addr]string
+	held            bool
+	firstSourceless string
+}
+
 // parseConfiguredNameServers splits configured system name-server entries into
 // usable addresses, their source-address text, whether any entry is configured
 // (held), and the first configured address lacking a usable source-address
 // (firstSourceless). held is true whenever at least one entry is configured
 // (even if none has a usable source-address), so ClassConfigured holds its
 // position under ModeFirstUsable (AC-25).
-func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sources map[netip.Addr]string, ports map[netip.Addr]uint16, held bool, firstSourceless string) {
+func parseConfiguredNameServers(entries []NameServer) configuredNameServers {
 	if len(entries) == 0 {
-		return nil, nil, nil, false, ""
+		return configuredNameServers{}
 	}
-	held = true
-	usable = make([]netip.Addr, 0, len(entries))
-	sources = make(map[netip.Addr]string, len(entries))
+	out := configuredNameServers{
+		held:    true,
+		usable:  make([]netip.Addr, 0, len(entries)),
+		sources: make(map[netip.Addr]string, len(entries)),
+	}
 	for _, entry := range entries {
 		addr, port, err := parseConfiguredNameServerAddr(strings.TrimSpace(entry.Address))
 		if err != nil {
@@ -678,8 +735,8 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 		addr = addr.Unmap()
 		src, err := network.ParseSourceAddress(entry.SourceAddress)
 		if err != nil {
-			if firstSourceless == "" {
-				firstSourceless = addr.String()
+			if out.firstSourceless == "" {
+				out.firstSourceless = addr.String()
 			}
 			slogutil.Logger("dns.resolv").Warn("system name-server skipped: unusable source-address",
 				"code", codeDoctorServiceNotStarted,
@@ -688,8 +745,8 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 			continue
 		}
 		if src.IsListener() {
-			if firstSourceless == "" {
-				firstSourceless = addr.String()
+			if out.firstSourceless == "" {
+				out.firstSourceless = addr.String()
 			}
 			slogutil.Logger("dns.resolv").Warn("system name-server skipped: source-address listener is not supported",
 				"code", codeDoctorServiceNotStarted,
@@ -698,8 +755,8 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 			continue
 		}
 		if err := network.CheckSourceFamily(src, addr.String()); err != nil {
-			if firstSourceless == "" {
-				firstSourceless = addr.String()
+			if out.firstSourceless == "" {
+				out.firstSourceless = addr.String()
 			}
 			slogutil.Logger("dns.resolv").Warn("system name-server skipped: source-address family mismatch",
 				"code", codeDoctorServiceNotStarted,
@@ -707,16 +764,22 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 				"fix", "set system name-server "+addr.String()+" source-address auto")
 			continue
 		}
-		usable = append(usable, addr)
-		sources[addr] = src.String()
+		out.usable = append(out.usable, addr)
+		out.sources[addr] = src.String()
 		if port != 0 {
-			if ports == nil {
-				ports = make(map[netip.Addr]uint16)
+			if out.ports == nil {
+				out.ports = make(map[netip.Addr]uint16)
 			}
-			ports[addr] = port
+			out.ports[addr] = port
+		}
+		if inst := network.NormalizeDevice(entry.NetworkInstance); inst != "" {
+			if out.instances == nil {
+				out.instances = make(map[netip.Addr]string)
+			}
+			out.instances[addr] = inst
 		}
 	}
-	return usable, sources, ports, held, firstSourceless
+	return out
 }
 
 func parseConfiguredNameServerAddr(raw string) (netip.Addr, uint16, error) {
@@ -733,84 +796,74 @@ func parseConfiguredNameServerAddr(raw string) (netip.Addr, uint16, error) {
 	return ap.Addr(), ap.Port(), nil
 }
 
-// serverPortsFor aligns per-server non-default ports with selection.Servers.
-// Returns nil when every selected server uses default port 53.
-func serverPortsFor(list dnssource.List, candidates dnssource.Candidates, selection dnssource.Selection, staticPorts map[netip.Addr]uint16) []uint16 {
+func alignConfiguredServerValues[T comparable](
+	list dnssource.List,
+	candidates dnssource.Candidates,
+	selection dnssource.Selection,
+	staticValues map[netip.Addr]T,
+	omitWhenAllZero bool,
+) []T {
 	if len(selection.Servers) == 0 {
 		return nil
 	}
-	if len(staticPorts) == 0 {
+	if omitWhenAllZero && len(staticValues) == 0 {
 		return nil
 	}
 	if !slices.Contains(selection.Used, dnssource.ClassConfigured) {
 		return nil
 	}
-	portByAddr := make(map[netip.Addr]uint16, len(selection.Servers))
+	byAddr := make(map[netip.Addr]T, len(selection.Servers))
 	for _, class := range list.Sources() {
 		for _, addr := range candidates[class] {
 			if !dnssource.Usable(addr) {
 				continue
 			}
-			if _, seen := portByAddr[addr]; seen {
+			if _, seen := byAddr[addr]; seen {
 				continue
 			}
 			if class == dnssource.ClassConfigured {
-				portByAddr[addr] = staticPorts[addr]
+				byAddr[addr] = staticValues[addr]
 			} else {
-				portByAddr[addr] = 0
+				var zero T
+				byAddr[addr] = zero
 			}
 		}
 		if list.Mode() != dnssource.ModeMerge && slices.Contains(selection.Used, class) {
 			break
 		}
 	}
-	out := make([]uint16, len(selection.Servers))
-	hasPort := false
+	out := make([]T, len(selection.Servers))
+	var zero T
+	hasNonZero := !omitWhenAllZero
 	for i, addr := range selection.Servers {
-		out[i] = portByAddr[addr]
-		if out[i] != 0 {
-			hasPort = true
+		out[i] = byAddr[addr]
+		if out[i] != zero {
+			hasNonZero = true
 		}
 	}
-	if !hasPort {
+	if !hasNonZero {
 		return nil
 	}
 	return out
 }
 
+// serverPortsFor aligns per-server non-default ports with selection.Servers.
+// Returns nil when every selected server uses default port 53.
+func serverPortsFor(list dnssource.List, candidates dnssource.Candidates, selection dnssource.Selection, staticPorts map[netip.Addr]uint16) []uint16 {
+	return alignConfiguredServerValues(list, candidates, selection, staticPorts, true)
+}
+
 // serverSourcesFor aligns per-server source-address text with selection.Servers.
 // Returns nil when no configured entry contributed to selection.Servers.
 func serverSourcesFor(list dnssource.List, candidates dnssource.Candidates, selection dnssource.Selection, staticSources map[netip.Addr]string) []string {
-	if len(selection.Servers) == 0 {
-		return nil
-	}
-	if !slices.Contains(selection.Used, dnssource.ClassConfigured) {
-		return nil
-	}
-	sourceByAddr := make(map[netip.Addr]string, len(selection.Servers))
-	for _, class := range list.Sources() {
-		for _, addr := range candidates[class] {
-			if !dnssource.Usable(addr) {
-				continue
-			}
-			if _, seen := sourceByAddr[addr]; seen {
-				continue
-			}
-			if class == dnssource.ClassConfigured {
-				sourceByAddr[addr] = staticSources[addr]
-			} else {
-				sourceByAddr[addr] = ""
-			}
-		}
-		if list.Mode() != dnssource.ModeMerge && slices.Contains(selection.Used, class) {
-			break
-		}
-	}
-	out := make([]string, len(selection.Servers))
-	for i, addr := range selection.Servers {
-		out[i] = sourceByAddr[addr]
-	}
-	return out
+	return alignConfiguredServerValues(list, candidates, selection, staticSources, false)
+}
+
+// serverInstancesFor aligns normalized network-instance device names with
+// selection.Servers. Returns nil when every selected server uses the default
+// network instance.
+func serverInstancesFor(list dnssource.List, candidates dnssource.Candidates, selection dnssource.Selection, staticInstances map[netip.Addr]string) []string {
+	return alignConfiguredServerValues(list, candidates, selection, staticInstances, true)
 }
 
 // parseServers converts the server texts a source supplied into addresses,

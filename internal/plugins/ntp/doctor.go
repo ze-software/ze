@@ -71,7 +71,10 @@ const (
 
 // ntpServerReachable is the probe checkNTPClient runs for each server. It is a
 // variable so a test stands in an unreachable server; nothing else assigns it.
-var ntpServerReachable = probeNTPServer
+var (
+	ntpServerReachable         = probeNTPServer
+	ntpServerReachableInDevice = probeNTPServerInDevice
+)
 
 // ntpDoctorChecks are the checks this plugin owns, in the order the doctor
 // runner ran them.
@@ -182,7 +185,16 @@ func checkNTPClient(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 			continue
 		}
 		checked = true
-		if ntpServerReachable(net.JoinHostPort(addr, ntpPort), src, diagnostic.DoctorProbeTimeout(ntpServerProbeTimeout)) == nil {
+		target := net.JoinHostPort(addr, ntpPort)
+		probeTimeout := diagnostic.DoctorProbeTimeout(ntpServerProbeTimeout)
+		inst, _ := s.Value.Get("network-instance")
+		var probeErr error
+		if network.NormalizeDevice(inst) == "" {
+			probeErr = ntpServerReachable(target, src, probeTimeout)
+		} else {
+			probeErr = ntpServerReachableInDevice(target, src, inst, probeTimeout)
+		}
+		if probeErr == nil {
 			reachable = true
 		}
 	}
@@ -235,6 +247,10 @@ func clockNoSyncMessage(platform *host.PlatformInfo) string {
 // and the clock-skew check (doctor_clock_skew.go) is the one that reads the
 // answer.
 func probeNTPServer(addr string, src network.SourceAddress, timeout time.Duration) error {
+	return probeNTPServerInDevice(addr, src, "", timeout)
+}
+
+func probeNTPServerInDevice(addr string, src network.SourceAddress, instance string, timeout time.Duration) error {
 	if !src.IsStated() {
 		return network.ErrUnstatedSource
 	}
@@ -243,7 +259,7 @@ func probeNTPServer(addr string, src network.SourceAddress, timeout time.Duratio
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	conn, err := network.DialUDPContext(ctx, "udp", src, addr)
+	conn, err := network.DialUDPContextInDevice(ctx, "udp", src, addr, instance)
 	if err != nil {
 		return err
 	}

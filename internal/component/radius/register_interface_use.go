@@ -9,12 +9,13 @@ import "github.com/ze-software/ze/internal/component/config"
 // default-instance InterfaceUse check together for every RADIUS login server.
 func init() {
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:     "radius-source-address",
-		Path:     "system/authentication/radius/server[*]",
-		Service:  "RADIUS authentication",
-		Feature:  "RADIUS authentication",
-		Effect:   "the server is kept in the configuration and not contacted",
-		IPv4Only: true,
+		Name:                    "radius-source-address",
+		Path:                    "system/authentication/radius/server[*]",
+		Service:                 "RADIUS authentication",
+		Feature:                 "RADIUS authentication",
+		Effect:                  "the server is kept in the configuration and not contacted",
+		IPv4Only:                true,
+		SupportsNetworkInstance: true,
 		Target: func(_ *config.Tree, key string) string {
 			return key
 		},

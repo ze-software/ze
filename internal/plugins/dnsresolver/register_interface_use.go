@@ -36,11 +36,12 @@ func init() {
 		panic("BUG: dns-resolver: interface use: " + err.Error())
 	}
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "dns-resolver-source-address",
-		Path:    "service/dns-resolver/forward/server[*]",
-		Service: "DNS resolver",
-		Feature: "the DNS resolver",
-		Effect:  "the upstream server is kept in the configuration and not contacted",
+		Name:                    "dns-resolver-source-address",
+		Path:                    "service/dns-resolver/forward/server[*]",
+		Service:                 "DNS resolver",
+		Feature:                 "the DNS resolver",
+		Effect:                  "the upstream server is kept in the configuration and not contacted",
+		SupportsNetworkInstance: true,
 		Target: func(_ *config.Tree, key string) string {
 			return key
 		},
@@ -66,7 +67,12 @@ func dnsResolverListenerCandidatesFromTree(root *config.Tree) []config.ListenerC
 	out := make([]config.ListenerCandidate, 0, len(listeners))
 	for _, l := range listeners {
 		ip, _ := l.Value.Get("ip")
-		out = append(out, config.ListenerCandidate{Name: l.Key, IP: ip})
+		networkInstance, _ := l.Value.Get("network-instance")
+		out = append(out, config.ListenerCandidate{
+			Name:            l.Key,
+			IP:              ip,
+			NetworkInstance: networkInstance,
+		})
 	}
 	return out
 }

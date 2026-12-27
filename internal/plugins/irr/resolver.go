@@ -63,6 +63,7 @@ func newClients(cfg ownerConfig) (*irr.IRR, *peeringdb.PeeringDB) {
 	if cfg.irrReady() {
 		if c, err := irr.NewIRR(cfg.server); err == nil {
 			c.SetSourceAddress(cfg.sourceAddress)
+			c.SetNetworkInstance(cfg.networkInstance)
 			whois = c
 		}
 	}

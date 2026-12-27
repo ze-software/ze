@@ -12,12 +12,13 @@ import "github.com/ze-software/ze/internal/component/config"
 // network-instance InterfaceUse check together.
 func init() {
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "tacacs-server-source-address",
-		Path:    "system/authentication/tacacs/server[*]",
-		Service: "TACACS+ server",
-		Feature: "TACACS+",
-		Effect:  "Ze keeps this server in the configuration and does not contact it",
-		Target:  func(_ *config.Tree, key string) string { return key },
+		Name:                    "tacacs-server-source-address",
+		Path:                    "system/authentication/tacacs/server[*]",
+		Service:                 "TACACS+ server",
+		Feature:                 "TACACS+",
+		Effect:                  "Ze keeps this server in the configuration and does not contact it",
+		SupportsNetworkInstance: true,
+		Target:                  func(_ *config.Tree, key string) string { return key },
 	}); err != nil {
 		panic("BUG: tacacs: source-address registration: " + err.Error())
 	}

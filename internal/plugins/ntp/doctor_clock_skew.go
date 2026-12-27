@@ -12,10 +12,14 @@
 package ntp
 
 import (
+	"context"
 	"time"
+
+	"github.com/beevik/ntp"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -30,7 +34,12 @@ const (
 // clockSkewQuery sends one NTP query bound to the entry's configured source.
 // It is a variable so unit tests can stand in deterministic servers; nothing
 // else assigns it.
-var clockSkewQuery = queryWithinFrom
+var (
+	clockSkewQuery         = queryWithinFrom
+	clockSkewQueryInDevice = func(address string, src network.SourceAddress, instance string, partTimeout time.Duration) (*ntp.Response, error) {
+		return queryWithinFromContext(context.Background(), address, src, instance, partTimeout)
+	}
+)
 
 // checkClockSkew warns when the system clock is more than clockSkewThreshold
 // from the time of a configured environment ntp server.
@@ -74,7 +83,16 @@ func checkClockSkew(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 			continue
 		}
 
-		resp, err := clockSkewQuery(addr, src, timeout)
+		inst, _ := s.Value.Get("network-instance")
+		var (
+			resp *ntp.Response
+			err  error
+		)
+		if network.NormalizeDevice(inst) == "" {
+			resp, err = clockSkewQuery(addr, src, timeout)
+		} else {
+			resp, err = clockSkewQueryInDevice(addr, src, inst, timeout)
+		}
 		if err != nil {
 			continue
 		}

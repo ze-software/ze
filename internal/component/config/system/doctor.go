@@ -94,10 +94,11 @@ const (
 // in an unreachable server, custom gokrazy socket, or synthetic Ze home;
 // nothing else assigns them.
 var (
-	dnsResolverResponds  = dnsServerResponds
-	updateCheckHTTPHead  = diagnostic.DoctorHTTPReachableFrom
-	gokrazyFeaturesProbe = probeGokrazyFeatures
-	probeZeHomeWritable  = defaultProbeZeHomeWritable
+	dnsResolverResponds           = dnsServerResponds
+	dnsResolverRespondsInInstance = dnsServerRespondsInInstance
+	updateCheckHTTPHead           = diagnostic.DoctorHTTPReachableFrom
+	gokrazyFeaturesProbe          = probeGokrazyFeatures
+	probeZeHomeWritable           = defaultProbeZeHomeWritable
 )
 
 // systemDoctorChecks are the readiness checks this package owns, in the order
@@ -238,8 +239,9 @@ func checkDNSResolvers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 
 	var diags []diagnostic.Diagnostic
 	var usable []struct {
-		addr string
-		src  network.SourceAddress
+		addr            string
+		src             network.SourceAddress
+		networkInstance string
 	}
 	for _, entry := range servers {
 		src, err := parseNameServerSource(entry)
@@ -254,15 +256,26 @@ func checkDNSResolvers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 			continue
 		}
 		usable = append(usable, struct {
-			addr string
-			src  network.SourceAddress
-		}{addr: entry.Address, src: src})
+			addr            string
+			src             network.SourceAddress
+			networkInstance string
+		}{
+			addr:            entry.Address,
+			src:             src,
+			networkInstance: network.NormalizeDevice(entry.NetworkInstance),
+		})
 	}
 
 	if len(usable) == 0 {
 		return diags
 	}
 	for _, entry := range usable {
+		if entry.networkInstance != "" {
+			if dnsResolverRespondsInInstance(entry.addr, entry.src, entry.networkInstance) {
+				return diags
+			}
+			continue
+		}
 		if dnsResolverResponds(entry.addr, entry.src) {
 			return diags
 		}
@@ -299,7 +312,15 @@ func dnsServerResponds(addr string, src network.SourceAddress) bool {
 	return dnsEndpointResponds(strings.TrimSpace(addr), src)
 }
 
+func dnsServerRespondsInInstance(addr string, src network.SourceAddress, instance string) bool {
+	return dnsEndpointRespondsInInstance(strings.TrimSpace(addr), src, instance)
+}
+
 func dnsEndpointResponds(addr string, src network.SourceAddress) bool {
+	return dnsEndpointRespondsInInstance(addr, src, "")
+}
+
+func dnsEndpointRespondsInInstance(addr string, src network.SourceAddress, instance string) bool {
 	if !src.IsStated() {
 		return false
 	}
@@ -322,7 +343,7 @@ func dnsEndpointResponds(addr string, src network.SourceAddress) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	conn, err := network.DialUDPContext(ctx, "udp", src, target)
+	conn, err := network.DialUDPContextInDevice(ctx, "udp", src, target, instance)
 	// refuse-by-default: guards dnsServerResponds -- dial failure reports the server unreachable.
 	if err != nil {
 		return false

@@ -233,7 +233,10 @@ func probeServers(cfg tacacspkg.ExtractedConfig) []probeResult {
 			results = append(results, r)
 			continue
 		}
-		dialer := &network.RealDialer{Timeout: timeout}
+		dialer := &network.RealDialer{
+			Timeout: timeout,
+			Device:  network.NormalizeDevice(srv.NetworkInstance),
+		}
 		if setErr := dialer.SetSourceAddress(src); setErr != nil {
 			r.Error = setErr.Error()
 			results = append(results, r)

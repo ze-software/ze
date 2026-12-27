@@ -158,11 +158,12 @@ func statusFromRcode(rcode int) Status {
 }
 
 // Server pairs one upstream DNS server address with the outbound source-address
-// used to dial it. A zero Source (SourceUnstated) is refused without opening a
-// socket.
+// and optional network-instance VRF device used to dial it. A zero Source
+// (SourceUnstated) is refused without opening a socket.
 type Server struct {
-	Address string
-	Source  network.SourceAddress
+	Address         string
+	Source          network.SourceAddress
+	NetworkInstance string
 }
 
 // Resolver provides DNS query services to Ze components.
@@ -196,8 +197,9 @@ func (r *Resolver) SetServerEntries(servers []Server) {
 	entries := make([]Server, len(servers))
 	for i, server := range servers {
 		entries[i] = Server{
-			Address: serverWithPort(server.Address),
-			Source:  server.Source,
+			Address:         serverWithPort(server.Address),
+			Source:          server.Source,
+			NetworkInstance: network.NormalizeDevice(server.NetworkInstance),
 		}
 	}
 	r.servers.Store(&entries)
@@ -602,7 +604,7 @@ func (r *Resolver) queryServer(ctx context.Context, server Server, name string, 
 	if err != nil {
 		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)}
 	}
-	conn, err := network.DialUDP("udp", server.Source, raddr)
+	conn, err := network.DialUDPInDevice("udp", server.Source, raddr, server.NetworkInstance)
 	if err != nil {
 		if errors.Is(err, network.ErrUnstatedSource) {
 			return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)

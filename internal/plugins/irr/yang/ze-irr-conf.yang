@@ -49,6 +49,15 @@ module ze-irr-conf {
                 }
             }
 
+            leaf network-instance {
+                type zt:network-instance-name;
+                default "default";
+                description "Network instance (VRF) used to reach the IRR whois server.
+                             Determines which instance owns source-address and which VRF
+                             outbound whois TCP connections bind to.";
+                ze:help "Network instance used to reach the IRR whois server.";
+            }
+
             leaf refresh-interval {
                 type uint32 {
                     range "0 | 60..86400";

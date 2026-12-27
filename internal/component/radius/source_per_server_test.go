@@ -87,8 +87,8 @@ func TestRADIUSSocketForEachSource(t *testing.T) {
 
 	client.mu.Lock()
 	sockCount := len(client.sockets)
-	sock1 := client.sockets[src1]
-	sockAuto := client.sockets[srcAuto]
+	sock1 := client.sockets[socketKey{source: src1}]
+	sockAuto := client.sockets[socketKey{source: srcAuto}]
 	client.mu.Unlock()
 	assert.Equal(t, 2, sockCount, "two distinct sources must open two sockets")
 	require.NotNil(t, sock1)

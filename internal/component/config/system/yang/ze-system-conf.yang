@@ -134,6 +134,15 @@ module ze-system-conf {
                 ze:help "Name server IP address.";
             }
 
+            leaf network-instance {
+                type zt:network-instance-name;
+                default "default";
+                description "Network instance (VRF) used to reach this DNS name server.
+                             Determines which instance owns source-address and which VRF
+                             DNS queries bind to.";
+                ze:help "Network instance used to reach this DNS name server.";
+            }
+
             uses zt:source-address;
         }
 

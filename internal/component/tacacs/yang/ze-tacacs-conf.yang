@@ -9,6 +9,10 @@ module ze-tacacs-conf {
 
     description "TACACS+ AAA configuration for Ze (RFC 8907)";
 
+    revision 2026-12-27 {
+        description "Add per-server network-instance leaf.";
+    }
+
     revision 2026-12-24 {
         description "Move source-address onto each TACACS+ server entry and make it mandatory.";
     }
@@ -93,6 +97,17 @@ module ze-tacacs-conf {
                 }
 
                 uses zt:source-address;
+
+                leaf network-instance {
+                    type zt:network-instance-name;
+                    default "default";
+                    description
+                        "The network instance whose VRF device connects to this
+                         TACACS+ server. When omitted or set to default, Ze
+                         uses the default network instance.";
+                    ze:help
+                        "Network instance used to reach this TACACS+ server.";
+                }
             }
 
             leaf timeout {

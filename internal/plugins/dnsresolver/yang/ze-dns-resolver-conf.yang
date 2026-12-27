@@ -116,6 +116,16 @@ module ze-dns-resolver-conf {
                         ze:help "Upstream resolver port";
                     }
 
+                    leaf network-instance {
+                        type zt:network-instance-name;
+                        default "default";
+                        description "Network instance (VRF) used to reach this upstream resolver.
+                            Determines which instance owns source-address, filters listener and
+                            source-listener matching, and binds forwarded UDP and TCP queries to
+                            that VRF.";
+                        ze:help "Network instance used to reach this upstream resolver.";
+                    }
+
                     uses zt:listener-source-address;
                 }
 

@@ -49,9 +49,10 @@ const (
 
 // listenerEndpoint is one configured listener.
 type listenerEndpoint struct {
-	Name string
-	IP   netip.Addr
-	Port uint16
+	Name            string
+	IP              netip.Addr
+	Port            uint16
+	NetworkInstance string
 }
 
 // upstream is one forward server, tried in configured order. Source holds the
@@ -59,10 +60,11 @@ type listenerEndpoint struct {
 // non-nil the entry stays in cfg.Forward so configured holds its class under
 // first-usable, but Ze never contacts it.
 type upstream struct {
-	IP        netip.Addr
-	Port      uint16
-	Source    network.SourceAddress
-	SourceErr error
+	IP              netip.Addr
+	Port            uint16
+	Source          network.SourceAddress
+	NetworkInstance string
+	SourceErr       error
 }
 
 // usable reports whether u carries a valid stated outbound source address.
@@ -223,7 +225,13 @@ func parseListener(name string, em map[string]any) (listenerEndpoint, error) {
 		"set service dns-resolver listener "+name+" port 53"); err != nil {
 		return listenerEndpoint{}, err
 	}
-	return listenerEndpoint{Name: name, IP: ip, Port: port}, nil
+	networkInstance, _ := asString(em, "network-instance")
+	return listenerEndpoint{
+		Name:            name,
+		IP:              ip,
+		Port:            port,
+		NetworkInstance: network.NormalizeDevice(networkInstance),
+	}, nil
 }
 
 // parseForward reads the forward server list in the order the operator wrote
@@ -252,7 +260,11 @@ func parseForward(r map[string]any, listeners []listenerEndpoint) ([]upstream, e
 	}
 	candidates := make([]config.ListenerCandidate, 0, len(listeners))
 	for _, l := range listeners {
-		candidates = append(candidates, config.ListenerCandidate{Name: l.Name, IP: l.IP.String()})
+		candidates = append(candidates, config.ListenerCandidate{
+			Name:            l.Name,
+			IP:              l.IP.String(),
+			NetworkInstance: l.NetworkInstance,
+		})
 	}
 	out := make([]upstream, 0, len(entries))
 	for _, entry := range entries {
@@ -293,8 +305,10 @@ func parseUpstream(entry configorder.Entry, candidates []config.ListenerCandidat
 	}
 	sourceAddr, _ := asString(entry.Map, "source-address")
 	sourceListener, _ := asString(entry.Map, "source-listener")
+	networkInstance, _ := asString(entry.Map, "network-instance")
+	u.NetworkInstance = network.NormalizeDevice(networkInstance)
 	cliPath := "service dns-resolver forward server " + entry.Key
-	src, srcErr := config.ResolveListenerSource(cliPath, sourceAddr, sourceListener, entry.Key, dnsResolverListenerSourceSpec, candidates)
+	src, srcErr := config.ResolveListenerSourceInInstance(cliPath, networkInstance, sourceAddr, sourceListener, entry.Key, dnsResolverListenerSourceSpec, candidates)
 	if srcErr != nil {
 		u.SourceErr = srcErr
 		// Keep the entry so configured holds its class at start (AC-23); verify refuses firstSourceErr.

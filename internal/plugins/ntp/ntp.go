@@ -34,6 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/network"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	ntpevents "github.com/ze-software/ze/internal/plugins/ntp/events"
@@ -73,11 +74,12 @@ var loggerPtr atomic.Pointer[slog.Logger]
 // Settimeofday. Matches the radiusAdminProbe seam convention in the radius
 // component. Production code leaves them at their real implementations.
 var (
-	ntpQueryFn     = queryServer
-	ntpQueryFromFn = queryServerFrom
-	setClockFn     = setClock
-	slewClockFn    = slewClock
-	setRTCFn       = setRTC
+	ntpQueryFn             = queryServer
+	ntpQueryFromFn         = queryServerFrom
+	ntpQueryFromInDeviceFn = queryServerFromContext
+	setClockFn             = setClock
+	slewClockFn            = slewClock
+	setRTCFn               = setRTC
 
 	// clientClock is the clock a new worker and the plugin's list of learned
 	// servers start with.
@@ -89,11 +91,23 @@ type ntpConfig struct {
 	Enabled         bool
 	Servers         []string
 	ServerSources   map[string]network.SourceAddress
+	ServerInstances map[string]string
 	ServerErrs      map[string]error
 	ServerNames     map[string]string
 	IntervalSec     int // sync interval in seconds (default 3600)
 	MaxStepSec      int // max accepted clock step in seconds; 0 means unlimited
 	SlewThresholdMs int // max offset in ms for slew (Adjtimex); 0 = always step
+}
+
+func normalizeNetworkInstance(raw string) string {
+	if raw == "" {
+		return ni.DefaultName
+	}
+	return raw
+}
+
+func (c ntpConfig) serverInstance(addr string) string {
+	return normalizeNetworkInstance(c.ServerInstances[addr])
 }
 
 // firstSourceErr returns the first configured server source-address error, if
@@ -177,10 +191,13 @@ type syncWorker struct {
 	stop        chan struct{}
 	stopOnce    sync.Once // requestStop closes stop once
 	done        chan struct{}
-	ready       <-chan struct{}   // closed on SDK OnStarted; nil in direct unit tests
-	state       stateClient       // daemon state RPC client (*sdk.Plugin); nil in unit tests without state
-	lookup      nameLookup        // Ze's own DNS client; nil in unit tests, which name servers no query reaches
-	routed      routeCheck        // hasRoute; a test that sets lookup sets it too
+	workerCtx   context.Context
+	workerStop  context.CancelFunc
+	ready       <-chan struct{} // closed on SDK OnStarted; nil in direct unit tests
+	state       stateClient     // daemon state RPC client (*sdk.Plugin); nil in unit tests without state
+	lookup      nameLookup      // Ze's own DNS client; nil in unit tests, which name servers no query reaches
+	routed      routeCheck      // hasRoute; a test that sets lookup sets it too
+	links       func() (map[string]int, error)
 	issues      *issuequeue.Queue // report-bus queue over *sdk.Plugin; nil in unit tests without publisher
 	eventBus    ze.EventBus       // for emitting clock-synced event
 	synced      atomic.Bool       // true after first successful NTP sync
@@ -193,6 +210,11 @@ type syncWorker struct {
 	peers       map[string]*serverState
 	rtcWarn     ntpWarningRun
 	persistWarn ntpWarningRun
+
+	vrfWake   chan struct{}
+	vrfTellMu sync.Mutex
+	vrfMu     sync.Mutex
+	vrf       map[string]*vrfFollowEntry
 }
 
 // lastErrorUnsynchronized is the last-error of a server whose reply carries
@@ -221,15 +243,19 @@ func serverUnsynchronized(resp *ntp.Response) bool {
 }
 
 func newSyncWorker(cfg ntpConfig, eb ze.EventBus) *syncWorker {
+	workerCtx, workerStop := context.WithCancel(context.Background())
 	return &syncWorker{
-		cfg:      cfg,
-		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
-		eventBus: eb,
-		clock:    clientClock,
-		session:  newClientSession(),
-		poll:     newPollSchedule(time.Duration(cfg.IntervalSec) * time.Second),
-		peers:    make(map[string]*serverState),
+		cfg:        cfg,
+		stop:       make(chan struct{}),
+		done:       make(chan struct{}),
+		workerCtx:  workerCtx,
+		workerStop: workerStop,
+		eventBus:   eb,
+		clock:      clientClock,
+		session:    newClientSession(),
+		poll:       newPollSchedule(time.Duration(cfg.IntervalSec) * time.Second),
+		peers:      make(map[string]*serverState),
+		vrfWake:    make(chan struct{}, 1),
 	}
 }
 
@@ -243,7 +269,12 @@ func (w *syncWorker) start() {
 // (stateCallTimeout), whichever it is in. It is safe to call more than once; the
 // caller MUST call stopAndWait afterwards to join the worker.
 func (w *syncWorker) requestStop() {
-	w.stopOnce.Do(func() { close(w.stop) })
+	w.stopOnce.Do(func() {
+		if w.workerStop != nil {
+			w.workerStop()
+		}
+		close(w.stop)
+	})
 }
 
 // stopAndWait signals the worker to stop and waits for completion. It MAY
@@ -281,6 +312,9 @@ func (w *syncWorker) run() {
 	if w.session.takeRestore() {
 		w.restoreSavedTime(logger)
 	}
+
+	stopFollow := w.startVRFFollower(logger)
+	defer stopFollow()
 
 	// An earlier worker can have asked a server a moment ago.
 	w.session.pace.spaceNextRound()
@@ -395,6 +429,9 @@ func (w *syncWorker) waitForRound() bool {
 			w.poll.restart()
 			w.session.pace.spaceNextRound()
 			return true
+		case <-w.vrfWake:
+			w.poll.restart()
+			return true
 		case <-w.stop:
 			return false
 		}
@@ -490,7 +527,15 @@ func (w *syncWorker) doSync(logger *slog.Logger) bool {
 		sent := w.clock.Now()
 
 		var resp *ntp.Response
-		if src, ok := w.cfg.ServerSources[addr]; ok && src.IsAddr() {
+		inst := w.cfg.serverInstance(addr)
+		if network.NormalizeDevice(inst) != "" {
+			src, ok := w.cfg.ServerSources[addr]
+			if !ok {
+				src = network.SourceAddressAuto()
+			}
+			queryCtx := w.vrfQueryContext(inst)
+			resp, err = ntpQueryFromInDeviceFn(queryCtx, target, src, inst)
+		} else if src, ok := w.cfg.ServerSources[addr]; ok && src.IsAddr() {
 			resp, err = ntpQueryFromFn(target, src)
 		} else {
 			resp, err = ntpQueryFn(target)
@@ -959,6 +1004,7 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 
 	if serverMap, ok := ntpMap["server"].(map[string]any); ok {
 		cfg.ServerSources = make(map[string]network.SourceAddress, len(serverMap))
+		cfg.ServerInstances = make(map[string]string, len(serverMap))
 		cfg.ServerErrs = make(map[string]error)
 		cfg.ServerNames = make(map[string]string, len(serverMap))
 		for _, name := range slices.Sorted(maps.Keys(serverMap)) {
@@ -976,6 +1022,8 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 			if err := validateServerAddress(addr); err != nil {
 				return cfg, fmt.Errorf("ntp config: server %q: %w", name, err)
 			}
+			rawNI, _ := sm["network-instance"].(string)
+			inst := normalizeNetworkInstance(rawNI)
 			rawSrc, _ := sm["source-address"].(string)
 			src, srcErr := parseNTPServerSource(name, addr, rawSrc)
 			// Two entries can name one address. Keep a usable source when present,
@@ -983,6 +1031,7 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 			if slices.Contains(cfg.Servers, addr) {
 				if _, hasValid := cfg.ServerSources[addr]; !hasValid && srcErr == nil {
 					cfg.ServerSources[addr] = src
+					cfg.ServerInstances[addr] = inst
 					delete(cfg.ServerErrs, addr)
 					cfg.ServerNames[addr] = name
 				}
@@ -990,6 +1039,7 @@ func parseNTPConfig(data string) (ntpConfig, error) {
 			}
 			cfg.Servers = append(cfg.Servers, addr)
 			cfg.ServerNames[addr] = name
+			cfg.ServerInstances[addr] = inst
 			if srcErr != nil {
 				cfg.ServerErrs[addr] = srcErr
 			} else {

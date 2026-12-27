@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -110,6 +111,8 @@ func ExtractConfig(tree *config.Tree) ExtractedConfig {
 			if v, ok := entry.Get("source-address"); ok {
 				srv.SourceAddress = v
 			}
+			niRaw, _ := entry.Get("network-instance")
+			srv.NetworkInstance = normalizeNetworkInstance(niRaw)
 			cfg.Servers = append(cfg.Servers, srv)
 		}
 
@@ -147,4 +150,11 @@ func ExtractConfig(tree *config.Tree) ExtractedConfig {
 	}
 
 	return cfg
+}
+
+func normalizeNetworkInstance(raw string) string {
+	if raw == "" {
+		return ni.DefaultName
+	}
+	return raw
 }

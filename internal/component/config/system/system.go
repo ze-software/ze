@@ -13,6 +13,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -355,12 +356,15 @@ func extractNameServers(sys *config.Tree) []NameServer {
 			continue
 		}
 		source := ""
+		networkInstance := ""
 		if entry.Value != nil {
 			source, _ = entry.Value.Get("source-address")
+			networkInstance, _ = entry.Value.Get("network-instance")
 		}
 		servers = append(servers, NameServer{
-			Address:       addr,
-			SourceAddress: source,
+			Address:         addr,
+			SourceAddress:   source,
+			NetworkInstance: network.NormalizeDevice(networkInstance),
 		})
 	}
 	if len(servers) == 0 {

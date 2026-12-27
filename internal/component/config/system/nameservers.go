@@ -10,8 +10,9 @@ import (
 
 // NameServer is one configured system name-server entry in user order.
 type NameServer struct {
-	Address       string
-	SourceAddress string
+	Address         string
+	SourceAddress   string
+	NetworkInstance string
 }
 
 // publishedNameServers holds the system { name-server } list of the

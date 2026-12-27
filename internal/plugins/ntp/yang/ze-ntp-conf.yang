@@ -8,6 +8,10 @@ module ze-ntp-conf {
 
     description "NTP client configuration for Ze";
 
+    revision 2026-12-27 {
+        description "Add per-server network-instance leaf.";
+    }
+
     revision 2026-12-24 {
         description "Require explicit outbound source-address on each NTP server entry.";
     }
@@ -84,6 +88,14 @@ hostname.";
                 }
 
                 uses zt:source-address;
+
+                leaf network-instance {
+                    type zt:network-instance-name;
+                    default "default";
+                    description "The network instance whose VRF device sends queries to this NTP
+server. When omitted or set to default, Ze uses the default network instance.";
+                    ze:help "Network instance used to reach this NTP server.";
+                }
             }
         }
     }

@@ -202,7 +202,7 @@ func upstreamDiagnostics(forward []upstream, timeout time.Duration) []rpc.Doctor
 			})
 			continue
 		}
-		err := probeUpstream(u.addrPort(), u.Source, timeout)
+		err := probeUpstreamInDevice(u.addrPort(), u.Source, u.NetworkInstance, timeout)
 		probed++
 		if err == nil {
 			answered = true
@@ -236,11 +236,8 @@ func upstreamDiagnostics(forward []upstream, timeout time.Duration) []rpc.Doctor
 	})
 }
 
-// probeUpstream sends the query the resolver itself would send for the
-// root NS RRset, over UDP through the resolver's own exchange bound to src,
-// and answers the error when no matching reply came back within timeout.
-func probeUpstream(up netip.AddrPort, src network.SourceAddress, timeout time.Duration) error {
+func probeUpstreamInDevice(up netip.AddrPort, src network.SourceAddress, device string, timeout time.Duration) error {
 	query := upstreamQuery(dns.Question{Name: ".", Qtype: dns.TypeNS, Qclass: dns.ClassINET}, dns.Id())
-	_, err := exchange(networkUDP, up, src, query, time.Now().Add(timeout))
+	_, err := exchangeInDevice(networkUDP, up, src, device, query, time.Now().Add(timeout))
 	return err
 }

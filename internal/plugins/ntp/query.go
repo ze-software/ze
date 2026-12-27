@@ -92,17 +92,38 @@ func steppedBetween(sent, replied time.Time) bool {
 // name up first (lookup.go).
 var errNotAnAddress = errors.New("BUG: ntp: a server name reached the query without a lookup")
 
+// watchedConn closes its underlying UDP socket as soon as its context cancels
+// (for example when a VRF device disappears mid-query), unblocking beevik/ntp
+// without waiting for the full query timeout.
+type watchedConn struct {
+	net.Conn
+	stop func() bool
+}
+
+func (c *watchedConn) Close() error {
+	if c.stop != nil {
+		c.stop()
+	}
+	return c.Conn.Close()
+}
+
 // queryServer asks one server for the time using auto source selection. It
 // takes an address, with or without a port, and refuses a name so syncWorker
 // resolves through addressOf first.
 func queryServer(address string) (*ntp.Response, error) {
-	return queryServerFrom(address, network.SourceAddressAuto())
+	return queryServerFromContext(context.Background(), address, network.SourceAddressAuto(), "")
 }
 
 // queryServerFrom asks one server for the time from src. It takes an address,
 // with or without a port, and refuses a name or an unstated/unresolved source
 // before opening any socket.
 func queryServerFrom(address string, src network.SourceAddress) (*ntp.Response, error) {
+	return queryServerFromContext(context.Background(), address, src, "")
+}
+
+// queryServerFromContext asks one server for the time from src inside instance,
+// closing any in-flight UDP socket when ctx cancels.
+func queryServerFromContext(ctx context.Context, address string, src network.SourceAddress, instance string) (*ntp.Response, error) {
 	if !src.IsStated() {
 		return nil, network.ErrUnstatedSource
 	}
@@ -113,7 +134,7 @@ func queryServerFrom(address string, src network.SourceAddress) (*ntp.Response, 
 	if _, err := netip.ParseAddr(host); err != nil {
 		return nil, errNotAnAddress
 	}
-	return queryWithinFrom(address, src, queryPartTimeout)
+	return queryWithinFromContext(ctx, address, src, instance, queryPartTimeout)
 }
 
 // queryWithin asks one server for the time using auto source selection.
@@ -124,7 +145,7 @@ func queryServerFrom(address string, src network.SourceAddress) (*ntp.Response, 
 // prefers IPv4: a host can have an IPv6 route that leads nowhere, and a UDP
 // socket does not show that when it opens.
 func queryWithin(address string, partTimeout time.Duration) (*ntp.Response, error) {
-	return queryWithinFrom(address, network.SourceAddressAuto(), partTimeout)
+	return queryWithinFromContext(context.Background(), address, network.SourceAddressAuto(), "", partTimeout)
 }
 
 // queryWithinFrom asks one server for the time bound to src. SourceUnstated
@@ -132,6 +153,13 @@ func queryWithin(address string, partTimeout time.Duration) (*ntp.Response, erro
 // name. Hostname targets resolve exclusively through network.DialUDPContext
 // (IPv4 first, constrained to src's family when concrete).
 func queryWithinFrom(address string, src network.SourceAddress, partTimeout time.Duration) (*ntp.Response, error) {
+	return queryWithinFromContext(context.Background(), address, src, "", partTimeout)
+}
+
+// queryWithinFromContext asks one server for the time bound to src inside
+// instance, resolving hostnames through network.DialUDPContextInDevice and
+// dropping the in-flight socket if ctx cancels.
+func queryWithinFromContext(ctx context.Context, address string, src network.SourceAddress, instance string, partTimeout time.Duration) (*ntp.Response, error) {
 	if !src.IsStated() {
 		return nil, network.ErrUnstatedSource
 	}
@@ -147,9 +175,17 @@ func queryWithinFrom(address string, src network.SourceAddress, partTimeout time
 		// RFC 5905 Section 7.4: the times of a kiss-o'-death are discarded unread.
 		Extensions: []ntp.Extension{kissTimes{}},
 		Dialer: func(_, remoteAddress string) (net.Conn, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), partTimeout)
+			dialCtx, cancel := context.WithTimeout(ctx, partTimeout)
 			defer cancel()
-			return network.DialUDPContext(ctx, "udp", src, remoteAddress)
+			conn, err := network.DialUDPContextInDevice(dialCtx, "udp", src, remoteAddress, instance)
+			if err != nil {
+				return nil, err
+			}
+			stopWatch := context.AfterFunc(ctx, func() {
+				//nolint:errcheck // best-effort unblock on context/VRF device cancellation
+				_ = conn.Close()
+			})
+			return &watchedConn{Conn: conn, stop: stopWatch}, nil
 		},
 	})
 }

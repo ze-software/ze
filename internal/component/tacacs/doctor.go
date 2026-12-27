@@ -39,10 +39,20 @@ const codeDoctorServiceNotStarted = "doctor-service-not-started"
 // tacacsTCPReachable is the probe checkTACACSServers runs. It dials from the
 // server's parsed source-address using the shared network.RealDialer. It is a
 // variable so a test can stand in an unreachable server; nothing else assigns it.
-var tacacsTCPReachable = defaultTACACSTCPReachable
+var (
+	tacacsTCPReachable         = defaultTACACSTCPReachable
+	tacacsTCPReachableInDevice = defaultTACACSTCPReachableInDevice
+)
 
 func defaultTACACSTCPReachable(addr string, src network.SourceAddress, timeout time.Duration) bool {
-	dialer := &network.RealDialer{Timeout: timeout}
+	return defaultTACACSTCPReachableInDevice(addr, src, "", timeout)
+}
+
+func defaultTACACSTCPReachableInDevice(addr string, src network.SourceAddress, instance string, timeout time.Duration) bool {
+	dialer := &network.RealDialer{
+		Timeout: timeout,
+		Device:  network.NormalizeDevice(instance),
+	}
 	// refuse-by-default: guards checkTACACSServers -- an unbindable source-address cannot open a probe socket, so reachability is false.
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return false
@@ -133,7 +143,13 @@ func checkTACACSServers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 			continue
 		}
 		probed = true
-		if tacacsTCPReachable(server.Address, src, timeout) {
+		var reachable bool
+		if network.NormalizeDevice(server.NetworkInstance) == "" {
+			reachable = tacacsTCPReachable(server.Address, src, timeout)
+		} else {
+			reachable = tacacsTCPReachableInDevice(server.Address, src, server.NetworkInstance, timeout)
+		}
+		if reachable {
 			return diagnostics
 		}
 	}
