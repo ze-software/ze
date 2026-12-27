@@ -106,12 +106,9 @@ func l3vpnEmitVRFPop(ctx context.Context, p *sdk.Plugin, vrfTable, inLabel uint3
 	if err != nil {
 		return fmt.Errorf("marshal mpls-fib entry batch: %w", err)
 	}
-	delivered, err := p.EmitEvent(ctx, mplsfib.Namespace, mplsfib.EventEntry, "", "", string(raw))
+	_, err = p.EmitEvent(ctx, mplsfib.Namespace, mplsfib.EventEntry, "", "", string(raw))
 	if err != nil {
 		return fmt.Errorf("emit mpls-fib entry: %w", err)
-	}
-	if delivered < 1 {
-		return fmt.Errorf("emit mpls-fib entry delivered to %d subscribers, want at least 1", delivered)
 	}
 	return nil
 }

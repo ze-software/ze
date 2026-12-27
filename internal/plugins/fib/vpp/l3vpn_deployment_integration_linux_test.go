@@ -223,14 +223,14 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	assert.Contains(t, fib4Table0, "ipv4-VRF:0,")
 	assert.NotContains(t, fib4Table0, "10.10.10.0/24")
 	fib4Table1000 := vppctl("show", "ip", "fib", "table", "1000")
-	assert.Contains(t, fib4Table1000, "ipv4-VRF:1000,")
+	assert.Contains(t, fib4Table1000, "vrf-1000,")
 	assert.Contains(t, fib4Table1000, "10.10.10.0/24")
 
 	fib6Table0 := vppctl("show", "ip6", "fib", "table", "0")
 	assert.Contains(t, fib6Table0, "ipv6-VRF:0,")
 	assert.NotContains(t, fib6Table0, "2001:db8:10::/64")
 	fib6Table1000 := vppctl("show", "ip6", "fib", "table", "1000")
-	assert.Contains(t, fib6Table1000, "ipv6-VRF:1000,")
+	assert.Contains(t, fib6Table1000, "vrf-1000,")
 	assert.Contains(t, fib6Table1000, "2001:db8:10::/64")
 
 	// Install VPP VRF DEAG OpPop for IPv4 (80000) and IPv6 (80001) through
@@ -342,6 +342,8 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	}
 	assert.True(t, foundPush, "multi-label VRF push missing from dumpPushForwarding")
 
+	t.Logf("show ip fib table 1000 10.20.20.0/24:\n%s", vppctl("show", "ip", "fib", "table", "1000", "10.20.20.0/24"))
+	t.Logf("show ip fib table 0 192.0.2.2:\n%s", vppctl("show", "ip", "fib", "table", "0", "192.0.2.2"))
 	pushPayload := []byte("ze-l3vpn-push")
 	pushFrame := buildEtherIPv4Frame(t, vppL3VPNVRFMAC, vppL3VPNCEMAC,
 		netip.MustParseAddr("10.10.10.2"), netip.MustParseAddr("10.20.20.5"), pushPayload)
@@ -446,6 +448,11 @@ func runVPPPGRoundTrip(
 	vppctl("packet-generator", "new", "{", "name", name, "node", "ethernet-input", "interface", inPG, "pcap", inContainer, "limit", "1", "}")
 	defer vppctl("packet-generator", "delete", name)
 	vppctl("packet-generator", "enable-stream", name)
+	defer func() {
+		if t.Failed() {
+			t.Logf("show trace (%s) on failure:\n%s", name, vppctl("show", "trace"))
+		}
+	}()
 
 	pollVPPL3VPN(t, "packet-generator "+name+" generated 1", func() bool {
 		out := vppctl("show", "packet-generator")
