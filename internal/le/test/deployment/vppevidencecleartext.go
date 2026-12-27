@@ -56,6 +56,15 @@ const (
 	vppCleartextInterfaceMAC = "02:fe:00:00:45:01"
 	vppCleartextAddress      = vppcleartext.Host + "/24"
 	vppCleartextProbeTest    = "^TestVPPRealCleartextProbe$"
+	vppReadbackProbeTest     = "^TestVPPRealReadbackProbe$"
+	vppIPsecAPISocketEnv     = "ZE_VPP_IPSEC_API_SOCKET"
+	vppIPsecInterfaceEnv     = "ZE_VPP_IPSEC_INTERFACE"
+	vppIPsecSPDIDEnv         = "ZE_VPP_IPSEC_SPD_ID"
+	vppIPsecSA1PacketsEnv    = "ZE_VPP_IPSEC_SA1_PACKETS"
+	vppIPsecSA1BytesEnv      = "ZE_VPP_IPSEC_SA1_BYTES"
+	vppIPsecSA2PacketsEnv    = "ZE_VPP_IPSEC_SA2_PACKETS"
+	vppIPsecSA2BytesEnv      = "ZE_VPP_IPSEC_SA2_BYTES"
+	vppIPsecAPISocketPath    = "/run/vpp/api.sock"
 	// vppCleartextESPSPI is an SPI no installed SA holds, so an ESP or AH frame
 	// carrying it can only be judged by the DISCARD and BYPASS entries.
 	vppCleartextESPSPI = 0x0000beef
@@ -86,6 +95,7 @@ const (
 	vppSACounterUnchangedReason    = "on non-matching frame"
 	vppShowIPsecSACmd              = "show ipsec sa"
 	vppCleartextInstallCheck       = "probe-install"
+	vppCleartextReadbackCheck      = "probe-readback"
 	vppCheckESPUnmatched           = "probe-esp-unmatched"
 	vppCheckESPUDP4500Unmatched    = "probe-esp-udp4500-unmatched"
 	vppSA1Prefix                   = "SA #1: "
@@ -448,8 +458,8 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 	var tb textbuf.Buffer
 	probe := tb.Str("/src/").Str(filepath.ToSlash(vppIPsecProbeRel(v.Goarch))).String()
 	output, ok := v.containerTextWith(container, []interoplab.EnvironmentVariable{
-		{Name: "ZE_VPP_IPSEC_API_SOCKET", Value: "/run/vpp/api.sock"},
-		{Name: "ZE_VPP_IPSEC_INTERFACE", Value: vppCleartextInterface},
+		{Name: vppIPsecAPISocketEnv, Value: vppIPsecAPISocketPath},
+		{Name: vppIPsecInterfaceEnv, Value: vppCleartextInterface},
 	}, probe, "-test.run", vppCleartextProbeTest, "-test.v")
 	// refuse-by-default: guards runIPsec -- a non-zero probe exit is reported as a failed VPPCheck rather than an operating error.
 	if !ok {
@@ -519,7 +529,7 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 	allFrames = append(allFrames, vppDualFormProbeFrames...)
 	allFrames = append(allFrames, vppAC10ProbeFrames...)
 
-	checks := make([]VPPCheck, 0, 1+len(allFrames))
+	checks := make([]VPPCheck, 0, 2+len(allFrames))
 	checks = append(checks, passVPPCheck(vppCleartextInstallCheck,
 		tbDetail("real VPP holds SPD ", spdID, " bound to named WAN ", vppCleartextInterface,
 			" (sw_if_index ", strconv.Itoa(gotIndex),
@@ -581,7 +591,54 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 		return nil, err
 	}
 	checks[0].Evidence = tailLines(spd)
+	checks = append(checks, v.runReadbackProbe(container, probe, spdID, sa1Before, sa2Before))
 	return checks, nil
+}
+
+// runReadbackProbe runs TestVPPRealReadbackProbe against the same live VPP
+// container after real ESP decryption has incremented /net/ipsec/sa counters,
+// verifying vppBackend.ListSAs and ListPolicies against vppctl show ipsec sa
+// and foreign SPD/SA state.
+func (v *VPP) runReadbackProbe(container, probe, spdID string, sa1, sa2 vppSACounters) VPPCheck {
+	var tb textbuf.Buffer
+	output, ok := v.containerTextWith(container, []interoplab.EnvironmentVariable{
+		{Name: vppIPsecAPISocketEnv, Value: vppIPsecAPISocketPath},
+		{Name: vppIPsecInterfaceEnv, Value: vppCleartextInterface},
+		{Name: vppIPsecSPDIDEnv, Value: spdID},
+		{Name: vppIPsecSA1PacketsEnv, Value: tb.Reset().Uint(sa1.Packets).String()},
+		{Name: vppIPsecSA1BytesEnv, Value: tb.Reset().Uint(sa1.Bytes).String()},
+		{Name: vppIPsecSA2PacketsEnv, Value: tb.Reset().Uint(sa2.Packets).String()},
+		{Name: vppIPsecSA2BytesEnv, Value: tb.Reset().Uint(sa2.Bytes).String()},
+	}, probe, "-test.run", vppReadbackProbeTest, "-test.v")
+	if !ok {
+		return failVPPCheck(vppCleartextReadbackCheck,
+			"the IKE dataplane backend failed live VPP SAD/SPD readback verification", output, nil)
+	}
+	summary, err := parseReadbackProbe(output)
+	if err != nil {
+		return failVPPCheck(vppCleartextReadbackCheck, err.Error(), output, nil)
+	}
+	return passVPPCheck(vppCleartextReadbackCheck,
+		tbDetail("real VPP SAD/SPD readback and /net/ipsec/sa stats verified: ", summary), summary)
+}
+
+// parseReadbackProbe extracts the concise readback-ok summary line printed by
+// TestVPPRealReadbackProbe and refuses a skipped or silent test run.
+func parseReadbackProbe(output string) (string, error) {
+	if strings.Contains(output, "SKIP") {
+		return "", errors.New("the readback probe skipped; it must verify live VPP SAD/SPD state")
+	}
+	for line := range strings.SplitSeq(output, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimSpace(line), vppcleartext.ReportPrefix)
+		if !found {
+			continue
+		}
+		summary := strings.TrimSpace(rest)
+		if strings.HasPrefix(summary, "readback-ok ") {
+			return summary, nil
+		}
+	}
+	return "", errors.New(tbDetail("the readback probe reported no readback-ok line: ", output))
 }
 
 // readVPPSACounters queries `show ipsec sa <saIndex>` and parses its per-SA
