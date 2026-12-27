@@ -7,7 +7,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"sync"
 	"testing"
@@ -200,7 +202,9 @@ func TestWebServerSameAddressAcrossInstancesAndReconfigure(t *testing.T) {
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer shutCancel()
 		assert.NoError(t, srv.Shutdown(shutCtx))
-		<-serveDone
+		if serveErr := <-serveDone; serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			t.Errorf("ListenAndServe: %v", serveErr)
+		}
 	})
 
 	// AC-2: Bind the exact same ip:port in both default and mgmt simultaneously.

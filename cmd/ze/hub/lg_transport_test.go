@@ -17,7 +17,9 @@ import (
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/selfcert"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // lgEntriesTree builds a config whose looking-glass block holds the given
@@ -143,7 +145,9 @@ func TestResolveLGListeners(t *testing.T) {
 
 		listeners, err = resolveLGListeners(nil)
 		require.NoError(t, err)
-		require.Equal(t, []lgListener{{addr: lgDefaultListen, tls: zeconfig.LGServerTLSInherited}}, listeners,
+		wantDefault, epErr := vrfnet.NewEndpoint(networkinstance.DefaultScope(), lgDefaultListen)
+		require.NoError(t, epErr)
+		require.Equal(t, []lgListener{{addr: lgDefaultListen, endpoint: wantDefault, tls: zeconfig.LGServerTLSInherited}}, listeners,
 			"with no block the default endpoint takes the default protocol")
 	})
 
@@ -153,7 +157,9 @@ func TestResolveLGListeners(t *testing.T) {
 
 		listeners, err := resolveLGListeners(lgEntriesTree(map[string]any{"enabled": "true"}, servers))
 		require.NoError(t, err)
-		require.Equal(t, []lgListener{{addr: "127.0.0.1:3080", tls: zeconfig.LGServerTLSInherited}}, listeners,
+		wantEnv, epErr := vrfnet.NewEndpoint(networkinstance.DefaultScope(), "127.0.0.1:3080")
+		require.NoError(t, epErr)
+		require.Equal(t, []lgListener{{addr: "127.0.0.1:3080", endpoint: wantEnv, tls: zeconfig.LGServerTLSInherited}}, listeners,
 			"an address from the environment has no server entry, so no tls leaf")
 	})
 }
