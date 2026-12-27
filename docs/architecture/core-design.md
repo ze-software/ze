@@ -1742,9 +1742,23 @@ Egress filters write `AttrOp` entries via `mods.Op(code, action, buf)`:
 | Field | Type | Purpose |
 |-------|------|---------|
 | Code | uint8 | Attribute type code (e.g., 35 for OTC) |
-| Action | uint8 | `AttrModSet`, `AttrModAdd`, `AttrModRemove`, `AttrModPrepend` |
+| Action | uint8 | `AttrModSet`, `AttrModAdd`, `AttrModRemove`, `AttrModPrepend`, `AttrModSuppress`, `AttrModReplaceNLRI`, `AttrModAttach` |
 | Buf | []byte | Pre-built wire bytes of the VALUE |
 
+`AttrModAttach` is for a value a protocol obliges Ze to send in a list
+attribute: a Set or a Suppress on the same code does not drop it, and a value
+the result already holds is not written twice. An `AttrModAdd` is dropped by
+both. The action is declared only: no producer records it, and the community
+handler does not read it yet.
+
+`filterapi` also holds the set of standard communities that a protocol forbids
+removing from a route. The plugin that owns the protocol registers each one from
+its `init()` with `RegisterPreservedCommunity`, and `bgp-gr` registers
+LLGR_STALE (RFC 9494 Section 4.3). The set is filled but not read yet:
+`bgp-filter-community` still names LLGR_STALE itself.
+
+<!-- source: internal/component/bgp/filterapi/filterapi.go -- AttrModAttach, RegisterPreservedCommunity, IsPreservedCommunity, HasPreservedCommunities -->
+<!-- source: internal/component/bgp/plugins/gr/register.go -- init -->
 <!-- source: internal/component/bgp/filterapi/filterapi.go -- ModAccumulator.Reset, ModAccumulator.Op -->
 <!-- source: internal/component/bgp/reactor/forward_modify_failure.go -- modifyFailure, recordModifyFailure, modifyFailureLogInterval -->
 <!-- source: internal/component/bgp/reactor/forward_validation.go -- forwardUpdateCore hoisted accumulator and per-destination Reset -->

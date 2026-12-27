@@ -2,7 +2,9 @@ package gr
 
 import (
 	"bytes"
+	"encoding/binary"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	gryang "github.com/ze-software/ze/internal/component/bgp/plugins/gr/yang"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
@@ -92,6 +94,12 @@ func init() {
 	registerGRDoctorCodes()
 	policyview.MustRegisterMetadata(fieldStale, policyview.MetadataOctet)
 	resolveLLGRReaders()
+
+	// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when
+	// the route is further advertised."
+	var llgrStaleWire [4]byte
+	binary.BigEndian.PutUint32(llgrStaleWire[:], uint32(attribute.CommunityLLGRStale))
+	filterapi.RegisterPreservedCommunity(llgrStaleWire)
 
 	// Register LLGR well-known community names (RFC 9494).
 	for _, c := range []struct {

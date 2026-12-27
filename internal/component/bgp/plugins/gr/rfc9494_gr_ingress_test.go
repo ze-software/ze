@@ -134,6 +134,21 @@ func TestPayloadCarriesLLGRStale_MalformedPayload(t *testing.T) {
 	assert.False(t, payloadCarriesLLGRStale([]byte{0x00, 0x00, 0x00, 0x30, 0xc0}))
 }
 
+// TestGRInitRegistersLLGRStalePreserved verifies this plugin's init() registered
+// LLGR_STALE, and no other well-known community, as one that must stay on a
+// route.
+//
+// VALIDATES: AC-1: linking bgp-gr is what fills the preserved set, so the code
+// that edits communities needs no LLGR constant.
+// PREVENTS: the registration being dropped from init(), and NO_EXPORT or
+// NO_LLGR becoming communities an operator cannot remove.
+func TestGRInitRegistersLLGRStalePreserved(t *testing.T) {
+	assert.True(t, filterapi.HasPreservedCommunities())
+	assert.True(t, filterapi.IsPreservedCommunity(ingressLLGRStale), "LLGR_STALE")
+	assert.False(t, filterapi.IsPreservedCommunity(ingressNoExport), "NO_EXPORT")
+	assert.False(t, filterapi.IsPreservedCommunity([4]byte{0xff, 0xff, 0x00, 0x07}), "NO_LLGR")
+}
+
 // BenchmarkLLGRIngressFilter measures the step on the receive path for the three
 // shapes a route takes: a session that did not advertise LLGR (the flag test
 // alone), an LLGR session's route without LLGR_STALE (one attribute walk), and an

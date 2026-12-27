@@ -64,6 +64,67 @@ func TestRSForwardingSnapshotRestore(t *testing.T) {
 	}
 }
 
+// --- Preserved community tests ---
+
+// VALIDATES: AC-1 -- a registered community is answered as preserved and no
+// other one is, and Snapshot, Restore and ResetForTest carry the set, so a
+// registration made after a snapshot is gone once that snapshot is restored.
+// PREVENTS: a community no owner registered becoming one an operator cannot
+// remove, and a test's registration leaking into the next test.
+func TestPreservedCommunityRegistrySnapshotRestore(t *testing.T) {
+	outer := Snapshot()
+	defer Restore(outer)
+
+	first := [4]byte{0xFF, 0xFF, 0x00, 0x06}
+	second := [4]byte{0xFD, 0xE8, 0x00, 0xC8}
+
+	ResetForTest()
+	if HasPreservedCommunities() {
+		t.Fatal("HasPreservedCommunities() = true after ResetForTest, want false")
+	}
+	if IsPreservedCommunity(first) {
+		t.Fatalf("IsPreservedCommunity(%x) = true with nothing registered, want false", first)
+	}
+
+	RegisterPreservedCommunity(first)
+	RegisterPreservedCommunity(first) // A set: the repeat changes nothing.
+	if !HasPreservedCommunities() {
+		t.Fatal("HasPreservedCommunities() = false after a registration, want true")
+	}
+	if !IsPreservedCommunity(first) {
+		t.Fatalf("IsPreservedCommunity(%x) = false after its registration, want true", first)
+	}
+	if IsPreservedCommunity(second) {
+		t.Fatalf("IsPreservedCommunity(%x) = true, but only %x is registered", second, first)
+	}
+
+	firstOnly := Snapshot()
+	RegisterPreservedCommunity(second)
+	if !IsPreservedCommunity(first) {
+		t.Fatalf("registering %x dropped %x", second, first)
+	}
+	if !IsPreservedCommunity(second) {
+		t.Fatalf("IsPreservedCommunity(%x) = false after its registration, want true", second)
+	}
+
+	Restore(firstOnly)
+	if !IsPreservedCommunity(first) {
+		t.Fatalf("Restore lost %x, which the snapshot held", first)
+	}
+	if IsPreservedCommunity(second) {
+		t.Fatalf("Restore kept %x, registered after the snapshot", second)
+	}
+
+	ResetForTest()
+	if HasPreservedCommunities() {
+		t.Fatal("HasPreservedCommunities() = true after ResetForTest, want false")
+	}
+	Restore(firstOnly)
+	if !IsPreservedCommunity(first) {
+		t.Fatalf("Restore after ResetForTest did not bring %x back", first)
+	}
+}
+
 // --- ModAccumulator tests ---
 
 // VALIDATES: AC-5 — ModAccumulator.Len() returns 0 when empty, no allocation.

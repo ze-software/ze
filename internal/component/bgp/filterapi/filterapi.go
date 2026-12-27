@@ -12,7 +12,9 @@
 // peer's policy chain, reached through filter-update on both transports.
 // It also carries plugin-owned
 // reactor capabilities that follow the same init()-time registration model,
-// such as route-server (RS) fast-path forwarding (EnableRSForwarding). It is
+// such as route-server (RS) fast-path forwarding (EnableRSForwarding), and the
+// standard communities a protocol forbids removing from a route
+// (RegisterPreservedCommunity). It is
 // a near-leaf package (stdlib, core leaves, and the protocol-neutral policy
 // library whose chain types Policy compiles; that library imports nothing
 // under internal/component/bgp) so filter plugins, the reactor, and protocol
@@ -28,7 +30,9 @@ package filterapi
 import (
 	"maps"
 	"net/netip"
+	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -404,6 +408,14 @@ const (
 	// and 4), keeping AFI, SAFI and the next hop. An empty Buf removes the
 	// attribute: an MP_REACH_NLRI announcing nothing is never written.
 	AttrModReplaceNLRI
+	// AttrModAttach puts every value of Buf in a list attribute whatever the
+	// other operations on that code do: a Set or a Suppress, before it or after
+	// it, does not drop the value, and a value the result already holds is not
+	// written twice. It is for a value a protocol obliges Ze to send. AttrModAdd
+	// is an operator's or a filter's edit, which a Set or a Suppress drops.
+	// LastSetOrSuppress does not report an Attach, so the handler of a list
+	// attribute MUST read it itself.
+	AttrModAttach
 )
 
 // LastSetOrSuppress returns the index of the last AttrModSet or AttrModSuppress
@@ -462,7 +474,7 @@ const (
 // to the registered handler during the progressive build.
 type AttrOp struct {
 	Code   uint8  // Attribute type code (e.g., 35 for OTC, 8 for COMMUNITY)
-	Action uint8  // AttrModSet, AttrModAdd, AttrModRemove, AttrModPrepend
+	Action uint8  // One of the AttrMod* action constants
 	Buf    []byte // Pre-built wire bytes of the VALUE (handler writes the header)
 
 	// GenIdx names this operation's generator: 0 for none, otherwise the
@@ -572,7 +584,50 @@ var (
 	// the rs plugin (delete-the-folder) leaves the reactor fast path inert.
 	// Set at init() time by the rs plugin, read once at reactor construction.
 	rsForwarding bool
+
+	// preservedCommunities is the set of standard communities (RFC 1997) that a
+	// protocol forbids removing from a route, each a 4-octet wire value. It is
+	// nil until an owner registers one. The slice it points to is never written
+	// after it is published: a registration, under mu, publishes a new one. So
+	// a forwarding goroutine, which asks once per community value, reads it
+	// without a lock, and a PipelineSnapshot holds the pointer itself.
+	preservedCommunities atomic.Pointer[[][4]byte]
 )
+
+// RegisterPreservedCommunity records a standard community, in wire form, that a
+// protocol forbids removing from a route. The plugin that owns the protocol
+// calls it, so the code that edits communities names none. A second
+// registration of one value changes nothing. Must be called from init()
+// functions only.
+func RegisterPreservedCommunity(community [4]byte) {
+	mu.Lock()
+	defer mu.Unlock()
+	var registered [][4]byte
+	if set := preservedCommunities.Load(); set != nil {
+		registered = *set
+	}
+	if slices.Contains(registered, community) {
+		return
+	}
+	next := make([][4]byte, 0, len(registered)+1)
+	next = append(next, registered...)
+	next = append(next, community)
+	preservedCommunities.Store(&next)
+}
+
+// IsPreservedCommunity reports whether an owner registered this standard
+// community, in wire form, as one that must stay on a route that carries it.
+// It takes no lock and allocates nothing. Safe for concurrent use.
+func IsPreservedCommunity(community [4]byte) bool {
+	set := preservedCommunities.Load()
+	return set != nil && slices.Contains(*set, community)
+}
+
+// HasPreservedCommunities reports whether any owner registered a community, so
+// a caller can skip its scan of a route when none did. Safe for concurrent use.
+func HasPreservedCommunities() bool {
+	return preservedCommunities.Load() != nil
+}
 
 // EnableRSForwarding activates the reactor's route-server fast-path forwarding
 // capability. The rs plugin calls it from init() so that removing the plugin
@@ -649,8 +704,9 @@ func AttrModHandlers() map[uint8]AttrModHandler {
 
 // PipelineSnapshot holds a copy of the filter pipeline state for test save/restore.
 type PipelineSnapshot struct {
-	attrModHandlers map[uint8]AttrModHandler
-	rsForwarding    bool
+	attrModHandlers      map[uint8]AttrModHandler
+	rsForwarding         bool
+	preservedCommunities *[][4]byte
 }
 
 // Snapshot returns a copy of the current pipeline state. Only for use in tests.
@@ -661,7 +717,11 @@ func Snapshot() PipelineSnapshot {
 
 	ah := make(map[uint8]AttrModHandler, len(attrModHandlers))
 	maps.Copy(ah, attrModHandlers)
-	return PipelineSnapshot{attrModHandlers: ah, rsForwarding: rsForwarding}
+	return PipelineSnapshot{
+		attrModHandlers:      ah,
+		rsForwarding:         rsForwarding,
+		preservedCommunities: preservedCommunities.Load(),
+	}
 }
 
 // Restore replaces the pipeline state with a previously saved snapshot.
@@ -671,13 +731,16 @@ func Restore(snap PipelineSnapshot) {
 	defer mu.Unlock()
 	attrModHandlers = snap.attrModHandlers
 	rsForwarding = snap.rsForwarding
+	preservedCommunities.Store(snap.preservedCommunities)
 }
 
-// ResetForTest clears the registered attr mod handlers and the
-// RS-forwarding capability flag. Only for use in tests, paired with Snapshot/Restore.
+// ResetForTest clears the registered attr mod handlers, the RS-forwarding
+// capability flag and the preserved communities. Only for use in tests, paired
+// with Snapshot/Restore.
 func ResetForTest() {
 	mu.Lock()
 	defer mu.Unlock()
 	attrModHandlers = make(map[uint8]AttrModHandler)
 	rsForwarding = false
+	preservedCommunities.Store(nil)
 }
