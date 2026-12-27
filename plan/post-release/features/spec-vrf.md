@@ -8,7 +8,7 @@
 | Release reason | Full VRF isolation is not yet offered; the August correction refuses the formerly silent schema-only leaf, so that old defect is not deferred again. |
 | Depends | spec-vrf-2-route-tables (closed), spec-bgp-netns |
 | Phase | 3 |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-27 |
 
 ## Post-Compaction Recovery
 
@@ -263,3 +263,24 @@ Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `rout
 - [ ] Full `/ze-spec` DESIGN completed (including `## Design documents` verdicts) before promotion to `ready`
 - [ ] Linux integration (`option=needs-linux`) and VPP functional tests pass
 - [ ] `ze-platform-vet` (`_other.go` counterparts) and `ze-iface-resolution-check` pass
+
+## Disposition
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-27 |
+| Checked at | `45baf110e6` |
+| Verdict | REWORK |
+
+All Linux kernel Phase 3 deliverables and `spec-bgp-netns` prerequisites have landed on `main` across closed sibling specs: Linux `netlink.Vrf` enslavement and `unimplemented-vrf` deletion (`e2204e092f`, `spec-vrf-3-linux-instances`), name/table validation (`e73002e508`, `211ef27576`), the unified Linux `ip rule` layout and MPLS/policyroute/routingtable priority bands (`6164d8af51`, `e2204e092f`, `66bd93ea82`), `l3mdev` socket isolation sysctls and unreachable defaults (`e2204e092f`), `deploy/kernel/runtime/` `CONFIG_NET_VRF` / `CONFIG_NET_L3_MASTER_DEV` / `CONFIG_NF_CONNTRACK_ZONES` (`c9a509056f`), Linux kernel `cross-connect` (`veth`) (`e2204e092f`), `internal/core/vrfnet/` (`2f9882bed7`, `97971d0290`, `3bff0ad888`), Phase 3..7 firewall/unowned-feature/permanent-default refusals (`71d912f619`, `af68981198`, `4cdc60b8e6`, `4002691029`), IPv6 RA / PPPoE table-aware default routes (`e2204e092f`), `show network instance` Linux row reporting (`211ef27576`), `fib-vpp` per-table routing and `fibSourcePriority = 0x10` (`33b011ea60`, `fe0ba4c4f3`), and `HostSideBackend` (`4038172668`, `spec-bgp-netns`).
+
+What remains is the VPP Phase 3 scope plus lifting VPP named-instance refusals:
+1. VPP IPv4+IPv6 table lifecycle, `sw_interface_set_table` ordering, live address-preserving rebind, teardown order, and reconnect reconciliation (`internal/plugins/iface/vpp/`) — AC-8.
+2. VPP FIB readback table mapping (`ListKernelRoutes`, `RouteLookup`, `AddressIsLocal`) replacing `refuseNamedInstance` (`internal/plugins/iface/vpp/fib.go`, `fib_instance.go`) — AC-14.
+3. VPP tunnel/WireGuard overlay-vs-underlay table separation and `wireguard fwmark` refusal (`ze-iface-conf.yang`, `internal/plugins/iface/vpp/{wireguard,tunnel,vxlan}.go`) — AC-7 (VPP half).
+4. LCP TAP host-side Linux VRF mirroring and enslavement when `vpp.lcp.enabled && vpp.lcp.netns == ""` and `fib kernel` are active (`internal/component/iface/host_side_apply.go`, `internal/plugins/iface/vpp/{host_side,lcp}.go`) plus VPP `networkinstance` listener/dataplane/show updates (`internal/plugins/networkinstance/{dataplane,listener_address,cmd_show}.go`, `internal/component/iface/{instance_validate,instance_place}.go`) — AC-10, AC-20 (VPP).
+5. Per-instance `fib-vpp` priority vs `linux-nl` and local multicast acceptance proof in non-default VPP tables (`internal/plugins/fib/vpp/`) plus resolving the open `2026-12-22` journal row in `plan/journal/discarded-error-becomes-destructive.md` — AC-9.
+6. VPP `BridgeSetSTP(..., false)` skip on `BridgeSTPUnreported` (`internal/component/iface/config_apply.go`) and explicit `stp true` verify refusal under `vpp` — AC-11.
+7. VPP `interface cross-connect` (`pipe_create`/`pipe_delete`) via vendored `go.fd.io/govpp/binapi/pipe` (separate dependency commit) with Option A verify refusals (`vlan-id`, 3+-instance bridging, BGP/LCP across `cross-connect`) — AC-13.
+
+Smallest redesign for `main`: rework `plan/post-release/features/spec-vrf.md` from `skeleton` to `design` scoped strictly to the remaining VPP Phase 3 items above, add `## Existing Mechanisms` and `## Design documents`, update `## Files to Modify` and `## TDD Test Plan` accordingly, run `./le spec design check` and independent `ze-design-judge`, then implement and prove live on VPP v26.06.
