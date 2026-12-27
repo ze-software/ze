@@ -17,7 +17,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-03 |
+| Updated | 2026-12-27 |
 
 <!-- Handoff: `verify` splits the work over two sessions -- the implementation session commits and stops at Status `verification`, a later session reviews that commit and closes, on Opus when the model is an Anthropic one. `-` closes in the same session. -->
 
@@ -62,9 +62,7 @@ literal reading of 3.3.6: Type 5 is not a type IKE uses. Whether Type 5 is a
 type Ze "does not understand" when Ze understands it for ESP is the
 interpretation the owner has to settle.
 
-Open owner decision, recorded here and not decided: stay strict and refuse the
-proposal, or ignore a Type 5 transform in an IKE_SA proposal and negotiate the
-rest. Either way the behavior gets an interop scenario under
+Owner decision (2026-12-27): stay strict and refuse IKE_SA proposals carrying Transform Type 5 (ESN) per literal RFC 7296 Section 3.3.2/3.3.6, and add a test proving the refusal. Either way the behavior gets an interop scenario under
 `test/interop-ipsec/scenarios/` with strongSwan as the initiator offering ESN in
 its IKE proposal, asserting the chosen outcome. The design phase first confirms
 strongSwan can be made to emit Type 5 in an IKE_SA proposal; if it cannot, the

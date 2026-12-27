@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -24,7 +24,7 @@ Split out of `spec-fib-depth` by the owner on 2026-10-08.
 - AC-8 (kernel `RTA_PRIORITY` preserves `routePriority(r.Distance, r.Metric)` in `nexthop_linux.go`, not raw `metric`; VPP `FibPath.Weight` is ECMP load-sharing ratio, not route metric, so the bogus path-weight mapping is dropped)
 - AC-10 (kernel/VPP parity)
 - AC-11 (VPP blackhole drop)
-- AC-12 (VPP LFA/TI-LFA backup — awaits Thomas's C-2 decision (a) vs (b) at design time)
+- AC-12 (VPP LFA/TI-LFA backup — C-2 settled as (a) by owner decision on 2026-12-27: program the backup path natively in VPP after verifying VPP v26.06 FibPath.Preference / backup mechanism)
 
 1. **Linux nexthop objects (AC-4).** The kernel backend's `buildRichRoute`
    (`internal/plugins/fib/kernel/`) emits per-route `MultiPath` for an ECMP
@@ -61,7 +61,7 @@ Moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md` on 2026-11-28, b
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-12 | A route carrying `BestChangeEntry.Backup` (an OSPF LFA or TI-LFA backup) is delivered to `fib-vpp`; today `hasRichFields` and `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`) and `vppRichRoute`, `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) ignore it with no warning | Per choice C-2, settled with Thomas at design: (a) VPP programs the backup path with its native mechanism (vendored GoVPP `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`; read the VPP v26.06 source for `FibPath.Preference` first) so a primary failure swings in VPP with no steady-state load-sharing, or (b) `fib-vpp` installs the primary only and raises a warning matching the kernel's `doctor-fib-backup-not-programmed`. Tests: `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), `test/vpp/vpp-fib-lfa-backup.ci` (OSPF `fast-reroute` on VPP: SPF, Loc-RIB, sysrib `Backup`, `fib-vpp`). The kernel takeover, the metric and C-1 and C-3 stay in the release spec |
+| AC-12 | A route carrying `BestChangeEntry.Backup` (an OSPF LFA or TI-LFA backup) is delivered to `fib-vpp`; today `hasRichFields` and `changeToRichRoute` (`internal/plugins/fib/vpp/fibvpp.go`) and `vppRichRoute`, `addRichRouteInTable` (`internal/plugins/fib/vpp/backend.go`) ignore it with no warning | Owner decision (2026-12-27), C-2 = (a): VPP programs the backup path with its native mechanism (vendored GoVPP `fib_types` has no `FIB_API_PATH_FLAG_BACKUP`; read the VPP v26.06 source for `FibPath.Preference` / backup mechanism first) so a primary failure swings in VPP with no steady-state load-sharing ((b) rejected). Tests: `TestFibVPPBackupHandling` (`internal/plugins/fib/vpp/fibvpp_test.go`), `test/vpp/vpp-fib-lfa-backup.ci` (OSPF `fast-reroute` on VPP: SPF, Loc-RIB, sysrib `Backup`, `fib-vpp`). The kernel takeover, the metric and C-1 and C-3 stay in the release spec |
 
 ## Related
 

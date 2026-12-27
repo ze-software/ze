@@ -11,7 +11,7 @@
 | Depends | spec-ipsec-spd-selection, closed (it built the XFRM node-wide and per-interface final entries this spec extends; their design is `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`); `spec-ipsec-vpp-policy-interface`, closed (bound Ze's VPP SPD to the `vpn ipsec interface` leaf, by Thomas's ruling of 2026-11-20) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -226,8 +226,8 @@ Tests owed on the row: RFC4301-4.4.1-3 positive and negative over the VPP SPD an
 | - | - |
 
 ## Key Design Decisions
-- Open: the scope of the OSPF SPD's final entry (R-1).
-- Open: whether the VPP final entry honours `unmatched bypass` or always discards.
+- Owner decision (2026-12-27, R-1): Scope the OSPFv3 RFC 4552 manual-key SPD final DISCARD entry to the OSPFv3 interface and protocol 89 (`::/0`, proto 89), discarding unauthenticated OSPFv3 on that interface without blocking non-OSPF cleartext traffic.
+- Owner decision (2026-12-27): VPP's bound-interface SPD final entry honors the `unmatched` leaf (`unmatched bypass` allows non-IPsec WAN traffic; `unmatched discard` installs the final DISCARD and is no longer refused at verify).
 
 ## Known Limitations
 
