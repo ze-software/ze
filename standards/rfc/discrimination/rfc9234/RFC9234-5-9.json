@@ -42,5 +42,17 @@
     "producer": "internal/component/bgp/plugins/role/otc.go::privateOTCLeavesPublicAS",
     "producer-sha": "3e50ea2446ab721f",
     "break": "body of privateOTCLeavesPublicAS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9234-5-9",
+    "polarity": "negative",
+    "unit": "internal/le/interoplab/bgp/check_otc_private_boundary.go::checkOTCPrivateBoundary",
+    "unit-sha": "8b3609ddbc72ac74",
+    "claim-sha": "51bfb8735f0f1391",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::privateOTCLeavesPublicAS",
+    "producer-sha": "3e50ea2446ab721f",
+    "break": "line 900: \"dest.IsIBGP\" -\u003e \"!dest.IsIBGP\"",
+    "citation": "5"
   }
 ]
