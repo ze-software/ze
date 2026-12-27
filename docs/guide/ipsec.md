@@ -3343,9 +3343,11 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 | Command | What it reads |
 |---|---|
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
-| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has), and `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
+| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
+<!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRoleTunnelEncapBypass, policyRoleNames, PolicyInfo.SPDName -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- policyInfoFromVPP, normalizedEncapBypassLocked -->
 
 RFC 4301 Section 4.4 keeps the SPD and the SAD separate, and so does this command tree.
 

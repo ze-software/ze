@@ -37,7 +37,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 | Scope | Current owner |
 |---|---|
 | Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
-| Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `plan/post-release/features/spec-ipsec-vpp-umbrella-integration.md` |
+| Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `spec-ipsec-vpp-umbrella-integration` (closed; live proof in `docs/architecture/testing/interop.md`) |
 
 ## Home-CPE scenarios
 
@@ -52,7 +52,7 @@ the parent of the IPsec scenarios (`spec-home-cpe-0-umbrella`, closed).
 
 | Scope | Current owner |
 |---|---|
-| Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `plan/post-release/features/spec-ipsec-vpp-umbrella-integration.md` |
+| Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `spec-ipsec-vpp-umbrella-integration` (closed; live proof in `docs/architecture/testing/interop.md`) |
 
 ## Historical planning record
 

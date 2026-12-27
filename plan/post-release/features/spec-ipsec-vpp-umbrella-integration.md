@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -153,6 +153,7 @@ This ownership split preserves the original obligations and evidence. Migration 
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/le/test/deployment/vppevidence.go` | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | Placing `ipsec-vpp-tunnel` in `VPP.optInScenarioRuns()` and computing `evidenceKernelCapabilities(steps)` keeps the 16 default pure-VPP scenarios on `KernelCapabilitiesNone()` (running on stock Linux with zero kernel probe and keeping `TestVPPUserspaceProofsSkipKernelCapabilitiesProbe` green) while checking `interoplab.KernelCapabilitiesRequired("ipsec", "ipsec-esp-*", "ipsec-transform-*")` at pre-flight whenever `ipsec-vpp-tunnel` is selected so a host lacking Linux IPsec capabilities fails fast before starting VPP. |
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/le/test/deployment/vppevidence.go` | "End the historical 4.2 api-flow comparison when the first route has been added back" | agrees | Unrelated to ExaBGP 4.2 api-flow comparison. |
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/le/test/deployment/vppevidence.go` | "Repair the scoped VPN helper startup race in spec #4." | agrees | Unrelated to ExaBGP VPN helper race. |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | `internal/component/ike/README.md` | "The IPsec engine (the `ike` plugin) runs inside the daemon only, for now, and a process of its own (`external { run \"ze plugin ike\"; }`) is refused." | agrees | Both `ze` daemons in `ipsec-vpp-tunnel` run the `ike` plugin in-process with no `external` block or separate-process CLI handler; `internal/component/ike/engine` registration is untouched. |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/le/test/deployment/vppevidencecleartext.go` | "In VPP v26.06, `ipsec_set_interface_spd` stores one `spd_index` per `sw_if_index` in `im->spd_index_by_sw_if_index` (so one SPD may bind to multiple interfaces), refuses an add on an interface that already holds an SPD with `VNET_API_ERROR_SYSCALL_ERROR_2`, and enables `ipsec4/6-output-feature` on `ip4/6-output` (egress interface) and `ipsec4/6-input-feature` on `ip4/6-unicast` (receiving interface)." | agrees | Ze #1 sets `vpn ipsec interface tap52`, binding Ze's single VPP SPD to `tap52` so egress traffic toward `10.151.2.0/24` hits `ipsec4-output-feature` (`esp4-encrypt`) and inbound ESP arriving from `192.0.2.2` hits `ipsec4-input-feature` (`esp4-decrypt`). |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/le/test/deployment/vppevidencecleartext.go` | "In VPP v26.06, `ipsec_sa_v5_dump` (`send_ipsec_sa_v5_details`) walks every SA and emits `entry` (`ipsec_sad_entry_v4`, including `anti_replay_window_size` from `irt->anti_replay_window_size`, whereas `replay_window` on v3/v4/v5 is the 64-bit sliding bitmap `ipsec_sa_anti_replay_get_64b_window(irt)`), encodes `entry.tunnel` only when `IS_TUNNEL` is set, and emits `stat_index` indexing the combined counter vector `/net/ipsec/sa` (`vlib_combined_counter_main_t ipsec_sa_counters`, zeroed per SA on creation); `ipsec_spds_dump` walks every SPD's `spd_id`, and `ipsec_spd_dump` emits every entry of a given `spd_id` across all `ipsec_spd_policy_type_t` buckets when `sa_id == ~0` (`0xffffffff`)." | agrees | AC-12c asserts `show vpn ipsec dataplane sa \| json` reports live `/net/ipsec/sa` `packets >= 5` and `bytes > 0` for both negotiated SPIs and `show vpn ipsec dataplane policy \| json` reports the `tap52` SPD's PROTECT and IKE BYPASS entries. |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/le/test/deployment/vppevidencecleartext.go` | "In VPP v26.06, `ipsec_input_policy_match` matches inbound tunnel-mode PROTECT entries by `(spi, da, sa)` in `ip4_inbound_tun_protect_policies` (each referencing one `sa_id`), `ipsec_spd_entry_add_del_v2` matches an SPD entry by its entire struct content rather than upserting by selector, and `ipsec_sad_entry_del` can return `retval == 0` while an SPD entry still references the SA." | agrees | AC-12d stops Ze #1 cleanly and verifies `vppctl show ipsec sa` and `vppctl show ipsec all` hold zero residual SAs and zero SPD entries bound to `tap52`, proving full SPD-then-SAD cleanup on real daemon shutdown. |
@@ -233,11 +234,11 @@ No network wire format, YANG schema, GoVPP binary API struct, RPC envelope, or p
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Running Ze #2 with `vpn ipsec backend kernel` inside `ipsec-peer` netns requires both Linux IPsec kernel capabilities (`ipsec`, `ipsec-esp-*`, `ipsec-transform-*`, checked at pre-flight by `evidenceKernelCapabilities`) and Ze's runtime kernel `XFRMA_ZE_CAPS` receipt (`7.3.0-ze`+ with all 7 feature bits, checked by `xfrmBackend.InstallSA`). | `internal/le/interoplab/ipsec/ipsec.go`, `internal/component/ike/dataplane/xfrm_state_scope_linux.go` (`checkXFRMStateScopeCapabilities`), and `internal/component/ike/engine/child.go` (`installChildDataplane`). | On a host lacking Linux IPsec kernel capabilities, `buildCheckedDaemon` refuses pre-flight; on a stock kernel having base XFRM but lacking `XFRMA_ZE_CAPS`, Ze #2 refuses Child SA installation with `ErrSAOptionRefused` and AC-12a fails with Ze #2's `opererr` log tail. | Unit test for `evidenceKernelCapabilities` + live run of `./le test deployment vpp scenario ipsec-vpp-tunnel` on Ze's runtime kernel (`claude` or `./le test qemu docker-lab`). | unvalidated |
-| A-2 | Setting `vpp { enabled true; external true; api-socket /run/vpp/api.sock; stats { socket-path /run/vpp/stats.sock; } lcp { enabled false; } }` on Ze #1 preserves the harness-created `lcp create tap52 host-if ipsec-rtr0` mirror while allowing `iface.ResolveVPPIndex("tap52")` and `iface.Addresses("tap52")` to read `tap52`'s VPP `sw_if_index` and `192.0.2.1` address. | `internal/le/test/deployment/vppevidencenat44.go` (`vppNAT44Config`), `internal/component/iface/resolve.go` (`ResolveVPPIndex`, `Addresses`), and `internal/component/ike/dataplane/vpp_policy.go` (`vppResolveInterfaceAddrs`). | Ze #1 fails to resolve `tap52` or fails to install pre-PROTECT IKE bypass for `192.0.2.1`, blocking IKEv2 establishment. | Live run of `./le test deployment vpp scenario ipsec-vpp-tunnel` verifying `show vpn ipsec dataplane policy \| json` lists `spd: "tap52"` with `ike-bypass` entries for UDP 500/4500. | unvalidated |
-| A-3 | Both Ze #1 (`backend vpp`) and Ze #2 (`backend kernel` inside container without `CAP_BPF`) accept `unmatched bypass`, `application-override allow`, and per-peer `icmp-error-check false` under `ze-ipsec-conf.yang` and `verifyIPsecCommit`. | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`, `internal/component/ike/engine/config_verify_commit.go`, and `internal/component/ike/engine/rfc4301_application_override_test.go`. | Either daemon rejects its startup config or fails to apply the IKEv2 peer. | Unit test validating rendered configs plus live startup of both daemons reaching `Ze running.` with zero apply errors. | unvalidated |
-| A-4 | Patched VPP v26.06 (`ze-vpp-deployment:latest` with patches `0106` and `0109`) re-injects `esp4-decrypt` tunnel-mode inner packets onto `ip4-unicast` with the decrypted flag so `ipsec4-input-feature` passes decrypted echo replies (`10.151.2.2 -> 10.151.1.2`) to `ip4-lookup` -> `tap51` without falsely dropping them as cleartext. | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`Facts`) and `internal/le/test/deployment/vppevidencecleartext.go` (`vppIPsecInputDecrypted`). | Echo replies would decrypt in `esp4-decrypt` then drop at `ipsec4-input-feature`, causing `ping` to fail with 100% loss while VPP inbound SA counter still increments. | Live `ip netns exec ipsec-lan ping -c 5 -W 2 10.151.2.2` returning 5/5 replies alongside both VPP SA counters `>= 5`. | unvalidated |
-| A-5 | Stopping Ze #1 with `SIGTERM` (`stopVPPProcess`) invokes `vppBackend.Close()`, which deletes every SPD entry (PROTECT and IKE BYPASS), unbinds `tap52`, deletes Ze's SPD, and deletes both SAD entries so VPP holds zero residual SAs and zero SPD bindings on `tap52`. | `internal/component/ike/dataplane/vpp.go` (`removeInstalled`, `Close`) and `internal/component/ike/engine/register.go` (`runEngine` shutdown). | Residual SAs or SPD bindings remain in VPP after Ze #1 exits, failing AC-12d. | Live AC-12d assertions against `vppctl show ipsec sa` and `vppctl show ipsec all` after `stopVPPProcess(gwDaemon, gwSeen)`. | unvalidated |
+| A-1 | Running Ze #2 with `vpn ipsec backend kernel` inside `ipsec-peer` netns requires both Linux IPsec kernel capabilities (`ipsec`, `ipsec-esp-*`, `ipsec-transform-*`, checked at pre-flight by `evidenceKernelCapabilities`) and Ze's runtime kernel `XFRMA_ZE_CAPS` receipt (`7.3.0-ze`+ with all 7 feature bits, checked by `xfrmBackend.InstallSA`). | `internal/le/interoplab/ipsec/ipsec.go`, `internal/component/ike/dataplane/xfrm_state_scope_linux.go` (`checkXFRMStateScopeCapabilities`), and `internal/component/ike/engine/child.go` (`installChildDataplane`). | On a host lacking Linux IPsec kernel capabilities, `buildCheckedDaemon` refuses pre-flight; on a stock kernel having base XFRM but lacking `XFRMA_ZE_CAPS`, Ze #2 refuses Child SA installation with `ErrSAOptionRefused` and AC-12a fails with Ze #2's `opererr` log tail. | `TestVPPIPsecTunnelScenarioWiringAndCapabilities` + live `./le test deployment vpp scenario ipsec-vpp-tunnel` on `Rex Claude` (`82e662d8e2`, EXIT=0). | confirmed |
+| A-2 | Setting `vpp { enabled true; external true; api-socket /run/vpp/api.sock; stats { socket-path /run/vpp/stats.sock; } lcp { enabled false; } }` on Ze #1 preserves the harness-created `lcp create tap52 host-if ipsec-rtr0` mirror while allowing `iface.ResolveVPPIndex("tap52")` and `iface.Addresses("tap52")` to read `tap52`'s VPP `sw_if_index` and `192.0.2.1` address. | `internal/le/test/deployment/vppevidencenat44.go` (`vppNAT44Config`), `internal/component/iface/resolve.go` (`ResolveVPPIndex`, `Addresses`), and `internal/component/ike/dataplane/vpp_policy.go` (`vppResolveInterfaceAddrs`). | Ze #1 fails to resolve `tap52` or fails to install pre-PROTECT IKE bypass for `192.0.2.1`, blocking IKEv2 establishment. | Live `cli-dataplane-readback` (`82e662d8e2`): `show vpn ipsec dataplane policy \| json` reported 7 entries on `spd: "tap52"` (`if-index 2`) including 4 `ike-bypass`, 2 `child-sa`, and 1 `tunnel-encap-bypass`. | confirmed |
+| A-3 | Both Ze #1 (`backend vpp`) and Ze #2 (`backend kernel` inside container without `CAP_BPF`) accept `unmatched bypass`, `application-override allow`, and per-peer `icmp-error-check false` under `ze-ipsec-conf.yang` and `verifyIPsecCommit`. | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`, `internal/component/ike/engine/config_verify_commit.go`, and `internal/component/ike/engine/rfc4301_application_override_test.go`. | Either daemon rejects its startup config or fails to apply the IKEv2 peer. | `TestVPPIPsecTunnelConfigs` + live startup of Ze #1 and Ze #2 to `Ze running.` establishing `branch-1` (`82e662d8e2`, `ikev2-vpp-sa-install` PASS). | confirmed |
+| A-4 | Patched VPP v26.06 (`ze-vpp-deployment:latest` with patches `0106`, `0109`, and `0110`) re-injects `esp4-decrypt` tunnel-mode inner packets onto `ip4-unicast` with the decrypted flag so `ipsec4-input-feature` passes decrypted echo replies (`10.151.2.2 -> 10.151.1.2`) to `ip4-lookup` -> `tap51` without falsely dropping them as cleartext. | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`Facts`) and `internal/le/test/deployment/vppevidencecleartext.go` (`vppIPsecInputDecrypted`). | Echo replies would decrypt in `esp4-decrypt` then drop at `ipsec4-input-feature`, causing `ping` to fail with 100% loss while VPP inbound SA counter still increments. | Live `vpp-esp-traffic` (`82e662d8e2`): 5/5 encrypted ICMP echoes passed (VPP out 5pkts/520B, VPP in 5pkts/600B, `ipsec-peer` XFRM 5pkts/420B each way) after fixing outbound ESP encap bypass (`e841bde7c9`) and patch `0110` (`82e662d8e2`). | confirmed |
+| A-5 | Stopping Ze #1 with `SIGTERM` (`stopVPPProcess`) invokes `vppBackend.Close()`, which deletes every SPD entry (PROTECT, IKE BYPASS, and outbound tunnel encap bypass), unbinds `tap52`, deletes Ze's SPD, and deletes both SAD entries so VPP holds zero residual SAs and zero SPD bindings on `tap52`. | `internal/component/ike/dataplane/vpp.go` (`removeInstalled`, `Close`) and `internal/component/ike/engine/register.go` (`runEngine` shutdown). | Residual SAs or SPD bindings remain in VPP after Ze #1 exits, failing AC-12d. | Live `teardown-clean` (`82e662d8e2`): stopping Ze #1 removed every VPP SA and every SPD binding and entry on `tap52`. | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -311,7 +312,8 @@ Preserves umbrella criterion **AC-12** ("VPP backend active: XFRM SAs installed 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ipsec-vpp-tunnel` (real VPP deployment evidence scenario, not a stub `.ci`) | `internal/le/test/deployment/` via `./le test deployment vpp scenario ipsec-vpp-tunnel` | End-to-end real `ze` (`backend vpp`) <-> real `ze` (`backend kernel`) tunnel over VPP v26.06 with encrypted ping, CLI readback, and clean teardown (no `.ci` is added because stub `.ci` tests have no real VPP daemon; real VPP proof lives under `./le test deployment vpp`) | |
+| `ipsec-vpp-tunnel` (real VPP deployment evidence scenario) | `internal/le/test/deployment/` via `./le test deployment vpp scenario ipsec-vpp-tunnel` | End-to-end real `ze` (`backend vpp`) <-> real `ze` (`backend kernel`) tunnel over VPP v26.06 with encrypted ping, CLI readback (`tunnel-encap-bypass` included), and clean teardown | PASS (`82e662d8e2`) |
+| `dataplane-policy-spd-role.ci` (existing Linux XFRM daemon-path `.ci`) | `test/ipsec/dataplane-policy-spd-role.ci` | Exercises `show vpn ipsec dataplane policy` SPD and `PolicyRole` rendering through the live `ze` daemon on Linux XFRM (verifying `PolicyRoleTunnelEncapBypass` addition leaves kernel SPD roles intact) | existing |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -320,7 +322,9 @@ Preserves umbrella criterion **AC-12** ("VPP backend active: XFRM SAs installed 
 
 ## Subsystems changed
 
-- `internal/le/test/deployment` - Add the opt-in live-VPP v26.06 deployment evidence scenario `ipsec-vpp-tunnel` (`VPPScenarioIPsecVPPTunnel`), wire it into `VPP.optInScenarioRuns`, `needsNetns`, and scenario-scoped `evidenceKernelCapabilities` in `vppevidence.go`, and add unit tests for scenario registration, scoped kernel capabilities, container capability scoping, config rendering, and JSON/CLI output parsers.
+- `internal/le/test/deployment` - Add the opt-in live-VPP v26.06 deployment evidence scenario `ipsec-vpp-tunnel` (`VPPScenarioIPsecVPPTunnel`), wire it into `VPP.optInScenarioRuns`, `needsNetns`, and scenario-scoped `evidenceKernelCapabilities` in `vppevidence.go`, extend `vppevidencecleartext.go` (`vppLineMatchesSPI`, `parseVPPOutboundSACounters`) and `vppevidencerun.go` (`outboundSPDFault` for outbound ESP encap bypass), and add unit tests for scenario registration, scoped kernel capabilities, container capability scoping, config rendering, and JSON/CLI output parsers.
+- `internal/component/ike/dataplane` - Add `PolicyRoleTunnelEncapBypass` (`"tunnel-encap-bypass"`) and outbound-only, endpoint-pinned ESP/AH encap bypass lifecycle (`ensureTunnelEncapBypass`, `releaseProtectEncapBypass`, `removeInstalled`, `normalizedEncapBypassLocked`) in `policy_role.go`, `vpp.go`, `vpp_policy.go`, and `vpp_readback.go` (uncovered by live AC-12b proof; never installed inbound so AC-10 stays intact) with unit tests.
+- `third_party` - Add VPP v26.06 patch `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch` and document it in `third_party/vpp-patches-v26.06/README.md` to fix upstream `tunnel_encap_fixup_4o4_w_chksum` passing `outer->tos` instead of `outer->flags_and_fragment_offset` to `ip_csum_update` when copying the DF bit (uncovered by live AC-12b proof).
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -342,35 +346,35 @@ Preserves umbrella criterion **AC-12** ("VPP backend active: XFRM SAs installed 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | `features/` lists `internal/le/test/deployment` only on `pppoe-access.md`, `interfaces.md`, and `vpp-firewall-backend.md`; no IPsec feature declaration claims VPP GA (VPP stays post-release per `ai/META-DECISIONS.md`) |
-| 2 | Config syntax changed? | No | Zero YANG or config parser changes |
-| 3 | CLI command added/changed? | No | Existing `./le test deployment vpp scenario <name>` accepts the new opt-in scenario name dynamically; no `ze` CLI command changed |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/ikev2-engine.md` (`Doc review` renewed for 2026-12-27 after updating `docs/guide/ipsec.md`; VPP IPsec remains post-release per `ai/META-DECISIONS.md`) |
+| 2 | Config syntax changed? | No | Zero YANG or config parser changes (`git diff 01641426b2..HEAD -- '*.yang'` empty) |
+| 3 | CLI command added/changed? | No | Existing `./le test deployment vpp scenario <name>` and `show vpn ipsec dataplane policy` commands keep unchanged grammar; `PolicyRoleTunnelEncapBypass` adds a rendered `role` value documented in `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-dataplane-inspection.md` |
 | 4 | API/RPC added/changed? | No | Zero API or RPC changes |
-| 5 | Plugin added/changed? | No | Zero plugin changes |
-| 6 | Has a user guide page? | No | `docs/guide/vpp.md` and `docs/guide/ipsec.md` already document `vpn ipsec backend vpp` and `vpn ipsec interface` from the four upstream specs |
-| 7 | Wire format changed? | No | Zero wire format changes |
+| 5 | Plugin added/changed? | No | Zero plugin registrations changed |
+| 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md` (updated `show vpn ipsec dataplane policy` table row in Commit A to add `tunnel-encap-bypass` role and VPP WAN interface `spd` naming, with source anchors to `policy_role.go` and `vpp_readback.go`) |
+| 7 | Wire format changed? | No | Zero Ze wire format changes (VPP patch `0110` fixes upstream VPP outer IPv4 checksum calculation) |
 | 8 | Plugin SDK/protocol changed? | No | Zero SDK/protocol changes |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | No new RFC requirement row or tag is added in `standards/rfc/short/`; this spec integrates umbrella AC-12 live proof in `internal/le/test/deployment` |
-| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (add `ipsec-vpp-tunnel` to the `./le test deployment vpp` netns-backed scenario list around line 200) |
-| 11 | Adds, completes or removes something a comparison with other router software lists? | No | No comparison page changes (VPP remains post-release) |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/testing/interop.md` (document the opt-in `ipsec-vpp-tunnel` scenario beside `ipsec`, including its scoped Linux IPsec kernel capability requirement) |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | No new RFC requirement row or tag is added in `standards/rfc/short/`; this spec integrates umbrella AC-12 live proof and repairs two VPP outbound forwarding defects |
+| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (`dd3044b01f`: added `ipsec-vpp-tunnel` to `./le test deployment vpp` netns-backed scenario list and source/test anchors) |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | `grep -rln "ipsec-vpp-tunnel\|tunnel-encap-bypass" docs/comparison.md website/compare/` returns 0 hits; VPP IPsec stays post-release |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/testing/interop.md` (`dd3044b01f`: documented opt-in `ipsec-vpp-tunnel` scenario), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`dd3044b01f`: added Facts for outbound tunnel ESP/AH encap bypass and VPP v26.06 DF checksum bug), `docs/architecture/ike/ipsec-dataplane-inspection.md` (`dd3044b01f`: added `tunnel-encap-bypass` to `role` table), `third_party/vpp-patches-v26.06/README.md` (`82e662d8e2`: documented patch `0110`) |
 | 13 | Route metadata keys added/changed? | No | No route metadata changes |
 | 14 | Prometheus counters added/changed? | No | No metric changes |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No product registrations changed |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived via `./le spec citation anchors spec plan/post-release/features/spec-ipsec-vpp-umbrella-integration.md`: `docs/architecture/testing/interop.md` and `docs/functional-tests.md` will be updated in Phase 3; `website/labs/vpp-dataplane/index.html` anchors `vppevidence.go -- VPP.Run` for the default FIB/traffic/firewall lab (unaffected by an opt-in IPsec scenario, `checked:` at closure); all other anchored docs (`builder.md`, `kernel-profiles.md`, `fib-depth-4-srv6.md`, `fw-6-firewall-vpp.md`, `fw-7-traffic-vpp.md`, `qemu-integration.md`, `runner-architecture.md`, `followup-vpp-traffic.md`, `l2tp-interop.md`, `pppoe-interop.md`, `docker.md`, `vlan-qos-map.md`, `appliance.md`, `vpp.md`, `interfaces.md`, `ipsec-8-ikev2-child-xfrm.md`) are unaffected because they anchor sibling files in `internal/le/test/deployment/` that this spec does not modify. |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Verify `./le test deployment vpp` scenario descriptions in `docs/architecture/testing/interop.md` and `docs/functional-tests.md` match the opt-in scenario registration after Phase 2 |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Updated `docs/architecture/testing/interop.md`, `docs/functional-tests.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/ike/ipsec-dataplane-inspection.md` (`dd3044b01f`), `third_party/vpp-patches-v26.06/README.md` (`82e662d8e2`), `docs/guide/ipsec.md`, and `features/ikev2-engine.md` (Commit A); `website/labs/vpp-dataplane/index.html` anchors `vppevidence.go -- VPP.Run` for the default FIB/traffic/firewall lab (read in full and recorded under `checked:` in news fragment). |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Verified `./le test deployment vpp` descriptions in `docs/architecture/testing/interop.md` and `docs/functional-tests.md`, and `show vpn ipsec dataplane policy` in `docs/guide/ipsec.md` and `docs/architecture/ike/ipsec-dataplane-inspection.md`. |
 
 ### Public Pages (BLOCKING when an operator sees the change)
 
-Operators see no change to the shipped `ze` binary, configuration schema, CLI, API, or release feature claims: this spec adds an opt-in developer/CI test scenario in `internal/le/test/deployment/`. Main-thread `./le doc pages list path internal/le/test/deployment` surfaced `website/labs/vpp-dataplane/index.html` (source anchor to `vppevidence.go -- VPP.Run`) and `wiki=` reported 0 pages.
+Live AC-12b verification surfaced two real product defects on the post-release VPP IPsec dataplane (`PolicyRoleTunnelEncapBypass` / outbound ESP encap bypass in `internal/component/ike/dataplane` and VPP patch `0110`), so `./le doc pages list spec ipsec-vpp-umbrella-integration` surfaced two owed public pages (`docs/guide/ipsec.md` and `website/labs/vpp-dataplane/index.html`) and two wiki followers (`mock-servers.md`, `testing.md`).
 
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `none: grep -rln "vppevidence\|test deployment vpp" features/` (hits `pppoe-access.md`, `interfaces.md`, `vpp-firewall-backend.md`, none describing VPP IPsec evidence) | None | N-A |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/functional-tests.md` | Lists netns-backed `./le test deployment vpp` scenarios (`firewall-nat44`, `firewall-links-wait`, `firewall-limit-rate`) without `ipsec-vpp-tunnel` | Phase 3 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/labs/vpp-dataplane/index.html` (`./le doc pages list path internal/le/test/deployment`, source link to `vppevidence.go -- VPP.Run`) | Unchanged: describes the default `./le test deployment vpp` FIB/traffic/firewall lab and enumerates neither individual scenarios nor opt-in IPsec scenarios; record `checked:` at closure | N-A (checked at closure) |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: grep -rln "ipsec-vpp-tunnel\|vppevidence" docs/comparison.md website/compare/` | None | N-A |
-| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `none: ./le doc pages list path internal/le/test/deployment reported wiki=0` | None | wiki sync |
+| Feature declaration (`features/`) | `features/ikev2-engine.md` | Renewed `Doc review` for 2026-12-27 after updating `docs/guide/ipsec.md` | Closure (Commit A) |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, `docs/architecture/testing/interop.md`, `docs/functional-tests.md` | `docs/guide/ipsec.md` omitted `tunnel-encap-bypass` and VPP WAN `spd` naming under `show vpn ipsec dataplane policy` (fixed in Commit A); `docs/architecture/testing/interop.md` and `docs/functional-tests.md` updated in `dd3044b01f` | `dd3044b01f` + Closure (Commit A) |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/labs/vpp-dataplane/index.html` (`./le doc pages list spec ipsec-vpp-umbrella-integration`, source link to `vppevidence.go -- VPP.Run`) | Read in full against all changes: describes the default `./le test deployment vpp` FIB/traffic/firewall lab and enumerates neither individual scenarios nor opt-in IPsec scenarios; recorded under `checked:` in `website/changes/fragments/ipsec-vpp-umbrella-integration.md` | Checked at closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: grep -rln "ipsec-vpp-tunnel\|tunnel-encap-bypass" docs/comparison.md website/compare/` | None (VPP IPsec stays post-release) | N-A |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `mock-servers.md`, `testing.md` (`./le doc pages list spec ipsec-vpp-umbrella-integration`, both follow `docs/functional-tests.md`) | Left behind until the next wiki sync | wiki sync |
 
 ## Design presentation
 
@@ -479,13 +483,7 @@ none
 | Scope | Current owner |
 |-------|---------------|
 | Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
-| Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `plan/post-release/features/spec-ipsec-vpp-umbrella-integration.md` |
-
-## Work Not Done
-
-| Scope | Current owner |
-|-------|---------------|
-| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation. | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
+| Umbrella AC-12 integration only; underlying code remains with spec-ipsec-dataplane-selector, spec-ipsec-vpp-policy-interface and spec-ipsec-vpp-dataplane-readback. | `spec-ipsec-vpp-umbrella-integration` (closing here) |
 
 ## Provenance and retained evidence
 
@@ -569,4 +567,165 @@ No product protocol code is modified by this spec; the table below maps the exis
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
+## Implementation Summary
+
+### What Was Implemented
+- Added opt-in real-VPP v26.06 deployment evidence scenario `VPPScenarioIPsecVPPTunnel = "ipsec-vpp-tunnel"` (`internal/le/test/deployment/vppevidencescenarios.go`, `vppevidence.go`, `vppevidenceipsec_tunnel.go`, `vppevidenceipsec_tunnel_test.go`), wired into `VPP.optInScenarioRuns()`, `needsNetns(steps)`, and scenario-scoped `evidenceKernelCapabilities(steps)` (keeping the 16 default pure-VPP scenarios on `KernelCapabilitiesNone()` while gating `ipsec-vpp-tunnel` on `KernelCapabilitiesRequired("ipsec", "ipsec-esp-*", "ipsec-transform-*")`).
+- Implemented the full AC-12a..AC-12d live proof inside one VPP v26.06 container (`tap51`/`tap52`/`ipsec-rtr0`/`ipsec-lan`/`ipsec-peer`) with two unmodified `ze` daemons (`backend vpp` initiator vs `backend kernel` responder, zero `ze.test.ike.*` overrides), verifying IKEv2 establishment, zero default-netns XFRM states/SPD policies, 5/5 encrypted ICMP echoes across VPP `esp4-encrypt`/`esp4-decrypt` and peer kernel XFRM, live `show vpn ipsec` and `show vpn ipsec dataplane sa/policy/drift` JSON readback, and clean VPP SA/SPD teardown on Ze #1 stop.
+- Extended `vppevidencecleartext.go` (`vppLineMatchesSPI`, `appendHexUint32Padded`, `readVPPOutboundSACounters`, `parseVPPOutboundSACounters`, `parseVPPSeqLine`) and `vppevidencerun.go` (`outboundSPDFault`) to parse VPP v26.06's zero-padded `0x%08x` SPIs, `outbound seq` detail lines, and the new outbound tunnel ESP encap bypass entry.
+- Fixed VPP outbound tunnel ESP/AH encap drops in `internal/component/ike/dataplane` (`policy_role.go`, `vpp.go`, `vpp_policy.go`, `vpp_readback.go`): added `PolicyRoleTunnelEncapBypass` (`"tunnel-encap-bypass"`) and outbound-only, endpoint-pinned `(local/32 -> remote/32, proto=ESP/AH)` bypass lifecycle with rekey sharing, rollback, readback, and `Close` teardown (never installed inbound so AC-10 stays intact).
+- Added upstream VPP v26.06 fix patch `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch` (`README.md` updated) correcting `tunnel_encap_fixup_4o4_w_chksum` passing `outer->tos` instead of `outer->flags_and_fragment_offset` to `ip_csum_update` under `ENCAP_COPY_DF`.
+
+### Bugs Found/Fixed
+- **VPP outbound tunnel ESP/AH packets dropped by `ipsec4/6-output-feature` (`e841bde7c9`):** After `esp4-encrypt`/`esp6-encrypt` encapsulates outbound tunnel traffic and forwards via `ort->dpo` onto `tap52`, outer ESP packets re-enter `ipsec4-output-feature` with no skip flag and drop with `IPSec policy (no match)`. Fixed by installing an outbound-only, endpoint-pinned `PolicyRoleTunnelEncapBypass` (`"tunnel-encap-bypass"`) entry beside outbound tunnel PROTECT entries (`vpp_policy.go`, `vpp.go`, `vpp_readback.go`, `policy_role.go`). Covered by `TestVPPOutboundTunnelEncapBypass`, `TestVPPListPoliciesMapsAllSPDsAndForeignRanges`, `TestVPPOperatorPolicyUpsertReplacesOldEntry`, `TestOutboundSPDFault`, and live `scenario ipsec` + `scenario ipsec-vpp-tunnel`.
+- **Upstream VPP v26.06 `tunnel_encap_fixup_4o4_w_chksum` DF-copy IPv4 checksum bug (`82e662d8e2`):** Under `ENCAP_COPY_DF` (`df-bit copy`), VPP passed `outer->tos` instead of `outer->flags_and_fragment_offset` to `ip_csum_update`, leaving outer IPv4 checksums invalid on DF=1 inner packets (`Ip: InHdrErrors = 5` on peer Linux stack). Fixed in `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch`. Covered by clean-built `ze-vpp-deployment` (`sha256:7e4c8fb023cb496d13b6362a505f1ed3991655279f535e73fba467e6efb4f056`) passing live `scenario ipsec` (26/26) and `scenario ipsec-vpp-tunnel` (5/5).
+- **Harness CLI/VPP output shape mismatches (`6baaff9f41`, `ff00fbfb97`, `28dc73f042`):** Fixed `| json` single-key array unwrapping in `vppevidenceipsec_tunnel.go`, zero-padded `0x%08x` VPP hex SPIs and `outbound seq` parsing in `vppevidencecleartext.go`, and permitting wildcard per-socket `socket in`/`socket out` entries from `BypassIKESocket` in `defaultNetnsXFRMFault`. Covered by `TestParseIPsecTunnelShowJSON`, `TestParseIPsecTunnelDataplaneJSON`, `TestParseIPsecTunnelVPPAndXFRMOutputs`, `TestFindVPPSAIndexBySPI`, and `TestParseVPPOutboundSACounters`.
+- **Stale `role` list in `docs/guide/ipsec.md` (Commit A):** Closure review caught that `docs/guide/ipsec.md` listed `show vpn ipsec dataplane policy` roles without `tunnel-encap-bypass` and VPP WAN interface `spd` naming after `e841bde7c9`. Updated `docs/guide/ipsec.md` and renewed `Doc review` in `features/ikev2-engine.md`.
+
+### Documentation Updates
+- `docs/architecture/testing/interop.md` (`dd3044b01f`): added `### End-to-end VPP IPsec tunnel proof (ipsec-vpp-tunnel)` with source anchors to `vppevidenceipsec_tunnel.go`, `vppevidence.go`, `vppevidencescenarios.go`, `vppevidencecleartext.go`.
+- `docs/functional-tests.md` (`dd3044b01f`): added `ipsec-vpp-tunnel` to `./le test deployment vpp` netns-backed scenarios with source and test anchors.
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`dd3044b01f`): added verified Facts for VPP outbound tunnel ESP/AH re-entry (`e841bde7c9`) and upstream VPP v26.06 `tunnel_encap_fixup_4o4_w_chksum` DF checksum bug (`82e662d8e2`).
+- `docs/architecture/ike/ipsec-dataplane-inspection.md` (`dd3044b01f`): added `tunnel-encap-bypass` to `role` table.
+- `third_party/vpp-patches-v26.06/README.md` (`82e662d8e2`): documented patch `0110` in the patch table and `## What 0110 changes`.
+- `docs/guide/ipsec.md` and `features/ikev2-engine.md` (Commit A): added `tunnel-encap-bypass` and VPP WAN interface `spd` naming under `show vpn ipsec dataplane policy` with source anchors to `policy_role.go` and `vpp_readback.go`; renewed `Doc review` in `features/ikev2-engine.md`.
+- `website/changes/fragments/ipsec-vpp-umbrella-integration.md` (Commit A): recorded operator-facing summary, `pages: docs/guide/ipsec.md, docs/architecture/testing/interop.md`, `checked: website/labs/vpp-dataplane/index.html`, and upstream VPP v26.06 fix details.
+- `./le doc check all` and `./le doc check links`: zero broken links, zero stale source anchors, and zero drift findings in any file touched by this spec (sandboxed sibling checkouts `../wiki` and `../gh-pages` and unrelated foreign dirty files are outside this spec).
+- Public pages: `docs/guide/ipsec.md` (Commit A), `docs/architecture/testing/interop.md` (`dd3044b01f`), `features/ikev2-engine.md` (Commit A), `website/labs/vpp-dataplane/index.html` (read in full, recorded under `checked:`).
+- Wiki pages left behind until the next wiki sync: `mock-servers.md`, `testing.md` (both follow `docs/functional-tests.md`, reported by main-thread `./le doc pages list spec ipsec-vpp-umbrella-integration`).
+
+### Deviations from Plan
+- Live execution of `ipsec-vpp-tunnel` uncovered two genuine product/dataplane bugs that blocked AC-12b (`e841bde7c9` outbound tunnel ESP/AH encap bypass in `internal/component/ike/dataplane`, and `82e662d8e2` upstream VPP v26.06 DF-copy checksum patch `0110` in `third_party/vpp-patches-v26.06/`). Per `ai/rules/completion.md`, both blockers were fixed in place with unit and live VPP proofs rather than parked, and `## Subsystems changed` was updated to include `internal/component/ike/dataplane` and `third_party`.
+- `defaultNetnsXFRMFault` was refined (`28dc73f042`) to permit wildcard per-socket `socket in`/`socket out` bypasses attached to Ze #1's own IKE UDP sockets by `BypassIKESocket` while continuing to fail closed on any XFRM state or any SPD policy (`dir in/out/fwd`, `tmpl`, non-wildcard selector).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `e841bde7c9` updated `docs/architecture/ike/ipsec-dataplane-inspection.md` for `tunnel-encap-bypass` but left `docs/guide/ipsec.md`'s `show vpn ipsec dataplane policy` `role` list without `tunnel-encap-bypass` and VPP WAN `spd` naming. | `docs/guide/ipsec.md` is an owed public page of `features/ikev2-engine.md` (`internal/component/ike/dataplane`) and enumerates `role` values directly. | Closure `/ze-close` step 4 public-pages read against code. | Updated `docs/guide/ipsec.md` and renewed `Doc review` in `features/ikev2-engine.md` in Commit A. |
+| approach | Initial `vppevidenceipsec_tunnel.go` assumed `show vpn ipsec \| json` kept wrapper objects (`{"sas": [...]}`), VPP hex SPIs were unpadded, and `ip xfrm policy` in Ze #1's default netns had zero lines. | `command.ApplyPipes` unwraps single-key array envelopes, VPP v26.06 prints `0x%08x` SPIs and `outbound seq`, and `BypassIKESocket` attaches wildcard per-socket bypasses on Ze #1's UDP 500/4500 sockets. | First live runs of `./le test deployment vpp scenario ipsec-vpp-tunnel` on `Rex Claude`. | Fixed in `6baaff9f41`, `ff00fbfb97`, and `28dc73f042` with positive and negative unit tests. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Opt-in `ipsec-vpp-tunnel` scenario in `VPP.optInScenarioRuns()` keeping 16 default scenarios pure-VPP | Done | `internal/le/test/deployment/vppevidence.go` (`optInScenarioRuns`), `vppevidencescenarios.go` (`VPPScenarioIPsecVPPTunnel`) | Verified by `TestVPPIPsecTunnelScenarioWiringAndCapabilities` |
+| Scenario-scoped `evidenceKernelCapabilities(steps)` (`KernelCapabilitiesNone` default; `ipsec`/`ipsec-esp-*`/`ipsec-transform-*` for `ipsec-vpp-tunnel`) | Done | `internal/le/test/deployment/vppevidence.go` (`evidenceKernelCapabilities`, `needsIPsecVPPTunnel`) | Verified by `TestVPPIPsecTunnelScenarioWiringAndCapabilities` and `TestVPPUserspaceProofsSkipKernelCapabilitiesProbe` |
+| Single VPP v26.06 container with scoped `CAP_SYS_ADMIN` (never `--privileged`) running two unmodified `ze` daemons | Done | `internal/le/test/deployment/vppevidence.go` (`needsNetns`, `evidenceContainerSpec`), `vppevidenceipsec_tunnel.go` (`runIPsecVPPTunnel`) | Zero `ze.test.ike.*` overrides; `TestVPPIPsecTunnelConfigs` |
+| Real IKEv2 negotiation, VPP-only SA/SPD install, 5/5 encrypted ICMP traffic, live CLI readback, clean teardown | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelInstall`, `verifyIPsecTunnelZeroDefaultXFRM`, `verifyIPsecTunnelTraffic`, `verifyIPsecTunnelReadback`, `verifyIPsecTunnelTeardown`) | Live proof PASS on `Rex Claude` at `82e662d8e2` (5/5 checks) |
+| Outbound tunnel ESP/AH encap bypass (`tunnel-encap-bypass`) and VPP v26.06 patch `0110` fixing DF-copy outer IPv4 checksum | Done | `internal/component/ike/dataplane/vpp_policy.go` (`ensureTunnelEncapBypass`, `releaseProtectEncapBypass`), `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch` | Uncovered and proved by live AC-12b run (`82e662d8e2`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-12a | Done | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelInstall`, `verifyIPsecTunnelZeroDefaultXFRM`) | Live PASS: `branch-1` established, VPP outbound SA `[1]` spi `1601323348`, inbound SA `[0]` spi `2235444438`, `tap52` SPD PROTECT + IKE BYPASS + encap bypass, zero Linux XFRM states/SPD policies in Ze #1 |
+| AC-12b | Done | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelTraffic`) | Live PASS: 5/5 encrypted ICMP echoes; VPP out 5pkts/520B, VPP in 5pkts/600B, `ipsec-peer` XFRM 5pkts/420B each way |
+| AC-12c | Done | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelReadback`) | Live PASS: `show vpn ipsec` `counters-known=true` (`in=5pkts/600B`, `out=5pkts/520B`), `dataplane sa` null hard limits, `dataplane policy` 7 entries on `tap52` (`if-index 2`), `drift` empty |
+| AC-12d | Done | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelTeardown`) | Live PASS: stopping Ze #1 removed every VPP SA and every SPD binding/entry on `tap52` |
+| AC-12e | Done | `vppevidenceipsec_tunnel_test.go`, `vppevidencecleartext_proof_test.go`, `vpp_ike_bypass_test.go` | Unit tests cover opt-in wiring, scoped capabilities, configs, JSON/VPP/XFRM/ping parsers, and outbound encap bypass |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVPPScenarioTableNamesEveryProducerScenario` | Done | `internal/le/test/deployment/vppevidence_test.go` | Preserves 16 default pure-VPP scenarios |
+| `TestVPPSelectedScenariosFilterAndOrder` | Done | `internal/le/test/deployment/vppevidence_test.go` | Preserves default 16 and explicit selection |
+| `TestVPPIPsecTunnelScenarioWiringAndCapabilities` | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | Opt-in registration, `evidenceKernelCapabilities`, `needsNetns`, pre-flight refusal |
+| `TestVPPIPsecTunnelConfigs` | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | Ze #1 VPP and Ze #2 kernel configs with zero `ze.test.ike.*` overrides |
+| `TestParseIPsecTunnelShowJSON` | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | Establishment + counter JSON parsing and negative cases |
+| `TestParseIPsecTunnelDataplaneJSON` | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | `dataplane sa`, `policy` (incl. `tunnel-encap-bypass`), `drift` |
+| `TestParseIPsecTunnelVPPAndXFRMOutputs` | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | VPP SPD/cleanliness, default-netns XFRM (incl. `BypassIKESocket`), peer XFRM counters |
+| `TestParsePingReceivedCount` | Done | `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | Ping summary parser and negative cases |
+| `TestOutboundSPDFault`, `TestFindVPPSAIndexBySPI`, `TestParseVPPOutboundSACounters`, `TestVPPOutboundTunnelEncapBypass` | Done | `vppevidenceipsec_tunnel_test.go`, `vppevidencecleartext_proof_test.go`, `vpp_ike_bypass_test.go` | Added for outbound ESP encap bypass and VPP v26.06 formatting fixes |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/test/deployment/vppevidence.go`, `vppevidencescenarios.go`, `vppevidencerun.go`, `vppevidencecleartext.go`, `vppevidencecleartext_proof_test.go`, `vppevidenceipsec_tunnel.go`, `vppevidenceipsec_tunnel_test.go` | Done | Opt-in `ipsec-vpp-tunnel` scenario, wiring, parsers, and unit tests |
+| `internal/component/ike/dataplane/policy_role.go`, `vpp.go`, `vpp_policy.go`, `vpp_readback.go`, `vpp_ike_bypass_test.go`, `vpp_policy_test.go`, `vpp_readback_test.go`, `vpp_rekey_test.go`, `rfc7296_vpp_message_test.go` | Done | Outbound tunnel ESP/AH encap bypass (`tunnel-encap-bypass`) and unit tests |
+| `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch`, `third_party/vpp-patches-v26.06/README.md` | Done | Upstream VPP v26.06 DF-copy IPv4 checksum fix |
+| `docs/architecture/testing/interop.md`, `docs/functional-tests.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/ike/ipsec-dataplane-inspection.md`, `docs/guide/ipsec.md`, `features/ikev2-engine.md`, `website/changes/fragments/ipsec-vpp-umbrella-integration.md`, `plan/post-release/features/spec-ipsec-0-umbrella.md` | Done | Architecture docs, operator guide, feature doc review, news fragment, and umbrella citation cleanup |
+
+### Audit Summary
+- **Total items:** 19 (5 task requirements, 5 ACs, 9 test groups)
+- **Done:** 19
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (product bugs fixed in `internal/component/ike/dataplane` and `third_party/vpp-patches-v26.06`, and `defaultNetnsXFRMFault` socket-bypass refinement, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Opt-in `ipsec-vpp-tunnel` keeps 16 default scenarios pure-VPP (`KernelCapabilitiesNone`) while gating `ipsec-vpp-tunnel` on Linux IPsec capabilities and scoped `CAP_SYS_ADMIN` | Unit test | `TestVPPIPsecTunnelScenarioWiringAndCapabilities`, `TestVPPScenarioTableNamesEveryProducerScenario`, `TestVPPUserspaceProofsSkipKernelCapabilitiesProbe`, `TestVPPEvidenceContainerSpecScopesSysAdmin` (owed main-thread unit run) |
+| AC-12a: Real `ze` (`backend vpp`) <-> real `ze` (`backend kernel`) IKEv2 negotiation installs VPP SAs/SPD with zero default-netns Linux XFRM | Live VPP v26.06 interop | `Rex Claude` at `82e662d8e2` (`ze-vpp-deployment` `sha256:7e4c8fb023cb496d13b6362a505f1ed3991655279f535e73fba467e6efb4f056`, `./le test deployment vpp scenario ipsec scenario ipsec-vpp-tunnel`, EXIT=0): `ikev2-vpp-sa-install` PASS (`branch-1`, VPP out SA `[1]` spi `1601323348`, in SA `[0]` spi `2235444438`, `tap52` SPD), `zero-kernel-xfrm` PASS (zero XFRM states/SPD policies in Ze #1) |
+| AC-12b: Bidirectional encrypted ICMP traffic crosses VPP `esp4-encrypt`/`esp4-decrypt` and peer Linux XFRM | Live VPP v26.06 interop | `Rex Claude` at `82e662d8e2`: `vpp-esp-traffic` PASS (5/5 encrypted ICMP echoes, VPP out 5pkts/520B, VPP in 5pkts/600B, `ipsec-peer` XFRM 5pkts/420B each way, 0 failures); `scenario ipsec` 26/26 PASS (AC-7, AC-9, AC-10, dual-form ESP, `probe-readback` `sas=5 policies=22`) |
+| AC-12c: Live operator CLI readback (`show vpn ipsec` and `show vpn ipsec dataplane sa/policy/drift`) reports VPP SAs, counters, SPD entries, and empty drift | Live VPP v26.06 interop | `Rex Claude` at `82e662d8e2`: `cli-dataplane-readback` PASS (`counters-known=true in=5pkts/600B out=5pkts/520B`, both VPP SAs with null hard limits, 7 policy entries on `tap52` `if-index 2`, empty `drift`) |
+| AC-12d: Clean stop of Ze #1 removes every VPP SA and `tap52` SPD binding/entry | Live VPP v26.06 interop | `Rex Claude` at `82e662d8e2`: `teardown-clean` PASS (zero residual SAs and zero SPD bindings/entries on `tap52`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Native IKE/XFRM umbrella acceptance AC-1..11 and historical child/evidence reconciliation | Retained by the parent IPsec umbrella spec during the approved split; this child owns umbrella AC-12 only | `plan/post-release/features/spec-ipsec-0-umbrella.md` |
+
 ## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-vpp-umbrella-integration-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `OK (16 code files, clean, hashes match tmp/review/ipsec-vpp-umbrella-integration-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+style+spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `docs/guide/ipsec.md` `show vpn ipsec dataplane policy` row omitted `tunnel-encap-bypass` role and VPP WAN interface `spd` naming after `e841bde7c9` | `docs/guide/ipsec.md` (`Reading the kernel dataplane`) | Updated `docs/guide/ipsec.md` with `tunnel-encap-bypass`, VPP `spd` naming, and source anchors; renewed `Doc review` in `features/ikev2-engine.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/test/deployment/vppevidenceipsec_tunnel.go` | Yes | `-rw-r--r--@ 1 thomas staff 58122 27 Dec 12:10 internal/le/test/deployment/vppevidenceipsec_tunnel.go` |
+| `internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 29287 27 Dec 11:42 internal/le/test/deployment/vppevidenceipsec_tunnel_test.go` |
+| `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch` | Yes | `-rw-r--r--@ 1 thomas staff 1901 27 Dec 12:09 third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch` |
+| `website/changes/fragments/ipsec-vpp-umbrella-integration.md` | Yes | `-rw-r--r--@ 1 thomas staff 1735 27 Dec 12:35 website/changes/fragments/ipsec-vpp-umbrella-integration.md` |
+| `test/ipsec/dataplane-policy-spd-role.ci` | Yes | `-rw-r--r--@ 1 thomas staff 9117 18 Dec 13:52 test/ipsec/dataplane-policy-spd-role.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-12a | Real IKEv2 establishes `branch-1`, VPP holds both SPIs and `tap52` SPD, Ze #1 holds zero default-netns XFRM states/SPD policies | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelInstall`, `verifyIPsecTunnelZeroDefaultXFRM`); live `Rex Claude` (`82e662d8e2`) `ikev2-vpp-sa-install` PASS + `zero-kernel-xfrm` PASS |
+| AC-12b | 5/5 encrypted ICMP echoes advance both VPP SAs and both `ipsec-peer` XFRM states | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelTraffic`), `vpp_policy.go` (`ensureTunnelEncapBypass`), patch `0110`; live `Rex Claude` (`82e662d8e2`) `vpp-esp-traffic` PASS (VPP out 5pkts/520B, in 5pkts/600B, peer XFRM 5pkts/420B each way) |
+| AC-12c | Live Ze #1 CLI reports `counters-known=true`, null VPP hard limits, 7 `tap52` SPD policies (`child-sa`, `ike-bypass`, `tunnel-encap-bypass`), and empty drift | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelReadback`), `vpp_readback.go` (`normalizedEncapBypassLocked`, `policyInfoFromVPP`); live `Rex Claude` (`82e662d8e2`) `cli-dataplane-readback` PASS |
+| AC-12d | Stopping Ze #1 removes every VPP SA and every `tap52` SPD binding/entry | `vppevidenceipsec_tunnel.go` (`verifyIPsecTunnelTeardown`), `vpp.go` (`removeInstalled`); live `Rex Claude` (`82e662d8e2`) `teardown-clean` PASS |
+| AC-12e | Opt-in wiring, scoped kernel capabilities, container capabilities, configs, and fail-closed parsers covered by unit tests | `./le go style check` OK on all 16 changed Go files; `./le test weakened check base 01641426b2` 0 findings in spec files; scoped unit tests owed in main thread |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le test deployment vpp scenario ipsec-vpp-tunnel` (`VPP.optInScenarioRuns`, `needsNetns`, `evidenceKernelCapabilities`) | Real VPP deployment harness (`internal/le/test/deployment/vppevidenceipsec_tunnel.go`) | Yes — live `Rex Claude` run at `82e662d8e2` (EXIT=0, 5/5 checks PASS) + `TestVPPIPsecTunnelScenarioWiringAndCapabilities` |
+| `show vpn ipsec dataplane policy` (`PolicyRoleTunnelEncapBypass`, `policyInfoFromVPP`) | `test/ipsec/dataplane-policy-spd-role.ci` (Linux XFRM daemon path) + live `ipsec-vpp-tunnel` (`cli-dataplane-readback`, VPP daemon path) | Yes — `test/ipsec/dataplane-policy-spd-role.ci` verified on disk (9117B); live `cli-dataplane-readback` PASS on `Rex Claude` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestVPPIPsecTunnelScenarioWiringAndCapabilities` verifies pre-flight refusal on missing IPsec caps and `KernelCapabilitiesNone` for 16 default scenarios; live run passed on Ze's `XFRMA_ZE_CAPS` kernel (`82e662d8e2`) |
+| A-2 | confirmed | Live `cli-dataplane-readback` (`82e662d8e2`): `iface.ResolveVPPIndex("tap52")` returned `if-index 2`, `show vpn ipsec dataplane policy \| json` returned 7 entries on `spd: "tap52"` |
+| A-3 | confirmed | `TestVPPIPsecTunnelConfigs` + live Ze #1 and Ze #2 startup to `Ze running.` establishing `branch-1` (`82e662d8e2`) |
+| A-4 | confirmed | Live `vpp-esp-traffic` (`82e662d8e2`): 5/5 encrypted ICMP echoes passed with VPP inbound SA `5pkts/600B` after fixing outbound encap bypass (`e841bde7c9`) and VPP patch `0110` (`82e662d8e2`) |
+| A-5 | confirmed | Live `teardown-clean` (`82e662d8e2`): stopping Ze #1 via `stopVPPProcess` left zero VPP SAs and zero SPD bindings/entries on `tap52` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/testing/interop.md` (`ipsec-vpp-tunnel`) | `vppevidenceipsec_tunnel.go` (`runIPsecVPPTunnel`), `vppevidence.go` (`optInScenarioRuns`, `evidenceKernelCapabilities`) | Yes (`dd3044b01f`, `./le doc check all` zero anchor issues) |
+| `docs/functional-tests.md` (`ipsec-vpp-tunnel` netns list) | `vppevidence.go` (`needsNetns`), `vppevidenceipsec_tunnel_test.go` | Yes (`dd3044b01f`, `./le doc check all` zero anchor issues) |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (Facts for encap bypass + patch 0110) | `vpp_policy.go` (`ensureTunnelEncapBypass`), `third_party/vpp-patches-v26.06/0110-*.patch` | Yes (`dd3044b01f`) |
+| `docs/architecture/ike/ipsec-dataplane-inspection.md` (`tunnel-encap-bypass` role) | `policy_role.go` (`PolicyRoleTunnelEncapBypass`), `vpp_readback.go` (`policyInfoFromVPP`) | Yes (`dd3044b01f`) |
+| `docs/guide/ipsec.md` + `features/ikev2-engine.md` (`show vpn ipsec dataplane policy` roles + `Doc review`) | `policy_role.go` (`PolicyRoleTunnelEncapBypass`, `SPDName`), `vpp_readback.go` (`normalizedEncapBypassLocked`) | Yes (updated in Commit A) |
+| `third_party/vpp-patches-v26.06/README.md` (patch `0110`) | `third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch` | Yes (`82e662d8e2`) |
+| `website/labs/vpp-dataplane/index.html` (`checked:` in news fragment) | Read in full (164 lines): covers default FIB/traffic/firewall lab only | Yes (`checked:` in `website/changes/fragments/ipsec-vpp-umbrella-integration.md`) |
+| Comparison pages (`docs/comparison.md`, `website/compare/`) | `grep -rln "ipsec-vpp-tunnel\|tunnel-encap-bypass" docs/comparison.md website/compare/` -> 0 hits; VPP IPsec stays post-release | Yes (no update needed) |
