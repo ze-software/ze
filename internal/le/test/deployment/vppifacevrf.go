@@ -7,7 +7,11 @@ package testdeployment
 
 import (
 	"errors"
+	"net"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -258,15 +262,16 @@ func (l *bgpLab) vppPipeUp(names ...string) bgpState {
 
 func (l *bgpLab) vrfSSHFromHostOK(hostIP, port, wantSub string) bgpState {
 	return func() string {
-		pubKey, err := l.output(l.ze, nil, "cat", "/run/ze/bgp.conf/ssh_host_ecdsa_key.pub")
+		privPEM, err := l.output(l.ze, nil, "cat", "/run/ze/bgp.conf/ssh_host_ecdsa_key")
 		if err != nil {
 			return err.Error()
 		}
-		trimmedKey := strings.TrimSpace(pubKey)
-		if trimmedKey == "" {
-			return "SSH host public key /run/ze/bgp.conf/ssh_host_ecdsa_key.pub is empty"
+		signer, err := ssh.ParsePrivateKey([]byte(privPEM))
+		if err != nil {
+			return err.Error()
 		}
-		if err := l.writeInput("vrf-known-hosts", joined("[", hostIP, "]:", port, " ", trimmedKey, "\n")); err != nil {
+		line := knownhosts.Line([]string{net.JoinHostPort(hostIP, port)}, signer.PublicKey()) + "\n"
+		if err := l.writeInput("vrf-known-hosts", line); err != nil {
 			return err.Error()
 		}
 		env := []interoplab.EnvironmentVariable{
