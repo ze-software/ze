@@ -108,7 +108,7 @@ caller may see: all active ones, and the finished ones retention keeps.
 | Cancel | Offered while Pending or Running, for kinds that can stop. Devices already done keep their result |
 | Retry | Offered on a Failed or Partly failed task: starts a new task over the failed devices only |
 | Output | Each per-device result is bounded and escaped; a result too large is cut with a note saying so |
-| Who sees an answer | A kind may name a right for it. Both kinds of the relay do: a device's answer, a refusal in its own words included, is shown only to a viewer who holds the relay's read class on that device now. The hub asks this for each result row, from the account's local profiles, in `show fleet task` as on the pages. Without the class the row shows its state and one line: "The answer needs the right to run read commands on this device". A viewer who may read the device in the registry has not thereby the right to read what its commands print |
+| Who sees an answer | A kind may name a right for it. Both kinds of the relay do: a device's answer, a refusal in its own words included, is shown only to a viewer who holds the relay's read class on that device now. The hub asks this for each result row, from the account's local profiles, in `show fleet task` as on the pages. Without the class the row shows its state and one line: "The answer needs the right to run read commands on this device". For a kind whose registration does not say who may see its answers, the row shows its state and the line "This kind of task does not say who may read its answers". A viewer who may read the device in the registry has not thereby the right to read what its commands print |
 | Relation to the audit trail | The audit trail of `fleet-3` is the permanent record of who did what. A task is the live view of an operation and links to its audit entries |
 
 #### The states of a target
@@ -175,9 +175,11 @@ registration gives the kind's name, its display words, its answer time, the
 function that names the right a retry needs on one device, the function that
 names the right to see an answer of one device, and its start, cancel and retry
 functions. Cancel and retry may be absent, and the page then offers no such
-control. The right to see an answer may be absent too: whoever may read the
-device then sees its answer. No list of kinds exists elsewhere: `taskKindWordTable` is deleted, and
-every answer of the hub carries the kind's words.
+control. A registration that names no right to see an answer hides the answers.
+A kind whose answers every reader of the device may see says so in its
+registration, as `config-push` and `divergence-resolution` do. No list of kinds
+exists elsewhere: `taskKindWordTable` is deleted, and every answer of the hub
+carries the kind's words.
 
 | Kind | Who registers it | State today |
 |------|------------------|-------------|
@@ -1586,13 +1588,13 @@ the store or the collector's reader while it holds its lock.
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | `TestTaskCreatedForEveryAction` | `internal/component/managed/tasks_actions_test.go` | AC-1: every registered command that acts on a device, and the configuration push, creates a task through the one entry point. The commands are read from the registry, as "Which operations are tasks" says, and the exemption from the registration, `AnswersCallerAtOnce`: a command with neither a task nor the field fails the test, and so does a command over several devices that carries the field. A command invented by the test, with neither, is caught | |
-| `TestFleetToolRun` | `internal/component/managed/cmd_tool_test.go` | AC-33, AC-34: each row of "What the command checks", in its order, with an authorizer that refuses the line for one device and one that stands for a remote server; 1, 200 and 201 devices, a name twice, a hidden and an unknown one; the 60 seconds passing; the longest line of 200 devices against the 255 arguments of a TACACS+ request; one audit entry for a refused start, and the 25th in an hour; a retry after the right, or the tool, is gone. A refused start sends nothing and makes no task | |
-| `TestDeviceWideTools` | `internal/component/managed/cmd_tool_test.go` | The tools are the `ze:related` declarations of the built schema with the class `inspect` or `diagnose` and no placeholder: the two of `system`, the three of BGP, one more that the test's schema declares, none of class `refresh` or `danger`, and no identifier with two commands. A schema without the BGP module gives the two of `system` (AC-37) | |
+| `TestFleetToolRun` | `internal/component/managed/cmd_tool_test.go` | AC-33, AC-34: each row of "What the command checks", in its order, with an authorizer that refuses the line for one device and one that stands for a remote server; 1, 200 and 201 devices, a name twice, a hidden and an unknown one; the 60 seconds passing; the longest line of 200 devices against the 255 arguments of a TACACS+ request; one audit entry for a refused start, and the 25th in an hour; one entry for a retry of a relay task that the dispatcher refuses, and none for one of another kind; a caller who leaves between two questions, after which no question is asked; a retry after the right, or the tool, is gone. A refused start sends nothing and makes no task | |
+| `TestDeviceWideTools` | `internal/component/managed/cmd_tool_test.go` | The tools are the `ze:related` declarations of the built schema with the class `inspect` or `diagnose` and no placeholder: the two of `system`, the three of BGP, one more that the test's schema declares, none of class `refresh` or `danger`, and no identifier with two commands among the tools that qualify (`peer-flush` and `peer-teardown` have two and do not qualify). Two qualifying declarations of one identifier with different commands leave it out. A schema without the BGP module gives the two of `system` (AC-37) | |
 | `TestYANGSchemaRelatedTools_System` | `internal/component/config/related_yang_test.go` | AC-37: the `system` container holds `system-version` and `system-health`, with the commands `show version` and `show health`, the class `inspect`, the placement `global` and no placeholder. It is red until package 15a adds the two statements | |
 | `TestWorkbenchDrawsNoGlobalTool` | `internal/component/web/workbench_enrich_test.go` | AC-37: a list whose node declares a tool of the placement `global` beside one of `row` and one of `table` draws the last two only. The golden files of the web pages stay as they are | |
 | `TestRelayAnswersNeedTheReadClass` | `internal/component/managed/task_relay_test.go` | AC-35: one task read by an account with the class on every device, on one and on none; a class taken away after the task ended; the line of a typed `label` | |
 | `TestLabelTaskKeepsItsLine` | `internal/component/managed/task_relay_test.go` | AC-36: 1,024 and 1,025 bytes, a line that JSON escapes, a masked secret; when Retry is offered; the `label` command with no start function installed | |
-| `TestRunDiagnosticStartsOneTask` | `internal/component/web/fleetui/diagnostic_test.go` | AC-33: ticked rows, every match and the side panel's one device start one task with the devices and the tool, through the dispatcher; a posted text field is not read; an unknown tool, a skipped device, a name with white space, 201 devices, a full task list and a viewer without the read class each get their answer; no form or post reaches the operate class | |
+| `TestRunDiagnosticStartsOneTask` | `internal/component/web/fleetui/diagnostic_test.go` | AC-33: ticked rows, every match and the side panel's one device start one task with the devices and the tool, through the dispatcher; a posted text field is not read; an unknown tool, a skipped device, a name with white space, one with a quote and one with `\|`, 201 devices, a full task list and a viewer without the read class each get their answer; no form or post reaches the operate class | |
 | `TestTaskControlsHiddenWithoutRight` | `internal/component/web/fleetui/activity_test.go` | AC-9 of the umbrella: Cancel, Retry and Run diagnostic are drawn for an account that may use them and left out for one that may not, whose post is refused all the same. Run diagnostic is also left out when no tool exists. Drawing a page asks no remote server | |
 | `TestRelayTaskKinds` | `internal/component/managed/task_relay_test.go` | AC-33: the test `fleet-9` specifies for the two kinds, written here when `fleet-9` landed first | |
 | `TestTaskPartlyFailedRetriesFailedOnly` | `internal/component/managed/hub/managed_tasks_test.go` | AC-2, over a test kind with three devices | |
@@ -1616,7 +1618,7 @@ the store or the collector's reader while it holds its lock.
 | `TestTaskNumbersAreNeverReused` | `internal/component/managed/hub/managed_tasks_store_test.go` | AC-26: each row of "Task numbers", a stop at every write of the mark included | |
 | `TestDivergenceDecisionTask` | `internal/component/managed/cmd_divergence_test.go` | One adoption makes one task with the person as actor; two adoptions of one device at once, in both orders of return, make one decision task; each row of "A divergence decision"; the 25th decision; unchanged answers | |
 | `TestRetryRights` | `internal/component/managed/cmd_tasks_test.go` | AC-25: each row of "What a retry may do", with a caller who may revert and not adopt, rights removed after the first task, and a device changed since | |
-| `TestTaskAnswersCoverReadableDevicesOnly` | `internal/component/managed/cmd_tasks_test.go` | Targets, counts, state, audit identifiers and the group's name for a restricted caller; the unknown-task refusal | |
+| `TestTaskAnswersCoverReadableDevicesOnly` | `internal/component/managed/cmd_tasks_test.go` | Targets, counts, state, audit identifiers and the group's name for a restricted caller; the unknown-task refusal; a test kind registered without a right to see answers, whose answers nobody sees, and one that says every reader of the device may see them | |
 | `TestFleetAuditLimitTask` | `internal/component/managed/cmd_audit_test.go` | The link in both directions, within the caller's devices | |
 | `TestEveryChangeMarksItsDevice` | `internal/component/managed/hub/managed_changes_test.go` | R-4: each row of "What marks a change", the "every device" bound, and one event for 4,096 devices in a second | |
 | `TestShownTransitionsMatchTheQuery` | `internal/component/managed/hub/managed_changes_test.go` | A-3, and each row of the move table | |
@@ -1638,6 +1640,7 @@ the store or the collector's reader while it holds its lock.
 | `TestCursorTellsTheBrowserNothing` | `internal/component/managed/hub/managed_changes_test.go` | Two cursors for one number differ and have one length, a changed cursor and one of another collector are refused, toast identifiers have no order, and drops of a hidden device alone show no toast | |
 | `TestPartsRefuseARequestWithoutAViewer` | `internal/component/web/fleetui/activity/source_test.go` | The three parts | |
 | `TestActivityPartSaysWhatIsMissing` | `internal/component/web/fleetui/activity/source_test.go` | AC-17, a snapshot lost between pages, and a list of more than 1,024 alarms | |
+| `TestFleetAlarmsListP95At2000Devices` | `cmd/ze/hub/fleet_ui_perf_test.go` (`fleetperf` tag), beside `TestFleetPagesP95At2000Devices` of `fleet-ui-2` | AC-6 of the umbrella: the Alarms list of the estate over 2,000 devices with more than 1,024 open alarms, unfiltered and filtered. 95 of 100 warm requests answer within 1 second. Every page of one snapshot is read, and one page of rows is drawn. It records the bytes, the slowest request and the host | |
 | `TestAlarmCountsMatchTheirRows` | `internal/component/web/fleetui/links_test.go` | AC-14, AC-15: the tree badge, the card count and the hidden count against the tables their links open | |
 | `TestDegradedListSaysSoAtEveryCount` | `internal/component/web/fleetui/activity_live_test.go` | AC-17, for the tasks: the header, the panel's tabs, the Tasks tabs and `/fleet/tasks/`; for the alarms: the tab, the card, the tree badge, a group row and the object header. Each with a count and with none | |
 | `TestDefaultBuildHasNoFleetStreamSetting` | `cmd/ze/fleet_sample_absent_test.go` | AC-22 | |
@@ -1756,8 +1759,9 @@ Pages:
 
 ## Files to Create
 
-Four files that `fleet-ui-2` creates and this spec then changes are listed here,
+Five files that `fleet-ui-2` creates and this spec then changes are listed here,
 because none exists today:
+- `cmd/ze/hub/fleet_ui_perf_test.go`: package 13a adds the time of the Alarms list.
 - `docs/guide/fleet-interface.md`: this spec adds the sections on live updates, notifications, tasks and the alarm pages. The package that builds the pages writes their section.
 - `internal/component/web/fleetui/absent_walk_test.go`: this spec adds the exemption row of the dot. The walk finds the new pages by itself.
 - `internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang`: this spec adds the stream maximum to it.
@@ -1908,7 +1912,8 @@ Package 9b gives the page's root the attribute `data-fleet-refreshed`, in which
 `fleet.js` counts the refetches after a lost stream, and the sample's script the
 two steps of `fleet-stream-lost`.
 Packages 1d, 3a, 3b, 9a and 9b also follow "Five sentences of the design, read
-exactly", after the table.
+exactly", after the table. Packages 15a and 15b follow "Further sentences
+of the design, read exactly".
 
 | # | Work package | ACs | Tests | After |
 |---|--------------|-----|-------|-------|
@@ -1919,7 +1924,7 @@ exactly", after the table.
 | 1d | The queue of notices: the order of the next name, the moment a device was last heard from, the facts of the last push in its registry record. No task yet | AC-30 (the order) | `TestNoticeQueueOrder`, the existing managed suite unchanged | - |
 | 3a | The `config-push` kind in the managed server, for connected devices: the commit entry point with the writer's account and the writers' marks, the 120 seconds from the notice, the version rule, the failure rows, a new push task for each write until 4 are open and the join after that. `fleet-ui-6` commits through the entry point | AC-1 (push), AC-18 (the push), AC-23, AC-30, AC-32 (the writer) | `TestPushIsQueuedBeforeTheTask`, `TestQueuedDeviceIsNeverFailed`, `TestPushWriterIsTheActor`, `TestCommitEntryPointRefusesEmptyAccount`, `TestConfigPushVersionRule`, `TestConfigPushFailureRows` with a newer write during the push, the existing managed suite unchanged | 1c, 1d |
 | 3b | The targets that wait: a device that is not connected, the 120 seconds after it connects, the 5 connections without an answer, the push tasks' 300 seconds, the places and records of the waiting push tasks, the reasons for no version | AC-24, AC-29 | `TestConfigPushWaitsForTheDevice` with a newer write during a push that fails, `TestPushTaskClosesToNewDevices`, `TestWaitingPushTasksAreKept`, `TestConfigPushWithNoVersion`, the existing managed suite unchanged | 3a |
-| 3c | `show fleet task`, its value kinds, and the commands' target in `cmd/ze/hub` | AC-8 | `TestTaskAnswersCoverReadableDevicesOnly`, `TestFleetTaskCommandsOnEverySurface`, `fleet-task-show` without its audit and setting steps | 3b |
+| 3c | `show fleet task`, its value kinds, and the commands' target in `cmd/ze/hub`. The answers of a kind that names no right to see them are hidden | AC-8 | `TestTaskAnswersCoverReadableDevicesOnly`, `TestFleetTaskCommandsOnEverySurface`, `fleet-task-show` without its audit and setting steps | 3b |
 | 4a | The `divergence-resolution` kind: one task per decision, the decision's own mark with the entry point of 3a, two decisions at once, the 25th decision | AC-1 (divergence), AC-18 (the decision) | `TestDivergenceDecisionTask`, the existing divergence tests unchanged | 2, 3c |
 | 4b | The two actions, and the rights and preconditions of a retry of each kind. The field `AnswersCallerAtOnce` of a registration, when `fleet-9` has not added it yet | AC-1 complete, AC-25 | `TestTaskCreatedForEveryAction`, `TestRetryRights` | 4a |
 | 4c | The audit link in both directions, its `limit` key, one entry per device | AC-26 (the link) | `TestFleetAuditLimitTask`, the audit step of `fleet-task-show` | 4b |
@@ -1935,6 +1940,7 @@ exactly", after the table.
 | 11 | The notification fragment, the region in the stream and in `fleet.js`, the toasts | AC-11 (the toast), AC-20, AC-27 (the toast), AC-32 (the toast) | `TestNotificationsFollowTheCursor`, the toast rows of `TestHubAlarmsReachOnlyHubReaders`, the registry walk | 9b |
 | 12 | The task pages: panel, tabs, results on demand, real Cancel and Retry, Waiting, the dot, the spinners; the word table deleted | AC-1, AC-2 and AC-24 on the pages, AC-17 (the tasks) | `fleet-task-progress`, `fleet-task-live`, the task cases of `TestDegradedListSaysSoAtEveryCount`, the Cancel and Retry cases of `TestTaskControlsHiddenWithoutRight`, the registry walk | 7, 9b, 11 |
 | 13 | The alarm list on the pages: the whole snapshot, shown and hidden figures, `has:cause`, the device tab, the notes of AC-17 beside each count | AC-4, AC-14, AC-15, AC-16, AC-17, AC-27 (the rows and counts) | `TestAlarmCountsMatchTheirRows`, the row and count cases of `TestHubAlarmsReachOnlyHubReaders`, the alarm cases of `TestDegradedListSaysSoAtEveryCount`, `fleet-alarm-pages`, the registry walk | 7, 9b |
+| 13a | The time of the Alarms list on 2,000 devices. A miss is reported with its numbers and gets a work package of its own; AC-6 of the umbrella stays open until the measurement passes | AC-6 of the umbrella (the Alarms list) | `TestFleetAlarmsListP95At2000Devices` | 13, `fleet-ui-2` 11 |
 | 14 | The side panels: hidden alarms under their cause, history with its marks; the stepped cause test, and the whole browser suite of both builds | AC-10, AC-11, AC-12, AC-13 | `TestHiddenAlarmLeavesOnlyHistory`, `fleet-alarm-cause`, both browser suites, the registry walk, the alarm and task pages in `TestFleetPagesNarrowAndKeyboard` | 11, 12, 13, `fleet-ui-2` 10 and 10a |
 | 15a | The declarations of `system-version` and `system-health`. The tool command: the tools from the registered declarations, the checks in their order, the audit of a start, the retry of the two kinds, who sees an answer, the task of a typed `label`. The two task kinds when `fleet-9` landed first. The command, authorization and accounting pages | AC-33 and AC-34 (the command), AC-35, AC-36, AC-37 | `TestFleetToolRun`, `TestDeviceWideTools`, `TestYANGSchemaRelatedTools_System`, `TestWorkbenchDrawsNoGlobalTool`, `TestRelayTaskKinds`, `TestRelayAnswersNeedTheReadClass`, `TestLabelTaskKeepsItsLine`, the tool command in `TestTaskCreatedForEveryAction` and `TestFleetTaskCommandsOnEverySurface` | 4c, `fleet-9` WP12d |
 | 15b | "Run diagnostic on the ticked devices", the pages: the entry in the More menu and in the menu of a row and of the side panel, the choice of a tool, the start through the activity part and the sample's, and its text in the tasks section of `docs/guide/fleet-interface.md` | AC-33, AC-34 and AC-35 on the pages | `TestRunDiagnosticStartsOneTask`, the Run diagnostic case of `TestTaskControlsHiddenWithoutRight`, `fleet-run-diagnostic`, its form in `TestFleetPagesNarrowAndKeyboard`, the registry walk | 15a, 12, 14, `fleet-ui-2` 8b and 8c |
@@ -2036,6 +2042,49 @@ stay true as upper bounds. The rule of the 90 seconds is still needed, because a
 device that died can be silent for some time before its session ends, and one
 that hangs is silent without end.
 
+### Further sentences of the design, read exactly
+
+The fourth review found more such places. Packages 15a and 15b follow this
+section.
+
+| The sentence in "Task" | What to build |
+|------------------------|---------------|
+| "The command declares the observer that `fleet-9` gives a command" ("Audit of a start") | Two commands declare it: the tool command, and `request fleet task id <id> retry`. So when the dispatcher refuses the retry of a relay task before its handler runs, the refusal leaves its one entry too. The retry of a task of another kind writes no `command.relay` entry |
+| "Two declarations of one identifier with different commands make that identifier unusable here" ("Which tools") | The rule and its test look only at the tools that qualify: the class `inspect` or `diagnose`, and no placeholder. `peer-flush` and `peer-teardown` of `ze-bgp-conf.yang` each have two commands today. Their classes, `refresh` and `danger`, are never offered here, so they break nothing |
+| "So is a device whose name holds white space" ("The targets") | The same holds for a name with a quote or `\|`, which the command line does not read as a part of a plain word. The page skips the device and names it |
+| "a command has 60 seconds" ("Why 200 devices") | "A start that takes long", below |
+| "Those of the relay, with nothing added or taken away" ("Limits") | "Large answers of many devices", below |
+
+#### A start that takes long
+
+The handler looks at its context between two questions to the authorizer. When
+the 60 seconds have passed or the caller has left, it asks no further question,
+sends nothing to a device and makes no task.
+
+Some callers have less time than that. The hub's MCP server must finish writing
+its answer within 30 seconds (`WriteTimeout` in `cmd/ze/hub/service_mcp.go`),
+and nothing on the path of a tool call extends it. The REST server has the same
+limit. A start whose questions take longer than 30 seconds goes on, and its task
+runs, but the caller gets no answer. `show fleet task` shows the task. The web
+server sets no such limit, so the pages are not affected. This spec changes none
+of these limits.
+
+#### Large answers of many devices
+
+One start is one group of the relay. The whole group has 4 MiB for its answers
+and five minutes, and at most eight devices are asked at once. With 200 devices
+that is about 20 KiB for each on average. The operator sees this:
+
+| What happens | What the row of the device shows |
+|--------------|----------------------------------|
+| The answers of the group reach 4 MiB | The part of the answer that arrived, and the relay's line that the answer was cut |
+| The five minutes pass before the device was asked or before it answered | Failed, with that reason. Retry asks the failed devices again |
+| One answer is longer than 16,384 bytes | The answer cut to that size by the task, with its note ("Task bounds") |
+
+For more of each answer, the operator picks fewer devices, or runs
+`request fleet command device <name> run "<line>"` on one.
+
+
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
@@ -2108,7 +2157,9 @@ that hangs is silent without end.
 
 ## Known Limitations
 - Run diagnostic offers five tools, and two on a hub built without BGP, until a module declares another tool without a placeholder.
-- A device whose name holds white space is not reached by Run diagnostic, only by the relay's own command.
+- A device whose name holds white space, a quote or `|` is not reached by Run diagnostic, only by the relay's own command.
+- A caller of the MCP server or of the REST interface gets no answer when the start of a tool takes longer than 30 seconds. The task runs all the same ("A start that takes long").
+- 200 devices share the 4 MiB and the 5 minutes of one relay group, about 20 KiB for each device ("Large answers of many devices").
 - A software update of a device is a task kind with no owner yet: no spec builds that operation.
 - A login taken away on a RADIUS or TACACS+ server is not seen by a stream of a Basic Auth login for up to 15 minutes, when that server sent no login set (AC-21). Each fragment is still judged by its own request.
 - A right taken away on a TACACS+ server is not seen by a stream for up to 5 minutes, plus the time the server takes to answer (AC-31). While that server is down and fallback is not strict, the account's local rights decide, as for any command.
