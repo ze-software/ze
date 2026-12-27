@@ -594,14 +594,28 @@ func realVPPAssertSPDBoundOnly(t *testing.T, ch api.Channel, spdID, wantSwIfInde
 		t.Fatalf("VPP IpsecSpdsDump does not hold SPD %d", spdID)
 	}
 	bindings := realVPPSPDIfaceBindings(t, ch)
+	var targetSpdIndex uint32
+	found := false
+	for _, b := range bindings {
+		if uint32(b.SwIfIndex) == wantSwIfIndex {
+			targetSpdIndex = b.SpdIndex
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("VPP IpsecSpdInterfaceDump has no binding for sw_if_index %d (SPD %d, bindings=%+v)", wantSwIfIndex, spdID, bindings)
+	}
 	got := make([]uint32, 0, len(bindings))
 	for _, b := range bindings {
-		got = append(got, uint32(b.SwIfIndex))
+		if b.SpdIndex == targetSpdIndex {
+			got = append(got, uint32(b.SwIfIndex))
+		}
 	}
 	slices.Sort(got)
 	want := []uint32{wantSwIfIndex}
 	if !slices.Equal(got, want) {
-		t.Fatalf("VPP IpsecSpdInterfaceDump bound sw_if_indexes for SPD %d = %v (details=%+v), want %v", spdID, got, bindings, want)
+		t.Fatalf("VPP IpsecSpdInterfaceDump bound sw_if_indexes for SPD %d (spd_index=%d) = %v, want %v", spdID, targetSpdIndex, got, want)
 	}
 }
 

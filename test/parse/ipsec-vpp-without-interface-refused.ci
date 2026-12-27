@@ -1,0 +1,68 @@
+# Test: committing or validating `vpn ipsec` on the VPP dataplane without
+# `vpn ipsec interface` is refused with `set vpn ipsec interface <name>`,
+# while naming an interface (even one the host does not carry yet) is accepted.
+#
+# Spec: spec-ipsec-vpp-policy-interface (AC-3).
+# QUESTION: when the VPP IPsec dataplane is selected (ze_test_ike_dataplane=vpp),
+#   does `ze config validate` refuse a `vpn ipsec` block that omits
+#   `vpn ipsec interface` with `set vpn ipsec interface <name>`, and accept the
+#   same block once `interface wan0` is set (even if wan0 does not exist on the
+#   host yet)? A unit test cannot prove that `register_vpp.go`'s registration
+#   reaches `ze config validate` through the real `ze` binary's composition root.
+# VALIDATES: spec-ipsec-vpp-policy-interface AC-3 commit-time refusal on VPP.
+# PREVENTS: VPP IPsec configurations validating and committing without a WAN
+#   policy interface, which would leave Ze's VPP SPD unbound.
+#
+# RED PROOF: remove `MarkPolicyInterfaceRequired("vpp")` from
+#   internal/component/ike/dataplane/register_vpp.go or the
+#   `BackendRequiresPolicyInterface` check in internal/component/ike/engine/config.go:
+#   seq=1 exits 0 ("configuration valid") instead of exit 1.
+
+option=needs-build-tag:value=ze_vpp:state=present
+option=env:var=ze_test_ike_dataplane:value=vpp
+
+stdin=without-interface:terminator=EOF_NO_IFACE
+vpn {
+	ipsec {
+		unmatched bypass
+		policy drop-test {
+			action discard
+			order 100
+			direction both
+			local {
+				prefix 192.0.2.0/24
+			}
+			remote {
+				prefix 198.51.100.0/24
+			}
+		}
+	}
+}
+EOF_NO_IFACE
+
+stdin=with-interface:terminator=EOF_WITH_IFACE
+vpn {
+	ipsec {
+		interface wan0
+		unmatched bypass
+		policy drop-test {
+			action discard
+			order 100
+			direction both
+			local {
+				prefix 192.0.2.0/24
+			}
+			remote {
+				prefix 198.51.100.0/24
+			}
+		}
+	}
+}
+EOF_WITH_IFACE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=without-interface:exit=1
+expect=stdout:contains=vpn ipsec interface
+expect=stdout:contains=set vpn ipsec interface <name>
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=with-interface:exit=0
+expect=stdout:contains=configuration valid
