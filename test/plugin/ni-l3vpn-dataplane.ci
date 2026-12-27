@@ -1,0 +1,106 @@
+# Test: L3VPN MPLS dataplane on Linux kernel -- stacked [transport, vpn] push,
+#       VRF OpPop onto *netlink.Vrf, and `show mpls forwarding` readback.
+#
+# Question: When a live Ze daemon runs with `network { instance red { table 1001; } }`,
+#           `rib`, `fib-kernel`, and an external plugin that installs (a) a
+#           table-254 labeled transport route plus a table-1001 VRF route
+#           (`Labels: [200]`, `NextHopTableID: 254`) and (b) a VRF 1001 `OpPop`
+#           `(mpls-fib, entry)`, does `sysrib` stack `[100, 200]` into kernel
+#           table 1001, does `fib-kernel` install the kernel `AF_MPLS` pop onto
+#           the `*netlink.Vrf` master device `red`, and does `show mpls forwarding`
+#           over SSH report `table-id: 1001` on both the VRF `pop` row and the
+#           VRF `push` row?
+# Why not a unit test: unit tests in sysrib/l3vpn_stack_test.go, fib/kernel/l3vpn_test.go,
+#           and component/mpls/forwarding_linux_test.go test each layer over fakes
+#           in isolation. Only a live daemon exercises the full path from external
+#           `route-install` + `(mpls-fib, entry)` across the plugin bus, `locrib`,
+#           `sysrib`, `fib-kernel`, Linux netlink (`*netlink.Vrf` + `AF_MPLS` +
+#           table 1001 `encap mpls 100/200`), and `component/mpls` CLI readback.
+#
+# VALIDATES: spec-vrf-8a-l3vpn-dataplane AC-1, AC-2 -- table-1001 VRF push
+#            receives stacked `[100, 200]` labels in Linux kernel, VRF 1001
+#            `OpPop` points `AF_MPLS` `LinkIndex` to `*netlink.Vrf` (`red`)
+#            rather than `lo`, and `show mpls forwarding | json` reports
+#            `table-id: 1001` on both `pop` and `push`.
+# PREVENTS:  VRF `[transport, vpn]` label stacking dropping underlay transport
+#            labels, VRF `OpPop` falling back to `lo`, or `show mpls forwarding`
+#            omitting `table-id` on VRF `pop` rows.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=l3vpn.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+connected {}
+interface {
+	backend kernel;
+	dummy zel3vpn0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.254/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint l3vpn-dataplane {
+		external {
+			run "le test fixture plugin/ni-l3vpn-dataplane l3vpn.ready";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start l3vpn.conf:ready=Ze running.
+expect=stderr:contains=OK: kernel table 1001 installed 10.99.0.0/24 with stacked MPLS labels [100, 200]
+expect=stderr:contains=OK: kernel AF_MPLS pop 80000 installed onto VRF master device red (table 1001)
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file l3vpn.ready:exit=0
+expect=stdout:contains=OK: marker file l3vpn.ready appeared
+
+cmd=foreground:seq=4:exec=le test fixture plugin/ni-l3vpn-check-forwarding 1001 80000 10.99.0.0/24 100 200 red:exit=0
+expect=stdout:contains=OK: show mpls forwarding returned pop in-label=80000 table-id=1001 and push fec=10.99.0.0/24 out-labels=[100 200] table-id=1001
+
+cmd=stop:seq=5:name=daemon:signal=term

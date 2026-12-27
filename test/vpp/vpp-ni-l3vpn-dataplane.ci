@@ -1,0 +1,36 @@
+# Test: L3VPN MPLS dataplane on VPP -- stacked [transport, vpn] push, VRF
+#       DEAG OpPop in MPLS table 0, and `show mpls forwarding` readback.
+#
+# Question: Against the VPP binary-API stub (`le test vpp stub`), when a live
+#           Ze daemon runs with `vpp.external`, `interface { backend vpp; }`,
+#           `rib`, SSH login, and an external plugin installing (a) a table-254
+#           labeled transport route plus a table-1000 VRF route (`Labels: [200]`,
+#           `NextHopTableID: 254`) and (b) a VRF 1000 `OpPop` `(mpls-fib, entry)`,
+#           does `fib-vpp` send `ip_route_add_del_v2` in VPP `table_id: 1000`
+#           with stacked labels `[100, 200]`, send `mpls_route_add_del` (`eos: 1`
+#           and `eos: 0` in table 0) preserving `FibPath.TableID = 1000`, and
+#           does `ze cli -c "show mpls forwarding | json"` return `operation: "pop"`,
+#           `in-label: 80000`, `table-id: 1000`?
+# Why not a unit test: unit tests in fib/vpp/l3vpn_test.go and sysrib/l3vpn_stack_test.go
+#           exercise each component over fake channels in isolation. Only a live
+#           daemon proves the end-to-end flow across `route-install`, `locrib`,
+#           `sysrib` `[100, 200]` stacking, `fib-vpp` GoVPP serialization, VPP
+#           stub readback via `mpls_route_dump`, and SSH `show mpls forwarding`.
+#
+# VALIDATES: spec-vrf-8a-l3vpn-dataplane AC-2, AC-3 -- VRF 1000 push receives
+#            stacked `[100, 200]` labels in `ip_route_add_del_v2`, VRF 1000
+#            `OpPop` sends `mpls_route_add_del` (`eos: 1`, `eos: 0`) preserving
+#            `hasIPTable` (`FibPath.TableID = 1000`), and `show mpls forwarding | json`
+#            reports `pop`, `in-label: 80000`, `table-id: 1000`.
+# PREVENTS:  `govppMPLSBackend.addLabelRoutes` overwriting VRF `ipTableID` with
+#            default table `b.tableID`, `sysrib` dropping table-254 transport
+#            labels on VPP VRF routes, or `dumpLabelForwarding` omitting `table-id`.
+
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-ni-l3vpn-dataplane:timeout=80s:exit=0
+expect=stderr:contains=OK: fib-vpp installed VRF table 1000 push 10.99.0.0/24 with stacked labels [100, 200]
+expect=stderr:contains=OK: fib-vpp installed VRF 1000 DEAG pop label 80000 (eos 1 and eos 0 in table 0)
+expect=stderr:contains=OK: show mpls forwarding returned VRF pop in-label=80000 table-id=1000
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

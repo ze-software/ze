@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | verification |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | mpls |
@@ -229,8 +229,8 @@ Phase 8a child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns the 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |---|---|---|
-| MPLS producer <-> `mplsfib` <-> `fib-kernel` / `fib-vpp` | Existing `(mpls-fib, entry)` JSON/EventBus event (`Entry.TableID` already on wire) | Pending |
-| Loc-RIB / LDP <-> `sysrib` <-> `fib-kernel` / `fib-vpp` | Existing `(system-rib, best-change)` (`Labels []uint32` and `TableID` already on wire) | Pending |
+| MPLS producer <-> `mplsfib` <-> `fib-kernel` / `fib-vpp` | Existing `(mpls-fib, entry)` JSON/EventBus event (`Entry.TableID` already on wire) | Verified (`TestMPLSIntegration_L3VPN`, `TestVPPL3VPNDeployment`, `ni-l3vpn-dataplane.ci`, `vpp-ni-l3vpn-dataplane.ci`) |
+| Loc-RIB / LDP <-> `sysrib` <-> `fib-kernel` / `fib-vpp` | Existing `(system-rib, best-change)` (`Labels []uint32` and `TableID` already on wire) | Verified (`TestL3VPNStacking`, `ni-l3vpn-dataplane.ci`, `vpp-ni-l3vpn-dataplane.ci`) |
 
 ### Changed-Wire Census
 
@@ -258,10 +258,10 @@ No wire format, field, or JSON/RPC schema changes.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |---|---|---|---|---|---|
-| A-1 | Linux kernel `7.4.0-ze` supports `AF_MPLS` `OpPop` with `RTA_OIF` pointing to a `*netlink.Vrf` `l3mdev` master interface for both IPv4 and IPv6 inner packets | `docs/architecture/mpls/mpls-kernel.md` + Linux `net/mpls/af_mpls.c` l3mdev pop | Kernel drops or loops inner packets on VRF `l3mdev` | `TestMPLSIntegration_L3VPN` on `Rex Claude` (`7.4.0-ze`) | unvalidated |
-| A-2 | Linux VRF egress push (`buildRichRoute` + `buildMPLSEncap` in table `1000..1999`) stacks 2+ labels onto the wire cleanly | Already landed `test/plugin/fib-vrf-table.ci` & `nexthop_linux.go` | Packet leaves with 1 label or fails netlink install | `TestMPLSIntegration_L3VPN` + `ni-l3vpn-dataplane.ci` on `Rex Claude` | unvalidated |
-| A-3 | VPP `v26.06` `MplsRouteAddDel` with `MrTableID: 0`, `MrEos: 1`, `SwIfIndex: ~0`, `FibPath.TableID: vppTableID`, `NLabels: 1` (`implicitNullLabel`) terminates packets directly in VPP VRF IP table `vppTableID` | `docs/architecture/fib/fib-vpp-route-ownership.md` Facts + `mpls.go::labelPath` | VPP rejects API call or routes in table 0 | Live `ze-vpp-deployment` VPP `v26.06` test + `vpp-ni-l3vpn-dataplane.ci` | unvalidated |
-| A-4 | Importing `internal/core/networkinstance` from `internal/core/mplsfib` introduces no cycle or core-layer violation | `internal/core/README.md` + `networkinstance` imports | Core layer test fails | `./le test unit pkg path ./internal/core/` | unvalidated |
+| A-1 | Linux kernel `7.4.0-ze` supports `AF_MPLS` `OpPop` with `RTA_OIF` pointing to a `*netlink.Vrf` `l3mdev` master interface for both IPv4 and IPv6 inner packets | `docs/architecture/mpls/mpls-kernel.md` + Linux `net/mpls/af_mpls.c` l3mdev pop | Kernel drops or loops inner packets on VRF `l3mdev` | `TestMPLSIntegration_L3VPN` (`1.18s`) + `ni-l3vpn-dataplane.ci` (`12.7s`, 80/80 stress) on `Rex Claude` (`7.4.0-ze`) | confirmed |
+| A-2 | Linux VRF egress push (`buildRichRoute` + `buildMPLSEncap` in table `1000..1999`) stacks 2+ labels onto the wire cleanly | Already landed `test/plugin/fib-vrf-table.ci` & `nexthop_linux.go` | Packet leaves with 1 label or fails netlink install | `TestMPLSIntegration_L3VPN` + `ni-l3vpn-dataplane.ci` (`80/80` QEMU stress) on `Rex Claude` | confirmed |
+| A-3 | VPP `v26.06` `MplsRouteAddDel` with `MrTableID: 0`, `MrEos: 1`, `SwIfIndex: ~0`, `FibPath.TableID: vppTableID`, `NLabels: 1` (`implicitNullLabel`) terminates packets directly in VPP VRF IP table `vppTableID` | `docs/architecture/fib/fib-vpp-route-ownership.md` Facts + `mpls.go::labelPath` | VPP rejects API call or routes in table 0 | `TestVPPL3VPNDeployment` (`9.14s` on live VPP `v26.06`) + `vpp-ni-l3vpn-dataplane.ci` (`4.6s`, `80/80` stress) on `Rex Claude` | confirmed |
+| A-4 | Importing `internal/core/networkinstance` from `internal/core/mplsfib` introduces no cycle or core-layer violation | `internal/core/README.md` + `networkinstance` imports | Core layer test fails | `./le test unit pkg path ./internal/core/mplsfib/` + `./le arch tier check` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -306,11 +306,11 @@ No wire format, field, or JSON/RPC schema changes.
 ### Unit Tests
 | Test | Validates | Status |
 |---|---|---|
-| `TestValidateEntryKeyVRFPop` (`internal/core/mplsfib/label_test.go`) | AC-4: accepts `OpPop` `TableID` `{254, 1000, 1999}` with invalid `NextHop`; rejects valid `NextHop`, invalid tables, `OpSwap` with `TableID != 0` | |
-| `TestL3VPNStacking` (`internal/component/sysrib/l3vpn_stack_test.go`) | AC-2: `[transport, vpn]` stacking via labeled route & LDP, PHP `3` strip, multi-hop ordering, `>MaxLabelStack` drop, dynamic LDP cascade | |
-| `TestKernelL3VPNPop` (`internal/plugins/fib/kernel/l3vpn_test.go`) | AC-1/AC-4: accepts VRF `OpPop` without `0x5a000000` mark, enforces mark on `OpPush`, threads `popTableID`, fails closed if VRF missing | |
-| `TestDumpMPLSRoutesVRFPopTableID` (`internal/component/mpls/forwarding_linux_test.go`) | AC-1: maps `*netlink.Vrf` `LinkIndex` to `Entry.TableID` on pop rows | |
-| `TestVPPL3VPNLabelRoute` (`internal/plugins/fib/vpp/l3vpn_test.go`) | AC-3: `hasIPTable` preservation, `vppTableOf` mapping, `dumpLabelForwarding` VRF `TableID` | |
+| `TestValidateEntryKeyVRFPop` (`internal/core/mplsfib/label_test.go`) | AC-4: accepts `OpPop` `TableID` `{254, 1000, 1999}` with invalid `NextHop`; rejects valid `NextHop`, invalid tables, `OpSwap` with `TableID != 0` | pass |
+| `TestL3VPNStacking` (`internal/component/sysrib/l3vpn_stack_test.go`) | AC-2: `[transport, vpn]` stacking via labeled route & LDP, PHP `3` strip, multi-hop ordering, `>MaxLabelStack` drop, dynamic LDP cascade | pass |
+| `TestKernelL3VPNPop` (`internal/plugins/fib/kernel/l3vpn_test.go`) | AC-1/AC-4: accepts VRF `OpPop` without `0x5a000000` mark, enforces mark on `OpPush`, threads `popTableID`, fails closed if VRF missing | pass |
+| `TestDumpMPLSRoutesVRFPopTableID` (`internal/component/mpls/forwarding_linux_test.go`) | AC-1: maps `*netlink.Vrf` `LinkIndex` to `Entry.TableID` on pop rows | pass |
+| `TestVPPL3VPNLabelRoute` (`internal/plugins/fib/vpp/l3vpn_test.go`) | AC-3: `hasIPTable` preservation, `vppTableOf` mapping, `dumpLabelForwarding` VRF `TableID` | pass |
 
 ### Boundary Tests
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -321,8 +321,8 @@ No wire format, field, or JSON/RPC schema changes.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |---|---|---|---|
-| `ni-l3vpn-dataplane` | `test/plugin/ni-l3vpn-dataplane.ci` | AC-1/AC-2 (`option=needs-linux`): VRF + kernel MPLS pop-into-VRF (`table-id`) + `[transport, vpn]` VRF egress forwarding | |
-| `vpp-ni-l3vpn-dataplane` | `test/vpp/vpp-ni-l3vpn-dataplane.ci` | AC-3: VRF + VPP MPLS pop into per-instance `ipTableID` + `show mpls forwarding` `table-id` + `[transport, vpn]` VRF push | |
+| `ni-l3vpn-dataplane` | `test/plugin/ni-l3vpn-dataplane.ci` | AC-1/AC-2 (`option=needs-linux`): VRF + kernel MPLS pop-into-VRF (`table-id`) + `[transport, vpn]` VRF egress forwarding | pass |
+| `vpp-ni-l3vpn-dataplane` | `test/vpp/vpp-ni-l3vpn-dataplane.ci` | AC-3: VRF + VPP MPLS pop into per-instance `ipTableID` + `show mpls forwarding` `table-id` + `[transport, vpn]` VRF push | pass |
 
 ## Subsystems changed
 
@@ -444,8 +444,8 @@ On both Linux kernel and VPP, Ze can now terminate MPLS VPN labels directly into
 | Label bounds | Reject 20-bit overflow (`> MaxLabel`), Implicit NULL (`3`) on outgoing wire stacks, and `> MaxLabelStack` depth |
 
 ## Checklist
-- [ ] Phase 1: `internal/core/mplsfib` VRF `OpPop` validation + unit tests pass
-- [ ] Phase 2: `internal/component/sysrib` `[transport, vpn]` stacking + LDP cascade + unit tests pass
-- [ ] Phase 3: `internal/plugins/fib/kernel` + `internal/component/mpls` VRF pop + `table-id` dump + Linux kernel integration test pass
-- [ ] Phase 4: `internal/plugins/fib/vpp` per-instance `ipTableID` (`hasIPTable`) + `table-id` dump + VPP unit & live VPP `v26.06` proof pass
-- [ ] Phase 5: Docs updated, `.ci` tests promoted after 80x Linux stress, `/ze-close` complete
+- [x] Phase 1: `internal/core/mplsfib` VRF `OpPop` validation + unit tests pass
+- [x] Phase 2: `internal/component/sysrib` `[transport, vpn]` stacking + LDP cascade + unit tests pass
+- [x] Phase 3: `internal/plugins/fib/kernel` + `internal/component/mpls` VRF pop + `table-id` dump + Linux kernel integration test pass
+- [x] Phase 4: `internal/plugins/fib/vpp` per-instance `ipTableID` (`hasIPTable`) + `table-id` dump + VPP unit & live VPP `v26.06` proof pass
+- [x] Phase 5: Docs updated, `.ci` tests promoted after 80x Linux stress, `/ze-close` complete
