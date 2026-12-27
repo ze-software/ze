@@ -101,6 +101,20 @@ package stays decoupled from pki.
 <!-- source: internal/component/pki/pkiref/reference.go -- CertificateReferenceSource, CAReferenceSource -->
 <!-- source: internal/component/ike/engine/config.go -- candidatePKISet, validateIPsecSections -->
 
+**Per-proposal ESN mode uses one shared YANG typedef and one Go enum.**
+`typedef esn-mode` in `ze-ipsec-conf.yang` defines `disabled`, `optional`, and
+`required` with default `disabled`. Both `esp-group/proposal` and
+`ike-group/proposal` reference it with distinct descriptions. `ESNMode` in
+`types.go` maps those values to `ESNDisabled` (zero value), `ESNOptional`, and
+`ESNRequired` with `ESNMode.String` and `ParseESNMode`. `parseESPProposal`
+stores the parsed value in `ESPProposal.ESN`. `parseIKEProposal` stores the
+parsed value in `IKEProposal.ESN` for config symmetry, and the engine leaves
+`IKEProposal.ESN` inert on the wire (RFC 7296 Section 3.3.2).
+
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- typedef esn-mode, esp-group proposal esn, ike-group proposal esn -->
+<!-- source: internal/component/ike/ipsec/types.go -- ESNMode, ESNMode.String, ParseESNMode, ESPProposal, IKEProposal -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseESPProposal, parseIKEProposal -->
+
 **`Changed()` compares the WHOLE value, through `SiteToSitePeer.Equal`.** An
 explicit field list was tried first, on the reasoning that it states the criteria
 and costs nothing at reload time. It cost a defect instead. The list here named
@@ -115,9 +129,12 @@ compared on the day it is added. Reload is a cold path, because it runs when an
 operator commits, so the reflection costs nothing that matters.
 Subtracting a member is still allowed, and it has to be done by name with the
 reason recorded on `Equal`: what is banned is a member being ignored because
-nobody listed it.
+nobody listed it. `IPsecConfig.Changed` also compares each surviving peer's
+resolved `ESPGroup` and `IKEGroup` (`espGroupChanged`, `ikeGroupChanged`,
+`lookupESPGroup`, `lookupIKEGroup`). Editing a proposal field such as `esn`
+therefore marks every peer that names that group changed.
 
-<!-- source: internal/component/ike/ipsec/types.go -- SiteToSitePeer.Equal, AuthConfig.Equal -->
+<!-- source: internal/component/ike/ipsec/types.go -- SiteToSitePeer.Equal, AuthConfig.Equal, IPsecConfig.Changed, espGroupChanged, ikeGroupChanged, lookupESPGroup, lookupIKEGroup -->
 
 **`local-address` is a three-state value packed into `SiteToSitePeer`.**
 The leaf uses the shared `zt:source-address-value` typedef (an IP address

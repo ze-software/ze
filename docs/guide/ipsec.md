@@ -1389,11 +1389,52 @@ Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec 
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode per RFC 7296 Section 1.3.1 |
 | Connection | `connection-type initiate` starts the exchange; `connection-type respond` waits for the peer |
 | Replay protection | Anti-replay window on the inbound SA, default 64, the size RFC 4303 Section 3.4.3 says SHOULD be the default; the outbound SA carries none |
+| Extended Sequence Numbers | Per-proposal `esn` (`disabled`, `optional`, or `required`, default `disabled`). See Extended Sequence Numbers (ESN) below |
 | Lifetime | Simultaneous time and volume rekeying from the ESP group's `lifetime` (seconds, default `3600`, `0` disables), `life-bytes` (`0` or `65536..18446744073709551615`, default `0`), and `life-packets` (`0` or `100..18446744073709551615`, default `0`). Whichever soft limit hits first triggers a make-before-break `CREATE_CHILD_SA` rekey with a 5% to 10% randomized volume lead on `max(out, in)` XFRM counters. Whichever hard ceiling hits first stops the Child SA unconditionally (RFC 4301 Section 4.4.2.1, RFC 7296 Section 2.8). Commit refuses non-zero volume lifetimes on dataplane backends that do not expose SA counters (such as VPP) |
 | Policy order | `policy-priority` ranks this peer's SPD entries, lower first. See SPD ordering below |
 | DF bit | `df-bit copy` (default), `clear` or `set`: what the tunnel header carries in its DF bit. See DF bit of the tunnel header below |
 | Tunnel DSCP | `dscp-map copy` (default) or a value 0 to 63 for every tunnel header. See DSCP of the tunnel header below |
 | ICMP errors | `icmp-error-check true` (default) or `false`: whether an ICMP error a Child SA carries has its payload checked. `enable` and `disable` are accepted too, and `ze config fmt` and `show` print the value that way. See ICMP error messages below |
+
+### Extended Sequence Numbers (ESN)
+
+Extended Sequence Numbers (ESN) extend the ESP sequence counter from 32 bits to 64 bits (RFC 4303 Section 3.3.3). High-throughput tunnels use ESN so a Child SA does not exhaust its 32-bit sequence space early.
+
+Configure `esn` on each `esp-group` proposal as `disabled` (the default), `optional`, or `required`.
+
+| Value | Offered Transform Type 5 values | Meaning |
+|---|---|---|
+| `disabled` | `0` (No ESN) | Default. Requires 32-bit sequence numbers and refuses ESN-only peers. |
+| `optional` | `0` and `1` | Permits both modes. As responder, Ze prefers ESN when the peer also permits both. |
+| `required` | `1` (ESN) | Requires 64-bit ESN and refuses peers that offer only 32-bit sequence numbers. |
+
+```ze-security-psk
+vpn {
+    ipsec {
+        esp-group site-b-esp {
+            lifetime 3600;
+            proposal 1 {
+                encryption aes256gcm;
+                esn        optional;
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- typedef esn-mode, esp-group proposal esn -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseESPProposal -->
+
+Ze also accepts `esn` on `ike-group` proposals for configuration symmetry, but that leaf has no wire effect. RFC 7296 Section 3.3.2 restricts Transform Type 5 to AH and ESP, so IKE SA proposals carry zero ESN transforms.
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- ike-group proposal esn -->
+<!-- source: internal/component/ike/engine/initiator.go -- wireIKEOffer -->
+
+As initiator, Ze checks the peer's SAr2 answer before Child SA installation (RFC 7296 Section 3.3.6). SAr2 must carry one valid ESN transform (`0` or `1`) that the matched proposal offered. Ze stops the exchange if SAr2 omits ESN, duplicates ESN, names an unknown ID, or picks a value Ze did not offer. Both Linux XFRM and VPP install ESN from the negotiated wire transform, never from raw local config.
+<!-- source: internal/component/ike/engine/initiator.go -- espProposalWire, verifyAcceptedOffer, acceptedESPESNConsistent -->
+<!-- source: internal/component/ike/engine/child.go -- installChildDataplane -->
+
+`show vpn ipsec` reports the negotiated boolean under `child-sa.esn`. `show vpn ipsec dataplane sa` reports the installed dataplane flag in its `esn` column and JSON key.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- saToMap -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- saInfoRow -->
 
 ### SPD ordering
 
@@ -3342,7 +3383,7 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 
 | Command | What it reads |
 |---|---|
-| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
+| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, `esn`, counters, and timestamps. Each row also reports `df-bit`, `dscp-map`, and `icmp-error-check`. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
 | `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
@@ -3451,7 +3492,7 @@ and carries no traffic.
 | Command | Description |
 |---|---|
 | `show vpn ipsec \| status` | Tunnel and peer status summary |
-| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
+| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, negotiated ESN (`child-sa.esn`), kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
 | `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA |
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |

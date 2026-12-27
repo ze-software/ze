@@ -95,6 +95,18 @@ rekey's PFS policy.
 <!-- source: internal/component/ike/engine/initiator.go -- buildChildSAPayloads -->
 <!-- source: internal/component/ike/engine/rekey.go -- initiateChildRekey, childRekeyDHGroup, applyChildRekeyResponse -->
 
+**Child SA creation and rekey preserve and re-negotiate ESN.**
+`newRekeyedChild` inherits `old.ESN` from the retired Child SA. On every
+`CREATE_CHILD_SA` exchange, `applyChildCreateResponse` and
+`applyChildRekeyResponse` record the verified wire `acceptedOffer.ESPESN` on
+`ChildSA.ESN`. As responder, `selectNewChildESP`, `respondNewChild`, and
+`respondChildRekey` negotiate ESN through `matchOfferedESPWithESN`, answer one
+transform through `espAnswerWire`, and set `ChildSA.ESN` from that result.
+
+<!-- source: internal/component/ike/engine/rekey.go -- applyChildRekeyResponse, respondChildRekey, newRekeyedChild -->
+<!-- source: internal/component/ike/engine/create_child.go -- selectNewChildESP, respondNewChild, applyChildCreateResponse -->
+<!-- source: internal/component/ike/engine/esp_answer.go -- espAnswerWire -->
+
 ## Traps this code exists to avoid
 
 **The message ID after the handshake.** The handshake sets the next message ID

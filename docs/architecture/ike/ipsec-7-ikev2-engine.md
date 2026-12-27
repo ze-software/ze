@@ -668,9 +668,25 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
   group the request did not offer, or leaves out the one it did
   (`checkAnsweredDHGroup`). NONE and an absent transform read the same when the
   request offered no group.
+- RFC 7296 Sections 3.3.2 and 3.3.3 define Transform Type 5 (ESN) with IDs `0`
+  (No ESN) and `1` (ESN) for AH and ESP only. `wireIKEOffer` emits zero ESN
+  transforms in IKE SA proposals. `espProposalWire` emits `[0]` for
+  `ESNDisabled`, `[1]` for `ESNRequired`, and `[0, 1]` for `ESNOptional`.
+- On the responder, `esnNegotiate` picks one agreed ESN value from the peer's
+  offered IDs and the local `ESNMode`. It prefers `1` when both peers permit
+  `[0, 1]`, and it refuses disjoint sets or unknown IDs. `espAnswerWire` then
+  emits one chosen ESN transform (`0` or `1`) even when the configured proposal
+  uses `ESNOptional`.
+- On the initiator, `verifyAcceptedOffer` calls `acceptedESPESNConsistent` and
+  `espConfigForAccepted` to enforce RFC 7296 Section 3.3.6 before Child SA
+  installation. SAr2 must carry one valid ESN transform (`0` or `1`) that the
+  matched proposal offered. Missing, duplicate, unknown, unoffered, or
+  cross-proposal ESN answers fail closed. Verified answers set
+  `acceptedOffer.ESPESN` and store it in `SA.ChildESN`.
 
-<!-- source: internal/component/ike/engine/esp_answer.go -- answeredESPSPI, answeredIKESPI, checkAnsweredDHGroup -->
-<!-- source: internal/component/ike/engine/initiator.go -- verifyAcceptedOffer, refuseRepeatedTransform -->
+<!-- source: internal/component/ike/engine/esp_answer.go -- answeredESPSPI, answeredIKESPI, checkAnsweredDHGroup, espAnswerWire -->
+<!-- source: internal/component/ike/engine/initiator.go -- wireIKEOffer, espProposalWire, verifyAcceptedOffer, refuseRepeatedTransform, acceptedOffer, parseAcceptedESPESN, esnModeAllows, acceptedESPESNConsistent, espConfigForAccepted -->
+<!-- source: internal/component/ike/engine/responder.go -- esnNegotiate, matchOfferedESPWithESN, selectResponderESP -->
 <!-- source: internal/component/ike/engine/fsm.go -- handleSAInitResponse -->
 <!-- test: internal/component/ike/engine/accepted_proposal_refusal_test.go -- TestInitiatorRefusesTwoProposalsInTheSAInitAnswer, TestInitiatorRefusesARepeatedTransformInAnAnswer -->
 <!-- test: internal/component/ike/engine/accepted_proposal_test.go -- TestInitiatorRefusesAnInconsistentESPAnswer, TestInitiatorRefusesASecondGroupInAPFSAnswer, TestInitiatorRefusesTwoProposalsInAnIKERekeyAnswer -->

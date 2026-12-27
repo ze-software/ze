@@ -4576,6 +4576,30 @@ cleanup error beside that failure, rather than reporting traffic as a clean pass
 <!-- source: internal/le/interoplab/ipsec/vpnproof.go -- checkESPKernel -->
 <!-- source: internal/le/test/deployment/vpnproof.go -- runVPNKernelAt -->
 
+### Extended Sequence Numbers (ESN) against strongSwan
+
+Five strongSwan 6.1.0 scenarios cover Transform Type 5 (ESN) negotiation and
+dataplane enforcement.
+
+| Scenario | Role and config | What it proves |
+|---|---|---|
+| `esn-extended-only-refused` | Ze default (`esn` omitted/`disabled`) against strongSwan `esn` only | Default Ze refuses ESN-only peers (RFC 7296 Section 2.7). |
+| `esn-both-offered` | strongSwan offers `esn-noesn` against Ze default (`disabled`) | Default Ze selects No-ESN when the peer offers both. |
+| `esn-required-strongswan` | Ze starts with `esn required` against strongSwan `aes256gcm16-esn` | Negotiates ESN (`1`), installs bidirectional XFRM `flag esn`, and passes encrypted traffic. |
+| `esn-optional-fallback` | Ze starts with `esn optional` (`[0, 1]`) against strongSwan `aes256gcm16-noesn` | Negotiates No-ESN (`0`), omits XFRM `flag esn`, and passes encrypted traffic. |
+| `esn-optional-prefer-strongswan` | strongSwan starts with `aes256gcm16-esn-noesn` against Ze responder `esn optional` | Ze prefers ESN (`1`), installs bidirectional XFRM `flag esn`, and passes encrypted traffic. |
+
+The three new checkers in `internal/le/interoplab/ipsec/esn.go` verify
+bidirectional `ip xfrm state` `flag esn` state on both peers and the strongSwan
+`swanctl --list-sas` `ESN` token. They also verify bidirectional encrypted ESP
+traffic and live `show vpn ipsec` and `show vpn ipsec dataplane sa` `esn`
+readback.
+<!-- source: internal/le/interoplab/ipsec/checkers.go -- scenarioCheckers -->
+<!-- source: internal/le/interoplab/ipsec/esn.go -- checkESNRequiredStrongSwan, checkESNOptionalFallback, checkESNOptionalPreferStrongSwan -->
+<!-- source: test/interop-ipsec/scenarios/esn-required-strongswan/ -- Ze esn required against strongSwan -->
+<!-- source: test/interop-ipsec/scenarios/esn-optional-fallback/ -- Ze esn optional fallback to no-ESN -->
+<!-- source: test/interop-ipsec/scenarios/esn-optional-prefer-strongswan/ -- Ze esn optional responder prefers ESN -->
+
 ### L2TP and PPPoE lifecycle fault scenarios
 
 `l2tp-unknown-mandatory-avp-xl2tpd` relays xl2tpd's exchange without

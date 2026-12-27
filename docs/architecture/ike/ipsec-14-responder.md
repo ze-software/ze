@@ -138,8 +138,16 @@ assignment.
   carry exactly one proposal. The responder echoed the whole ESP group in SAr2
   and keyed the first child from proposal 0. `selectResponderESP` negotiates one
   proposal and narrows the SA's ESP group.
+- Responder ESP matching negotiates Transform Type 5 (ESN) per proposal through
+  `matchOfferedESPWithESN`, `espProposalMatchESN`, and `esnNegotiate`. When both
+  peers permit `[0, 1]`, `esnNegotiate` prefers ESN (`1`). `selectResponderESP`
+  stores the agreed value in `SA.ChildESN`, which survives EAP rounds through
+  `startResponderEAP`, and `espAnswerWire` echoes that single ESN transform in
+  SAr2.
 
-<!-- source: internal/component/ike/engine/responder.go -- selectResponderESP, matchOfferedESP, buildAuthResponse -->
+<!-- source: internal/component/ike/engine/responder.go -- selectResponderESP, matchOfferedESP, matchOfferedESPWithESN, espProposalMatchESN, esnNegotiate, buildAuthResponse -->
+<!-- source: internal/component/ike/engine/esp_answer.go -- espAnswerWire -->
+<!-- source: internal/component/ike/engine/sa.go -- SA.ChildESN -->
 
 - RFC 7296 Section 2.7 also requires the accepted suite to contain "exactly one
   transform of each type included in the proposal". A peer may offer an AEAD

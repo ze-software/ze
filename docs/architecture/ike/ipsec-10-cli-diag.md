@@ -96,6 +96,11 @@ produces. The `mtu-negotiated-transform` interop scenario proves the transform
 against strongSwan: ze offers two proposals, charon accepts the second, and the
 payload names the second.
 
+`PeerSession.Info` copies `ChildSA.ESN` into `PeerInfo.ChildESN`. `saToMap`
+reports that boolean under `child-sa.esn` in `show vpn ipsec` (RFC 7296 Section
+3.3.2). A peer with no installed Child SA omits `child-sa` and `child-sa.esn`.
+
+<!-- source: internal/component/ike/engine/reconcile.go -- PeerInfo, PeerSession.Info -->
 <!-- source: internal/component/ike/cmd/show_ipsec.go -- saToMap, selectorAddressText, installedAddressText -->
 
 **Metrics and the health check live in the engine package.** They query engine

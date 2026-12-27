@@ -992,6 +992,21 @@ outbound one. On VPP the outbound SA, with no window, carries no
 cycled sequence counter on every outbound SA whatever the flag (`esp_seq_advance`,
 `src/vnet/ipsec/esp.h`), which is the sender's check RFC 4303 Section 3.3.3 names.
 
+**Both dataplanes program and read back ESN from the negotiated wire state.**
+`installChildDataplane` copies `ChildSA.ESN` into `SAParams.ESN` on both the
+inbound (`SADirIn`, `ReplayWin: 64`) and outbound (`SADirOut`, `ReplayWin: 0`)
+Child SA halves (RFC 4303 Section 2.2.1 and Section 3.3.3). On Linux XFRM,
+`xfrmStateFromParams` sets `netlink.XfrmState.ESN` from `SAParams.ESN`, and
+`saInfoFromState` reads `XFRM_STATE_ESN` back into `SAInfo.ESN`. On VPP,
+`vppSAFlags` sets `ipsec_types.IPSEC_API_SAD_FLAG_USE_ESN` when `SAParams.ESN`
+is true, and it leaves `USE_ANTI_REPLAY` clear on outbound SAs. `saInfoFromVPP`
+decodes `IPSEC_API_SAD_FLAG_USE_ESN` back into `SAInfo.ESN`.
+<!-- source: internal/component/ike/dataplane/dataplane.go -- SAParams, SAInfo -->
+<!-- source: internal/component/ike/dataplane/xfrm_linux.go -- xfrmStateFromParams, saInfoFromState -->
+<!-- source: internal/component/ike/dataplane/vpp.go -- vppSAFlags -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- saInfoFromVPP -->
+<!-- source: internal/component/ike/engine/child.go -- ChildSA, installChildDataplane -->
+
 **A forwarded ICMP error that arrived on a Child SA is judged by its payload
 past every FWD policy an operator bypass projects, and past no OUT policy.**
 Thomas decided both on 2026-11-20, for K1 capability bit 7. First, the flag that
@@ -1216,6 +1231,12 @@ which Ze sends and reads its private kernel attribute, and sorts last:
   `XFRM_STATE_ICMP` and `XFRM_POLICY_ICMP` when they are true, and the readers
   report them (see "ICMP error messages carried by a Child SA" below).
   Patch: `netlink-xfrm-09-icmp-flag.patch`.
+- `xfrmStateApplyESN` permits `ESN: true` with `ReplayWindow == 0` when
+  `SADir == XFRM_SA_DIR_OUT`, matching Linux 6.10+ outbound direction rules. It
+  sets `XFRM_STATE_ESN`, clears `msg.ReplayWindow`, and appends the 24-byte
+  `XFRMA_REPLAY_ESN_VAL` attribute through `writeReplayEsn(0)`. Inbound and
+  directionless states still refuse `ReplayWindow == 0` with ESN enabled.
+  Patch: `netlink-xfrm-11-state-esn-outbound-zero-window.patch`.
 - `XfrmState` gains `ExtraAttrs`, a list of `XfrmAttr` values (an attribute
   type and its raw value) for attributes the library does not model. The state
   writer sends each one unchanged directly after `xfrm_usersa_info`, and the

@@ -258,6 +258,16 @@ row reads `none` in both.
 <!-- source: internal/component/ike/dataplane/policy_role.go -- catchAllYieldsToICMPErrorCheck -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- saInfoToMap, policyInfoToMap -->
 
+**Each SA row reports the installed ESN state from the dataplane.** `saInfoRow`
+writes `SAInfo.ESN` to the `esn` JSON key and table column right after
+`replay-window` in `ColumnOrder` (`cmdShowVPNIPsecDataplaneSA`, RFC 4303 Section
+3.3.3). Linux XFRM populates `SAInfo.ESN` from `XFRM_STATE_ESN` in
+`saInfoFromState`. VPP populates `SAInfo.ESN` from `IPSEC_API_SAD_FLAG_USE_ESN`
+in `saInfoFromVPP`.
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- cmdShowVPNIPsecDataplaneSA, saInfoRow -->
+<!-- source: internal/component/ike/dataplane/xfrm_linux.go -- saInfoFromState -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- saInfoFromVPP -->
+
 ## Decision: a policy says whether ze owns it
 
 The kernel SPD holds every policy on the node, including ones another daemon or
