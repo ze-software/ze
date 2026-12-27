@@ -20,14 +20,14 @@ const area = "repo"
 
 // actions is the whole command surface.
 var actions = leaction.New(area,
-	leaction.Action{Verb: verbCheck, Summary: "run all six repository checks over your tree", Why: "all six repository checks over your own tree: source anchors, cross-package wiring, CLI handler coverage, spec AC completeness and the 32-bit parse allowlist." +
-		" `tree` runs the four tree-wide checks without the two changed-file checks; `generated` checks every deterministic repository artifact without writing",
+	leaction.Action{Verb: verbCheck, Summary: "run all seven repository checks over your tree", Why: "all seven repository checks over your own tree: source anchors, cross-package wiring, CLI handler coverage, spec AC completeness, the 32-bit parse allowlist, and VPP stub parity." +
+		" `tree` runs the five tree-wide checks without the two changed-file checks; `generated` checks every deterministic repository artifact without writing",
 		Parameters: []leaction.Parameter{{
 			Kind: leaction.KindEnum, Value: checkSelection, Requirement: leaction.Optional,
-			Help:   "run one selection instead of all six repository checks",
+			Help:   "run one selection instead of all seven repository checks",
 			Values: []string{checkTree, checkGenerated},
 			ValueHelp: map[string]string{
-				checkTree:      "the four tree-wide checks, without the changed-file checks",
+				checkTree:      "the five tree-wide checks, without the changed-file checks",
 				checkGenerated: "every generated artifact, checked without writing",
 			},
 		}},

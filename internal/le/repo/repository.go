@@ -1,12 +1,13 @@
 // Design: docs/architecture/core-design.md -- the post-verify repository checks
 //
-// Package repo is the post-verify validation gate: six checks, each
+// Package repo is the post-verify validation gate: seven checks, each
 // derived from a documented defect pattern in
 // plan/learned/RECURRING-PATTERNS.md.
 //
-// Four checks read the complete tree. They find numbered source anchors, stale
-// source paths, acceptance criteria without demonstrations, and a 32-bit
-// text-to-integer parse that no allowlist line justifies. Two checks read only
+// Five checks read the complete tree. They find numbered source anchors, stale
+// source paths, acceptance criteria without demonstrations, a 32-bit
+// text-to-integer parse that no allowlist line justifies, and VPP binapi
+// RequestMessage parity with the native VPP stub. Two checks read only
 // session changes. They find uncalled exported symbols and CLI commands
 // without .ci coverage.
 //
@@ -433,6 +434,7 @@ func Run(ctx context.Context, tree string, changed []string) (Report, error) {
 		func() ([]Finding, error) { return checkSpecACCompleteness(tree) },
 		func() ([]Finding, error) { return checkCLIHandlerCoverage(tree, changed) },
 		func() ([]Finding, error) { return checkNumberParseSites(tree) },
+		func() ([]Finding, error) { return checkVPPStubParity(tree) },
 	}
 	for _, step := range steps {
 		findings, err := step()

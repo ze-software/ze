@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 
 	"go.fd.io/govpp/api"
 )
@@ -18,10 +21,13 @@ const (
 	vppStubInjectNoReply    = ":no-reply:while="
 	vppStubInjectRefuse     = ":refuse:while="
 	vppStubInjectRefuseOnce = ":refuse-once:while="
+	vppStubInjectRetval     = ":retval="
+	vppStubInjectAfter      = ":after="
+	vppStubInjectWhile      = ":while="
 )
 
 // vppStubFaultKind identifies the fault injected for one message while its
-// trigger file exists. Zero is invalid so an unset map lookup means no fault.
+// trigger condition holds. Zero is invalid so an unset map lookup means no fault.
 type vppStubFaultKind uint8
 
 const (
@@ -29,21 +35,30 @@ const (
 	vppStubFaultNoReply
 	vppStubFaultRefuse
 	vppStubFaultRefuseOnce
+	vppStubFaultRetvalAfter
 )
 
+type vppStubFaultState struct {
+	mu    sync.Mutex
+	calls int
+}
+
 type vppStubFault struct {
-	kind vppStubFaultKind
-	path string
+	kind   vppStubFaultKind
+	path   string
+	retval int32
+	after  int
+	state  *vppStubFaultState
 }
 
 // vppStubSilence maps a message name to the fault rule armed for it (--inject):
-// while its trigger file exists, the stub either leaves the request unanswered
-// (:no-reply:while=<path>) or replies with VNET_API_ERROR_UNSPECIFIED
-// (:refuse:while=<path>).
+// while its trigger file exists (or unconditionally for :retval=N:after=K),
+// the stub either leaves the request unanswered (:no-reply:while=<path>) or
+// replies with a refusal retval (:refuse:while=<path>, :refuse-once:while=<path>,
+// or :retval=<i32>:after=<uint>[:while=<path>]).
 type vppStubSilence map[string]vppStubFault
 
-// add reads one --inject value, <message>:no-reply:while=<path> or
-// <message>:refuse:while=<path>. The stub cannot tell here if the message
+// add reads one --inject value. The stub cannot tell here if the message
 // exists: check does, once the message table is there.
 func (silence vppStubSilence) add(value string) error {
 	name, rule, err := parseVPPStubFault(value)
@@ -67,8 +82,55 @@ func parseVPPStubFault(value string) (string, vppStubFault, error) {
 	if name, path, found := strings.Cut(value, vppStubInjectRefuse); found {
 		return validateVPPStubFault(name, vppStubFaultRefuse, path, vppStubInjectRefuse)
 	}
-	return "", vppStubFault{}, fmt.Errorf("want <message>%s<path>, <message>%s<path>, or <message>%s<path>",
-		vppStubInjectNoReply, vppStubInjectRefuse, vppStubInjectRefuseOnce)
+	if name, rest, found := strings.Cut(value, vppStubInjectRetval); found {
+		return parseVPPStubRetvalAfterFault(name, rest)
+	}
+	return "", vppStubFault{}, fmt.Errorf("want <message>%s<path>, <message>%s<path>, <message>%s<path>, or <message>%s<i32>%s<uint>",
+		vppStubInjectNoReply, vppStubInjectRefuse, vppStubInjectRefuseOnce, vppStubInjectRetval, vppStubInjectAfter)
+}
+
+func parseVPPStubRetvalAfterFault(name, rest string) (string, vppStubFault, error) {
+	if name == "" {
+		return "", vppStubFault{}, fmt.Errorf("want <message>%s<i32>%s<uint>, and the message is empty", vppStubInjectRetval, vppStubInjectAfter)
+	}
+	retvalText, afterRest, found := strings.Cut(rest, vppStubInjectAfter)
+	if !found {
+		return "", vppStubFault{}, fmt.Errorf("want <message>%s<i32>%s<uint>", vppStubInjectRetval, vppStubInjectAfter)
+	}
+	retval64, err := strconv.ParseInt(retvalText, 10, 64)
+	if err != nil {
+		return "", vppStubFault{}, fmt.Errorf("invalid int32 retval %q in --inject: %w", retvalText, err)
+	}
+	if retval64 < math.MinInt32 {
+		return "", vppStubFault{}, fmt.Errorf("invalid int32 retval %q in --inject: below min int32", retvalText)
+	}
+	if retval64 > math.MaxInt32 {
+		return "", vppStubFault{}, fmt.Errorf("invalid int32 retval %q in --inject: exceeds max int32", retvalText)
+	}
+	afterText, whilePath, hasWhile := strings.Cut(afterRest, vppStubInjectWhile)
+	if hasWhile && whilePath == "" {
+		return "", vppStubFault{}, fmt.Errorf("want %s<path>, and the path is empty", vppStubInjectWhile)
+	}
+	if afterText == "" {
+		return "", vppStubFault{}, fmt.Errorf("invalid after count %q in --inject: empty", afterText)
+	}
+	if strings.HasPrefix(afterText, "+") {
+		return "", vppStubFault{}, fmt.Errorf("invalid after count %q in --inject: unexpected sign", afterText)
+	}
+	after64, err := strconv.ParseUint(afterText, 10, 64)
+	if err != nil {
+		return "", vppStubFault{}, fmt.Errorf("invalid after count %q in --inject: %w", afterText, err)
+	}
+	if after64 > uint64(math.MaxInt) {
+		return "", vppStubFault{}, fmt.Errorf("invalid after count %q in --inject: exceeds maxInt", afterText)
+	}
+	return name, vppStubFault{
+		kind:   vppStubFaultRetvalAfter,
+		path:   whilePath,
+		retval: int32(retval64), //nolint:gosec // bounded by math.MinInt32..math.MaxInt32 above
+		after:  int(after64),
+		state:  &vppStubFaultState{},
+	}, nil
 }
 
 func validateVPPStubFault(name string, kind vppStubFaultKind, path, marker string) (string, vppStubFault, error) {
@@ -78,7 +140,7 @@ func validateVPPStubFault(name string, kind vppStubFaultKind, path, marker strin
 	if path == "" {
 		return "", vppStubFault{}, fmt.Errorf("want <message>%s<path>, and the path is empty", marker)
 	}
-	return name, vppStubFault{kind: kind, path: path}, nil
+	return name, vppStubFault{kind: kind, path: path, state: &vppStubFaultState{}}, nil
 }
 
 // check refuses a message the stub does not know, one that has no reply of its
@@ -94,35 +156,66 @@ func (silence vppStubSilence) check(messages map[string]vppStubMessage) error {
 		if !ok {
 			return fmt.Errorf("--inject: %s has no %s_reply to intercept", name, name)
 		}
-		if rule.kind == vppStubFaultRefuse || rule.kind == vppStubFaultRefuseOnce {
+		switch rule.kind {
+		case vppStubFaultRefuse, vppStubFaultRefuseOnce:
 			if _, err := refusalReplyBody(replyMsg); err != nil {
 				return fmt.Errorf("--inject: %s cannot be refused: %w", name, err)
 			}
+		case vppStubFaultRetvalAfter:
+			if _, err := refusalReplyBodyWithRetval(replyMsg, rule.retval); err != nil {
+				return fmt.Errorf("--inject: %s cannot return retval %d: %w", name, rule.retval, err)
+			}
+		case vppStubFaultUnspecified, vppStubFaultNoReply:
+		default:
+			return fmt.Errorf("--inject: unknown fault kind %d for %s", rule.kind, name)
 		}
 	}
 	return nil
 }
 
-// active reports which fault (if any) applies to name right now. A trigger file
-// the stub cannot stat (other than ENOENT) is an error, never an answer.
-func (silence vppStubSilence) active(name string) (vppStubFaultKind, error) {
+// active reports which fault (if any) and retval apply to name right now. A
+// trigger file the stub cannot stat (other than ENOENT) is an error, never an
+// answer.
+func (silence vppStubSilence) active(name string) (vppStubFaultKind, int32, error) {
 	rule, ok := silence[name]
 	// refuse-by-default: guards serveVPPClient -- an uninjected message runs its normal handler
 	if !ok {
-		return vppStubFaultUnspecified, nil
+		return vppStubFaultUnspecified, 0, nil
 	}
-	_, err := os.Stat(rule.path) //nolint:gosec // the path is the test's own scratch file
-	if errors.Is(err, fs.ErrNotExist) {
-		return vppStubFaultUnspecified, nil
+	if rule.path != "" {
+		_, err := os.Stat(rule.path) //nolint:gosec // the path is the test's own scratch file
+		if errors.Is(err, fs.ErrNotExist) {
+			return vppStubFaultUnspecified, 0, nil
+		}
+		if err != nil {
+			return vppStubFaultUnspecified, 0, fmt.Errorf("look up the fault file of %s: %w", name, err)
+		}
 	}
-	if err != nil {
-		return vppStubFaultUnspecified, fmt.Errorf("look up the fault file of %s: %w", name, err)
+	switch rule.kind {
+	case vppStubFaultNoReply:
+		return vppStubFaultNoReply, 0, nil
+	case vppStubFaultRefuse:
+		return vppStubFaultRefuse, int32(api.UNSPECIFIED), nil
+	case vppStubFaultRefuseOnce:
+		_ = os.Remove(rule.path) //nolint:errcheck // best-effort one-shot consumption
+		return vppStubFaultRefuse, int32(api.UNSPECIFIED), nil
+	case vppStubFaultRetvalAfter:
+		calls := 1
+		if rule.state != nil {
+			rule.state.mu.Lock()
+			rule.state.calls++
+			calls = rule.state.calls
+			rule.state.mu.Unlock()
+		}
+		if calls <= rule.after {
+			return vppStubFaultUnspecified, 0, nil
+		}
+		return vppStubFaultRetvalAfter, rule.retval, nil
+	case vppStubFaultUnspecified:
+		return vppStubFaultUnspecified, 0, nil
+	default:
+		return vppStubFaultUnspecified, 0, fmt.Errorf("unknown fault kind %d for %s", rule.kind, name)
 	}
-	if rule.kind == vppStubFaultRefuseOnce {
-		_ = os.Remove(rule.path)
-		return vppStubFaultRefuse, nil
-	}
-	return rule.kind, nil
 }
 
 // refusalReplyBody encodes a fresh reply message with Retval set to
@@ -130,6 +223,10 @@ func (silence vppStubSilence) active(name string) (vppStubFaultKind, error) {
 // field offsets for replies whose Retval is not at byte 0 (such as
 // acl_add_replace_reply, where acl_index precedes retval).
 func refusalReplyBody(message vppStubMessage) ([]byte, error) {
+	return refusalReplyBodyWithRetval(message, int32(api.UNSPECIFIED))
+}
+
+func refusalReplyBodyWithRetval(message vppStubMessage, retvalVal int32) ([]byte, error) {
 	if message.prototype == nil {
 		return nil, errors.New("reply message has no registered prototype")
 	}
@@ -152,11 +249,13 @@ func refusalReplyBody(message vppStubMessage) ([]byte, error) {
 	if retval.Kind() != reflect.Int32 {
 		return nil, fmt.Errorf("reply %s Retval field has kind %s, want int32", message.prototype.GetMessageName(), retval.Kind())
 	}
-	retval.SetInt(int64(api.UNSPECIFIED))
-	if aclIndex := instance.Elem().FieldByName("ACLIndex"); aclIndex.IsValid() {
-		if aclIndex.CanSet() {
-			if aclIndex.Kind() == reflect.Uint32 {
-				aclIndex.SetUint(uint64(^uint32(0)))
+	retval.SetInt(int64(retvalVal))
+	if retvalVal != 0 {
+		if aclIndex := instance.Elem().FieldByName("ACLIndex"); aclIndex.IsValid() {
+			if aclIndex.CanSet() {
+				if aclIndex.Kind() == reflect.Uint32 {
+					aclIndex.SetUint(uint64(^uint32(0)))
+				}
 			}
 		}
 	}

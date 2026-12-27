@@ -28,30 +28,69 @@ import (
 
 	"go.fd.io/govpp/api"
 	_ "go.fd.io/govpp/binapi/acl"
+	_ "go.fd.io/govpp/binapi/bond"
 	_ "go.fd.io/govpp/binapi/classify"
 	_ "go.fd.io/govpp/binapi/fib"
-	_ "go.fd.io/govpp/binapi/interface"
+	_ "go.fd.io/govpp/binapi/gre"
+	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	_ "go.fd.io/govpp/binapi/ip"
+	_ "go.fd.io/govpp/binapi/ip_neighbor"
 	_ "go.fd.io/govpp/binapi/ipip"
+	_ "go.fd.io/govpp/binapi/ipsec"
 	_ "go.fd.io/govpp/binapi/l2"
+	_ "go.fd.io/govpp/binapi/lacp"
+	_ "go.fd.io/govpp/binapi/lcp"
 	_ "go.fd.io/govpp/binapi/memclnt"
 	_ "go.fd.io/govpp/binapi/mpls"
 	_ "go.fd.io/govpp/binapi/nat44_ed"
 	_ "go.fd.io/govpp/binapi/policer"
 	_ "go.fd.io/govpp/binapi/qos"
+	_ "go.fd.io/govpp/binapi/span"
 	_ "go.fd.io/govpp/binapi/sr"
+	_ "go.fd.io/govpp/binapi/urpf"
+	_ "go.fd.io/govpp/binapi/vlib"
+	_ "go.fd.io/govpp/binapi/vrrp"
+	_ "go.fd.io/govpp/binapi/vxlan"
+	_ "go.fd.io/govpp/binapi/wireguard"
 
+	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/feature"
+	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/pppoe"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	_ "github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
 )
 
 const (
-	sockCreateMessageID     = 15
-	negotiatedIDBase        = 100
-	vppStubFieldClientIndex = "client_index"
-	vppStubErrPrefix        = "vpp stub: "
-	vppStubReqFlagsErr      = "--socket and --log are required"
+	sockCreateMessageID       = 15
+	negotiatedIDBase          = 100
+	maxVPPFrameSize           = 16 << 20
+	vppStubFieldClientIndex   = "client_index"
+	vppStubFieldSwIfIndex     = "sw_if_index"
+	vppStubFieldEnable        = "enable"
+	vppStubFieldPID           = "pid"
+	vppStubFieldIsAdd         = "is_add"
+	vppStubFieldSpdID         = "spd_id"
+	vppStubFieldSessionID     = "session_id"
+	vppStubFieldVrID          = "vr_id"
+	vppStubFieldCount         = "count"
+	vppStubFieldIsIP6         = "is_ip6"
+	vppStubFieldIsIPv6        = "is_ipv6"
+	vppStubFieldVrfID         = "vrf_id"
+	vppStubFieldVNI           = "vni"
+	vppStubFieldHasPrivateKey = "has_private_key"
+	vppStubFieldHasPublicKey  = "has_public_key"
+	vppStubFieldGenerateKey   = "generate_key"
+	vppStubFieldPeerIndex     = "peer_index"
+	vppStubFieldHostIfName    = "host_if_name"
+	vppStubFieldPolicerIndex  = "policer_index"
+	vppStubFieldID            = "id"
+	vppStubFieldFlags         = "flags"
+	vppStubFieldMTU           = "mtu"
+	vppStubFieldBdID          = "bd_id"
+	vppStubFieldReplySuffix   = "_reply"
+	vppStubErrPrefix          = "vpp stub: "
+	vppStubReqFlagsErr        = "--socket and --log are required"
 
 	vppStubStatsInjectPrefix = "stats:"
 	vppStubStatsInjectFail   = ":fail:while="
@@ -155,21 +194,69 @@ type vppStubMessage struct {
 }
 
 type vppStubState struct {
-	messages      map[string]vppStubMessage
-	names         map[uint16]string
-	log           io.WriteCloser
-	verbose       bool
-	mu            sync.Mutex
-	classifyIndex uint32
-	interfaces    vppStubInterfaceTable
+	messages   map[string]vppStubMessage
+	names      map[uint16]string
+	log        io.WriteCloser
+	verbose    bool
+	strict     bool
+	mu         sync.Mutex
+	unhandled  []string
+	interfaces vppStubInterfaceTable
 	// acls holds the ACLs and per-interface bindings clients installed.
 	acls vppStubACLTable
-	// labels holds the MPLS routes clients added, so mpls_route_dump answers them.
+	// labels holds the MPLS routes and MPLS interfaces clients added.
 	labels vppStubLabelTable
 	// srv6 holds SRv6 policies, steering entries, and IP tables for readback.
 	srv6 vppStubSRv6Table
+	// routes holds IP routes, FIB sources, and IP neighbors for readback.
+	routes vppStubRouteTable
+	// tunnels holds GRE, VXLAN, WireGuard, SPAN, LCP, and vlib state.
+	tunnels vppStubTunnelTable
+	// traffic holds policers, classify tables/sessions, and feature arcs.
+	traffic vppStubTrafficTable
+	// nat44 holds NAT44-ED plugin, pool, interface, and mapping state.
+	nat44 vppStubNAT44Table
+	// protocols holds Bond, L2, QoS, uRPF, IPsec, PPPoE, and VRRP state.
+	protocols vppStubProtocolTable
+	// events, dadEvents, and vrrpEvents track async event subscribers.
+	events     vppStubEventHub
+	dadEvents  vppStubEventHub
+	vrrpEvents vppStubEventHub
 	// silent names the requests a test intercepts (--inject).
 	silent vppStubSilence
+}
+
+func (state *vppStubState) recordUnhandled(name string) {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if !slices.Contains(state.unhandled, name) {
+		state.unhandled = append(state.unhandled, name)
+	}
+}
+
+func (state *vppStubState) strictError() error {
+	if !state.strict {
+		return nil
+	}
+	state.mu.Lock()
+	unhandled := slices.Clone(state.unhandled)
+	state.mu.Unlock()
+	if len(unhandled) == 0 {
+		return nil
+	}
+	return fmt.Errorf("vpp stub --strict: %d unhandled request(s): %s", len(unhandled), strings.Join(unhandled, ", "))
+}
+
+func (state *vppStubState) clearDeletedInterface(swIfIndex interface_types.InterfaceIndex) {
+	if swIfIndex == 0 {
+		return
+	}
+	state.acls.clearInterface(swIfIndex)
+	state.labels.clearInterface(swIfIndex)
+	state.tunnels.clearInterface(swIfIndex)
+	state.traffic.clearInterface(swIfIndex)
+	state.nat44.clearInterface(swIfIndex)
+	state.protocols.clearInterface(swIfIndex)
 }
 
 // CmdVPPStub is the harness command `le test vpp stub`, registered by
@@ -182,12 +269,13 @@ func CmdVPPStub(args []string) int {
 	deadlineSeconds := flags.Float64("deadline", 30, "maximum lifetime in seconds")
 	verbose := flags.Bool("verbose", false, "log requests to stderr")
 	flags.BoolVar(verbose, "v", false, "log requests to stderr")
+	strict := flags.Bool("strict", false, "fail nonzero on exit if any request hits the unhandled fallback")
 	statsSocket := flags.String("stats-socket", "", "optional Unix SOCK_SEQPACKET path serving VPP v2 memfd statseg")
 	statsPerNode := flags.Bool("stats-per-node-counters", false, "populate /sys/node/ counters in the statseg")
 	statsErrorBump := flags.String("stats-error-bump-file", "", "optional file path whose presence/integer contents advance /err/ counters")
 	silent := make(vppStubSilence)
 	statsFaults := make(vppStubStatsFaults)
-	flags.Func("inject", "a fault, <message>:no-reply|refuse|refuse-once:while=<path> or stats:<group>:fail:while=<path> (repeatable)", func(value string) error {
+	flags.Func("inject", "a fault, <message>:no-reply|refuse|refuse-once|retval=<i32>:after=<uint>:while=<path> or stats:<group>:fail:while=<path> (repeatable)", func(value string) error {
 		if strings.HasPrefix(value, vppStubStatsInjectPrefix) {
 			return statsFaults.add(value)
 		}
@@ -218,7 +306,7 @@ func CmdVPPStub(args []string) int {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 2
 	}
-	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, silent, &statsCfg); err != nil {
+	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg); err != nil {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 1
 	}
@@ -267,7 +355,7 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 	return &vppStubState{messages: messages, names: byID, log: logFile, verbose: verbose}, nil
 }
 
-func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
+func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if deadline > 0 {
@@ -279,6 +367,7 @@ func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool
 	if err != nil {
 		return err
 	}
+	state.strict = strict
 	defer state.log.Close() //nolint:errcheck // shutdown cleanup
 	if err := silent.check(state.messages); err != nil {
 		return err
@@ -321,7 +410,7 @@ func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool
 		connection, err := listener.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return state.strictError()
 			}
 			return err
 		}
@@ -355,6 +444,12 @@ func readVPPFrame(reader *bufio.Reader) ([]byte, error) {
 		return nil, err
 	}
 	length := binary.BigEndian.Uint32(header[8:12])
+	if length < 2 {
+		return nil, fmt.Errorf("vpp stub: short frame length %d", length)
+	}
+	if length > maxVPPFrameSize {
+		return nil, fmt.Errorf("vpp stub: frame length %d exceeds limit %d", length, maxVPPFrameSize)
+	}
 	body := make([]byte, length)
 	_, err := io.ReadFull(reader, body)
 	return body, err
@@ -378,7 +473,12 @@ func (state *vppStubState) reply(name string, context uint32, body []byte) ([]by
 	var offset int
 	switch message.kind {
 	case api.RequestMessage:
-		offset = 10
+		if name == "feature_is_enabled_reply" {
+			// Generated feature_is_enabled_reply declares RequestMessage despite being a 6-byte reply.
+			offset = 6
+		} else {
+			offset = 10
+		}
 	case api.ReplyMessage, api.EventMessage:
 		offset = 6
 	case api.OtherMessage:
@@ -417,6 +517,11 @@ func (state *vppStubState) requestHeader(id uint16) int {
 }
 
 func serveVPPClient(state *vppStubState, connection net.Conn) error {
+	defer func() {
+		state.events.remove(connection)
+		state.dadEvents.remove(connection)
+		state.vrrpEvents.remove(connection)
+	}()
 	reader := bufio.NewReader(connection)
 	for {
 		frame, err := readVPPFrame(reader)
@@ -446,7 +551,7 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 		if name == "" {
 			name = fmt.Sprintf("unknown_%d", id)
 		}
-		fault, err := state.silent.active(name)
+		fault, faultRetval, err := state.silent.active(name)
 		if err != nil {
 			return err
 		}
@@ -459,17 +564,17 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 				return err
 			}
 			continue
-		case vppStubFaultRefuse:
+		case vppStubFaultRefuse, vppStubFaultRefuseOnce, vppStubFaultRetvalAfter:
 			// The change is not made either, so what the stub holds is what it
 			// answered for.
-			if err := state.writeLog(name, contextID, map[string]any{vppStubFieldClientIndex: clientIndex, "refused": true}); err != nil {
+			if err := state.writeLog(name, contextID, map[string]any{vppStubFieldClientIndex: clientIndex, "refused": true, vppStubFieldRetval: faultRetval}); err != nil {
 				return err
 			}
-			replyBody, err := refusalReplyBody(state.messages[name+"_reply"])
+			replyBody, err := refusalReplyBodyWithRetval(state.messages[name+vppStubFieldReplySuffix], faultRetval)
 			if err != nil {
 				return err
 			}
-			reply, err := state.reply(name+"_reply", contextID, replyBody)
+			reply, err := state.reply(name+vppStubFieldReplySuffix, contextID, replyBody)
 			if err != nil {
 				return err
 			}
@@ -480,35 +585,23 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 		default:
 			return fmt.Errorf("unknown stub fault kind %d for %s", fault, name)
 		}
-		if name == "mpls_route_dump" {
-			if err := state.serveMPLSRouteDump(connection, &state.labels, contextID); err != nil {
-				return err
+		reqBody := frame[headerLength:]
+		handled, dumpErr := state.serveConnectionScopedOrDump(connection, name, contextID, reqBody)
+		if dumpErr != nil {
+			if !errors.Is(dumpErr, errVPPStubUnhandled) {
+				return dumpErr
 			}
+		}
+		if handled {
 			continue
 		}
-		switch name {
-		case "sw_interface_dump", "ip_address_dump", "ipip_tunnel_dump":
-			if err := state.serveInterfaceDump(connection, name, contextID, frame[headerLength:]); err != nil {
-				return err
-			}
-			continue
-		case "acl_dump", "acl_interface_list_dump":
-			if err := state.serveACLDump(connection, name, contextID, frame[headerLength:]); err != nil {
-				return err
-			}
-			continue
-		case "sr_policies_dump", "sr_steering_pol_dump", "ip_table_dump":
-			if err := state.serveSRv6Dump(connection, name, contextID, frame[headerLength:]); err != nil {
-				return err
-			}
-			continue
-		}
-		body, closeConnection, err := state.handle(name, contextID, frame[headerLength:])
+		body, closeConnection, ifEvent, err := state.handle(name, contextID, reqBody)
 		if errors.Is(err, errVPPStubUnhandled) {
+			state.recordUnhandled(name)
 			if err := state.writeLog(name, contextID, map[string]any{vppStubFieldClientIndex: clientIndex, "unhandled": true}); err != nil {
 				return err
 			}
-			replyName := name + "_reply"
+			replyName := name + vppStubFieldReplySuffix
 			if replyMsg, ok := state.messages[replyName]; ok {
 				body, err = state.reply(replyName, contextID, defaultReplyBody(replyMsg))
 			} else {
@@ -525,17 +618,76 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 				return err
 			}
 		}
+		if ifEvent != nil {
+			state.emitSwInterfaceEvent(ifEvent)
+		}
 		if closeConnection {
 			return nil
 		}
 	}
 }
 
-func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([]byte, bool, error) {
+func (state *vppStubState) serveConnectionScopedOrDump(
+	connection net.Conn,
+	name string,
+	contextID uint32,
+	body []byte,
+) (bool, error) {
+	switch name {
+	case "want_interface_events":
+		reply, err := state.handleWantInterfaceEvents(connection, contextID, body)
+		if err != nil {
+			return true, err
+		}
+		return true, writeVPPFrame(connection, reply)
+	case "want_ip6_dad_events":
+		reply, err := state.handleWantIP6DadEvents(connection, contextID, body)
+		if err != nil {
+			return true, err
+		}
+		return true, writeVPPFrame(connection, reply)
+	case "want_vrrp_vr_events":
+		reply, err := state.handleWantVRRPVREvents(connection, contextID, body)
+		if err != nil {
+			return true, err
+		}
+		return true, writeVPPFrame(connection, reply)
+	case "mpls_route_dump":
+		return true, state.serveMPLSRouteDump(connection, &state.labels, contextID)
+	case "mpls_interface_dump":
+		return true, state.serveMPLSInterfaceDump(connection, contextID, body)
+	case "sw_interface_dump", "ip_address_dump", "ipip_tunnel_dump":
+		return true, state.serveInterfaceDump(connection, name, contextID, body)
+	case "acl_dump", "acl_interface_list_dump":
+		return true, state.serveACLDump(connection, name, contextID, body)
+	case "sr_policies_dump", "sr_steering_pol_dump", "ip_table_dump":
+		return true, state.serveSRv6Dump(connection, name, contextID, body)
+	case "fib_source_dump", "ip_route_dump", "ip_route_v2_dump", "ip_neighbor_dump":
+		return true, state.serveRouteOrNeighborDump(connection, name, contextID, body)
+	case "gre_tunnel_dump", "vxlan_tunnel_v2_dump", "wireguard_interface_dump",
+		"wireguard_peers_dump", "sw_interface_span_dump", "lcp_itf_pair_get_v2":
+		return true, state.serveTunnelDump(connection, name, contextID, body)
+	case "policer_dump", "policer_dump_v2", "classify_session_dump":
+		return true, state.serveTrafficDump(connection, name, contextID, body)
+	case "nat44_address_dump", "nat44_interface_addr_dump", "nat44_interface_dump",
+		"nat44_static_mapping_dump", "nat44_ed_output_interface_get":
+		return true, state.serveNAT44Dump(connection, name, contextID, body)
+	case "sw_bond_interface_dump", "sw_member_interface_dump", "sw_interface_lacp_dump",
+		"bridge_domain_dump", "l2_xconnect_dump", "qos_record_dump", "urpf_interface_dump",
+		"ipsec_sa_v3_dump", "ipsec_sa_v5_dump", "ipsec_spd_dump", "ipsec_spds_dump",
+		"pppoe_session_dump", "pppoe_cp_binding_dump", "vrrp_vr_dump":
+		return true, state.serveProtocolDump(connection, name, contextID, body)
+	default:
+		return false, errVPPStubUnhandled
+	}
+}
+
+func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([]byte, bool, *interfaces.SwInterfaceEvent, error) {
 	fields := make(map[string]any)
-	replyName := name + "_reply"
+	replyName := name + vppStubFieldReplySuffix
 	replyBody := []byte{0, 0, 0, 0}
 	closeConnection := false
+	var ifEvent *interfaces.SwInterfaceEvent
 	switch name {
 	case messageSockclntCreate:
 		replyName = "sockclnt_create_reply"
@@ -548,26 +700,35 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		binary.BigEndian.PutUint32(replyBody[4:8], 1)
 		binary.BigEndian.PutUint32(replyBody[8:12], uint32(os.Getpid())) //nolint:gosec // process ids fit uint32 on supported systems.
 	case "ip_route_add_del":
-		fields = decodeIPRoute(body, ipRoutePathsV1)
-		replyBody = make([]byte, 8)
+		var err error
+		fields, replyBody, err = state.routes.mutateRouteV1(body)
+		if err != nil {
+			return nil, false, nil, err
+		}
 	case "ip_route_add_del_v2":
-		// fib-vpp installs under its own FIB source; the v2 route carries
-		// the source id after n_paths.
-		fields = decodeIPRoute(body, ipRoutePathsV2)
-		if len(body) > ipRoutePathsV1 {
-			fields["src"] = body[ipRoutePathsV1]
+		var err error
+		fields, replyBody, err = state.routes.mutateRouteV2(body)
+		if err != nil {
+			return nil, false, nil, err
 		}
-		replyBody = make([]byte, 8)
 	case "fib_source_add":
-		// priority (u8), id (u8), name (string[64]). The reply is retval
-		// (i32) then the id VPP allocated.
-		if len(body) >= 2 {
-			fields["priority"] = body[0]
-			fields["name"] = strings.TrimRight(string(body[2:min(len(body), 66)]), "\x00")
+		var err error
+		fields, replyBody, err = state.routes.addFibSource(body)
+		if err != nil {
+			return nil, false, nil, err
 		}
-		fields["id"] = vppStubFibSourceID
-		replyBody = make([]byte, 5)
-		replyBody[4] = vppStubFibSourceID
+	case "ip_route_lookup_v2":
+		var err error
+		fields, replyBody, err = state.routes.lookupV2(body)
+		if err != nil {
+			return nil, false, nil, err
+		}
+	case "ip_neighbor_add_del":
+		var err error
+		fields, replyBody, err = state.routes.mutateNeighbor(body)
+		if err != nil {
+			return nil, false, nil, err
+		}
 	case "mpls_route_add_del":
 		fields = decodeMPLSRoute(body)
 		state.labels.record(body)
@@ -575,63 +736,95 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 	case "mpls_table_add_del":
 		// mt_is_add (u8), then mpls_table: mt_table_id (u32), mt_name.
 		if len(body) >= 5 {
-			fields["is_add"] = body[0] != 0
-			fields["table_id"] = binary.BigEndian.Uint32(body[1:5])
+			fields[vppStubFieldIsAdd] = body[0] != 0
+			fields[vppStubFieldTableID] = binary.BigEndian.Uint32(body[1:5])
 		}
 	case "sw_interface_set_mpls_enable":
 		if len(body) >= 5 {
-			fields["sw_if_index"] = binary.BigEndian.Uint32(body)
-			fields["enable"] = body[4] != 0
+			swIdx := interface_types.InterfaceIndex(binary.BigEndian.Uint32(body))
+			enable := body[4] != 0
+			fields[vppStubFieldSwIfIndex] = swIdx
+			fields[vppStubFieldEnable] = enable
+			state.labels.setInterfaceMPLS(swIdx, enable)
 		}
-	case "ip_route_lookup_v2":
-		fields, replyBody = decodeRouteLookup(body)
-	case "classify_table_ids":
-		replyBody = make([]byte, 8)
-	case "classify_add_del_table":
-		isAdd := len(body) == 0 || body[0] != 0
-		index := uint32(0xffffffff)
-		if isAdd {
-			index = state.classifyIndex
-			state.classifyIndex++
-		} else if len(body) >= 6 {
-			index = binary.BigEndian.Uint32(body[2:6])
-		}
-		fields = map[string]any{"is_add": isAdd, "new_table_index": index}
-		replyBody = make([]byte, 8)
-		binary.BigEndian.PutUint32(replyBody[4:8], index)
-	case "acl_add_replace", "acl_del", "acl_interface_set_acl_list":
+	case "acl_add_replace", "acl_del", "acl_interface_set_acl_list", "acl_stats_intf_counters_enable":
 		var err error
 		fields, replyBody, err = state.acls.mutate(name, body, state.interfaces.exists)
 		if err != nil {
-			return nil, false, err
+			return nil, false, nil, err
 		}
 	case "sr_policy_add", "sr_policy_del", "sr_steering_add_del", "ip_table_add_del":
 		var err error
 		fields, replyBody, err = state.srv6.mutate(name, body)
 		if err != nil {
-			return nil, false, err
+			return nil, false, nil, err
 		}
 	case "create_loopback", "delete_loopback", "create_vlan_subif", "delete_subif",
 		"ipip_add_tunnel", "ipip_del_tunnel", "sw_interface_set_flags",
 		"sw_interface_set_mac_address", "sw_interface_add_del_address",
-		"sw_interface_tag_add_del":
+		"sw_interface_tag_add_del", "hw_interface_set_mtu", "sw_interface_set_mtu",
+		"sw_interface_clear_stats", "sw_interface_get_table", "sw_interface_set_table",
+		"ip6_dad_enable_disable":
 		var deletedIdx interface_types.InterfaceIndex
 		var err error
-		fields, replyBody, deletedIdx, err = state.interfaces.mutate(name, body)
+		fields, replyBody, deletedIdx, ifEvent, err = state.interfaces.mutate(name, body)
 		if err != nil {
-			return nil, false, err
+			return nil, false, nil, err
 		}
-		if deletedIdx != 0 {
-			state.acls.clearInterface(deletedIdx)
+		state.clearDeletedInterface(deletedIdx)
+	case "gre_tunnel_add_del", "vxlan_add_del_tunnel_v3", "add_node_next",
+		"wireguard_interface_create", "wireguard_interface_delete",
+		"wireguard_peer_add", "wireguard_peer_remove",
+		"sw_interface_span_enable_disable", "lcp_itf_pair_add_del", "lcp_default_ns_get":
+		var deletedIdx interface_types.InterfaceIndex
+		var err error
+		fields, replyBody, deletedIdx, err = state.tunnels.mutate(name, body, &state.interfaces)
+		if err != nil {
+			return nil, false, nil, err
 		}
+		state.clearDeletedInterface(deletedIdx)
+	case "policer_add", "policer_add_del", "policer_update", "policer_del",
+		"policer_input_v2", "policer_output_v2", "policer_output",
+		"classify_table_ids", "classify_add_del_table", "classify_add_del_session",
+		"classify_table_info", "policer_classify_set_interface",
+		"feature_enable_disable", "feature_is_enabled":
+		var err error
+		fields, replyBody, err = state.traffic.mutate(name, body)
+		if err != nil {
+			return nil, false, nil, err
+		}
+	case "nat44_ed_plugin_enable_disable", "nat44_forwarding_enable_disable",
+		"nat44_add_del_address_range", "nat44_add_del_interface_addr",
+		"nat44_add_del_static_mapping_v2", "nat44_ed_add_del_output_interface",
+		"nat44_interface_add_del_feature", "nat44_show_running_config":
+		var err error
+		fields, replyBody, err = state.nat44.mutate(name, body)
+		if err != nil {
+			return nil, false, nil, err
+		}
+	case "bond_create2", "bond_delete", "bond_add_member", "bond_detach_member",
+		"bridge_domain_add_del_v2", "sw_interface_set_l2_bridge",
+		"qos_egress_map_update", "qos_egress_map_delete",
+		"qos_mark_enable_disable", "qos_record_enable_disable",
+		"urpf_update", "ipsec_sad_entry_add_del_v3", "ipsec_spd_add_del",
+		"ipsec_spd_entry_add_del_v2", "ipsec_interface_add_del_spd",
+		"pppoe_add_del_session", "pppoe_add_del_cp",
+		"vrrp_vr_add_del", "vrrp_vr_start_stop", "vrrp_vr_track_if_add_del":
+		var deletedIdx interface_types.InterfaceIndex
+		var err error
+		fields, replyBody, deletedIdx, err = state.protocols.mutate(name, body, &state.interfaces)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		state.clearDeletedInterface(deletedIdx)
 	default:
-		return nil, false, errVPPStubUnhandled
+		return nil, false, nil, errVPPStubUnhandled
 	}
 	if err := state.writeLog(name, contextID, fields); err != nil {
-		return nil, false, err
+		return nil, false, nil, err
 	}
 	reply, err := state.reply(replyName, contextID, replyBody)
-	return reply, closeConnection, err
+	return reply, closeConnection, ifEvent, err
 }
 
 func (state *vppStubState) sockCreateReplyBody() []byte {
@@ -685,10 +878,10 @@ func decodeIPRoute(body []byte, pathOffset int) map[string]any {
 	if len(body) < pathOffset {
 		return fields
 	}
-	fields["is_add"] = body[0] != 0
+	fields[vppStubFieldIsAdd] = body[0] != 0
 	fields["is_multipath"] = body[1] != 0
-	fields["table_id"] = binary.BigEndian.Uint32(body[2:6])
-	fields["prefix"] = vppAddress(body[10], body[11:27]) + "/" + strconv.Itoa(int(body[27]))
+	fields[vppStubFieldTableID] = binary.BigEndian.Uint32(body[2:6])
+	fields[vppStubFieldPrefix] = vppAddress(body[10], body[11:27]) + "/" + strconv.Itoa(int(body[27]))
 	fields["n_paths"] = body[28]
 	nPaths := int(body[28])
 	if nPaths == 0 {
@@ -733,8 +926,8 @@ func decodeMPLSRoute(body []byte) map[string]any {
 	if len(body) < 14 {
 		return fields
 	}
-	fields["is_add"] = body[0] != 0
-	fields["table_id"] = binary.BigEndian.Uint32(body[2:6])
+	fields[vppStubFieldIsAdd] = body[0] != 0
+	fields[vppStubFieldTableID] = binary.BigEndian.Uint32(body[2:6])
 	fields["label"] = binary.BigEndian.Uint32(body[6:10])
 	fields["eos"] = body[10]
 	fields["n_paths"] = body[13]
@@ -764,12 +957,13 @@ func vppLabels(body []byte, pathOffset int) []uint32 {
 func decodeRouteLookup(body []byte) (map[string]any, []byte) {
 	fields := make(map[string]any)
 	if len(body) >= 23 {
-		fields["table_id"] = binary.BigEndian.Uint32(body)
+		var tb textbuf.Buffer
+		fields[vppStubFieldTableID] = binary.BigEndian.Uint32(body)
 		fields["exact"] = body[4]
-		fields["prefix"] = vppAddress(body[5], body[6:22]) + fmt.Sprintf("/%d", body[22])
+		fields[vppStubFieldPrefix] = tb.Str(vppAddress(body[5], body[6:22])).Byte('/').Uint(uint64(body[22])).String()
 	}
 	reply := make([]byte, 199)
-	prefix, _ := fields["prefix"].(string)
+	prefix, _ := fields[vppStubFieldPrefix].(string)
 	if !strings.HasPrefix(prefix, "10.") {
 		binary.BigEndian.PutUint32(reply, uint32(0xffffffff))
 		return fields, reply

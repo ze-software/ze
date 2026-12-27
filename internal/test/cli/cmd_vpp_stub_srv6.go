@@ -314,10 +314,10 @@ func (table *vppStubSRv6Table) mutateIPTable(body []byte) (map[string]any, []byt
 	table.mu.Unlock()
 
 	fields := map[string]any{
-		"is_add":            request.IsAdd,
+		vppStubFieldIsAdd:   request.IsAdd,
 		vppStubFieldTableID: key.tableID,
-		"is_ip6":            key.isIP6,
-		"name":              name,
+		vppStubFieldIsIP6:   key.isIP6,
+		keyName:             name,
 		vppStubFieldRetval:  reply.Retval,
 	}
 	encoded, err := reply.Marshal(nil)

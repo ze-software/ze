@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"go.fd.io/govpp/api"
 	interfaces "go.fd.io/govpp/binapi/interface"
@@ -26,19 +27,79 @@ import (
 	"go.fd.io/govpp/binapi/ipip"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
 )
 
 // The stub bounds retained test state independently of a client's lifetime.
 const (
-	vppStubInterfacesMax = 4096
-	vppStubAddressesMax  = 1024
+	vppStubInterfacesMax  = 4096
+	vppStubAddressesMax   = 1024
+	vppStubEventSubsMax   = 256
+	vppStubEventWriteWait = 200 * time.Millisecond
 )
+
+type vppStubIfTableKey struct {
+	swIfIndex interface_types.InterfaceIndex
+	isIPv6    bool
+}
+
+type vppStubEventSub struct {
+	conn net.Conn
+	pid  uint32
+}
+
+// vppStubEventHub retains armed client connections for asynchronous VPP event
+// messages. Safe for concurrent use; callers snapshot subscribers and release
+// the mutex before any socket I/O.
+type vppStubEventHub struct {
+	mu   sync.Mutex
+	subs map[net.Conn]uint32
+}
+
+func (hub *vppStubEventHub) configure(conn net.Conn, enable bool, pid uint32) api.VPPApiError {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if !enable {
+		delete(hub.subs, conn)
+		return 0
+	}
+	if hub.subs == nil {
+		hub.subs = make(map[net.Conn]uint32)
+	}
+	if _, exists := hub.subs[conn]; !exists {
+		if len(hub.subs) >= vppStubEventSubsMax {
+			return api.LIMIT_EXCEEDED
+		}
+	}
+	hub.subs[conn] = pid
+	return 0
+}
+
+func (hub *vppStubEventHub) remove(conn net.Conn) {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	delete(hub.subs, conn)
+}
+
+func (hub *vppStubEventHub) snapshot() []vppStubEventSub {
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	out := make([]vppStubEventSub, 0, len(hub.subs))
+	for conn, pid := range hub.subs {
+		out = append(out, vppStubEventSub{conn: conn, pid: pid})
+	}
+	return out
+}
 
 // vppStubInterfaceTable is safe for concurrent use. Its zero value is an empty
 // table. It retains the interfaces this stub created and their addresses.
 type vppStubInterfaceTable struct {
-	mu    sync.Mutex
-	links map[interface_types.InterfaceIndex]*vppStubInterface
+	mu         sync.Mutex
+	links      map[interface_types.InterfaceIndex]*vppStubInterface
+	vrfs       map[vppStubIfTableKey]uint32
+	dadEnabled bool
+	dadTx      uint8
+	dadDelay   float64
 }
 
 type vppStubInterface struct {
@@ -95,23 +156,64 @@ func (table *vppStubInterfaceTable) allocateIPIPInstanceLocked(requested uint32)
 	return 0
 }
 
+// registerSynthetic allocates an interface slot for a domain tunnel, bond, or
+// PPPoE session so sw_interface_dump and interface mutations operate on it.
+func (table *vppStubInterfaceTable) registerSynthetic(
+	ifName string,
+	devType string,
+) (interface_types.InterfaceIndex, bool) {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	index, ok := table.allocateIndexLocked()
+	if !ok {
+		return 0, false
+	}
+	details := interfaces.SwInterfaceDetails{
+		SwIfIndex:        index,
+		SupSwIfIndex:     uint32(index),
+		InterfaceName:    ifName,
+		InterfaceDevType: devType,
+	}
+	table.links[index] = &vppStubInterface{details: details}
+	return index, true
+}
+
+func (table *vppStubInterfaceTable) unregisterSynthetic(swIfIndex interface_types.InterfaceIndex) {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if _, exists := table.links[swIfIndex]; !exists {
+		return
+	}
+	table.deleteLinkLocked(swIfIndex)
+}
+
+func (table *vppStubInterfaceTable) deleteLinkLocked(swIfIndex interface_types.InterfaceIndex) {
+	delete(table.links, swIfIndex)
+	delete(table.vrfs, vppStubIfTableKey{swIfIndex: swIfIndex, isIPv6: false})
+	delete(table.vrfs, vppStubIfTableKey{swIfIndex: swIfIndex, isIPv6: true})
+}
+
 // mutate applies the interface operations used by the functional suite.
 // Generated decoders need a complete body: validate each size before decoding.
 // deleted is non-zero when an interface was removed so the caller can clear
 // dependent bindings outside table.mu.
-func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string]any, []byte, interface_types.InterfaceIndex, error) {
+func (table *vppStubInterfaceTable) mutate(
+	name string,
+	body []byte,
+) (map[string]any, []byte, interface_types.InterfaceIndex, *interfaces.SwInterfaceEvent, error) {
 	table.mu.Lock()
 	defer table.mu.Unlock()
 	fields := make(map[string]any)
 	var deleted interface_types.InterfaceIndex
+	var event *interfaces.SwInterfaceEvent
 	switch name {
 	case "create_loopback":
 		var request interfaces.CreateLoopback
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short create_loopback body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short create_loopback body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.CreateLoopbackReply{Retval: int32(api.LIMIT_EXCEEDED), SwIfIndex: ^interface_types.InterfaceIndex(0)}
 		if index, ok := table.allocateIndexLocked(); ok {
@@ -129,34 +231,35 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 			reply.Retval, reply.SwIfIndex = 0, index
 		}
 		fields["mac_address"] = net.HardwareAddr(request.MacAddress[:]).String()
-		fields["sw_if_index"] = reply.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, nil, err
 	case "delete_loopback":
 		var request interfaces.DeleteLoopback
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short delete_loopback body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short delete_loopback body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.DeleteLoopbackReply{}
 		if _, exists := table.links[request.SwIfIndex]; exists {
-			delete(table.links, request.SwIfIndex)
+			table.deleteLinkLocked(request.SwIfIndex)
 			deleted = request.SwIfIndex
+			event = &interfaces.SwInterfaceEvent{SwIfIndex: deleted, Deleted: true}
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields["sw_if_index"] = request.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = request.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, deleted, err
+		return fields, encoded, deleted, event, err
 	case "create_vlan_subif":
 		var request interfaces.CreateVlanSubif
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short create_vlan_subif body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short create_vlan_subif body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.CreateVlanSubifReply{Retval: 0, SwIfIndex: ^interface_types.InterfaceIndex(0)}
 		parent, parentExists := table.links[request.SwIfIndex]
@@ -188,37 +291,38 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 		}
 		fields["parent_sw_if_index"] = request.SwIfIndex
 		fields["vlan_id"] = request.VlanID
-		fields["sw_if_index"] = reply.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, nil, err
 	case "delete_subif":
 		var request interfaces.DeleteSubif
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short delete_subif body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short delete_subif body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.DeleteSubifReply{Retval: int32(api.INVALID_SW_IF_INDEX)}
 		if link, exists := table.links[request.SwIfIndex]; exists {
 			if link.isSubif {
-				delete(table.links, request.SwIfIndex)
+				table.deleteLinkLocked(request.SwIfIndex)
 				deleted = request.SwIfIndex
+				event = &interfaces.SwInterfaceEvent{SwIfIndex: deleted, Deleted: true}
 				reply.Retval = 0
 			} else {
 				reply.Retval = int32(api.INVALID_SUB_SW_IF_INDEX)
 			}
 		}
-		fields["sw_if_index"] = request.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = request.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, deleted, err
+		return fields, encoded, deleted, event, err
 	case "ipip_add_tunnel":
 		var request ipip.IpipAddTunnel
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short ipip_add_tunnel body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short ipip_add_tunnel body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := ipip.IpipAddTunnelReply{Retval: int32(api.LIMIT_EXCEEDED), SwIfIndex: ^interface_types.InterfaceIndex(0)}
 		var instance uint32
@@ -238,36 +342,37 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 			table.links[index] = &vppStubInterface{details: details, ipip: &tun}
 			reply.Retval, reply.SwIfIndex = 0, index
 		}
-		fields["sw_if_index"] = reply.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		fields["instance"] = instance
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, nil, err
 	case "ipip_del_tunnel":
 		var request ipip.IpipDelTunnel
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short ipip_del_tunnel body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short ipip_del_tunnel body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := ipip.IpipDelTunnelReply{Retval: int32(api.INVALID_SW_IF_INDEX)}
 		if link, exists := table.links[request.SwIfIndex]; exists {
 			if link.ipip != nil {
-				delete(table.links, request.SwIfIndex)
+				table.deleteLinkLocked(request.SwIfIndex)
 				deleted = request.SwIfIndex
+				event = &interfaces.SwInterfaceEvent{SwIfIndex: deleted, Deleted: true}
 				reply.Retval = 0
 			}
 		}
-		fields["sw_if_index"] = request.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = request.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, deleted, err
+		return fields, encoded, deleted, event, err
 	case "sw_interface_set_flags":
 		var request interfaces.SwInterfaceSetFlags
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short sw_interface_set_flags body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_set_flags body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.SwInterfaceSetFlagsReply{}
 		if link, exists := table.links[request.SwIfIndex]; exists {
@@ -275,24 +380,29 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 			if link.isSubif && wantUp && !table.parentAdminUpLocked(link.details.SupSwIfIndex) {
 				reply.Retval = int32(api.INVALID_SUB_SW_IF_INDEX)
 			} else {
-				link.details.Flags = request.Flags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP
-				if link.details.Flags != 0 {
-					link.details.Flags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
+				newFlags := request.Flags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+				if newFlags != 0 {
+					newFlags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
+				}
+				link.details.Flags = newFlags
+				event = &interfaces.SwInterfaceEvent{
+					SwIfIndex: request.SwIfIndex,
+					Flags:     newFlags,
 				}
 			}
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields["sw_if_index"], fields["flags"] = request.SwIfIndex, request.Flags
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldFlags] = request.SwIfIndex, request.Flags
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, event, err
 	case "sw_interface_set_mac_address":
 		var request interfaces.SwInterfaceSetMacAddress
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short sw_interface_set_mac_address body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_set_mac_address body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.SwInterfaceSetMacAddressReply{}
 		if link, exists := table.links[request.SwIfIndex]; exists {
@@ -300,17 +410,17 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields["sw_if_index"] = request.SwIfIndex
+		fields[vppStubFieldSwIfIndex] = request.SwIfIndex
 		fields["mac_address"] = net.HardwareAddr(request.MacAddress[:]).String()
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, nil, err
 	case "sw_interface_tag_add_del":
 		var request interfaces.SwInterfaceTagAddDel
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short sw_interface_tag_add_del body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_tag_add_del body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.SwInterfaceTagAddDelReply{}
 		if link, exists := table.links[request.SwIfIndex]; exists {
@@ -321,16 +431,16 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields["sw_if_index"], fields["tag"] = request.SwIfIndex, request.Tag
+		fields[vppStubFieldSwIfIndex], fields["tag"] = request.SwIfIndex, request.Tag
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, nil, err
 	case "sw_interface_add_del_address":
 		var request interfaces.SwInterfaceAddDelAddress
 		if len(body) < request.Size() {
-			return nil, nil, 0, fmt.Errorf("short sw_interface_add_del_address body: %d", len(body))
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_add_del_address body: %d", len(body))
 		}
 		if err := request.Unmarshal(body); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, 0, nil, err
 		}
 		reply := interfaces.SwInterfaceAddDelAddressReply{}
 		if link, exists := table.links[request.SwIfIndex]; exists {
@@ -338,12 +448,185 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields["sw_if_index"], fields["is_add"] = request.SwIfIndex, request.IsAdd
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsAdd] = request.SwIfIndex, request.IsAdd
 		fields["del_all"] = request.DelAll
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, err
+		return fields, encoded, 0, nil, err
+	case "hw_interface_set_mtu":
+		var request interfaces.HwInterfaceSetMtu
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short hw_interface_set_mtu body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		reply := interfaces.HwInterfaceSetMtuReply{}
+		if link, exists := table.links[request.SwIfIndex]; exists {
+			link.details.LinkMtu = request.Mtu
+		} else {
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldMTU] = request.SwIfIndex, request.Mtu
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
+	case "sw_interface_set_mtu":
+		var request interfaces.SwInterfaceSetMtu
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_set_mtu body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		reply := interfaces.SwInterfaceSetMtuReply{}
+		if link, exists := table.links[request.SwIfIndex]; exists {
+			link.details.Mtu = slices.Clone(request.Mtu)
+		} else {
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldMTU] = request.SwIfIndex, request.Mtu
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
+	case "sw_interface_clear_stats":
+		var request interfaces.SwInterfaceClearStats
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_clear_stats body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		reply := interfaces.SwInterfaceClearStatsReply{}
+		if request.SwIfIndex != ^interface_types.InterfaceIndex(0) {
+			if _, exists := table.links[request.SwIfIndex]; !exists {
+				reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+			}
+		}
+		fields[vppStubFieldSwIfIndex] = request.SwIfIndex
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
+	case "sw_interface_get_table":
+		var request interfaces.SwInterfaceGetTable
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_get_table body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		reply := interfaces.SwInterfaceGetTableReply{}
+		if _, exists := table.links[request.SwIfIndex]; exists {
+			reply.VrfID = table.vrfs[vppStubIfTableKey{swIfIndex: request.SwIfIndex, isIPv6: request.IsIPv6}]
+		} else {
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsIPv6], fields[vppStubFieldVrfID] = request.SwIfIndex, request.IsIPv6, reply.VrfID
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
+	case "sw_interface_set_table":
+		var request interfaces.SwInterfaceSetTable
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short sw_interface_set_table body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		reply := interfaces.SwInterfaceSetTableReply{}
+		if _, exists := table.links[request.SwIfIndex]; exists {
+			if table.vrfs == nil {
+				table.vrfs = make(map[vppStubIfTableKey]uint32)
+			}
+			table.vrfs[vppStubIfTableKey{swIfIndex: request.SwIfIndex, isIPv6: request.IsIPv6}] = request.VrfID
+		} else {
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsIPv6], fields[vppStubFieldVrfID] = request.SwIfIndex, request.IsIPv6, request.VrfID
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
+	case "ip6_dad_enable_disable":
+		var request ip6_dad.IP6DadEnableDisable
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short ip6_dad_enable_disable body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		table.dadEnabled = request.Enable
+		table.dadTx = request.DadTransmits
+		table.dadDelay = request.DadRetransmitDelay
+		fields[vppStubFieldEnable] = request.Enable
+		fields["dad_transmits"] = request.DadTransmits
+		fields["dad_retransmit_delay"] = request.DadRetransmitDelay
+		reply := ip6_dad.IP6DadEnableDisableReply{}
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
 	default:
-		return nil, nil, 0, fmt.Errorf("unsupported stub interface mutation %q", name)
+		return nil, nil, 0, nil, fmt.Errorf("unsupported stub interface mutation %q", name)
+	}
+}
+
+func (state *vppStubState) replyWantEvents(
+	hub *vppStubEventHub,
+	conn net.Conn,
+	msgName string,
+	contextID uint32,
+	enable bool,
+	pid uint32,
+) ([]byte, error) {
+	retval := hub.configure(conn, enable, pid)
+	fields := map[string]any{
+		vppStubFieldEnable: enable,
+		vppStubFieldPID:    pid,
+	}
+	if err := state.writeLog(msgName, contextID, fields); err != nil {
+		return nil, err
+	}
+	replyBody := make([]byte, 4)
+	binary.BigEndian.PutUint32(replyBody, uint32(retval)) //nolint:gosec // VPP retval is signed int32 on wire.
+	return state.reply(msgName+vppStubFieldReplySuffix, contextID, replyBody)
+}
+
+func (state *vppStubState) handleWantInterfaceEvents(conn net.Conn, contextID uint32, body []byte) ([]byte, error) {
+	var request interfaces.WantInterfaceEvents
+	if len(body) < request.Size() {
+		return nil, fmt.Errorf("short want_interface_events body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, err
+	}
+	return state.replyWantEvents(&state.events, conn, "want_interface_events", contextID, request.EnableDisable != 0, request.PID)
+}
+
+func (state *vppStubState) handleWantIP6DadEvents(conn net.Conn, contextID uint32, body []byte) ([]byte, error) {
+	var request ip6_dad.WantIP6DadEvents
+	if len(body) < request.Size() {
+		return nil, fmt.Errorf("short want_ip6_dad_events body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, err
+	}
+	return state.replyWantEvents(&state.dadEvents, conn, "want_ip6_dad_events", contextID, request.EnableDisable, request.PID)
+}
+
+func (state *vppStubState) emitSwInterfaceEvent(event *interfaces.SwInterfaceEvent) {
+	if event == nil {
+		return
+	}
+	subs := state.events.snapshot()
+	for _, sub := range subs {
+		msg := *event
+		msg.PID = sub.pid
+		encoded, err := msg.Marshal(nil)
+		if err != nil {
+			continue
+		}
+		frame, err := state.reply("sw_interface_event", 0, encoded)
+		if err != nil {
+			continue
+		}
+		_ = sub.conn.SetWriteDeadline(time.Now().Add(vppStubEventWriteWait)) //nolint:errcheck // best-effort per-event write timeout.
+		err = writeVPPFrame(sub.conn, frame)
+		_ = sub.conn.SetWriteDeadline(time.Time{}) //nolint:errcheck // restore blocking writes on subscriber connection.
+		if err != nil {
+			state.events.remove(sub.conn)
+		}
 	}
 }
 

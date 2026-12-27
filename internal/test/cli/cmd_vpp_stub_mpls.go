@@ -10,9 +10,13 @@ package cli
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
+
+	"go.fd.io/govpp/binapi/interface_types"
+	"go.fd.io/govpp/binapi/mpls"
 )
 
 // vppStubLabelKey names one VPP label route: an in-label at one S bit.
@@ -28,6 +32,7 @@ type vppStubLabelTable struct {
 	mu     sync.Mutex
 	keys   []vppStubLabelKey
 	routes map[vppStubLabelKey][]byte
+	ifaces map[interface_types.InterfaceIndex]bool
 }
 
 // record applies one mpls_route_add_del body: mr_is_add (u8), mr_is_multipath
@@ -82,6 +87,59 @@ func (state *vppStubState) serveMPLSRouteDump(writer io.Writer, labels *vppStubL
 			return err
 		}
 		if err := writeVPPFrame(writer, frame); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *vppStubLabelTable) setInterfaceMPLS(swIfIndex interface_types.InterfaceIndex, enable bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !enable {
+		delete(t.ifaces, swIfIndex)
+		return
+	}
+	if t.ifaces == nil {
+		t.ifaces = make(map[interface_types.InterfaceIndex]bool)
+	}
+	if len(t.ifaces) >= vppStubInterfacesMax {
+		return
+	}
+	t.ifaces[swIfIndex] = true
+}
+
+func (t *vppStubLabelTable) clearInterface(swIfIndex interface_types.InterfaceIndex) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.ifaces, swIfIndex)
+}
+
+func (state *vppStubState) serveMPLSInterfaceDump(writer io.Writer, contextID uint32, body []byte) error {
+	var request mpls.MplsInterfaceDump
+	if len(body) < request.Size() {
+		return fmt.Errorf("short mpls_interface_dump body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return err
+	}
+	state.labels.mu.Lock()
+	indices := make([]interface_types.InterfaceIndex, 0, len(state.labels.ifaces))
+	for idx := range state.labels.ifaces {
+		if request.SwIfIndex != ^interface_types.InterfaceIndex(0) && request.SwIfIndex != idx {
+			continue
+		}
+		indices = append(indices, idx)
+	}
+	state.labels.mu.Unlock()
+	slices.Sort(indices)
+
+	if err := state.writeLog("mpls_interface_dump", contextID, map[string]any{vppStubFieldSwIfIndex: request.SwIfIndex, vppStubFieldCount: len(indices)}); err != nil {
+		return err
+	}
+	for _, idx := range indices {
+		details := mpls.MplsInterfaceDetails{SwIfIndex: idx}
+		if err := state.writeDumpReply(writer, "mpls_interface_details", contextID, &details); err != nil {
 			return err
 		}
 	}

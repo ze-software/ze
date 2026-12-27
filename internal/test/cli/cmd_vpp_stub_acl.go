@@ -33,9 +33,10 @@ const (
 // vppStubACLTable holds ACLs and per-interface ACL bindings for the VPP stub.
 // Its zero value is an empty table. Safe for concurrent use.
 type vppStubACLTable struct {
-	mu       sync.Mutex
-	acls     map[uint32]*vppStubACL
-	bindings map[interface_types.InterfaceIndex]vppStubACLBinding
+	mu                   sync.Mutex
+	acls                 map[uint32]*vppStubACL
+	bindings             map[interface_types.InterfaceIndex]vppStubACLBinding
+	statsCountersEnabled bool
 }
 
 type vppStubACL struct {
@@ -70,6 +71,8 @@ func (table *vppStubACLTable) mutate(
 		return table.deleteACL(body)
 	case "acl_interface_set_acl_list":
 		return table.setInterfaceList(body, ifaceExists)
+	case "acl_stats_intf_counters_enable":
+		return table.setStatsCountersEnabled(body)
 	default:
 		return nil, nil, fmt.Errorf("unsupported stub ACL mutation %q", name)
 	}
@@ -194,10 +197,30 @@ func (table *vppStubACLTable) setInterfaceList(
 	}
 
 	fields := map[string]any{
-		"sw_if_index": request.SwIfIndex,
-		"n_input":     request.NInput,
-		"acls":        acls,
+		vppStubFieldSwIfIndex: request.SwIfIndex,
+		"n_input":             request.NInput,
+		"acls":                acls,
 	}
+	encoded, err := reply.Marshal(nil)
+	return fields, encoded, err
+}
+
+func (table *vppStubACLTable) setStatsCountersEnabled(body []byte) (map[string]any, []byte, error) {
+	var request govppacl.ACLStatsIntfCountersEnable
+	if len(body) < request.Size() {
+		return nil, nil, fmt.Errorf("short acl_stats_intf_counters_enable body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, nil, err
+	}
+	table.mu.Lock()
+	table.statsCountersEnabled = request.Enable
+	table.mu.Unlock()
+
+	fields := map[string]any{
+		vppStubFieldEnable: request.Enable,
+	}
+	reply := govppacl.ACLStatsIntfCountersEnableReply{}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, err
 }
@@ -260,7 +283,7 @@ func (state *vppStubState) serveACLInterfaceListDump(writer io.Writer, contextID
 	if err := request.Unmarshal(body); err != nil {
 		return err
 	}
-	if err := state.writeLog("acl_interface_list_dump", contextID, map[string]any{"sw_if_index": request.SwIfIndex}); err != nil {
+	if err := state.writeLog("acl_interface_list_dump", contextID, map[string]any{vppStubFieldSwIfIndex: request.SwIfIndex}); err != nil {
 		return err
 	}
 	details := state.acls.snapshotBindings(request.SwIfIndex)

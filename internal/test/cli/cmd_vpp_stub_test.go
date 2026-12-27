@@ -14,13 +14,19 @@ import (
 	"testing"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/classify"
 	"go.fd.io/govpp/binapi/ethernet_types"
+	"go.fd.io/govpp/binapi/fib"
 	"go.fd.io/govpp/binapi/fib_types"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip"
+	"go.fd.io/govpp/binapi/ip_neighbor"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/memclnt"
+	"go.fd.io/govpp/binapi/mpls"
+
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
 )
 
 func TestVPPStubNegotiatesRegisteredMessagesOverTheRealFrameProtocol(t *testing.T) {
@@ -69,17 +75,28 @@ func TestVPPStubAllocatesDistinctLoopbacksAndClassifyTables(t *testing.T) {
 		t.Fatalf("new stub state: %v", err)
 	}
 	defer state.log.Close() //nolint:errcheck // test cleanup
-	for _, name := range []string{"create_loopback", "classify_add_del_table"} {
-		first, _, err := state.handle(name, 1, []byte{1, 2, 3, 4, 5, 6})
+	classifyReq, err := (&classify.ClassifyAddDelTable{IsAdd: true, TableIndex: ^uint32(0)}).Marshal(nil)
+	if err != nil {
+		t.Fatalf("marshal classify_add_del_table: %v", err)
+	}
+	cases := []struct {
+		name string
+		body []byte
+	}{
+		{name: "create_loopback", body: []byte{1, 2, 3, 4, 5, 6}},
+		{name: "classify_add_del_table", body: classifyReq},
+	}
+	for _, tc := range cases {
+		first, _, _, err := state.handle(tc.name, 1, tc.body)
 		if err != nil {
-			t.Fatalf("first %s: err=%v", name, err)
+			t.Fatalf("first %s: err=%v", tc.name, err)
 		}
-		second, _, err := state.handle(name, 2, []byte{1, 2, 3, 4, 5, 6})
+		second, _, _, err := state.handle(tc.name, 2, tc.body)
 		if err != nil {
-			t.Fatalf("second %s: err=%v", name, err)
+			t.Fatalf("second %s: err=%v", tc.name, err)
 		}
 		if bytes.Equal(first, second) {
-			t.Fatalf("%s returned the same allocated index twice", name)
+			t.Fatalf("%s returned the same allocated index twice", tc.name)
 		}
 	}
 }
@@ -132,7 +149,7 @@ func TestVPPStubDecodesMultipathIPRouteV2(t *testing.T) {
 		t.Fatalf("marshal ip_route_add_del_v2: %v", err)
 	}
 
-	_, _, err = state.handle("ip_route_add_del_v2", 7, body)
+	_, _, _, err = state.handle("ip_route_add_del_v2", 7, body)
 	if errors.Is(err, errVPPStubUnhandled) {
 		t.Fatal("ip_route_add_del_v2 was not handled")
 	}
@@ -371,11 +388,190 @@ func TestVPPStubSetMACAddress(t *testing.T) {
 	}
 
 	// (c) Truncated request body returns a decode error before unmarshaling.
-	_, _, shortErr := state.handle("sw_interface_set_mac_address", 4, []byte{0, 0, 0, 1, 0x02, 0xaa, 0xbb, 0xcc, 0xdd})
+	_, _, _, shortErr := state.handle("sw_interface_set_mac_address", 4, []byte{0, 0, 0, 1, 0x02, 0xaa, 0xbb, 0xcc, 0xdd})
 	if shortErr == nil {
 		t.Fatal("truncated sw_interface_set_mac_address body returned nil error, want decode error")
 	}
 	if !strings.Contains(shortErr.Error(), "short sw_interface_set_mac_address body") {
 		t.Fatalf("truncated body error = %q, want short sw_interface_set_mac_address body", shortErr.Error())
+	}
+}
+
+// VALIDATES: spec-finish-vpp-stub AC-3, AC-5, AC-9 -- readVPPFrame rejects 0,
+// 1, and >16 MiB frame headers before allocating; want_interface_events emits
+// sw_interface_event only after arming; routes, neighbors, MPLS interfaces,
+// MTUs, VRFs, and DAD round-trip through stateful readback.
+func TestVPPStubRoutesAndInterfaceEvents(t *testing.T) {
+	// readVPPFrame bounds checks before allocation.
+	for _, length := range []uint32{0, 1, maxVPPFrameSize + 1} {
+		hdr := make([]byte, 16)
+		binary.BigEndian.PutUint32(hdr[8:12], length)
+		if _, err := readVPPFrame(bufio.NewReader(bytes.NewReader(hdr))); err == nil {
+			t.Fatalf("readVPPFrame accepted length %d, want error", length)
+		}
+	}
+
+	state, err := newVPPStubState(filepath.Join(t.TempDir(), "routes-events.jsonl"), false)
+	if err != nil {
+		t.Fatalf("new stub state: %v", err)
+	}
+	defer state.log.Close() //nolint:errcheck // test cleanup
+
+	// Open a live client connection to test want_interface_events on the same socket.
+	client, server := net.Pipe()
+	defer client.Close() //nolint:errcheck // test cleanup
+	go func() {
+		_ = serveVPPClient(state, server)
+		_ = server.Close()
+	}()
+	reader := bufio.NewReader(client)
+
+	sendReq := func(ctx uint32, msg interface {
+		api.Message
+		Marshal([]byte) ([]byte, error)
+	}) []byte {
+		t.Helper()
+		meta, ok := state.messages[msg.GetMessageName()]
+		if !ok {
+			t.Fatalf("unregistered %s", msg.GetMessageName())
+		}
+		body, err := msg.Marshal(nil)
+		if err != nil {
+			t.Fatalf("marshal %s: %v", msg.GetMessageName(), err)
+		}
+		req := make([]byte, 10+len(body))
+		binary.BigEndian.PutUint16(req, meta.id)
+		binary.BigEndian.PutUint32(req[6:10], ctx)
+		copy(req[10:], body)
+		if err := writeVPPFrame(client, req); err != nil {
+			t.Fatalf("write %s: %v", msg.GetMessageName(), err)
+		}
+		reply, err := readVPPFrame(reader)
+		if err != nil {
+			t.Fatalf("read %s reply: %v", msg.GetMessageName(), err)
+		}
+		return reply
+	}
+
+	createReplyRaw := sendReq(1, &interfaces.CreateLoopback{})
+	var createReply interfaces.CreateLoopbackReply
+	if err := createReply.Unmarshal(createReplyRaw[6:]); err != nil {
+		t.Fatal(err)
+	}
+	swIdx := createReply.SwIfIndex
+
+	// Pre-arm: sw_interface_set_flags does NOT push sw_interface_event.
+	_ = sendReq(2, &interfaces.SwInterfaceSetFlags{SwIfIndex: swIdx, Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP})
+
+	// Arm want_interface_events, then toggle flags down -> expect reply then sw_interface_event.
+	_ = sendReq(3, &interfaces.WantInterfaceEvents{EnableDisable: 1, PID: 4242})
+	_ = sendReq(4, &interfaces.SwInterfaceSetFlags{SwIfIndex: swIdx, Flags: 0})
+	eventFrame, err := readVPPFrame(reader)
+	if err != nil {
+		t.Fatalf("read sw_interface_event: %v", err)
+	}
+	eventID := binary.BigEndian.Uint16(eventFrame[:2])
+	if state.names[eventID] != "sw_interface_event" {
+		t.Fatalf("pushed frame = %q, want sw_interface_event", state.names[eventID])
+	}
+	var ev interfaces.SwInterfaceEvent
+	if err := ev.Unmarshal(eventFrame[6:]); err != nil {
+		t.Fatalf("unmarshal sw_interface_event: %v", err)
+	}
+	if ev.SwIfIndex != swIdx || ev.PID != 4242 || ev.Flags != 0 || ev.Deleted {
+		t.Fatalf("unexpected sw_interface_event: %+v", ev)
+	}
+
+	// Interface MTU, table, clear stats, MPLS, and DAD round-trip.
+	_ = sendReq(5, &interfaces.HwInterfaceSetMtu{SwIfIndex: swIdx, Mtu: 9000})
+	_ = sendReq(6, &interfaces.SwInterfaceSetMtu{SwIfIndex: swIdx, Mtu: []uint32{1500, 1500, 1500, 1500}})
+	_ = sendReq(7, &interfaces.SwInterfaceSetTable{SwIfIndex: swIdx, IsIPv6: false, VrfID: 7})
+	tableReplyRaw := sendReq(8, &interfaces.SwInterfaceGetTable{SwIfIndex: swIdx, IsIPv6: false})
+	var tableReply interfaces.SwInterfaceGetTableReply
+	if err := tableReply.Unmarshal(tableReplyRaw[6:]); err != nil {
+		t.Fatal(err)
+	}
+	if tableReply.Retval != 0 || tableReply.VrfID != 7 {
+		t.Fatalf("SwInterfaceGetTableReply = %+v, want VrfID=7", tableReply)
+	}
+	_ = sendReq(9, &interfaces.SwInterfaceClearStats{SwIfIndex: swIdx})
+	_ = sendReq(10, &mpls.SwInterfaceSetMplsEnable{SwIfIndex: swIdx, Enable: true})
+	_ = sendReq(11, &ip6_dad.IP6DadEnableDisable{Enable: true, DadTransmits: 2, DadRetransmitDelay: 1.5})
+	_ = sendReq(12, &ip6_dad.WantIP6DadEvents{EnableDisable: true, PID: 4242})
+
+	_ = client.Close()
+
+	// Route add/dump/lookup/delete & FIB source & neighbor dump.
+	srcFrames, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{message: &fib.FibSourceAdd{Src: fib.FibSource{Name: "ze-bgp", Priority: 1}}, context: 20},
+		vppStubNativeRequest{message: &fib.FibSourceDump{}, context: 21},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 22},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcFrames) != 3 || srcFrames[1].name != "fib_source_details" {
+		t.Fatalf("fib source frames = %+v, want add reply + details + ping", srcFrames)
+	}
+
+	pfx := ip_types.Prefix{Address: ip_types.Address{Af: ip_types.ADDRESS_IP4}, Len: 24}
+	pfx.Address.Un.SetIP4(ip_types.IP4Address{198, 51, 100, 0})
+	path := fib_types.FibPath{SwIfIndex: uint32(swIdx), Weight: 1, Proto: fib_types.FIB_API_PATH_NH_PROTO_IP4}
+	path.Nh.Address.SetIP4(ip_types.IP4Address{192, 0, 2, 10})
+
+	routeFrames, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{
+			message: &ip.IPRouteAddDelV2{IsAdd: true, Route: ip.IPRouteV2{TableID: 0, Prefix: pfx, NPaths: 1, Src: vppStubFibSourceID, Paths: []fib_types.FibPath{path}}},
+			context: 30,
+		},
+		vppStubNativeRequest{
+			message: &ip.IPRouteV2Dump{Src: vppStubFibSourceID, Table: ip.IPTable{TableID: 0}},
+			context: 31,
+		},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 32},
+		vppStubNativeRequest{message: &ip.IPRouteLookupV2{TableID: 0, Exact: 1, Prefix: pfx}, context: 33},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routeFrames) != 4 || routeFrames[1].name != "ip_route_v2_details" {
+		t.Fatalf("route frames = %+v, want add + v2_details + ping + lookup", routeFrames)
+	}
+	var lookupReply ip.IPRouteLookupV2Reply
+	if err := lookupReply.Unmarshal(routeFrames[3].body); err != nil {
+		t.Fatal(err)
+	}
+	if lookupReply.Retval != 0 || lookupReply.Route.Prefix != pfx {
+		t.Fatalf("lookupReply = %+v, want stored prefix %+v", lookupReply, pfx)
+	}
+
+	// Neighbor add + dump and MPLS interface dump.
+	var nbrAddr ip_types.Address
+	nbrAddr.Af = ip_types.ADDRESS_IP4
+	nbrAddr.Un.SetIP4(ip_types.IP4Address{192, 0, 2, 10})
+	miscFrames, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{
+			message: &ip_neighbor.IPNeighborAddDel{IsAdd: true, Neighbor: ip_neighbor.IPNeighbor{SwIfIndex: swIdx, IPAddress: nbrAddr, MacAddress: ethernet_types.MacAddress{0, 1, 2, 3, 4, 5}}},
+			context: 40,
+		},
+		vppStubNativeRequest{message: &ip_neighbor.IPNeighborDump{SwIfIndex: swIdx, Af: ip_types.ADDRESS_IP4}, context: 41},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 42},
+		vppStubNativeRequest{message: &mpls.MplsInterfaceDump{SwIfIndex: ^interface_types.InterfaceIndex(0)}, context: 43},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 44},
+		vppStubNativeRequest{
+			message: &ip.IPRouteAddDelV2{IsAdd: false, Route: ip.IPRouteV2{TableID: 0, Prefix: pfx, Src: vppStubFibSourceID}},
+			context: 45,
+		},
+		vppStubNativeRequest{message: &ip.IPRouteV2Dump{Src: vppStubFibSourceID, Table: ip.IPTable{TableID: 0}}, context: 46},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 47},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if miscFrames[1].name != "ip_neighbor_details" || miscFrames[3].name != "mpls_interface_details" {
+		t.Fatalf("unexpected neighbor/mpls frames: %+v", miscFrames)
+	}
+	if miscFrames[6].name != "control_ping_reply" {
+		t.Fatalf("after route delete, expected empty ip_route_v2_dump ending at control_ping_reply, got %s", miscFrames[6].name)
 	}
 }
