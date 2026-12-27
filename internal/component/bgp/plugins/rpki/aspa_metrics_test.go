@@ -44,9 +44,9 @@ func TestBuildDecisionsRecordsASPAOutcomes(t *testing.T) {
 	rp.buildDecisions(batch)
 
 	out := scrapeRPKIMetrics(t, reg)
-	assert.Contains(t, out, `ze_rpki_aspa_outcomes_total{result="valid"} 1`)
-	assert.Contains(t, out, `ze_rpki_aspa_outcomes_total{result="invalid"} 1`)
-	assert.Contains(t, out, `ze_rpki_aspa_outcomes_total{result="unknown"} 2`,
+	assert.Contains(t, out, `ze_rpki_aspa_outcomes_total{network_instance="default",result="valid"} 1`)
+	assert.Contains(t, out, `ze_rpki_aspa_outcomes_total{network_instance="default",result="invalid"} 1`)
+	assert.Contains(t, out, `ze_rpki_aspa_outcomes_total{network_instance="default",result="unknown"} 2`,
 		"the aspaStateNone route must not inflate the unknown bucket")
 }
 

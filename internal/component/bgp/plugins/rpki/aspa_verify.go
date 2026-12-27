@@ -206,14 +206,20 @@ func (n aspaNeighbor) confirms(path []uint32) bool {
 // of an AS_TRANS peer whose real AS is four-octet, so a per-route line would
 // repeat one cause.
 func (rp *rPKIPlugin) verifyASPANeighbor(neighbor aspaNeighbor, state uint8, path []uint32, peer string) uint8 {
+	return rp.verifyASPANeighborInInstance("", neighbor, state, path, peer)
+}
+
+func (rp *rPKIPlugin) verifyASPANeighborInInstance(networkInstance string, neighbor aspaNeighbor, state uint8, path []uint32, peer string) uint8 {
 	if neighbor.confirms(path) {
 		return state
 	}
-	if _, warned := rp.asTransWarned.LoadOrStore(peer, struct{}{}); !warned {
+	st := rp.ensureInstanceState(networkInstance)
+	if _, warned := st.asTransWarned.LoadOrStore(peer, struct{}{}); !warned {
 		logger().Warn("rpki: ASPA marks every route from this peer Invalid. "+
 			"The peer is configured as AS_TRANS (remote 23456) on a session with asn4 disabled, "+
 			"so Ze cannot confirm that the first AS of the path is the peer's AS",
 			"code", codeDoctorRPKIASPAAsTrans,
+			"network_instance", metricInstanceLabel(networkInstance),
 			"peer", peer,
 			"fix", "set session asn remote <the peer's real AS> and capability { asn4 enable; } for this peer")
 	}

@@ -102,7 +102,7 @@ func setMetricsRegistry(reg metrics.Registry) {
 		withdrawals:           reg.Counter("ze_bgp_redistribute_withdrawals", "Withdrawals dispatched to consumers: accepted remove entries, and held routes a rejected entry or a reload retires."),
 		filteredProtocolTotal: reg.Counter("ze_bgp_redistribute_filtered_protocol_total", "Batches filtered by the consumer-protocol skip."),
 		chainRejectedTotal:    reg.CounterVec("ze_redistribute_chain_rejected_total", "Routes an import rule covers and its policy chain rejected, by destination and source protocol.", []string{"destination", "source"}),
-		replayTotal:           reg.CounterVec("ze_bgp_redistribute_replay_total", "Redistribute routes replayed to a BGP peer whose session just established, to a destination consumer that just registered, or to every consumer after a reload changed the import rules, by source.", []string{"source"}),
+		replayTotal:           reg.CounterVec("ze_bgp_redistribute_replay_total", "Redistribute routes replayed to a BGP peer whose session just established, to a destination consumer that just registered, or to every consumer after a reload changed the import rules, by source and network instance.", []string{"source", "network_instance"}),
 	}
 	metricsPtr.Store(m)
 }

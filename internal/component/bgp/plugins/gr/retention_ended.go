@@ -53,47 +53,79 @@ type grEndedRetention struct {
 // It drops only what the ended connection stored. The new connection's OPEN
 // arrived before this event, under the same owner.
 // RFC 4724 Section 4.2.
+// instanceForOwnerLocked locates the network instance that currently owns
+// owner (by active GR cycle, expiry, caps, or earlier-retained state). Defaults
+// to "" when no named instance holds owner. Caller MUST hold gp.mu.
+func (gp *grPlugin) instanceForOwnerLocked(owner uint64) string {
+	for inst, st := range gp.instances {
+		if st == nil {
+			continue
+		}
+		if st.state.hasOwner(owner) {
+			return inst
+		}
+		if _, ok := st.peerCaps[owner]; ok {
+			return inst
+		}
+		if _, ok := st.sentLLGRFamilies[owner]; ok {
+			return inst
+		}
+		if _, ok := st.earlierRetained[owner]; ok {
+			return inst
+		}
+	}
+	return ""
+}
+
 func (gp *grPlugin) onRetentionEnded(envelope rpc.EventEnvelope) error {
 	ended, err := retention.DecodeEnded(envelope)
 	if err != nil {
 		return err
 	}
-	peer, err := newGRPeer(ended.Address().String(), ended.Owner())
+	gp.mu.Lock()
+	inst := gp.instanceForOwnerLocked(ended.Owner())
+	st := gp.ensureStateForInstanceLocked(inst)
+	mgr := st.state
+	gp.mu.Unlock()
+
+	peer, err := newGRPeerInInstance(inst, ended.Address().String(), ended.Owner())
 	if err != nil {
 		return err
 	}
 	var retained []grSource
-	if current, held := gp.state.endCycle(peer); held {
+	if current, held := mgr.endCycle(peer); held {
 		retained = gp.retainedConnections(current)
 		gp.forgetEarlierRetained(current)
 		gp.forgetConnectionCapabilities(current)
 	}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	if gp.endedRetention == nil {
-		gp.endedRetention = make(map[uint64]grEndedRetention)
+	st = gp.ensureStateForInstanceLocked(inst)
+	if st.endedRetention == nil {
+		st.endedRetention = make(map[uint64]grEndedRetention)
 	}
-	owed := gp.endedRetention[peer.owner]
+	owed := st.endedRetention[peer.owner]
 	owed.peer = peer
 	owed.connections = append(owed.connections, retained...)
-	gp.endedRetention[peer.owner] = owed
+	st.endedRetention[peer.owner] = owed
 	return nil
 }
 
-// settleRetentionEnded sends every cleanup onRetentionEnded recorded and joins
-// its subscribers. An error names the peers and leaves the cleanups that were not
-// applied recorded, so the next settlement sends them again: the one of the
-// peer's next event, or of `request quiesce`. Each refusal was reported by
-// emitCleanup. The SDK runs one settlement at a time, beside the event handlers.
-//
-// It settles first every peer with no timer callback running, so a callback that
-// does not end costs those peers nothing. The peers whose callbacks run then share
-// the rest of the deadline, in order.
 func (gp *grPlugin) settleRetentionEnded(ctx context.Context) error {
 	gp.mu.Lock()
-	ended := make([]grPeer, 0, len(gp.endedRetention))
-	for _, owner := range slices.Sorted(maps.Keys(gp.endedRetention)) {
-		ended = append(ended, gp.endedRetention[owner].peer)
+	var ended []grPeer
+	collect := func(st *grState) {
+		for _, owner := range slices.Sorted(maps.Keys(st.endedRetention)) {
+			ended = append(ended, st.endedRetention[owner].peer)
+		}
+	}
+	collect(&gp.grState)
+	if len(gp.instances) > 0 {
+		for _, inst := range slices.Sorted(maps.Keys(gp.instances)) {
+			if st := gp.instances[inst]; st != nil {
+				collect(st)
+			}
+		}
 	}
 	gp.mu.Unlock()
 	var first error
@@ -107,7 +139,7 @@ func (gp *grPlugin) settleRetentionEnded(ctx context.Context) error {
 		}
 	}
 	for _, peer := range ended {
-		if gp.state.expiryRunning(peer.owner) {
+		if gp.stateManagerFor(peer.networkInstance).expiryRunning(peer.owner) {
 			expiring = append(expiring, peer)
 			continue
 		}
@@ -145,11 +177,14 @@ func namePeers(peers []grPeer) string {
 // commands, then sends the cleanups recorded for it, in the order its
 // connections ended. Each applied cleanup leaves the record.
 func (gp *grPlugin) settleEndedPeer(ctx context.Context, peer grPeer) error {
-	if err := gp.state.awaitExpiry(ctx, peer.owner); err != nil {
+	if err := gp.stateManagerFor(peer.networkInstance).awaitExpiry(ctx, peer.owner); err != nil {
 		return err
 	}
 	gp.mu.Lock()
-	owed := slices.Clone(gp.endedRetention[peer.owner].connections)
+	var owed []grSource
+	if st := gp.stateForInstanceLocked(peer.networkInstance); st != nil {
+		owed = slices.Clone(st.endedRetention[peer.owner].connections)
+	}
 	gp.mu.Unlock()
 	for _, source := range owed {
 		var subject textbuf.Buffer
@@ -162,8 +197,10 @@ func (gp *grPlugin) settleEndedPeer(ctx context.Context, peer grPeer) error {
 	}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	if len(gp.endedRetention[peer.owner].connections) == 0 {
-		delete(gp.endedRetention, peer.owner)
+	if st := gp.stateForInstanceLocked(peer.networkInstance); st != nil {
+		if len(st.endedRetention[peer.owner].connections) == 0 {
+			delete(st.endedRetention, peer.owner)
+		}
 	}
 	return nil
 }
@@ -174,10 +211,14 @@ func (gp *grPlugin) settleEndedPeer(ctx context.Context, peer grPeer) error {
 func (gp *grPlugin) forgetEndedConnection(source grSource) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	record, held := gp.endedRetention[source.owner]
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return
+	}
+	record, held := st.endedRetention[source.owner]
 	if !held {
 		return
 	}
 	record.connections = slices.DeleteFunc(record.connections, func(recorded grSource) bool { return recorded == source })
-	gp.endedRetention[source.owner] = record
+	st.endedRetention[source.owner] = record
 }

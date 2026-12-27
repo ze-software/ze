@@ -56,9 +56,16 @@ func (g *groupIRRConfig) readmission() readmission {
 // readmissionOf serves the re-admission worker what the judging configurations state
 // for s, the running one first (readmitSource).
 func (plug *irrPlugin) readmissionOf(s session) (readmission, bool) {
+	return plug.readmissionOfInInstance(&plug.irrInstanceState, s)
+}
+
+func (plug *irrPlugin) readmissionOfInInstance(inst *irrInstanceState, s session) (readmission, bool) {
+	if inst == nil {
+		return readmission{}, false
+	}
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	for _, cfg := range plug.judgingLocked() {
+	for _, cfg := range inst.judgingLocked() {
 		if s.dynamic() {
 			for i := range cfg.Groups {
 				if cfg.Groups[i].Name == s.group {

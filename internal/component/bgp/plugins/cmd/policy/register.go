@@ -21,6 +21,7 @@ const (
 )
 
 func init() {
+	command.RegisterInstanceCommand(cmdShowPolicyChain, cmdShowPolicyTest)
 	command.RegisterShape([]string{cmdShowPolicyChain}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowPolicyChain}, command.ColumnOrder{
 		limitKeyPeer, "name", "import", "export",

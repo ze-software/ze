@@ -100,7 +100,7 @@ func runFilterFamily(conn net.Conn) int {
 		// it: a forked process has no registry row (registryRow refuses an
 		// external program), so Stage 1 is the only declaration it carries,
 		// and without it the definitions under policy never arrive.
-		WantsConfig: []string{configRootBGP, policy.RootName},
+		WantsConfig: []string{configRootBGP, instanceRootBGP, policy.RootName},
 		// Its instances serve export chains, so a changed one is told to the
 		// reactor (installFamilyFilters); registry.Registration grants the same.
 		Sends: filterapi.DefinitionSends(),

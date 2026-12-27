@@ -11,6 +11,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -30,7 +32,43 @@ var errMissingID = errors.New("missing id")
 
 const cmdShowCache = "show cache"
 
+type instanceCacheForwarder interface {
+	ForwardUpdateInInstance(networkInstance string, sel *selector.Selector, id uint64, pluginName string, sender plugin.Sender) error
+}
+
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	inst := ctx.Instance
+	if inst == "" {
+		inst = ctx.NetworkInstance
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
+func instanceCommand(bare, instance string) string {
+	if instance == "" {
+		return bare
+	}
+	words := strings.Fields(bare)
+	if len(words) == 0 {
+		return bare
+	}
+	return textbuf.Join(command.WithInstance(words, instance), " ")
+}
+
 func init() {
+	command.RegisterInstanceCommand(
+		cmdShowCache,
+		"request cache retain",
+		"request cache release",
+		"request cache expire",
+		"send bgp cached",
+	)
 	command.RegisterShape([]string{cmdShowCache}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowCache})
 	plugindispatch.RegisterRPCs(
@@ -49,10 +87,12 @@ func handleCacheListRPC(ctx *plugindispatch.CommandContext, _ command.ValidatedA
 func handleCacheRetainRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: request cache retain <id>",
-		}, errMissingID
+		fault := opererr.New(
+			"missing cache entry id",
+			"retaining a cached UPDATE requires its numeric cache id",
+			instanceCommand("request cache retain <id>", effectiveInstance(ctx)),
+		)
+		return plugin.OperatorErrorResponse(fault), errMissingID
 	}
 	return dispatchCacheByID(ctx, actionRetain, args[0])
 }
@@ -60,10 +100,12 @@ func handleCacheRetainRPC(ctx *plugindispatch.CommandContext, validated command.
 func handleCacheReleaseRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: request cache release <id>",
-		}, errMissingID
+		fault := opererr.New(
+			"missing cache entry id",
+			"releasing a cached UPDATE requires its numeric cache id",
+			instanceCommand("request cache release <id>", effectiveInstance(ctx)),
+		)
+		return plugin.OperatorErrorResponse(fault), errMissingID
 	}
 	return dispatchCacheByID(ctx, actionRelease, args[0])
 }
@@ -71,10 +113,12 @@ func handleCacheReleaseRPC(ctx *plugindispatch.CommandContext, validated command
 func handleCacheExpireRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: request cache expire <id>",
-		}, errMissingID
+		fault := opererr.New(
+			"missing cache entry id",
+			"expiring a cached UPDATE requires its numeric cache id",
+			instanceCommand("request cache expire <id>", effectiveInstance(ctx)),
+		)
+		return plugin.OperatorErrorResponse(fault), errMissingID
 	}
 	return dispatchCacheByID(ctx, actionExpire, args[0])
 }
@@ -91,10 +135,12 @@ func handleCacheExpireRPC(ctx *plugindispatch.CommandContext, validated command.
 func handleCacheForwardRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: send bgp <selector> cached <id>",
-		}, errMissingID
+		fault := opererr.New(
+			"missing cache entry id",
+			"forwarding a cached UPDATE requires its numeric cache id",
+			instanceCommand("send bgp <selector> cached <id>", effectiveInstance(ctx)),
+		)
+		return plugin.OperatorErrorResponse(fault), errMissingID
 	}
 	return dispatchCacheByID(ctx, actionForward, args[0])
 }
@@ -243,7 +289,15 @@ func handleBgpCacheForward(ctx *plugindispatch.CommandContext, id uint64) (*plug
 	// that did not declare cache-consumer. Forwarding puts a whole UPDATE on each
 	// matched peer's wire, so the peers that do not attach this process with
 	// `send [ update ]` are dropped by the reactor and reported.
-	if err := r.ForwardUpdate(sel, id, cacheConsumerNameFromCtx(ctx), ctx.Sender); err != nil {
+	inst := effectiveInstance(ctx)
+	if inst == "" {
+		err = r.ForwardUpdate(sel, id, cacheConsumerNameFromCtx(ctx), ctx.Sender)
+	} else if icf, ok := ctx.Reactor().(instanceCacheForwarder); ok {
+		err = icf.ForwardUpdateInInstance(inst, sel, id, cacheConsumerNameFromCtx(ctx), ctx.Sender)
+	} else {
+		err = r.ForwardUpdate(sel, id, cacheConsumerNameFromCtx(ctx), ctx.Sender)
+	}
+	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("forward failed: %v", err),

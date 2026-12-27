@@ -243,7 +243,7 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 	if !rr.targetCurrent(target) {
 		return nil
 	}
-	err := rr.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{Destination: target.identity.address.String(), Routes: admitted,
+	err := rr.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rr.networkInstance, Destination: target.identity.address.String(), Routes: admitted,
 		DestinationOwner: target.identity.owner, DestinationSession: target.session})
 	for _, route := range admitted {
 		if err != nil {

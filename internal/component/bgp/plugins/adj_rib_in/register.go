@@ -12,8 +12,19 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	adjRIBInPluginName = "bgp-adj-rib-in"
+	// instancePrePolicyConfigRoot is the `bgp pre-policy-rib` block of a
+	// network instance, as a declared root.
+	instancePrePolicyConfigRoot = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + prePolicyConfigRoot
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-adj-rib-in when only an instance configures pre-policy-rib.
+	instancePlugin = "network-instance"
 )
 
 func adjRIBInBusSends() []rpc.MessageSendDecl {
@@ -52,10 +63,10 @@ func init() {
 	command.RegisterInternalOnlyCommand(cmdAdjRIBInQueryStatus, "show rib bgp | adj-rib-in | status")
 
 	reg := registry.Registration{
-		Name:                    "bgp-adj-rib-in",
+		Name:                    adjRIBInPluginName,
 		Description:             "Adj-RIB-In storage (raw hex replay)",
 		YANG:                    yang.ZeBGPAdjRibInConf,
-		ConfigRoots:             []string{prePolicyConfigRoot},
+		ConfigRoots:             []string{prePolicyConfigRoot, instancePrePolicyConfigRoot},
 		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyPrePolicyConfig,
 		RFCs:                    []string{"4271"},
@@ -83,6 +94,13 @@ func init() {
 		return cli.RunPlugin(cfg, args)
 	}
 	requireRegistered(registry.Register(reg))
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "bgp", "pre-policy-rib"},
+		Value:     registry.AnyValue,
+		Providers: []string{adjRIBInPluginName},
+	}); err != nil {
+		panic("BUG: bgp-adj-rib-in: config need of the network instances: " + err.Error())
+	}
 }
 
 // requireRegistered stops the program when registration fails. Only a defect of

@@ -114,6 +114,10 @@ func selectsOrigin(filter rpkiLimitFilter, origin uint32) bool {
 // into `| limit prefix <word>` or a view, and refuses any other word, before
 // the command reaches this plugin (commandDecls, DefaultSelector).
 func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, error) {
+	return rp.showRPKICommandInInstance("", pipes)
+}
+
+func (rp *rPKIPlugin) showRPKICommandInInstance(networkInstance string, pipes []sdk.PipeOperation) (string, any, error) {
 	filter, err := parseRPKILimits(pipes)
 	if err != nil {
 		return statusError, "", err
@@ -133,7 +137,10 @@ func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, e
 	}
 	// A `| limit` typed before the view narrows what it counts.
 	if wantStatus {
-		return rp.statusCommand(filter)
+		if networkInstance == "" {
+			return rp.statusCommand(filter)
+		}
+		return rp.statusCommandInInstance(networkInstance, filter)
 	}
 	if wantSummary {
 		return rp.summaryCommand(filter)
@@ -143,17 +150,17 @@ func (rp *rPKIPlugin) showRPKICommand(pipes []sdk.PipeOperation) (string, any, e
 	recursive := hasPipeOp(pipes, pipeOpRecursive)
 
 	if len(getPaths) > 0 {
-		return rp.handleRPKIGet(getPaths, filter, recursive)
+		return rp.handleRPKIGetInInstance(networkInstance, getPaths, filter, recursive)
 	}
 
 	if filter.hasPrefix {
 		return rp.roasViewCommand(filter)
 	}
 
-	return rp.overviewCommand(recursive, filter)
+	return rp.overviewCommandInInstance(networkInstance, recursive, filter)
 }
 
-func (rp *rPKIPlugin) handleRPKIGet(getPaths []string, filter rpkiLimitFilter, recursive bool) (string, any, error) {
+func (rp *rPKIPlugin) handleRPKIGetInInstance(networkInstance string, getPaths []string, filter rpkiLimitFilter, recursive bool) (string, any, error) {
 	segments := strings.Split(getPaths[0], ".")
 	first := strings.ToLower(segments[0])
 	trailing := remainingGetPaths(segments[1:], getPaths[1:])
@@ -194,7 +201,7 @@ func (rp *rPKIPlugin) handleRPKIGet(getPaths []string, filter rpkiLimitFilter, r
 		}
 		return applyRPKIGetPaths(data, append([]string{branchASPAs}, trailing...))
 	default:
-		status, data, err := rp.overviewCommand(recursive, filter)
+		status, data, err := rp.overviewCommandInInstance(networkInstance, recursive, filter)
 		if err != nil {
 			return status, data, err
 		}
@@ -329,6 +336,10 @@ func appendFullCacheServers(b *textbuf.Buffer, snaps []SessionSnapshot) {
 // what the `| limit` selected (countsOf), so a counter never totals the whole
 // cache beside rows the `| limit` narrowed.
 func (rp *rPKIPlugin) overviewCommand(recursive bool, filter rpkiLimitFilter) (string, any, error) {
+	return rp.overviewCommandInInstance("", recursive, filter)
+}
+
+func (rp *rPKIPlugin) overviewCommandInInstance(networkInstance string, recursive bool, filter rpkiLimitFilter) (string, any, error) {
 	snaps := rp.snapshots()
 	counts := rp.countsOf(filter)
 	synced := syncedSessions(snaps)
@@ -342,7 +353,7 @@ func (rp *rPKIPlugin) overviewCommand(recursive bool, filter rpkiLimitFilter) (s
 	b.Str(`,"vrp-count-ipv6":`).Int(int64(counts.vrpIPv6))
 	b.Str(`,"synced":`).Bool(synced > 0)
 	rp.appendGlobalActions(b)
-	rp.appendPeerActions(b)
+	rp.appendPeerActionsInInstance(b, networkInstance)
 	b.Byte(',')
 	appendFullCacheServers(b, snaps)
 

@@ -53,14 +53,23 @@ func (plug *irrPlugin) handleCommand(command string, args []string) (string, any
 }
 
 // handleCommandWithPipes answers `show bgp irr` (with declared pipes) and
-// `show bgp irr check`. The filter fetches nothing, so it serves no update or
-// clear verb: `update irr ...` and `clear irr ...` belong to the irr plugin.
+// `show bgp irr check` for the default routing instance. The filter fetches
+// nothing, so it serves no update or clear verb: `update irr ...` and
+// `clear irr ...` belong to the irr plugin.
 func (plug *irrPlugin) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+	return plug.handleCommandWithPipesInInstance("", command, args, pipes)
+}
+
+// handleCommandWithPipesInInstance answers `show bgp irr` and `show bgp irr
+// check` scoped to networkInstance ("" or "default" for the default routing
+// instance).
+func (plug *irrPlugin) handleCommandWithPipesInInstance(networkInstance, command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+	inst := normalizeNetworkInstance(networkInstance)
 	switch command {
 	case cmdShowIRR:
-		return plug.showIRRWithPipes(pipes)
+		return plug.showIRRWithPipesInInstance(inst, pipes)
 	case cmdShowIRRCheck:
-		return plug.showIRRCheck(args)
+		return plug.showIRRCheckInInstance(inst, args)
 	default:
 		return statusError, nil, opererr.New(
 			"unknown IRR command: "+command,
@@ -80,18 +89,22 @@ func (plug *irrPlugin) showIRR() (string, any, error) {
 // `| limit peer <word>` or a view, and refuses any other word, before the
 // command reaches this plugin (commandDecls, DefaultSelector).
 func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any, error) {
+	return plug.showIRRWithPipesInInstance("", pipes)
+}
+
+func (plug *irrPlugin) showIRRWithPipesInInstance(networkInstance string, pipes []sdk.PipeOperation) (string, any, error) {
 	filter, err := parseIRRLimits(pipes)
 	if err != nil {
 		return statusError, nil, err
 	}
-	if refusal := plug.unenrolledPeerRefusal(filter.peers); refusal != nil {
+	if refusal := plug.unenrolledPeerRefusalInInstance(networkInstance, filter.peers); refusal != nil {
 		return statusError, nil, refusal
 	}
 
 	recursive := irrHasPipeOp(pipes, pipeOpRecursive)
 	view, hasView := irrViewPosition(pipes)
 	if !hasView {
-		return plug.renderIRRBranch(filter, irrGetPaths(pipes), recursive)
+		return plug.renderIRRBranchInInstance(networkInstance, filter, irrGetPaths(pipes), recursive)
 	}
 
 	// The operations apply in the order typed (docs/architecture/api/commands.md,
@@ -107,7 +120,7 @@ func (plug *irrPlugin) showIRRWithPipes(pipes []sdk.PipeOperation) (string, any,
 	if fault := irrAfterViewFault(viewName, pipes[view+1:]); fault != nil {
 		return statusError, nil, fault
 	}
-	return plug.renderIRRView(filter, viewName, irrGetPaths(pipes[:view]), recursive)
+	return plug.renderIRRViewInInstance(networkInstance, filter, viewName, irrGetPaths(pipes[:view]), recursive)
 }
 
 // irrAfterViewFault answers the internal fault of after, the operations
@@ -131,10 +144,14 @@ func irrAfterViewFault(viewName string, after []sdk.PipeOperation) error {
 // which holds no policy to count, so it is the catalog's generic view of
 // that answer, the one the engine runs over any command's answer.
 func (plug *irrPlugin) renderIRRView(filter irrLimitFilter, viewName string, before []string, recursive bool) (string, any, error) {
+	return plug.renderIRRViewInInstance("", filter, viewName, before, recursive)
+}
+
+func (plug *irrPlugin) renderIRRViewInInstance(networkInstance string, filter irrLimitFilter, viewName string, before []string, recursive bool) (string, any, error) {
 	if len(before) == 0 {
-		return plug.renderIRRStatus(filter, viewName == pipeOpSummary)
+		return plug.renderIRRStatusInInstance(networkInstance, filter, viewName == pipeOpSummary)
 	}
-	status, data, err := plug.renderIRRBranch(filter, before, recursive)
+	status, data, err := plug.renderIRRBranchInInstance(networkInstance, filter, before, recursive)
 	if err != nil {
 		return status, data, err
 	}
@@ -186,12 +203,16 @@ func irrViewPosition(pipes []sdk.PipeOperation) (int, bool) {
 // renderIRRBranch answers `show bgp irr` with no view: the entries, or the
 // branch the `| get` paths select, the `prefixes` branch built lazily.
 func (plug *irrPlugin) renderIRRBranch(filter irrLimitFilter, getPaths []string, recursive bool) (string, any, error) {
+	return plug.renderIRRBranchInInstance("", filter, getPaths, recursive)
+}
+
+func (plug *irrPlugin) renderIRRBranchInInstance(networkInstance string, filter irrLimitFilter, getPaths []string, recursive bool) (string, any, error) {
 	if len(getPaths) > 0 {
 		segments := strings.Split(getPaths[0], ".")
 		first := strings.ToLower(segments[0])
 		trailing := remainingIRRGetPaths(segments[1:], getPaths[1:])
 		if first == branchPrefixes {
-			status, data, prefixErr := plug.renderIRRPrefixes(filter)
+			status, data, prefixErr := plug.renderIRRPrefixesInInstance(networkInstance, filter)
 			if prefixErr != nil {
 				return status, data, prefixErr
 			}
@@ -200,14 +221,14 @@ func (plug *irrPlugin) renderIRRBranch(filter irrLimitFilter, getPaths []string,
 			}
 			return applyIRRGetPaths(data, append([]string{branchPrefixes}, trailing...))
 		}
-		status, data, baseErr := plug.renderIRREntries(filter, recursive)
+		status, data, baseErr := plug.renderIRREntriesInInstance(networkInstance, filter, recursive)
 		if baseErr != nil {
 			return status, data, baseErr
 		}
 		return applyIRRGetPaths(data, getPaths)
 	}
 
-	return plug.renderIRREntries(filter, recursive)
+	return plug.renderIRREntriesInInstance(networkInstance, filter, recursive)
 }
 
 // writeShowTime writes one RFC 3339 time field, or nothing for an unset time.

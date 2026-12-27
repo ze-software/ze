@@ -88,6 +88,10 @@ func blackholeGuardCommunity(guard string) (attribute.Community, bool) {
 // any other route is. Section 3.1 makes ignoring the community conformant,
 // so that state is supported.
 func blackholePropagationGuard(payload []byte, localAS uint32, guard string) []byte {
+	return blackholePropagationGuardInInstance("", payload, localAS, guard)
+}
+
+func blackholePropagationGuardInInstance(networkInstance string, payload []byte, localAS uint32, guard string) []byte {
 	add, on := blackholeGuardCommunity(guard)
 	if !on {
 		return nil
@@ -107,7 +111,7 @@ func blackholePropagationGuard(payload []byte, localAS uint32, guard string) []b
 	binary.BigEndian.PutUint32(wire, uint32(add))
 	modified := ingressTagCommunities(payload, attribute.AttrCommunity, [][]byte{wire})
 	if modified != nil {
-		recordBlackholeGuard(add)
+		recordBlackholeGuardInInstance(networkInstance, add)
 	}
 	return modified
 }

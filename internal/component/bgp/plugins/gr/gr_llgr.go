@@ -144,6 +144,10 @@ func parseLLGRCapValue(capMap map[string]any, peerAddr string) string {
 }
 
 func parseLLGRCapValueWithOmissions(capMap map[string]any, peerAddr string, logWarnings bool, onOmission func(grCapabilityOmission)) string {
+	return parseLLGRCapValueWithOmissionsInInstance("", capMap, peerAddr, logWarnings, onOmission)
+}
+
+func parseLLGRCapValueWithOmissionsInInstance(instance string, capMap map[string]any, peerAddr string, logWarnings bool, onOmission func(grCapabilityOmission)) string {
 	if capMap == nil {
 		return ""
 	}
@@ -169,15 +173,16 @@ func parseLLGRCapValueWithOmissions(capMap map[string]any, peerAddr string, logW
 		if tuples == llgrFamilyMax {
 			if logWarnings {
 				logger().Warn("graceful-restart long-lived family list truncated at the RFC 5492 capability length maximum",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "maximum", llgrFamilyMax, "configured", len(entries))
+					"code", codeDoctorBGPGRCapability, "network-instance", instance, "peer", peerAddr, "maximum", llgrFamilyMax, "configured", len(entries))
 			}
 			if onOmission != nil {
 				var reasonBuf textbuf.Buffer
 				onOmission(grCapabilityOmission{
-					peer:   peerAddr,
-					phase:  grLongLivedNode,
-					family: entry.Key,
-					reason: reasonBuf.Str("exceeds RFC 5492 maximum of ").Int(llgrFamilyMax).Str(" families (").Int(int64(len(entries))).Str(" configured)").String(),
+					networkInstance: instance,
+					peer:            peerAddr,
+					phase:           grLongLivedNode,
+					family:          entry.Key,
+					reason:          reasonBuf.Str("exceeds RFC 5492 maximum of ").Int(llgrFamilyMax).Str(" families (").Int(int64(len(entries))).Str(" configured)").String(),
 				})
 			}
 			break
@@ -186,14 +191,15 @@ func parseLLGRCapValueWithOmissions(capMap map[string]any, peerAddr string, logW
 		if !ok {
 			if logWarnings {
 				logger().Warn("graceful-restart long-lived skips an unknown address family",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+					"code", codeDoctorBGPGRCapability, "network-instance", instance, "peer", peerAddr, "family", entry.Key)
 			}
 			if onOmission != nil {
 				onOmission(grCapabilityOmission{
-					peer:   peerAddr,
-					phase:  grLongLivedNode,
-					family: entry.Key,
-					reason: grOmissionReasonUnknownFamily,
+					networkInstance: instance,
+					peer:            peerAddr,
+					phase:           grLongLivedNode,
+					family:          entry.Key,
+					reason:          grOmissionReasonUnknownFamily,
 				})
 			}
 			continue
@@ -201,14 +207,15 @@ func parseLLGRCapValueWithOmissions(capMap map[string]any, peerAddr string, logW
 		if !nlrisplit.Supported(f) {
 			if logWarnings {
 				logger().Warn("graceful-restart long-lived omits an address family the RIB cannot store",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", entry.Key)
+					"code", codeDoctorBGPGRCapability, "network-instance", instance, "peer", peerAddr, "family", entry.Key)
 			}
 			if onOmission != nil {
 				onOmission(grCapabilityOmission{
-					peer:   peerAddr,
-					phase:  grLongLivedNode,
-					family: entry.Key,
-					reason: grOmissionReasonNotStorable,
+					networkInstance: instance,
+					peer:            peerAddr,
+					phase:           grLongLivedNode,
+					family:          entry.Key,
+					reason:          grOmissionReasonNotStorable,
 				})
 			}
 			continue
@@ -279,23 +286,27 @@ func extractLLGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOm
 	if !ok {
 		return nil
 	}
+	return extractLLGRCapabilitiesFromSubtree("", bgpSubtree, logWarnings, onOmission)
+}
 
+func extractLLGRCapabilitiesFromSubtree(instance string, bgpSubtree map[string]any, logWarnings bool, onOmission func(grCapabilityOmission)) []sdk.CapabilityDecl {
 	var caps []sdk.CapabilityDecl
 
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
-		capValue := parseLLGRCapValueWithOmissions(grCapabilityFor(peerMap, groupMap), peerAddr, logWarnings, onOmission)
+		capValue := parseLLGRCapValueWithOmissionsInInstance(instance, grCapabilityFor(peerMap, groupMap), peerAddr, logWarnings, onOmission)
 		if capValue == "" {
 			return
 		}
 
 		caps = append(caps, sdk.CapabilityDecl{
-			Code:     llgrCapCode,
-			Encoding: sdk.CapEncodingHex,
-			Payload:  capValue,
-			Peers:    []string{configjson.CapabilitySelector(peerAddr, origin)},
+			Code:            llgrCapCode,
+			Encoding:        sdk.CapEncodingHex,
+			Payload:         capValue,
+			Peers:           []string{configjson.CapabilitySelector(peerAddr, origin)},
+			NetworkInstance: instance,
 		})
 		if logWarnings {
-			logger().Debug("llgr capability", "peer", peerAddr)
+			logger().Debug("llgr capability", "network-instance", instance, "peer", peerAddr)
 		}
 	})
 

@@ -90,5 +90,5 @@ func (rs *routeServer) relayToTarget(ctx context.Context, target rpc.ForwardTarg
 	if rs.relayStoredRouteHook != nil {
 		return rs.relayStoredRouteHook(target.Destination, routes)
 	}
-	return rs.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{Destination: target.Destination, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession, Routes: routes})
+	return rs.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rs.networkInstance, Destination: target.Destination, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession, Routes: routes})
 }

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
@@ -74,16 +73,20 @@ func (declaration *resetCommand) handle(ctx *plugindispatch.CommandContext, args
 	if err != nil {
 		return response, err
 	}
+	inst := effectiveInstance(ctx)
 	if !ctx.Sender.IsOperator() {
 		return resetRefusal("Cannot reset BGP sessions from a plugin",
-			"This operation acts on an operator-selected set of configured peers.", resetPath)
+			"This operation acts on an operator-selected set of configured peers.", instanceCommand(resetPath, inst))
 	}
-	selection, fault := declaration.selection(args)
+	selection, fault := declaration.selection(args, inst)
 	if fault != nil {
 		return plugin.OperatorErrorResponse(fault), fault
 	}
-	peers := reactor.Peers()
-	if selection.scope == resetGroup && !selection.groupExists(reactor, peers) {
+	peers, peersResp, peersErr := peersForInstance(ctx)
+	if peersErr != nil {
+		return peersResp, peersErr
+	}
+	if selection.scope == resetGroup && !selection.groupExists(reactor, inst, peers) {
 		var message textbuf.Buffer
 		return resetRefusal(message.Str("Unknown BGP peer group ").Quoted(selection.group).String(),
 			"No configured BGP peer group has that exact name.", "ze show configuration")
@@ -111,19 +114,20 @@ func (declaration *resetCommand) handle(ctx *plugindispatch.CommandContext, args
 	return plugin.NewResponse(plugin.StatusDone, data), nil
 }
 
-func (declaration *resetCommand) selection(args command.ValidatedArgs) (resetSelection, *opererr.Error) {
+func (declaration *resetCommand) selection(args command.ValidatedArgs, instance string) (resetSelection, *opererr.Error) {
 	selection := resetSelection{scope: declaration.scope}
+	zeCmd := zeInstanceCommand(declaration.path, instance)
 	if selection.scope == resetAll {
 		if len(args.Tokens()) != 0 {
 			return resetSelection{}, opererr.New("The all-peers reset takes no arguments",
-				"The word all already states the complete selection.", "ze "+declaration.path)
+				"The word all already states the complete selection.", zeCmd)
 		}
 		return selection, nil
 	}
 	if selection.scope == resetGroup {
 		missingGroup := func() (resetSelection, *opererr.Error) {
 			return resetSelection{}, opererr.New("A BGP peer group is required",
-				"The reset must name one configured group.", "ze "+declaration.path+" <group> <afi> <safi>")
+				"The reset must name one configured group.", zeCmd+" <group> <afi> <safi>")
 		}
 		value, present := args.Positional(fieldGroup)
 		if !present {
@@ -135,9 +139,9 @@ func (declaration *resetCommand) selection(args command.ValidatedArgs) (resetSel
 		selection.group = value
 	}
 	missingFamily := func() (resetSelection, *opererr.Error) {
-		fix := "ze " + declaration.path + " <afi> <safi>"
+		fix := zeCmd + " <afi> <safi>"
 		if selection.scope == resetGroup {
-			fix = "ze " + declaration.path + " <group> <afi> <safi>"
+			fix = zeCmd + " <group> <afi> <safi>"
 		}
 		return resetSelection{}, opererr.New("A registered BGP address family is required",
 			"The reset takes an AFI followed by a SAFI, such as ipv4 unicast.", fix)
@@ -158,14 +162,13 @@ func (declaration *resetCommand) selection(args command.ValidatedArgs) (resetSel
 	return selection, nil
 }
 
-func (selection resetSelection) groupExists(reactor plugin.ReactorLifecycle, peers []plugin.PeerInfo) bool {
+func (selection resetSelection) groupExists(reactor plugin.ReactorLifecycle, instance string, peers []plugin.PeerInfo) bool {
 	for i := range peers {
 		if peers[i].GroupName == selection.group {
 			return true
 		}
 	}
-	tree := config.ActiveConfigMap(reactor.GetConfigTree())
-	bgp, _ := tree[configRootBGP].(map[string]any)
+	bgp := bgpConfigContainer(reactor.GetConfigTree(), instance)
 	groups, _ := bgp[fieldGroup].(map[string]any)
 	_, exists := groups[selection.group]
 	return exists
@@ -329,10 +332,10 @@ func (direction resetDirection) action() string {
 	}
 }
 
-func refuseDirectReplay(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func refuseDirectReplay(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return resetRefusal("Cannot replay to a raw BGP destination token",
 		"Capturing that token requires selecting the session through the operator reset command.",
-		"ze request bgp reset peer-group soft out <group> <afi> <safi>")
+		zeInstanceCommand("request bgp reset peer-group soft out", effectiveInstance(ctx))+" <group> <afi> <safi>")
 }
 
 func resetRefusal(problem, why, fix string) (*plugin.Response, error) {

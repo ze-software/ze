@@ -380,7 +380,7 @@ func (rs *routeServer) flushBatch(batch *forwardBatch) {
 		rs.forwardCachedHook(batch.ids, addresses)
 		return
 	}
-	if err := rs.plugin.ForwardCached(work, rpc.ForwardCachedInput{IDs: batch.ids, Targets: batch.targets}); err != nil {
+	if err := rs.plugin.ForwardCached(work, rpc.ForwardCachedInput{NetworkInstance: rs.networkInstance, IDs: batch.ids, Targets: batch.targets}); err != nil {
 		rs.rememberUnknownOutput(batch.targets, err)
 		rs.logEngineCallFailure("captured cached forward failed", err, "ids", len(batch.ids))
 	}

@@ -72,13 +72,27 @@ const (
 // peer's bus filter allowing bgp:refresh from /bus/endpoint/bgp-filter-irr,
 // like any other endpoint's.
 type dispatchEngine struct {
-	plugin commandDispatcher
+	plugin          commandDispatcher
+	networkInstance string
 }
 
 // commandDispatcher runs one command in the engine. The production value is the SDK's
 // *sdk.Plugin. A command the engine refuses is the error.
 type commandDispatcher interface {
 	DispatchCommand(ctx context.Context, command string) (status string, data json.RawMessage, err error)
+}
+
+type instanceCommandDispatcher interface {
+	DispatchCommandInInstance(ctx context.Context, networkInstance, command string) (status string, data json.RawMessage, err error)
+}
+
+func (e dispatchEngine) dispatch(ctx context.Context, command string) (status string, data json.RawMessage, err error) {
+	if e.networkInstance != "" {
+		if inst, ok := e.plugin.(instanceCommandDispatcher); ok {
+			return inst.DispatchCommandInInstance(ctx, e.networkInstance, command)
+		}
+	}
+	return e.plugin.DispatchCommand(ctx, command)
 }
 
 // peerDetailRow is the part of one `show bgp peer` row the worker reads. Each
@@ -119,7 +133,7 @@ func (e dispatchEngine) members(ctx context.Context) (map[session]netip.Addr, er
 }
 
 func (e dispatchEngine) show(ctx context.Context, command string) (json.RawMessage, error) {
-	status, data, err := e.plugin.DispatchCommand(ctx, command)
+	status, data, err := e.dispatch(ctx, command)
 	if err != nil {
 		return nil, unsettledOr(err)
 	}
@@ -299,7 +313,7 @@ func peerRowList(document []byte) ([]peerDetailRow, error) {
 func (e dispatchEngine) refresh(ctx context.Context, peer netip.Addr, family string) error {
 	var tb textbuf.Buffer
 	command := tb.Str("request peer ").Str(peer.String()).Str(" refresh ").Str(family).String()
-	status, _, err := e.plugin.DispatchCommand(ctx, command)
+	status, _, err := e.dispatch(ctx, command)
 	if err != nil {
 		return err
 	}

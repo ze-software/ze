@@ -374,9 +374,13 @@ func (rr *routeReflector) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 
 	var findings []rpc.DoctorCheckDiagnostic
 	var tb textbuf.Buffer
+	instPrefix := ""
+	if rr.networkInstance != "" {
+		instPrefix = "network instance " + rr.networkInstance + " "
+	}
 
 	if gateErr != "" {
-		tb.Reset().Str("bgp-rr could not send flowspec-gate query (").Str(gateErr).
+		tb.Reset().Str("bgp-rr ").Str(instPrefix).Str("could not send flowspec-gate query (").Str(gateErr).
 			Str("); bgp-rr lacks the FlowSpec gate and replays no FlowSpec rules until bgp-rib announces it.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPRIBGateUnannounced,
@@ -387,7 +391,7 @@ func (rr *routeReflector) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	}
 
 	if claimErr != "" {
-		tb.Reset().Str("bgp-rr could not claim peer-up replay ownership from bgp-adj-rib-in via request bgp adj-rib-in claim-replay (").
+		tb.Reset().Str("bgp-rr ").Str(instPrefix).Str("could not claim peer-up replay ownership from bgp-adj-rib-in via request bgp adj-rib-in claim-replay (").
 			Str(claimErr).Str("); peer-up routes may be announced twice.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPReplayUnclaimed,
@@ -402,22 +406,28 @@ func (rr *routeReflector) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	})
 	for _, s := range readySamples {
 		peerAddr := s.peer.address.String()
-		tb.Reset().Str("bgp-rr session-ready report for peer ").Str(peerAddr).
+		tb.Reset().Str("bgp-rr ").Str(instPrefix).Str("session-ready report for peer ").Str(peerAddr).
 			Str(" session ").Uint(s.record.session).
 			Str(" is still owed")
 		if s.record.reason != "" {
 			tb.Str(" (").Str(s.record.reason).Byte(')')
 		}
 		tb.Str("; live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held).")
+		fix := peerDetailFix(peerAddr)
+		if rr.networkInstance != "" {
+			if _, err := netip.ParseAddr(peerAddr); err == nil {
+				fix = "ze show network instance " + rr.networkInstance + " bgp peer | limit ip " + peerAddr
+			}
+		}
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      peerDetailFix(peerAddr),
+			Fix:      fix,
 		})
 	}
 	if readyOverflow > 0 {
-		tb.Reset().Uint(readyOverflow).Str(" additional peers beyond the ").Int(maxTrackedSessionReadyRR).
+		tb.Reset().Str(instPrefix).Uint(readyOverflow).Str(" additional peers beyond the ").Int(maxTrackedSessionReadyRR).
 			Str("-peer tracking cap still owe a session-ready report from bgp-rr, delaying their live forwards behind replay.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPSessionReadyFailed,
@@ -460,9 +470,6 @@ func checkReflectorAttachGrants(ctx registry.DoctorCheckContext) []rpc.DoctorChe
 	if tree == nil {
 		return nil
 	}
-	if tree.GetContainer(configRootBGP) == nil {
-		return nil
-	}
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return []rpc.DoctorCheckDiagnostic{{
@@ -479,11 +486,36 @@ func checkReflectorAttachGrants(ctx registry.DoctorCheckContext) []rpc.DoctorChe
 	return checkReflectorAttachGrantsTree(clone)
 }
 
-// checkReflectorAttachGrantsTree evaluates AC-16 over an already pruned config tree.
+type rrDoctorBGPScope struct {
+	instance   string
+	bgpTree    *config.Tree
+	pathPrefix string
+	ownerBase  string
+}
+
+func rrDoctorBGPScopes(tree *config.Tree) []rrDoctorBGPScope {
+	blocks := config.BGPBlocks(tree)
+	scopes := make([]rrDoctorBGPScope, 0, len(blocks))
+	for _, block := range blocks {
+		if block.Tree == nil {
+			continue
+		}
+		scopes = append(scopes, rrDoctorBGPScope{
+			instance:   block.Instance,
+			bgpTree:    block.Tree,
+			pathPrefix: "/" + strings.Join(block.PathPrefix(), "/"),
+			ownerBase:  block.OperatorPath,
+		})
+	}
+	return scopes
+}
+
+// checkReflectorAttachGrantsTree evaluates AC-16 over an already pruned config
+// tree, walking both top-level bgp and every network/instance/*/bgp block.
 func checkReflectorAttachGrantsTree(tree *config.Tree) []rpc.DoctorCheckDiagnostic {
-	bgpTree := tree.GetContainer(configRootBGP)
-	// refuse-by-default: guards checkReflectorAttachGrants -- a config with no bgp container has no peers to check.
-	if bgpTree == nil {
+	scopes := rrDoctorBGPScopes(tree)
+	// refuse-by-default: guards checkReflectorAttachGrants -- a config with no bgp container in any instance has no peers to check.
+	if len(scopes) == 0 {
 		return nil
 	}
 	plugins, err := config.ExtractPluginsFromTree(tree)
@@ -508,50 +540,53 @@ func checkReflectorAttachGrantsTree(tree *config.Tree) []rpc.DoctorCheckDiagnost
 
 	var findings []rpc.DoctorCheckDiagnostic
 
-	// 1. Standalone peers under bgp > peer.
-	for _, pEntry := range bgpTree.GetListOrdered("peer") {
-		peerPath := "/bgp/peer/" + pEntry.Key
-		ownerPrefix := "bgp peer " + pEntry.Key
-		ownBlock, parseErr := parseContainerBusBlock(pEntry.Value, peerPath+" > bus")
-		if parseErr != nil {
-			continue
-		}
-		effective := ownBlock
-		if override, ok := busCfg.Participants[peerPath]; ok {
-			effective = mergeBusBlock(effective, override.Block)
-		}
-		findings = append(findings, reflectorGrantFindingsForPeer(ownerPrefix, false, effective, ownBlock, rrEndpoints)...)
-	}
-
-	// 2. Peer groups (group-inherited blocks for static peers, plus dynamic groups).
-	for _, gEntry := range bgpTree.GetListOrdered("group") {
-		groupPath := "/bgp/group/" + gEntry.Key
-		groupBlock, parseErr := parseContainerBusBlock(gEntry.Value, groupPath+" > bus")
-		if parseErr != nil {
-			continue
-		}
-		if override, ok := busCfg.Participants[groupPath]; ok {
-			groupBlock = mergeBusBlock(groupBlock, override.Block)
-		}
-
-		groupPeers := gEntry.Value.GetListOrdered("peer")
-		for _, pEntry := range groupPeers {
-			peerPath := groupPath + "/peer/" + pEntry.Key
-			ownerPrefix := "bgp group " + gEntry.Key + " peer " + pEntry.Key
-			ownBlock, pErr := parseContainerBusBlock(pEntry.Value, peerPath+" > bus")
-			if pErr != nil {
+	for _, scope := range scopes {
+		bgpTree := scope.bgpTree
+		// 1. Standalone peers under <scope> > peer.
+		for _, pEntry := range bgpTree.GetListOrdered("peer") {
+			peerPath := scope.pathPrefix + "/peer/" + pEntry.Key
+			ownerPrefix := scope.ownerBase + " peer " + pEntry.Key
+			ownBlock, parseErr := parseContainerBusBlock(pEntry.Value, peerPath+" > bus")
+			if parseErr != nil {
 				continue
 			}
-			effective := mergeBusBlock(groupBlock, ownBlock)
+			effective := ownBlock
 			if override, ok := busCfg.Participants[peerPath]; ok {
 				effective = mergeBusBlock(effective, override.Block)
 			}
-			findings = append(findings, reflectorGrantFindingsForPeer(ownerPrefix, true, effective, ownBlock, rrEndpoints)...)
+			findings = append(findings, reflectorGrantFindingsForPeer(ownerPrefix, false, effective, ownBlock, rrEndpoints)...)
 		}
 
-		if len(gEntry.Value.GetList("listen-range")) > 0 {
-			ownerPrefix := "bgp group " + gEntry.Key
-			findings = append(findings, reflectorGrantFindingsForPeer(ownerPrefix, false, groupBlock, groupBlock, rrEndpoints)...)
+		// 2. Peer groups (group-inherited blocks for static peers, plus dynamic groups).
+		for _, gEntry := range bgpTree.GetListOrdered("group") {
+			groupPath := scope.pathPrefix + "/group/" + gEntry.Key
+			groupBlock, parseErr := parseContainerBusBlock(gEntry.Value, groupPath+" > bus")
+			if parseErr != nil {
+				continue
+			}
+			if override, ok := busCfg.Participants[groupPath]; ok {
+				groupBlock = mergeBusBlock(groupBlock, override.Block)
+			}
+
+			groupPeers := gEntry.Value.GetListOrdered("peer")
+			for _, pEntry := range groupPeers {
+				peerPath := groupPath + "/peer/" + pEntry.Key
+				ownerPrefix := scope.ownerBase + " group " + gEntry.Key + " peer " + pEntry.Key
+				ownBlock, pErr := parseContainerBusBlock(pEntry.Value, peerPath+" > bus")
+				if pErr != nil {
+					continue
+				}
+				effective := mergeBusBlock(groupBlock, ownBlock)
+				if override, ok := busCfg.Participants[peerPath]; ok {
+					effective = mergeBusBlock(effective, override.Block)
+				}
+				findings = append(findings, reflectorGrantFindingsForPeer(ownerPrefix, true, effective, ownBlock, rrEndpoints)...)
+			}
+
+			if len(gEntry.Value.GetList("listen-range")) > 0 {
+				ownerPrefix := scope.ownerBase + " group " + gEntry.Key
+				findings = append(findings, reflectorGrantFindingsForPeer(ownerPrefix, false, groupBlock, groupBlock, rrEndpoints)...)
+			}
 		}
 	}
 

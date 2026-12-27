@@ -42,6 +42,7 @@ func init() {
 	command.RegisterShape([]string{cmdMonitorEvent}, command.ShapeMap)
 	command.RegisterColumns([]string{cmdMonitorEvent}, command.ColumnOrder{"type", "bgp"})
 	command.RegisterAddressFields([]string{cmdMonitorEvent})
+	command.RegisterInstanceCommand(cmdMonitorEvent)
 	plugindispatch.RegisterStreamingHandler(cmdMonitorEvent, plugindispatch.OneShotStreamingOnly, pluginserver.StreamEventMonitor)
 
 	// "monitor bgp" streams through the handler register.go registers; a bare
@@ -50,17 +51,25 @@ func init() {
 	// internal/component/traceroute/cmd.)
 }
 
-// StreamMonitor is the entry point for SSH streaming monitor sessions.
+// StreamMonitor is the entry point for SSH streaming monitor sessions in the
+// default network instance.
+func StreamMonitor(ctx context.Context, mm *pluginserver.MonitorManager, w io.Writer, ops []command.PipeOperation) error {
+	return StreamMonitorInInstance(ctx, mm, w, "", ops)
+}
+
+// StreamMonitorInInstance is the entry point for SSH streaming monitor sessions
+// scoped to instance ("" for the default instance, or a named VRF).
 // It reads the narrowing from the `| limit` operations `monitor bgp` declares
 // (pluginserver.ParseMonitorLimits), registers a MonitorClient, writes a
 // header line, then streams events to the writer until the context is
 // canceled or a write error occurs. This function blocks until the monitor
 // session ends.
-func StreamMonitor(ctx context.Context, mm *pluginserver.MonitorManager, w io.Writer, ops []command.PipeOperation) error {
+func StreamMonitorInInstance(ctx context.Context, mm *pluginserver.MonitorManager, w io.Writer, instance string, ops []command.PipeOperation) error {
 	opts, err := pluginserver.ParseMonitorLimits(cmdMonitorBGP, ops)
 	if err != nil {
 		return err
 	}
+	opts.NetworkInstance = instance
 
 	// Build subscriptions from parsed options.
 	subs := buildSubscriptions(opts)
@@ -70,7 +79,7 @@ func StreamMonitor(ctx context.Context, mm *pluginserver.MonitorManager, w io.Wr
 	defer cancel()
 
 	id := textbuf.StrInt("monitor-", int64(nextMonitorID.Add(1)))
-	mc := pluginserver.NewMonitorClient(clientCtx, id, opts.Peers, subs, monitorChanSize)
+	mc := pluginserver.NewMonitorClientForInstance(clientCtx, id, instance, opts.Peers, subs, monitorChanSize)
 	mm.Add(mc)
 	defer mm.Remove(id)
 
@@ -120,7 +129,13 @@ func formatHeader(opts *pluginserver.EventMonitorOpts) string {
 	}
 
 	if len(parts) == 0 {
-		return "monitoring: all events, all peers"
+		if opts.NetworkInstance == "" {
+			return "monitoring: all events, all peers"
+		}
+		return "monitoring: all events, all peers, instance=" + opts.NetworkInstance
+	}
+	if opts.NetworkInstance != "" {
+		parts = append(parts, "instance="+opts.NetworkInstance)
 	}
 	return "monitoring: " + textbuf.Join(parts, " ")
 }

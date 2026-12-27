@@ -49,7 +49,7 @@ func TestPathASNMatchUsesDaemonMetricsRegistry(t *testing.T) {
 	if outcome := judgeLeak(t, chain, &session); outcome.Action != policychain.OutcomeReject {
 		t.Fatalf("with telemetry: %+v, want reject", outcome)
 	}
-	const transit = metricRejects + `{direction="import",position="transit",reason="listed-asn"} 1`
+	const transit = metricRejects + `{direction="import",network_instance="default",position="transit",reason="listed-asn"} 1`
 	found := false
 	for _, line := range scrapeRejects(t, reg) {
 		if line == transit {

@@ -146,6 +146,7 @@ func evaluateCommunityFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, e
 	if err != nil {
 		return nil, err
 	}
+	session.peer.NetworkInstance = normalizeCommunityInstance(route.NetworkInstance())
 	switch route.Filter() {
 	case ingressFilterName:
 		modified := ingressFilter(session.peer, route.Raw(), nil)
@@ -162,7 +163,7 @@ func evaluateCommunityFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, e
 		return opsVerdict(mods.Ops())
 	case blackholeFilterName:
 		mu.RLock()
-		agreed := agreements
+		agreed := stateForInstanceLocked(session.peer.NetworkInstance).agreements
 		mu.RUnlock()
 		// RFC 7999 Section 3.1: "In a bilateral peering relationship, use of
 		// the BLACKHOLE community MUST be agreed upon by the two networks
@@ -170,6 +171,7 @@ func evaluateCommunityFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, e
 		if blackholeCommunitiesRefused(agreed, session.peer, session.communities) {
 			logger().Debug("blackhole route withheld: destination did not agree to the BLACKHOLE community",
 				"code", codeDoctorBGPBlackholeWithheld,
+				"network-instance", session.peer.NetworkInstance,
 				"dest", session.peer.Address, "dest-name", session.peer.Name)
 			return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}, nil
 		}

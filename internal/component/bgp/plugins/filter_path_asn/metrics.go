@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // metricRejects counts every route this filter refuses.
@@ -28,7 +29,10 @@ import (
 // the package name rather than the registration name with its hyphens stripped:
 // the `bgp` prefix is redundant on a BGP filter, and `bgpfilterpathasn` cannot
 // be read.
-const metricRejects = "ze_filter_path_asn_rejects_total"
+const (
+	metricRejects       = "ze_filter_path_asn_rejects_total"
+	metricLabelInstance = "network_instance"
+)
 
 // rejectSlot is one reason the filter refused a route, at the granularity the
 // counter reports it.
@@ -115,30 +119,36 @@ func flowOf(direction string) flow {
 	return flowExport
 }
 
-// filterMetrics holds the reject counter's children, one per direction and slot,
-// resolved once at build time.
-//
-// CounterVec.With allocates a []string for its variadic on every call, so
-// resolving here is what keeps the reject path allocation-free
-// (ai/rules/performance.md). Pre-creating every child also makes each series
-// present at 0 from startup, so an alert on a rate does not wait for the series
-// to appear.
+// filterMetrics holds the reject counter's children for the default network
+// instance (resolved once at build time to keep the default reject path
+// allocation-free) beside the underlying vector for named network instances.
 type filterMetrics struct {
-	rejects [flowCount][slotCount]metrics.Counter
+	rejectsVec metrics.CounterVec
+	rejects    [flowCount][slotCount]metrics.Counter
 }
 
 var filterMetricsPtr atomic.Pointer[filterMetrics]
 
+func metricInstanceLabel(instance string) string {
+	if instance == "" {
+		return ni.DefaultName
+	}
+	if instance == ni.DefaultName {
+		return ni.DefaultName
+	}
+	return instance
+}
+
 // buildMetrics registers the metric set against reg.
 func buildMetrics(reg metrics.Registry) *filterMetrics {
 	rejects := reg.CounterVec(metricRejects,
-		"Routes refused by a reject-asn list, by direction, position and reason.",
-		[]string{"direction", "position", "reason"})
+		"Routes refused by a reject-asn list, by direction, position, reason and network instance.",
+		[]string{"direction", "position", "reason", metricLabelInstance})
 
-	m := &filterMetrics{}
+	m := &filterMetrics{rejectsVec: rejects}
 	for f := range int(flowCount) {
 		for s := range int(slotCount) {
-			m.rejects[f][s] = rejects.With(flowLabels[f], slotPositionLabels[s], reasonLabelListedASN)
+			m.rejects[f][s] = rejects.With(flowLabels[f], slotPositionLabels[s], reasonLabelListedASN, ni.DefaultName)
 		}
 	}
 	return m
@@ -162,9 +172,15 @@ func fmetrics() *filterMetrics {
 	return filterMetricsPtr.Load()
 }
 
-// rejectCounter answers the counter of the routes the reject-asn match
-// condition refuses on a live run, under direction and slot. The condition
-// counts on it through MatchRoute.CountRefusal, once per UPDATE.
-func rejectCounter(direction string, slot rejectSlot) metrics.Counter {
-	return fmetrics().rejects[flowOf(direction)][slot]
+// rejectCounterInInstance answers the counter of the routes the reject-asn
+// match condition refuses in network instance instance, under direction and
+// slot.
+func rejectCounterInInstance(instance, direction string, slot rejectSlot) metrics.Counter {
+	m := fmetrics()
+	f := flowOf(direction)
+	inst := metricInstanceLabel(instance)
+	if inst == ni.DefaultName {
+		return m.rejects[f][slot]
+	}
+	return m.rejectsVec.With(flowLabels[f], slotPositionLabels[slot], reasonLabelListedASN, inst)
 }

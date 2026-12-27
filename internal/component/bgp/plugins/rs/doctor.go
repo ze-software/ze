@@ -623,6 +623,23 @@ func (rs *routeServer) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	)
 }
 
+func (rs *routeServer) instanceLabelPrefix() string {
+	if rs.networkInstance == "" {
+		return ""
+	}
+	return "network instance " + rs.networkInstance + " "
+}
+
+func (rs *routeServer) peerDetailFixForInstance(peer string) string {
+	if rs.networkInstance != "" {
+		if _, err := netip.ParseAddr(peer); err == nil {
+			var tb textbuf.Buffer
+			return tb.Str("ze show network instance ").Str(rs.networkInstance).Str(" bgp peer | limit ip ").Str(peer).Str(" | recursive").String()
+		}
+	}
+	return peerDetailFix(peer)
+}
+
 func (rs *routeServer) nlriSplitDiagnostics() []rpc.DoctorCheckDiagnostic {
 	rs.doctorMu.Lock()
 	overflow := rs.nlriSplitOverflow
@@ -647,10 +664,11 @@ func (rs *routeServer) nlriSplitDiagnostics() []rpc.DoctorCheckDiagnostic {
 		return compareWorkerKey(a.key, b.key)
 	})
 	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(samples)+1)
+	instPrefix := rs.instanceLabelPrefix()
 	var tb textbuf.Buffer
 	for _, s := range samples {
 		peerAddr := s.key.address.String()
-		tb.Reset().Str("bgp-rs could not split or frame ").Uint(s.failure.count)
+		tb.Reset().Str("bgp-rs ").Str(instPrefix).Str("could not split or frame ").Uint(s.failure.count)
 		if s.failure.count == 1 {
 			tb.Str(" received NLRI from peer ")
 		} else {
@@ -663,11 +681,11 @@ func (rs *routeServer) nlriSplitDiagnostics() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPNLRIUnsplittable,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      peerDetailFix(peerAddr),
+			Fix:      rs.peerDetailFixForInstance(peerAddr),
 		})
 	}
 	if overflow > 0 {
-		tb.Reset().Uint(overflow).Str(" additional received NLRI split failures occurred on route-server peers beyond the ").
+		tb.Reset().Str(instPrefix).Uint(overflow).Str(" additional received NLRI split failures occurred on route-server peers beyond the ").
 			Int(maxTrackedSplitFailurePeers).Str("-peer tracking cap.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPNLRIUnsplittable,
@@ -686,9 +704,10 @@ func (rs *routeServer) gateAndClaimDiagnostics() []rpc.DoctorCheckDiagnostic {
 	rs.doctorMu.Unlock()
 
 	var findings []rpc.DoctorCheckDiagnostic
+	instPrefix := rs.instanceLabelPrefix()
 	var tb textbuf.Buffer
 	if gateErr != "" {
-		tb.Reset().Str("bgp-rs could not send flowspec-gate query (").Str(gateErr).
+		tb.Reset().Str("bgp-rs ").Str(instPrefix).Str("could not send flowspec-gate query (").Str(gateErr).
 			Str("); bgp-rs lacks the FlowSpec gate and replays no FlowSpec rules until bgp-rib announces it.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPRIBGateUnannounced,
@@ -698,7 +717,7 @@ func (rs *routeServer) gateAndClaimDiagnostics() []rpc.DoctorCheckDiagnostic {
 		})
 	}
 	if claimErr != "" {
-		tb.Reset().Str("bgp-rs could not claim peer-up replay ownership from bgp-adj-rib-in via request bgp adj-rib-in claim-replay (").
+		tb.Reset().Str("bgp-rs ").Str(instPrefix).Str("could not claim peer-up replay ownership from bgp-adj-rib-in via request bgp adj-rib-in claim-replay (").
 			Str(claimErr).Str("); peer-up routes may be announced twice.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPReplayUnclaimed,
@@ -734,9 +753,10 @@ func (rs *routeServer) sessionReadyDiagnostics() []rpc.DoctorCheckDiagnostic {
 		return cmp.Compare(a.key.session, b.key.session)
 	})
 	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(samples)+1)
+	instPrefix := rs.instanceLabelPrefix()
 	var tb textbuf.Buffer
 	for _, s := range samples {
-		tb.Reset().Str("bgp-rs session-ready report for peer ").Str(s.record.peer).
+		tb.Reset().Str("bgp-rs ").Str(instPrefix).Str("session-ready report for peer ").Str(s.record.peer).
 			Str(" session ").Uint(s.record.initialReplay).
 			Str(" is still owed")
 		if s.record.reason != "" {
@@ -747,11 +767,11 @@ func (rs *routeServer) sessionReadyDiagnostics() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      peerDetailFix(s.record.peer),
+			Fix:      rs.peerDetailFixForInstance(s.record.peer),
 		})
 	}
 	if overflow > 0 {
-		tb.Reset().Uint(overflow).Str(" additional route-server peers beyond the ").Int(maxTrackedSessionReadyRS).
+		tb.Reset().Str(instPrefix).Uint(overflow).Str(" additional route-server peers beyond the ").Int(maxTrackedSessionReadyRS).
 			Str("-peer tracking cap still owe a session-ready report, delaying their live forwards behind replay.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPSessionReadyFailed,
@@ -819,9 +839,10 @@ func (rs *routeServer) sourcePausedDiagnostics() []rpc.DoctorCheckDiagnostic {
 		return compareWorkerKey(a.key, b.key)
 	})
 	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(samples))
+	instPrefix := rs.instanceLabelPrefix()
 	var tb textbuf.Buffer
 	for _, s := range samples {
-		tb.Reset().Str("Route-server source peer ").Str(s.key.address.String()).
+		tb.Reset().Str("Route-server ").Str(instPrefix).Str("source peer ").Str(s.key.address.String()).
 			Str(" has been paused under worker backpressure for ").
 			Str(s.elapsed.Truncate(time.Millisecond).String()).
 			Str("; forwarding of its updates to other clients is delayed.")
@@ -890,29 +911,33 @@ func checkRSReplayStoreWith(ctx registry.DoctorCheckContext, hasPlugin func(stri
 
 // isRouteServerConfigured reports whether tree configures bgp-rs explicitly via
 // a bus endpoint, via bgp > route-server, or via a peer whose effective
-// rs-client is true, the peer's own value winning over its group's.
+// rs-client is true in either top-level bgp or any network/instance/*/bgp.
 func isRouteServerConfigured(tree *config.Tree) bool {
 	if plugins, err := config.ExtractPluginsFromTree(tree); err == nil {
-		for _, pc := range plugins {
-			if pc.CompiledIdentity() == rsPluginName {
+		for i := range plugins {
+			if plugins[i].CompiledIdentity() == rsPluginName {
 				return true
 			}
 		}
 	}
-	bgpTree := tree.GetContainer(configRootBGP)
-	if bgpTree == nil {
-		return false
-	}
-	if bgpTree.GetContainer("route-server") != nil {
-		return true
-	}
-	bgpMap := bgpTree.ToPluginMap()
-	foundClient := false
-	configjson.ForEachPeer(bgpMap, func(_ string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
-		if foundClient {
-			return
+	for _, block := range config.BGPBlocks(tree) {
+		if block.Tree == nil {
+			continue
 		}
-		foundClient = effectiveRSClient(peerMap, groupMap)
-	})
-	return foundClient
+		if block.Tree.GetContainer("route-server") != nil {
+			return true
+		}
+		bgpMap := block.Tree.ToPluginMap()
+		foundClient := false
+		configjson.ForEachPeer(bgpMap, func(_ string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
+			if foundClient {
+				return
+			}
+			foundClient = effectiveRSClient(peerMap, groupMap)
+		})
+		if foundClient {
+			return true
+		}
+	}
+	return false
 }

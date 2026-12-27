@@ -188,25 +188,27 @@ func (w *commitWindow) judging() []*irrConfig {
 // judgingLocked is the configurations a verdict answers to, the running one first,
 // none before the first configure. The caller MUST hold plug.mu.
 func (plug *irrPlugin) judgingLocked() []*irrConfig {
-	if len(plug.window.configs) > 0 {
-		return plug.window.judging()
-	}
-	if plug.config == nil {
-		return nil
-	}
-	return []*irrConfig{plug.config}
+	return plug.irrInstanceState.judgingLocked()
 }
 
 // refuseFullWindow refuses a commit the window has no room for.
 func (plug *irrPlugin) refuseFullWindow() error {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	if len(plug.window.configs) < keptConfigMax {
-		return nil
+	for _, st := range plug.allInstancesLocked() {
+		if len(st.window.configs) >= keptConfigMax {
+			return opererr.New("bgp-filter-irr cannot take this commit: ze never told it how its last commits ended",
+				"until it knows, a route must be accepted by each of those configurations, and it keeps no more of them",
+				"ze request plugin restart "+pluginName)
+		}
 	}
-	return opererr.New("bgp-filter-irr cannot take this commit: ze never told it how its last commits ended",
-		"until it knows, a route must be accepted by each of those configurations, and it keeps no more of them",
-		"ze request plugin restart "+pluginName)
+	return nil
+}
+
+type completedInstance struct {
+	st      *irrInstanceState
+	judging []*irrConfig
+	changed bool
 }
 
 // completeTransaction is config-complete for the filter: it drops the
@@ -216,24 +218,57 @@ func (plug *irrPlugin) refuseFullWindow() error {
 // window refused. An id the window does not hold changes nothing.
 func (plug *irrPlugin) completeTransaction(transaction string, accepted bool) {
 	plug.mu.Lock()
-	before := plug.judgingLocked()
-	if !plug.window.complete(transaction, accepted) {
+	var completed []completedInstance
+	anyChanged := false
+	for _, st := range plug.allInstancesLocked() {
+		before := st.judgingLocked()
+		if !st.window.complete(transaction, accepted) {
+			continue
+		}
+		st.config = st.window.running()
+		if st.name != "" && st.pendingRemoval && len(st.window.configs) <= 1 && isEmptyIRRConfig(st.config) {
+			plug.removeInstanceStateLocked(st.name)
+			anyChanged = true
+			continue
+		}
+		judging := st.judgingLocked()
+		changed := !slices.Equal(before, judging)
+		if changed {
+			anyChanged = true
+		}
+		completed = append(completed, completedInstance{st: st, judging: judging, changed: changed})
+	}
+	if len(completed) == 0 && !anyChanged {
 		plug.mu.Unlock()
 		return
 	}
-	plug.config = plug.window.running()
-	judging := plug.judgingLocked()
-	changed := !slices.Equal(before, judging)
-	if changed {
+	if anyChanged {
 		plug.followLocked()
 	}
 	plug.mu.Unlock()
 
-	if changed {
-		plug.retainHeld(judging)
+	for _, item := range completed {
+		if item.changed {
+			plug.retainHeldInInstance(item.st, item.judging)
+		}
+		plug.readmitAfterCommitInInstance(item.st)
+	}
+	if anyChanged {
 		plug.readAgain()
 	}
-	plug.readmitAfterCommit()
+}
+
+func isEmptyIRRConfig(cfg *irrConfig) bool {
+	if cfg == nil {
+		return true
+	}
+	if len(cfg.Peers) > 0 {
+		return false
+	}
+	if len(cfg.Groups) > 0 {
+		return false
+	}
+	return len(cfg.PeerNames) == 0
 }
 
 // narrow refuses each announced prefix a further list does not hold: every

@@ -31,10 +31,11 @@ const (
 // grCapabilityOmission records one configured GR or LLGR address family that
 // the running bgp-gr plugin omitted when building the capability payload.
 type grCapabilityOmission struct {
-	peer   string
-	phase  string
-	family string
-	reason string
+	networkInstance string
+	peer            string
+	phase           string
+	family          string
+	reason          string
 }
 
 // grRuntimeConfig holds the runtime doctor snapshot derived from the active
@@ -46,11 +47,12 @@ type grRuntimeConfig struct {
 // openDecodeFailureRecord holds the last unreadable GR (code 64) or LLGR
 // (code 71) capability decode failure for one peer owner. Guarded by grPlugin.mu.
 type openDecodeFailureRecord struct {
-	peer         string
-	connectionID uint64
-	kind         string
-	detail       string
-	reason       string
+	networkInstance string
+	peer            string
+	connectionID    uint64
+	kind            string
+	detail          string
+	reason          string
 }
 
 type openDecodeFailureSample struct {
@@ -60,7 +62,14 @@ type openDecodeFailureSample struct {
 
 // fixShowBGPPeerDetail returns the exact per-peer detail command alone on one line.
 func fixShowBGPPeerDetail(peer string) string {
+	return fixShowBGPPeerDetailInInstance("", peer)
+}
+
+func fixShowBGPPeerDetailInInstance(inst, peer string) string {
 	var tb textbuf.Buffer
+	if inst != "" {
+		return tb.Str("ze show network instance ").Str(inst).Str(" bgp peer | limit ip ").Str(peer).String()
+	}
 	return tb.Str(fixShowBGPPeerPrefix).Str(peer).String()
 }
 
@@ -86,11 +95,24 @@ func parseGRRuntimeConfig(sections []sdk.ConfigSection) (grRuntimeConfig, bool, 
 	var omissions []grCapabilityOmission
 	present := false
 	for _, section := range sections {
-		if section.Root != configRootBGP {
-			continue
+		switch section.Root {
+		case configRootBGP:
+			present = true
+			omissions = append(omissions, collectGRCapabilityOmissions(section.Data)...)
+		case instanceRootBGP:
+			present = true
+			inst, bgpSubtree, hasBGP, err := parseGRInstanceBGPSection(section)
+			if err != nil {
+				return grRuntimeConfig{}, false, err
+			}
+			if !hasBGP {
+				continue
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			omissions = append(omissions, collectGRCapabilityOmissionsFromSubtree(inst, bgpSubtree)...)
 		}
-		present = true
-		omissions = append(omissions, collectGRCapabilityOmissions(section.Data)...)
 	}
 	return grRuntimeConfig{omissions: omissions}, present, nil
 }
@@ -112,48 +134,49 @@ func (gp *grPlugin) recordOpenDecodeFailure(source grSource, kind, detail string
 		reason = err.Error()
 	}
 	rec := openDecodeFailureRecord{
-		peer:         source.peer(),
-		connectionID: source.connectionID,
-		kind:         kind,
-		detail:       detail,
-		reason:       reason,
+		networkInstance: source.networkInstance,
+		peer:            source.peer(),
+		connectionID:    source.connectionID,
+		kind:            kind,
+		detail:          detail,
+		reason:          reason,
 	}
 	gp.mu.Lock()
-	if gp.openDecodeFailures == nil {
-		gp.openDecodeFailures = make(map[uint64]openDecodeFailureRecord)
+	st := gp.ensureStateForInstanceLocked(source.networkInstance)
+	if st.openDecodeFailures == nil {
+		st.openDecodeFailures = make(map[uint64]openDecodeFailureRecord)
 	}
-	gp.openDecodeFailures[source.owner] = rec
+	st.openDecodeFailures[source.owner] = rec
 	gp.mu.Unlock()
 }
 
-// clearOpenDecodeFailure removes any recorded OPEN capability decode failure
-// for owner after a readable received OPEN arrives. Safe for concurrent use.
-func (gp *grPlugin) clearOpenDecodeFailure(owner uint64) {
+func (gp *grPlugin) clearOpenDecodeFailureInInstance(inst string, owner uint64) {
 	gp.mu.Lock()
-	delete(gp.openDecodeFailures, owner)
+	if st := gp.stateForInstanceLocked(inst); st != nil {
+		delete(st.openDecodeFailures, owner)
+	}
 	gp.mu.Unlock()
 }
 
-// clearSentOpenDecodeFailure clears a recorded sent-OPEN decode failure for
-// owner without erasing a received-OPEN failure from the same connection.
-// Safe for concurrent use.
-func (gp *grPlugin) clearSentOpenDecodeFailure(owner uint64) {
+func (gp *grPlugin) clearSentOpenDecodeFailureInInstance(inst string, owner uint64) {
 	gp.mu.Lock()
-	if rec, ok := gp.openDecodeFailures[owner]; ok {
-		if isSentOpenDecodeKind(rec.kind) {
-			delete(gp.openDecodeFailures, owner)
+	if st := gp.stateForInstanceLocked(inst); st != nil {
+		if rec, ok := st.openDecodeFailures[owner]; ok {
+			if isSentOpenDecodeKind(rec.kind) {
+				delete(st.openDecodeFailures, owner)
+			}
 		}
 	}
 	gp.mu.Unlock()
 }
 
-// clearOpenDecodeFailureForConnection removes a recorded decode failure when
-// the connection that triggered it disconnects. Safe for concurrent use.
-func (gp *grPlugin) clearOpenDecodeFailureForConnection(owner, connectionID uint64) {
+func (gp *grPlugin) clearOpenDecodeFailureForConnectionInInstance(inst string, owner, connectionID uint64) {
 	gp.mu.Lock()
-	if rec, ok := gp.openDecodeFailures[owner]; ok {
-		if rec.connectionID == connectionID {
-			delete(gp.openDecodeFailures, owner)
+	if st := gp.stateForInstanceLocked(inst); st != nil {
+		if rec, ok := st.openDecodeFailures[owner]; ok {
+			if rec.connectionID == connectionID {
+				delete(st.openDecodeFailures, owner)
+			}
 		}
 	}
 	gp.mu.Unlock()
@@ -284,6 +307,15 @@ func (gp *grPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	for owner, rec := range gp.openDecodeFailures {
 		decodeSamples = append(decodeSamples, openDecodeFailureSample{owner: owner, record: rec})
 	}
+	for inst, st := range gp.instances {
+		if st == nil {
+			continue
+		}
+		for owner, rec := range st.openDecodeFailures {
+			rec.networkInstance = inst
+			decodeSamples = append(decodeSamples, openDecodeFailureSample{owner: owner, record: rec})
+		}
+	}
 	gp.mu.Unlock()
 
 	var findings []rpc.DoctorCheckDiagnostic
@@ -301,7 +333,11 @@ func (gp *grPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	slices.SortFunc(omissions, compareCapabilityOmission)
 	for _, o := range omissions {
 		var tb textbuf.Buffer
-		tb.Str("bgp-gr: omitted configured graceful-restart ").Str(o.phase).
+		tb.Str("bgp-gr: ")
+		if o.networkInstance != "" {
+			tb.Str("network instance ").Str(o.networkInstance).Byte(' ')
+		}
+		tb.Str("omitted configured graceful-restart ").Str(o.phase).
 			Str(" family ").Str(o.family).
 			Str(" for peer ").Str(o.peer).
 			Str(" (").Str(o.reason).
@@ -321,25 +357,25 @@ func (gp *grPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPGRCapabilityDecode,
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  openDecodeFailureMessage(rec),
-			Fix:      fixShowBGPPeerDetail(rec.peer),
+			Fix:      fixShowBGPPeerDetailInInstance(rec.networkInstance, rec.peer),
 		})
 	}
 
 	return findings
 }
 
-// openDecodeFailureMessage words one unreadable capability by the side that
-// sent the OPEN. A received one disables helper mode for the peer. A sent one
-// is Ze's own OPEN: bgp-gr then does not know which long-lived families Ze
-// advertised, and long-lived retention needs both sides (exchangedLLGRLocked).
 func openDecodeFailureMessage(rec openDecodeFailureRecord) string {
 	var tb textbuf.Buffer
 	sent := isSentOpenDecodeKind(rec.kind)
+	tb.Str("bgp-gr: ")
+	if rec.networkInstance != "" {
+		tb.Str("network instance ").Str(rec.networkInstance).Byte(' ')
+	}
 	if sent {
-		tb.Str("bgp-gr: the OPEN Ze sent to peer ").Str(rec.peer).
+		tb.Str("the OPEN Ze sent to peer ").Str(rec.peer).
 			Str(" carries a Graceful Restart / LLGR capability bgp-gr could not read (").Str(rec.detail)
 	} else {
-		tb.Str("bgp-gr: peer ").Str(rec.peer).
+		tb.Str("peer ").Str(rec.peer).
 			Str(" sent an unreadable Graceful Restart / LLGR capability (").Str(rec.detail)
 	}
 	if rec.reason != "" {
@@ -352,6 +388,9 @@ func openDecodeFailureMessage(rec openDecodeFailureRecord) string {
 }
 
 func compareCapabilityOmission(a, b grCapabilityOmission) int {
+	if c := cmp.Compare(a.networkInstance, b.networkInstance); c != 0 {
+		return c
+	}
 	if c := cmp.Compare(a.peer, b.peer); c != 0 {
 		return c
 	}
@@ -365,6 +404,9 @@ func compareCapabilityOmission(a, b grCapabilityOmission) int {
 }
 
 func compareOpenDecodeFailureSample(a, b openDecodeFailureSample) int {
+	if c := cmp.Compare(a.record.networkInstance, b.record.networkInstance); c != 0 {
+		return c
+	}
 	if c := cmp.Compare(a.record.peer, b.record.peer); c != 0 {
 		return c
 	}

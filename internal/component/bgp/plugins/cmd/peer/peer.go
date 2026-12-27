@@ -189,6 +189,24 @@ func init() {
 	// tail reaches a handler.
 	command.RegisterChildBoundary(cmdBgp)
 	command.RegisterChildBoundary(cmdBgpPeer)
+	command.RegisterInstanceCommand(
+		cmdBgp,
+		cmdBgpPeer,
+		cmdBgpUpdateDelay,
+		cmdBgpPeerCreate,
+		"delete bgp peer",
+		"update bgp peer prefix",
+		cmdBgpConfigSave,
+		cmdRibClearAdvertised,
+		"request peer teardown",
+		"request peer notify",
+		"request peer disable",
+		"request peer enable",
+		"request peer pause",
+		"request peer resume",
+		"request peer flush",
+		"request peer plugin session ready",
+	)
 	registerColumns()
 	registerShapes()
 	registerTableCells()
@@ -417,22 +435,26 @@ type peerLimit struct {
 // invalidPeerLimitDefect builds the defect error when a malformed or unknown
 // `| limit` operation reaches the `show bgp peer` handler past dispatcher
 // validation.
-func invalidPeerLimitDefect() *opererr.Error {
+func invalidPeerLimitDefect(instance string) *opererr.Error {
 	return opererr.New("show bgp peer received an invalid limit after validation",
 		"the dispatcher checks each limit before the handler runs, so this is a Ze defect",
-		cmdBgpPeer)
+		instanceCommand(cmdBgpPeer, instance))
 }
 
 // peerLimitSelectors reads the validated limits in command order. Only the
 // asn key can select a remote AS. A peer may itself be named as65001.
 func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Error) {
+	return peerLimitSelectorsInInstance(ops, "")
+}
+
+func peerLimitSelectorsInInstance(ops []command.PipeOperation, instance string) ([]peerLimit, *opererr.Error) {
 	var limits []peerLimit
 	for _, op := range ops {
 		if !strings.EqualFold(op.Name, pipeOpLimit) {
 			continue
 		}
 		if len(op.Args) != 2 {
-			return nil, invalidPeerLimitDefect()
+			return nil, invalidPeerLimitDefect(instance)
 		}
 		value := op.Args[1]
 		var match *peersel.Selector
@@ -450,10 +472,10 @@ func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Erro
 			// parseLimitFamilies handles family separately.
 			continue
 		default:
-			return nil, invalidPeerLimitDefect()
+			return nil, invalidPeerLimitDefect(instance)
 		}
 		if err != nil {
-			return nil, invalidPeerLimitDefect()
+			return nil, invalidPeerLimitDefect(instance)
 		}
 		limits = append(limits, peerLimit{value: value, match: match})
 	}
@@ -464,7 +486,11 @@ func filterPeersBySelectorValue(ctx *plugindispatch.CommandContext, selectorStr 
 	if _, resp, err := plugindispatch.RequireBGP(ctx, noBGPToShow); err != nil {
 		return nil, resp, err
 	}
-	return selectPeersBySelector(ctx.Reactor().Peers(), selectorStr), nil, nil
+	peers, resp, err := peersForInstance(ctx)
+	if err != nil {
+		return nil, resp, err
+	}
+	return selectPeersBySelector(peers, selectorStr), nil, nil
 }
 
 func selectPeersBySelector(allPeers []plugin.PeerInfo, selectorStr string) []plugin.PeerInfo {
@@ -704,13 +730,16 @@ func handleTeardown(ctx *plugindispatch.CommandContext, validated command.Valida
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	subcodeWord, found := validated.Value(leafCeaseSubcode)
 	if !found {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "usage: peer <ip> teardown <subcode> [message]",
-		}, errMissingCeaseSubcode
+		fault := opererr.New(
+			"missing Cease subcode",
+			"teardown requires a numeric RFC 4486 Cease subcode (0 to 255)",
+			instanceCommand("request peer <ip> teardown <subcode> [message]", inst),
+		)
+		return plugin.OperatorErrorResponse(fault), errMissingCeaseSubcode
 	}
 
 	// One resolver for every peer-scoped command. This used to be a hand-rolled
@@ -719,7 +748,7 @@ func handleTeardown(ctx *plugindispatch.CommandContext, validated command.Valida
 	// with "unknown peer" while `request peer as65001 pause` -- the same
 	// selector, the same peer, the adjacent verb -- succeeded. The wildcard and
 	// exclusion refusals come with it (ai/rules/evidence.md).
-	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "teardown")
+	addr, errResp, err := resolveSinglePeerInInstance(ctx, "teardown")
 	if err != nil {
 		return errResp, err
 	}
@@ -729,10 +758,10 @@ func handleTeardown(ctx *plugindispatch.CommandContext, validated command.Valida
 	// RFC 4271 Section 4.5: "This 1-octet unsigned integer provides more specific information about the nature of the reported error."
 	code, err := parseUint(subcodeWord)
 	if err != nil {
-		return invalidCeaseSubcodeRefusal(ctx.PeerSelector(), subcodeWord)
+		return invalidCeaseSubcodeRefusal(ctx.PeerSelector(), subcodeWord, inst)
 	}
 	if code > 255 {
-		return invalidCeaseSubcodeRefusal(ctx.PeerSelector(), subcodeWord)
+		return invalidCeaseSubcodeRefusal(ctx.PeerSelector(), subcodeWord, inst)
 	}
 	subcode := uint8(code)
 
@@ -764,7 +793,16 @@ func handleTeardown(ctx *plugindispatch.CommandContext, validated command.Valida
 		}
 	}
 	// RFC 4486 Section 4
-	if err := ctx.Reactor().TeardownPeer(addr, uint8(message.NotifyCease), subcode, data); err != nil {
+	if inst == "" {
+		err = ctx.Reactor().TeardownPeer(addr, uint8(message.NotifyCease), subcode, data)
+	} else {
+		ctrl, ctrlResp, ctrlErr := instanceController(ctx.Reactor(), inst)
+		if ctrlErr != nil {
+			return ctrlResp, ctrlErr
+		}
+		err = ctrl.TeardownPeerInInstance(inst, addr, uint8(message.NotifyCease), subcode, data)
+	}
+	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("teardown failed: %v", err),
@@ -798,13 +836,13 @@ func handleTeardown(ctx *plugindispatch.CommandContext, validated command.Valida
 // carried as evidence. The session stays up. The fix retypes the same command
 // on the same selector with subcode 2, Administrative Shutdown. selector is
 // the one ResolveSinglePeer already accepted, so it names exactly one peer.
-func invalidCeaseSubcodeRefusal(selector, subcodeWord string) (*plugin.Response, error) {
+func invalidCeaseSubcodeRefusal(selector, subcodeWord, instance string) (*plugin.Response, error) {
 	var problem textbuf.Buffer
 	problem.Str("invalid subcode ").Quoted(subcodeWord).
 		Str(": a Cease subcode is a whole number from 0 to 255")
 
 	var fix textbuf.Buffer
-	fix.Str("request peer ").Str(selector).Str(" teardown 2")
+	fix.Str(instanceCommand("request peer", instance)).Byte(' ').Str(selector).Str(" teardown 2")
 
 	fault := opererr.New(
 		problem.String(),
@@ -832,16 +870,26 @@ func handleBgpPeerDelete(ctx *plugindispatch.CommandContext, _ command.Validated
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	// Accepts an address OR a configured peer name; the wildcard is refused,
 	// since removing every peer at once is never what a bare selector means.
-	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "remove")
+	addr, errResp, err := resolveSinglePeerInInstance(ctx, "remove")
 	if err != nil {
 		return errResp, err
 	}
 
 	// Remove peer via reactor
-	if err := ctx.Reactor().RemovePeer(addr); err != nil {
+	if inst == "" {
+		err = ctx.Reactor().RemovePeer(addr)
+	} else {
+		ctrl, ctrlResp, ctrlErr := instanceController(ctx.Reactor(), inst)
+		if ctrlErr != nil {
+			return ctrlResp, ctrlErr
+		}
+		err = ctrl.RemovePeerInInstance(inst, addr)
+	}
+	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("failed to remove peer: %v", err),
@@ -860,7 +908,14 @@ func handleBgpPeerDelete(ctx *plugindispatch.CommandContext, _ command.Validated
 // handleBgpPeerPause handles "request peer <sel> pause" command.
 // Pauses the peer's read loop for flow control (backpressure from plugins).
 func handleBgpPeerPause(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	return peerFlowControl(ctx, "pause", func(r plugin.ReactorLifecycle, addr netip.Addr) error {
+	return peerFlowControl(ctx, "pause", func(r plugin.ReactorLifecycle, inst string, addr netip.Addr) error {
+		if inst != "" {
+			ctrl, _, err := instanceController(r, inst)
+			if err != nil {
+				return err
+			}
+			return ctrl.PausePeerInInstance(ctx.Context(), inst, addr, ctx.PeerOwner, ctx.ConnectionID)
+		}
 		return r.PausePeer(ctx.Context(), addr, ctx.PeerOwner, ctx.ConnectionID)
 	})
 }
@@ -868,26 +923,37 @@ func handleBgpPeerPause(ctx *plugindispatch.CommandContext, _ command.ValidatedA
 // handleBgpPeerResume handles "request peer <sel> resume" command.
 // Resumes the peer's read loop after a flow-control pause.
 func handleBgpPeerResume(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	return peerFlowControl(ctx, "resume", func(r plugin.ReactorLifecycle, addr netip.Addr) error {
+	return peerFlowControl(ctx, "resume", func(r plugin.ReactorLifecycle, inst string, addr netip.Addr) error {
+		if inst != "" {
+			ctrl, _, err := instanceController(r, inst)
+			if err != nil {
+				return err
+			}
+			return ctrl.ResumePeerInInstance(ctx.Context(), inst, addr, ctx.PeerOwner, ctx.ConnectionID)
+		}
 		return r.ResumePeer(ctx.Context(), addr, ctx.PeerOwner, ctx.ConnectionID)
 	})
 }
 
 // peerFlowControl is the shared implementation for pause/resume handlers.
-func peerFlowControl(ctx *plugindispatch.CommandContext, action string, fn func(plugin.ReactorLifecycle, netip.Addr) error) (*plugin.Response, error) {
+func peerFlowControl(ctx *plugindispatch.CommandContext, action string, fn func(plugin.ReactorLifecycle, string, netip.Addr) error) (*plugin.Response, error) {
 	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	// Accepts an address OR a configured peer name; the wildcard is refused,
 	// since flow control acts on a single peer's read loop.
-	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, action)
+	addr, errResp, err := resolveSinglePeerInInstance(ctx, action)
 	if err != nil {
 		return errResp, err
 	}
 
-	if err := fn(ctx.Reactor(), addr); err != nil {
+	if err := fn(ctx.Reactor(), inst, addr); err != nil {
+		if fault, ok := errors.AsType[*opererr.Error](err); ok {
+			return plugin.OperatorErrorResponse(fault), fault
+		}
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("%s failed: %v", action, err),
@@ -914,26 +980,31 @@ func handleBgpPeerFlush(ctx *plugindispatch.CommandContext, _ command.ValidatedA
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	selector := ctx.PeerSelector()
 	flushCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	if selector == "*" || selector == "" {
-		if !plugindispatch.SenderCLIToAll(ctx) {
-			peers := ctx.Reactor().Peers()
+	if isWildcardOrEmptySelector(selector) {
+		flushPerPeer := !plugindispatch.SenderCLIToAll(ctx) || inst != ""
+		if flushPerPeer {
+			peers, peersResp, peersErr := peersForInstance(ctx)
+			if peersErr != nil {
+				return peersResp, peersErr
+			}
 			flushed := make([]string, 0, len(peers))
 			for i := range peers {
 				if _, permErr := plugindispatch.PermitSenderPeer(ctx, peers[i].Address); permErr != nil {
 					continue
 				}
 				peerAddr := peers[i].Address.String()
-				if err := ctx.Reactor().FlushForwardPoolPeer(flushCtx, peerAddr); err != nil {
+				if err := flushForwardPoolPeer(flushCtx, ctx.Reactor(), inst, peerAddr); err != nil {
 					return flushFailed(peerAddr, err)
 				}
 				flushed = append(flushed, peerAddr)
 			}
-			if len(flushed) == 0 {
+			if len(flushed) == 0 && !plugindispatch.SenderCLIToAll(ctx) {
 				return plugindispatch.RefuseSenderAllPeers(ctx)
 			}
 			if len(flushed) == 1 {
@@ -970,7 +1041,10 @@ func handleBgpPeerFlush(ctx *plugindispatch.CommandContext, _ command.ValidatedA
 	// destroys nothing and it is idempotent, so draining every peer of the set
 	// is what the caller asked. The destructive verbs (teardown, pause, delete)
 	// keep ResolveSinglePeer, which refuses anything but one peer.
-	found := plugindispatch.PeersMatching(ctx, peersel.ParseDefault(selector))
+	found, foundResp, foundErr := peersMatchingInInstance(ctx, peersel.ParseDefault(selector))
+	if foundErr != nil {
+		return foundResp, foundErr
+	}
 	if len(found) == 0 {
 		return flushUnmatchedSelector(flushCtx, ctx, selector)
 	}
@@ -982,7 +1056,7 @@ func handleBgpPeerFlush(ctx *plugindispatch.CommandContext, _ command.ValidatedA
 	flushed := make([]string, 0, len(found))
 	for i := range found {
 		peerAddr := found[i].Address.String()
-		if err := ctx.Reactor().FlushForwardPoolPeer(flushCtx, peerAddr); err != nil {
+		if err := flushForwardPoolPeer(flushCtx, ctx.Reactor(), inst, peerAddr); err != nil {
 			return flushFailed(peerAddr, err)
 		}
 		flushed = append(flushed, peerAddr)
@@ -1014,20 +1088,32 @@ func flushUnmatchedSelector(flushCtx context.Context, ctx *plugindispatch.Comman
 	if err != nil {
 		var tb textbuf.Buffer
 		msg := tb.Str("flush: no peer matches selector ").Quoted(selector).
-			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `show bgp peer`)").String()
+			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `").
+			Str(instanceCommand(cmdBgpPeer, effectiveInstance(ctx))).Str("`)").String()
 		return &plugin.Response{Status: plugin.StatusError, Error: msg}, errFlushNoPeer
 	}
 	if errResp, permErr := plugindispatch.PermitSenderPeer(ctx, ip); permErr != nil {
 		return errResp, permErr
 	}
 	peerAddr := ip.String()
-	if err := ctx.Reactor().FlushForwardPoolPeer(flushCtx, peerAddr); err != nil {
+	if err := flushForwardPoolPeer(flushCtx, ctx.Reactor(), effectiveInstance(ctx), peerAddr); err != nil {
 		return flushFailed(peerAddr, err)
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{fieldAction: actionFlush, fieldPeer: peerAddr},
 	}, nil
+}
+
+func flushForwardPoolPeer(flushCtx context.Context, r plugin.ReactorLifecycle, inst, peerAddr string) error {
+	if inst != "" {
+		ctrl, _, err := instanceController(r, inst)
+		if err != nil {
+			return err
+		}
+		return ctrl.FlushForwardPoolPeerInInstance(flushCtx, inst, peerAddr)
+	}
+	return r.FlushForwardPoolPeer(flushCtx, peerAddr)
 }
 
 // flushFailed answers a forward-pool drain of peerAddr that returned err.

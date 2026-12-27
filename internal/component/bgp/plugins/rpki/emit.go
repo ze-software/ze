@@ -39,9 +39,10 @@ type rpkiEventJSON struct {
 }
 
 type rpkiEventBGP struct {
-	Peer    rpkiEventPeer    `json:"peer"`
-	Message rpkiEventMessage `json:"message"`
-	RPKI    any              `json:"rpki"`
+	NetworkInstance string           `json:"network-instance,omitempty"`
+	Peer            rpkiEventPeer    `json:"peer"`
+	Message         rpkiEventMessage `json:"message"`
+	RPKI            any              `json:"rpki"`
 }
 
 type rpkiEventPeer struct {
@@ -65,11 +66,16 @@ type rpkiEventMessage struct {
 	Type string `json:"type"`
 }
 
-// buildRPKIEvent builds a JSON rpki event string for the given validation results.
+// buildRPKIEvent builds a JSON rpki event string for the default instance.
+func buildRPKIEvent(peerAddr, peerName string, peerASN uint32, msgID uint64, results map[string]map[string]uint8, aspaState uint8) string {
+	return buildRPKIEventInInstance("", peerAddr, peerName, peerASN, msgID, results, aspaState)
+}
+
+// buildRPKIEventInInstance builds a JSON rpki event string scoped to networkInstance.
 // Per-prefix states are grouped under the family key. If results is nil or empty,
 // the rpki section is an empty object (withdrawal).
 // When aspaState != aspaStateNone, an "aspa-state" field is included.
-func buildRPKIEvent(peerAddr, peerName string, peerASN uint32, msgID uint64, results map[string]map[string]uint8, aspaState uint8) string {
+func buildRPKIEventInInstance(networkInstance, peerAddr, peerName string, peerASN uint32, msgID uint64, results map[string]map[string]uint8, aspaState uint8) string {
 	rpkiSection := make(map[string]any, len(results)+1)
 	for family, prefixes := range results {
 		if len(prefixes) == 0 {
@@ -88,9 +94,10 @@ func buildRPKIEvent(peerAddr, peerName string, peerASN uint32, msgID uint64, res
 	evt := rpkiEventJSON{
 		Type: configRootBGP,
 		BGP: rpkiEventBGP{
-			Peer:    rpkiEventPeer{Name: peerName, Remote: rpkiEventRemote{Address: peerAddr, AS: peerASN}},
-			Message: rpkiEventMessage{ID: msgID, Type: "rpki"},
-			RPKI:    rpkiSection,
+			NetworkInstance: normalizeNetworkInstance(networkInstance),
+			Peer:            rpkiEventPeer{Name: peerName, Remote: rpkiEventRemote{Address: peerAddr, AS: peerASN}},
+			Message:         rpkiEventMessage{ID: msgID, Type: "rpki"},
+			RPKI:            rpkiSection,
 		},
 	}
 
@@ -102,16 +109,22 @@ func buildRPKIEvent(peerAddr, peerName string, peerASN uint32, msgID uint64, res
 	return string(data)
 }
 
-// buildRPKIEventUnavailable builds a JSON rpki event with "unavailable" status.
-// Emitted when the ROA cache is empty or expired. The rpki field is an object
-// with a "status" key (not a bare string) so consumers always get an object.
+// buildRPKIEventUnavailable builds a JSON rpki event with "unavailable" status
+// for the default instance.
 func buildRPKIEventUnavailable(peerAddr, peerName string, peerASN uint32, msgID uint64) string {
+	return buildRPKIEventUnavailableInInstance("", peerAddr, peerName, peerASN, msgID)
+}
+
+// buildRPKIEventUnavailableInInstance builds a JSON rpki event with "unavailable" status
+// scoped to networkInstance. Emitted when the ROA cache is empty or expired.
+func buildRPKIEventUnavailableInInstance(networkInstance, peerAddr, peerName string, peerASN uint32, msgID uint64) string {
 	evt := rpkiEventJSON{
 		Type: configRootBGP,
 		BGP: rpkiEventBGP{
-			Peer:    rpkiEventPeer{Name: peerName, Remote: rpkiEventRemote{Address: peerAddr, AS: peerASN}},
-			Message: rpkiEventMessage{ID: msgID, Type: "rpki"},
-			RPKI:    map[string]string{"status": "unavailable"},
+			NetworkInstance: normalizeNetworkInstance(networkInstance),
+			Peer:            rpkiEventPeer{Name: peerName, Remote: rpkiEventRemote{Address: peerAddr, AS: peerASN}},
+			Message:         rpkiEventMessage{ID: msgID, Type: "rpki"},
+			RPKI:            map[string]string{"status": "unavailable"},
 		},
 	}
 
@@ -163,8 +176,12 @@ func collectRPKIUpdate(updates map[rpkiUpdateKey]*rpkiUpdateResults, key routeKe
 }
 
 func (rp *rPKIPlugin) emitRPKIUpdates(updates map[rpkiUpdateKey]*rpkiUpdateResults) {
+	rp.emitRPKIUpdatesInInstance("", updates)
+}
+
+func (rp *rPKIPlugin) emitRPKIUpdatesInInstance(networkInstance string, updates map[rpkiUpdateKey]*rpkiUpdateResults) {
 	for key, update := range updates {
-		rp.emitRPKIEvent(key.peerAddr, update.peerName, update.peerASN, key.msgID,
+		rp.emitRPKIEventInInstance(networkInstance, key.peerAddr, update.peerName, update.peerASN, key.msgID,
 			update.results, update.unavailable, update.aspaState)
 	}
 }

@@ -26,20 +26,19 @@ type enforcingSession struct {
 	policies []irrPolicy // never empty
 }
 
-// sessionsLocked answers every session with an IRR policy: the configured peers
-// by name, then the members by name. A member has the policies of its group and
-// the AS number of its OPEN. No two sessions have one name or one address:
-// configuration refuses it for peers, a member replaces the one that had its
-// address (memberWatch.promote), and a member whose address a peer states is left
-// out here. The caller MUST hold plug.mu.
-func (plug *irrPlugin) sessionsLocked() []enforcingSession {
-	if plug.config == nil {
+// sessionsForLocked answers every session with an IRR policy in inst: the
+// configured peers by name, then the members by name. The caller MUST hold plug.mu.
+func (plug *irrPlugin) sessionsForLocked(inst *irrInstanceState) []enforcingSession {
+	if inst == nil {
+		return nil
+	}
+	if inst.config == nil {
 		return nil
 	}
 	byName := func(a, b enforcingSession) int { return strings.Compare(a.name, b.name) }
-	sessions := make([]enforcingSession, 0, len(plug.config.Peers)+len(plug.members))
-	for i := range plug.config.Peers {
-		peer := &plug.config.Peers[i]
+	sessions := make([]enforcingSession, 0, len(inst.config.Peers)+len(inst.members))
+	for i := range inst.config.Peers {
+		peer := &inst.config.Peers[i]
 		if len(peer.Policies) == 0 {
 			continue
 		}
@@ -50,15 +49,15 @@ func (plug *irrPlugin) sessionsLocked() []enforcingSession {
 	slices.SortFunc(sessions, byName)
 	configured := len(sessions)
 
-	ranges := make(map[string][]irrPolicy, len(plug.config.Groups))
-	for i := range plug.config.Groups {
-		ranges[plug.config.Groups[i].Name] = plug.config.Groups[i].Policies
+	ranges := make(map[string][]irrPolicy, len(inst.config.Groups))
+	for i := range inst.config.Groups {
+		ranges[inst.config.Groups[i].Name] = inst.config.Groups[i].Policies
 	}
-	stated := make(map[netip.Addr]struct{}, len(plug.config.Peers))
-	for i := range plug.config.Peers {
-		stated[plug.config.Peers[i].RemoteIP] = struct{}{}
+	stated := make(map[netip.Addr]struct{}, len(inst.config.Peers))
+	for i := range inst.config.Peers {
+		stated[inst.config.Peers[i].RemoteIP] = struct{}{}
 	}
-	for member, address := range plug.members {
+	for member, address := range inst.members {
 		if _, configured := stated[address]; configured {
 			continue // a commit gave the address to a configured peer, so the member left
 		}
@@ -84,13 +83,17 @@ var errIRRPeerNotFound = errors.New("peer not found in IRR state")
 // identifies one peer across all enrolled sessions and configured peer names.
 // The caller MUST hold plug.mu for reading.
 func (plug *irrPlugin) sessionSelected(sessions []enforcingSession, selector string) (*enforcingSession, error) {
+	return plug.sessionSelectedForLocked(&plug.irrInstanceState, sessions, selector)
+}
+
+func (plug *irrPlugin) sessionSelectedForLocked(inst *irrInstanceState, sessions []enforcingSession, selector string) (*enforcingSession, error) {
 	for i := range sessions {
 		if sessions[i].name == selector {
 			return &sessions[i], nil
 		}
 	}
-	if plug.config != nil {
-		if _, exists := slices.BinarySearch(plug.config.PeerNames, selector); exists {
+	if inst != nil && inst.config != nil {
+		if _, exists := slices.BinarySearch(inst.config.PeerNames, selector); exists {
 			return nil, errIRRPeerNotFound
 		}
 	}
@@ -116,8 +119,8 @@ func (plug *irrPlugin) sessionSelected(sessions []enforcingSession, selector str
 	}
 	// A configured peer with no IRR policy or no remote AS still owns its name.
 	// A case-folded selector must never silently pick another peer's list.
-	if plug.config != nil {
-		for _, name := range plug.config.PeerNames {
+	if inst != nil && inst.config != nil {
+		for _, name := range inst.config.PeerNames {
 			if name == match.name {
 				continue
 			}
@@ -155,11 +158,11 @@ type policyRow struct {
 	peers  []string      // the configured peers by name, then the members by name
 }
 
-// policyRowsLocked builds the rows of every session, sorted by AS number,
-// reference and set. The caller MUST hold plug.mu, and MUST NOT use a row after
-// releasing it: its state is the live one.
-func (plug *irrPlugin) policyRowsLocked() []policyRow {
-	return plug.rowsOfLocked(plug.sessionsLocked())
+// policyRowsForLocked builds the rows of every session in inst, sorted by AS
+// number, reference and set. The caller MUST hold plug.mu, and MUST NOT use a
+// row after releasing it: its state is the live one.
+func (plug *irrPlugin) policyRowsForLocked(inst *irrInstanceState) []policyRow {
+	return plug.rowsOfLocked(plug.sessionsForLocked(inst))
 }
 
 // rowsOfLocked builds the rows of sessions, which sessionsLocked answered. It is
@@ -294,7 +297,11 @@ func (row *policyRow) reason() string {
 // matchedRowsLocked answers the rows filter selects. The caller MUST hold
 // plug.mu and pass the exact names resolved by unenrolledPeerRefusal.
 func (plug *irrPlugin) matchedRowsLocked(filter irrLimitFilter) []policyRow {
-	return slices.DeleteFunc(plug.policyRowsLocked(), func(row policyRow) bool {
+	return plug.matchedRowsForLocked(&plug.irrInstanceState, filter)
+}
+
+func (plug *irrPlugin) matchedRowsForLocked(inst *irrInstanceState, filter irrLimitFilter) []policyRow {
+	return slices.DeleteFunc(plug.policyRowsForLocked(inst), func(row policyRow) bool {
 		if len(filter.asns) > 0 && !slices.Contains(filter.asns, row.asn) {
 			return true
 		}
@@ -306,22 +313,28 @@ func (plug *irrPlugin) matchedRowsLocked(filter irrLimitFilter) []policyRow {
 }
 
 func (plug *irrPlugin) renderIRREntries(filter irrLimitFilter, includePrefixes bool) (string, any, error) {
+	return plug.renderIRREntriesInInstance("", filter, includePrefixes)
+}
+
+func (plug *irrPlugin) renderIRREntriesInInstance(networkInstance string, filter irrLimitFilter, includePrefixes bool) (string, any, error) {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 
+	inst := plug.instanceStateLocked(networkInstance)
 	b := textbuf.Get()
 	defer b.Release()
 	b.Str(`{"entries":[`)
-	appendIRREntries(b, plug.matchedRowsLocked(filter), includePrefixes)
+	appendIRREntries(b, plug.matchedRowsForLocked(inst, filter), includePrefixes)
 	b.Str(`]}`)
 	return statusDone, json.RawMessage(b.String()), nil
 }
 
-func (plug *irrPlugin) renderIRRStatus(filter irrLimitFilter, compact bool) (string, any, error) {
+func (plug *irrPlugin) renderIRRStatusInInstance(networkInstance string, filter irrLimitFilter, compact bool) (string, any, error) {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 
-	rows := plug.matchedRowsLocked(filter)
+	inst := plug.instanceStateLocked(networkInstance)
+	rows := plug.matchedRowsForLocked(inst, filter)
 	numbers := make(map[uint32]struct{}, len(rows))
 	counts := make(map[string]int, 4)
 	var v4Total, v6Total int
@@ -412,14 +425,19 @@ func appendIRREntries(b *textbuf.Buffer, rows []policyRow, includePrefixes bool)
 }
 
 func (plug *irrPlugin) renderIRRPrefixes(filter irrLimitFilter) (string, any, error) {
+	return plug.renderIRRPrefixesInInstance("", filter)
+}
+
+func (plug *irrPlugin) renderIRRPrefixesInInstance(networkInstance string, filter irrLimitFilter) (string, any, error) {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
 
+	inst := plug.instanceStateLocked(networkInstance)
 	b := textbuf.Get()
 	defer b.Release()
 	b.Str(`{"prefixes":[`)
 	written := 0
-	for _, row := range plug.matchedRowsLocked(filter) {
+	for _, row := range plug.matchedRowsForLocked(inst, filter) {
 		if row.state == nil {
 			continue
 		}
@@ -460,10 +478,14 @@ const checkPrefixExample = "198.51.100.0/24"
 // name or an empty enrollment sends the operator to the list of peers.
 // The caller MUST hold plug.mu for reading.
 func (plug *irrPlugin) checkExample(sessions []enforcingSession, typed string) string {
+	return plug.checkExampleForLocked(&plug.irrInstanceState, sessions, typed)
+}
+
+func (plug *irrPlugin) checkExampleForLocked(inst *irrInstanceState, sessions []enforcingSession, typed string) string {
 	if len(sessions) == 0 {
 		return cmdShowIRR
 	}
-	_, err := plug.sessionSelected(sessions, typed)
+	_, err := plug.sessionSelectedForLocked(inst, sessions, typed)
 	if err != nil {
 		if !errors.Is(err, errIRRPeerNotFound) {
 			return cmdShowIRR
@@ -494,9 +516,14 @@ func checkPolicy(state *datasetState, prefix netip.Prefix) (accepted bool, reaso
 // showIRRCheck answers whether the peer's IRR policies accept one prefix. A
 // chain runs them all, so the answer is the first that refuses, else the first.
 func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
+	return plug.showIRRCheckInInstance("", args)
+}
+
+func (plug *irrPlugin) showIRRCheckInInstance(networkInstance string, args []string) (string, any, error) {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	sessions := plug.sessionsLocked()
+	inst := plug.instanceStateLocked(networkInstance)
+	sessions := plug.sessionsForLocked(inst)
 	if len(args) != 2 {
 		typed := ""
 		if len(args) > 0 {
@@ -505,7 +532,7 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 		return statusError, nil, opererr.New(
 			"show bgp irr check takes a peer and a prefix",
 			"type the name or address of one peer, then one prefix in CIDR form, and no other word",
-			plug.checkExample(sessions, typed),
+			plug.checkExampleForLocked(inst, sessions, typed),
 		)
 	}
 	selector := args[0]
@@ -514,10 +541,10 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 		return statusError, nil, opererr.New(
 			"invalid prefix: "+args[1],
 			"prefix must be a valid IPv4 or IPv6 CIDR such as "+checkPrefixExample,
-			plug.checkExample(sessions, selector),
+			plug.checkExampleForLocked(inst, sessions, selector),
 		)
 	}
-	from, err := plug.sessionSelected(sessions, selector)
+	from, err := plug.sessionSelectedForLocked(inst, sessions, selector)
 	if err != nil {
 		if errors.Is(err, errIRRPeerNotFound) {
 			return statusError, nil, opererr.New(
@@ -574,14 +601,19 @@ func (plug *irrPlugin) showIRRCheck(args []string) (string, any, error) {
 //
 // Safe for concurrent use: it holds plug.mu for reading.
 func (plug *irrPlugin) unenrolledPeerRefusal(selectors []string) error {
+	return plug.unenrolledPeerRefusalInInstance("", selectors)
+}
+
+func (plug *irrPlugin) unenrolledPeerRefusalInInstance(networkInstance string, selectors []string) error {
 	if len(selectors) == 0 {
 		return nil
 	}
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	sessions := plug.sessionsLocked()
+	inst := plug.instanceStateLocked(networkInstance)
+	sessions := plug.sessionsForLocked(inst)
 	for i, selector := range selectors {
-		from, err := plug.sessionSelected(sessions, selector)
+		from, err := plug.sessionSelectedForLocked(inst, sessions, selector)
 		if err != nil {
 			if errors.Is(err, errIRRPeerNotFound) {
 				return unenrolledPeerError(selector, sessionNames(sessions))

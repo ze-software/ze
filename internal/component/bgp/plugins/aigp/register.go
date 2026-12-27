@@ -25,10 +25,11 @@ func appendAIGPJSON(buf []byte, attr attribute.Attribute) []byte {
 func init() {
 	attribute.RegisterJSONFormatter(attribute.AttrAIGP, "aigp", appendAIGPJSON)
 	reg := registry.Registration{
-		Name:        "bgp-aigp",
-		Description: "Accumulated IGP Metric (RFC 7311)",
-		RFCs:        []string{"7311"},
-		RunEngine:   runAIGPPlugin,
+		Name:                    "bgp-aigp",
+		Description:             "Accumulated IGP Metric (RFC 7311)",
+		RFCs:                    []string{"7311"},
+		SupportsNetworkInstance: true,
+		RunEngine:               runAIGPPlugin,
 		ConfigureEngineLogger: func(loggerName string) {
 			setAIGPLogger(slogutil.Logger(loggerName))
 		},

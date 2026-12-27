@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -36,7 +37,15 @@ var (
 
 // rolePluginName is this plugin's registration name: the owner of the otc
 // field, and so the one plugin whose filters may set it.
-const rolePluginName = "bgp-role"
+const (
+	rolePluginName = "bgp-role"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-role when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
+)
 
 func init() {
 	policyview.MustRegisterMetadata(fieldSrcRole, policyview.MetadataText)
@@ -74,7 +83,7 @@ func init() {
 		RFCs:         []string{"9234"},
 		SupportsCapa: true,
 		Features:     "capa yang",
-		ConfigRoots:  []string{configRootBGP},
+		ConfigRoots:  []string{configRootBGP, instanceRootBGP},
 		// The policy root holds the asn-sets role transit-asns names; a
 		// read root never auto-loads the plugin.
 		ConfigReads:  []string{policy.RootName},
@@ -136,5 +145,12 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-role: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{rolePluginName},
+	}); err != nil {
+		panic("BUG: bgp-role: config need of the network instances: " + err.Error())
 	}
 }

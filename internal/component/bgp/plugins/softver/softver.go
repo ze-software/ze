@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,9 +23,12 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/softver/yang"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -140,10 +144,10 @@ const softverCapCode = 75
 // softverCapabilityLeaf is the capability container that sets code 75.
 const softverCapabilityLeaf = "software-version"
 
-// softverCapabilities computes softver's declaration from the bgp root.
-// RunSoftverPlugin registers it; the tests drive it through the SDK's
-// CandidateCapabilities.
-var softverCapabilities = configjson.BGPCapabilityExtractor(extractSoftverCapabilities)
+// softverCapabilities computes softver's declaration from the bgp and
+// network/instance/*/bgp roots. RunSoftverPlugin registers it; the tests drive
+// it through the SDK's CandidateCapabilities.
+var softverCapabilities = softverCapabilityExtractor(nil)
 
 // RunSoftverPlugin runs the softver plugin using the SDK RPC protocol.
 func RunSoftverPlugin(conn net.Conn) int {
@@ -178,7 +182,7 @@ func RunSoftverPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRootBGP, instanceRootBGP},
 	})
 	if err != nil {
 		Logger.Error("softver plugin failed", "error", err)
@@ -216,14 +220,96 @@ func parseSoftverSetting(raw any) (softverSetting, error) {
 	return softverSetting{enabled: mode != modeDisable && mode != modeRefuse, encoding: encoding}, nil
 }
 
+var errInvalidBGPSection = errors.New("bgp config section is not valid JSON")
+
+func parseSoftverBGPSection(section sdk.ConfigSection, issues *issuequeue.Queue) (bgpSubtree map[string]any, instance string, matched bool, err error) {
+	switch section.Root {
+	case configRootBGP:
+		subtree, ok := configjson.ParseBGPSubtree(section.Data)
+		if !ok {
+			Logger.Warn("invalid JSON in bgp config", "code", diagnostic.CodeDoctorInternalDefect)
+			reportSoftverInternalDefect(issues, "bgp-config-json", "bgp-softver: received invalid JSON in bgp config section while building software-version capabilities")
+			return nil, "", true, errInvalidBGPSection
+		}
+		return subtree, "", true, nil
+	case instanceRootBGP:
+		if section.NetworkInstance == "" {
+			return nil, "", true, errors.New("network instance bgp section: missing network-instance name")
+		}
+		if section.NetworkInstance == ni.DefaultName {
+			return nil, "", true, fmt.Errorf("network instance %s bgp section: default instance belongs at top-level bgp", section.NetworkInstance)
+		}
+		inst, normErr := rpc.NormalizeWireNetworkInstance(section.NetworkInstance)
+		if normErr != nil {
+			return nil, "", true, normErr
+		}
+		var root map[string]any
+		if unmarshalErr := json.Unmarshal([]byte(section.Data), &root); unmarshalErr != nil {
+			Logger.Warn("invalid JSON in network instance bgp config", "code", diagnostic.CodeDoctorInternalDefect, "network-instance", inst)
+			reportSoftverInternalDefect(issues, "bgp-config-json/"+inst, "bgp-softver: received invalid JSON in network instance "+inst+" bgp config section while building software-version capabilities")
+			return nil, inst, true, errInvalidBGPSection
+		}
+		if root == nil {
+			return nil, inst, true, errInvalidBGPSection
+		}
+		if len(root) == 0 {
+			return nil, inst, true, nil
+		}
+		networkMap := configvalue.Section(ni.ConfigRoot, root)
+		if networkMap == nil {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: missing %s container", inst, ni.ConfigRoot)
+		}
+		entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+		if len(entries) == 0 {
+			return nil, inst, true, nil
+		}
+		if len(entries) > 1 {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: holds %d instances, want 1", inst, len(entries))
+		}
+		if entries[0].Key != inst {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: holds instance %q", inst, entries[0].Key)
+		}
+		rawBGP, present := entries[0].Fields[configRootBGP]
+		// refuse-by-default: guards softverCapabilityExtractor -- an instance entry with no bgp container declares no software-version capabilities
+		if !present {
+			return nil, inst, true, nil
+		}
+		subtree, ok := rawBGP.(map[string]any)
+		if !ok {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: bgp value holds %T, not an object", inst, rawBGP)
+		}
+		return subtree, inst, true, nil
+	default:
+		return nil, "", false, fmt.Errorf("bgp-softver: unexpected config root %q", section.Root)
+	}
+}
+
 func softverCapabilityExtractor(issues *atomic.Pointer[issuequeue.Queue]) sdk.CapabilityExtractor {
-	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
 		var q *issuequeue.Queue
 		if issues != nil {
 			q = issues.Load()
 		}
-		return extractSoftverCapabilitiesWithIssues(data, q)
-	})
+		var declaration sdk.CapabilityDeclaration
+		for _, section := range sections {
+			if section.Root != configRootBGP && section.Root != instanceRootBGP {
+				continue
+			}
+			bgpSubtree, inst, _, err := parseSoftverBGPSection(section, q)
+			if err != nil {
+				return sdk.CapabilityDeclaration{}, err
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			caps, extractErr := extractSoftverCapabilitiesFromSubtree(bgpSubtree, inst)
+			if extractErr != nil {
+				return sdk.CapabilityDeclaration{}, extractErr
+			}
+			declaration.Capabilities = append(declaration.Capabilities, caps...)
+		}
+		return declaration, nil
+	}
 }
 
 func reportSoftverInternalDefect(issues *issuequeue.Queue, subject, message string) {
@@ -256,7 +342,10 @@ func extractSoftverCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Que
 		reportSoftverInternalDefect(issues, "bgp-config-json", "bgp-softver: received invalid JSON in bgp config section while building software-version capabilities")
 		return nil, nil
 	}
+	return extractSoftverCapabilitiesFromSubtree(bgpSubtree, "")
+}
 
+func extractSoftverCapabilitiesFromSubtree(bgpSubtree map[string]any, instance string) ([]sdk.CapabilityDecl, error) {
 	var caps []sdk.CapabilityDecl
 	var firstErr error
 
@@ -272,22 +361,27 @@ func extractSoftverCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Que
 		setting, err := parseSoftverSetting(raw)
 		if err != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("peer %s: %w", peerAddr, err)
+				if instance == "" {
+					firstErr = fmt.Errorf("peer %s: %w", peerAddr, err)
+				} else {
+					firstErr = fmt.Errorf("network instance %s bgp peer %s: %w", instance, peerAddr, err)
+				}
 			}
 			return
 		}
 		if !setting.enabled {
-			Logger.Debug("software-version capability suppressed by mode", "peer", peerAddr)
+			Logger.Debug("software-version capability suppressed by mode", "network-instance", instance, "peer", peerAddr)
 			return
 		}
 
 		caps = append(caps, sdk.CapabilityDecl{
-			Code:     softverCapCode,
-			Encoding: sdk.CapEncodingHex,
-			Payload:  encodeValue(setting.encoding),
-			Peers:    []string{configjson.CapabilitySelector(peerAddr, origin)},
+			NetworkInstance: instance,
+			Code:            softverCapCode,
+			Encoding:        sdk.CapEncodingHex,
+			Payload:         encodeValue(setting.encoding),
+			Peers:           []string{configjson.CapabilitySelector(peerAddr, origin)},
 		})
-		Logger.Debug("software-version capability enabled", "peer", peerAddr)
+		Logger.Debug("software-version capability enabled", "network-instance", instance, "peer", peerAddr)
 	})
 
 	if firstErr != nil {

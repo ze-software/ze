@@ -41,12 +41,13 @@ func init() {
 	}
 
 	reg := registry.Registration{
-		Name:         "bgp-rpki-decorator",
-		Description:  "Correlates UPDATE + RPKI events into merged update-rpki events",
-		Dependencies: []string{"bgp", "bgp-rpki"},
-		Sends:        rpkiDecoratorSends(),
-		Receives:     rpkiDecoratorReceives(),
-		RunEngine:    runDecorator,
+		Name:                    "bgp-rpki-decorator",
+		Description:             "Correlates UPDATE + RPKI events into merged update-rpki events",
+		Dependencies:            []string{"bgp", "bgp-rpki"},
+		SupportsNetworkInstance: true,
+		Sends:                   rpkiDecoratorSends(),
+		Receives:                rpkiDecoratorReceives(),
+		RunEngine:               runDecorator,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},

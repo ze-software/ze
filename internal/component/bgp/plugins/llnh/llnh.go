@@ -12,6 +12,7 @@ package llnh
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,9 +24,12 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/llnh/yang"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -106,7 +110,7 @@ func runLLNHPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRootBGP, instanceRootBGP},
 	})
 	if err != nil {
 		logger().Error("llnh plugin failed", "error", err)
@@ -168,22 +172,96 @@ func llnhEnabledFor(peerMap, groupMap map[string]any) (bool, error) {
 	return groupEnabled, nil
 }
 
-// llnhCapabilities computes llnh's declaration from the bgp root.
-// runLLNHPlugin registers it; the tests drive it through the SDK's
-// CandidateCapabilities.
-var llnhCapabilities = configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-	return extractLLNHCapabilities(data), nil
-})
+var errInvalidBGPSection = errors.New("bgp config section is not valid JSON")
+
+// llnhCapabilities computes llnh's declaration from the bgp and
+// network/instance/*/bgp roots. runLLNHPlugin registers it; the tests drive it
+// through the SDK's CandidateCapabilities.
+var llnhCapabilities = llnhCapabilityExtractor(nil)
+
+func parseLLNHBGPSection(section sdk.ConfigSection, issues *issuequeue.Queue) (bgpSubtree map[string]any, instance string, err error) {
+	switch section.Root {
+	case configRootBGP:
+		subtree, ok := configjson.ParseBGPSubtree(section.Data)
+		if !ok {
+			logger().Warn("invalid JSON in bgp config", "code", diagnostic.CodeDoctorInternalDefect)
+			reportLLNHInternalDefect(issues, "bgp-config-json", "bgp-llnh: received invalid JSON in bgp config section while building LLNH capabilities")
+			return nil, "", errInvalidBGPSection
+		}
+		return subtree, "", nil
+	case instanceRootBGP:
+		if section.NetworkInstance == "" {
+			return nil, "", errors.New("network instance bgp section: missing network-instance name")
+		}
+		if section.NetworkInstance == ni.DefaultName {
+			return nil, "", fmt.Errorf("network instance %s bgp section: default instance belongs at top-level bgp", section.NetworkInstance)
+		}
+		inst, normErr := rpc.NormalizeWireNetworkInstance(section.NetworkInstance)
+		if normErr != nil {
+			return nil, "", normErr
+		}
+		var root map[string]any
+		if unmarshalErr := json.Unmarshal([]byte(section.Data), &root); unmarshalErr != nil {
+			logger().Warn("invalid JSON in network instance bgp config", "code", diagnostic.CodeDoctorInternalDefect, "network-instance", inst)
+			reportLLNHInternalDefect(issues, "bgp-config-json/"+inst, "bgp-llnh: received invalid JSON in network instance "+inst+" bgp config section while building LLNH capabilities")
+			return nil, inst, errInvalidBGPSection
+		}
+		if root == nil {
+			return nil, inst, errInvalidBGPSection
+		}
+		if len(root) == 0 {
+			return nil, inst, nil
+		}
+		networkMap := configvalue.Section(ni.ConfigRoot, root)
+		if networkMap == nil {
+			return nil, inst, fmt.Errorf("network instance %s bgp section: missing %s container", inst, ni.ConfigRoot)
+		}
+		entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+		if len(entries) == 0 {
+			return nil, inst, nil
+		}
+		if len(entries) > 1 {
+			return nil, inst, fmt.Errorf("network instance %s bgp section: holds %d instances, want 1", inst, len(entries))
+		}
+		if entries[0].Key != inst {
+			return nil, inst, fmt.Errorf("network instance %s bgp section: holds instance %q", inst, entries[0].Key)
+		}
+		rawBGP, present := entries[0].Fields[configRootBGP]
+		// refuse-by-default: guards llnhCapabilityExtractor -- an instance entry with no bgp container declares no LLNH capabilities
+		if !present {
+			return nil, inst, nil
+		}
+		subtree, ok := rawBGP.(map[string]any)
+		if !ok {
+			return nil, inst, fmt.Errorf("network instance %s bgp section: bgp value holds %T, not an object", inst, rawBGP)
+		}
+		return subtree, inst, nil
+	default:
+		return nil, "", fmt.Errorf("bgp-llnh: unexpected config root %q", section.Root)
+	}
+}
 
 // refuseLinkLocalCapabilityWithoutAddressSections runs
-// refuseLinkLocalCapabilityWithoutAddress over every bgp section delivered.
+// refuseLinkLocalCapabilityWithoutAddressSubtree over every bgp and
+// network/instance/*/bgp section delivered.
 func refuseLinkLocalCapabilityWithoutAddressSections(sections []sdk.ConfigSection) error {
 	for _, section := range sections {
-		if section.Root != configRootBGP {
-			continue
-		}
-		if err := refuseLinkLocalCapabilityWithoutAddress(section.Data); err != nil {
-			return err
+		switch section.Root {
+		case configRootBGP:
+			if err := refuseLinkLocalCapabilityWithoutAddress(section.Data); err != nil {
+				return err
+			}
+		case instanceRootBGP:
+			bgpSubtree, inst, err := parseLLNHBGPSection(section, nil)
+			if err != nil {
+				return err
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			if err := refuseLinkLocalCapabilityWithoutAddressSubtree(bgpSubtree, inst); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -209,7 +287,10 @@ func refuseLinkLocalCapabilityWithoutAddress(jsonStr string) error {
 	if !ok {
 		return nil
 	}
+	return refuseLinkLocalCapabilityWithoutAddressSubtree(bgpSubtree, "")
+}
 
+func refuseLinkLocalCapabilityWithoutAddressSubtree(bgpSubtree map[string]any, instance string) error {
 	var refusal error
 	configjson.ForEachPeer(bgpSubtree, func(peerName string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
 		if refusal != nil {
@@ -217,7 +298,11 @@ func refuseLinkLocalCapabilityWithoutAddress(jsonStr string) error {
 		}
 		enabled, err := llnhEnabledFor(peerMap, groupMap)
 		if err != nil {
-			refusal = fmt.Errorf("peer %s: session capability %w", peerName, err)
+			if instance == "" {
+				refusal = fmt.Errorf("peer %s: session capability %w", peerName, err)
+			} else {
+				refusal = fmt.Errorf("network instance %s bgp peer %s: session capability %w", instance, peerName, err)
+			}
 			return
 		}
 		if !enabled {
@@ -229,8 +314,13 @@ func refuseLinkLocalCapabilityWithoutAddress(jsonStr string) error {
 		if sessionLinkLocal(groupMap) != "" {
 			return
 		}
-		refusal = fmt.Errorf("peer %s: session capability link-local-nexthop requires session link-local, "+
-			"the IPv6 link-local address Ze sends after its global next hop", peerName)
+		if instance == "" {
+			refusal = fmt.Errorf("peer %s: session capability link-local-nexthop requires session link-local, "+
+				"the IPv6 link-local address Ze sends after its global next hop", peerName)
+		} else {
+			refusal = fmt.Errorf("network instance %s bgp peer %s: session capability link-local-nexthop requires session link-local, "+
+				"the IPv6 link-local address Ze sends after its global next hop", instance, peerName)
+		}
 	})
 	return refusal
 }
@@ -242,6 +332,7 @@ func sessionLinkLocal(m map[string]any) string {
 		return ""
 	}
 	session, ok := m["session"].(map[string]any)
+	// refuse-by-default: guards refuseLinkLocalCapabilityWithoutAddressSubtree -- a peer or group without a session container states no link-local address
 	if !ok {
 		return ""
 	}
@@ -250,13 +341,28 @@ func sessionLinkLocal(m map[string]any) string {
 }
 
 func llnhCapabilityExtractor(issues *atomic.Pointer[issuequeue.Queue]) sdk.CapabilityExtractor {
-	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
 		var q *issuequeue.Queue
 		if issues != nil {
 			q = issues.Load()
 		}
-		return extractLLNHCapabilitiesWithIssues(data, q), nil
-	})
+		var declaration sdk.CapabilityDeclaration
+		for _, section := range sections {
+			if section.Root != configRootBGP && section.Root != instanceRootBGP {
+				continue
+			}
+			bgpSubtree, inst, err := parseLLNHBGPSection(section, q)
+			if err != nil {
+				return sdk.CapabilityDeclaration{}, err
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			caps := extractLLNHCapabilitiesFromSubtree(bgpSubtree, inst, q)
+			declaration.Capabilities = append(declaration.Capabilities, caps...)
+		}
+		return declaration, nil
+	}
 }
 
 func reportLLNHInternalDefect(issues *issuequeue.Queue, subject, message string) {
@@ -291,7 +397,10 @@ func extractLLNHCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Queue)
 		reportLLNHInternalDefect(issues, "bgp-config-json", "bgp-llnh: received invalid JSON in bgp config section while building LLNH capabilities")
 		return nil
 	}
+	return extractLLNHCapabilitiesFromSubtree(bgpSubtree, "", issues)
+}
 
+func extractLLNHCapabilitiesFromSubtree(bgpSubtree map[string]any, instance string, issues *issuequeue.Queue) []sdk.CapabilityDecl {
 	var caps []sdk.CapabilityDecl
 
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
@@ -301,7 +410,7 @@ func extractLLNHCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Queue)
 			// function runs, so this branch means that contract was broken.
 			// Declaring capability 77 would guess; declaring nothing is said here.
 			logger().Error("link-local-nexthop capability not declared",
-				"code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "error", err)
+				"code", diagnostic.CodeDoctorInternalDefect, "network-instance", instance, "peer", peerAddr, "error", err)
 			reportLLNHInternalDefect(issues, "llnh-capability/"+peerAddr,
 				textbuf.New().Str("bgp-llnh: link-local-nexthop capability not declared for peer ").Str(peerAddr).Str(": ").Err(err).String())
 			return
@@ -312,10 +421,11 @@ func extractLLNHCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Queue)
 
 		// Capability 77 has empty payload -- just the code signals support
 		caps = append(caps, sdk.CapabilityDecl{
-			Code:  llnhCapCode,
-			Peers: []string{configjson.CapabilitySelector(peerAddr, origin)},
+			NetworkInstance: instance,
+			Code:            llnhCapCode,
+			Peers:           []string{configjson.CapabilitySelector(peerAddr, origin)},
 		})
-		logger().Debug("link-local-nexthop capability", "peer", peerAddr)
+		logger().Debug("link-local-nexthop capability", "network-instance", instance, "peer", peerAddr)
 	})
 
 	return caps

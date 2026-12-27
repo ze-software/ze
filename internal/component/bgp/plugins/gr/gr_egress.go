@@ -47,14 +47,16 @@ var localPrefZero [4]byte // zero-value is correct: 0x00000000
 // Session classification is NOT inferred here. The filter reads the reactor's
 // actual IsIBGP fact, which includes the configured RFC 7705 migration ASN.
 type egressFilterState struct {
-	mu           *sync.Mutex             // grPlugin.mu: guards peerLLGRCaps
-	peerLLGRCaps map[uint64]*llgrPeerCap // original peer owner -> received LLGR capability
+	mu           *sync.Mutex             // grPlugin.mu: guards peerLLGRCaps and instances
+	peerLLGRCaps map[uint64]*llgrPeerCap // default instance: original peer owner -> received LLGR capability
+	instances    *map[string]*grState    // named network instances, guarded by mu; nil in single-instance tests
 	issues       *issuequeue.Queue       // report queue for engine-contract defects on the egress path
 }
 
-// hasLLGR reports whether this original destination advertised LLGR.
-// Missing runtime identity MUST NOT borrow another neighbor's capability.
-func (s *egressFilterState) hasLLGR(peerOwner, connectionID uint64) bool {
+// hasLLGRInInstance reports whether this original destination in network
+// instance inst advertised LLGR. Named instances never fall back to the default
+// instance.
+func (s *egressFilterState) hasLLGRInInstance(inst string, peerOwner, connectionID uint64) bool {
 	// refuse-by-default: guards LLGREgressFilter -- missing original owner fails closed as LLGR-incapable instead of borrowing another peer's capability
 	if peerOwner == 0 {
 		return false
@@ -62,9 +64,27 @@ func (s *egressFilterState) hasLLGR(peerOwner, connectionID uint64) bool {
 	if connectionID == 0 {
 		return false
 	}
+	inst = normalizeGRInstance(inst)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	caps, ok := s.peerLLGRCaps[peerOwner]
+	if inst == "" {
+		caps, ok := s.peerLLGRCaps[peerOwner]
+		return ok && caps != nil && caps.connectionID == connectionID
+	}
+	if s.instances == nil {
+		return false
+	}
+	if *s.instances == nil {
+		return false
+	}
+	st, ok := (*s.instances)[inst]
+	if !ok {
+		return false
+	}
+	if st == nil {
+		return false
+	}
+	caps, ok := st.peerLLGRCaps[peerOwner]
 	return ok && caps != nil && caps.connectionID == connectionID
 }
 
@@ -161,7 +181,7 @@ func LLGREgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta m
 	// RFC 9494 Section 5.2 names.
 	hasLLGR := false
 	if s := egressState.Load(); s != nil {
-		hasLLGR = s.hasLLGR(dest.PeerOwner, dest.ConnectionID)
+		hasLLGR = s.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID)
 	} else if !egressStateMissingWarned.Load() && egressStateMissingWarned.CompareAndSwap(false, true) {
 		egressWarnLogger().Warn("LLGR egress state not loaded, treating every destination as LLGR-incapable",
 			"code", codeDoctorBGPLLGREgressUnloaded,

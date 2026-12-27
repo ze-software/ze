@@ -33,12 +33,14 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 	t.Run("process sender passes creator and comma-separated endpoints", func(t *testing.T) {
 		reactor := &mockReactor{}
 		ctx := newTestContext(reactor)
-		require.NoError(t, ctx.Server.(*pluginserver.Server).SetBusConfig(plugin.BusConfig{
+		srv, ok := ctx.Server.(*pluginserver.Server)
+		require.True(t, ok)
+		srv.SetBusConfig(plugin.BusConfig{
 			Endpoints: map[string]plugin.BusBlock{
 				"script-a": {},
 				"script-b": {},
 			},
-		}))
+		})
 		ctx.Sender = plugin.SenderOf("script-a")
 		ctx.Peer = "192.0.2.9"
 
@@ -60,12 +62,14 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 	t.Run("repeated endpoint keywords accumulate in order", func(t *testing.T) {
 		reactor := &mockReactor{}
 		ctx := newTestContext(reactor)
-		require.NoError(t, ctx.Server.(*pluginserver.Server).SetBusConfig(plugin.BusConfig{
+		srv, ok := ctx.Server.(*pluginserver.Server)
+		require.True(t, ok)
+		srv.SetBusConfig(plugin.BusConfig{
 			Endpoints: map[string]plugin.BusBlock{
 				"ep-one": {},
 				"ep-two": {},
 			},
-		}))
+		})
 		ctx.Sender = plugin.SenderOf("ep-one")
 		ctx.Peer = "192.0.2.10"
 
@@ -84,9 +88,11 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 	t.Run("operator command passes empty creator", func(t *testing.T) {
 		reactor := &mockReactor{}
 		ctx := newTestContext(reactor)
-		require.NoError(t, ctx.Server.(*pluginserver.Server).SetBusConfig(plugin.BusConfig{
+		srv, ok := ctx.Server.(*pluginserver.Server)
+		require.True(t, ok)
+		srv.SetBusConfig(plugin.BusConfig{
 			Endpoints: map[string]plugin.BusBlock{"script-b": {}},
-		}))
+		})
 		ctx.Sender = plugin.OperatorSender()
 		ctx.Peer = "192.0.2.11"
 
@@ -115,9 +121,11 @@ func TestPeerCreateEndpointGrantAndValidation(t *testing.T) {
 	t.Run("unknown endpoint refuses command and creates no peer", func(t *testing.T) {
 		reactor := &mockReactor{}
 		ctx := newTestContext(reactor)
-		require.NoError(t, ctx.Server.(*pluginserver.Server).SetBusConfig(plugin.BusConfig{
+		srv, ok := ctx.Server.(*pluginserver.Server)
+		require.True(t, ok)
+		srv.SetBusConfig(plugin.BusConfig{
 			Endpoints: map[string]plugin.BusBlock{"script-a": {}},
-		}))
+		})
 		ctx.Sender = plugin.SenderOf("script-a")
 		ctx.Peer = "192.0.2.12"
 
@@ -137,9 +145,11 @@ func TestPeerCreateEndpointGrantAndValidation(t *testing.T) {
 	t.Run("empty endpoint segment refused and creates no peer", func(t *testing.T) {
 		reactor := &mockReactor{}
 		ctx := newTestContext(reactor)
-		require.NoError(t, ctx.Server.(*pluginserver.Server).SetBusConfig(plugin.BusConfig{
+		srv, ok := ctx.Server.(*pluginserver.Server)
+		require.True(t, ok)
+		srv.SetBusConfig(plugin.BusConfig{
 			Endpoints: map[string]plugin.BusBlock{"script-a": {}},
-		}))
+		})
 		ctx.Peer = "192.0.2.13"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(

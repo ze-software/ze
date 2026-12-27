@@ -13,6 +13,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -27,11 +28,20 @@ var errRoleInvalidBGPConfigJSON = errors.New("bgp-role: the bgp config section i
 	"so no peer's role, strict mode or export set can be read and the commit is refused with the running role config kept; " +
 	"fix: check the candidate with `ze config validate <file>`, and report the config if it validates")
 
+// roleInstanceConfig holds one network instance's parsed role configuration.
+type roleInstanceConfig struct {
+	peers    map[string]*peerRoleConfig
+	nameToIP map[string]string
+	peerKeys map[string]struct{}
+	upstream upstreamSet
+}
+
 // roleConfig is every leaf the role plugin reads beyond its capability: each
 // peer's or group's role config (strict, export, and the role the OTC filters
 // gate by), the peer name-to-address map, and the key of every configured peer
-// and group, with or without a role block. It is one value, so the Section 5
-// filters and OnValidateOpen always read one snapshot of it.
+// and group, with or without a role block, for the default network instance
+// plus any named network instances. It is one value, so the Section 5 filters
+// and OnValidateOpen always read one snapshot of it.
 //
 // The role value itself also reaches the OPEN: the config-verify answer carries
 // the candidate's role declaration (sdk.Plugin.DeclareCapabilitiesFrom), and the
@@ -47,10 +57,15 @@ type roleConfig struct {
 	peerKeys map[string]struct{}
 	// upstream is the RFC 7454 Section 9 upstream set (deriveUpstreamSet).
 	upstream upstreamSet
+	// instances holds per-VRF role configs keyed by canonical non-empty instance name.
+	instances map[string]roleInstanceConfig
 	// roleless names the peers and dynamic groups that declare no role
 	// (rolelessPeers), for the one warning installRoleConfig logs. No filter
 	// reads it.
 	roleless []string
+	// rolelessByInstance retains each instance's roleless list so a partial
+	// reload that touches only one VRF rebuilds cfg.roleless accurately.
+	rolelessByInstance map[string][]string
 }
 
 // roleConfigTx is the role plugin's config transaction. Beyond the
@@ -69,9 +84,20 @@ type roleConfigTx struct {
 // rollback, or commit changed (bgp:filter-definition-changed,
 // changedRoleExports).
 func (r *roleRun) newRoleConfigTx(notifier filterapi.DefinitionNotifier) *roleConfigTx {
-	published := filterapi.NewDefinitionPublisher(notifier, rolePluginName, changedRoleExports, r.publishRoleConfig)
+	var current atomic.Pointer[roleConfig]
+	published := filterapi.NewDefinitionPublisher(notifier, rolePluginName, changedRoleExports, func(cfg roleConfig) {
+		r.publishRoleConfig(cfg)
+		installed := cfg
+		current.Store(&installed)
+	})
+	parse := func(sections []sdk.ConfigSection) (roleConfig, bool, error) {
+		if base := current.Load(); base != nil {
+			return r.parseRoleConfigWithBase(*base, sections)
+		}
+		return r.parseRoleConfigWithBase(roleConfig{}, sections)
+	}
 	install := func(cfg roleConfig) error { return r.installRoleConfig(published, cfg) }
-	return &roleConfigTx{run: r, tx: filterapi.NewDefinitionTx(roleConfig{}, r.parseRoleConfig, published, install)}
+	return &roleConfigTx{run: r, tx: filterapi.NewDefinitionTx(roleConfig{}, parse, published, install)}
 }
 
 // installRoleConfig is the transaction's install: it reports which peers have
@@ -94,10 +120,33 @@ func changedRoleExports(before, after roleConfig) []string {
 	var changed []string
 	otcChanged := !maps.Equal(before.nameToIP, after.nameToIP) ||
 		!reflect.DeepEqual(otcEgressDecisions(before.peers), otcEgressDecisions(after.peers))
+	upstreamChanged := !slices.Equal(before.upstream, after.upstream)
+
+	if !otcChanged || !upstreamChanged {
+		seen := make(map[string]struct{}, len(before.instances)+len(after.instances))
+		for inst := range before.instances {
+			seen[inst] = struct{}{}
+		}
+		for inst := range after.instances {
+			seen[inst] = struct{}{}
+		}
+		for inst := range seen {
+			b := before.instances[inst]
+			a := after.instances[inst]
+			if !otcChanged && (!maps.Equal(b.nameToIP, a.nameToIP) ||
+				!reflect.DeepEqual(otcEgressDecisions(b.peers), otcEgressDecisions(a.peers))) {
+				otcChanged = true
+			}
+			if !upstreamChanged && !slices.Equal(b.upstream, a.upstream) {
+				upstreamChanged = true
+			}
+		}
+	}
+
 	if otcChanged {
 		changed = append(changed, otcEgressFilterName)
 	}
-	if !slices.Equal(before.upstream, after.upstream) {
+	if upstreamChanged {
 		changed = append(changed, upstreamFilterName)
 	}
 	return changed
@@ -151,10 +200,14 @@ func (t *roleConfigTx) committed(_ string) error {
 	return t.tx.Committed(context.Background())
 }
 
-// parseRoleConfig reads the role config from the bgp section of one delivery.
-// It changes no state, so a refused verify and a CLI validate leave the
-// running filters as they were.
+// parseRoleConfig reads the role config from the bgp and network/instance/*/bgp
+// sections of one delivery. It changes no state, so a refused verify and a CLI
+// validate leave the running filters as they were.
 func (r *roleRun) parseRoleConfig(sections []sdk.ConfigSection) (roleConfig, bool, error) {
+	return r.parseRoleConfigWithBase(roleConfig{}, sections)
+}
+
+func (r *roleRun) parseRoleConfigWithBase(base roleConfig, sections []sdk.ConfigSection) (roleConfig, bool, error) {
 	policyRoot, delivered, err := policySection(sections)
 	if err != nil {
 		return roleConfig{}, false, err
@@ -164,30 +217,122 @@ func (r *roleRun) parseRoleConfig(sections []sdk.ConfigSection) (roleConfig, boo
 		// transit-asns name finds nothing and transitSetASNs refuses it.
 		policyRoot = map[string]any{}
 	}
-	for _, section := range sections {
-		if section.Root != configRootBGP {
-			continue
-		}
-		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
-		if !ok {
-			return roleConfig{}, false, errRoleInvalidBGPConfigJSON
-		}
-		if err := validateRoleConfigValues(bgpSubtree); err != nil {
-			return roleConfig{}, false, err
-		}
-		upstream, err := r.deriveUpstreamSet(bgpSubtree, policyRoot)
-		if err != nil {
-			return roleConfig{}, false, err
-		}
-		roleless, err := r.rolelessPeers(bgpSubtree)
-		if err != nil {
-			return roleConfig{}, false, err
-		}
-		peers, nameToIP := r.extractPeerRoleConfigs(section.Data)
-		return roleConfig{peers: peers, nameToIP: nameToIP, peerKeys: configuredPeerKeys(bgpSubtree),
-			upstream: upstream, roleless: roleless}, true, nil
+
+	cfg := roleConfig{
+		peers:              base.peers,
+		nameToIP:           base.nameToIP,
+		peerKeys:           base.peerKeys,
+		upstream:           base.upstream,
+		instances:          maps.Clone(base.instances),
+		rolelessByInstance: maps.Clone(base.rolelessByInstance),
 	}
-	return roleConfig{}, false, nil
+	if cfg.rolelessByInstance == nil {
+		cfg.rolelessByInstance = make(map[string][]string)
+	}
+	anyBGPDelivered := false
+
+	for _, section := range sections {
+		switch section.Root {
+		case configRootBGP:
+			anyBGPDelivered = true
+			bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
+			if !ok {
+				return roleConfig{}, false, errRoleInvalidBGPConfigJSON
+			}
+			instCfg, roleless, err := r.parseRoleSubtree("", bgpSubtree, policyRoot)
+			if err != nil {
+				return roleConfig{}, false, err
+			}
+			cfg.peers = instCfg.peers
+			cfg.nameToIP = instCfg.nameToIP
+			cfg.peerKeys = instCfg.peerKeys
+			cfg.upstream = instCfg.upstream
+			if len(roleless) > 0 {
+				cfg.rolelessByInstance[""] = roleless
+			} else {
+				delete(cfg.rolelessByInstance, "")
+			}
+		case instanceRootBGP:
+			anyBGPDelivered = true
+			inst, bgpSubtree, present, err := parseRoleInstanceBGPSection(section)
+			if err != nil {
+				return roleConfig{}, false, err
+			}
+			if !present {
+				delete(cfg.instances, inst)
+				delete(cfg.rolelessByInstance, inst)
+				continue
+			}
+			if bgpSubtree == nil {
+				delete(cfg.instances, inst)
+				delete(cfg.rolelessByInstance, inst)
+				continue
+			}
+			instCfg, roleless, err := r.parseRoleSubtree(inst, bgpSubtree, policyRoot)
+			if err != nil {
+				return roleConfig{}, false, err
+			}
+			if cfg.instances == nil {
+				cfg.instances = make(map[string]roleInstanceConfig)
+			}
+			cfg.instances[inst] = instCfg
+			if len(roleless) > 0 {
+				cfg.rolelessByInstance[inst] = roleless
+			} else {
+				delete(cfg.rolelessByInstance, inst)
+			}
+		}
+	}
+	if !anyBGPDelivered {
+		return roleConfig{}, false, nil
+	}
+	if len(cfg.instances) == 0 {
+		cfg.instances = nil
+	}
+	if defRoleless := cfg.rolelessByInstance[""]; len(defRoleless) > 0 {
+		cfg.roleless = append(cfg.roleless, defRoleless...)
+	}
+	var instanceOrder []string
+	for inst := range cfg.rolelessByInstance {
+		if inst != "" {
+			instanceOrder = append(instanceOrder, inst)
+		}
+	}
+	slices.Sort(instanceOrder)
+	for _, inst := range instanceOrder {
+		prefix := roleSubjectPrefix(inst)
+		for _, name := range cfg.rolelessByInstance[inst] {
+			cfg.roleless = append(cfg.roleless, prefix+name)
+		}
+	}
+	if len(cfg.rolelessByInstance) == 0 {
+		cfg.rolelessByInstance = nil
+	}
+	return cfg, true, nil
+}
+
+func (r *roleRun) parseRoleSubtree(instance string, bgpSubtree, policyRoot map[string]any) (roleInstanceConfig, []string, error) {
+	if err := validateRoleConfigValuesInInstance(instance, bgpSubtree); err != nil {
+		return roleInstanceConfig{}, nil, err
+	}
+	upstream, err := r.deriveUpstreamSetInInstance(instance, bgpSubtree, policyRoot)
+	if err != nil {
+		return roleInstanceConfig{}, nil, err
+	}
+	roleless, err := r.rolelessPeers(bgpSubtree)
+	if err != nil {
+		if instance != "" {
+			return roleInstanceConfig{}, nil, fmt.Errorf("network instance %s: %w", instance, err)
+		}
+		return roleInstanceConfig{}, nil, err
+	}
+	peers, nameToIP := r.extractPeerRoleConfigsFromSubtree(bgpSubtree)
+	return roleInstanceConfig{
+		peers:    peers,
+		nameToIP: nameToIP,
+		peerKeys: configuredPeerKeys(bgpSubtree),
+		upstream: upstream,
+	}, roleless, nil
 }
 
 // policySection answers the policy root's body, the asn-sets transit-asns
@@ -222,6 +367,34 @@ func (r *roleRun) publishRoleConfig(cfg roleConfig) {
 	r.filterPeerConfigs = cfg.peers
 	r.filterNameToIP = cfg.nameToIP
 	r.filterPeerKeys = cfg.peerKeys
+	// Update or clear existing named instances; keep their learned roles until
+	// pruneLearnedRoles runs on commit so a rollback can restore prior config.
+	for inst, st := range r.instances {
+		if next, ok := cfg.instances[inst]; ok {
+			st.filterPeerConfigs = next.peers
+			st.filterNameToIP = next.nameToIP
+			st.filterPeerKeys = next.peerKeys
+			set := next.upstream
+			st.upstreamASNs.Store(&set)
+			continue
+		}
+		st.filterPeerConfigs = nil
+		st.filterNameToIP = nil
+		st.filterPeerKeys = nil
+		var empty upstreamSet
+		st.upstreamASNs.Store(&empty)
+	}
+	for inst, next := range cfg.instances {
+		if _, exists := r.instances[inst]; exists {
+			continue
+		}
+		st := r.ensureStateForInstanceLocked(inst)
+		st.filterPeerConfigs = next.peers
+		st.filterNameToIP = next.nameToIP
+		st.filterPeerKeys = next.peerKeys
+		set := next.upstream
+		st.upstreamASNs.Store(&set)
+	}
 	r.filterMu.Unlock()
 	// The upstream set swaps whole: a reload that adds or removes a provider
 	// peer, or edits an asn-set, changes what the next route compares, with
@@ -229,14 +402,34 @@ func (r *roleRun) publishRoleConfig(cfg roleConfig) {
 	r.installUpstreamSet(cfg.upstream)
 }
 
-// installedRoleConfig returns the snapshot publishRoleConfig last installed.
-// The maps are replaced whole and never written after, so the caller reads
-// them without the lock.
+// installedRoleConfig returns the default-instance snapshot publishRoleConfig
+// last installed. The maps are replaced whole and never written after, so the
+// caller reads them without the lock.
 func (r *roleRun) installedRoleConfig() roleConfig {
 	r.filterMu.RLock()
 	defer r.filterMu.RUnlock()
 	cfg := roleConfig{peers: r.filterPeerConfigs, nameToIP: r.filterNameToIP, peerKeys: r.filterPeerKeys}
 	if set := r.upstreamASNs.Load(); set != nil {
+		cfg.upstream = *set
+	}
+	return cfg
+}
+
+// installedRoleConfigInInstance returns the config snapshot for network
+// instance inst. Never falls back to default for a named instance.
+func (r *roleRun) installedRoleConfigInInstance(inst string) roleInstanceConfig {
+	r.filterMu.RLock()
+	defer r.filterMu.RUnlock()
+	st := r.stateForInstanceLocked(inst)
+	if st == nil {
+		return roleInstanceConfig{}
+	}
+	cfg := roleInstanceConfig{
+		peers:    st.filterPeerConfigs,
+		nameToIP: st.filterNameToIP,
+		peerKeys: st.filterPeerKeys,
+	}
+	if set := st.upstreamASNs.Load(); set != nil {
 		cfg.upstream = *set
 	}
 	return cfg

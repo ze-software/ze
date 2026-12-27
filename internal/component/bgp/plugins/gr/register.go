@@ -13,6 +13,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -51,7 +52,15 @@ func grBusReceives() []rpc.MessageReceiveDecl {
 const grPluginName = "bgp-gr"
 
 // configRootBGP is the configuration root this plugin reads its peers from.
-const configRootBGP = "bgp"
+const (
+	configRootBGP = "bgp"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-gr when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
+)
 
 // The ordering edges among plugins, declared once for both readers: the
 // registry.Registration below and the Stage 1 declaration runGRPlugin sends,
@@ -103,7 +112,7 @@ func init() {
 		RFCs:            []string{"4724", "9494"},
 		SupportsCapa:    true,
 		Features:        "capa yang",
-		ConfigRoots:     []string{configRootBGP},
+		ConfigRoots:     []string{configRootBGP, instanceRootBGP},
 		YANG:            gryang.ZeGracefulRestart,
 		CapabilityCodes: []uint8{64, 71},
 		// The RFC 9494 Section 4.3 procedures, served by evaluateGRFilter and
@@ -159,5 +168,12 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: gr: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{grPluginName},
+	}); err != nil {
+		panic("BUG: gr: config need of the network instances: " + err.Error())
 	}
 }

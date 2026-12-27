@@ -32,32 +32,30 @@ type grSentLLGR struct {
 // connectionCurrentLocked fences state from a prior physical connection.
 // The caller MUST hold gp.mu. Every actual session sends its OPEN first.
 func (gp *grPlugin) connectionCurrentLocked(source grSource) bool {
-	sent, ok := gp.sentLLGRFamilies[source.owner]
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return false
+	}
+	sent, ok := st.sentLLGRFamilies[source.owner]
 	if !ok {
 		return false
 	}
 	return sent.source.connectionID == source.connectionID
 }
 
-// exchangedLLGRLocked returns the LLGR Capability source advertised, restricted to the
-// AFI/SAFI that Ze declared in the LLGR Capability of the OPEN it sent on the same
-// session. It returns nil when no family is left, which is the answer "the LLGR
-// procedures do not apply to this peer". The caller MUST hold gp.mu.
-//
-// Ze declares code 71 for a family only when the operator configured that
-// family under graceful-restart long-lived family (extractLLGRCapabilities),
-// so the families in Ze's own OPEN are the affirmative configuration RFC 9494
-// asks for, as the session actually carries it: a reload that changed the
-// config does not change what this session exchanged.
 func (gp *grPlugin) exchangedLLGRLocked(source grSource) *llgrPeerCap {
-	received := gp.peerLLGRCaps[source.owner]
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return nil
+	}
+	received := st.peerLLGRCaps[source.owner]
 	if received == nil {
 		return nil
 	}
 	if received.connectionID != source.connectionID {
 		return nil
 	}
-	declared, ok := gp.sentLLGRFamilies[source.owner]
+	declared, ok := st.sentLLGRFamilies[source.owner]
 	if !ok {
 		return nil
 	}
@@ -88,10 +86,11 @@ func (gp *grPlugin) recordSentLLGR(source grSource, declared map[family.Family]b
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
 
-	if gp.sentLLGRFamilies == nil {
-		gp.sentLLGRFamilies = make(map[uint64]grSentLLGR)
+	st := gp.ensureStateForInstanceLocked(source.networkInstance)
+	if st.sentLLGRFamilies == nil {
+		st.sentLLGRFamilies = make(map[uint64]grSentLLGR)
 	}
-	gp.sentLLGRFamilies[source.owner] = grSentLLGR{source: source, families: declared}
+	st.sentLLGRFamilies[source.owner] = grSentLLGR{source: source, families: declared}
 }
 
 // handleStructuredSentOpen records the LLGR families of an OPEN Ze sent, read from its
@@ -128,7 +127,7 @@ func (gp *grPlugin) handleStructuredSentOpen(source grSource, msg *bgptypes.RawM
 		offset += paramLen
 	}
 	if !decodeFailed {
-		gp.clearSentOpenDecodeFailure(source.owner)
+		gp.clearSentOpenDecodeFailureInInstance(source.networkInstance, source.owner)
 	}
 	gp.recordSentLLGR(source, declared)
 }
@@ -196,7 +195,7 @@ func (gp *grPlugin) handleSentOpenEvent(source grSource, payload map[string]any)
 		}
 	}
 	if !decodeFailed {
-		gp.clearSentOpenDecodeFailure(source.owner)
+		gp.clearSentOpenDecodeFailureInInstance(source.networkInstance, source.owner)
 	}
 	gp.recordSentLLGR(source, declared)
 }

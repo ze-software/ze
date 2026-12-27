@@ -14,9 +14,14 @@ import (
 )
 
 func init() {
+	command.RegisterInstanceCommand("request peer clear soft")
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-clear-soft", Handler: handleBgpPeerClearSoft, RequiresSelector: true},
 	)
+}
+
+type softClearInInstanceReactor interface {
+	SoftClearPeerInInstance(networkInstance string, sel *selector.Selector, sender plugin.Sender) ([]string, error)
 }
 
 // handleBgpPeerClearSoft performs a soft clear by sending ROUTE-REFRESH
@@ -35,7 +40,18 @@ func handleBgpPeerClearSoft(ctx *plugindispatch.CommandContext, _ command.Valida
 		return errResp, err
 	}
 
-	families, err := r.SoftClearPeer(selector.Addr(addr), ctx.Sender)
+	inst := effectiveInstance(ctx)
+	var families []string
+	if inst == "" {
+		families, err = r.SoftClearPeer(selector.Addr(addr), ctx.Sender)
+	} else {
+		instReactor, ok := r.(softClearInInstanceReactor)
+		if !ok {
+			refusal := unsupportedInstanceRefreshError("clear soft", inst)
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
+		families, err = instReactor.SoftClearPeerInInstance(inst, selector.Addr(addr), ctx.Sender)
+	}
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,

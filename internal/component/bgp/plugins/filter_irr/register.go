@@ -12,9 +12,19 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/zefs"
+)
+
+const (
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-filter-irr when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
 )
 
 func filterIRRBusSends() []rpc.MessageSendDecl {
@@ -71,7 +81,7 @@ func init() {
 		Description: "IRR-based prefix-list filter for eBGP peers",
 		Features:    "yang",
 		YANG:        firryang.ZeFilterIrr,
-		ConfigRoots: []string{configRootBGP},
+		ConfigRoots: []string{configRootBGP, instanceRootBGP},
 		// The irr plugin fetches and stores the lists this filter enforces, so it
 		// starts whenever the filter runs, and before it.
 		Dependencies:            []string{configRootBGP, store.OwnerPlugin},
@@ -99,5 +109,12 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-filter-irr: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: bgp-filter-irr: config need of the network instances: " + err.Error())
 	}
 }

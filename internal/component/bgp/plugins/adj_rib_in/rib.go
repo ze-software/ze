@@ -163,8 +163,10 @@ type RawRoute struct {
 // AdjRIBInManager implements the Adj-RIB-In plugin.
 // Stores received routes as raw hex for fast replay via relay-stored-route.
 type AdjRIBInManager struct {
-	plugin *sdk.Plugin
-	issues *issuequeue.Queue
+	plugin          *sdk.Plugin
+	host            *adjRIBHost
+	networkInstance string
+	issues          *issuequeue.Queue
 
 	// ribIn stores routes received FROM peers.
 	// (original owner, diagnostic address) → native compactRouteKey → RawRoute.
@@ -384,32 +386,32 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		// Plugin-to-plugin plumbing for `show rib bgp | adj-rib-in`,
 		// `show rib bgp | pre-policy`, and `show rib bgp | adj-rib-in | status`.
-		{Name: cmdAdjRIBInQueryRoutes, Shape: "tab"},
-		{Name: cmdAdjRIBInQueryPrePolicy, Shape: "tab"},
-		{Name: cmdAdjRIBInQueryStatus, Shape: "doc"},
-		{Name: "request bgp adj-rib-in replay peer"},
+		{Name: cmdAdjRIBInQueryRoutes, Shape: "tab", Instance: true},
+		{Name: cmdAdjRIBInQueryPrePolicy, Shape: "tab", Instance: true},
+		{Name: cmdAdjRIBInQueryStatus, Shape: "doc", Instance: true},
+		{Name: "request bgp adj-rib-in replay peer", Instance: true},
 		// Plugin-to-plugin plumbing: the replay owner (bgp-rr, bgp-rs) or the
 		// reactor reads the routes a replay owes, page by page, and relays them
 		// under the caller's send grant (ribevents.ReplayRoutesCommand).
-		{Name: ribevents.ReplayRoutesCommand, Failures: replayRoutesFailureDecls()},
+		{Name: ribevents.ReplayRoutesCommand, Failures: replayRoutesFailureDecls(), Instance: true},
 		// Plugin-to-plugin plumbing: bgp-rr and bgp-rs read one source path's
 		// state after its validation changed and relay it under their own send
 		// grant (ribevents.ReplayPathCommand).
-		{Name: ribevents.ReplayPathCommand},
+		{Name: ribevents.ReplayPathCommand, Instance: true},
 		// Plugin-to-plugin plumbing: a process that cannot read this
 		// store's eligibility lookup in memory (the daemon's forward path and
 		// a RIB, while this store runs forked) asks it here, the command the
 		// validation-gate announcement names (ribevents.EligibilityRequest).
-		{Name: eligibilityCommand},
+		{Name: eligibilityCommand, Instance: true},
 		// Plugin-to-plugin plumbing, not an operator verb: bgp-rs claims
 		// peer-up replay ownership with this at startup.
-		{Name: "request bgp adj-rib-in claim-replay"},
-		{Name: "request bgp adj-rib-in enable-validation"},
-		{Name: "request bgp adj-rib-in disable-validation"},
-		{Name: "request bgp adj-rib-in accept-routes"},
-		{Name: "request bgp adj-rib-in reject-routes"},
-		{Name: rpc.BatchValidateCommand},
-		{Name: "request bgp adj-rib-in revalidate"},
+		{Name: "request bgp adj-rib-in claim-replay", Instance: true},
+		{Name: "request bgp adj-rib-in enable-validation", Instance: true},
+		{Name: "request bgp adj-rib-in disable-validation", Instance: true},
+		{Name: "request bgp adj-rib-in accept-routes", Instance: true},
+		{Name: "request bgp adj-rib-in reject-routes", Instance: true},
+		{Name: rpc.BatchValidateCommand, Instance: true},
+		{Name: "request bgp adj-rib-in revalidate", Instance: true},
 	}
 }
 
@@ -420,47 +422,29 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-adj-rib-in", conn)
 	defer func() { _ = p.Close() }()
 
-	r := &AdjRIBInManager{
-		plugin:         p,
-		ribIn:          make(map[receivedPeer]*seqmap.Map[compactRouteKey, *RawRoute]),
-		peerUp:         make(map[netip.Addr]bool),
-		pending:        make(map[compactPendingKey]*pendingRoute),
-		earlyDecisions: make(map[compactPendingKey]*earlyDecision),
-		// Only the in-process path carries a reactor MessageID, so only there is
-		// an ingest position meaningful. Resolved here, before Stage 2, so no
-		// event can observe it unset.
-		ingestTracked: p.IsInternal(),
-	}
-	r.emitValidation = r.emitValidationEvent
-	r.announceGate = r.emitValidationGateEvent
-	r.querySelectedDispatch = func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-		return p.DispatchCommandArgs(ctx, command, args, "")
-	}
-	p.OnBye(r.removeValidationOwner)
+	host := newAdjRIBHost(p)
+	p.OnBye(host.removeValidationOwner)
 
 	inputs := &prePolicyRuntime{bus: registry.GetEventBus()}
 	var (
 		initialized              bool
 		issues                   *issuequeue.Queue
 		releaseGateDispatch      func()
-		stopScanner              func()
 		registeredBatchValidator bool
 	)
 	defer func() {
 		if !initialized {
 			return
 		}
-		if stopScanner != nil {
-			stopScanner()
-		}
+		host.stopScanners()
 		if registeredBatchValidator {
 			rpc.RegisterBatchValidator(nil)
 		}
-		_ = inputs.install(prePolicyConfig{})
+		_ = inputs.installAll(prePolicyConfig{}, nil)
 		if releaseGateDispatch != nil {
 			releaseGateDispatch()
 		}
-		r.releaseValidationOwner()
+		host.releaseValidationOwner()
 		if issues != nil {
 			issues.Stop()
 		}
@@ -472,22 +456,15 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		}
 		initialized = true
 		issues = issuequeue.Start(p)
-		r.issues = issues
+		host.start(issues)
 		// A store that does not share the selecting RIB's process reads its
 		// FlowSpec lookup through the command the flowspec-gate announcement
 		// names (ribevents.NoteFlowSpecGate asks it through this dispatch).
 		releaseGateDispatch = ribevents.RegisterGateDispatch(func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
 			return p.DispatchCommandArgs(ctx, command, args, "")
 		})
-		// Start the timeout scanner for pending validation routes (fail-open).
-		stopCh := make(chan struct{})
-		scannerDone := r.startTimeoutScanner(stopCh)
-		stopScanner = sync.OnceFunc(func() {
-			close(stopCh)
-			<-scannerDone
-		})
 		// Register typed batch-validate handler for DirectBridge fast path.
-		rpc.RegisterBatchValidator(r.handleBatchValidateTyped)
+		rpc.RegisterBatchValidator(host.handleBatchValidateTyped)
 		registeredBatchValidator = true
 	}
 
@@ -495,56 +472,20 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	// State events use metadata fields directly. UPDATE events are dispatched
 	// to the appropriate handler based on EventType.
 	// RFC 8212 Section 3: the source-policy lifecycle (source_policy.go).
-	p.OnSourcePolicy(r.handleSourcePolicy)
-
-	p.OnStructuredEvent(func(events []any) error {
-		for _, event := range events {
-			se, ok := event.(*rpc.StructuredEvent)
-			if !ok || se.PeerAddress == "" {
-				continue
-			}
-			switch se.EventType {
-			case rpc.EventKindState:
-				r.handleStructuredState(se)
-			case rpc.EventKindUpdate, rpc.EventKindUpdateFiltered:
-				r.handleReceivedStructured(se)
-			case rpc.EventKindUnspecified, rpc.EventKindOpen, rpc.EventKindNotification,
-				rpc.EventKindKeepalive, rpc.EventKindRefresh, rpc.EventKindEOR,
-				rpc.EventKindBoRR, rpc.EventKindEoRR, rpc.EventKindSent,
-				rpc.EventKindNegotiated, rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
-				// These events do not change Adj-RIB-In.
-			default:
-				// The plugin event set is open; unknown events do not change Adj-RIB-In.
-			}
-		}
-		return nil
-	})
+	p.OnSourcePolicy(host.handleSourcePolicy)
+	p.OnStructuredEvent(host.handleStructuredEvents)
 
 	// Fallback: JSON event handler for non-DirectBridge delivery.
-	p.OnEvent(func(jsonStr string) error {
-		if matched, err := r.handleRetainedValidationEvent(jsonStr); matched {
-			return err
-		}
-		if r.handleGateEvent(jsonStr) {
-			return nil
-		}
-		event, err := bgp.ParseEvent([]byte(jsonStr))
-		if err != nil {
-			logger().Warn("parse error", "code", diagnostic.CodeDoctorInternalDefect, "error", err, "line", jsonStr[:min(100, len(jsonStr))])
-			r.reportInternalDefect("event-parse", "failed to parse BGP event JSON", err)
-			return nil
-		}
-		r.dispatch(event)
-		return nil
-	})
+	p.OnEvent(host.handleJSONEvent)
 
-	inputConfig := newAdjRIBInConfigTx(r, inputs)
+	inputConfig := newAdjRIBInHostConfigTx(host, nil, inputs)
 	inputConfig.Register(p)
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		inst := normalizeAdjRIBInInstance(instance.Name)
 		if command == cmdAdjRIBInQueryPrePolicy {
-			return queryPrePolicyCommand(&inputs.store, args, peer, pipes)
+			return queryPrePolicyCommand(inputs.storeForInstance(inst), args, peer, pipes)
 		}
-		return r.handleCommand(command, args, peer, pipes...)
+		return host.forInstance(inst).handleCommand(command, args, peer, pipes...)
 	})
 
 	// Stage 2. Resolve peer-up replay ownership here -- strictly before the
@@ -555,7 +496,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		if err := inputConfig.Configure(sections); err != nil {
 			return err
 		}
-		r.applyStartupClaims(p.ClaimActive)
+		host.applyStartupClaims(p.ClaimActive)
 		return nil
 	})
 
@@ -568,13 +509,13 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 	p.SetEnvelope(true)
 	// Once the subscriptions are live, ask the RIB to announce its
 	// flowspec-gate again, in case it announced before this store subscribed.
-	p.OnStarted(r.askGateOwners)
-	p.OnDoctorCheck(r.doctorCheck)
+	p.OnStarted(host.askGateOwners)
+	p.OnDoctorCheck(host.doctorCheck)
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:         []string{prePolicyConfigRoot},
+		WantsConfig:         []string{prePolicyConfigRoot, instancePrePolicyConfigRoot, policy.RootName},
 		SignalsSessionReady: true,
 		Commands:            commandDecls(),
 		Sends:               adjRIBInBusSends(),
@@ -582,12 +523,10 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 		DoctorChecks:        adjRIBInDoctorDeclarations(),
 		FailurePolicy:       rpc.FailureFatal,
 	})
-	// Run drains SDK callbacks, but the scanner owns its own publication. Join
-	// it without a store lock before reading its cause or releasing the lookup.
-	if stopScanner != nil {
-		stopScanner()
-	}
-	err = errors.Join(err, r.validationFailure())
+	// Run drains SDK callbacks, but the scanners own their own publication. Join
+	// them without a store lock before reading their cause or releasing the lookup.
+	host.stopScanners()
+	err = errors.Join(err, host.validationFailure())
 	if err != nil {
 		logger().Error("adj-rib-in plugin failed", "error", err)
 		return 1
@@ -914,10 +853,10 @@ func (r *AdjRIBInManager) runPeerUpReplay(peer receivedPeer, peerAddress string,
 	// buildReplayRoutes takes RLock internally; relayRoutesTo does I/O and
 	// waits on the engine.
 	routes, _ := r.buildReplayRoutes(peer.address, 0, unboundedReplay())
-	if err := r.relayRoutesTo(rpc.RelayStoredRouteInput{Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay, Routes: routes}); err != nil {
+	if err := r.relayRoutesTo(rpc.RelayStoredRouteInput{NetworkInstance: r.networkInstance, Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay, Routes: routes}); err != nil {
 		r.reportPeerUpReplayFailure(peer, peerAddress, "route replay", len(routes), err)
 	}
-	if err := r.replayFlowSpecsTo(peer.address, rpc.RelayStoredRouteInput{Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay}); err != nil {
+	if err := r.replayFlowSpecsTo(peer.address, rpc.RelayStoredRouteInput{NetworkInstance: r.networkInstance, Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay}); err != nil {
 		r.reportPeerUpReplayFailure(peer, peerAddress, "FlowSpec replay", -1, err)
 	}
 }
@@ -1020,7 +959,7 @@ func (r *AdjRIBInManager) sendSessionReady(ctx context.Context, command string) 
 	if r.dispatchSessionReady != nil {
 		return r.dispatchSessionReady(ctx, command)
 	}
-	_, _, err := r.plugin.DispatchCommand(ctx, command)
+	_, _, err := r.plugin.DispatchCommandInInstance(ctx, r.networkInstance, command)
 	return err
 }
 
@@ -1406,7 +1345,7 @@ func (r *AdjRIBInManager) buildReplayRoutes(targetPeer netip.Addr, fromIndex uin
 	var out []rpc.StoredRoute
 	var maxSeq uint64
 	r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, source string, rt *RawRoute) bool {
-		out = append(out, replayStoredRoute(source, rt))
+		out = append(out, r.replayStoredRoute(source, rt))
 		if seq > maxSeq {
 			maxSeq = seq
 		}
@@ -1474,6 +1413,14 @@ func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint
 			return visit(seq, sourceStr, rt)
 		})
 	}
+}
+
+// replayStoredRoute is the rpc.StoredRoute a replay sends for rt, learned from
+// source in r's network instance.
+func (r *AdjRIBInManager) replayStoredRoute(source string, rt *RawRoute) rpc.StoredRoute {
+	sr := replayStoredRoute(source, rt)
+	sr.SourceNetworkInstance = r.networkInstance
+	return sr
 }
 
 // replayStoredRoute is the rpc.StoredRoute a replay sends for rt, learned from
@@ -1545,6 +1492,9 @@ func (r *AdjRIBInManager) relayRoutesTo(input rpc.RelayStoredRouteInput) error {
 // installed. The seam sits here rather than around the whole walk so a test sees
 // the chunks the engine sees.
 func (r *AdjRIBInManager) relayChunk(ctx context.Context, input rpc.RelayStoredRouteInput) error {
+	if input.NetworkInstance == "" {
+		input.NetworkInstance = r.networkInstance
+	}
 	if r.routeRelayer != nil {
 		return r.routeRelayer(input.Destination, input.Routes)
 	}

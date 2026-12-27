@@ -63,7 +63,7 @@ func (r *AdjRIBInManager) handleGateEvent(text string) bool {
 func (r *AdjRIBInManager) askGateOwners(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, gateEventTimeout)
 	defer cancel()
-	_, err := r.plugin.EmitEvent(ctx, ribevents.Namespace, ribevents.EventGateQuery, "", "", "{}")
+	_, err := r.plugin.EmitEventInInstance(ctx, r.networkInstance, ribevents.Namespace, ribevents.EventGateQuery, "", "", "{}")
 	if err != nil {
 		r.recordGateFailure(gateFailureFlowSpecQuery, gateNameFlowSpec, gateReaderSelf, err)
 		logger().Warn("bgp-adj-rib-in: gate-query not sent: this store may lack the FlowSpec gate from bgp-rib",

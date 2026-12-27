@@ -19,17 +19,8 @@ const (
 	instancePlugin = "network-instance"
 )
 
-// registerInstanceNeed makes a `redistribute` block of a network instance load this
-// plugin. A declared root that crosses a list loads nothing by itself.
-func registerInstanceNeed() {
-	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
-		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRoot},
-		Value:     registry.AnyValue,
-		Providers: []string{Name},
-	}); err != nil {
-		panic("BUG: " + Name + ": config need of the network instances: " + err.Error())
-	}
-}
+// registerInstanceNeed moved to register.go so every registry.AddConfigNeed
+// call sits in a register*.go file (./le plugin registration-sites check).
 
 // blockPath is the config path of the `redistribute` block of a section, as an operator
 // types it. An empty instance is the top-level block.

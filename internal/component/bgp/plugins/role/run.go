@@ -8,14 +8,35 @@ package role
 
 import (
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
+
+// roleState holds the per-network-instance filter, learned-role, and upstream
+// state. The default instance ("") is embedded directly on roleRun so existing
+// single-instance callers and tests continue reading its fields without an
+// extra indirection, while named network instances live in roleRun.instances
+// with full isolation.
+type roleState struct {
+	filterPeerConfigs    map[string]*peerRoleConfig    // IP or group selector -> role config (from the config transaction)
+	filterRemoteRoles    map[string]remoteRoleState    // filter key -> what the peer's OPEN declared (from OnValidateOpen)
+	filterRoleMismatches map[string]roleMismatchRecord // filter key -> last Role Mismatch refusal (AC-59)
+	filterNameToIP       map[string]string             // peer name -> IP (for OnValidateOpen name resolution)
+	filterPeerKeys       map[string]struct{}           // every configured peer's name and address, every group selector (installed)
+	prunedPeerKeys       map[string]struct{}           // filterPeerKeys as the last pruneLearnedRoles saw it
+
+	// upstreamASNs is the set the upstream check compares, swapped whole by
+	// publishRoleConfig. nil compares nothing. The evaluator reads one snapshot
+	// per route.
+	upstreamASNs atomic.Pointer[upstreamSet]
+}
 
 // roleRun is one run of the plugin: every value the plugin writes after init,
 // but for the counters of the process (roleMetricsPtr) and the logger the host
@@ -44,18 +65,12 @@ type roleRun struct {
 	// the group's name behind a "group:" prefix. The peers built from that template
 	// carry the group's name and no address the config document holds. No address
 	// can carry that prefix, so the two namespaces cannot collide.
-	filterMu             sync.RWMutex
-	filterPeerConfigs    map[string]*peerRoleConfig    // IP or group selector -> role config (from the config transaction)
-	filterRemoteRoles    map[string]remoteRoleState    // filter key -> what the peer's OPEN declared (from OnValidateOpen)
-	filterRoleMismatches map[string]roleMismatchRecord // filter key -> last Role Mismatch refusal (AC-59)
-	filterNameToIP       map[string]string             // peer name -> IP (for OnValidateOpen name resolution)
-	filterPeerKeys       map[string]struct{}           // every configured peer's name and address, every group selector (installed)
-	prunedPeerKeys       map[string]struct{}           // filterPeerKeys as the last pruneLearnedRoles saw it
-
-	// upstreamASNs is the set the upstream check compares, swapped whole by
-	// publishRoleConfig. nil compares nothing. The evaluator reads one snapshot
-	// per route.
-	upstreamASNs atomic.Pointer[upstreamSet]
+	//
+	// Embedded roleState holds the default ("") network instance; instances
+	// holds every named VRF keyed by canonical non-empty instance name.
+	filterMu sync.RWMutex
+	roleState
+	instances map[string]*roleState
 
 	// dropWarned latches the one-per-reason WARN emitted by recordDrop.
 	dropWarned [dropReasonCount]atomic.Bool
@@ -67,6 +82,64 @@ type roleRun struct {
 	// table live. New keys of that minute are refused without taking the lock,
 	// so a flood of them cannot make each drop scan the table.
 	dropTableFullMinute atomic.Int64
+}
+
+// normalizeRoleInstance maps wire network-instance names to the canonical
+// in-memory map key: "" for default, "<vrf>" for named instances.
+func normalizeRoleInstance(inst string) string {
+	if inst == "" {
+		return ""
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
+// stateForInstanceLocked returns the state for canonical network instance inst,
+// or nil when inst is a named instance with no state yet. Never falls back to
+// the default instance for a named instance. Caller MUST hold filterMu.
+func (r *roleRun) stateForInstanceLocked(inst string) *roleState {
+	inst = normalizeRoleInstance(inst)
+	if inst == "" {
+		return &r.roleState
+	}
+	return r.instances[inst]
+}
+
+// ensureStateForInstanceLocked returns the state for canonical network instance
+// inst, creating it if absent. Caller MUST hold filterMu (write lock).
+func (r *roleRun) ensureStateForInstanceLocked(inst string) *roleState {
+	inst = normalizeRoleInstance(inst)
+	if inst == "" {
+		return &r.roleState
+	}
+	if r.instances == nil {
+		r.instances = make(map[string]*roleState)
+	}
+	st, ok := r.instances[inst]
+	if !ok {
+		st = &roleState{}
+		r.instances[inst] = st
+	}
+	return st
+}
+
+// forEachStateLocked visits the default instance ("") followed by all named
+// instances in sorted order. Caller MUST hold filterMu.
+func (r *roleRun) forEachStateLocked(fn func(inst string, st *roleState)) {
+	fn("", &r.roleState)
+	if len(r.instances) == 0 {
+		return
+	}
+	names := make([]string, 0, len(r.instances))
+	for name := range r.instances {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		fn(name, r.instances[name])
+	}
 }
 
 // newRoleRun returns a run that holds no configuration and logs to log, which
@@ -81,11 +154,35 @@ func newRoleRun(log *slog.Logger) *roleRun {
 // and what it holds goes away with it.
 func detachedRun() *roleRun { return newRoleRun(logger()) }
 
-// capabilityExtractor computes the run's capability declaration from the bgp
-// root. serve registers it; the tests drive it through the SDK's
-// CandidateCapabilities.
+// capabilityExtractor computes the run's capability declaration from both the
+// default bgp root and every network/instance/*/bgp root, stamping each
+// declaration with its NetworkInstance. serve registers it; the tests drive it
+// through the SDK's CandidateCapabilities.
 func (r *roleRun) capabilityExtractor() sdk.CapabilityExtractor {
-	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-		return r.extractRoleCapabilities(data), nil
-	})
+	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+		var caps []sdk.CapabilityDecl
+		for _, s := range sections {
+			switch s.Root {
+			case configRootBGP:
+				bgpSubtree, ok := configjson.ParseBGPSubtree(s.Data)
+				if !ok {
+					continue
+				}
+				caps = append(caps, r.extractRoleCapabilitiesFromSubtree(bgpSubtree, "")...)
+			case instanceRootBGP:
+				inst, bgpSubtree, present, err := parseRoleInstanceBGPSection(s)
+				if err != nil {
+					return sdk.CapabilityDeclaration{}, err
+				}
+				if !present {
+					continue
+				}
+				if bgpSubtree == nil {
+					continue
+				}
+				caps = append(caps, r.extractRoleCapabilitiesFromSubtree(bgpSubtree, inst)...)
+			}
+		}
+		return sdk.CapabilityDeclaration{Capabilities: caps}, nil
+	}
 }

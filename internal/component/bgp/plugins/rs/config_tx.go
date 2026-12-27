@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -63,6 +64,22 @@ func newQueueSizeConfigTx(workers *workerPool, envOverride bool) *sdk.ConfigTx[i
 	})
 }
 
+func newHostQueueSizeConfigTx(host *rsHost, envOverride bool) *sdk.ConfigTx[int] {
+	boot := host.bootChanSize()
+	parse := func(sections []sdk.ConfigSection) (int, bool, error) {
+		return parseQueueSizeSectionsWithFallback(sections, host.bootChanSize())
+	}
+	return sdk.NewConfigTx(boot, parse, func(size int) error {
+		if envOverride {
+			logger().Info("worker-queue-size from env, config value ignored", "config-size", size)
+			return nil
+		}
+		host.setChanSize(size)
+		logger().Info("worker-queue-size applied", "size", size, "scope", "workers created from now on")
+		return nil
+	})
+}
+
 // verifyRSConfig is the plugin's side-effect-free in-process config verifier,
 // run by `ze config validate` and commit without starting the plugin. It runs
 // the same parseQueueSizeSections parser that Stage 2 configure and reload
@@ -72,16 +89,62 @@ func verifyRSConfig(sections []sdk.ConfigSection) error {
 	return err
 }
 
-// parseQueueSizeSections parses the bgp and policy sections of one delivery,
-// refuses any rs-client peer or dynamic group attaching an active import
-// as-path-prepend modifier (RFC 7947 Section 2.2.2.1), and returns the
-// worker-queue-size named by the bgp section. A delivery without the bgp root
-// is not present, so a commit of another root changes nothing; a bgp tree
-// without the leaf names the default, so removing the leaf restores it.
-// Malformed bgp or policy JSON fails closed.
+type rsInstanceBGPTree struct {
+	instance string
+	tree     map[string]any
+}
+
+func parseRSInstanceBGPSection(section sdk.ConfigSection) (instance string, bgpTree map[string]any, present bool, err error) {
+	const validateFix = "ze config validate <file>"
+	why := "bgp-rs cannot verify route-server settings or import as-path-prepend rules without a valid network instance bgp object"
+	inst := normalizeRSInstance(section.NetworkInstance)
+	if inst == "" {
+		return "", nil, false, opererr.New("the "+instanceRootBGP+" config section is missing its network instance name", why, validateFix)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &raw); err != nil {
+		return "", nil, false, opererr.Wrap(err, "the network instance "+inst+" bgp config section is not valid JSON", why, validateFix)
+	}
+	if raw == nil {
+		return "", nil, false, opererr.New("the network instance "+inst+" bgp config section is null instead of a JSON object", why, validateFix)
+	}
+	if len(raw) == 0 {
+		return inst, nil, false, nil
+	}
+	netMap, ok := raw[ni.ConfigRoot].(map[string]any)
+	if !ok {
+		return "", nil, false, opererr.New("the network instance "+inst+" bgp config section value is not a JSON object", why, validateFix)
+	}
+	instList, ok := netMap[ni.InstanceListKey].(map[string]any)
+	if !ok {
+		return "", nil, false, opererr.New("the network instance "+inst+" bgp config section is missing its instance list", why, validateFix)
+	}
+	instMap, ok := instList[inst].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	bgpMap, ok := instMap[configRootBGP].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	return inst, bgpMap, true, nil
+}
+
+// parseQueueSizeSections parses the bgp, network/instance/*/bgp, and policy
+// sections of one delivery, refuses any rs-client peer or dynamic group
+// attaching an active import as-path-prepend modifier (RFC 7947 Section
+// 2.2.2.1), and returns the worker-queue-size named by the top-level bgp
+// section. Malformed bgp or policy JSON fails closed.
 func parseQueueSizeSections(sections []sdk.ConfigSection) (int, bool, error) {
+	return parseQueueSizeSectionsWithFallback(sections, workerQueueSizeDefault)
+}
+
+func parseQueueSizeSectionsWithFallback(sections []sdk.ConfigSection, defaultSize int) (int, bool, error) {
 	var bgpTree, policyTree map[string]any
 	var bgpData string
+	var instanceTrees []rsInstanceBGPTree
+	anyBGP := false
+	hasDefaultBGP := false
 	for _, section := range sections {
 		switch section.Root {
 		case configRootBGP:
@@ -91,6 +154,17 @@ func parseQueueSizeSections(sections []sdk.ConfigSection) (int, bool, error) {
 			}
 			bgpTree = tree
 			bgpData = section.Data
+			hasDefaultBGP = true
+			anyBGP = true
+		case instanceRootBGP:
+			inst, tree, present, err := parseRSInstanceBGPSection(section)
+			if err != nil {
+				return 0, false, err
+			}
+			anyBGP = true
+			if present && tree != nil {
+				instanceTrees = append(instanceTrees, rsInstanceBGPTree{instance: inst, tree: tree})
+			}
 		case policy.RootName:
 			tree, err := parseConfigSectionObject(section.Data, policy.RootName)
 			if err != nil {
@@ -99,11 +173,21 @@ func parseQueueSizeSections(sections []sdk.ConfigSection) (int, bool, error) {
 			policyTree = tree
 		}
 	}
-	if bgpTree == nil {
+	if !anyBGP {
 		return 0, false, nil
 	}
-	if err := validateRSNoImportASPathPrepend(bgpTree, policyTree); err != nil {
-		return 0, false, err
+	if bgpTree != nil {
+		if err := validateRSNoImportASPathPrependInInstance("", bgpTree, policyTree); err != nil {
+			return 0, false, err
+		}
+	}
+	for _, entry := range instanceTrees {
+		if err := validateRSNoImportASPathPrependInInstance(entry.instance, entry.tree, policyTree); err != nil {
+			return 0, false, err
+		}
+	}
+	if !hasDefaultBGP {
+		return defaultSize, true, nil
 	}
 	return queueSizeOrDefault(parseWorkerQueueSize(bgpData)), true, nil
 }
@@ -138,6 +222,10 @@ func parseConfigSectionObject(data, root string) (map[string]any, error) {
 //
 // RFC 7947 Section 2.2.2.1: "the route server SHOULD NOT prepend its own AS number to the AS_PATH segment nor modify the AS_PATH segment in any other way."
 func validateRSNoImportASPathPrepend(bgpTree, policyTree map[string]any) error {
+	return validateRSNoImportASPathPrependInInstance("", bgpTree, policyTree)
+}
+
+func validateRSNoImportASPathPrependInInstance(instance string, bgpTree, policyTree map[string]any) error {
 	prependDefs := collectPrependModifyDefs(policyTree)
 	if len(prependDefs) == 0 {
 		return nil
@@ -153,7 +241,7 @@ func validateRSNoImportASPathPrepend(bgpTree, policyTree map[string]any) error {
 		if !found {
 			return
 		}
-		target := peerTargetLabel(name, origin)
+		target := peerTargetLabelInInstance(instance, name, origin)
 		if conflict == nil {
 			conflict = &rsPrependConflict{target: target, modName: modName}
 			return
@@ -300,7 +388,14 @@ func statementRefName(ref string) string {
 
 // peerTargetLabel formats a peer or dynamic-group template for operator errors.
 func peerTargetLabel(name string, origin configjson.PeerOrigin) string {
+	return peerTargetLabelInInstance("", name, origin)
+}
+
+func peerTargetLabelInInstance(instance, name string, origin configjson.PeerOrigin) string {
 	var tb textbuf.Buffer
+	if instance != "" {
+		tb.Str("network instance ").Str(instance).Byte(' ')
+	}
 	if origin.Template {
 		return tb.Str("group ").Str(origin.Group).String()
 	}

@@ -7,7 +7,18 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	filterCommunityPluginName = "bgp-filter-community"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-filter-community when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
 )
 
 func init() {
@@ -28,9 +39,9 @@ func init() {
 	resolveCommunityReaders()
 
 	reg := registry.Registration{
-		Name:        "bgp-filter-community",
+		Name:        filterCommunityPluginName,
 		Description: "Community tag/strip filter (standard, large, extended)",
-		ConfigRoots: []string{configRootBGP},
+		ConfigRoots: []string{configRootBGP, instanceRootBGP},
 		// RFC 7999 blackhole prefix authorizations resolve policy address
 		// groups, so the plugin reads policy without auto-loading on policy-only
 		// configs.
@@ -66,5 +77,12 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + reg.Name + ": registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{filterCommunityPluginName},
+	}); err != nil {
+		panic("BUG: " + reg.Name + ": config need of the network instances: " + err.Error())
 	}
 }

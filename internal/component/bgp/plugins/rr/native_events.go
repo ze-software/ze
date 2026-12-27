@@ -10,6 +10,8 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+const openFieldCap = "cap"
+
 // eventNumbers validates the complete reserved header before exposing values.
 // Only declared numeric metadata are parsed; no route/body token supplies it.
 func eventNumbers(fields []string, start int) (map[string]uint64, int, error) {
@@ -159,7 +161,7 @@ func (rr *routeReflector) textOpen(fields []string) error {
 				}
 			}
 			index++
-		case "cap":
+		case openFieldCap:
 			if index+1 >= len(fields) {
 				return errors.New("bgp-rr: OPEN capability is incomplete")
 			}
@@ -194,7 +196,7 @@ func (rr *routeReflector) textOpen(fields []string) error {
 				// Other capability values may have several tokens. Their boundary is
 				// the actual formatter's next OPEN keyword, never an address lookup.
 				for index < len(fields) {
-					if fields[index] == "cap" {
+					if fields[index] == openFieldCap {
 						break
 					}
 					if fields[index] == openFieldASN {

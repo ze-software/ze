@@ -90,11 +90,15 @@ func diagnoseOpenCommits(cm *transaction.CommitManager) []diagnostic.Diagnostic 
 		if c.Age < openCommitAgeThreshold {
 			continue
 		}
+		fix := fixCommitEndPrefix + c.Name
+		if c.NetworkInstance != "" {
+			fix = "ze " + instanceCommand("request commit end", c.NetworkInstance) + " " + c.Name
+		}
 		findings = append(findings, diagnostic.Diagnostic{
 			Code:     codeDoctorBGPCommitOpen,
 			Severity: diagnostic.SeverityWarning,
 			Message:  formatOpenCommitMessage(c),
-			Fix:      fixCommitEndPrefix + c.Name,
+			Fix:      fix,
 		})
 	}
 	return findings

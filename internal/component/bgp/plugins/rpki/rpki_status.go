@@ -42,11 +42,15 @@ func (rp *rPKIPlugin) appendGlobalActions(b *textbuf.Buffer) {
 //
 // Peers sort before groups, each by key, for deterministic output.
 func (rp *rPKIPlugin) appendPeerActions(b *textbuf.Buffer) {
+	rp.appendPeerActionsInInstance(b, "")
+}
+
+func (rp *rPKIPlugin) appendPeerActionsInInstance(b *textbuf.Buffer, networkInstance string) {
 	b.Str(`,"peer-actions":[`)
 
-	if p := rp.perPeerActions.Load(); p != nil && len(*p) > 0 {
-		keys := make([]configjson.PeerConfigKey, 0, len(*p))
-		for key := range *p {
+	if perPeer := rp.peerActionsForInstance(networkInstance); len(perPeer) > 0 {
+		keys := make([]configjson.PeerConfigKey, 0, len(perPeer))
+		for key := range perPeer {
 			keys = append(keys, key)
 		}
 		sort.Slice(keys, func(i, j int) bool {
@@ -60,7 +64,7 @@ func (rp *rPKIPlugin) appendPeerActions(b *textbuf.Buffer) {
 			if i > 0 {
 				b.Byte(',')
 			}
-			set := (*p)[key]
+			set := perPeer[key]
 			b.Str(`{"`).Str(subjectKind(key)).Str(`":"`).Str(key.ID).Byte('"')
 			appendResolvedLeaf(b, "invalid", set.OriginInvalid)
 			appendResolvedLeaf(b, "not-found", set.OriginNotFound)

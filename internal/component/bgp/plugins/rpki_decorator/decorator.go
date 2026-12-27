@@ -83,20 +83,12 @@ func runDecorator(conn net.Conn) int {
 		}
 		initialized = true
 		issues = issuequeue.Start(p)
-		// Union correlates UPDATE (primary) with RPKI (secondary) events.
-		u = sdk.NewUnion("update", "rpki", unionTimeout, func(primary, secondary string) {
-			merged := mergeUpdateRPKI(primary, secondary)
-			if merged == "" {
-				logger().Debug("rpki-decorator: merge returned empty, skipping emit")
-				return
-			}
-
-			// Extract peer address from the primary event for emit-event routing.
-			peerAddr := extractPeerAddress(primary)
-
+		// Union correlates UPDATE (primary) with RPKI (secondary) events per
+		// (network-instance, peer, msg-id).
+		u = newDecoratorUnion(func(networkInstance, peerAddr, merged string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			_, err := p.EmitEvent(ctx, "bgp", eventTypeUpdateRPKI, "received", peerAddr, merged)
+			_, err := p.EmitEventInInstance(ctx, networkInstance, "bgp", eventTypeUpdateRPKI, "received", peerAddr, merged)
 			if err != nil {
 				reportDecoratorEmitFailed(issues, peerAddr, err)
 			}
@@ -108,12 +100,7 @@ func runDecorator(conn net.Conn) int {
 		if u == nil {
 			return nil
 		}
-		eventType, peer, msgID := parseEventMeta(jsonStr)
-		if eventType == "" || peer == "" || msgID == 0 {
-			logger().Debug("rpki-decorator: skipping unparseable or zero-ID event")
-			return nil
-		}
-		u.OnEvent(eventType, peer, msgID, jsonStr)
+		feedDecoratorEvent(u, jsonStr)
 		return nil
 	})
 
@@ -187,30 +174,78 @@ func fitReportText(s string, maxBytes int) string {
 	return s[:cut] + suffix
 }
 
-// extractPeerAddress extracts the peer address from a JSON event for emit-event routing.
-func extractPeerAddress(jsonStr string) string {
+const defaultNetworkInstance = "default"
+
+// normalizeNetworkInstance maps "" and "default" to canonical "" so default-instance
+// events share one union key and omit network-instance on emit.
+func normalizeNetworkInstance(instance string) string {
+	if instance == defaultNetworkInstance {
+		return ""
+	}
+	return instance
+}
+
+// newDecoratorUnion creates the UPDATE + RPKI correlation union and invokes emit
+// with the primary event's normalized network-instance, peer address, and merged JSON.
+func newDecoratorUnion(emit func(networkInstance, peerAddr, merged string)) *sdk.Union {
+	return sdk.NewUnion("update", "rpki", unionTimeout, func(primary, secondary string) {
+		merged := mergeUpdateRPKI(primary, secondary)
+		if merged == "" {
+			logger().Debug("rpki-decorator: merge returned empty, skipping emit")
+			return
+		}
+		networkInstance, peerAddr := extractEventRouting(primary)
+		emit(networkInstance, peerAddr, merged)
+	})
+}
+
+// feedDecoratorEvent parses event metadata and feeds it into u scoped by
+// (network-instance, peer, msg-id).
+func feedDecoratorEvent(u *sdk.Union, jsonStr string) {
+	networkInstance, eventType, peer, msgID := parseEventMeta(jsonStr)
+	if eventType == "" {
+		logger().Debug("rpki-decorator: skipping unparseable or missing-type event")
+		return
+	}
+	if peer == "" {
+		logger().Debug("rpki-decorator: skipping event without peer address")
+		return
+	}
+	if msgID == 0 {
+		logger().Debug("rpki-decorator: skipping zero-ID event")
+		return
+	}
+	u.OnEventInInstance(networkInstance, eventType, peer, msgID, jsonStr)
+}
+
+// extractEventRouting extracts the normalized network-instance and peer address
+// from a JSON event for EmitEventInInstance routing.
+func extractEventRouting(jsonStr string) (networkInstance, peerAddr string) {
 	var envelope struct {
 		BGP struct {
-			Peer struct {
+			NetworkInstance string `json:"network-instance"`
+			Peer            struct {
 				Remote struct {
 					Address string `json:"address"`
 				} `json:"remote"`
 			} `json:"peer"`
 		} `json:"bgp"`
 	}
-	// refuse-by-default: guards runDecorator -- peer address is optional routing metadata for emit-event; an unparseable envelope falls back to empty peer
+	// refuse-by-default: guards runDecorator -- routing metadata is optional for emit-event; an unparseable envelope falls back to empty instance and peer
 	if err := json.Unmarshal([]byte(jsonStr), &envelope); err != nil {
-		return ""
+		return "", ""
 	}
-	return envelope.BGP.Peer.Remote.Address
+	return normalizeNetworkInstance(envelope.BGP.NetworkInstance), envelope.BGP.Peer.Remote.Address
 }
 
-// parseEventMeta extracts event type, peer address, and message ID from a JSON event string.
+// parseEventMeta extracts normalized network-instance, event type, peer address,
+// and message ID from a JSON event string.
 // Uses json.Unmarshal for safety. Returns zero values on failure.
-func parseEventMeta(jsonStr string) (eventType, peerAddr string, msgID uint64) {
+func parseEventMeta(jsonStr string) (networkInstance, eventType, peerAddr string, msgID uint64) {
 	var envelope struct {
 		BGP struct {
-			Peer struct {
+			NetworkInstance string `json:"network-instance"`
+			Peer            struct {
 				Remote struct {
 					Address string `json:"address"`
 				} `json:"remote"`
@@ -222,7 +257,10 @@ func parseEventMeta(jsonStr string) (eventType, peerAddr string, msgID uint64) {
 		} `json:"bgp"`
 	}
 	if err := json.Unmarshal([]byte(jsonStr), &envelope); err != nil {
-		return "", "", 0
+		return "", "", "", 0
 	}
-	return envelope.BGP.Message.Type, envelope.BGP.Peer.Remote.Address, envelope.BGP.Message.ID
+	return normalizeNetworkInstance(envelope.BGP.NetworkInstance),
+		envelope.BGP.Message.Type,
+		envelope.BGP.Peer.Remote.Address,
+		envelope.BGP.Message.ID
 }

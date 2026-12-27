@@ -204,7 +204,7 @@ func (r *AdjRIBInManager) reportComplexSplitErrorLocked(peerAddr receivedPeer, f
 // rate-limited WARN plus report-bus error event under
 // codeDoctorBGPAdjRIBInNLRIKeyFailed. Caller MUST hold r.mu.
 func (r *AdjRIBInManager) reportComplexNLRIKeyErrorLocked(peerAddr receivedPeer, fam family.Family, operation string, err error) {
-	incNLRIKeyErrorMetric(peerAddr.address, fam, operation)
+	incNLRIKeyErrorMetricInInstance(r.networkInstance, peerAddr.address, fam, operation)
 	r.recordNLRIKeyFailureLocked(peerAddr, fam, err.Error())
 	key := nlriKeyWarnKey{peer: peerAddr, family: fam, operation: operation}
 	if !r.shouldWarnNLRIKeyLocked(key, r.now()) {

@@ -276,6 +276,9 @@ func (rr *routeReflector) replayFlowSpecs(parent context.Context, captured peerT
 	defer cancel()
 	replayed := 0
 	for _, key := range ribevents.FlowSpecRoutes() {
+		if normalizeRRInstance(key.NetworkInstance) != rr.networkInstance {
+			continue
+		}
 		if key.PeerOwner == captured.identity.owner {
 			continue
 		}
@@ -294,7 +297,7 @@ func (rr *routeReflector) replayFlowSpecs(parent context.Context, captured peerT
 		if !present {
 			continue
 		}
-		stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), Family: key.Family.String(),
+		stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), SourceNetworkInstance: rr.networkInstance, Family: key.Family.String(),
 			PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			SourcePolicyEpoch: path.SourcePolicyEpoch, SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID, SourceReceipt: path.SourceReceipt,
 			NLRIHex: hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
@@ -317,7 +320,7 @@ func (rr *routeReflector) askFlowSpecGate() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), flowSpecGateQueryTimeout)
 	defer cancel()
-	_, err := rr.plugin.EmitEvent(ctx, ribevents.Namespace, ribevents.EventGateQuery, "", "", "{}")
+	_, err := rr.plugin.EmitEventInInstance(ctx, rr.networkInstance, ribevents.Namespace, ribevents.EventGateQuery, "", "", "{}")
 	return err
 }
 

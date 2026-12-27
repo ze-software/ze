@@ -102,7 +102,11 @@ func (r *roleRun) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	findings := make([]rpc.DoctorCheckDiagnostic, 0, len(mismatches)+len(drops))
 	for _, rec := range mismatches {
 		var tb textbuf.Buffer
-		tb.Str("bgp-role: session with peer ").Str(rec.peer).
+		tb.Str("bgp-role: ")
+		if rec.networkInstance != "" {
+			tb.Str("network instance ").Str(rec.networkInstance).Byte(' ')
+		}
+		tb.Str("session with peer ").Str(rec.peer).
 			Str(" was refused with RFC 9234 Role Mismatch (local role: ").Str(rec.localRole).
 			Str(", received role: ").Str(rec.receivedRole)
 		if rec.reason != "" {
@@ -118,7 +122,11 @@ func (r *roleRun) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	}
 	for _, d := range drops {
 		var tb textbuf.Buffer
-		tb.Str("bgp-role: dropped ").Uint(d.count).Str(" route")
+		tb.Str("bgp-role: ")
+		if d.networkInstance != "" {
+			tb.Str("network instance ").Str(d.networkInstance).Byte(' ')
+		}
+		tb.Str("dropped ").Uint(d.count).Str(" route")
 		if d.count != 1 {
 			tb.Byte('s')
 		}
@@ -126,12 +134,16 @@ func (r *roleRun) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Str(" in the last hour (reason: ").Str(d.reason).
 			Str("); RFC 9234 role or OTC leak protection rejected or suppressed these routes.")
 		var fixBuf textbuf.Buffer
-		fix := fixBuf.Str(fixShowBGPPeerPrefix).Str(d.peer).String()
+		if d.networkInstance == "" {
+			fixBuf.Str(fixShowBGPPeerPrefix).Str(d.peer)
+		} else {
+			fixBuf.Str("ze show network instance ").Str(d.networkInstance).Str(" bgp peer | limit ip ").Str(d.peer)
+		}
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPRoleRoutesDropped,
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  tb.String(),
-			Fix:      fix,
+			Fix:      fixBuf.String(),
 		})
 	}
 	return findings
@@ -140,9 +152,9 @@ func (r *roleRun) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 func roleMismatchFix(rec roleMismatchRecord) string {
 	if rec.group != "" {
 		if rec.isDynamic {
-			return roleConfigFix(rec.group, "", fixRoleImportSuffix)
+			return roleConfigFixInInstance(rec.networkInstance, rec.group, "", fixRoleImportSuffix)
 		}
-		return roleConfigFix(rec.group, rec.peer, fixRoleImportSuffix)
+		return roleConfigFixInInstance(rec.networkInstance, rec.group, rec.peer, fixRoleImportSuffix)
 	}
-	return roleConfigFix("", rec.peer, fixRoleImportSuffix)
+	return roleConfigFixInInstance(rec.networkInstance, "", rec.peer, fixRoleImportSuffix)
 }

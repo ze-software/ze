@@ -148,6 +148,7 @@ type nativeLookupKey struct {
 // The reactor handles RFC 4456 forwarding rules, ORIGINATOR_ID injection,
 // CLUSTER_LIST prepend, and next-hop rewriting.
 type routeReflector struct {
+	networkInstance string
 	replayRetryMu   sync.Mutex
 	replayRetryIdle chan struct{}
 	cleanupPending  map[peerIdentity]uint64
@@ -237,105 +238,42 @@ func runRouteReflector(conn net.Conn) int {
 // serveRouteReflector registers the reflector's callbacks on p and runs it
 // until the connection ends.
 func serveRouteReflector(p *sdk.Plugin) int {
-	downCtx, stopDown := context.WithCancel(context.Background())
-	rr := &routeReflector{
-		plugin:      p,
-		peers:       make(map[peerIdentity]*peerState),
-		withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo),
-		downCtx:     downCtx,
-	}
-	rr.forwardDispatch = newRRForwardDispatcher(rr.runForwardTask)
-
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
+
+	host := newRRHost(p, ctx)
+	defaultRR := host.forInstance("")
 
 	var (
 		initialized         bool
 		issues              *issuequeue.Queue
 		releaseGateDispatch func()
-		stopValidation      func()
 	)
 	defer func() {
-		rr.stopping.Store(true)
-		if !initialized {
-			stopDown()
-			return
-		}
-		if stopValidation != nil {
-			stopValidation()
-		}
+		host.stopAll(initialized)
 		if releaseGateDispatch != nil {
 			releaseGateDispatch()
 		}
-		stopDown()
-		rr.forwardDispatch.stop()
-		rr.replays.stop()
-		rr.stopDepartures()
 		if issues != nil {
 			issues.Stop()
 		}
 	}()
 
 	// Register structured event handler for DirectBridge delivery (hot path).
-	p.OnStructuredEvent(func(events []any) error {
-		var failed error
-		for _, event := range events {
-			se, ok := event.(*rpc.StructuredEvent)
-			if !ok {
-				continue
-			}
-			switch se.EventType {
-			case rpc.EventKindUpdate:
-				if msg, ok := se.RawMessage.(*bgptypes.RawMessage); ok {
-					// Update withdrawal map BEFORE forwarding: the forward path can
-					// trigger cache eviction which frees the pool buffer backing
-					// msg.WireUpdate. Reading WireUpdate after forward is use-after-free.
-					if err := rr.reflectWire(se, msg); err != nil {
-						if _, ok := errors.AsType[*forwardOutputError](err); !ok {
-							failed = errors.Join(failed, err)
-						}
-					}
-				}
-			case rpc.EventKindState:
-				if err := rr.handleStructuredState(se); err != nil {
-					failed = errors.Join(failed, err)
-				}
-			case rpc.EventKindOpen:
-				if msg, ok := se.RawMessage.(*bgptypes.RawMessage); ok {
-					if err := rr.handleStructuredOpen(se, msg); err != nil {
-						failed = errors.Join(failed, err)
-					}
-				}
-			case rpc.EventKindUnspecified, rpc.EventKindNotification, rpc.EventKindKeepalive,
-				rpc.EventKindRefresh, rpc.EventKindEOR, rpc.EventKindBoRR, rpc.EventKindEoRR,
-				rpc.EventKindSent, rpc.EventKindNegotiated, rpc.EventKindUpdateFiltered,
-				rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
-				// These events do not trigger reflection.
-			default:
-				// The plugin event set is open; unknown events do not trigger reflection.
-			}
-		}
-		return failed
-	})
+	p.OnStructuredEvent(host.handleStructuredEvents)
 
 	// Register text event handler for fork-mode delivery (fallback).
-	p.OnEvent(func(text string) error {
-		err := rr.dispatchText(text)
-		if _, ok := errors.AsType[*forwardOutputError](err); ok {
-			return nil
-		}
-		return err
-	})
-	p.OnEventSettlement(rr.settleEvents)
-	p.OnDoctorCheck(rr.doctorCheck)
-	p.OnCurrentExportOffer(rr.handleCurrentExportOffer)
+	p.OnEvent(host.handleTextEvent)
+	p.OnEventSettlement(host.settleEvents)
+	p.OnDoctorCheck(host.doctorCheck)
+	p.OnCurrentExportOffer(host.handleCurrentExportOffer)
 
 	// RFC 8212 Section 3: the source-policy lifecycle owner (source_policy.go).
-	p.OnSourcePolicy(rr.handleSourcePolicy)
+	p.OnSourcePolicy(host.handleSourcePolicy)
 
-	// Register command handler.
-	p.OnExecuteCommand(func(_, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
-		return rr.handleCommand(command, args, pipes)
+	// Register instance-scoped command handler.
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, args []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return host.handleCommand(instance, command, args, pipes)
 	})
 
 	// Initialize runtime workers and process-wide gate dispatch once during
@@ -346,13 +284,12 @@ func serveRouteReflector(p *sdk.Plugin) int {
 		}
 		initialized = true
 		issues = issuequeue.Start(p)
-		rr.issues = issues
+		host.start(issues)
 		// Startup ownership comes from Registration.Claims. Mid-life auto-load
 		// and restart deliver this callback to notify an already-running store.
 		// A forked plugin, or one beside a forked bgp-rib, reads the RIB's
 		// FlowSpec lookup through the command its flowspec-gate names.
-		releaseGateDispatch = ribevents.RegisterGateDispatch(rr.dispatchCommand)
-		stopValidation = rr.startValidation(ctx)
+		releaseGateDispatch = ribevents.RegisterGateDispatch(defaultRR.dispatchCommand)
 		return nil
 	})
 
@@ -360,10 +297,10 @@ func serveRouteReflector(p *sdk.Plugin) int {
 		// Every plugin has started, so the RIB's gate-query subscription is
 		// live: ask it to announce its flowspec-gate again, in case it did so
 		// before this plugin subscribed.
-		rr.queryFlowSpecGate()
+		defaultRR.queryFlowSpecGate()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return rr.claimReplayOwnership(ctx)
+		return defaultRR.claimReplayOwnership(ctx)
 	})
 
 	// Event subscriptions come from Stage 1 Receives (rrBusReceives in
@@ -426,7 +363,7 @@ func (rr *routeReflector) claimReplayOwnership(ctx context.Context) error {
 // ORIGINATOR_ID, CLUSTER_LIST, and next-hop rewriting.
 func (rr *routeReflector) forwardUpdate(ctx context.Context, source peerIdentity, msgID uint64) error {
 	if rr.stopping.Load() {
-		return rr.plugin.ReleaseCached(ctx, []uint64{msgID})
+		return rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{msgID})
 	}
 	targets := rr.targets(source, family.Family{})
 	return rr.forwardCaptured(ctx, source, msgID, targets)
@@ -434,10 +371,10 @@ func (rr *routeReflector) forwardUpdate(ctx context.Context, source peerIdentity
 
 func (rr *routeReflector) forwardCaptured(ctx context.Context, _ peerIdentity, msgID uint64, targets []peerTarget) error {
 	if rr.stopping.Load() {
-		return rr.plugin.ReleaseCached(ctx, []uint64{msgID})
+		return rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{msgID})
 	}
 	if len(targets) == 0 {
-		return rr.plugin.ReleaseCached(ctx, []uint64{msgID})
+		return rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{msgID})
 	}
 	captured := make([]rpc.ForwardTarget, 0, len(targets))
 	for _, target := range targets {
@@ -446,7 +383,7 @@ func (rr *routeReflector) forwardCaptured(ctx context.Context, _ peerIdentity, m
 	}
 	// One request owns the cache consumer's single ACK, after every captured
 	// destination's final writer or joined cancellation has completed.
-	err := rr.plugin.ForwardCached(ctx, rpc.ForwardCachedInput{IDs: []uint64{msgID}, Targets: captured})
+	err := rr.plugin.ForwardCached(ctx, rpc.ForwardCachedInput{NetworkInstance: rr.networkInstance, IDs: []uint64{msgID}, Targets: captured})
 	if _, ok := errors.AsType[*rpc.CachedWriteNotDispatchedError](err); ok {
 		err = rr.rejectCached(msgID, err)
 	}
@@ -510,7 +447,7 @@ func (rr *routeReflector) reportUpdateFailure(peerSelector, command string, err 
 func (rr *routeReflector) recoverRouteSel(ctx context.Context, target peerTarget, command string, source peerIdentity, owner, generation uint64) error {
 	meta := map[string]any{"recovery-source": source.address.String(), "recovery-source-owner": strconv.FormatUint(owner, 10),
 		"recovery-generation": strconv.FormatUint(generation, 10)}
-	_, _, err := rr.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{PeerSelector: target.identity.address.String(), Command: command, Meta: meta,
+	_, _, err := rr.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{NetworkInstance: rr.networkInstance, PeerSelector: target.identity.address.String(), Command: command, Meta: meta,
 		DestinationOwner: target.identity.owner, DestinationSession: target.session})
 	return err
 }
@@ -1322,7 +1259,7 @@ func (rr *routeReflector) dispatchCommand(ctx context.Context, command string, a
 	if rr.dispatchCommandHook != nil {
 		return rr.dispatchCommandHook(ctx, command, args)
 	}
-	return rr.plugin.DispatchCommandArgs(ctx, command, args, "")
+	return rr.plugin.DispatchCommandArgsInInstance(ctx, rr.networkInstance, command, args, "")
 }
 
 // sendEOR sends End-of-RIB markers for each of the peer's negotiated families.
@@ -1353,7 +1290,7 @@ func (rr *routeReflector) sendEOR(parent context.Context, target peerTarget) err
 	slices.Sort(families)
 	for _, fam := range families {
 		ctx, cancel := context.WithTimeout(parent, updateRouteTimeout)
-		_, _, err := rr.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{PeerSelector: target.identity.address.String(),
+		_, _, err := rr.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{NetworkInstance: rr.networkInstance, PeerSelector: target.identity.address.String(),
 			Command: rrEORCmd(fam), Meta: map[string]any{bgptypes.ReplayEORMeta: true},
 			DestinationOwner: target.identity.owner, DestinationSession: target.session})
 		cancel()
@@ -1395,7 +1332,7 @@ func (rr *routeReflector) dispatchSessionReady(parent context.Context, target pe
 	defer cancel()
 	var text textbuf.Buffer
 	command := text.Str("request peer ").Str(target.identity.address.String()).Str(" plugin session ready session ").Uint(initialReplay).String()
-	_, _, err := rr.plugin.DispatchDestinationCommand(ctx, rpc.DispatchCommandInput{Command: command, DestinationOwner: target.identity.owner, DestinationSession: target.session})
+	_, _, err := rr.plugin.DispatchDestinationCommand(ctx, rpc.DispatchCommandInput{NetworkInstance: rr.networkInstance, Command: command, DestinationOwner: target.identity.owner, DestinationSession: target.session})
 	return err
 }
 
@@ -1444,9 +1381,10 @@ func rrEORCmd(fam string) string {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:    cmdShowRR,
-			Shape:   "doc",
-			Columns: []string{"running", keyPeers, "peers-up"},
+			Name:     cmdShowRR,
+			Shape:    "doc",
+			Columns:  []string{"running", keyPeers, "peers-up"},
+			Instance: true,
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowRR, Summary: "Show route reflector running state and peer counts"},
 				{Command: cmdShowRR + " | status", Summary: "Show route reflector operational state"},
@@ -1458,6 +1396,7 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:         "tab",
 			Columns:       []string{keyAddress, keyRemote, "up"},
 			AddressFields: []string{keyAddress},
+			Instance:      true,
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowRRPeers, Summary: "Show tracked route reflector client peers"},
 			},

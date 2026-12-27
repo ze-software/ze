@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -108,7 +109,30 @@ func getOrInitRegistry(ctx *plugindispatch.CommandContext) *Registry {
 
 const cmdShowAnnouncements = "show announcements"
 
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	inst := ctx.Instance
+	if inst == "" {
+		inst = ctx.NetworkInstance
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
 func init() {
+	command.RegisterInstanceCommand(
+		"send bgp unicast",
+		"send bgp blackhole",
+		"send bgp flowspec",
+		"send bgp withdraw tag",
+		"send bgp withdraw id",
+		"send bgp withdraw all",
+		cmdShowAnnouncements,
+	)
 	command.RegisterShape([]string{cmdShowAnnouncements}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowAnnouncements}, command.ColumnOrder{
 		"id", "family", "selector", "tag-key", "tag-value", "source", "created", "expires",
@@ -428,7 +452,8 @@ parseOpts:
 		Attrs:   builder,
 	}
 
-	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
+	inst := effectiveInstance(ctx)
+	return announceAndTrackInInstance(command.ContextWithInstance(ctx.OriginContext(), inst), inst, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
 func handleAnnounceBlackhole(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
@@ -482,7 +507,8 @@ parseOpts:
 		Attrs:   builder,
 	}
 
-	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
+	inst := effectiveInstance(ctx)
+	return announceAndTrackInInstance(command.ContextWithInstance(ctx.OriginContext(), inst), inst, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
 // handleAnnounceFlowspec originates a tracked FlowSpec rule on demand. Grammar:
@@ -546,7 +572,8 @@ func handleAnnounceFlowspec(ctx *plugindispatch.CommandContext, bgpReactor bgpty
 		NextHop: bgptypes.NewNextHopSelf(),
 		Attrs:   builder,
 	}
-	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
+	inst := effectiveInstance(ctx)
+	return announceAndTrackInInstance(command.ContextWithInstance(ctx.OriginContext(), inst), inst, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
 // splitFlowspecArgs separates the match components from the traffic action and
@@ -651,7 +678,7 @@ func handleWithdrawTag(ctx *plugindispatch.CommandContext, validated command.Val
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawByTagInInstance(reg, ctx.Instance, ctx.PeerSelector(), withdrawTagWords(validated))
+	return withdrawByTagInInstance(reg, effectiveInstance(ctx), ctx.PeerSelector(), withdrawTagWords(validated))
 }
 
 // withdrawTagWords answers the tag key the line gives, then the tag value when it
@@ -682,7 +709,7 @@ func handleWithdrawID(ctx *plugindispatch.CommandContext, _ command.ValidatedArg
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawByIDInInstance(reg, ctx.Instance, ctx.PeerSelector(), ctx.Selector("id"))
+	return withdrawByIDInInstance(reg, effectiveInstance(ctx), ctx.PeerSelector(), ctx.Selector("id"))
 }
 
 // handleWithdrawAll answers `send bgp <selector> withdraw all`.
@@ -696,7 +723,7 @@ func handleWithdrawAll(ctx *plugindispatch.CommandContext, _ command.ValidatedAr
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawEveryInInstance(reg, ctx.Instance, ctx.PeerSelector())
+	return withdrawEveryInInstance(reg, effectiveInstance(ctx), ctx.PeerSelector())
 }
 
 // withdrawByTag withdraws the default-instance announcements under args: the
@@ -815,8 +842,8 @@ func handleShowAnnouncements(ctx *plugindispatch.CommandContext, validated comma
 	}
 
 	var filter listFilter
-	if ctx.Instance != "" {
-		filter.NetworkInstance = ctx.Instance
+	if inst := effectiveInstance(ctx); inst != "" {
+		filter.NetworkInstance = inst
 		filter.InstanceScoped = true
 	}
 	for i := 0; i < len(args)-1; i++ {

@@ -49,11 +49,12 @@ func handleNamedCommitAnnounce(ctx *plugindispatch.CommandContext, name, peer, t
 	if err != nil {
 		return errResp, err
 	}
-	tx, err := cm.GetInInstance(ctx.Instance, name)
+	inst := effectiveInstance(ctx)
+	tx, err := cm.GetInInstance(inst, name)
 	if err != nil {
 		var problem, fix textbuf.Buffer
 		problem.Str("no commit named ").Quoted(name).Str(" is open")
-		fix.Str("request commit start ")
+		fix.Str(instanceCommand("request commit start", inst)).Byte(' ')
 		command.WriteInvocationValue(&fix, name)
 		return announceRefusal(opererr.Wrap(err, problem.String(),
 			"an announcement is held by an open commit, and start is what opens one", fix.String()))
@@ -404,6 +405,22 @@ func releaseEOR(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReact
 // fill the report is counted as one marker for the selector.
 func announceEOR(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, peers string, fam family.Family, released *releasedRoutes) error {
 	sel := selector.ParseDefault(peers)
+	if inst := effectiveInstance(ctx); inst != "" {
+		if reporter, ok := bgpReactor.(interface {
+			AnnounceEORReportInInstance(string, *selector.Selector, uint16, uint8, plugin.Sender, *bgptypes.PeerReport) error
+		}); ok {
+			return reporter.AnnounceEORReportInInstance(inst, sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender, &released.report)
+		}
+		if ir, ok := bgpReactor.(interface {
+			AnnounceEORInInstance(string, *selector.Selector, uint16, uint8, plugin.Sender) error
+		}); ok {
+			if err := ir.AnnounceEORInInstance(inst, sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender); err != nil {
+				return err
+			}
+			released.eorSent++
+			return nil
+		}
+	}
 	if reporter, ok := bgpReactor.(bgptypes.EORReportReactor); ok {
 		return reporter.AnnounceEORReport(sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender, &released.report)
 	}

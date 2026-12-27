@@ -11,7 +11,18 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
+)
+
+const (
+	routeRefreshPluginName = "bgp-route-refresh"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-route-refresh when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
 )
 
 func init() {
@@ -20,12 +31,12 @@ func init() {
 	}
 
 	reg := registry.Registration{
-		Name:            "bgp-route-refresh",
+		Name:            routeRefreshPluginName,
 		Description:     "Route Refresh capability decoding",
 		RFCs:            []string{"2918", "7313"},
 		SupportsCapa:    true,
 		Features:        "capa",
-		ConfigRoots:     []string{configRootBGP},
+		ConfigRoots:     []string{configRootBGP, instanceRootBGP},
 		Dependencies:    []string{configRootBGP},
 		CapabilityCodes: []uint8{2, 70},
 		RunEngine:       RunRouteRefreshPlugin,
@@ -62,5 +73,12 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: route-refresh: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{routeRefreshPluginName},
+	}); err != nil {
+		panic("BUG: route-refresh: config need of the network instances: " + err.Error())
 	}
 }

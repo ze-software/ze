@@ -33,11 +33,15 @@ import (
 // document never mentions, so the group's stated agreement is the only one it
 // can resolve. What the peer states beats what its group states.
 func (rp *rPKIPlugin) carriesAgreedBlackhole(peerAddr, peerName, peerGroup string, attrs *attribute.AttributesWire) bool {
-	p := rp.perPeerActions.Load()
-	if p == nil {
+	return rp.carriesAgreedBlackholeInInstance("", peerAddr, peerName, peerGroup, attrs)
+}
+
+func (rp *rPKIPlugin) carriesAgreedBlackholeInInstance(networkInstance, peerAddr, peerName, peerGroup string, attrs *attribute.AttributesWire) bool {
+	perPeer := rp.peerActionsForInstance(networkInstance)
+	if perPeer == nil {
 		return false
 	}
-	set, ok := configjson.LookupPeerConfig(*p, peerAddr, peerName, peerGroup)
+	set, ok := configjson.LookupPeerConfig(perPeer, peerAddr, peerName, peerGroup)
 	if !ok || len(set.BlackholeCommunities) == 0 {
 		return false
 	}

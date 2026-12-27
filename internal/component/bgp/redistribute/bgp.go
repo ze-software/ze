@@ -34,22 +34,25 @@ func init() {
 func RegisterBGPSources() {
 	bgpSourcesOnce.Do(func() {
 		mustRegister(redistribute.RouteSource{
-			Name:        sourceNameBGP,
-			Protocol:    protocolName,
-			Description: "all BGP learned routes",
-			ConfigRoot:  bgpConfigRoot,
+			Name:           sourceNameBGP,
+			Protocol:       protocolName,
+			Description:    "all BGP learned routes",
+			ConfigRoot:     bgpConfigRoot,
+			InstanceRoutes: true,
 		})
 		mustRegister(redistribute.RouteSource{
-			Name:        sourceNameIBGP,
-			Protocol:    protocolName,
-			Description: "iBGP learned routes",
-			ConfigRoot:  bgpConfigRoot,
+			Name:           sourceNameIBGP,
+			Protocol:       protocolName,
+			Description:    "iBGP learned routes",
+			ConfigRoot:     bgpConfigRoot,
+			InstanceRoutes: true,
 		})
 		mustRegister(redistribute.RouteSource{
-			Name:        sourceNameEBGP,
-			Protocol:    protocolName,
-			Description: "eBGP learned routes",
-			ConfigRoot:  bgpConfigRoot,
+			Name:           sourceNameEBGP,
+			Protocol:       protocolName,
+			Description:    "eBGP learned routes",
+			ConfigRoot:     bgpConfigRoot,
+			InstanceRoutes: true,
 		})
 	})
 }

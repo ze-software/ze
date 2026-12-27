@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -21,9 +22,12 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/hostname/yang"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -79,12 +83,10 @@ func (c *fqdnConfig) encodeValue() string {
 // set by the hostname container.
 const fqdnCapCode = 73
 
-// hostnameCapabilities computes hostname's declaration from the bgp root.
-// runHostnamePlugin registers it; the tests drive it through the SDK's
-// CandidateCapabilities.
-var hostnameCapabilities = configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-	return extractHostnameCapabilities(data), nil
-})
+// hostnameCapabilities computes hostname's declaration from the bgp and
+// network/instance/*/bgp roots. runHostnamePlugin registers it; the tests
+// drive it through the SDK's CandidateCapabilities.
+var hostnameCapabilities = hostnameCapabilityExtractor(nil)
 
 // hostnameCapabilityLeaf is the capability container that sets code 73.
 const hostnameCapabilityLeaf = "hostname"
@@ -125,7 +127,7 @@ func runHostnamePlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRootBGP, instanceRootBGP},
 	})
 	if err != nil {
 		Logger.Error("hostname plugin failed", "error", err)
@@ -158,14 +160,93 @@ func parseFQDNFromCapability(capMap map[string]any) *fqdnConfig {
 	return cfg
 }
 
+var errInvalidBGPSection = errors.New("bgp config section is not valid JSON")
+
+func parseHostnameBGPSection(section sdk.ConfigSection, issues *issuequeue.Queue) (bgpSubtree map[string]any, instance string, matched bool, err error) {
+	switch section.Root {
+	case configRootBGP:
+		subtree, ok := configjson.ParseBGPSubtree(section.Data)
+		if !ok {
+			Logger.Warn("invalid JSON in bgp config", "code", diagnostic.CodeDoctorInternalDefect)
+			reportHostnameInternalDefect(issues, "bgp-config-json", "bgp-hostname: received invalid JSON in bgp config section while building FQDN capabilities")
+			return nil, "", true, errInvalidBGPSection
+		}
+		return subtree, "", true, nil
+	case instanceRootBGP:
+		if section.NetworkInstance == "" {
+			return nil, "", true, errors.New("network instance bgp section: missing network-instance name")
+		}
+		if section.NetworkInstance == ni.DefaultName {
+			return nil, "", true, fmt.Errorf("network instance %s bgp section: default instance belongs at top-level bgp", section.NetworkInstance)
+		}
+		inst, normErr := rpc.NormalizeWireNetworkInstance(section.NetworkInstance)
+		if normErr != nil {
+			return nil, "", true, normErr
+		}
+		var root map[string]any
+		if unmarshalErr := json.Unmarshal([]byte(section.Data), &root); unmarshalErr != nil {
+			Logger.Warn("invalid JSON in network instance bgp config", "code", diagnostic.CodeDoctorInternalDefect, "network-instance", inst)
+			reportHostnameInternalDefect(issues, "bgp-config-json/"+inst, "bgp-hostname: received invalid JSON in network instance "+inst+" bgp config section while building FQDN capabilities")
+			return nil, inst, true, errInvalidBGPSection
+		}
+		if root == nil {
+			return nil, inst, true, errInvalidBGPSection
+		}
+		if len(root) == 0 {
+			return nil, inst, true, nil
+		}
+		networkMap := configvalue.Section(ni.ConfigRoot, root)
+		if networkMap == nil {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: missing %s container", inst, ni.ConfigRoot)
+		}
+		entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+		if len(entries) == 0 {
+			return nil, inst, true, nil
+		}
+		if len(entries) > 1 {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: holds %d instances, want 1", inst, len(entries))
+		}
+		if entries[0].Key != inst {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: holds instance %q", inst, entries[0].Key)
+		}
+		rawBGP, present := entries[0].Fields[configRootBGP]
+		// refuse-by-default: guards hostnameCapabilityExtractor -- an instance entry with no bgp container declares no FQDN capabilities
+		if !present {
+			return nil, inst, true, nil
+		}
+		subtree, ok := rawBGP.(map[string]any)
+		if !ok {
+			return nil, inst, true, fmt.Errorf("network instance %s bgp section: bgp value holds %T, not an object", inst, rawBGP)
+		}
+		return subtree, inst, true, nil
+	default:
+		return nil, "", false, fmt.Errorf("bgp-hostname: unexpected config root %q", section.Root)
+	}
+}
+
 func hostnameCapabilityExtractor(issues *atomic.Pointer[issuequeue.Queue]) sdk.CapabilityExtractor {
-	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
+	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
 		var q *issuequeue.Queue
 		if issues != nil {
 			q = issues.Load()
 		}
-		return extractHostnameCapabilitiesWithIssues(data, q), nil
-	})
+		var declaration sdk.CapabilityDeclaration
+		for _, section := range sections {
+			if section.Root != configRootBGP && section.Root != instanceRootBGP {
+				continue
+			}
+			bgpSubtree, inst, _, err := parseHostnameBGPSection(section, q)
+			if err != nil {
+				return sdk.CapabilityDeclaration{}, err
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			caps := extractHostnameCapabilitiesFromSubtree(bgpSubtree, inst)
+			declaration.Capabilities = append(declaration.Capabilities, caps...)
+		}
+		return declaration, nil
+	}
 }
 
 func reportHostnameInternalDefect(issues *issuequeue.Queue, subject, message string) {
@@ -197,7 +278,10 @@ func extractHostnameCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Qu
 		reportHostnameInternalDefect(issues, "bgp-config-json", "bgp-hostname: received invalid JSON in bgp config section while building FQDN capabilities")
 		return nil
 	}
+	return extractHostnameCapabilitiesFromSubtree(bgpSubtree, "")
+}
 
+func extractHostnameCapabilitiesFromSubtree(bgpSubtree map[string]any, instance string) []sdk.CapabilityDecl {
 	var caps []sdk.CapabilityDecl
 
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
@@ -220,16 +304,17 @@ func extractHostnameCapabilitiesWithIssues(jsonStr string, issues *issuequeue.Qu
 		}
 
 		caps = append(caps, sdk.CapabilityDecl{
-			Code:     fqdnCapCode,
-			Encoding: sdk.CapEncodingHex,
-			Payload:  useCfg.encodeValue(),
-			Peers:    []string{configjson.CapabilitySelector(peerAddr, origin)},
+			NetworkInstance: instance,
+			Code:            fqdnCapCode,
+			Encoding:        sdk.CapEncodingHex,
+			Payload:         useCfg.encodeValue(),
+			Peers:           []string{configjson.CapabilitySelector(peerAddr, origin)},
 		})
-		Logger.Debug("hostname capability", "peer", peerAddr, "hostname", useCfg.hostname, "domain", useCfg.domain)
+		Logger.Debug("hostname capability", "network-instance", instance, "peer", peerAddr, "hostname", useCfg.hostname, "domain", useCfg.domain)
 	})
 
 	if len(caps) == 0 {
-		Logger.Debug("no hostname capabilities found in bgp config")
+		Logger.Debug("no hostname capabilities found in bgp config", "network-instance", instance)
 	}
 
 	return caps

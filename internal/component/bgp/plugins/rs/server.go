@@ -237,6 +237,7 @@ type withdrawalOwnerKey struct {
 // UPDATEs are dispatched to per-source-peer workers for parallel processing
 // while preserving FIFO ordering within each source peer.
 type routeServer struct {
+	networkInstance string
 	// The current store commands are announced values, guarded by mu.
 	receiveGate  string
 	flowSpecGate string
@@ -385,6 +386,7 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:         "tab",
 			Columns:       []string{tokenName, tokenAddress, tokenRemote, "up"},
 			AddressFields: []string{tokenAddress},
+			Instance:      true,
 			// One word after the command is a peer: `show bgp rs edge1`
 			// answers as `show bgp rs | limit peer edge1`; `status` is a view
 			// and runs.
@@ -439,38 +441,12 @@ func RunRouteServer(conn net.Conn) int {
 	// the typed slot internal, the batched filter-update forked.
 	p.OnFilter(evaluateRSFilter)
 
-	downCtx, stopDown := context.WithCancel(context.Background())
-	rs := &routeServer{
-		plugin:  p,
-		peers:   make(map[workerKey]*PeerState),
-		clk:     clock.RealClock{},
-		downCtx: downCtx,
-	}
-
 	// ze.bgp.route-server.worker-queue-size overrides the per-source-peer worker channel capacity.
 	// Default: 4096. Invalid/zero/negative values use default (guard in newWorkerPool).
 	rrChanSize := env.GetInt("ze.bgp.route-server.worker-queue-size", workerQueueSizeDefault)
 
-	// rs-fastpath-3: former async release + forward sender goroutines are gone.
-	// Workers now call p.ForwardCached / p.ReleaseCached directly; those RPCs
-	// bypass the update-route tokenise path (19.4 % alloc) and are cheap
-	// enough to issue synchronously from the per-source worker.
-
-	// Create worker pool for parallel UPDATE forwarding.
-	// Each source peer gets its own worker goroutine (lazy creation, idle cooldown).
-	// FIFO ordering is preserved per source peer.
-	rs.workers = newWorkerPool(func(key workerKey, item workItem) {
-		rs.processForward(key, item)
-	}, poolConfig{
-		chanSize:    rrChanSize,
-		idleTimeout: 5 * time.Second,
-		clk:         rs.clk,
-		onDrained:   rs.flushWorkerBatch,
-		onIdle:      rs.releaseParkedValidations,
-		onClose:     rs.dropParkedValidations,
-	})
-
-	rs.wireFlowControl()
+	host := newRSHost(p, rrChanSize)
+	defaultRS := host.forInstance("")
 
 	var (
 		initialized         bool
@@ -480,114 +456,58 @@ func RunRouteServer(conn net.Conn) int {
 	// Stop the bounded report worker only after every RS producer has joined;
 	// Stop MUST precede SDK connection close. On Stage 1 abort, nothing started.
 	defer func() {
-		rs.stopping.Store(true)
-		if !initialized {
-			stopDown()
-			return
-		}
+		host.stopAll(initialized)
 		if releaseGateDispatch != nil {
 			releaseGateDispatch()
 		}
-		rs.resumeAllPaused()
-		stopDown()
-		rs.replays.stop()
-		rs.outputs.stop()
-		rs.stopDepartures()
-		rs.workers.Stop()
 		if issues != nil {
 			issues.Stop()
 		}
 	}()
 
 	// RFC 8212 Section 3: the in-place import invalidation of a source.
-	p.OnSourcePolicy(rs.handleSourcePolicy)
-	p.OnEventSettlement(rs.settleRetainedEvents)
-	p.OnDoctorCheck(rs.doctorCheck)
-	p.OnCurrentExportOffer(rs.handleCurrentExportOffer)
+	p.OnSourcePolicy(host.handleSourcePolicy)
+	p.OnEventSettlement(host.settleRetainedEvents)
+	p.OnDoctorCheck(host.doctorCheck)
+	p.OnCurrentExportOffer(host.handleCurrentExportOffer)
 
 	p.OnAllPluginsReady(func() error {
 		// Every plugin has started, so the RIB's gate-query subscription is
 		// live: ask it to announce its flowspec-gate again, in case it did so
 		// before this plugin subscribed.
-		rs.queryFlowSpecGate()
-		rs.claimReplayOwnership()
+		defaultRS.queryFlowSpecGate()
+		defaultRS.claimReplayOwnership()
 		return nil
 	})
 
 	// Register structured event handler for DirectBridge delivery.
-	// UPDATE events carry RawMessage for zero-copy wire forwarding (hot path).
-	// State events use metadata fields (no text parsing).
-	// OPEN events are decoded from the same raw message (infrequent).
-	p.OnStructuredEvent(func(events []any) error {
-		for _, event := range events {
-			se, ok := event.(*rpc.StructuredEvent)
-			if !ok {
-				continue
-			}
-			rs.handleStructuredEvent(se)
-		}
-		return nil
-	})
+	p.OnStructuredEvent(host.handleStructuredEvents)
 
 	// Register text event handler for fork-mode delivery (fallback).
-	// Only a lightweight parse runs here (type + msgID + peerAddr); expensive
-	// parsing and withdrawal map updates are deferred to per-source-peer workers.
-	p.OnEvent(func(eventStr string) error {
-		if matched, err := rs.sealCleanup(eventStr); matched {
-			return err
-		}
-		rs.dispatchText(eventStr)
-		return nil
+	p.OnEvent(host.handleTextEvent)
+
+	// Register instance-scoped command handler: responds to "show bgp rs" and its declared pipes.
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		return host.handleCommandWithPipes(instance, command, pipes)
 	})
 
-	// Register command handler: responds to "show bgp rs" and its declared pipes.
-	p.OnExecuteCommand(func(_, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
-		return rs.handleCommandWithPipes(command, pipes)
-	})
-
-	// Register the config transaction for YANG-delivered worker-queue-size.
-	// OnConfigure fires during Stage 2 of p.Run(), before events arrive (Stage 4+),
-	// with the roots Registration.WantsConfig declares below. That declaration
-	// also makes bgp-rs a participant in every bgp reload, so the verify/apply
-	// pair is what lets a committed edit reach the pool: with OnConfigure alone
-	// the SDK refuses the reload at config-verify (sdk_callbacks.go).
-	// The env var takes precedence over the leaf at boot and on reload.
-	queueSizeTx := newQueueSizeConfigTx(rs.workers, env.Get("ze.bgp.route-server.worker-queue-size") != "")
+	// Register the config transaction for YANG-delivered worker-queue-size and
+	// RFC 7947 Section 2.2.2.1 import as-path-prepend checks across default and
+	// named network instances.
+	queueSizeTx := newHostQueueSizeConfigTx(host, env.Get("ze.bgp.route-server.worker-queue-size") != "")
 	queueSizeTx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		if !initialized {
 			initialized = true
 			issues = issuequeue.Start(p)
-			rs.issues = issues
-			rs.workers.mu.Lock()
-			rs.workers.cfg.issues = issues
-			rs.workers.mu.Unlock()
+			host.start(issues)
 			// A forked plugin, or one beside a forked bgp-rib, reads the RIB's
 			// FlowSpec lookup through the command its flowspec-gate names.
-			releaseGateDispatch = ribevents.RegisterGateDispatch(rs.dispatchCommand)
+			releaseGateDispatch = ribevents.RegisterGateDispatch(defaultRS.dispatchCommand)
 		}
 		return queueSizeTx.Configure(sections)
 	})
 
-	// Event subscriptions come from Stage 1 Receives (rsBusReceives in
-	// register.go), activated atomically at Stage 5 before SignalAPIReady.
-	//
-	// Subscribe to received-direction only for UPDATE events. Subscribing to
-	// "both" (the default) creates a circular deadlock: ForwardUpdate sends
-	// UPDATEs to peers → onMessageSent fires → tries to deliver sent-event
-	// to RS via MuxConn → blocks on callMu → request handler blocks →
-	// forward worker blocks → workCh fills → OnEvent blocks → deadlock.
-	//
-	// OPEN subscription uses "direction received" to capture the remote peer's
-	// capabilities only. Without direction filtering, the engine also delivers
-	// the locally-sent OPEN which may contain different families — handleOpen
-	// overwrites Families each time, so the last OPEN wins. If the sent OPEN
-	// arrives last, the peer's families are wrong and selectForwardTargets
-	// excludes it from forwarding.
-	//
-	// Request text encoding — strings.Fields parsing instead of json.Unmarshal.
-	// Envelope wraps non-BGP events (retention, ribevents) so dispatchText tells
-	// them from the BGP text events.
 	p.SetEncoding("text")
 	p.SetEnvelope(true)
 
@@ -661,9 +581,12 @@ func (rs *routeServer) releaseCache(msgID uint64) {
 		rs.releaseCachedHook([]uint64{msgID})
 		return
 	}
+	if rs.plugin == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), forwardCachedTimeout)
 	defer cancel()
-	err := rs.plugin.ReleaseCached(ctx, []uint64{msgID})
+	err := rs.plugin.ReleaseCachedInInstance(ctx, rs.networkInstance, []uint64{msgID})
 	if err != nil {
 		rs.logEngineCallFailure("release-cached failed", err, "msgID", msgID)
 	}
@@ -674,7 +597,10 @@ func (rs *routeServer) dispatchCommand(ctx context.Context, command string, args
 	if rs.dispatchCommandHook != nil {
 		return rs.dispatchCommandHook(command, args, "")
 	}
-	return rs.plugin.DispatchCommandArgs(ctx, command, args, "")
+	if rs.plugin == nil {
+		return "", nil, errors.New("route-server plugin not connected")
+	}
+	return rs.plugin.DispatchCommandArgsInInstance(ctx, rs.networkInstance, command, args, "")
 }
 
 // relayReplayRoutes relays one page of peer-up replay routes, or one
@@ -709,7 +635,7 @@ func (rs *routeServer) peerDestinationAction(ctx context.Context, target rpc.For
 	}
 	defer finish()
 	var text textbuf.Buffer
-	_, _, err := rs.plugin.DispatchDestinationCommand(output, rpc.DispatchCommandInput{Command: text.Str("request peer ").Str(target.Destination).Byte(' ').Str(action).String(), DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
+	_, _, err := rs.plugin.DispatchDestinationCommand(output, rpc.DispatchCommandInput{NetworkInstance: rs.networkInstance, Command: text.Str("request peer ").Str(target.Destination).Byte(' ').Str(action).String(), DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
 	rs.rememberUnknownOutput([]rpc.ForwardTarget{target}, err)
 	return err
 }
@@ -720,7 +646,7 @@ func (rs *routeServer) peerReadAction(key workerKey, action string) {
 	ctx, cancel := context.WithTimeout(context.Background(), forwardCachedTimeout)
 	defer cancel()
 	var text textbuf.Buffer
-	input := rpc.DispatchCommandInput{Command: text.Str("request peer ").Str(key.address.String()).Byte(' ').Str(action).String(), PeerOwner: key.owner, ConnectionID: key.connectionID}
+	input := rpc.DispatchCommandInput{NetworkInstance: rs.networkInstance, Command: text.Str("request peer ").Str(key.address.String()).Byte(' ').Str(action).String(), PeerOwner: key.owner, ConnectionID: key.connectionID}
 	_, _, err := rs.plugin.DispatchPeerCommand(ctx, input)
 	if err != nil {
 		rs.logEngineCallFailure("physical peer read control failed", err, "peer-owner", key.owner, "connection-id", key.connectionID, "action", action)
@@ -1284,7 +1210,7 @@ func routeServerRegistration() *sdk.Registration {
 		// here, so both bgp (worker-queue-size and rs-client peers) and policy
 		// (modify definitions checked against rs-client import chains) are
 		// listed for both internal and forked runs.
-		WantsConfig: []string{configRootBGP, policy.RootName},
+		WantsConfig: []string{configRootBGP, instanceRootBGP, policy.RootName},
 		Commands:    commandDecls(),
 		Pipes:       pipeDecls(),
 		// The same declarations register.go makes (rsFilterDecls,

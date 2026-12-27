@@ -14,6 +14,7 @@ package filter_irr
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -21,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -228,10 +230,10 @@ func checkIRRConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic
 	if tree == nil {
 		return nil
 	}
-	if tree.GetContainer(configRootBGP) == nil {
+	if tree.GetContainer(configRootBGP) == nil && tree.GetContainer(ni.ConfigRoot) == nil {
 		return nil
 	}
-	bgpSubtree, err := irrBGPSubtreeFromTree(tree)
+	subtrees, err := irrBGPSubtreesFromTree(tree)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("bgp-filter-irr: could not inspect IRR peer configuration because the bgp configuration could not be read: ").Err(err).Byte('.')
@@ -242,13 +244,14 @@ func checkIRRConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic
 			Fix:      fixConfigValidate,
 		}}
 	}
-	if bgpSubtree == nil {
-		return nil
+	var findings []rpc.DoctorCheckDiagnostic
+	for _, sub := range subtrees {
+		findings = append(findings, irrConfigFindings(sub)...)
 	}
-	return irrConfigFindings(bgpSubtree)
+	return findings
 }
 
-func irrBGPSubtreeFromTree(tree *config.Tree) (map[string]any, error) {
+func irrBGPSubtreesFromTree(tree *config.Tree) ([]map[string]any, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return nil, err
@@ -256,21 +259,41 @@ func irrBGPSubtreeFromTree(tree *config.Tree) (map[string]any, error) {
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
 
-	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
+	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP, instanceRootBGP})
 	if err != nil {
 		return nil, err
 	}
+	var out []map[string]any
+	instMaps := make(map[string]map[string]any)
 	for _, section := range sections {
-		if section.Root != configRootBGP {
-			continue
+		switch section.Root {
+		case configRootBGP:
+			bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
+			if !ok {
+				return nil, errFilterIrrInvalidBgpConfigJson
+			}
+			out = append(out, bgpSubtree)
+		case instanceRootBGP:
+			bgpSubtree, present, parseErr := parseInstanceBGPSection(section)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			if present {
+				instMaps[normalizeNetworkInstance(section.NetworkInstance)] = bgpSubtree
+			}
 		}
-		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
-		if !ok {
-			return nil, errFilterIrrInvalidBgpConfigJson
-		}
-		return bgpSubtree, nil
 	}
-	return map[string]any{}, nil
+	if len(instMaps) > 0 {
+		names := make([]string, 0, len(instMaps))
+		for name := range instMaps {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			out = append(out, instMaps[name])
+		}
+	}
+	return out, nil
 }
 
 // irrConfigFindings evaluates AC-34 (invalid session irr as-set) and AC-36
@@ -324,57 +347,68 @@ func (plug *irrPlugin) answerDoctorCheck(name string) ([]sdk.DoctorCheckDiagnost
 		findings = append(findings, behind)
 	}
 	findings = append(findings, plug.listMissingFindings()...)
-	if full, ok := plug.readmitFullFinding(); ok {
-		findings = append(findings, full)
-	}
-	if full, ok := plug.membersFullFinding(); ok {
-		findings = append(findings, full)
-	}
+	findings = append(findings, plug.readmitFullFindings()...)
+	findings = append(findings, plug.membersFullFindings()...)
 	return findings, nil
 }
 
 // judgedList is one list the filter judges routes by, and who enforces it.
 type judgedList struct {
-	policy irrPolicy
-	state  *datasetState // never nil: an opted-out policy has no list
-	asn    uint32        // zero for a listen range, whose members each have their own
-	peers  []string      // the sessions by name, empty for a listen range
+	networkInstance string
+	policy          irrPolicy
+	state           *datasetState // never nil: an opted-out policy has no list
+	asn             uint32        // zero for a listen range, whose members each have their own
+	peers           []string      // the sessions by name, empty for a listen range
 	// listenRange names the group whose list this is while the filter follows no
 	// member of it, and is empty for the list of a row of `show bgp irr`.
 	listenRange string
 }
 
 // judgedListsLocked answers the list behind each row of `show bgp irr`, in its
-// order, then each AS-SET a listen range names while the filter follows no member
-// of it. A row is about sessions, so such a list has none, and doctor is where an
-// operator sees that it is missing or cannot be read before a member connects.
-// The caller MUST hold plug.mu, and MUST NOT use an answer after releasing it.
+// order across every active routing instance, then each AS-SET a listen range
+// names while the filter follows no member of it. A row is about sessions, so
+// such a list has none, and doctor is where an operator sees that it is missing
+// or cannot be read before a member connects. The caller MUST hold plug.mu, and
+// MUST NOT use an answer after releasing it.
 func (plug *irrPlugin) judgedListsLocked() []judgedList {
 	var lists []judgedList
-	rows := plug.policyRowsLocked()
-	for i := range rows {
-		row := &rows[i]
-		if row.state != nil {
-			lists = append(lists, judgedList{policy: row.policy, state: row.state, asn: row.asn, peers: row.peers})
+	for _, st := range plug.allInstancesLocked() {
+		rows := plug.policyRowsForLocked(st)
+		for i := range rows {
+			row := &rows[i]
+			if row.state != nil {
+				lists = append(lists, judgedList{
+					networkInstance: st.name,
+					policy:          row.policy,
+					state:           row.state,
+					asn:             row.asn,
+					peers:           row.peers,
+				})
+			}
 		}
-	}
-	if plug.config == nil {
-		return lists
-	}
-	followed := make(map[string]struct{}, len(plug.config.Groups))
-	for member := range plug.members {
-		followed[member.group] = struct{}{}
-	}
-	for i := range plug.config.Groups {
-		group := &plug.config.Groups[i]
-		if _, hasRow := followed[group.Name]; hasRow {
+		if st.config == nil {
 			continue
 		}
-		for _, policy := range group.Policies {
-			if policy.asSet == "" {
-				continue // a member's AS number chooses the set, or the range opted out
+		followed := make(map[string]struct{}, len(st.config.Groups))
+		for member := range st.members {
+			followed[member.group] = struct{}{}
+		}
+		for i := range st.config.Groups {
+			group := &st.config.Groups[i]
+			if _, hasRow := followed[group.Name]; hasRow {
+				continue
 			}
-			lists = append(lists, judgedList{policy: policy, state: plug.stateOfLocked(policy, 0), listenRange: group.Name})
+			for _, policy := range group.Policies {
+				if policy.asSet == "" {
+					continue // a member's AS number chooses the set, or the range opted out
+				}
+				lists = append(lists, judgedList{
+					networkInstance: st.name,
+					policy:          policy,
+					state:           plug.stateOfLocked(policy, 0),
+					listenRange:     group.Name,
+				})
+			}
 		}
 	}
 	return lists
@@ -386,6 +420,7 @@ func (l *judgedList) describe(b *textbuf.Buffer) {
 	b.Str("bgp-filter-irr: ")
 	if l.listenRange != "" {
 		b.Str(l.state.asSet).Str(" (every member of listen range ").Str(l.listenRange).Byte(')')
+		b.Str(formatInstanceLabel(l.networkInstance))
 		return
 	}
 	b.Str("AS").Uint32(l.asn)
@@ -395,6 +430,7 @@ func (l *judgedList) describe(b *textbuf.Buffer) {
 	b.Str(" (")
 	writePeerNames(b, l.peers)
 	b.Byte(')')
+	b.Str(formatInstanceLabel(l.networkInstance))
 }
 
 // unreadableFindings is one finding per list whose stored value the reader could
@@ -476,47 +512,56 @@ func (plug *irrPlugin) listMissingFindings() []sdk.DoctorCheckDiagnostic {
 	return out
 }
 
-// readmitFullFinding reports when the re-admission tracker reached
-// heldPrefixMax and cannot record further rejected prefixes (AC-43).
-func (plug *irrPlugin) readmitFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
-	if plug.readmit == nil {
-		return sdk.DoctorCheckDiagnostic{}, false
+// readmitFullFindings reports each routing instance whose re-admission tracker
+// reached heldPrefixMax and cannot record further rejected prefixes (AC-43).
+func (plug *irrPlugin) readmitFullFindings() []sdk.DoctorCheckDiagnostic {
+	var out []sdk.DoctorCheckDiagnostic
+	for _, st := range plug.allInstancesSnapshot() {
+		if st.readmit == nil {
+			continue
+		}
+		full, held := st.readmit.fullState()
+		if !full {
+			continue
+		}
+		var tb textbuf.Buffer
+		tb.Str("bgp-filter-irr: re-admission tracker").Str(formatInstanceLabel(st.name)).
+			Str(" is full (holding ").Int(int64(held)).
+			Str(" of ").Int(heldPrefixMax).
+			Str(" rejected prefixes), so newly rejected prefixes cannot be tracked for automatic ROUTE-REFRESH re-admission.")
+		out = append(out, sdk.DoctorCheckDiagnostic{
+			Code:     codeIRRReadmitFull,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  tb.String(),
+			Fix:      fixShowBGPIRR,
+		})
 	}
-	full, held := plug.readmit.fullState()
-	if !full {
-		return sdk.DoctorCheckDiagnostic{}, false
-	}
-	var tb textbuf.Buffer
-	tb.Str("bgp-filter-irr: re-admission tracker is full (holding ").Int(int64(held)).
-		Str(" of ").Int(heldPrefixMax).
-		Str(" rejected prefixes), so newly rejected prefixes cannot be tracked for automatic ROUTE-REFRESH re-admission.")
-	return sdk.DoctorCheckDiagnostic{
-		Code:     codeIRRReadmitFull,
-		Severity: string(diagnostic.SeverityWarning),
-		Message:  tb.String(),
-		Fix:      fixShowBGPIRR,
-	}, true
+	return out
 }
 
-// membersFullFinding reports that the filter follows memberMax members of listen
-// ranges and refused others. It is an error, as a missing list is: every route of
-// a refused member is rejected, and nothing of it is held.
-func (plug *irrPlugin) membersFullFinding() (sdk.DoctorCheckDiagnostic, bool) {
-	refused := plug.memberRefused.Load()
-	if refused == 0 {
-		return sdk.DoctorCheckDiagnostic{}, false
+// membersFullFindings reports each routing instance where the filter follows
+// memberMax members of listen ranges and refused others.
+func (plug *irrPlugin) membersFullFindings() []sdk.DoctorCheckDiagnostic {
+	var out []sdk.DoctorCheckDiagnostic
+	for _, st := range plug.allInstancesSnapshot() {
+		refused := st.memberRefused.Load()
+		if refused == 0 {
+			continue
+		}
+		var tb textbuf.Buffer
+		tb.Str("bgp-filter-irr: it follows ").Int(memberMax).
+			Str(" members of listen ranges").Str(formatInstanceLabel(st.name)).
+			Str(", the most it can, and refused ").Uint(refused).
+			Str(" since it last had room. A refused member waits, and one whose session is already up has every route rejected. ").
+			Str("A place is free again once a member has no session and ze has not asked about it for 10 minutes.")
+		out = append(out, sdk.DoctorCheckDiagnostic{
+			Code:     codeIRRMembersFull,
+			Severity: string(diagnostic.SeverityError),
+			Message:  tb.String(),
+			Fix:      fixShowBGPIRR,
+		})
 	}
-	var tb textbuf.Buffer
-	tb.Str("bgp-filter-irr: it follows ").Int(memberMax).
-		Str(" members of listen ranges, the most it can, and refused ").Uint(refused).
-		Str(" since it last had room. A refused member waits, and one whose session is already up has every route rejected. ").
-		Str("A place is free again once a member has no session and ze has not asked about it for 10 minutes.")
-	return sdk.DoctorCheckDiagnostic{
-		Code:     codeIRRMembersFull,
-		Severity: string(diagnostic.SeverityError),
-		Message:  tb.String(),
-		Fix:      fixShowBGPIRR,
-	}, true
+	return out
 }
 
 // behindFinding compares the generation the irr plugin last raised with the

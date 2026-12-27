@@ -66,6 +66,7 @@ import (
 	pluginprocess "github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/parse"
 	"github.com/ze-software/ze/internal/core/selector"
 
@@ -1288,7 +1289,22 @@ func parseLabelStack(args []string) ([]uint32, int, error) {
 	return labels, consumed, nil
 }
 
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	inst := ctx.Instance
+	if inst == "" {
+		inst = ctx.NetworkInstance
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
 func init() {
+	command.RegisterInstanceCommand("send bgp update")
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-update", Handler: handleUpdate, RequiresSelector: true, AcceptsDestinationSession: true},
 	)
@@ -1415,12 +1431,28 @@ func handleUpdateText(ctx *plugindispatch.CommandContext, args []string) (*plugi
 	}
 
 	// Handle EOR markers (RFC 4724)
+	inst := effectiveInstance(ctx)
 	peerSelector := ctx.PeerSelector()
 	sel := selector.ParseDefault(peerSelector)
 	var eorSent int
-	announceEOR := bgpReactor.AnnounceEOR
-	if replayEORFromMeta(ctx.Meta) {
-		announceEOR = bgpReactor.AnnounceReplayEOR
+	announceEOR := func(sel *selector.Selector, afi uint16, safi uint8, sender plugin.Sender) error {
+		if inst != "" {
+			if replayEORFromMeta(ctx.Meta) {
+				if ir, ok := bgpReactor.(interface {
+					AnnounceReplayEORInInstance(string, *selector.Selector, uint16, uint8, plugin.Sender) error
+				}); ok {
+					return ir.AnnounceReplayEORInInstance(inst, sel, afi, safi, sender)
+				}
+			} else if ir, ok := bgpReactor.(interface {
+				AnnounceEORInInstance(string, *selector.Selector, uint16, uint8, plugin.Sender) error
+			}); ok {
+				return ir.AnnounceEORInInstance(inst, sel, afi, safi, sender)
+			}
+		}
+		if replayEORFromMeta(ctx.Meta) {
+			return bgpReactor.AnnounceReplayEOR(sel, afi, safi, sender)
+		}
+		return bgpReactor.AnnounceEOR(sel, afi, safi, sender)
 	}
 	for _, fam := range result.EORFamilies {
 		if err := announceEOR(sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender); err != nil {
@@ -1473,7 +1505,7 @@ func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NL
 	var announced, withdrawn int
 	var warnings []string
 	var admissions []rpc.RouteAdmission
-	originCtx := ctx.OriginContext()
+	originCtx := command.ContextWithInstance(ctx.OriginContext(), effectiveInstance(ctx))
 
 	// RFC 9494: the LLGR readvertise producer stamps meta["stale"] on the
 	// UpdateRoute RPC; carry it onto the announce batch so AnnounceNLRIBatch runs
@@ -1601,12 +1633,23 @@ func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NL
 	// A route for a family no selected peer is configured for can reach no
 	// session, so the command is refused before any of its routes is sent,
 	// rather than queued for a down session that can never negotiate it.
+	inst := effectiveInstance(ctx)
 	for _, group := range groups {
 		if len(group.Announce) == 0 {
 			continue
 		}
-		if err := bgpReactor.SelectedPeersCarry(sel, uint16(group.Family.AFI), uint8(group.Family.SAFI), ctx.Sender); err != nil {
-			return updateRouteAdmissionFailure(err)
+		var carryErr error
+		if inst == "" {
+			carryErr = bgpReactor.SelectedPeersCarry(sel, uint16(group.Family.AFI), uint8(group.Family.SAFI), ctx.Sender)
+		} else if ir, ok := bgpReactor.(interface {
+			SelectedPeersCarryInInstance(string, *selector.Selector, uint16, uint8, plugin.Sender) error
+		}); ok {
+			carryErr = ir.SelectedPeersCarryInInstance(inst, sel, uint16(group.Family.AFI), uint8(group.Family.SAFI), ctx.Sender)
+		} else {
+			carryErr = bgpReactor.SelectedPeersCarry(sel, uint16(group.Family.AFI), uint8(group.Family.SAFI), ctx.Sender)
+		}
+		if carryErr != nil {
+			return updateRouteAdmissionFailure(carryErr)
 		}
 	}
 

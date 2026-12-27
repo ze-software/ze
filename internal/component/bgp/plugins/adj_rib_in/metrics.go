@@ -12,12 +12,21 @@ import (
 )
 
 const (
-	metricRoutesFiltered = "ze_adjribin_routes_filtered"
-	metricNLRIKeyErrors  = "ze_adjribin_nlri_key_errors_total"
-	metricLabelPeer      = "peer"
-	metricLabelFamily    = "family"
-	metricLabelOperation = "operation"
+	metricRoutesFiltered       = "ze_adjribin_routes_filtered"
+	metricNLRIKeyErrors        = "ze_adjribin_nlri_key_errors_total"
+	metricLabelPeer            = "peer"
+	metricLabelFamily          = "family"
+	metricLabelOperation       = "operation"
+	metricLabelNetworkInstance = "network_instance"
+	metricDefaultInstance      = "default"
 )
+
+func metricNetworkInstanceLabel(instance string) string {
+	if instance == "" {
+		return metricDefaultInstance
+	}
+	return instance
+}
 
 type adjRIBInMetrics struct {
 	routesFiltered metrics.GaugeVec
@@ -35,29 +44,29 @@ func SetMetricsRegistry(reg metrics.Registry) {
 		return
 	}
 	metricsPtr.Store(&adjRIBInMetrics{
-		routesFiltered: reg.GaugeVec(metricRoutesFiltered, "Import-filtered Adj-RIB-In route count per peer.", []string{metricLabelPeer}),
+		routesFiltered: reg.GaugeVec(metricRoutesFiltered, "Import-filtered Adj-RIB-In route count per peer.", []string{metricLabelPeer, metricLabelNetworkInstance}),
 		nlriKeyErrors: reg.CounterVec(
 			metricNLRIKeyErrors,
 			"Complex-family NLRIs whose Adj-RIB-In storage key could not be derived.",
-			[]string{metricLabelPeer, metricLabelFamily, metricLabelOperation},
+			[]string{metricLabelPeer, metricLabelFamily, metricLabelOperation, metricLabelNetworkInstance},
 		),
 	})
 }
 
-func incNLRIKeyErrorMetric(peer netip.Addr, fam family.Family, operation string) {
+func incNLRIKeyErrorMetricInInstance(instance string, peer netip.Addr, fam family.Family, operation string) {
 	m := metricsPtr.Load()
 	if m == nil {
 		return
 	}
-	m.nlriKeyErrors.With(peer.String(), fam.String(), operation).Inc()
+	m.nlriKeyErrors.With(peer.String(), fam.String(), operation, metricNetworkInstanceLabel(instance)).Inc()
 }
 
-func setFilteredRoutesMetric(peer netip.Addr, count int) {
+func setFilteredRoutesMetricInInstance(instance string, peer netip.Addr, count int) {
 	m := metricsPtr.Load()
 	if m == nil {
 		return
 	}
-	m.routesFiltered.With(peer.String()).Set(float64(count))
+	m.routesFiltered.With(peer.String(), metricNetworkInstanceLabel(instance)).Set(float64(count))
 }
 
 // adjustFilteredCountLocked updates the per-peer import-filtered route count
@@ -75,7 +84,7 @@ func (r *AdjRIBInManager) adjustFilteredCountLocked(addr netip.Addr, delta int) 
 	} else {
 		r.filteredByPeer[addr] = next
 	}
-	setFilteredRoutesMetric(addr, next)
+	setFilteredRoutesMetricInInstance(r.networkInstance, addr, next)
 }
 
 // putInstalledRouteLocked inserts or replaces an installed Adj-RIB-In entry

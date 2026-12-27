@@ -119,6 +119,8 @@ var gatedConfigRoots = map[string][]string{
 	"l2tp":                     {"l2tp-auth-local", "l2tp-auth-radius", "l2tp-pool", "l2tp-shaper"},
 	"ldp":                      {"ldp"},
 	"mrt":                      {"mrt"},
+	"network/instance/*/isis":  {"isis"},
+	"network/instance/*/ospf":  {"ospf"},
 	"ospf":                     {"ospf"},
 	"policy/as-path-length":    {"bgp-filter-aspath-length"},
 	"policy/as-path-list":      {"bgp-filter-aspath"},
@@ -140,3 +142,9 @@ var gatedConfigRoots = map[string][]string{
 var gatedDataPlaneWriters = map[string]string{
 	"vpp": "fib-vpp",
 }
+
+// gatedAddedNodes maps every config data node that a gated YANG module adds
+// to another module's tree via augment (exact slash-joined schema path,
+// list keys and choice/case wrappers omitted) to the minimal build-tag sets
+// missing when the target path is compiled in without the augmenting module.
+var gatedAddedNodes = map[string][][]string{}

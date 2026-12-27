@@ -82,7 +82,7 @@ func RunRouteRefreshPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRootBGP, instanceRootBGP},
 	})
 	if err != nil {
 		logger().Error("route-refresh plugin failed", "error", err)

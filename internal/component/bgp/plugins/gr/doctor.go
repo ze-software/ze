@@ -143,9 +143,6 @@ func checkGRCapabilityConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckD
 	if tree == nil {
 		return nil
 	}
-	if tree.GetContainer(configRootBGP) == nil {
-		return nil
-	}
 	issues, err := grCapabilityIssuesFromTree(tree, !ctx.DaemonConfig)
 	if err != nil {
 		return []rpc.DoctorCheckDiagnostic{{
@@ -178,21 +175,21 @@ func grCapabilityIssuesFromTree(tree *config.Tree, omittedFamilies bool) ([]stri
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
 
-	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
-	if err != nil {
-		return nil, err
-	}
-	for _, section := range sections {
-		if section.Root != configRootBGP {
+	var issues []string
+	for _, block := range config.BGPBlocks(clone) {
+		if block.Tree == nil {
 			continue
 		}
-		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
-		if !ok {
-			return nil, errGRInvalidBGPConfigJSON
+		bgpSubtree := block.Tree.ToPluginMap()
+		prefix := ""
+		if block.Instance != "" {
+			prefix = "network instance " + block.Instance + " "
 		}
-		return walkGRCapabilityIssues(bgpSubtree, omittedFamilies), nil
+		for _, issue := range walkGRCapabilityIssues(bgpSubtree, omittedFamilies) {
+			issues = append(issues, prefix+issue)
+		}
 	}
-	return nil, nil
+	return issues, nil
 }
 
 // grCapabilityIssues returns every clamp, truncation and omission of bgpSubtree.

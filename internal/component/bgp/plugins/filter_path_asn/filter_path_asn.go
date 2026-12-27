@@ -30,12 +30,20 @@
 package filter_path_asn
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net"
+	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -53,12 +61,21 @@ const (
 )
 
 // rejectASNConfig is one installed config: the reject-asn lists keyed by the
-// list name an operator wrote, and the attachment counts of the same delivery.
-// They live in one value so a reader that loaded the lists reads the counts
-// of the same config, never the counts of the next one.
+// list name an operator wrote, the combined attachment counts across all
+// network instances, and per-instance attachment counts keyed by canonical
+// network instance ("" for default, VRF name for named instances).
 type rejectASNConfig struct {
-	lists       map[string]*rejectList
-	attachments map[string]attachment
+	lists               map[string]*rejectList
+	attachments         map[string]attachment
+	instanceAttachments map[string]map[string]attachment
+}
+
+// rejectASNParseBase holds the raw delivered policy and per-instance BGP maps
+// outside rejectASNConfig so sdk.ConfigTx's reflect.DeepEqual compares only
+// parsed lists and attachment counts (edits outside reject-asn stay no-ops).
+type rejectASNParseBase struct {
+	policyCfg     map[string]any
+	bgpByInstance map[string]map[string]any
 }
 
 // installedRejectASN holds the installed config. It is replaced whole by
@@ -88,7 +105,7 @@ func runFilterPathASN(conn net.Conn) int {
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
 		Commands:    commandDecls(),
-		WantsConfig: []string{configRootBGP, policy.RootName},
+		WantsConfig: []string{configRootBGP, instanceRootBGP, policy.RootName},
 	}); err != nil {
 		logger().Error("filter-path-asn plugin failed", "error", err)
 		return 1
@@ -102,20 +119,167 @@ func runFilterPathASN(conn net.Conn) int {
 // back. A delivery that does not parse is refused, so a config an operator
 // believes is filtering never reaches a session half-applied.
 func newRejectASNConfigTx() *sdk.ConfigTx[*rejectASNConfig] {
-	parse := policy.SectionsParser("filter-path-asn", errInvalidBGPConfigJSON, configRootBGP, parseRejectASNConfig)
-	return sdk.NewConfigTx[*rejectASNConfig](nil, parse, installRejectASN)
+	var (
+		mu      sync.Mutex
+		current *rejectASNParseBase
+		pending *rejectASNParseBase
+	)
+	parse := func(sections []sdk.ConfigSection) (*rejectASNConfig, bool, error) {
+		mu.Lock()
+		base := current
+		mu.Unlock()
+		cfg, nextBase, present, err := parseRejectASNSectionsWithBase(base, sections)
+		if err != nil {
+			return nil, false, err
+		}
+		if present {
+			mu.Lock()
+			pending = nextBase
+			mu.Unlock()
+		}
+		return cfg, present, nil
+	}
+	install := func(cfg *rejectASNConfig) error {
+		if err := installRejectASN(cfg); err != nil {
+			return err
+		}
+		mu.Lock()
+		if cfg == nil {
+			current = nil
+		} else if pending != nil {
+			current = pending
+		}
+		mu.Unlock()
+		return nil
+	}
+	return sdk.NewConfigTx[*rejectASNConfig](nil, parse, install)
 }
 
-// parseRejectASNConfig reads the lists from the policy root and, only when
-// they parse, the attachment counts from the bgp root, so
+func parseRejectASNSectionsWithBase(base *rejectASNParseBase, sections []sdk.ConfigSection) (*rejectASNConfig, *rejectASNParseBase, bool, error) {
+	var policyCfg map[string]any
+	bgpByInstance := make(map[string]map[string]any)
+	if base != nil {
+		policyCfg = base.policyCfg
+		maps.Copy(bgpByInstance, base.bgpByInstance)
+	}
+	present := false
+
+	for _, section := range sections {
+		switch section.Root {
+		case policy.RootName:
+			var tree map[string]any
+			if err := json.Unmarshal([]byte(section.Data), &tree); err != nil {
+				return nil, nil, false, errInvalidBGPConfigJSON
+			}
+			if inner, ok := tree[policy.RootName].(map[string]any); ok {
+				policyCfg = inner
+			} else {
+				policyCfg = tree
+			}
+			present = true
+		case configRootBGP:
+			subtree, ok := configjson.ParseBGPSubtree(section.Data)
+			if !ok {
+				return nil, nil, false, errInvalidBGPConfigJSON
+			}
+			bgpByInstance[""] = subtree
+			present = true
+		case instanceRootBGP:
+			subtree, inst, err := parseInstanceBGPSection(section)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			if len(subtree) > 0 {
+				bgpByInstance[inst] = subtree
+			} else {
+				delete(bgpByInstance, inst)
+			}
+			present = true
+		}
+	}
+	if !present {
+		return nil, nil, false, nil
+	}
+	cfg, err := parseRejectASNConfigByInstance(policyCfg, bgpByInstance)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("filter-path-asn: %w", err)
+	}
+	nextBase := &rejectASNParseBase{
+		policyCfg:     policyCfg,
+		bgpByInstance: bgpByInstance,
+	}
+	return cfg, nextBase, true, nil
+}
+
+func parseInstanceBGPSection(section sdk.ConfigSection) (map[string]any, string, error) {
+	if section.NetworkInstance == "" {
+		return nil, "", errors.New("filter-path-asn: network instance bgp section: missing network-instance name")
+	}
+	if section.NetworkInstance == ni.DefaultName {
+		return nil, "", fmt.Errorf("filter-path-asn: network instance %s bgp section: default instance belongs at top-level bgp", section.NetworkInstance)
+	}
+	inst, err := rpc.NormalizeWireNetworkInstance(section.NetworkInstance)
+	if err != nil {
+		return nil, "", fmt.Errorf("filter-path-asn: %w", err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &root); err != nil {
+		return nil, inst, errInvalidBGPConfigJSON
+	}
+	if root == nil {
+		return nil, inst, errInvalidBGPConfigJSON
+	}
+	if len(root) == 0 {
+		return nil, inst, nil
+	}
+	networkMap := configvalue.Section(ni.ConfigRoot, root)
+	if networkMap == nil {
+		return nil, inst, fmt.Errorf("filter-path-asn: network instance %s bgp section: missing %s container", inst, ni.ConfigRoot)
+	}
+	entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+	if len(entries) == 0 {
+		return nil, inst, nil
+	}
+	if len(entries) > 1 {
+		return nil, inst, fmt.Errorf("filter-path-asn: network instance %s bgp section: holds %d instances, want 1", inst, len(entries))
+	}
+	if entries[0].Key != inst {
+		return nil, inst, fmt.Errorf("filter-path-asn: network instance %s bgp section: holds instance %q", inst, entries[0].Key)
+	}
+	rawBGP, present := entries[0].Fields[configRootBGP]
+	// refuse-by-default: guards parseRejectASNSectionsWithBase -- an instance entry with no bgp container removes that instance's reject-asn attachments
+	if !present {
+		return nil, inst, nil
+	}
+	subtree, ok := rawBGP.(map[string]any)
+	if !ok {
+		return nil, inst, fmt.Errorf("filter-path-asn: network instance %s bgp section: bgp value holds %T, not an object", inst, rawBGP)
+	}
+	return subtree, inst, nil
+}
+
+// parseRejectASNConfigByInstance reads the lists from the policy root and, only
+// when they parse, the attachment counts from each bgp root, so
 // `show bgp reject-asn` can never report a peer count against a set of lists
 // the plugin refused.
-func parseRejectASNConfig(policyCfg, bgpCfg map[string]any) (*rejectASNConfig, error) {
+func parseRejectASNConfigByInstance(policyCfg map[string]any, bgpByInstance map[string]map[string]any) (*rejectASNConfig, error) {
 	lists, err := parseRejectASNLists(policyCfg)
 	if err != nil {
 		return nil, err
 	}
-	return &rejectASNConfig{lists: lists, attachments: countAttachments(policyCfg, bgpCfg)}, nil
+	total := make(map[string]attachment)
+	perInstance := make(map[string]map[string]attachment, len(bgpByInstance))
+	for inst, bgpCfg := range bgpByInstance {
+		counts := countAttachments(policyCfg, bgpCfg)
+		perInstance[inst] = counts
+		for name, c := range counts {
+			entry := total[name]
+			entry.importPeers += c.importPeers
+			entry.exportPeers += c.exportPeers
+			total[name] = entry
+		}
+	}
+	return &rejectASNConfig{lists: lists, attachments: total, instanceAttachments: perInstance}, nil
 }
 
 // installRejectASN makes cfg what every later show reads.

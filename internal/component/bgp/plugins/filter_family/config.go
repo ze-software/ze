@@ -30,28 +30,74 @@ type familyFilter struct {
 // chainFilterRef records one explicit family-filter reference found in a BGP
 // import or export filter chain, used by the runtime missing-instance check.
 type chainFilterRef struct {
-	filter string
-	scope  string
+	networkInstance string
+	filter          string
+	scope           string
 }
 
 // familyConfigState holds the parsed family-filter instances and the explicit
-// family-filter chain references for one config version.
+// family-filter chain references for one config version, both combined and
+// keyed per network instance ("" for default, VRF name for named instances).
 type familyConfigState struct {
-	instances map[string]*familyFilter
-	chainRefs []chainFilterRef
+	instances    map[string]*familyFilter
+	chainRefs    []chainFilterRef
+	instanceRefs map[string][]chainFilterRef
 }
 
-// parseFamilyConfigState parses policy/family-filter instances, enforces the
-// import-only tear-down rule, and collects explicit family-filter chain refs.
-func parseFamilyConfigState(policyCfg, bgpCfg map[string]any) (familyConfigState, error) {
-	instances, err := parseFamilyFilters(policyCfg, bgpCfg)
-	if err != nil {
-		return familyConfigState{}, err
+// parseFamilyConfigStateByInstance parses policy/family-filter instances,
+// enforces the import-only tear-down rule, and collects explicit family-filter
+// chain refs per network instance.
+func parseFamilyConfigStateByInstance(policyCfg map[string]any, bgpByInstance map[string]map[string]any) (familyConfigState, error) {
+	instances := make(map[string]*familyFilter)
+
+	ffBlock, _ := policyCfg["family-filter"].(map[string]any)
+	for name, v := range ffBlock {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		instance, err := parseFamilyFilter(name, m)
+		if err != nil {
+			return familyConfigState{}, err
+		}
+		instances[name] = instance
 	}
+
+	sortedInstances := make([]string, 0, len(bgpByInstance))
+	for inst := range bgpByInstance {
+		sortedInstances = append(sortedInstances, inst)
+	}
+	slices.Sort(sortedInstances)
+
+	perInstance := make(map[string][]chainFilterRef, len(sortedInstances))
+	var allRefs []chainFilterRef
+	for _, inst := range sortedInstances {
+		bgpCfg := bgpByInstance[inst]
+		if err := validateNoTearDownInExportInInstance(inst, bgpCfg, instances); err != nil {
+			return familyConfigState{}, err
+		}
+		instRefs := collectFamilyChainRefsInInstance(inst, bgpCfg)
+		if len(instRefs) > 0 {
+			perInstance[inst] = instRefs
+			allRefs = append(allRefs, instRefs...)
+		}
+	}
+	slices.SortFunc(allRefs, compareChainFilterRef)
 	return familyConfigState{
-		instances: instances,
-		chainRefs: collectFamilyChainRefs(bgpCfg),
+		instances:    instances,
+		chainRefs:    allRefs,
+		instanceRefs: perInstance,
 	}, nil
+}
+
+func compareChainFilterRef(a, b chainFilterRef) int {
+	if c := cmp.Compare(a.filter, b.filter); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.networkInstance, b.networkInstance); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.scope, b.scope)
 }
 
 // parseFamilyFilters reads policy/family-filter instances and enforces the
@@ -103,6 +149,10 @@ func parseFamilyFilter(name string, m map[string]any) (*familyFilter, error) {
 // or peer level) references a tear-down family-filter instance. tear-down is
 // import-only: tearing down a session on what we are about to SEND is illogical.
 func validateNoTearDownInExport(bgpCfg map[string]any, instances map[string]*familyFilter) error {
+	return validateNoTearDownInExportInInstance("", bgpCfg, instances)
+}
+
+func validateNoTearDownInExportInInstance(networkInstance string, bgpCfg map[string]any, instances map[string]*familyFilter) error {
 	check := func(refs []string) error {
 		for _, ref := range refs {
 			name := exportRefInstanceName(ref)
@@ -110,6 +160,9 @@ func validateNoTearDownInExport(bgpCfg map[string]any, instances map[string]*fam
 				continue
 			}
 			if inst, ok := instances[name]; ok && inst.action == actionTearDown {
+				if networkInstance != "" {
+					return fmt.Errorf("network instance %s: family-filter %q: action tear-down cannot be used in an export chain (import only)", networkInstance, name)
+				}
 				return fmt.Errorf("family-filter %q: action tear-down cannot be used in an export chain (import only)", name)
 			}
 		}
@@ -210,8 +263,18 @@ func explicitFamilyRefName(ref string) (string, bool) {
 // collectFamilyChainRefs walks global, group, and peer import/export chains in
 // bgpCfg and returns sorted, deduplicated explicit family-filter references.
 func collectFamilyChainRefs(bgpCfg map[string]any) []chainFilterRef {
+	return collectFamilyChainRefsInInstance("", bgpCfg)
+}
+
+// collectFamilyChainRefsInInstance walks global, group, and peer import/export
+// chains in bgpCfg for one network instance ("" for default).
+func collectFamilyChainRefsInInstance(networkInstance string, bgpCfg map[string]any) []chainFilterRef {
 	if len(bgpCfg) == 0 {
 		return nil
+	}
+	prefix := ""
+	if networkInstance != "" {
+		prefix = "network instance " + networkInstance + " "
 	}
 	seen := make(map[chainFilterRef]struct{})
 	addFrom := func(m map[string]any, level string) {
@@ -226,8 +289,9 @@ func collectFamilyChainRefs(bgpCfg map[string]any) []chainFilterRef {
 					continue
 				}
 				seen[chainFilterRef{
-					filter: name,
-					scope:  level + " (" + dir + ")",
+					networkInstance: networkInstance,
+					filter:          name,
+					scope:           prefix + level + " (" + dir + ")",
 				}] = struct{}{}
 			}
 		}
@@ -254,11 +318,6 @@ func collectFamilyChainRefs(bgpCfg map[string]any) []chainFilterRef {
 	for r := range seen {
 		refs = append(refs, r)
 	}
-	slices.SortFunc(refs, func(a, b chainFilterRef) int {
-		if c := cmp.Compare(a.filter, b.filter); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.scope, b.scope)
-	})
+	slices.SortFunc(refs, compareChainFilterRef)
 	return refs
 }

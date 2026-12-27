@@ -4177,8 +4177,10 @@ against the compiled bus filters at validate, commit, reload, and start:
 - `destination bgp` requires `redistribute-orchestrator` to receive `bgp:state`
   and be allowed to send `bgp:update` to every peer.
 
-Only the rules of table 254 are counted, because every peer is in the default
-network instance. A rule of a named instance requires nothing of them.
+Each redistribution rule is checked against the peers of its own routing table:
+top-level rules (table 254) check default-instance peers, and rules under
+`network { instance <name> { redistribute } }` check the BGP peers of `<name>`
+and require nothing of default-instance peers.
 <!-- source: internal/component/bgp/config/bus_requirements.go -- checkRedistributionRequirements, peerRouteTable -->
 <!-- test: internal/component/bgp/config/redistribute_binding_test.go TestInstanceRedistributeRequiresNothingOfDefaultPeers -->
 
@@ -4255,9 +4257,12 @@ payload-carrying request supports and a payload-less signal cannot.
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- RIBManager.replayBestPaths, bestChangeEmitMu, redistEmitMu -->
 
 The redistribute orchestrator subscribes to peer `state`
-events (like the watchdog). On a peer's down->up edge it allocates a monotonic
-`ReplayID`, records `ReplayID -> peer` in a bounded, TTL-evicted map, and emits
-`redistevents.ReplayRequest{ReplayID}` (only when an import feeds BGP). Each producer
+events (like the watchdog), carrying each peer's `network-instance` and resolving
+it to that instance's routing table ID (default `254`, or the named instance's
+table `1000..1999`, failing closed on an unknown named instance). On a peer's
+down->up edge it allocates a monotonic `ReplayID`, records
+`ReplayID -> (table, peer)` in a bounded, TTL-evicted map, and emits
+`redistevents.ReplayRequest{ReplayID}` (only when an import feeds BGP in that table). Each producer
 (static, connected, kernel, l2tp, as112, the BGP RIB, IS-IS, OSPF) re-emits its current
 route set as a `RouteChangeBatch` with `ReplayID` echoed -- the producer never learns
 the peer, so the batch stays peer-agnostic. Static, kernel, as112, connected, l2tp, the
@@ -4280,7 +4285,7 @@ peer-up mean concurrent replays never cross-deliver; an unknown/expired `ReplayI
 dropped. The map is held for a TTL (not dropped right after `Emit`) because
 out-of-process producers deliver their re-emit asynchronously. The replay reflects
 the CURRENT live set, so a route withdrawn before the peer joined is not replayed.
-Replays increment `ze_bgp_redistribute_replay_total{source}`.
+Replays increment `ze_bgp_redistribute_replay_total{source,network_instance}`.
 
 A consumer registering is the second late arrival, and it takes the same
 mechanism. The orchestrator dispatches over the consumer registry read live at
@@ -4323,10 +4328,15 @@ its routes of that table. These parts belong to a table too:
 
 A rule of the top-level `redistribute` block has table `254`, and a rule in
 `network { instance <name> { redistribute } }` has the table of that instance. The
-`connected` and `static` producers also state the tables of the named instances. Every
-consumer and peer of today belongs to table `254`, so the config check refuses each rule
-of a named instance, whose destination cannot run there yet
-([Redistribute Block](config/syntax.md#redistribute-block)).
+`connected`, `static`, `isis`, and `ospf` producers state the tables of named instances,
+and `redistribute-orchestrator` builds one BGP consumer `(tableID, "bgp")` for table
+`254` and one for each configured named instance, stamping `network-instance` on each
+`update-route` request and diagnostic it emits. Every per-table BGP consumer shares ONE
+`OnOriginAdmissionLookup` callback on the orchestrator's single SDK connection, drawing
+opaque admission IDs from ONE shared monotonic counter so the engine resolves any
+instance's redistributed route through the same lookup callback without overwriting it.
+<!-- source: internal/plugins/redistribute/consumers.go -- tableConsumerHub, scopedRouteUpdater -->
+<!-- source: internal/component/bgp/redistribute/admission.go -- admissionIDAllocator -->
 <!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuseDestination -->
 <!-- source: internal/component/config/redistribute/registry.go -- RouteSource.InstanceRoutes -->
 
@@ -4353,9 +4363,13 @@ reads `0` as the main table, because the route could be one of a network instanc
 ### BGP accepted redistribution boundary
 
 The orchestrator captures original protocol/instance/table and preference
-metric before applying wire transforms. The BGP-facing consumer publishes
-that accepted snapshot over its independent lookup callback and sends its
-opaque ID through the full update-route request. The engine resolves the ID
+metric before applying wire transforms. One `tableConsumerHub` registers a
+single `OnOriginAdmissionLookup` callback on the orchestrator's connection
+before SDK startup and allocates admission IDs from one shared monotonic
+counter across the default (`254`) and every named-instance BGP consumer; each
+consumer publishes its accepted snapshot under that shared hub and sends its
+opaque ID (along with `network-instance` for named instances) through the full
+update-route request. The engine resolves the ID
 on the original accepting Process connection, validates the native build and
 scope, then classifies the contribution as redistributed. Distance overrides,
 including explicit zero, and the evaluator generation survive this boundary.
@@ -5083,8 +5097,8 @@ Cross-component coupling follows a strict hierarchy:
 | iface | config/yang, plugin, plugin/registry |
 | ike | command, config (and config/yang, config/secret, config/redistribute), firewall (the tunnel-source guard's nft table), iface, kernelcap, pki (callbacks), plugin, plugin/dispatch (CLI RPCs), plugin/registry, vpp; publishes its live tunnels through the `internal/core/ipsecinventory` leaf and its padded path probe through the `internal/core/ikeprobe` leaf rather than being imported for either; writes the tunnel-source guard's fib rules and table routes through the `internal/core/iprule` leaf |
 | l2tp | config/yang, plugin/dispatch (CLI RPCs), events (observer, route-change), web (handler_l2tp) |
-| managed/hub | aaa, config, config/storage, plugin, plugin/ipc (hub-side fleet listener, device registry, alarms, history, and audit store; zero import of `plugin/server`) |
 | lg | aaa, aaa/httpsession, audit, config, config/loginservice, config/yang, pki, plugin, plugin/registry |
+| managed/hub | aaa, config, config/storage, plugin, plugin/ipc (hub-side fleet listener, device registry, alarms, history, and audit store; zero import of `plugin/server`) |
 | mcp | audit, config/loginservice |
 | mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/dispatch (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
 | plugin/busgraph | plugin, plugin/process, plugin/registry |

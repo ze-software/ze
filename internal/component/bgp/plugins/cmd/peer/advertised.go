@@ -41,26 +41,34 @@ func handleRibClearAdvertised(ctx *plugindispatch.CommandContext, validated comm
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
+	cmdName := instanceCommand(cmdRibClearAdvertised, inst)
 
 	peers := ctx.Selector(advertisedSelectorLeaf)
 	if peers == "" {
 		peers = ctx.Peer
 	}
 	if peers == "" {
-		var tb textbuf.Buffer
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str(cmdRibClearAdvertised).
-			Str(" needs a peer selector: ").Str(cmdRibClearAdvertised).
-			Str(" * for every peer, or an address, a peer name or an AS pattern for the peers it matches").String()}, nil
+		fault := opererr.New(
+			cmdName+" needs a peer selector",
+			"use * for every peer, or an address, a peer name or an AS pattern for the peers it matches",
+			cmdName+" *",
+		)
+		return plugin.OperatorErrorResponse(fault), nil
 	}
 
 	var only family.Family
 	if name, given := validated.Value(advertisedFamilyLeaf); given {
 		fam, known := family.LookupFamily(name)
+		// refuse-by-default: guards WithdrawAdvertised -- unknown family returns a StatusError response rather than clearing every family
 		if !known {
 			var tb textbuf.Buffer
-			return &plugin.Response{Status: plugin.StatusError, Error: tb.Str(cmdRibClearAdvertised).
-				Str(": unknown family ").Str(name).Str(": name one as afi/safi, such as ").
-				Str(cmdRibClearAdvertised).Str(" * family ipv4/unicast").String()}, nil
+			fault := opererr.New(
+				tb.Str(cmdName).Str(": unknown family ").Str(name).String(),
+				"name a registered BGP address family as afi/safi",
+				cmdName+" * family ipv4/unicast",
+			)
+			return plugin.OperatorErrorResponse(fault), nil
 		}
 		only = fam
 	}
@@ -68,23 +76,36 @@ func handleRibClearAdvertised(ctx *plugindispatch.CommandContext, validated comm
 	// Preserve the authenticated process incarnation alongside request
 	// cancellation so plugin-issued clears can withdraw their own admitted
 	// origins through WithdrawNLRIBatch.
-	withdrawCtx, cancel := context.WithTimeout(ctx.OriginContext(), advertisedTimeout)
+	withdrawCtx, cancel := context.WithTimeout(command.ContextWithInstance(ctx.OriginContext(), inst), advertisedTimeout)
 	defer cancel()
 
-	withdrawn, err := reactor.WithdrawAdvertised(withdrawCtx, selector.ParseDefault(peers), uint16(only.AFI), uint8(only.SAFI), ctx.Sender)
+	var withdrawn int
+	if inst == "" {
+		withdrawn, err = reactor.WithdrawAdvertised(withdrawCtx, selector.ParseDefault(peers), uint16(only.AFI), uint8(only.SAFI), ctx.Sender)
+	} else if ir, ok := ctx.Reactor().(instanceAdvertisedClearReactor); ok {
+		withdrawn, err = ir.WithdrawAdvertisedInInstance(withdrawCtx, inst, selector.ParseDefault(peers), uint16(only.AFI), uint8(only.SAFI), ctx.Sender)
+	} else {
+		withdrawn, err = reactor.WithdrawAdvertised(withdrawCtx, selector.ParseDefault(peers), uint16(only.AFI), uint8(only.SAFI), ctx.Sender)
+	}
 	if errors.Is(err, route.ErrNoPeersMatch) {
 		var tb textbuf.Buffer
 		fault := opererr.New(
-			tb.Str(cmdRibClearAdvertised).Str(": no peer matches ").Str(peers).String(),
+			tb.Str(cmdName).Str(": no peer matches ").Str(peers).String(),
 			"no configured peer matches that selector",
-			"ze show bgp peer",
+			zeInstanceCommand(cmdBgpPeer, inst),
 		)
 		return plugin.OperatorErrorResponse(fault), nil
 	}
 	if err != nil {
-		var tb textbuf.Buffer
-		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str(cmdRibClearAdvertised).Str(": ").
-			Str(err.Error()).String(), Data: plugin.Map{"withdrawn": withdrawn}}, err
+		fault := opererr.Wrap(
+			err,
+			cmdName+" failed",
+			"the reactor could not withdraw advertised routes for the selected peers",
+			zeInstanceCommand(cmdBgpPeer, inst),
+		)
+		resp := plugin.OperatorErrorResponse(fault)
+		resp.Data = plugin.Map{"withdrawn": withdrawn}
+		return resp, fault
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"withdrawn": withdrawn}}, nil
 }

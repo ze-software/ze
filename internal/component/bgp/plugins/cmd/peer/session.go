@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func init() {
@@ -40,8 +41,22 @@ func handlePeerSessionReady(ctx *plugindispatch.CommandContext, validated comman
 		return nil, fmt.Errorf("plugin session ready requires session <initial-replay token> from the peer UP event")
 	}
 	if ctx.Reactor() != nil && ctx.Peer != "" && ctx.Peer != "*" {
-		if err := ctx.Reactor().SignalPeerAPIReady(ctx.Context(), ctx.Peer, ctx.Sender, initialReplay); err != nil {
-			return nil, fmt.Errorf("peer %s readiness refused: %w", ctx.Peer, err)
+		inst := effectiveInstance(ctx)
+		var readyErr error
+		if inst == "" {
+			readyErr = ctx.Reactor().SignalPeerAPIReady(ctx.Context(), ctx.Peer, ctx.Sender, initialReplay)
+		} else if sc, ok := ctx.Reactor().(plugin.ReactorInstanceStartupCoordinator); ok {
+			readyErr = sc.SignalPeerAPIReadyInInstance(ctx.Context(), inst, ctx.Peer, ctx.Sender, initialReplay)
+		} else {
+			readyErr = ctx.Reactor().SignalPeerAPIReady(ctx.Context(), ctx.Peer, ctx.Sender, initialReplay)
+		}
+		if readyErr != nil {
+			return nil, opererr.Wrap(
+				readyErr,
+				"peer "+ctx.Peer+" readiness refused",
+				"the BGP session rejected the plugin peer-ready acknowledgement",
+				zeInstanceCommand(cmdBgpPeer, inst),
+			)
 		}
 	}
 	return &plugin.Response{

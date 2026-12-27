@@ -103,9 +103,12 @@ type askedPeer struct {
 // no question, where every method does nothing.
 type peerWaits struct {
 	plug   *irrPlugin
+	inst   *irrInstanceState
 	engine waitEngine
 	// wake has depth 1: a burst of publishes collapses into one pass.
 	wake chan struct{}
+	// onPoke notifies the shared coordinator loop when set.
+	onPoke func()
 
 	mu    sync.Mutex
 	asked map[string]askedPeer
@@ -117,7 +120,24 @@ type peerWaits struct {
 }
 
 func newPeerWaits(plug *irrPlugin, engine waitEngine) *peerWaits {
-	return &peerWaits{plug: plug, engine: engine, wake: make(chan struct{}, 1), asked: make(map[string]askedPeer)}
+	return newPeerWaitsForInstance(plug, nil, engine)
+}
+
+func newPeerWaitsForInstance(plug *irrPlugin, inst *irrInstanceState, engine waitEngine) *peerWaits {
+	return &peerWaits{
+		plug:   plug,
+		inst:   inst,
+		engine: engine,
+		wake:   make(chan struct{}, 1),
+		asked:  make(map[string]askedPeer),
+	}
+}
+
+func (w *peerWaits) instance() *irrInstanceState {
+	if w.inst != nil {
+		return w.inst
+	}
+	return &w.plug.irrInstanceState
 }
 
 // poke asks the worker for a pass. It never blocks and takes no lock, so a publisher
@@ -128,6 +148,19 @@ func (w *peerWaits) poke() {
 	}
 	select {
 	case w.wake <- struct{}{}:
+	default:
+	}
+	if w.onPoke != nil {
+		w.onPoke()
+	}
+}
+
+func (w *peerWaits) drainWake() {
+	if w == nil {
+		return
+	}
+	select {
+	case <-w.wake:
 	default:
 	}
 }
@@ -213,8 +246,9 @@ func (w *peerWaits) judge() map[string]uint64 {
 	w.mu.Unlock()
 
 	judged := make(map[string]uint64)
+	inst := w.instance()
 	for peer, entry := range peers {
-		if w.plug.readinessOf(&entry.question).starts() {
+		if w.plug.readinessOfInInstance(inst, &entry.question).starts() {
 			judged[peer] = entry.seq
 		}
 	}
@@ -304,8 +338,9 @@ func (w *peerWaits) describeFetch(b *textbuf.Buffer, asSet string) {
 
 // sdkWaitEngine reaches the engine through the plugin's own connection.
 type sdkWaitEngine struct {
-	commands dispatchEngine
-	events   eventEmitter
+	commands        dispatchEngine
+	events          eventEmitter
+	networkInstance string
 }
 
 // eventEmitter sends one bus message. The production value is the SDK's *sdk.Plugin.
@@ -313,10 +348,20 @@ type eventEmitter interface {
 	EmitEvent(ctx context.Context, namespace, eventType, direction, peerAddress, event string) (int, error)
 }
 
+type instanceEventEmitter interface {
+	EmitEventInInstance(ctx context.Context, networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error)
+}
+
 func (e sdkWaitEngine) announce(ctx context.Context, peers []string) error {
 	payload, err := json.Marshal(bgpevents.PeerReadinessChanged{Peers: peers})
 	if err != nil {
 		return err
+	}
+	if e.networkInstance != "" {
+		if inst, ok := e.events.(instanceEventEmitter); ok {
+			_, err = inst.EmitEventInInstance(ctx, e.networkInstance, bgpevents.Namespace, bgpevents.EventPeerReadinessChanged, "", "", string(payload))
+			return err
+		}
 	}
 	_, err = e.events.EmitEvent(ctx, bgpevents.Namespace, bgpevents.EventPeerReadinessChanged, "", "", string(payload))
 	return err

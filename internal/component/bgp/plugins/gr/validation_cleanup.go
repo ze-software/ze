@@ -107,7 +107,7 @@ func (gp *grPlugin) emitCleanup(ctx context.Context, source grSource, families [
 	if gp.sdk == nil {
 		return nil // A source-only unit without a lifecycle observer.
 	}
-	if _, err := gp.sdk.EmitEventApplied(ctx, retention.Namespace, retention.CleanupEventType, "", "", payload); err != nil {
+	if _, err := gp.sdk.EmitEventAppliedInInstance(ctx, source.networkInstance, retention.Namespace, retention.CleanupEventType, "", "", payload); err != nil {
 		gp.reportValidationCleanupFailure(subject, err)
 		return err
 	}

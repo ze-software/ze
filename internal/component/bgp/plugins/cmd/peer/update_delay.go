@@ -43,7 +43,7 @@ const (
 //
 // A daemon whose BGP reactor has not attached answers "not configured", from
 // its Coordinator (Coordinator.UpdateDelayStatus). So the guards below are for
-// a process with no daemon behind it, and are not plugindispatch.RequireBGP.
+// a process with no daemon behind it, and are not pluginserver.RequireBGP.
 func handleBgpUpdateDelay(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil {
 		return refuseUpdateDelay()
@@ -52,7 +52,15 @@ func handleBgpUpdateDelay(ctx *plugindispatch.CommandContext, _ command.Validate
 		return refuseUpdateDelay()
 	}
 
-	status := ctx.Reactor().UpdateDelayStatus()
+	var status plugin.UpdateDelayStatus
+	inst := effectiveInstance(ctx)
+	if inst == "" {
+		status = ctx.Reactor().UpdateDelayStatus()
+	} else if provider, ok := ctx.Reactor().(instanceUpdateDelayProvider); ok {
+		status = provider.UpdateDelayStatusInInstance(inst)
+	} else {
+		status = ctx.Reactor().UpdateDelayStatus()
+	}
 
 	// Structured data, not a formatted string, so `| json`, `| yaml` and
 	// `| table` each render it (ai/rules/cli.md).

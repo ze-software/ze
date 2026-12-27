@@ -6,14 +6,28 @@ import (
 	"net/netip"
 	"strconv"
 
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
+
+// normalizeGRInstance maps wire network-instance names to the canonical
+// in-memory map key: "" for default, "<vrf>" for named instances.
+func normalizeGRInstance(inst string) string {
+	if inst == "" {
+		return ""
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
 
 // grPeer is one captured actual engine Peer. Its zero value is invalid.
 // A terminal peer-removed event ends this owner, even with no active Session.
 type grPeer struct {
-	owner   uint64
-	address netip.Addr
+	networkInstance string
+	owner           uint64
+	address         netip.Addr
 }
 
 // grSource is one physical connection of a validated original Peer. Its zero
@@ -25,6 +39,10 @@ type grSource struct {
 }
 
 func newGRPeer(peer string, owner uint64) (grPeer, error) {
+	return newGRPeerInInstance("", peer, owner)
+}
+
+func newGRPeerInInstance(networkInstance, peer string, owner uint64) (grPeer, error) {
 	if owner == 0 {
 		return grPeer{}, opererr.New("GR event has no original peer owner", "A live source must carry its engine-captured Peer identity; an address cannot substitute for it", "ze request reload")
 	}
@@ -32,11 +50,15 @@ func newGRPeer(peer string, owner uint64) (grPeer, error) {
 	if err != nil {
 		return grPeer{}, opererr.Wrap(err, "GR event has an invalid original peer address", "The source owner and address must be captured from the same engine Peer", "ze request reload")
 	}
-	return grPeer{owner: owner, address: address}, nil
+	return grPeer{networkInstance: normalizeGRInstance(networkInstance), owner: owner, address: address}, nil
 }
 
 func newGRSource(peer string, owner, connectionID uint64) (grSource, error) {
-	original, err := newGRPeer(peer, owner)
+	return newGRSourceInInstance("", peer, owner, connectionID)
+}
+
+func newGRSourceInInstance(networkInstance, peer string, owner, connectionID uint64) (grSource, error) {
+	original, err := newGRPeerInInstance(networkInstance, peer, owner)
 	if err != nil {
 		return grSource{}, err
 	}
@@ -63,15 +85,16 @@ func grJSONPeer(payload map[string]any) (grPeer, error) {
 	peer, _ := payload["peer"].(map[string]any)
 	remote, _ := peer["remote"].(map[string]any)
 	address, _ := remote["address"].(string)
+	networkInstance, _ := payload["network-instance"].(string)
 	number, ok := payload["peer-owner"].(json.Number)
 	if !ok {
-		return newGRPeer(address, 0)
+		return newGRPeerInInstance(networkInstance, address, 0)
 	}
 	owner, err := strconv.ParseUint(string(number), 10, 64)
 	if err != nil {
 		return grPeer{}, opererr.Wrap(err, "GR event has an invalid original peer owner", "The owner must be the unsigned integer emitted by the engine", "ze request reload")
 	}
-	return newGRPeer(address, owner)
+	return newGRPeerInInstance(networkInstance, address, owner)
 }
 
 func grJSONSource(payload map[string]any) (grSource, error) {

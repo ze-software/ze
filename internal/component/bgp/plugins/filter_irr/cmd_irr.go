@@ -59,6 +59,9 @@ func registerIRRShapes() {
 	// Neither command declares an address field: "peers" is an array inside an
 	// entry row, and "prefix" is a CIDR prefix rather than a bare IP address.
 	command.RegisterAddressFields([]string{cmdShowIRR, cmdShowIRRCheck})
+	if err := command.RegisterDeclaredCommandDeclarations(commandDecls()); err != nil {
+		panic("BUG: bgp-filter-irr: command declarations: " + err.Error())
+	}
 }
 
 // forwardShowIRR forwards `show bgp irr` to the plugin. It reads no word typed

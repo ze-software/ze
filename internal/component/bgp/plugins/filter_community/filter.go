@@ -51,6 +51,10 @@ import (
 // communities the route server acts on under that ASN
 // (scrubOwnGACommunities says why, and why it is not localAS).
 func applyIngressFilter(payload []byte, defs communityDefs, fc filterConfig, localAS, peerAS, routeServerAS uint32) []byte {
+	return applyIngressFilterInInstance("", payload, defs, fc, localAS, peerAS, routeServerAS)
+}
+
+func applyIngressFilterInInstance(networkInstance string, payload []byte, defs communityDefs, fc filterConfig, localAS, peerAS, routeServerAS uint32) []byte {
 	if len(payload) < 4 {
 		return nil
 	}
@@ -70,13 +74,13 @@ func applyIngressFilter(payload []byte, defs communityDefs, fc filterConfig, loc
 	// whose remote AS equals the local AS is that case, and it is skipped
 	// even when the leaf is on.
 	if fc.scrubEnabled() && peerAS != localAS {
-		if modified := scrubOwnGACommunities(current, localAS, fc.scrubKeepSet(), fc.scrubRelationFunction(), routeServerAS); modified != nil {
+		if modified := scrubOwnGACommunitiesInInstance(networkInstance, current, localAS, fc.scrubKeepSet(), fc.scrubRelationFunction(), routeServerAS); modified != nil {
 			current = modified
 		}
 	}
 
 	// RFC 7999 Section 3.2 propagation guard.
-	if modified := blackholePropagationGuard(current, localAS, fc.blackholeGuardToken()); modified != nil {
+	if modified := blackholePropagationGuardInInstance(networkInstance, current, localAS, fc.blackholeGuardToken()); modified != nil {
 		current = modified
 	}
 
@@ -106,6 +110,10 @@ func applyIngressFilter(payload []byte, defs communityDefs, fc filterConfig, loc
 // would give every destination a distinct edit set and defeat it
 // (docs/architecture/core-design.md).
 func applyRelationTag(payload []byte, fc filterConfig, localAS uint32, peerRole string) []byte {
+	return applyRelationTagInInstance("", payload, fc, localAS, peerRole)
+}
+
+func applyRelationTagInInstance(networkInstance string, payload []byte, fc filterConfig, localAS uint32, peerRole string) []byte {
 	if len(payload) < 4 || !fc.relationTagEnabled() || localAS == 0 {
 		return nil
 	}
@@ -125,7 +133,7 @@ func applyRelationTag(payload []byte, fc filterConfig, localAS uint32, peerRole 
 	if modified := ingressTagCommunities(current, attribute.AttrLargeCommunity,
 		[][]byte{relationWireValue(localAS, function, parameter)}); modified != nil {
 		current = modified
-		recordRelationTag()
+		recordRelationTagInInstance(networkInstance)
 	}
 
 	if bytes.Equal(current, payload) {

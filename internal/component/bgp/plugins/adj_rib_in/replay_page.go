@@ -167,7 +167,7 @@ func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint6
 		if evicted && seq > held.seqMax() {
 			return false
 		}
-		held.push(replaySeqRoute{seq: seq, route: replayStoredRoute(from, rt)})
+		held.push(replaySeqRoute{seq: seq, route: r.replayStoredRoute(from, rt)})
 		// A lone route larger than the budget stays: the page carries it
 		// alone, so the caller still advances past it.
 		for held.octets > budget && len(held.routes) > 1 {
@@ -176,7 +176,7 @@ func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint6
 		}
 		return true
 	})
-	page := ribevents.ReplayPage{Routes: []rpc.StoredRoute{}}
+	page := ribevents.ReplayPage{NetworkInstance: r.networkInstance, Routes: []rpc.StoredRoute{}}
 	if len(held.routes) == 0 {
 		return page
 	}
@@ -317,7 +317,7 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 					return true
 				}
 			}
-			held.push(replayTupleRoute{tuple: tuple, route: replayStoredRoute(sourceStr, rt)})
+			held.push(replayTupleRoute{tuple: tuple, route: r.replayStoredRoute(sourceStr, rt)})
 			// A lone route larger than the budget stays: the page carries it
 			// alone, so the caller still advances past it.
 			for held.octets > budget && len(held.routes) > 1 {
@@ -337,8 +337,9 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 	}
 
 	page := ribevents.ReplayPage{
-		Routes: []rpc.StoredRoute{},
-		Family: famName,
+		NetworkInstance: r.networkInstance,
+		Routes:          []rpc.StoredRoute{},
+		Family:          famName,
 	}
 	if len(held.routes) == 0 {
 		return page, nil

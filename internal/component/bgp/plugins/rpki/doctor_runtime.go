@@ -132,16 +132,24 @@ func (rp *rPKIPlugin) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 				"additional ASPA records were dropped, so ASPA path verification may miss provider authorizations", fixShowRPKIASPA))
 		}
 	}
-	if rp.aspaTracker != nil {
-		if full, size, limit := rp.aspaTracker.overflowStatus(); full {
-			findings = append(findings, tableFullDiagnostic("ASPA route tracker", size, limit,
-				"additional routes are not tracked for ASPA re-validation when the cache changes", fixShowRPKI))
+	for _, entry := range rp.allInstances() {
+		instLabel := ""
+		fix := fixShowRPKI
+		if entry.name != "" {
+			instLabel = " (network instance " + entry.name + ")"
+			fix = "ze show network instance " + entry.name + " bgp rpki"
 		}
-	}
-	if rp.originTracker != nil {
-		if full, size, limit := rp.originTracker.overflowStatus(); full {
-			findings = append(findings, tableFullDiagnostic("origin route tracker", size, limit,
-				"additional routes are not tracked for RFC 6811 origin re-validation when the VRP set changes", fixShowRPKI))
+		if entry.state.aspaTracker != nil {
+			if full, size, limit := entry.state.aspaTracker.overflowStatus(); full {
+				findings = append(findings, tableFullDiagnostic("ASPA route tracker"+instLabel, size, limit,
+					"additional routes are not tracked for ASPA re-validation when the cache changes", fix))
+			}
+		}
+		if entry.state.originTracker != nil {
+			if full, size, limit := entry.state.originTracker.overflowStatus(); full {
+				findings = append(findings, tableFullDiagnostic("origin route tracker"+instLabel, size, limit,
+					"additional routes are not tracked for RFC 6811 origin re-validation when the VRP set changes", fix))
+			}
 		}
 	}
 

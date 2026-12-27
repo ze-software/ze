@@ -143,17 +143,17 @@ func TestExportSetSuppressionDistinguishesUnrecordedFromPolicy(t *testing.T) {
 	recorded := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.20")}
 	require.False(t, OTCEgressFilter(src, recorded, noOTC, nil, nil),
 		"a recorded role outside the export set is suppressed")
-	assert.Equal(t, int64(1), rec.value(metricRouteSuppressions, reasonLabelExportSet),
+	assert.Equal(t, int64(1), rec.value(metricRouteSuppressions, reasonLabelExportSet+",default"),
 		"a role we DID learn, absent from the set, is an export-set decision")
-	assert.Equal(t, int64(0), rec.value(metricRouteSuppressions, reasonLabelRoleUnrecorded),
+	assert.Equal(t, int64(0), rec.value(metricRouteSuppressions, reasonLabelRoleUnrecorded+",default"),
 		"a decided suppression must not be reported as a miss")
 
 	unrecorded := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.21")}
 	require.False(t, OTCEgressFilter(src, unrecorded, noOTC, nil, nil),
 		"an unrecorded role still suppresses: a guard that cannot decide denies")
-	assert.Equal(t, int64(1), rec.value(metricRouteSuppressions, reasonLabelRoleUnrecorded),
+	assert.Equal(t, int64(1), rec.value(metricRouteSuppressions, reasonLabelRoleUnrecorded+",default"),
 		"the miss is counted under its OWN reason, not folded into export-set")
-	assert.Equal(t, int64(1), rec.value(metricRouteSuppressions, reasonLabelExportSet),
+	assert.Equal(t, int64(1), rec.value(metricRouteSuppressions, reasonLabelExportSet+",default"),
 		"and it must not also increment the export-set counter")
 }
 
@@ -209,6 +209,6 @@ func TestExportSetUnrecordedStillMatchesExplicitUnknown(t *testing.T) {
 	require.False(t, remoteRoleRecorded("10.0.0.22", ""), "precondition: nothing recorded")
 	assert.True(t, OTCEgressFilter(src, dest, noOTC, nil, nil),
 		"an explicit `unknown` in the export set admits this peer; Thomas ruled this on 2026-08-03 (R6-1 / Q-1), so do not change it without a fresh owner ruling")
-	assert.Equal(t, int64(0), rec.value(metricRouteSuppressions, reasonLabelRoleUnrecorded),
+	assert.Equal(t, int64(0), rec.value(metricRouteSuppressions, reasonLabelRoleUnrecorded+",default"),
 		"an accepted route records no drop at all")
 }

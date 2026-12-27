@@ -87,7 +87,7 @@ func handlePeerDisable(ctx *plugindispatch.CommandContext, validated command.Val
 	if _, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
-	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "disable")
+	addr, errResp, err := resolveSinglePeerInInstance(ctx, "disable")
 	if err != nil {
 		return errResp, err
 	}
@@ -98,7 +98,17 @@ func handlePeerDisable(ctx *plugindispatch.CommandContext, validated command.Val
 	if err != nil {
 		return shutdownCommunicationRefusal(message.NotifyCease, message.NotifyCeaseAdminShutdown, err)
 	}
-	if err := ctx.Reactor().DisablePeer(addr, shutdownMsg); err != nil {
+	inst := effectiveInstance(ctx)
+	if inst == "" {
+		err = ctx.Reactor().DisablePeer(addr, shutdownMsg)
+	} else {
+		ctrl, ctrlResp, ctrlErr := instanceController(ctx.Reactor(), inst)
+		if ctrlErr != nil {
+			return ctrlResp, ctrlErr
+		}
+		err = ctrl.DisablePeerInInstance(inst, addr, shutdownMsg)
+	}
+	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("disable failed: %v", err),
@@ -124,17 +134,27 @@ func handlePeerEnable(ctx *plugindispatch.CommandContext, validated command.Vali
 	if _, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 	if extra := validated.Tokens(); len(extra) > 0 {
 		var tb textbuf.Buffer
 		reason := tb.Str("enable takes no argument, got '").Str(textbuf.Join(extra, " ")).
-			Str("': run 'request peer <selector> enable'").String()
+			Str("': run '").Str(instanceCommand("request peer <selector> enable", inst)).Str("'").String()
 		return &plugin.Response{Status: plugin.StatusError, Error: reason}, errEnableTakesNoArgument
 	}
-	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "enable")
+	addr, errResp, err := resolveSinglePeerInInstance(ctx, "enable")
 	if err != nil {
 		return errResp, err
 	}
-	if err := ctx.Reactor().EnablePeer(addr); err != nil {
+	if inst == "" {
+		err = ctx.Reactor().EnablePeer(addr)
+	} else {
+		ctrl, ctrlResp, ctrlErr := instanceController(ctx.Reactor(), inst)
+		if ctrlErr != nil {
+			return ctrlResp, ctrlErr
+		}
+		err = ctrl.EnablePeerInInstance(inst, addr)
+	}
+	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("enable failed: %v", err),

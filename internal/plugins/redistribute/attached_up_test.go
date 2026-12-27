@@ -42,7 +42,7 @@ func TestOrchestratorSkipsReplayOnAttachedUp(t *testing.T) {
 
 			reason := rpc.ReasonAttached
 			if event == "text" {
-				addr, state, parsed := parseStateEvent("peer " + peer + " remote as 65001 state up reason " + rpc.ReasonAttached + "\n")
+				addr, state, parsed, _ := parseStateEvent("peer " + peer + " remote as 65001 state up reason " + rpc.ReasonAttached + "\n")
 				require.Equal(t, peer, addr)
 				require.Equal(t, "up", state)
 				reason = parsed

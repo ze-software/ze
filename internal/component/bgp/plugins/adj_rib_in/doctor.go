@@ -117,8 +117,23 @@ type sessionReadySample struct {
 // line. Only a new session starts another replay and another session-ready
 // report, and subcode 4 is the Cease subcode Administrative Reset (RFC 4486).
 func fixResetBGPPeer(peer string) string {
+	return fixResetBGPPeerInInstance("", peer)
+}
+
+func fixResetBGPPeerInInstance(inst, peer string) string {
 	var tb textbuf.Buffer
-	return tb.Str("ze request peer ").Str(peer).Str(" teardown 4").String()
+	tb.Str("ze request ")
+	if inst != "" {
+		tb.Str("network instance ").Str(inst).Byte(' ')
+	}
+	return tb.Str("peer ").Str(peer).Str(" teardown 4").String()
+}
+
+func (r *AdjRIBInManager) instanceLabelPrefix() string {
+	if r.networkInstance == "" {
+		return ""
+	}
+	return "network instance " + r.networkInstance + " "
 }
 
 // compareReceivedPeer provides a deterministic ordering for peer-keyed doctor rows.
@@ -378,9 +393,10 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 
 	var findings []rpc.DoctorCheckDiagnostic
 	var tb textbuf.Buffer
+	instPrefix := r.instanceLabelPrefix()
 
 	if termErr != nil {
-		tb.Reset().Str("Adj-RIB-In entered terminal state (").Str(termErr.Error()).
+		tb.Reset().Str("Adj-RIB-In ").Str(instPrefix).Str("entered terminal state (").Str(termErr.Error()).
 			Str("); the receive store refuses every route until the daemon restarts.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPAdjRIBInStopped,
@@ -394,7 +410,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 		return compareReceivedPeer(a.peer, b.peer)
 	})
 	for _, s := range splitSamples {
-		tb.Reset().Str("Adj-RIB-In could not split or key ").Uint(s.failure.count)
+		tb.Reset().Str("Adj-RIB-In ").Str(instPrefix).Str("could not split or key ").Uint(s.failure.count)
 		if s.failure.count == 1 {
 			tb.Str(" NLRI from peer ")
 		} else {
@@ -415,7 +431,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 		return compareReceivedPeer(a.peer, b.peer)
 	})
 	for _, s := range timeoutSamples {
-		tb.Reset().Str("Adj-RIB-In promoted ").Uint(s.record.count)
+		tb.Reset().Str("Adj-RIB-In ").Str(instPrefix).Str("promoted ").Uint(s.record.count)
 		if s.record.count == 1 {
 			tb.Str(" route from peer ")
 		} else {
@@ -437,7 +453,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 		if !f.active {
 			continue
 		}
-		tb.Reset().Str("Adj-RIB-In ").Str(f.gate).Str(" is unannounced for ").Str(f.reader)
+		tb.Reset().Str("Adj-RIB-In ").Str(instPrefix).Str(f.gate).Str(" is unannounced for ").Str(f.reader)
 		if f.reason != "" {
 			tb.Str(" (").Str(f.reason).Byte(')')
 		}
@@ -455,14 +471,14 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	})
 	for _, s := range replaySamples {
 		peer := s.peer.address.String()
-		tb.Reset().Str("Adj-RIB-In peer-up replay for peer ").Str(peer).
+		tb.Reset().Str("Adj-RIB-In ").Str(instPrefix).Str("peer-up replay for peer ").Str(peer).
 			Str(" failed (").Str(s.record.reason).
 			Str("); the peer may be missing routes learned before it came up.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPPeerUpReplayIncomplete,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixResetBGPPeer(peer),
+			Fix:      fixResetBGPPeerInInstance(r.networkInstance, peer),
 		})
 	}
 
@@ -471,7 +487,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	})
 	for _, s := range readySamples {
 		peer := s.peer.address.String()
-		tb.Reset().Str("Adj-RIB-In session-ready report for peer ").Str(peer).
+		tb.Reset().Str("Adj-RIB-In ").Str(instPrefix).Str("session-ready report for peer ").Str(peer).
 			Str(" is still owed")
 		if s.record.reason != "" {
 			tb.Str(" (").Str(s.record.reason).Byte(')')
@@ -481,7 +497,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixResetBGPPeer(peer),
+			Fix:      fixResetBGPPeerInInstance(r.networkInstance, peer),
 		})
 	}
 

@@ -6,10 +6,16 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
 
-// filterTypeName is the ze:filter list this plugin owns under the policy root.
-const filterTypeName = "family-filter"
+const (
+	// filterTypeName is the ze:filter list this plugin owns under the policy root.
+	filterTypeName = "family-filter"
+	// instanceRootBGP is the `bgp` block of a network instance, read alongside
+	// top-level `bgp` without auto-loading this plugin.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+)
 
 func init() {
 	// The route fields the filter type reads and sets, against which a chain
@@ -25,7 +31,7 @@ func init() {
 		Name:         pluginName,
 		Description:  "Named address-family policy filter: remove a family's NLRI or tear down the session",
 		ConfigRoots:  []string{policy.RootName + "/" + filterTypeName},
-		ConfigReads:  []string{policy.RootName, configRootBGP},
+		ConfigReads:  []string{policy.RootName, configRootBGP, instanceRootBGP},
 		Dependencies: []string{policy.PluginName},
 		StartAfter:   []string{configRootBGP},
 		YANG:         ffyang.ZeFilterFamily,

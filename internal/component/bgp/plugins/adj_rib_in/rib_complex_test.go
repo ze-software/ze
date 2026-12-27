@@ -175,8 +175,8 @@ func TestComplexNLRIKeyErrorWarnsCountsAndRaisesDoctorCode(t *testing.T) {
 
 	vec := reg.vecs[metricNLRIKeyErrors]
 	require.NotNil(t, vec, "ze_adjribin_nlri_key_errors_total must be registered")
-	assert.Equal(t, float64(2), vec.value(source.String(), ipv4Labeled.String(), "install"), "install key errors must be counted twice")
-	assert.Equal(t, float64(2), vec.value(source.String(), ipv4Labeled.String(), "remove"), "remove key errors must be counted twice")
+	assert.Equal(t, float64(2), vec.value(source.String(), ipv4Labeled.String(), "install", "default"), "install key errors must be counted twice")
+	assert.Equal(t, float64(2), vec.value(source.String(), ipv4Labeled.String(), "remove", "default"), "remove key errors must be counted twice")
 
 	out := strings.TrimSpace(logs.String())
 	require.NotEmpty(t, out, "key derivation errors must emit WARN logs")

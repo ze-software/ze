@@ -107,7 +107,7 @@ func (rr *routeReflector) reportOptionalReplay(parent context.Context, target pe
 	defer cancel()
 	message := "Optional received-route replay is unavailable; mandatory FlowSpec replay continues: " + cause.Error()
 	logger().Warn("Optional received-route replay is unavailable; mandatory FlowSpec replay continues", "peer", subject, "error", cause, "code", replayDoctorCode, "fix", replayDoctorFix)
-	failed := rr.plugin.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportError, Code: replayDoctorCode, Subject: subject, Message: report.FitMessage(message), Fix: replayDoctorFix})
+	failed := rr.plugin.RaiseIssue(ctx, sdk.Issue{NetworkInstance: rr.networkInstance, Severity: rpc.ReportError, Code: replayDoctorCode, Subject: subject, Message: report.FitMessage(message), Fix: replayDoctorFix})
 	if failed != nil {
 		logger().Warn("Reflector replay warning was not acknowledged by the daemon", "peer", subject, "error", failed, "code", replayDoctorCode, "fix", replayDoctorFix)
 	}

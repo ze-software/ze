@@ -1049,7 +1049,7 @@ func (rs *routeServer) sendEOR(ctx context.Context, key workerKey, gen, initialR
 			cancel()
 			return admitErr
 		}
-		_, _, err := rs.plugin.UpdateRouteRequest(output, rpc.UpdateRouteInput{PeerSelector: target.Destination, Command: command, Meta: map[string]any{bgptypes.ReplayEORMeta: true}, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
+		_, _, err := rs.plugin.UpdateRouteRequest(output, rpc.UpdateRouteInput{NetworkInstance: rs.networkInstance, PeerSelector: target.Destination, Command: command, Meta: map[string]any{bgptypes.ReplayEORMeta: true}, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
 		cancel()
 		if err != nil {
 			rs.rememberUnknownOutput([]rpc.ForwardTarget{target}, err)

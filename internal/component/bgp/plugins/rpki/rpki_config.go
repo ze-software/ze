@@ -135,15 +135,23 @@ type rpkiConfig struct {
 	OriginInvalidAction uint8
 	// OriginNotFoundAction is the action for the NotFound origin-validation state (default: accept).
 	OriginNotFoundAction uint8
-	// PeerActions holds per-peer resolved action overrides, keyed by configjson.KeyFor:
-	// the peer's remote IP (matching the route's peerAddr at decision time), and a dynamic
-	// group's NAME for the template its members inherit. A peer is present only when peer-
-	// or group-level config overrode at least one leaf; absent peers use the global actions
-	// above. Readers resolve both with configjson.LookupPeerConfig.
-	PeerActions   map[configjson.PeerConfigKey]peerActionSet
-	pkiConfig     *pki.PKIConfig
-	rawBGPData    string
-	policySection map[string]any
+	// PeerActions holds per-peer resolved action overrides for the default instance,
+	// keyed by configjson.KeyFor: the peer's remote IP (matching the route's peerAddr
+	// at decision time), and a dynamic group's NAME for the template its members inherit.
+	// A peer is present only when peer- or group-level config overrode at least one leaf;
+	// absent peers use the global actions above. Readers resolve both with
+	// configjson.LookupPeerConfig.
+	PeerActions map[configjson.PeerConfigKey]peerActionSet
+	// InstancePeerActions holds per-peer resolved action overrides for each named
+	// network instance (keyed by canonical VRF name, excluding default "").
+	InstancePeerActions map[string]map[configjson.PeerConfigKey]peerActionSet
+	// ConfiguredInstances records every named network instance that currently
+	// configures a bgp block (even when all its peers inherit global actions).
+	ConfiguredInstances map[string]struct{}
+	pkiConfig           *pki.PKIConfig
+	rawBGPData          string
+	rawInstanceBGPData  map[string]string
+	policySection       map[string]any
 }
 
 // parseRPKIConfig extracts RPKI configuration from a BGP config JSON string

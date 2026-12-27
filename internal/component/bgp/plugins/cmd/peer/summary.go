@@ -189,8 +189,12 @@ type ribSummary struct {
 // for its own peers only, so the RIB works out the figures of the peers the
 // answer shows and of no other.
 func ribStatusLine(famFilter string, selected []netip.Addr) string {
+	return ribStatusLineInInstance("", famFilter, selected)
+}
+
+func ribStatusLineInInstance(instance, famFilter string, selected []netip.Addr) string {
 	var line textbuf.Buffer
-	line.Str(ribStatusCommand)
+	line.Str(instanceCommand("show rib", instance)).Str(" | limit protocol bgp")
 	if selected != nil {
 		line.Str(" | limit peer ")
 		for i, addr := range selected {
@@ -219,8 +223,9 @@ func fetchRIBSummary(ctx *plugindispatch.CommandContext, famFilter string, selec
 	if d == nil {
 		return ribSummary{}
 	}
-	line := ribStatusLine(famFilter, selected)
-	if !pluginMayRun(ctx.Username, line) {
+	inst := effectiveInstance(ctx)
+	line := ribStatusLineInInstance(inst, famFilter, selected)
+	if !pluginMayRun(ctx.Username, ribStatusLine(famFilter, selected)) {
 		return ribSummary{}
 	}
 	subCtx := &plugindispatch.CommandContext{
@@ -230,6 +235,8 @@ func fetchRIBSummary(ctx *plugindispatch.CommandContext, famFilter string, selec
 		Username:             ctx.Username,
 		RemoteAddr:           ctx.RemoteAddr,
 		Authorizer:           ctx.Authorizer,
+		Instance:             inst,
+		NetworkInstance:      inst,
 		RendersResidualChain: true,
 	}
 	resp, err := d.Dispatch(subCtx, line)
@@ -357,11 +364,13 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 // selects no peer the caller may see is refused here, on every view, because
 // only the handler holds the peers (selector_refusal.go).
 func handleBgpPeers(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	families, errResp, err := parseLimitFamilies(validated)
+	inst := effectiveInstance(ctx)
+	peerCmd := instanceCommand(cmdBgpPeer, inst)
+	families, errResp, err := parseLimitFamilies(validated, inst)
 	if err != nil {
 		return errResp, err
 	}
-	view, viewFault := selectViewPipe(validated, cmdBgpPeer, pipeOpHistory, pipeOpSessionFacts)
+	view, viewFault := selectViewPipe(validated, peerCmd, pipeOpHistory, pipeOpSessionFacts)
 	if viewFault != nil {
 		return plugin.OperatorErrorResponse(viewFault), viewFault
 	}
@@ -369,7 +378,7 @@ func handleBgpPeers(ctx *plugindispatch.CommandContext, validated command.Valida
 	getPaths := command.PipeGetPaths(ops)
 	depth, recursive := command.PipeDepth(ops)
 
-	selectors, fault := peerLimitSelectors(ops)
+	selectors, fault := peerLimitSelectorsInInstance(ops, inst)
 	if fault != nil {
 		return plugin.OperatorErrorResponse(fault), fault
 	}
@@ -398,7 +407,7 @@ func handleBgpPeers(ctx *plugindispatch.CommandContext, validated command.Valida
 		rib := fetchSelectedRIBSummary(ctx, entries, opts.family)
 		resp = &plugin.Response{Status: plugin.StatusDone, Data: buildPeerRows(ctx, entries, opts, &rib)}
 	}
-	return applyOverviewGetPaths(resp, getPaths, cmdBgpPeer)
+	return applyOverviewGetPaths(resp, getPaths, peerCmd)
 }
 
 // handleBgpOverview answers bare `show bgp`: the whole BGP data, the speaker
@@ -408,7 +417,9 @@ func handleBgpPeers(ctx *plugindispatch.CommandContext, validated command.Valida
 // and no `| limit` key (docs/architecture/api/commands.md, Design decisions,
 // the second and third 2026-12-14 rows).
 func handleBgpOverview(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	view, viewFault := selectViewPipe(validated, cmdBgp, pipeOpSummary, pipeOpStatus)
+	inst := effectiveInstance(ctx)
+	overviewCmd := instanceCommand(cmdBgp, inst)
+	view, viewFault := selectViewPipe(validated, overviewCmd, pipeOpSummary, pipeOpStatus)
 	if viewFault != nil {
 		return plugin.OperatorErrorResponse(viewFault), viewFault
 	}
@@ -424,7 +435,7 @@ func handleBgpOverview(ctx *plugindispatch.CommandContext, validated command.Val
 	var resp *plugin.Response
 	switch view {
 	case pipeOpStatus:
-		resp = buildBgpStatusResponse(ctx.Reactor().Stats(), entries)
+		resp = buildBgpStatusResponse(statsForInstance(ctx), entries)
 	case pipeOpSummary:
 		resp = buildBgpSummaryResponse(ctx, entries)
 	default:
@@ -433,7 +444,7 @@ func handleBgpOverview(ctx *plugindispatch.CommandContext, validated command.Val
 			sessionFacts: wantsLazyBranch(depth, recursive, getPaths, fieldSessionFacts),
 		})
 	}
-	return applyOverviewGetPaths(resp, getPaths, cmdBgp)
+	return applyOverviewGetPaths(resp, getPaths, overviewCmd)
 }
 
 // parseLimitFamilies converts the `| limit family` values to families. The
@@ -443,7 +454,7 @@ func handleBgpOverview(ctx *plugindispatch.CommandContext, validated command.Val
 // dispatcher, a Ze defect, refused as such rather than as a second operator
 // refusal of the value (ai/rules/no-layering.md). The value is not echoed,
 // because nothing bounded it.
-func parseLimitFamilies(validated command.ValidatedArgs) ([]family.Family, *plugin.Response, error) {
+func parseLimitFamilies(validated command.ValidatedArgs, instance string) ([]family.Family, *plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyFamily)
 	if len(names) == 0 {
 		return nil, nil, nil
@@ -456,7 +467,7 @@ func parseLimitFamilies(validated command.ValidatedArgs) ([]family.Family, *plug
 				"show bgp peer received a | limit family value the dispatcher did not judge",
 				"the dispatcher answers every | limit family value of show bgp peer as a registered family name "+
 					"before the handler runs, so this value took a route past it, which is a Ze defect",
-				"show bgp peer | limit family ipv4/unicast",
+				instanceCommand(cmdBgpPeer, instance)+" | limit family ipv4/unicast",
 			)
 			return nil, plugin.OperatorErrorResponse(fault), fault
 		}
@@ -945,7 +956,7 @@ func addPeerMemoryFigures(figures plugin.Map, stats plugin.ReactorStats, entries
 // peer counts and the RIB figures over every configured peer, and every
 // configured peer's full row under "peers".
 func buildBgpOverviewResponse(ctx *plugindispatch.CommandContext, entries []*sessionFactEntry, opts peerRowOptions) *plugin.Response {
-	stats := ctx.Reactor().Stats()
+	stats := statsForInstance(ctx)
 	counts := countPeers(entries)
 	data := speakerFigures(stats)
 	data[fieldPeersConfigured] = counts.configured
@@ -964,7 +975,7 @@ func buildBgpOverviewResponse(ctx *plugindispatch.CommandContext, entries []*ses
 // configured, established, down and administratively down) above the compact
 // table of every configured peer.
 func buildBgpSummaryResponse(ctx *plugindispatch.CommandContext, entries []*sessionFactEntry) *plugin.Response {
-	stats := ctx.Reactor().Stats()
+	stats := statsForInstance(ctx)
 	counts := countPeers(entries)
 	rib := fetchRIBSummary(ctx, "", nil)
 	rows := make(plugin.Slice[plugin.Map], 0, len(entries))

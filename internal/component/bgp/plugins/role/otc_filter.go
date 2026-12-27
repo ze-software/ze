@@ -153,6 +153,7 @@ func (r *roleRun) evaluateOTCIngress(route *sdk.FilterRoute) (*sdk.FilterUpdateO
 	if err != nil {
 		return nil, err
 	}
+	session.peer.NetworkInstance = normalizeRoleInstance(route.NetworkInstance())
 	decision := r.decideOTCIngress(session.peer, route.Raw())
 	switch decision.result {
 	case otcRejectLeak:
@@ -204,6 +205,9 @@ func (r *roleRun) evaluateOTCEgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOu
 	if err != nil {
 		return nil, err
 	}
+	inst := normalizeRoleInstance(route.NetworkInstance())
+	session.peer.NetworkInstance = inst
+	session.source.NetworkInstance = inst
 	meta, _ := otcEgressMeta.Get().(map[string]any) //nolint:forcetypeassert // the pool's New makes this type
 	if session.srcRoleSet {
 		meta[fieldSrcRole.String()] = session.srcRole

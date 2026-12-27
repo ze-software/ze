@@ -47,6 +47,13 @@ func EmitBestChange(bus ze.EventBus, in *ribevents.BestChangeBatch) {
 	if bus == nil || in == nil || len(in.Changes) == 0 {
 		return
 	}
+	table, ok := tableForBestChangeInstance(in.NetworkInstance)
+	if !ok {
+		slog.Warn("bgp redistribute bridge: best-change names an unknown network instance, dropping batch",
+			"code", diagnostic.CodeDoctorInternalDefect,
+			"network_instance", in.NetworkInstance, "entries", len(in.Changes))
+		return
+	}
 	out := redistevents.AcquireBatch()
 	defer redistevents.ReleaseBatch(out)
 	out.Protocol = ProtocolID
@@ -58,7 +65,7 @@ func EmitBestChange(bus ze.EventBus, in *ribevents.BestChangeBatch) {
 	// re-adding a route each of them already holds.
 	out.ReplayID = in.ReplayID
 	for i := range in.Changes {
-		entry, ok := convertBestChange(&in.Changes[i])
+		entry, ok := convertBestChangeForTable(&in.Changes[i], table)
 		if ok {
 			out.Entries = append(out.Entries, entry)
 		}
@@ -69,7 +76,26 @@ func EmitBestChange(bus ze.EventBus, in *ribevents.BestChangeBatch) {
 	_, _ = RouteChange.Emit(bus, out)
 }
 
+func tableForBestChangeInstance(instance string) (uint32, bool) {
+	if instance == "" {
+		return networkinstance.DefaultTableID, true
+	}
+	if instance == networkinstance.DefaultName {
+		return networkinstance.DefaultTableID, true
+	}
+	for _, ni := range networkinstance.GetRegistry().Named() {
+		if ni.Name == instance {
+			return ni.TableID, true
+		}
+	}
+	return 0, false
+}
+
 func convertBestChange(in *ribevents.BestChangeEntry) (redistevents.RouteChangeEntry, bool) {
+	return convertBestChangeForTable(in, networkinstance.DefaultTableID)
+}
+
+func convertBestChangeForTable(in *ribevents.BestChangeEntry, table uint32) (redistevents.RouteChangeEntry, bool) {
 	if in == nil || !in.Prefix.IsValid() {
 		return redistevents.RouteChangeEntry{}, false
 	}
@@ -106,7 +132,7 @@ func convertBestChange(in *ribevents.BestChangeEntry) (redistevents.RouteChangeE
 		Prefix:         in.Prefix,
 		NextHop:        in.NextHop,
 		Metric:         in.Metric,
-		Table:          networkinstance.DefaultTableID,
+		Table:          table,
 		OriginAS:       in.OriginAS,
 		BGPClass:       bgpClassOf(in.ProtocolType),
 	}, true

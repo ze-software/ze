@@ -25,6 +25,7 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	peersel "github.com/ze-software/ze/internal/core/selector"
@@ -62,10 +63,45 @@ const (
 	cmdFleetSourceBGPRIB = "show fleet source bgp-rib"
 )
 
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	inst := ctx.Instance
+	if inst == "" {
+		inst = ctx.NetworkInstance
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
+func instanceCommand(bare, instance string) string {
+	if instance == "" {
+		return bare
+	}
+	words := strings.Fields(bare)
+	if len(words) == 0 {
+		return bare
+	}
+	return textbuf.Join(command.WithInstance(words, instance), " ")
+}
+
 func init() {
 	// BGP's table is the bgp provider of show rib (show_rib_provider.go).
 	command.RegisterProtocolProvider(ribProvider())
 	registerProviderAnswer()
+	command.RegisterInstanceCommand(
+		cmdRibProviderQuery,
+		cmdRibClearIn,
+		cmdRibClearOut,
+		cmdRibClearOutExcludingOwner,
+		cmdRibFastpath,
+	)
+	for _, positional := range positionalCommands() {
+		command.RegisterInstanceCommand(positional.path)
+	}
 	// The hidden fleet source returns one SourceSnapshot document with no
 	// address fields.
 	command.RegisterShape([]string{cmdFleetSourceBGPRIB}, command.ShapeDoc)
@@ -511,7 +547,14 @@ func restrictRibClearSelector(ctx *plugindispatch.CommandContext, rawSel string)
 			errResp, err := plugindispatch.RefuseSenderAllPeers(ctx)
 			return "", errResp, err
 		}
-		peers := r.Peers()
+		var peers []plugin.PeerInfo
+		if inst := effectiveInstance(ctx); inst == "" {
+			peers = r.Peers()
+		} else if ii, ok := r.(plugin.ReactorInstanceIntrospector); ok {
+			peers = ii.PeersInInstance(inst)
+		} else {
+			peers = r.Peers()
+		}
 		allowed := make([]string, 0, len(peers))
 		for i := range peers {
 			if _, permErr := plugindispatch.PermitSenderPeer(ctx, peers[i].Address); permErr != nil {
@@ -609,10 +652,11 @@ func resendRIBFromDisabledForClearOut(
 	if len(args) == 3 {
 		filterFam, ok := family.LookupFamily(args[2])
 		if !ok {
+			cmdName := instanceCommand(cmdRibClearOut, effectiveInstance(ctx))
 			var problem, why, fix textbuf.Buffer
-			problem.Str("clear bgp rib out: unknown address family ").Quoted(args[2])
+			problem.Str(cmdName).Str(": unknown address family ").Quoted(args[2])
 			why.Str("the family argument must name a registered BGP address family")
-			fix.Str("clear bgp rib out ").Str(args[0]).Str(" family ipv4/unicast")
+			fix.Str(cmdName).Byte(' ').Str(args[0]).Str(" family ipv4/unicast")
 			return 0, 0, 0, opererr.New(problem.String(), why.String(), fix.String())
 		}
 		return resender.ResendRIBFromDisabledPeersFamily(reqCtx, args[0], filterFam)
@@ -852,7 +896,7 @@ func readClearOutCount(m map[string]any, key string) (int, error) {
 // through both actual model judgements. It narrows the existing replay right;
 // it does not bind a peer or grant source/send authority.
 func forwardRibClearOutExcludingOwner(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args, refusal := ribClearOutExcludingOwnerArgs(validated)
+	args, refusal := ribClearOutExcludingOwnerArgsInInstance(validated, effectiveInstance(ctx))
 	if refusal != nil {
 		return refusal, nil
 	}
@@ -860,9 +904,13 @@ func forwardRibClearOutExcludingOwner(ctx *plugindispatch.CommandContext, valida
 }
 
 func ribClearOutExcludingOwnerArgs(validated command.ValidatedArgs) ([]string, *plugin.Response) {
+	return ribClearOutExcludingOwnerArgsInInstance(validated, "")
+}
+
+func ribClearOutExcludingOwnerArgsInInstance(validated command.ValidatedArgs, instance string) ([]string, *plugin.Response) {
 	owner, given := validated.Value("owner")
 	if !given {
-		return nil, ribClearOutExcludingOwnerRefusal()
+		return nil, ribClearOutExcludingOwnerRefusal(instance)
 	}
 	args := []string{"owner", owner}
 	tokensMax := 2
@@ -871,15 +919,15 @@ func ribClearOutExcludingOwnerArgs(validated command.ValidatedArgs) ([]string, *
 		tokensMax += 2
 	}
 	if len(validated.Tokens()) > tokensMax {
-		return nil, ribClearOutExcludingOwnerRefusal()
+		return nil, ribClearOutExcludingOwnerRefusal(instance)
 	}
 	return args, nil
 }
 
-func ribClearOutExcludingOwnerRefusal() *plugin.Response {
+func ribClearOutExcludingOwnerRefusal(instance string) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New("The original-owner replay exclusion is incomplete or has an unbound argument",
 		"Replay must keep the exact original owner through both command judgements",
-		"Use clear bgp rib out-excluding-owner owner <nonzero owner> [family <afi/safi>]"))
+		"Use "+instanceCommand(cmdRibClearOutExcludingOwner, instance)+" owner <nonzero owner> [family <afi/safi>]"))
 }
 
 // boundValuesHandoff answers the context a forwarder hands the plugin when the
@@ -906,9 +954,10 @@ func boundValuesHandoff(ctx *plugindispatch.CommandContext) *plugindispatch.Comm
 // was given (only clear bgp rib out declares one). A call with no selector
 // answers the refusal instead, and no arguments.
 func ribClearArgs(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs, path string) ([]string, *plugin.Response) {
+	cmdName := instanceCommand(path, effectiveInstance(ctx))
 	selector, found := ribClearSelector(ctx)
 	if !found {
-		return nil, ribClearMissingSelector(path)
+		return nil, ribClearMissingSelector(cmdName)
 	}
 	args := []string{selector}
 	// The tokens a whole form leaves are the selector, then `family <name>`
@@ -925,7 +974,7 @@ func ribClearArgs(ctx *plugindispatch.CommandContext, validated command.Validate
 		tokensMax = 3
 	}
 	if len(validated.Tokens()) > tokensMax {
-		return nil, ribClearExtraToken(path)
+		return nil, ribClearExtraToken(cmdName, path == cmdRibClearOut)
 	}
 	return args, nil
 }
@@ -933,13 +982,13 @@ func ribClearArgs(ctx *plugindispatch.CommandContext, validated command.Validate
 // ribClearExtraToken refuses a clear whose tail holds a token no leaf took,
 // the shape `clear bgp rib out * ipv4/unicast` has, and names the form that
 // states the family by its keyword.
-func ribClearExtraToken(path string) *plugin.Response {
+func ribClearExtraToken(cmdName string, hasFamily bool) *plugin.Response {
 	var tb textbuf.Buffer
-	tb.Str(path).Str(" takes a peer selector")
-	if path == cmdRibClearOut {
-		tb.Str(" and an optional family typed after its keyword: ").Str(path).Str(" * family ipv4/unicast")
+	tb.Str(cmdName).Str(" takes a peer selector")
+	if hasFamily {
+		tb.Str(" and an optional family typed after its keyword: ").Str(cmdName).Str(" * family ipv4/unicast")
 	} else {
-		tb.Str(" and nothing after it: ").Str(path).Str(" *")
+		tb.Str(" and nothing after it: ").Str(cmdName).Str(" *")
 	}
 	return &plugin.Response{Status: plugin.StatusError, Error: tb.String()}
 }

@@ -18,6 +18,7 @@ func init() {
 		{resetPath + " peer-group soft both", "ze-bgp:reset-group-soft-both", resetGroup, []resetDirection{resetIn, resetOut}},
 	} {
 		plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{WireMethod: declaration.method, Handler: declaration.handle})
+		command.RegisterInstanceCommand(declaration.path)
 		command.RegisterShape([]string{declaration.path}, command.ShapeTab)
 		command.RegisterColumns([]string{declaration.path}, command.ColumnOrder{
 			fieldPeer, fieldName, fieldGroup, fieldAction, resetFieldResult, resetFieldReason,

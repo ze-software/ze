@@ -97,17 +97,18 @@ func sessionFactKnownPeers(visible []*sessionFactEntry) []knownPeer {
 // them, named peers first, and the fix selects the first one listed. With no
 // peer to list, the fix is the bare command, which shows the caller every
 // peer it may see.
-func unmatchedSelectorResponse(selector string, known []knownPeer) (*plugin.Response, error) {
+func unmatchedSelectorResponse(selector string, known []knownPeer, instance string) (*plugin.Response, error) {
 	slices.SortFunc(known, compareKnownPeers)
 	known = slices.Compact(known)
 
+	cmdName := instanceCommand(cmdBgpPeer, instance)
 	var problem textbuf.Buffer
 	problem.Str("no BGP peer matches ").Quoted(selector)
 
 	if len(known) == 0 {
 		fault := opererr.New(problem.String(),
 			"no BGP peer that you may see is configured, so a peer selector selects none and the answer would hold no rows",
-			cmdBgpPeer)
+			cmdName)
 		return plugin.OperatorErrorResponse(fault), fault
 	}
 
@@ -125,7 +126,7 @@ func unmatchedSelectorResponse(selector string, known []knownPeer) (*plugin.Resp
 	}
 
 	var fix textbuf.Buffer
-	fix.Str(cmdBgpPeer).Str(" | limit ")
+	fix.Str(cmdName).Str(" | limit ")
 	if known[0].name == "" {
 		fix.Str(limitKeyIP).Byte(' ').Addr(known[0].address)
 	} else {

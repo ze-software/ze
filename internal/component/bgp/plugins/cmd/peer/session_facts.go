@@ -214,7 +214,7 @@ func selectPeerEntries(
 				return nil, visibleResp, visibleErr
 			}
 			if selector, unmatched := unmatchedSessionFactSelector(visible, selectors); unmatched {
-				refusal, refusalErr := unmatchedSelectorResponse(selector, sessionFactKnownPeers(visible))
+				refusal, refusalErr := unmatchedSelectorResponse(selector, sessionFactKnownPeers(visible), effectiveInstance(ctx))
 				return nil, refusal, refusalErr
 			}
 		}
@@ -286,13 +286,15 @@ func collectAuthorizedSessionFacts(
 			}
 		}
 
-		allLive := ctx.Reactor().Peers()
+		allLive, liveResp, liveErr := peersForInstance(ctx)
+		if liveErr != nil {
+			return nil, liveResp, liveErr
+		}
 		selectedLive := filterPeersByFamilies(filterSessionFactPeers(allLive, selectors), families)
 
 		var allMissingStatic []plugin.AppliedPeerInfo
 		var selectedMissingStatic []plugin.AppliedPeerInfo
-		if provider, ok := ctx.Reactor().(plugin.AppliedPeerSettingsProvider); ok {
-			allStatic, err := provider.AppliedStaticPeers()
+		if allStatic, hasProvider, err := appliedStaticPeersForInstance(ctx); hasProvider {
 			if err != nil {
 				errResp, opErr := peerInspectionPreviewError(err)
 				return nil, errResp, opErr

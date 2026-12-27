@@ -46,8 +46,8 @@ func newGRPluginWithGRCap(t testing.TB) *grPlugin {
 // delete them.
 func seedPeerMetricLabels() {
 	if m := grMetricsPtr.Load(); m != nil {
-		m.timerExpired.With(removalTestPeer).Inc()
-		m.staleRoutes.With(removalTestPeer).Set(3)
+		m.timerExpired.With(removalTestPeer, metricInstanceLabel("")).Inc()
+		m.staleRoutes.With(removalTestPeer, metricInstanceLabel("")).Set(3)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestHandleEventStateRemoved_SkipsActivationAndDeletesLabels(t *testing.T) {
 	seedPeerMetricLabels()
 
 	before := scrapeMetrics(t, reg)
-	require.Contains(t, before, `ze_gr_timer_expired_total{peer="10.0.0.1"}`,
+	require.Contains(t, before, `ze_gr_timer_expired_total{network_instance="default",peer="10.0.0.1"}`,
 		"precondition: per-peer timer_expired series should exist before removal")
 
 	event := `{"type":"bgp","bgp":{"peer-owner":701,"connection-id":"41","message":{"type":"state"},"peer":{"remote":{"address":"10.0.0.1","as":65001}},"state":"down","reason":"` + rpc.ReasonPeerRemoved + `"}}`
@@ -78,9 +78,9 @@ func TestHandleEventStateRemoved_SkipsActivationAndDeletesLabels(t *testing.T) {
 		"removed peer must NOT activate GR route retention")
 
 	after := scrapeMetrics(t, reg)
-	assert.NotContains(t, after, `ze_gr_timer_expired_total{peer="10.0.0.1"}`,
+	assert.NotContains(t, after, `ze_gr_timer_expired_total{network_instance="default",peer="10.0.0.1"}`,
 		"per-peer timer_expired series must be deleted on peer removal")
-	assert.NotContains(t, after, `ze_gr_stale_routes{peer="10.0.0.1"}`,
+	assert.NotContains(t, after, `ze_gr_stale_routes{network_instance="default",peer="10.0.0.1"}`,
 		"per-peer stale_routes series must be deleted on peer removal")
 }
 

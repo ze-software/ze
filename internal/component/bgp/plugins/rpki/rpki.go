@@ -29,7 +29,6 @@ import (
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
-	"github.com/ze-software/ze/internal/component/bgp/retention"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -65,9 +64,9 @@ const (
 type rpkiMetrics struct {
 	vrpsCached         metrics.Gauge      // VRPs currently in ROA cache
 	sessionsActive     metrics.Gauge      // active RTR sessions
-	validationOutcomes metrics.CounterVec // origin validation results (labels: result)
-	aspaOutcomes       metrics.CounterVec // ASPA path verification results (labels: result)
-	updatesRefused     metrics.CounterVec // UPDATEs refused before validation (labels: reason)
+	validationOutcomes metrics.CounterVec // origin validation results (labels: result, network_instance)
+	aspaOutcomes       metrics.CounterVec // ASPA path verification results (labels: result, network_instance)
+	updatesRefused     metrics.CounterVec // UPDATEs refused before validation (labels: reason, network_instance)
 }
 
 // rpkiMetricsPtr stores RPKI metrics, set by SetMetricsRegistry.
@@ -79,9 +78,9 @@ func SetMetricsRegistry(reg metrics.Registry) {
 	m := &rpkiMetrics{
 		vrpsCached:         reg.Gauge("ze_rpki_vrps_cached", "VRPs currently in ROA cache."),
 		sessionsActive:     reg.Gauge("ze_rpki_sessions_active", "Active RTR cache sessions."),
-		validationOutcomes: reg.CounterVec("ze_rpki_validation_outcomes_total", "RPKI origin validation outcomes.", []string{"result"}),
-		aspaOutcomes:       reg.CounterVec("ze_rpki_aspa_outcomes_total", "ASPA path verification outcomes.", []string{"result"}),
-		updatesRefused:     reg.CounterVec("ze_rpki_updates_refused_total", "RPKI UPDATEs refused before validation.", []string{"reason"}),
+		validationOutcomes: reg.CounterVec("ze_rpki_validation_outcomes_total", "RPKI origin validation outcomes.", []string{"result", metricLabelNetworkInstance}),
+		aspaOutcomes:       reg.CounterVec("ze_rpki_aspa_outcomes_total", "ASPA path verification outcomes.", []string{"result", metricLabelNetworkInstance}),
+		updatesRefused:     reg.CounterVec("ze_rpki_updates_refused_total", "RPKI UPDATEs refused before validation.", []string{"reason", metricLabelNetworkInstance}),
 	}
 	rpkiMetricsPtr.Store(m)
 	rpkiPanics().guard.SetMetricsRegistry(reg)
@@ -104,15 +103,17 @@ func setLogger(l *slog.Logger) {
 }
 
 const (
-	statusDone  = "done"
-	statusError = "error"
+	statusDone                 = "done"
+	statusError                = "error"
+	metricLabelNetworkInstance = "network_instance"
 )
 
 // validationRequest is a pending validation decision to be processed by the worker.
 type validationRequest struct {
-	source   rpkiSource
-	peerName string
-	peerAddr string
+	networkInstance string
+	source          rpkiSource
+	peerName        string
+	peerAddr        string
 	// peerGroup is the name of the group the source session belongs to, empty for a
 	// standalone peer. It is carried because a session created from a listen-range
 	// group has an address the config document never mentions, so the group's name
@@ -142,19 +143,22 @@ func aspaOverridesAccept(aspaState, invalidAction, unknownAction uint8) bool {
 }
 
 // rPKIPlugin implements the bgp-rpki plugin.
-// It manages RTR sessions to RPKI cache servers, maintains the ROA cache,
-// and validates received routes against VRPs.
+// It manages one router-global RTR session group, one shared ROA cache, and one
+// shared ASPA cache across all network instances, while isolating per-instance
+// trackers, per-peer actions, delivered-update watermarks, and retention verdicts
+// in instances.
 type rPKIPlugin struct {
-	retentionVerdicts retention.Ledger
+	// Embedded default-instance state ("") so default-instance lookups and
+	// zero-value test structs map directly to instances[""].
+	rpkiInstanceState
+	instancesMu sync.RWMutex
+	instances   map[string]*rpkiInstanceState
+
 	plugin            *sdk.Plugin
 	issues            *issuequeue.Queue
 	cache             *ROACache
 	aspaCache         *aSPACache
 	dataLease         *rtrDataLease
-	aspaTracker       *aSPATracker
-	// originTracker records active routes for RFC 6811 Section 4 re-validation when the ROA
-	// cache (VRP set) changes. Populated whenever origin validation runs (independent of ASPA).
-	originTracker     *originTracker
 	aspaEnabled       atomic.Bool
 	aspaInvalidAction atomic.Uint32
 	aspaUnknownAction atomic.Uint32
@@ -164,25 +168,7 @@ type rPKIPlugin struct {
 	// originNotFoundAction is the operator-configured action for the NotFound state.
 	// Reject excludes the route; LogOnly keeps it with a warning; Accept keeps it silently.
 	originNotFoundAction atomic.Uint32
-	// perPeerActions holds per-peer resolved action overrides keyed by configjson.KeyFor
-	// (a remote IP, or a dynamic group's name for the template its members inherit),
-	// swapped atomically on each config reload. nil (or a miss) means the route uses the
-	// global actions.
-	// Read lock-free from the validation worker; published during config apply.
-	perPeerActions atomic.Pointer[map[configjson.PeerConfigKey]peerActionSet]
-	mu             sync.RWMutex
-	// asTransWarned records, by peer address, the AS_TRANS peers whose routes
-	// the ASPA neighbor-AS step has already reported Invalid, so the warning is
-	// logged once per peer and not once per route. Its size is bounded by the
-	// configured peers. Safe for concurrent use.
-	asTransWarned sync.Map
-
-	// delivered is the newest UPDATE each live source handed this plugin, counted
-	// whether or not validation was active to judge it: awaitDeliveredStored
-	// compares it with what Adj-RIB-In holds. deliveredMu guards it and nests
-	// inside validationMu. The live sources bound it: DOWN removes its own.
-	deliveredMu sync.Mutex
-	delivered   map[rpkiSource]deliveredUpdate
+	mu                   sync.RWMutex
 
 	// Serialize route registration with cache-change callbacks: a notification
 	// must not run between the initial verdict and registration of its route.
@@ -241,8 +227,9 @@ type rPKIPlugin struct {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:  commandShowRPKI,
-			Shape: shapeTab,
+			Name:     commandShowRPKI,
+			Instance: true,
+			Shape:    shapeTab,
 			Columns: []string{
 				columnAddress, "port", "preference", columnState, "synced", "version",
 				"session-id", "serial", "refresh-interval", "retry-interval",
@@ -261,7 +248,7 @@ func commandDecls() []sdk.CommandDecl {
 				{Command: "show bgp rpki | aspas | limit asn 65001", Summary: "Show ASPA providers for a customer ASN"},
 			},
 		},
-		{Name: "request bgp rpki validate"},
+		{Name: "request bgp rpki validate", Instance: true},
 	}
 }
 
@@ -355,14 +342,13 @@ func runRPKIPlugin(conn net.Conn) int {
 	cache := newROACache()
 
 	rp := &rPKIPlugin{
-		plugin:        p,
-		cache:         cache,
-		aspaCache:     newASPACache(),
-		aspaTracker:   newASPATracker(),
-		originTracker: newOriginTracker(),
-		validateCh:    make(chan validationRequest, 4096),
-		stopCh:        make(chan struct{}),
+		plugin:     p,
+		cache:      cache,
+		aspaCache:  newASPACache(),
+		validateCh: make(chan validationRequest, 4096),
+		stopCh:     make(chan struct{}),
 	}
+	rp.ensureInstanceState("")
 
 	var (
 		initialized bool
@@ -420,12 +406,12 @@ func runRPKIPlugin(conn net.Conn) int {
 				issuequeue.Outcome(reportErr))
 			return nil
 		}
-		rp.handleEvent(event)
+		rp.handleEventInInstance(extractJSONEventNetworkInstance(jsonStr), event)
 		return nil
 	})
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
-		return rp.handleCommandWithPipes(command, args, pipes)
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		return rp.handleCommandWithPipesInInstance(instance.Name, command, args, pipes)
 	})
 
 	// Runtime verify deliveries contain changed roots only. Compose them over
@@ -510,7 +496,7 @@ func runRPKIPlugin(conn net.Conn) int {
 		Receives: rpkiBusReceives(),
 		// pki is not repeated here: the registry's ConfigReads declares it, and
 		// the server joins it to what this plugin receives (joinConfigReads).
-		WantsConfig:  []string{configRootBGP},
+		WantsConfig:  []string{configRootBGP, instanceRootBGP},
 		DoctorChecks: rpkiRuntimeDoctorDeclarations(),
 	})
 	if err != nil {
@@ -599,10 +585,9 @@ func (rp *rPKIPlugin) startSessions(cfg *rpkiConfig) {
 	rp.aspaUnknownAction.Store(uint32(cfg.ASPAUnknownAction))
 	rp.originInvalidAction.Store(uint32(cfg.OriginInvalidAction))
 	rp.originNotFoundAction.Store(uint32(cfg.OriginNotFoundAction))
-	// Swap in the per-peer action map (may be nil when no peer/group overrides exist).
-	// atomic.Pointer publishes an immutable map; buildDecisions reads it lock-free.
-	peerActions := cfg.PeerActions
-	rp.perPeerActions.Store(&peerActions)
+	// Publish per-peer action maps for default and every configured named instance,
+	// tearing down any named instance removed from config.
+	rp.applyInstancePeerActions(cfg)
 	if !active {
 		logger().Info("rpki: no cache servers configured")
 		return
@@ -642,22 +627,24 @@ func (rp *rPKIPlugin) startSessions(cfg *rpkiConfig) {
 	rp.sessionWg.Go(newCacheGroup(sessions, stopCh).Run)
 }
 
-// aspaModeForPeer uses the role/import leaf resolved with the peer's actions.
-func (rp *rPKIPlugin) aspaModeForPeer(address, name, group string) aspaMode {
-	if configured := rp.perPeerActions.Load(); configured != nil {
-		if peer, ok := configjson.LookupPeerConfig(*configured, address, name, group); ok {
+// aspaModeForPeerInInstance uses the role/import leaf resolved with the peer's
+// actions in networkInstance.
+func (rp *rPKIPlugin) aspaModeForPeerInInstance(networkInstance, address, name, group string) aspaMode {
+	if configured := rp.peerActionsForInstance(networkInstance); configured != nil {
+		if peer, ok := configjson.LookupPeerConfig(configured, address, name, group); ok {
 			return peer.ASPAMode
 		}
 	}
 	return aspaModeUnspecified
 }
 
-// aspaNeighborForPeer names the neighbor-AS step a route from peerAS owes, with
-// the RS-client exemption read from the same role leaf as aspaModeForPeer.
-func (rp *rPKIPlugin) aspaNeighborForPeer(address, name, group string, peerAS uint32) aspaNeighbor {
+// aspaNeighborForPeerInInstance names the neighbor-AS step a route from peerAS
+// owes in networkInstance, with the RS-client exemption read from the same role
+// leaf as aspaModeForPeerInInstance.
+func (rp *rPKIPlugin) aspaNeighborForPeerInInstance(networkInstance, address, name, group string, peerAS uint32) aspaNeighbor {
 	localRSClient := false
-	if configured := rp.perPeerActions.Load(); configured != nil {
-		if peer, ok := configjson.LookupPeerConfig(*configured, address, name, group); ok {
+	if configured := rp.peerActionsForInstance(networkInstance); configured != nil {
+		if peer, ok := configjson.LookupPeerConfig(configured, address, name, group); ok {
 			localRSClient = peer.LocalRSClient
 		}
 	}
@@ -667,12 +654,13 @@ func (rp *rPKIPlugin) aspaNeighborForPeer(address, name, group string, peerAS ui
 // handleStructuredEvent is the actual typed SDK event handler's per-event
 // entry point. Original actor fields are never recovered from a peer lookup.
 func (rp *rPKIPlugin) handleStructuredEvent(event *rpc.StructuredEvent) {
+	inst := normalizeNetworkInstance(event.NetworkInstance)
 	if event.EventType == rpc.EventKindState {
 		if event.State == rpc.SessionStateUp {
-			rp.beginRetention(event.PeerOwner, event.ConnectionID)
+			rp.beginRetentionInInstance(inst, event.PeerOwner, event.ConnectionID)
 		}
 		if event.State == rpc.SessionStateDown {
-			rp.handlePeerDown(event.PeerAddress,
+			rp.handlePeerDownInInstance(inst, event.PeerAddress,
 				rpkiSource{owner: event.PeerOwner, connection: event.ConnectionID}, event.Reason)
 		}
 		return
@@ -690,13 +678,14 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 	if !ok || msg == nil || msg.WireUpdate == nil {
 		return
 	}
+	inst := normalizeNetworkInstance(se.NetworkInstance)
 	// active is read under validationMu and never before it. replaceConfig opens
 	// Adj-RIB-In's gate and then sets active, and holds validationMu across both:
 	// an UPDATE that read active in between, without the lock, was dropped here
 	// while Adj-RIB-In held its routes pending for this plugin's decision.
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
-	rp.noteDelivered(se.PeerAddress, rpkiSource{owner: se.PeerOwner, connection: se.ConnectionID}, se.MessageID)
+	rp.noteDeliveredInInstance(inst, se.PeerAddress, rpkiSource{owner: se.PeerOwner, connection: se.ConnectionID}, se.MessageID)
 	if !rp.active.Load() {
 		return
 	}
@@ -718,6 +707,7 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 			"rpki: UPDATE from peer "+se.PeerAddress+" was not validated because the peer's AS is not negotiated")
 		logger().Warn("UPDATE not validated: the peer's AS is not negotiated",
 			"code", diagnostic.CodeDoctorInternalDefect,
+			"network_instance", metricInstanceLabel(inst),
 			"peer", se.PeerAddress,
 			issuequeue.Outcome(reportErr))
 		return
@@ -735,20 +725,20 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 	// so buildDecisions can apply the exemption without re-reading the wire. The
 	// communities that count are the ones THIS session agreed to, which is why
 	// the peer's address is an input.
-	carriesBlackhole := rp.carriesAgreedBlackhole(peerAddr, peerName, peerGroup, msg.AttrsWire)
+	carriesBlackhole := rp.carriesAgreedBlackholeInInstance(inst, peerAddr, peerName, peerGroup, msg.AttrsWire)
 	noLLGR := rpkiCarriesBlackhole(msg.AttrsWire, []attribute.Community{attribute.CommunityNoLLGR})
 
 	// ASPA verification (once per UPDATE, not per-prefix).
 	aspaState := aspaStateNone
 	var normalizedPath []uint32
-	neighbor := rp.aspaNeighborForPeer(peerAddr, peerName, peerGroup, peerASN)
+	neighbor := rp.aspaNeighborForPeerInInstance(inst, peerAddr, peerName, peerGroup, peerASN)
 	if rp.aspaEnabled.Load() && peerASN != se.LocalAS {
 		aspaState = ASPAInvalid
 		if asp != nil {
 			aspaState, normalizedPath = aspaStateForPath(rp.aspaCache, asp.Segments,
-				rp.aspaModeForPeer(peerAddr, peerName, peerGroup))
+				rp.aspaModeForPeerInInstance(inst, peerAddr, peerName, peerGroup))
 			// draft-ietf-sidrops-aspa-verification Sections 5.5 and 5.6 step 2.
-			aspaState = rp.verifyASPANeighbor(neighbor, aspaState, normalizedPath, peerAddr)
+			aspaState = rp.verifyASPANeighborInInstance(inst, neighbor, aspaState, normalizedPath, peerAddr)
 		}
 	}
 
@@ -763,7 +753,7 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 	// and must stay tracked (RFC4271-4.3-5, RFC4271-4.3-7). Pruning last dropped it from
 	// the tracker, and a route missing from the tracker is a route ASPA re-validation
 	// never revisits.
-	rp.removeWithdrawnFromTracker(peerAddr, msgID, wu, ctx, source)
+	rp.removeWithdrawnFromTrackerInInstance(inst, peerAddr, msgID, wu, ctx, source)
 
 	results := make(map[string]map[string]uint8)
 	eventASPA := aspaStateNone
@@ -771,12 +761,12 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 	nlriData, err := wu.NLRI()
 	if err == nil && len(nlriData) > 0 {
 		addPath := ctx != nil && ctx.AddPath(family.Family{AFI: 1, SAFI: 1})
-		results["ipv4/unicast"] = rp.validateNLRIs(peerAddr, peerName, peerGroup, peerASN, msgID, "ipv4/unicast",
+		results["ipv4/unicast"] = rp.validateNLRIsInInstance(inst, peerAddr, peerName, peerGroup, peerASN, msgID, "ipv4/unicast",
 			nlriData, addPath, false, originAS, cacheEmpty, aspaState, carriesBlackhole, source, noLLGR)
 		eventASPA = aspaState
 		// Track announced routes for ASPA re-validation (AC-5).
 		if aspaState != aspaStateNone {
-			rp.trackNLRIs(peerAddr, peerName, peerGroup, peerASN, msgID, "ipv4/unicast",
+			rp.trackNLRIsInInstance(inst, peerAddr, peerName, peerGroup, peerASN, msgID, "ipv4/unicast",
 				nlriData, addPath, false, normalizedPath, aspaState, source, noLLGR)
 		}
 	}
@@ -796,7 +786,7 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 			if !aspaAppliesTo(fam) {
 				mpASPAState, mpNormalizedPath = aspaStateNone, nil
 			}
-			prefixes := rp.validateNLRIs(peerAddr, peerName, peerGroup, peerASN, msgID, fam.String(),
+			prefixes := rp.validateNLRIsInInstance(inst, peerAddr, peerName, peerGroup, peerASN, msgID, fam.String(),
 				nlriBytes, addPath, fam.AFI == 2, originAS, cacheEmpty, mpASPAState, carriesBlackhole, source, noLLGR)
 			if existing := results[fam.String()]; existing != nil {
 				maps.Copy(existing, prefixes)
@@ -807,21 +797,32 @@ func (rp *rPKIPlugin) handleStructuredUpdate(se *rpc.StructuredEvent) {
 				eventASPA = mpASPAState
 			}
 			if mpASPAState != aspaStateNone {
-				rp.trackNLRIs(peerAddr, peerName, peerGroup, peerASN, msgID, fam.String(),
+				rp.trackNLRIsInInstance(inst, peerAddr, peerName, peerGroup, peerASN, msgID, fam.String(),
 					nlriBytes, addPath, fam.AFI == 2, mpNormalizedPath, mpASPAState, source, noLLGR)
 			}
 		}
 	}
 	if len(results) > 0 {
-		rp.emitRPKIEvent(peerAddr, peerName, peerASN, msgID, results, cacheEmpty, eventASPA)
+		rp.emitRPKIEventInInstance(inst, peerAddr, peerName, peerASN, msgID, results, cacheEmpty, eventASPA)
 	}
 }
 
-// validateNLRIs walks wire NLRI bytes and validates each prefix against the ROA cache.
+// validateNLRIs walks wire NLRI bytes for the default network instance.
 func (rp *rPKIPlugin) validateNLRIs(peerAddr, peerName, peerGroup string, peerASN uint32, msgID uint64,
 	family string, nlriData []byte, addPath, isIPv6 bool, originAS uint32, cacheEmpty bool, aspaState uint8,
 	blackhole bool, source rpkiSource, noLLGR bool) map[string]uint8 {
+	return rp.validateNLRIsInInstance("", peerAddr, peerName, peerGroup, peerASN, msgID,
+		family, nlriData, addPath, isIPv6, originAS, cacheEmpty, aspaState, blackhole, source, noLLGR)
+}
 
+// validateNLRIsInInstance walks wire NLRI bytes and validates each prefix against the shared ROA cache,
+// recording the tracked route and queuing its decision under networkInstance.
+func (rp *rPKIPlugin) validateNLRIsInInstance(networkInstance, peerAddr, peerName, peerGroup string, peerASN uint32, msgID uint64,
+	family string, nlriData []byte, addPath, isIPv6 bool, originAS uint32, cacheEmpty bool, aspaState uint8,
+	blackhole bool, source rpkiSource, noLLGR bool) map[string]uint8 {
+
+	st := rp.ensureInstanceState(networkInstance)
+	inst := normalizeNetworkInstance(networkInstance)
 	addrLen := 4
 	if isIPv6 {
 		addrLen = 16
@@ -864,7 +865,8 @@ func (rp *rPKIPlugin) validateNLRIs(peerAddr, peerName, peerGroup string, peerAS
 
 		select {
 		case rp.validateCh <- validationRequest{
-			source: source, peerName: peerName,
+			networkInstance: inst,
+			source:          source, peerName: peerName,
 			peerAddr:   peerAddr,
 			peerGroup:  peerGroup,
 			family:     family,
@@ -883,7 +885,7 @@ func (rp *rPKIPlugin) validateNLRIs(peerAddr, peerName, peerGroup string, peerAS
 
 		// Track the route for RFC 6811 Section 4 origin re-validation when the ROA cache (VRP set)
 		// changes. Independent of ASPA: origin validation runs whenever RPKI is active.
-		rp.originTracker.Track(routeKey{peerAddr: peerAddr, source: source, family: family, prefix: prefix, pathID: pathID},
+		st.originTracker.Track(routeKey{peerAddr: peerAddr, source: source, family: family, prefix: prefix, pathID: pathID},
 			originRoute{peerGroup: peerGroup, peerName: peerName, peerASN: peerASN,
 				originAS: originAS, state: state, aspaState: aspaState,
 				blackhole: blackhole, noLLGR: noLLGR, msgID: msgID, unavailable: cacheEmpty})
@@ -892,18 +894,24 @@ func (rp *rPKIPlugin) validateNLRIs(peerAddr, peerName, peerGroup string, peerAS
 	return familyResults
 }
 
-// handleEvent processes BGP events (UPDATE received).
-// Validates each prefix against the ROA cache, enqueues accept/reject decisions
-// to the async worker, and emits an rpki event with per-prefix validation states.
+// handleEvent processes BGP events in the default network instance.
 func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
+	rp.handleEventInInstance("", event)
+}
+
+// handleEventInInstance processes BGP events (UPDATE received) for networkInstance.
+// Validates each prefix against the shared ROA cache, enqueues accept/reject decisions
+// to the async worker, and emits an rpki event with per-prefix validation states.
+func (rp *rPKIPlugin) handleEventInInstance(networkInstance string, event *bgp.Event) {
+	inst := normalizeNetworkInstance(networkInstance)
 	if event.GetEventType() == rpc.EventKindState && event.GetPeerState() == "down" {
-		rp.handlePeerDown(event.GetPeerAddress(),
+		rp.handlePeerDownInInstance(inst, event.GetPeerAddress(),
 			rpkiSource{owner: event.PeerOwner, connection: event.ConnectionID}, event.Reason)
 		return
 	}
 	if event.GetEventType() == rpc.EventKindState {
 		if event.GetPeerState() == "up" {
-			rp.beginRetention(event.PeerOwner, event.ConnectionID)
+			rp.beginRetentionInInstance(inst, event.PeerOwner, event.ConnectionID)
 			return
 		}
 	}
@@ -911,7 +919,7 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 	if eventType != rpc.EventKindUpdate {
 		return
 	}
-	if !rp.admitUpdate(event.GetPeerAddress(),
+	if !rp.admitUpdateInInstance(inst, event.GetPeerAddress(),
 		rpkiSource{owner: event.PeerOwner, connection: event.ConnectionID}, event.GetMsgID()) {
 		return
 	}
@@ -921,14 +929,14 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 	peerAS, err := event.GetPeerASN()
 	if err != nil {
 		if m := rpkiMetricsPtr.Load(); m != nil {
-			m.updatesRefused.With("malformed-peer-as").Inc()
+			m.updatesRefused.With("malformed-peer-as", metricInstanceLabel(inst)).Inc()
 		}
 		return
 	}
 	peerASN, peerASKnown := peerAS.ASN()
 	if !peerASKnown {
 		if m := rpkiMetricsPtr.Load(); m != nil {
-			m.updatesRefused.With("unknown-peer-as").Inc()
+			m.updatesRefused.With("unknown-peer-as", metricInstanceLabel(inst)).Inc()
 		}
 		return
 	}
@@ -942,6 +950,7 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 	if !rp.active.Load() {
 		return
 	}
+	st := rp.ensureInstanceState(inst)
 	peerAddr, peerName, peerGroup := peer.Remote.Address, peer.Name, peer.Group
 	source := rpkiSource{owner: event.PeerOwner, connection: event.ConnectionID}
 
@@ -981,7 +990,7 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 	// carries no raw attributes at all the answer is false, and the exemption
 	// stays closed: a route whose communities were never delivered must not be
 	// treated as if it asked for a blackhole.
-	blackhole := rp.carriesAgreedBlackhole(peerAddr, peerName, peerGroup, attrs)
+	blackhole := rp.carriesAgreedBlackholeInInstance(inst, peerAddr, peerName, peerGroup, attrs)
 	noLLGR := rpkiCarriesBlackhole(attrs, []attribute.Community{attribute.CommunityNoLLGR})
 
 	// Full events preserve the segment types, including AS_SET. Flattened JSON
@@ -989,8 +998,8 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 	aspaState := aspaStateNone
 	var normalizedPath []uint32
 	if rp.aspaEnabled.Load() && (peer.Local == nil || peerASN != peer.Local.AS) {
-		mode := rp.aspaModeForPeer(peerAddr, peerName, peerGroup)
-		neighbor := rp.aspaNeighborForPeer(peerAddr, peerName, peerGroup, peerASN)
+		mode := rp.aspaModeForPeerInInstance(inst, peerAddr, peerName, peerGroup)
+		neighbor := rp.aspaNeighborForPeerInInstance(inst, peerAddr, peerName, peerGroup, peerASN)
 		if len(raw) > 0 || event.RawAttributes != "" {
 			if asp != nil {
 				aspaState, normalizedPath = aspaStateForPath(rp.aspaCache, asp.Segments, mode)
@@ -1002,7 +1011,7 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 			aspaState = verifyASPAPath(rp.aspaCache, normalizedPath, mode)
 		}
 		// draft-ietf-sidrops-aspa-verification Sections 5.5 and 5.6 step 2.
-		aspaState = rp.verifyASPANeighbor(neighbor, aspaState, normalizedPath, peerAddr)
+		aspaState = rp.verifyASPANeighborInInstance(inst, neighbor, aspaState, normalizedPath, peerAddr)
 	}
 
 	// Validate each NLRI prefix against the ROA cache.
@@ -1032,8 +1041,8 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 					}
 					key := routeKey{peerAddr: peerAddr, source: source, family: famName, prefix: prefix, pathID: pathID}
 					if op.Action == routeaction.Del {
-						rp.aspaTracker.Remove(key, event.GetMsgID())
-						rp.originTracker.Remove(key, event.GetMsgID())
+						st.aspaTracker.Remove(key, event.GetMsgID())
+						st.originTracker.Remove(key, event.GetMsgID())
 						continue
 					}
 
@@ -1043,7 +1052,8 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 					// Blocking enqueue to async worker (backpressure if worker falls behind).
 					select {
 					case rp.validateCh <- validationRequest{
-						peerAddr: peerAddr, source: source, peerName: peerName,
+						networkInstance: inst,
+						peerAddr:        peerAddr, source: source, peerName: peerName,
 						peerGroup:  peerGroup,
 						family:     famName,
 						prefix:     prefix,
@@ -1058,17 +1068,17 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 					case <-rp.stopCh:
 						return
 					}
-					rp.originTracker.Track(key, originRoute{
+					st.originTracker.Track(key, originRoute{
 						peerGroup: peerGroup, peerName: peerName, peerASN: peerASN,
 						originAS: originAS, state: state, aspaState: familyASPA,
 						blackhole: blackhole, noLLGR: noLLGR, msgID: event.GetMsgID(), unavailable: cacheEmpty,
 					})
 					if familyASPA != aspaStateNone {
-						rp.aspaTracker.Track(trackedRoute{
+						st.aspaTracker.Track(trackedRoute{
 							key: key, noLLGR: noLLGR, peerName: peerName, peerGroup: peerGroup, peerASN: peerASN,
 							msgID: event.GetMsgID(), path: normalizedPath, aspaState: familyASPA,
-							mode:     rp.aspaModeForPeer(peerAddr, peerName, peerGroup),
-							neighbor: rp.aspaNeighborForPeer(peerAddr, peerName, peerGroup, peerASN),
+							mode:     rp.aspaModeForPeerInInstance(inst, peerAddr, peerName, peerGroup),
+							neighbor: rp.aspaNeighborForPeerInInstance(inst, peerAddr, peerName, peerGroup, peerASN),
 						})
 					}
 				}
@@ -1083,29 +1093,39 @@ func (rp *rPKIPlugin) handleEvent(event *bgp.Event) {
 		}
 	}
 	if len(results) > 0 {
-		rp.emitRPKIEvent(peerAddr, peerName, peerASN, event.GetMsgID(), results, cacheEmpty, eventASPA)
+		rp.emitRPKIEventInInstance(inst, peerAddr, peerName, peerASN, event.GetMsgID(), results, cacheEmpty, eventASPA)
 	}
 }
 
-// emitRPKIEvent emits an rpki validation event via the SDK EmitEvent RPC.
+// emitRPKIEvent emits an rpki validation event for the default network instance.
+func (rp *rPKIPlugin) emitRPKIEvent(peerAddr, peerName string, peerASN uint32, msgID uint64, results map[string]map[string]uint8, cacheEmpty bool, aspaState uint8) {
+	rp.emitRPKIEventInInstance("", peerAddr, peerName, peerASN, msgID, results, cacheEmpty, aspaState)
+}
+
+// emitRPKIEventInInstance emits an rpki validation event via EmitEventInInstance.
 // Called after validating all prefixes and families for a single UPDATE.
 // aspaState is included when != aspaStateNone.
-func (rp *rPKIPlugin) emitRPKIEvent(peerAddr, peerName string, peerASN uint32, msgID uint64, results map[string]map[string]uint8, cacheEmpty bool, aspaState uint8) {
+func (rp *rPKIPlugin) emitRPKIEventInInstance(networkInstance, peerAddr, peerName string, peerASN uint32, msgID uint64, results map[string]map[string]uint8, cacheEmpty bool, aspaState uint8) {
+	if rp.plugin == nil {
+		return
+	}
+	inst := normalizeNetworkInstance(networkInstance)
 	var event string
 	if cacheEmpty {
-		event = buildRPKIEventUnavailable(peerAddr, peerName, peerASN, msgID)
+		event = buildRPKIEventUnavailableInInstance(inst, peerAddr, peerName, peerASN, msgID)
 	} else {
-		event = buildRPKIEvent(peerAddr, peerName, peerASN, msgID, results, aspaState)
+		event = buildRPKIEventInInstance(inst, peerAddr, peerName, peerASN, msgID, results, aspaState)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := rp.plugin.EmitEvent(ctx, configRootBGP, "rpki", "received", peerAddr, event)
+	_, err := rp.plugin.EmitEventInInstance(ctx, inst, configRootBGP, "rpki", "received", peerAddr, event)
 	if err != nil {
 		reportErr := rp.raiseVerdictUndelivered("emit/"+peerAddr,
 			"rpki: failed to emit RPKI validation event for peer "+peerAddr+" ("+err.Error()+"); subscribers miss validation state")
 		logger().Warn("rpki: emit event failed",
 			"code", codeDoctorRPKIVerdictUndelivered,
+			"network_instance", metricInstanceLabel(inst),
 			"peer", peerAddr, "error", err,
 			issuequeue.Outcome(reportErr))
 	}
@@ -1249,30 +1269,27 @@ func (rp *rPKIPlugin) buildDecisions(batch []validationRequest) []rpc.Validation
 	gUnknownAction := uint8(rp.aspaUnknownAction.Load())     //nolint:gosec // stored as uint8, fits
 	gOriginInvalid := uint8(rp.originInvalidAction.Load())   //nolint:gosec // stored as uint8, fits
 	gOriginNotFound := uint8(rp.originNotFoundAction.Load()) //nolint:gosec // stored as uint8, fits
-	// Per-peer overrides (keyed by remote IP, or by a dynamic group's name for the
-	// template its members inherit). nil map => every route uses the global actions.
-	var perPeer map[configjson.PeerConfigKey]peerActionSet
-	if p := rp.perPeerActions.Load(); p != nil {
-		perPeer = *p
-	}
 
 	for i := range batch {
 		req := &batch[i]
+		inst := normalizeNetworkInstance(req.networkInstance)
+		metricInst := metricInstanceLabel(inst)
 		if m != nil {
-			m.validationOutcomes.With(validationStateString(req.state)).Inc()
+			m.validationOutcomes.With(validationStateString(req.state), metricInst).Inc()
 			// ASPA outcome, only when ASPA verification was active for the route.
 			if req.aspaState != aspaStateNone {
-				m.aspaOutcomes.With(aspaStateString(req.aspaState)).Inc()
+				m.aspaOutcomes.With(aspaStateString(req.aspaState), metricInst).Inc()
 			}
 		}
 
-		// Resolve the effective actions for this route's source peer: a per-peer override
-		// (already merged peer > group > global at config time) wins, else the group the
-		// session was created from, else the global values.
+		// Resolve the effective actions for this route's source peer within its
+		// own network instance: a per-peer override (already merged peer > group > global
+		// at config time) wins, else the group the session was created from, else the
+		// global values.
 		originInvalidAction, originNotFoundAction := gOriginInvalid, gOriginNotFound
 		invalidAction, unknownAction := gInvalidAction, gUnknownAction
 		var blackholeExempt bool
-		if perPeer != nil {
+		if perPeer := rp.peerActionsForInstance(inst); perPeer != nil {
 			if set, ok := configjson.LookupPeerConfig(perPeer, req.peerAddr, req.peerName, req.peerGroup); ok {
 				originInvalidAction = set.OriginInvalid.Action
 				originNotFoundAction = set.OriginNotFound.Action
@@ -1301,17 +1318,20 @@ func (rp *rPKIPlugin) buildDecisions(batch []validationRequest) []rpc.Validation
 				rp.cache.invalidByLengthOnly(req.prefix, req.originAS) {
 				reject = false
 				logger().Info("rpki: BLACKHOLE announcement kept despite an Invalid origin state",
+					"network_instance", metricInst,
 					"prefix", req.prefix, "peer", req.peerAddr, "origin-as", req.originAS,
 					"reason", "invalid by prefix length only, RFC 7999 Section 3.3")
 			}
 			if originInvalidAction == ASPAPolicyLogOnly {
 				logger().Info("rpki: Invalid origin retained under log-only policy",
+					"network_instance", metricInst,
 					"prefix", req.prefix, "peer", req.peerAddr)
 			}
 		case ValidationNotFound:
 			reject = originNotFoundAction == ASPAPolicyReject
 			if originNotFoundAction == ASPAPolicyLogOnly {
 				logger().Info("rpki: NotFound origin retained under log-only policy",
+					"network_instance", metricInst,
 					"prefix", req.prefix, "peer", req.peerAddr)
 			}
 		}
@@ -1320,7 +1340,9 @@ func (rp *rPKIPlugin) buildDecisions(batch []validationRequest) []rpc.Validation
 		}
 		if (req.aspaState == ASPAInvalid && invalidAction == ASPAPolicyLogOnly) ||
 			(req.aspaState == ASPAUnknown && unknownAction == ASPAPolicyLogOnly) {
-			logger().Info("rpki: ASPA log-only policy", "prefix", req.prefix,
+			logger().Info("rpki: ASPA log-only policy",
+				"network_instance", metricInst,
+				"prefix", req.prefix,
 				"peer", req.peerAddr, "aspa-state", aspaStateString(req.aspaState))
 		}
 
@@ -1328,11 +1350,12 @@ func (rp *rPKIPlugin) buildDecisions(batch []validationRequest) []rpc.Validation
 		// ASPA Section 5.7 requires this for Invalid paths; origin policy
 		// rejection likewise changes eligibility, not ownership of the UPDATE.
 		decisions[i] = rpc.ValidationDecision{
-			Accept:     !reject,
-			Ineligible: reject,
-			MsgID:      req.msgID,
-			PeerAddr:   req.peerAddr,
-			PeerOwner:  req.source.owner, ConnectionID: req.source.connection,
+			NetworkInstance: inst,
+			Accept:          !reject,
+			Ineligible:      reject,
+			MsgID:           req.msgID,
+			PeerAddr:        req.peerAddr,
+			PeerOwner:       req.source.owner, ConnectionID: req.source.connection,
 			Family:   req.family,
 			Prefix:   req.prefix,
 			PathID:   req.pathID,
@@ -1351,11 +1374,13 @@ func originASFromParsed(asPath []uint32) uint32 {
 	return asPath[len(asPath)-1]
 }
 
-// trackNLRIs walks wire NLRI bytes and tracks each route in the ASPA tracker.
+// trackNLRIsInInstance walks wire NLRI bytes and tracks each route in the instance's ASPA tracker.
 // Called after ASPA verification to enable re-validation when cache data changes (AC-5).
-func (rp *rPKIPlugin) trackNLRIs(peerAddr, peerName, peerGroup string, peerASN uint32, msgID uint64,
+func (rp *rPKIPlugin) trackNLRIsInInstance(networkInstance, peerAddr, peerName, peerGroup string, peerASN uint32, msgID uint64,
 	fam string, nlriData []byte, addPath, isIPv6 bool, normalizedPath []uint32, aspaState uint8, source rpkiSource, noLLGR bool) {
 
+	st := rp.ensureInstanceState(networkInstance)
+	inst := normalizeNetworkInstance(networkInstance)
 	addrLen := 4
 	if isIPv6 {
 		addrLen = 16
@@ -1392,7 +1417,7 @@ func (rp *rPKIPlugin) trackNLRIs(peerAddr, peerName, peerGroup string, peerASN u
 		}
 		prefix := netip.PrefixFrom(addr, prefixLen).String()
 
-		rp.aspaTracker.Track(trackedRoute{
+		st.aspaTracker.Track(trackedRoute{
 			key:       routeKey{peerAddr: peerAddr, source: source, family: fam, prefix: prefix, pathID: pathID},
 			peerName:  peerName,
 			peerGroup: peerGroup,
@@ -1400,19 +1425,19 @@ func (rp *rPKIPlugin) trackNLRIs(peerAddr, peerName, peerGroup string, peerASN u
 			msgID:     msgID,
 			path:      normalizedPath,
 			aspaState: aspaState, noLLGR: noLLGR,
-			mode:     rp.aspaModeForPeer(peerAddr, peerName, peerGroup),
-			neighbor: rp.aspaNeighborForPeer(peerAddr, peerName, peerGroup, peerASN),
+			mode:     rp.aspaModeForPeerInInstance(inst, peerAddr, peerName, peerGroup),
+			neighbor: rp.aspaNeighborForPeerInInstance(inst, peerAddr, peerName, peerGroup, peerASN),
 		})
 	}
 }
 
-// removeWithdrawnFromTracker removes withdrawn routes from the ASPA tracker.
-func (rp *rPKIPlugin) removeWithdrawnFromTracker(peerAddr string, msgID uint64, wu *wireu.WireUpdate, ctx *bgpctx.EncodingContext, source rpkiSource) {
+// removeWithdrawnFromTrackerInInstance removes withdrawn routes from the instance's trackers.
+func (rp *rPKIPlugin) removeWithdrawnFromTrackerInInstance(networkInstance, peerAddr string, msgID uint64, wu *wireu.WireUpdate, ctx *bgpctx.EncodingContext, source rpkiSource) {
 	// IPv4 withdrawn routes.
 	wdData, err := wu.Withdrawn()
 	if err == nil && len(wdData) > 0 {
 		addPath := ctx != nil && ctx.AddPath(family.Family{AFI: 1, SAFI: 1})
-		rp.removeTrackedNLRIs(peerAddr, msgID, "ipv4/unicast", wdData, addPath, false, source)
+		rp.removeTrackedNLRIsInInstance(networkInstance, peerAddr, msgID, "ipv4/unicast", wdData, addPath, false, source)
 	}
 
 	// MP_UNREACH_NLRI withdrawn routes.
@@ -1422,13 +1447,17 @@ func (rp *rPKIPlugin) removeWithdrawnFromTracker(peerAddr string, msgID uint64, 
 		wdBytes := mpUnreach.WithdrawnBytes()
 		if len(wdBytes) > 0 {
 			addPath := ctx != nil && ctx.AddPath(fam)
-			rp.removeTrackedNLRIs(peerAddr, msgID, fam.String(), wdBytes, addPath, fam.AFI == 2, source)
+			rp.removeTrackedNLRIsInInstance(networkInstance, peerAddr, msgID, fam.String(), wdBytes, addPath, fam.AFI == 2, source)
 		}
 	}
 }
 
-// removeTrackedNLRIs walks wire NLRI bytes and removes each from the ASPA tracker.
-func (rp *rPKIPlugin) removeTrackedNLRIs(peerAddr string, msgID uint64, fam string, nlriData []byte, addPath, isIPv6 bool, source rpkiSource) {
+// removeTrackedNLRIsInInstance walks wire NLRI bytes and removes each from the instance's trackers.
+func (rp *rPKIPlugin) removeTrackedNLRIsInInstance(networkInstance, peerAddr string, msgID uint64, fam string, nlriData []byte, addPath, isIPv6 bool, source rpkiSource) {
+	st := rp.instanceState(networkInstance)
+	if st == nil {
+		return
+	}
 	addrLen := 4
 	if isIPv6 {
 		addrLen = 16
@@ -1466,114 +1495,151 @@ func (rp *rPKIPlugin) removeTrackedNLRIs(peerAddr string, msgID uint64, fam stri
 		prefix := netip.PrefixFrom(addr, prefixLen).String()
 
 		key := routeKey{peerAddr: peerAddr, source: source, family: fam, prefix: prefix, pathID: pathID}
-		rp.aspaTracker.Remove(key, msgID)
-		rp.originTracker.Remove(key, msgID)
+		if st.aspaTracker != nil {
+			st.aspaTracker.Remove(key, msgID)
+		}
+		if st.originTracker != nil {
+			st.originTracker.Remove(key, msgID)
+		}
 	}
 }
 
-// handleROAChange is called by RTR sessions when the ROA cache (VRP set) changes at End of Data.
-// RFC 6811 Section 4: it re-validates tracked origins against the updated cache.
-// Changed origin states and Invalid BLACKHOLE routes reach buildDecisions again:
-// the latter can gain or lose their length-only exemption without changing state.
+// handleROAChange is called by RTR sessions when the shared ROA cache (VRP set) changes at End of Data.
+// RFC 6811 Section 4: it re-validates tracked origins across every active network instance independently
+// against the updated shared cache, stamping each instance's NetworkInstance on emitted decisions and events.
 func (rp *rPKIPlugin) handleROAChange() {
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
-	changed := rp.originTracker.revalidate(rp.cache)
-	if len(changed) == 0 {
-		return
-	}
-	affected := make(map[rpkiUpdateKey]struct{})
-	for _, c := range changed {
-		affected[rpkiUpdateKey{peerAddr: c.key.peerAddr, source: c.key.source, msgID: c.msgID}] = struct{}{}
-		if !c.decisionRequired {
+	totalChanged := 0
+	for _, entry := range rp.allInstances() {
+		st := entry.state
+		if st.originTracker == nil {
 			continue
 		}
-		select {
-		case rp.validateCh <- validationRequest{
-			peerAddr: c.key.peerAddr, source: c.key.source, peerName: c.peerName,
-			peerGroup:  c.peerGroup,
-			family:     c.key.family,
-			prefix:     c.key.prefix,
-			pathID:     c.key.pathID,
-			msgID:      c.msgID,
-			state:      c.state,
-			aspaState:  c.aspaState,
-			originAS:   c.originAS,
-			blackhole:  c.blackhole,
-			generation: rp.validationGeneration.Load(),
-		}:
-		case <-rp.stopCh:
-			return
+		changed := st.originTracker.revalidate(rp.cache)
+		if len(changed) == 0 {
+			continue
 		}
+		totalChanged += len(changed)
+		affected := make(map[rpkiUpdateKey]struct{})
+		for _, c := range changed {
+			affected[rpkiUpdateKey{peerAddr: c.key.peerAddr, source: c.key.source, msgID: c.msgID}] = struct{}{}
+			if !c.decisionRequired {
+				continue
+			}
+			select {
+			case rp.validateCh <- validationRequest{
+				networkInstance: entry.name,
+				peerAddr:        c.key.peerAddr, source: c.key.source, peerName: c.peerName,
+				peerGroup:  c.peerGroup,
+				family:     c.key.family,
+				prefix:     c.key.prefix,
+				pathID:     c.key.pathID,
+				msgID:      c.msgID,
+				state:      c.state,
+				aspaState:  c.aspaState,
+				originAS:   c.originAS,
+				blackhole:  c.blackhole,
+				generation: rp.validationGeneration.Load(),
+			}:
+			case <-rp.stopCh:
+				return
+			}
+		}
+		rp.emitRPKIUpdatesInInstance(entry.name, st.originTracker.updateResults(affected))
 	}
-	rp.emitRPKIUpdates(rp.originTracker.updateResults(affected))
-	logger().Info("rpki: re-validated routes after VRP change", "changed", len(changed))
+	if totalChanged > 0 {
+		logger().Info("rpki: re-validated routes after VRP change", "changed", totalChanged)
+	}
 }
 
-// handleASPAChange re-evaluates affected paths and applies both current verdicts.
-// Recovery is a decision too: a repaired ASPA can restore a retained route without
-// a fresh UPDATE, but cannot override an origin-validation rejection.
+// handleASPAChange re-evaluates affected paths across every active network instance
+// against the shared ASPA cache and applies both current verdicts.
 func (rp *rPKIPlugin) handleASPAChange(changedCustomers []uint32) {
 	if !rp.aspaEnabled.Load() {
 		return
 	}
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
-	changed := rp.aspaTracker.revalidate(rp.aspaCache, changedCustomers)
-	affected := make(map[rpkiUpdateKey]struct{})
-	for i := range changed {
-		rt := &changed[i]
-		current, ok := rp.originTracker.updateASPA(rp.cache, rt.key, rt.msgID, rt.aspaState)
-		if !ok {
+	for _, entry := range rp.allInstances() {
+		st := entry.state
+		if st.aspaTracker == nil {
 			continue
 		}
-		affected[rpkiUpdateKey{peerAddr: current.key.peerAddr, source: current.key.source, msgID: current.msgID}] = struct{}{}
-		select {
-		case rp.validateCh <- validationRequest{
-			peerAddr: current.key.peerAddr, peerGroup: current.peerGroup,
-			source: current.key.source, peerName: current.peerName,
-			family: current.key.family, prefix: current.key.prefix, pathID: current.key.pathID,
-			state: current.state, aspaState: current.aspaState, originAS: current.originAS,
-			blackhole: current.blackhole, msgID: current.msgID,
-			generation: rp.validationGeneration.Load(),
-		}:
-		case <-rp.stopCh:
-			return
+		if st.originTracker == nil {
+			continue
 		}
-	}
-	if len(affected) > 0 {
-		rp.emitRPKIUpdates(rp.originTracker.updateResults(affected))
+		changed := st.aspaTracker.revalidate(rp.aspaCache, changedCustomers)
+		affected := make(map[rpkiUpdateKey]struct{})
+		for i := range changed {
+			rt := &changed[i]
+			current, ok := st.originTracker.updateASPA(rp.cache, rt.key, rt.msgID, rt.aspaState)
+			if !ok {
+				continue
+			}
+			affected[rpkiUpdateKey{peerAddr: current.key.peerAddr, source: current.key.source, msgID: current.msgID}] = struct{}{}
+			select {
+			case rp.validateCh <- validationRequest{
+				networkInstance: entry.name,
+				peerAddr:        current.key.peerAddr, peerGroup: current.peerGroup,
+				source: current.key.source, peerName: current.peerName,
+				family: current.key.family, prefix: current.key.prefix, pathID: current.key.pathID,
+				state: current.state, aspaState: current.aspaState, originAS: current.originAS,
+				blackhole: current.blackhole, msgID: current.msgID,
+				generation: rp.validationGeneration.Load(),
+			}:
+			case <-rp.stopCh:
+				return
+			}
+		}
+		if len(affected) > 0 {
+			rp.emitRPKIUpdatesInInstance(entry.name, st.originTracker.updateResults(affected))
+		}
 	}
 }
 
-// handlePeerDown prunes exactly the original receive-store lifetime.
-// A terminal owner removal is distinct from an ordinary physical DOWN.
+// handlePeerDown prunes the default instance's original receive-store lifetime.
 func (rp *rPKIPlugin) handlePeerDown(peerAddr string, source rpkiSource, reason string) {
+	rp.handlePeerDownInInstance("", peerAddr, source, reason)
+}
+
+// handlePeerDownInInstance prunes exactly the original receive-store lifetime
+// inside networkInstance. A terminal owner removal is distinct from an ordinary physical DOWN.
+func (rp *rPKIPlugin) handlePeerDownInInstance(networkInstance, peerAddr string, source rpkiSource, reason string) {
+	inst := normalizeNetworkInstance(networkInstance)
 	// Before validationMu: a config transition holding it may be waiting for
-	// this very source (awaitDeliveredStored). The engine delivers one peer's
+	// this very source (awaitDeliveredStoredInInstance). The engine delivers one peer's
 	// events in order, so a DOWN behind an UPDATE that waits for validationMu
 	// gets here only after that transition, whose wait then runs to its bound
 	// and reports a source that has ended.
-	rp.forgetDelivered(source, reason == rpc.ReasonPeerRemoved && source.owner != 0)
+	rp.forgetDeliveredInInstance(inst, source, reason == rpc.ReasonPeerRemoved && source.owner != 0)
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
 	rp.dispatchMu.Lock()
 	defer rp.dispatchMu.Unlock()
+	st := rp.instanceState(inst)
+	if st == nil {
+		return
+	}
 	if reason == rpc.ReasonPeerRemoved {
 		if source.owner != 0 {
 			// Peer removal has no physical Session. Its original nonzero
 			// owner terminates all of that Peer's still tracked connections.
-			if err := rp.retentionVerdicts.End(source.owner); err != nil {
+			if err := st.retentionVerdicts.End(source.owner); err != nil {
 				return
 			}
-			rp.aspaTracker.removeOwner(source.owner)
-			rp.originTracker.removeOwner(source.owner)
+			if st.aspaTracker != nil {
+				st.aspaTracker.removeOwner(source.owner)
+			}
+			if st.originTracker != nil {
+				st.originTracker.removeOwner(source.owner)
+			}
 			return
 		}
 	}
 	// An unowned observation matches only other unowned observations; a
 	// missing original physical token is never an owner-wide DOWN wildcard.
-	retained, err := rp.retentionVerdicts.Take(source.owner, source.connection)
+	retained, err := st.retentionVerdicts.Take(source.owner, source.connection)
 	if source.owner == 0 {
 		retained = nil
 		err = nil
@@ -1581,7 +1647,7 @@ func (rp *rPKIPlugin) handlePeerDown(peerAddr string, source rpkiSource, reason 
 	if err != nil {
 		return
 	}
-	rp.removeUnretainedValidation(peerAddr, source, retained)
+	rp.removeUnretainedValidationInInstance(inst, peerAddr, source, retained)
 }
 
 // rpkiASPathFromWire extracts the full *attribute.ASPath from AttrsWire.
@@ -1633,12 +1699,19 @@ func hasPipeOp(ops []sdk.PipeOperation, name string) bool {
 	return false
 }
 
-// handleCommandWithPipes processes RPKI CLI commands, honoring declared pipe
-// operations and overrides on `show bgp rpki`.
+// handleCommandWithPipes processes RPKI CLI commands in the default instance.
 func (rp *rPKIPlugin) handleCommandWithPipes(command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
+	return rp.handleCommandWithPipesInInstance("", command, args, pipes)
+}
+
+// handleCommandWithPipesInInstance processes RPKI CLI commands scoped to
+// networkInstance, honoring declared pipe operations and overrides on
+// `show bgp rpki`. Shared RTR cache/ROA/ASPA views stay router-global while
+// per-peer action views filter by networkInstance.
+func (rp *rPKIPlugin) handleCommandWithPipesInInstance(networkInstance, command string, args []string, pipes []sdk.PipeOperation) (string, any, error) {
 	switch command {
 	case commandShowRPKI:
-		return rp.showRPKICommand(pipes)
+		return rp.showRPKICommandInInstance(networkInstance, pipes)
 	case "request bgp rpki validate":
 		return rp.validateCommand(args)
 	default:
@@ -1686,9 +1759,15 @@ func syncedSessions(snaps []SessionSnapshot) int {
 	return synced
 }
 
-// statusCommand answers `show bgp rpki | status`. Its VRP and ASPA counts are
-// of the data the `| limit` typed before the view selects (countsOf).
+// statusCommand answers `show bgp rpki | status` in the default instance.
 func (rp *rPKIPlugin) statusCommand(filter rpkiLimitFilter) (string, any, error) {
+	return rp.statusCommandInInstance("", filter)
+}
+
+// statusCommandInInstance answers `show [network instance <name>] bgp rpki | status`.
+// Shared VRP/ASPA/cache-session counts stay router-global while peer-actions
+// reflect networkInstance's configured overrides.
+func (rp *rPKIPlugin) statusCommandInInstance(networkInstance string, filter rpkiLimitFilter) (string, any, error) {
 	snaps := rp.snapshots()
 
 	counts := rp.countsOf(filter)
@@ -1718,13 +1797,11 @@ func (rp *rPKIPlugin) statusCommand(filter rpkiLimitFilter) (string, any, error)
 		appendCacheServers(b, snaps)
 	}
 
-	// Effective global actions and the per-peer resolved overrides, read from the same atomic
-	// sources buildDecisions enforces, so the display reflects the enforced policy. These are
-	// independent atomic loads (not one snapshot), so a config reload landing mid-serialization
-	// could briefly mix generations in the OUTPUT; each value stays individually valid and
-	// enforcement is unaffected (display-only).
+	// Effective global actions and the per-peer resolved overrides for this instance,
+	// read from the same atomic sources buildDecisions enforces, so the display
+	// reflects the enforced policy.
 	rp.appendGlobalActions(b)
-	rp.appendPeerActions(b)
+	rp.appendPeerActionsInInstance(b, networkInstance)
 
 	b.Byte('}')
 	return statusDone, json.RawMessage(b.String()), nil

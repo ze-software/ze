@@ -150,12 +150,11 @@ root outright.
 
 Most routing protocols and services of Ze still run in the default instance only,
 while SSH can listen in a named one, BFD can run single-hop sessions in a named
-one, and IS-IS and OSPF now run inside named network instances (`network {
-instance <name> { isis | ospf } }`) within single VRF-aware `isis` and `ospf`
-plugin processes (Option B2).
+one, and IS-IS, OSPF, and BGP now run inside named network instances (`network {
+instance <name> { isis | ospf | bgp } }`) within single VRF-aware processes (Option B2).
 An instance-rooted namespace (`show router ...`) would still tax the single-
 instance default path with verbosity on every command, so the default instance
-keeps the bare object-rooted form (`show route`, `show isis neighbor`, `show ospf neighbor`) while
+keeps the bare object-rooted form (`show route`, `show bgp peer`, `show isis neighbor`, `show ospf neighbor`) while
 named instances use the instance-first prefix (`show network instance <name>
 <object>`).
 <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
@@ -195,14 +194,23 @@ name beside it. A command answers in an instance only when it declares it
 (`CommandDecl.Instance`, or `RegisterInstanceCommand` for a builtin or a stream). Any
 other is refused by name, never answered with the data of the default instance. Today
 `show rib`, `show rib connected`, `show rib static`, `show rib isis`,
-`show rib ospf`, `show rib rpf`, `show route`, `show route lookup`, `show mtu`,
+`show rib ospf`, `show rib bgp`, `show rib rpf`, `show route`, `show route lookup`, `show mtu`,
+all BGP operational, lifecycle, streaming, and route-mutation commands (`show bgp*`, `show policy*`,
+`show announcements`, `show cache`, `clear bgp rib*`, `request peer*`, `request bgp reset*`,
+`request commit`, `request cache*`, `request bgp rib*`, `monitor bgp`, `monitor event`,
+`update bgp peer prefix`, `update bgp config`, `create bgp peer`, `delete bgp peer`, `send bgp*`),
 all IS-IS operational commands (`show isis`, `show isis neighbor`,
 `show isis database`, `show isis interface`, `show isis hostname`,
 `show isis spf-log`, `clear isis adjacency`, `clear isis counters`), and all
 OSPF operational commands (`show ospf*`, `show ospf ipv6*`, `clear ospf*`,
 `request ospf graceful-restart`, and OSPF debug commands) declare it.
+When an operator runs any of those commands in a named instance, every printed
+fix hint includes `network instance <name>`, and `update` commands write strictly
+under `network instance <name> bgp`.
 `show network instance red`, with no word after the name, stays the command
 that shows one instance.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- init -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/instance.go -- instanceCommand, bgpConfigPath -->
 <!-- source: internal/plugins/ospf/register.go -- commandDecls -->
 <!-- source: internal/plugins/ospf/register_shapes.go -- init -->
 

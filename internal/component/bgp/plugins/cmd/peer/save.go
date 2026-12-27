@@ -15,9 +15,9 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
-	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -95,6 +95,7 @@ func handleBgpPeerSave(ctx *plugindispatch.CommandContext, validated command.Val
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	// Refused by name rather than ignored, and refused HERE rather than in the
 	// schema alone: the command node declares no selector, so the dispatcher
@@ -116,7 +117,7 @@ func handleBgpPeerSave(ctx *plugindispatch.CommandContext, validated command.Val
 		}, errConfigPathNotSet
 	}
 
-	running := runningPeerConfig(ctx.Reactor().GetConfigTree())
+	running := runningPeerConfig(ctx.Reactor().GetConfigTree(), inst)
 
 	ed, err := cli.NewEditorWithStorage(statestore.Store(), configPath)
 	if err != nil {
@@ -131,18 +132,18 @@ func handleBgpPeerSave(ctx *plugindispatch.CommandContext, validated command.Val
 		return registry.RuntimeConfigCommit(configPath, expected, content)
 	})
 
-	added, removed, err := savePeerSet(ed, running, filePeerConfig(ed))
+	added, removed, err := savePeerSet(ed, inst, running, filePeerConfig(ed, inst))
 	if err != nil {
 		var tb textbuf.Buffer
 		return &plugin.Response{Status: plugin.StatusError, Error: tb.Err(err).String()}, err
 	}
 
-	if err := writeCreatedPeerInheritedRIB(ed, ctx.Reactor(), running, added); err != nil {
+	if err := writeCreatedPeerInheritedRIB(ed, ctx.Reactor(), inst, running, added); err != nil {
 		opErr := opererr.Wrap(
 			err,
 			"cannot write inherited RIB policy for saved peer",
 			"saving a runtime-created peer failed while updating its central bus participant rib block",
-			"inspect `show config running` and re-run `update bgp config`",
+			"inspect `show config running` and re-run `"+instanceCommand(cmdBgpConfigSave, inst)+"`",
 		)
 		return plugin.OperatorErrorResponse(opErr), opErr
 	}
@@ -178,7 +179,7 @@ func handleBgpPeerSave(ctx *plugindispatch.CommandContext, validated command.Val
 // A peer both sides hold is left alone. Its leaves in the file and its leaves
 // in the running configuration are the same leaves, because a commit is what
 // changes a running peer's settings and a commit writes the file too.
-func savePeerSet(ed *cli.Editor, running, onFile map[string]map[string]any) (added, removed []string, err error) {
+func savePeerSet(ed *cli.Editor, instance string, running, onFile map[string]map[string]any) (added, removed []string, err error) {
 	added = make([]string, 0, len(running))
 	for _, name := range slices.Sorted(maps.Keys(running)) {
 		declared, onBothSides := onFile[name]
@@ -188,7 +189,7 @@ func savePeerSet(ed *cli.Editor, running, onFile map[string]map[string]any) (add
 			}
 			continue
 		}
-		if err := writePeerEntry(ed, name, running[name]); err != nil {
+		if err := writePeerEntry(ed, instance, name, running[name]); err != nil {
 			return nil, nil, err
 		}
 		added = append(added, name)
@@ -199,7 +200,7 @@ func savePeerSet(ed *cli.Editor, running, onFile map[string]map[string]any) (add
 		if _, stillRunning := running[name]; stillRunning {
 			continue
 		}
-		if err := ed.DeleteByPath([]string{configRootBGP, configListPeer, name}); err != nil {
+		if err := ed.DeleteByPath(bgpConfigPath(instance, configListPeer, name)); err != nil {
 			return nil, nil, fmt.Errorf("remove peer %s from the config: %w", name, err)
 		}
 		removed = append(removed, name)
@@ -212,7 +213,7 @@ func savePeerSet(ed *cli.Editor, running, onFile map[string]map[string]any) (add
 // inherited `rib { to ...; from ...; }` lines as its central
 // `bus { participant <path> { rib { ... } } }` entry so the saved config loads
 // back to the same RIB exchange policy (C-9).
-func writeCreatedPeerInheritedRIB(ed *cli.Editor, r plugin.ReactorLifecycle, running map[string]map[string]any, added []string) error {
+func writeCreatedPeerInheritedRIB(ed *cli.Editor, r plugin.ReactorLifecycle, instance string, running map[string]map[string]any, added []string) error {
 	provider, ok := r.(createdPeerRIBProvider)
 	if !ok {
 		return nil
@@ -235,7 +236,7 @@ func writeCreatedPeerInheritedRIB(ed *cli.Editor, r plugin.ReactorLifecycle, run
 		}
 		busPath, hasPath := provider.CreatedPeerBusPath(addr)
 		if !hasPath || busPath == "" {
-			busPath = "/" + configRootBGP + "/" + configListPeer + "/" + name
+			busPath = bgpBusPeerPath(instance, name)
 		}
 		if err := writeParticipantRIBEntry(ed, busPath, ribCfg); err != nil {
 			return fmt.Errorf("write inherited rib for peer %s (%s): %w", name, busPath, err)
@@ -315,13 +316,13 @@ func peerRemoteAddress(peerTree map[string]any) string {
 }
 
 // writePeerEntry writes one peer's configuration into the editor's tree, under
-// bgp > peer > name.
+// bgp > peer > name (or network > instance > <instance> > bgp > peer > name).
 //
 // A peer that writes no leaf at all is refused rather than reported as saved:
 // an empty entry is a peer the file declares and cannot build, and the caller
 // would answer that it saved it.
-func writePeerEntry(ed *cli.Editor, name string, peerTree map[string]any) error {
-	leaves, err := writeTreeLeaves(ed, []string{configRootBGP, configListPeer, name}, peerTree)
+func writePeerEntry(ed *cli.Editor, instance, name string, peerTree map[string]any) error {
+	leaves, err := writeTreeLeaves(ed, bgpConfigPath(instance, configListPeer, name), peerTree)
 	if err != nil {
 		return fmt.Errorf("write peer %s to the config: %w", name, err)
 	}
@@ -363,13 +364,12 @@ func writeTreeLeaves(ed *cli.Editor, path []string, tree map[string]any) (int, e
 	return leaves, nil
 }
 
-// runningPeerConfig answers the peers the running configuration declares, each
-// with its own subtree.
-func runningPeerConfig(tree map[string]any) map[string]map[string]any {
-	tree = config.ActiveConfigMap(tree)
+// runningPeerConfig answers the peers the running configuration declares for
+// instance, each with its own subtree.
+func runningPeerConfig(tree map[string]any, instance string) map[string]map[string]any {
 	peers := make(map[string]map[string]any)
 
-	bgp, _ := tree[configRootBGP].(map[string]any)
+	bgp := bgpConfigContainer(tree, instance)
 	declared, _ := bgp[configListPeer].(map[string]any)
 	for name, entry := range declared {
 		subtree, ok := entry.(map[string]any)
@@ -381,12 +381,28 @@ func runningPeerConfig(tree map[string]any) map[string]map[string]any {
 	return peers
 }
 
-// filePeerConfig answers the peers the configuration file declares, each with
-// its own subtree.
-func filePeerConfig(ed *cli.Editor) map[string]map[string]any {
+// filePeerConfig answers the peers the configuration file declares for
+// instance, each with its own subtree.
+func filePeerConfig(ed *cli.Editor, instance string) map[string]map[string]any {
 	peers := make(map[string]map[string]any)
 
-	bgp := ed.Tree().GetContainer(configRootBGP)
+	if instance == "" {
+		if bgp := ed.Tree().GetContainer(configRootBGP); bgp != nil {
+			for name, entry := range bgp.GetList(configListPeer) {
+				peers[name] = entry.ToMap()
+			}
+		}
+		return peers
+	}
+	network := ed.Tree().GetContainer(ni.ConfigRoot)
+	if network == nil {
+		return peers
+	}
+	instTree := network.GetList(ni.InstanceListKey)[instance]
+	if instTree == nil {
+		return peers
+	}
+	bgp := instTree.GetContainer(configRootBGP)
 	if bgp == nil {
 		return peers
 	}

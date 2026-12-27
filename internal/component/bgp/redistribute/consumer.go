@@ -35,13 +35,32 @@ type BGPConsumer struct {
 	accepted   *bgpAcceptedRecords
 }
 
+// instanceScopedUpdater is an optional narrow interface satisfied by a
+// per-table scoped RouteUpdater carrying a named network instance.
+type instanceScopedUpdater interface {
+	NetworkInstance() string
+}
+
 // NewBGPConsumer creates a BGP redistribution consumer wrapping the given dispatcher.
 func NewBGPConsumer(d redistribute.RouteUpdater) *BGPConsumer {
-	consumer := &BGPConsumer{dispatcher: d, accepted: newBGPAcceptedRecords()}
+	var alloc admissionIDAllocator
+	if a, ok := d.(admissionIDAllocator); ok {
+		alloc = a
+	}
+	consumer := &BGPConsumer{dispatcher: d, accepted: newBGPAcceptedRecordsWithAllocator(alloc)}
 	if d != nil {
 		d.OnOriginAdmissionLookup(consumer.accepted.lookup)
 	}
 	return consumer
+}
+
+// networkInstance returns the named network instance this consumer serves, or
+// "" for the default network instance.
+func (c *BGPConsumer) networkInstance() string {
+	if scoped, ok := c.dispatcher.(instanceScopedUpdater); ok {
+		return scoped.NetworkInstance()
+	}
+	return ""
 }
 
 func (c *BGPConsumer) Name() string { return bgpConsumerName }

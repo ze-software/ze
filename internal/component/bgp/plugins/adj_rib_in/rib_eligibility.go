@@ -302,7 +302,7 @@ func (r *AdjRIBInManager) noteValidationChange(peer receivedPeer, key compactRou
 	if route == nil {
 		return
 	}
-	change := ribevents.ValidationRoute{Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, Prefix: key.Prefix, PathID: key.PathID}
+	change := ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, Prefix: key.Prefix, PathID: key.PathID}
 	if key.keyedByNLRI() {
 		nlri, named := r.validationNLRILocked(peer, key)
 		if !named {
@@ -338,7 +338,7 @@ func (r *AdjRIBInManager) validationNLRILocked(peer receivedPeer, key compactRou
 		r.reportInternalDefect("validation-nlri-hex/"+peer.address.String(), "stored route NLRI is not valid hex", err)
 		return "", false
 	}
-	change := ribevents.ValidationRoute{Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, PathID: key.PathID, NLRI: string(wire)}
+	change := ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer.address, PeerOwner: route.SourceOwner, ConnectionID: route.ConnectionID, Family: key.Fam, PathID: key.PathID, NLRI: string(wire)}
 	resolved, ok := validationRouteKey(change)
 	if !ok {
 		logger().Error("validation change not announced: the stored route's NLRI does not parse as a store key, so no subscriber could find the route; this is a bgp-adj-rib-in defect, report it with this line",
@@ -561,7 +561,7 @@ func validationArrayFits(changes []ribevents.ValidationRoute, budget int) bool {
 func (r *AdjRIBInManager) emitValidationChunk(frameTimeout time.Duration, event string, acknowledged int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), frameTimeout)
 	defer cancel()
-	if _, err := r.plugin.EmitEvent(ctx, ribevents.Namespace, ribevents.EventValidationChange, "", "", event); err != nil {
+	if _, err := r.plugin.EmitEventInInstance(ctx, r.networkInstance, ribevents.Namespace, ribevents.EventValidationChange, "", "", event); err != nil {
 		return &validationEmissionError{acknowledged: acknowledged, cause: fmt.Errorf("emit validation-change: %w", err)}
 	}
 	return nil
@@ -599,7 +599,7 @@ func (r *AdjRIBInManager) emitValidationGateEvent(state ribevents.ValidationGate
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), validationEmitTimeout)
 	defer cancel()
-	if _, err := r.plugin.EmitEvent(ctx, ribevents.Namespace, ribevents.EventValidationGate, "", "", string(payload)); err != nil {
+	if _, err := r.plugin.EmitEventInInstance(ctx, r.networkInstance, ribevents.Namespace, ribevents.EventValidationGate, "", "", string(payload)); err != nil {
 		return fmt.Errorf("emit validation-gate: %w", err)
 	}
 	return nil

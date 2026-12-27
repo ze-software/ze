@@ -63,13 +63,14 @@ func ConfigureLogger(l *slog.Logger) {
 // peer, cleared when that peer's OPEN validates cleanly or when the peer is
 // removed from config or the reactor. Guarded by filterMu.
 type roleMismatchRecord struct {
-	peer         string
-	group        string
-	isDynamic    bool
-	localRole    string
-	receivedRole string
-	reason       string
-	opened       uint64
+	networkInstance string
+	peer            string
+	group           string
+	isDynamic       bool
+	localRole       string
+	receivedRole    string
+	reason          string
+	opened          uint64
 }
 
 // remoteRoleState is what one peer's OPEN declared about its role, plus the
@@ -106,109 +107,85 @@ type remoteRoleState struct {
 func (r *roleRun) pruneLearnedRoles() {
 	r.filterMu.Lock()
 	defer r.filterMu.Unlock()
-	for key, state := range r.filterRemoteRoles {
-		if !r.learnedRolePeerConfiguredLocked(key, state) {
-			delete(r.filterRemoteRoles, key)
+	pruneState := func(st *roleState) {
+		for key, state := range st.filterRemoteRoles {
+			if !learnedRolePeerConfiguredLocked(st, key, state) {
+				delete(st.filterRemoteRoles, key)
+			}
+		}
+		for key, rec := range st.filterRoleMismatches {
+			if !learnedRolePeerConfiguredLocked(st, key, remoteRoleState{group: rec.group}) {
+				delete(st.filterRoleMismatches, key)
+			}
+		}
+		st.prunedPeerKeys = st.filterPeerKeys
+	}
+	pruneState(&r.roleState)
+	for inst, st := range r.instances {
+		pruneState(st)
+		if len(st.filterPeerConfigs) == 0 && len(st.filterPeerKeys) == 0 &&
+			len(st.filterRemoteRoles) == 0 && len(st.filterRoleMismatches) == 0 {
+			delete(r.instances, inst)
 		}
 	}
-	for key, rec := range r.filterRoleMismatches {
-		if !r.learnedRolePeerConfiguredLocked(key, remoteRoleState{group: rec.group}) {
-			delete(r.filterRoleMismatches, key)
-		}
-	}
-	r.prunedPeerKeys = r.filterPeerKeys
 }
 
-// learnedRolePeerConfiguredLocked reports whether the installed config still
-// names the peer a learned role was stored for under key. Caller MUST hold
-// filterMu.
-//
-// A key the installed config names is its peer. A key the last prune saw
-// configured and the installed config does not is a peer the commit removed,
-// whatever its group: a static peer a group lists carries that group too, and
-// a commit that removes the group's listen range removes the group's template
-// selector while the static peer stays.
-//
-// Any other key was never a configured peer's. With a group, it is a dynamic
-// member's, so the answer is whether its group is still a configured dynamic
-// group. Without one, it is kept, since no commit proves its peer is gone:
-// a configured peer's OPEN can still be in flight when its removal runs.
-// Roleless observations are admitted only for configured peers or dynamic
-// groups (observeRolelessPeer), independent of current source policy.
-func (r *roleRun) learnedRolePeerConfiguredLocked(key string, state remoteRoleState) bool {
-	if _, configured := r.filterPeerKeys[key]; configured {
+func learnedRolePeerConfiguredLocked(st *roleState, key string, state remoteRoleState) bool {
+	if _, configured := st.filterPeerKeys[key]; configured {
 		return true
 	}
-	if _, wasConfigured := r.prunedPeerKeys[key]; wasConfigured {
+	if _, wasConfigured := st.prunedPeerKeys[key]; wasConfigured {
 		return false
 	}
 	if state.group == "" {
 		return true
 	}
-	_, groupConfigured := r.filterPeerKeys[configjson.CapabilityGroupKey(state.group)]
+	_, groupConfigured := st.filterPeerKeys[configjson.CapabilityGroupKey(state.group)]
 	return groupConfigured
 }
 
-// forgetRemovedPeer drops the learned role of a peer the reactor removed. The
-// state down with reason removed calls it (removal.go), on either transport,
-// for every subscribed OPEN validator, whether a filter member currently
-// runs on the peer or not.
-//
-// It clears the key the peer's name maps to (filterKeyLocked, the key every
-// OPEN of that peer wrote) and the peer's address, which keys a role an OPEN
-// stored under the address itself.
-//
-// removed is the session generation the down names. The reactor issues it
-// when it deletes the peer (doRemovePeer), so it is above the generation of
-// every OPEN the removed peer validated, and at or below the generation of
-// every OPEN a peer created again under the same name validates
-// (rpc.ValidateOpenInput.Generation). The down reaches the plugin on the event
-// loop and validate-open on the callback loop, so a down still queued when
-// the new peer's OPEN is stored would otherwise delete the new peer's role. A
-// down that names no generation (zero) predates that contract: it frees the
-// entry as the removal it reports, with a warning. Safe for concurrent use.
 func (r *roleRun) forgetRemovedPeer(peer filterapi.PeerFilterInfo, removed uint64) {
 	if removed == 0 {
 		reportErr := r.raiseRoleInternalDefect("removal/zero-generation/"+peer.Name,
 			"bgp-role: peer removal for "+peer.Name+" names no session generation, so its learned role is freed even if a newer session stored it")
 		r.log.Warn("bgp-role: a peer removal names no session generation, its learned role is freed even if a newer session stored it",
 			"code", diagnostic.CodeDoctorInternalDefect,
+			"network-instance", peer.NetworkInstance,
 			"peer", peer.Name, "address", peer.Address,
 			issuequeue.Outcome(reportErr))
 	}
 	r.filterMu.Lock()
 	defer r.filterMu.Unlock()
+	st := r.stateForInstanceLocked(peer.NetworkInstance)
+	if st == nil {
+		return
+	}
 	if peer.Name != "" {
-		key := r.filterKeyLocked(peer.Name)
-		r.forgetLearnedRoleLocked(key, peer.Name, removed)
-		r.forgetRoleMismatchLocked(key, removed)
-		r.forgetRoleMismatchLocked(peer.Name, removed)
+		key := filterKeyLocked(st, peer.Name)
+		r.forgetLearnedRoleLocked(st, key, peer.Name, removed)
+		forgetRoleMismatchLocked(st, key, removed)
+		forgetRoleMismatchLocked(st, peer.Name, removed)
 	}
 	if peer.Address.IsValid() {
 		addr := peer.Address.String()
-		r.forgetLearnedRoleLocked(addr, peer.Name, removed)
-		r.forgetRoleMismatchLocked(addr, removed)
+		r.forgetLearnedRoleLocked(st, addr, peer.Name, removed)
+		forgetRoleMismatchLocked(st, addr, removed)
 	}
 }
 
-// forgetRoleMismatchLocked clears a recorded Role Mismatch verdict for key
-// unless a newer OPEN stored it. Caller MUST hold filterMu.
-func (r *roleRun) forgetRoleMismatchLocked(key string, removed uint64) {
-	rec, recorded := r.filterRoleMismatches[key]
+func forgetRoleMismatchLocked(st *roleState, key string, removed uint64) {
+	rec, recorded := st.filterRoleMismatches[key]
 	if !recorded {
 		return
 	}
 	if removed != 0 && rec.opened >= removed {
 		return
 	}
-	delete(r.filterRoleMismatches, key)
+	delete(st.filterRoleMismatches, key)
 }
 
-// forgetLearnedRoleLocked deletes the learned role under key, unless an OPEN
-// validated after the removal stored it (forgetRemovedPeer), and logs what the
-// removal dropped. Caller MUST hold filterMu.
-func (r *roleRun) forgetLearnedRoleLocked(key, peerName string, removed uint64) {
-	state, recorded := r.filterRemoteRoles[key]
+func (r *roleRun) forgetLearnedRoleLocked(st *roleState, key, peerName string, removed uint64) {
+	state, recorded := st.filterRemoteRoles[key]
 	if !recorded {
 		return
 	}
@@ -218,112 +195,56 @@ func (r *roleRun) forgetLearnedRoleLocked(key, peerName string, removed uint64) 
 			"opened-generation", state.opened, "removed-generation", removed)
 		return
 	}
-	delete(r.filterRemoteRoles, key)
+	delete(st.filterRemoteRoles, key)
 	r.log.Info("learned role dropped: peer removed",
 		"peer", peerName, "key", key, "previous-role", state.role)
 }
 
-// filterKeyLocked maps an OnValidateOpen peer id (the peer NAME) to the key the
-// filter maps use (the peer ADDRESS). If peerID is already an address, or no
-// mapping exists, it is used as-is.
-//
-// Both the setter and the clearer go through here so they can never disagree
-// about which key they touch: a clear that skipped the name -> IP translation
-// would delete an unreachable key and leave the live one in place.
-//
-// Caller must hold filterMu.
-func (r *roleRun) filterKeyLocked(peerID string) string {
-	if ip, ok := r.filterNameToIP[peerID]; ok {
+func filterKeyLocked(st *roleState, peerID string) string {
+	if ip, ok := st.filterNameToIP[peerID]; ok {
 		return ip
 	}
 	return peerID
 }
 
-// recordLearnedRole stores what a peer's OPEN declared about its role for the
-// filter closures, and returns the role it replaced, or "" if there was none,
-// so the caller can report a real transition without a second lookup.
-//
-// peerID is the peer name from OnValidateOpen; it is resolved to IP via
-// filterNameToIP. group is the peer's enclosing group, empty for a peer that
-// stands alone. It lets pruneLearnedRoles tell a live dynamic member from a
-// peer the config dropped (remoteRoleState). opened is the OPEN's
-// rpc.ValidateOpenInput.Generation: forgetRemovedPeer frees the entry only
-// for a removal issued after it.
-//
-// An OPEN with no usable role WRITES the empty string rather than deleting the
-// key, and that is the whole point. Deleting made "this peer's OPEN declared
-// no role" share a representation with "no OPEN was ever recorded for this
-// peer". The two states behave alike at the export set -- Thomas ruled on
-// 2026-08-03 that the operator's `unknown` token covers both (otc.go) -- but
-// they have different causes, so an operator needs them told apart in the drop
-// reason (remoteRoleRecorded). Both resolve to the configured complement for
-// the RFC gates (resolvePeerRole), so the Section 5 procedures are unchanged
-// either way. Safe for concurrent use.
 func (r *roleRun) recordLearnedRole(peerID, group, remoteRole string, opened uint64) string {
+	return r.recordLearnedRoleInInstance("", peerID, group, remoteRole, opened)
+}
+
+func (r *roleRun) recordLearnedRoleInInstance(inst, peerID, group, remoteRole string, opened uint64) string {
 	r.filterMu.Lock()
 	defer r.filterMu.Unlock()
-	if r.filterRemoteRoles == nil {
-		r.filterRemoteRoles = make(map[string]remoteRoleState)
+	st := r.ensureStateForInstanceLocked(inst)
+	if st.filterRemoteRoles == nil {
+		st.filterRemoteRoles = make(map[string]remoteRoleState)
 	}
-	key := r.filterKeyLocked(peerID)
-	previous := r.filterRemoteRoles[key].role
-	r.filterRemoteRoles[key] = remoteRoleState{role: remoteRole, group: group, opened: opened}
+	key := filterKeyLocked(st, peerID)
+	previous := st.filterRemoteRoles[key].role
+	st.filterRemoteRoles[key] = remoteRoleState{role: remoteRole, group: group, opened: opened}
 	return previous
 }
 
-// getFilterConfig returns the role config and the learned remote role for one
-// peer, identified by the three names every filter decision already carries
-// (filterapi.PeerFilterInfo: Address, Name, GroupName).
-//
-// The config is resolved by ADDRESS first and by the peer's GROUP second. That
-// is the precedence configjson.LookupPeerConfig defines: what a peer states
-// beats what its group states. A configured peer already carries its group's
-// statement, merged into its own entry at parse time, so the fallback answers
-// only for a peer the config document does not hold. That peer is a dynamic
-// group's member, created from the template when its connection arrives, so no
-// address and no name of its own can key it. Before the fallback existed, cfg
-// was nil for every such peer, and each RFC 9234 Section 5 gate below took its
-// permissive branch.
-//
-// This is one lookup mechanism, not a second one beside configjson's. It is
-// spelled out here because role's map is keyed by string rather than by
-// configjson.PeerConfigKey. The same map IS the capability selector index
-// extractRoleCapabilities publishes (config.go). The group's key therefore
-// carries configjson.CapabilityGroupKey's prefix, which no address can carry.
 func (r *roleRun) getFilterConfig(addr, name, group string) (cfg *peerRoleConfig, remoteRole string) {
+	return r.getFilterConfigInInstance("", addr, name, group)
+}
+
+func (r *roleRun) getFilterConfigInInstance(inst, addr, name, group string) (cfg *peerRoleConfig, remoteRole string) {
 	r.filterMu.RLock()
 	defer r.filterMu.RUnlock()
-	cfg = r.filterPeerConfigs[addr]
-	if cfg == nil && group != "" {
-		cfg = r.filterPeerConfigs[configjson.CapabilityGroupKey(group)]
+	st := r.stateForInstanceLocked(inst)
+	if st == nil {
+		return nil, ""
 	}
-	state, _ := r.remoteRoleLocked(addr, name)
+	cfg = st.filterPeerConfigs[addr]
+	if cfg == nil && group != "" {
+		cfg = st.filterPeerConfigs[configjson.CapabilityGroupKey(group)]
+	}
+	state, _ := remoteRoleLocked(st, addr, name)
 	return cfg, state.role
 }
 
-// remoteRoleLocked resolves one peer's learned-role entry from the two keys its
-// writer can have used, and reports whether an entry was found.
-//
-// filterKeyLocked keys the entry by the peer's ADDRESS when the config names
-// that peer, and by the peer NAME itself when it does not. A peer built from a
-// dynamic group's template is always the second case. Reactor's
-// buildDynamicPeerSettings names it "dyn-<addr>", and no config document holds
-// that name, so filterNameToIP can never translate it. A reader of the address
-// alone therefore cannot see what such a peer declared in its OPEN.
-//
-// The address is tried first, so a configured peer resolves exactly as it did
-// before the name was consulted at all.
-//
-// The bare name is tried last, for a peer a reload added. Its session can
-// validate an OPEN before the role plugin installs the config that names it,
-// and filterKeyLocked then has no translation, so the OPEN is stored under the
-// name. Once the config is installed the name translates to the address, which
-// holds no entry, and the peer's role read as unknown until its session
-// bounced. A later OPEN writes the address key, which is read first.
-//
-// Caller must hold filterMu.
-func (r *roleRun) remoteRoleLocked(addr, name string) (remoteRoleState, bool) {
-	if state, ok := r.filterRemoteRoles[addr]; ok {
+func remoteRoleLocked(st *roleState, addr, name string) (remoteRoleState, bool) {
+	if state, ok := st.filterRemoteRoles[addr]; ok {
 		return state, true
 	}
 	if name == "" {
@@ -332,44 +253,27 @@ func (r *roleRun) remoteRoleLocked(addr, name string) (remoteRoleState, bool) {
 	if name == addr {
 		return remoteRoleState{}, false
 	}
-	if state, ok := r.filterRemoteRoles[r.filterKeyLocked(name)]; ok {
+	if state, ok := st.filterRemoteRoles[filterKeyLocked(st, name)]; ok {
 		return state, true
 	}
-	if state, ok := r.filterRemoteRoles[name]; ok {
+	if state, ok := st.filterRemoteRoles[name]; ok {
 		return state, true
 	}
 	return remoteRoleState{}, false
 }
 
-// remoteRoleRecorded reports whether this peer's OPEN was ever recorded, which
-// is a different question from what it recorded.
-//
-// getFilterConfig above returns the entry's role, so it answers "" for two
-// states that are not the same fact (ai/rules/evidence.md):
-//
-//   - the key is present and empty: this peer's OPEN was validated and declared
-//     no usable role.
-//   - the key is absent: no OPEN was ever recorded, and it is
-//     reachable without any peer misbehaving. broadcastValidateOpen
-//     (internal/component/bgp/server/validate.go) skips a plugin when the process
-//     manager is nil, when the plugin conn is nil, and when the validate-open RPC
-//     returns an error -- and lets the session establish in all three.
-//
-// Only the export-set branch of OTCEgressFilter needs them apart, and only on
-// the suppression path, so this stays a separate question rather than widening
-// the reader every caller uses. Since Thomas's 2026-08-03 ruling the two states
-// take the SAME export-set decision (`unknown` covers both); what this reader
-// changes is the drop REASON the operator sees, never the verdict. Every RFC
-// 9234 Section 5 gate resolves through
-// resolvePeerRole, which takes the configured complement for either state and
-// so cannot tell them apart by design.
-// It takes the peer's address and name for the reason remoteRoleLocked gives:
-// a dynamic group's member is recorded under its name, so an address-only reader
-// would report every such peer as never validated.
 func (r *roleRun) remoteRoleRecorded(addr, name string) bool {
+	return r.remoteRoleRecordedInInstance("", addr, name)
+}
+
+func (r *roleRun) remoteRoleRecordedInInstance(inst, addr, name string) bool {
 	r.filterMu.RLock()
 	defer r.filterMu.RUnlock()
-	_, recorded := r.remoteRoleLocked(addr, name)
+	st := r.stateForInstanceLocked(inst)
+	if st == nil {
+		return false
+	}
+	_, recorded := remoteRoleLocked(st, addr, name)
 	return recorded
 }
 
@@ -460,7 +364,7 @@ func (r *roleRun) serve(conn net.Conn) int {
 	// WantsValidateOpen is auto-set by SDK when this callback is registered.
 	// Also stores the remote peer's role for ingress/egress filter closures.
 	p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
-		installed := r.installedRoleConfig()
+		installed := r.installedRoleConfigInInstance(input.NetworkInstance)
 		return r.applyValidateOpen(installed.peers, installed.nameToIP, input)
 	})
 
@@ -481,7 +385,7 @@ func (r *roleRun) serve(conn net.Conn) int {
 	p.OnDoctorCheck(r.answerRuntimeDoctorCheck)
 
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:      []string{configRootBGP, policy.RootName},
+		WantsConfig:      []string{configRootBGP, instanceRootBGP, policy.RootName},
 		Filters:          roleFilterDecls(),
 		FilterInsertions: roleInsertions(),
 		Receives:         roleBusReceives(),
@@ -560,17 +464,19 @@ func (r *roleRun) applyValidateOpen(
 		return result
 	}
 
+	inst := normalizeRoleInstance(input.NetworkInstance)
 	if result.Accept {
-		r.clearRoleMismatch(input.Peer)
+		r.clearRoleMismatchInInstance(inst, input.Peer)
 	} else {
 		localRole := ""
 		if cfg != nil {
 			localRole = cfg.role
 		}
 		receivedRole := describeReceivedRole(input.Remote.Capabilities)
-		r.recordRoleMismatch(input.Peer, input.Group, localRole, receivedRole, result.Reason, input.Generation)
+		r.recordRoleMismatchInInstance(inst, input.Peer, input.Group, localRole, receivedRole, result.Reason, input.Generation)
 		r.log.Warn("bgp-role: session refused due to RFC 9234 Role Mismatch",
 			"code", codeDoctorBGPRoleMismatch,
+			"network-instance", inst,
 			"peer", input.Peer,
 			"local-role", localRole,
 			"received-role", receivedRole,
@@ -588,7 +494,7 @@ func (r *roleRun) applyValidateOpen(
 	}
 
 	learned := declaredRole(input.Remote.Capabilities)
-	previous := r.recordLearnedRole(input.Peer, input.Group, learned, input.Generation)
+	previous := r.recordLearnedRoleInInstance(inst, input.Peer, input.Group, learned, input.Generation)
 	if learned != "" {
 		return result
 	}
@@ -597,6 +503,7 @@ func (r *roleRun) applyValidateOpen(
 	// must not log on every reconnect.
 	if previous != "" {
 		r.log.Info("role capability withdrawn: peer reconnected without the role it previously advertised",
+			"network-instance", inst,
 			"peer", input.Peer, "previous-role", previous,
 			"effect", "export policy now sees an unknown role; RFC 9234 gates use a configured role complement only where a local role exists")
 	}
@@ -630,16 +537,17 @@ func (r *roleRun) learnRepeatedOpen(cfg *peerRoleConfig, input *sdk.ValidateOpen
 	}
 	r.filterMu.Lock()
 	defer r.filterMu.Unlock()
-	key := r.filterKeyLocked(input.Peer)
-	if held, recorded := r.filterRemoteRoles[key]; recorded {
+	st := r.ensureStateForInstanceLocked(input.NetworkInstance)
+	key := filterKeyLocked(st, input.Peer)
+	if held, recorded := st.filterRemoteRoles[key]; recorded {
 		if held.opened >= input.Generation {
 			return
 		}
 	}
-	if r.filterRemoteRoles == nil {
-		r.filterRemoteRoles = make(map[string]remoteRoleState)
+	if st.filterRemoteRoles == nil {
+		st.filterRemoteRoles = make(map[string]remoteRoleState)
 	}
-	r.filterRemoteRoles[key] = remoteRoleState{
+	st.filterRemoteRoles[key] = remoteRoleState{
 		role: declaredRole(input.Remote.Capabilities), group: input.Group, opened: input.Generation,
 	}
 }
@@ -650,16 +558,20 @@ func (r *roleRun) learnRepeatedOpen(cfg *peerRoleConfig, input *sdk.ValidateOpen
 func (r *roleRun) observeRolelessPeer(input *sdk.ValidateOpenInput) bool {
 	r.filterMu.RLock()
 	defer r.filterMu.RUnlock()
-	if _, configured := r.filterPeerKeys[input.Peer]; configured {
+	st := r.stateForInstanceLocked(input.NetworkInstance)
+	if st == nil {
+		return false
+	}
+	if _, configured := st.filterPeerKeys[input.Peer]; configured {
 		return true
 	}
-	if _, configured := r.filterPeerKeys[r.filterKeyLocked(input.Peer)]; configured {
+	if _, configured := st.filterPeerKeys[filterKeyLocked(st, input.Peer)]; configured {
 		return true
 	}
 	if input.Group == "" {
 		return false
 	}
-	_, configured := r.filterPeerKeys[configjson.CapabilityGroupKey(input.Group)]
+	_, configured := st.filterPeerKeys[configjson.CapabilityGroupKey(input.Group)]
 	return configured
 }
 
@@ -683,54 +595,68 @@ func describeReceivedRole(caps []sdk.ValidateOpenCapability) string {
 	return textbuf.Join(names, ", ")
 }
 
-// recordRoleMismatch stores the latest Role Mismatch refusal for peerID.
-// Safe for concurrent use.
+// recordRoleMismatch stores the latest Role Mismatch refusal for peerID in the
+// default instance. Safe for concurrent use.
 func (r *roleRun) recordRoleMismatch(peerID, group, localRole, receivedRole, reason string, opened uint64) {
+	r.recordRoleMismatchInInstance("", peerID, group, localRole, receivedRole, reason, opened)
+}
+
+func (r *roleRun) recordRoleMismatchInInstance(inst, peerID, group, localRole, receivedRole, reason string, opened uint64) {
+	inst = normalizeRoleInstance(inst)
 	r.filterMu.Lock()
 	defer r.filterMu.Unlock()
-	if r.filterRoleMismatches == nil {
-		r.filterRoleMismatches = make(map[string]roleMismatchRecord)
+	st := r.ensureStateForInstanceLocked(inst)
+	if st.filterRoleMismatches == nil {
+		st.filterRoleMismatches = make(map[string]roleMismatchRecord)
 	}
-	key := r.filterKeyLocked(peerID)
-	_, nameConfigured := r.filterPeerKeys[peerID]
-	_, keyConfigured := r.filterPeerKeys[key]
-	r.filterRoleMismatches[key] = roleMismatchRecord{
-		peer:         peerID,
-		group:        group,
-		isDynamic:    group != "" && !nameConfigured && !keyConfigured,
-		localRole:    localRole,
-		receivedRole: receivedRole,
-		reason:       reason,
-		opened:       opened,
+	key := filterKeyLocked(st, peerID)
+	_, nameConfigured := st.filterPeerKeys[peerID]
+	_, keyConfigured := st.filterPeerKeys[key]
+	st.filterRoleMismatches[key] = roleMismatchRecord{
+		networkInstance: inst,
+		peer:            peerID,
+		group:           group,
+		isDynamic:       group != "" && !nameConfigured && !keyConfigured,
+		localRole:       localRole,
+		receivedRole:    receivedRole,
+		reason:          reason,
+		opened:          opened,
 	}
 }
 
-// clearRoleMismatch removes any recorded Role Mismatch refusal for peerID once
-// an OPEN validates cleanly. Safe for concurrent use.
-func (r *roleRun) clearRoleMismatch(peerID string) {
+// clearRoleMismatchInInstance removes any recorded Role Mismatch refusal for
+// peerID in inst once an OPEN validates cleanly. Safe for concurrent use.
+func (r *roleRun) clearRoleMismatchInInstance(inst, peerID string) {
 	r.filterMu.Lock()
 	defer r.filterMu.Unlock()
-	if len(r.filterRoleMismatches) == 0 {
+	st := r.stateForInstanceLocked(inst)
+	if st == nil {
 		return
 	}
-	delete(r.filterRoleMismatches, r.filterKeyLocked(peerID))
-	delete(r.filterRoleMismatches, peerID)
+	if len(st.filterRoleMismatches) == 0 {
+		return
+	}
+	delete(st.filterRoleMismatches, filterKeyLocked(st, peerID))
+	delete(st.filterRoleMismatches, peerID)
 }
 
-// roleMismatchesSnapshot returns all active per-peer Role Mismatch refusals,
-// sorted by peer name. Safe for concurrent use.
+// roleMismatchesSnapshot returns all active per-peer Role Mismatch refusals
+// across all network instances, sorted by instance then peer name.
 func (r *roleRun) roleMismatchesSnapshot() []roleMismatchRecord {
 	r.filterMu.RLock()
 	defer r.filterMu.RUnlock()
-	if len(r.filterRoleMismatches) == 0 {
+	var out []roleMismatchRecord
+	r.forEachStateLocked(func(inst string, st *roleState) {
+		for _, rec := range st.filterRoleMismatches {
+			rec.networkInstance = inst
+			out = append(out, rec)
+		}
+	})
+	if len(out) == 0 {
 		return nil
 	}
-	out := make([]roleMismatchRecord, 0, len(r.filterRoleMismatches))
-	for _, rec := range r.filterRoleMismatches {
-		out = append(out, rec)
-	}
 	slices.SortFunc(out, func(a, b roleMismatchRecord) int {
-		return cmp.Compare(a.peer, b.peer)
+		return cmp.Or(cmp.Compare(a.networkInstance, b.networkInstance), cmp.Compare(a.peer, b.peer))
 	})
 	return out
 }

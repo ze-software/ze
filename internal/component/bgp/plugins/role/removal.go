@@ -39,7 +39,7 @@ func (r *roleRun) handleRoleStructuredEvents(events []any) error {
 		if se.State != rpc.SessionStateDown || se.Reason != rpc.ReasonPeerRemoved {
 			continue
 		}
-		r.forgetRemovedPeer(r.removedPeerInfo(se.PeerAddress, se.PeerName), se.SessionGeneration)
+		r.forgetRemovedPeer(r.removedPeerInfo(se.NetworkInstance, se.PeerAddress, se.PeerName), se.SessionGeneration)
 	}
 	return nil
 }
@@ -47,7 +47,8 @@ func (r *roleRun) handleRoleStructuredEvents(events []any) error {
 // roleStateEvent is the part of a JSON state event a forked plugin reads.
 type roleStateEvent struct {
 	BGP struct {
-		Message struct {
+		NetworkInstance string `json:"network-instance"`
+		Message         struct {
 			Type string `json:"type"`
 		} `json:"message"`
 		Peer struct {
@@ -82,22 +83,27 @@ func (r *roleRun) handleRoleEvent(event string) error {
 	if bgp.State != rpc.SessionStateDown.String() || bgp.Reason != rpc.ReasonPeerRemoved {
 		return nil
 	}
-	r.forgetRemovedPeer(r.removedPeerInfo(bgp.Peer.Remote.Address, bgp.Peer.Name), bgp.SessionGeneration)
+	r.forgetRemovedPeer(r.removedPeerInfo(bgp.NetworkInstance, bgp.Peer.Remote.Address, bgp.Peer.Name), bgp.SessionGeneration)
 	return nil
 }
 
 // removedPeerInfo builds the identity forgetRemovedPeer clears. An address
 // that does not parse leaves only the name, which keys every role an OPEN of
 // a named peer stored.
-func (r *roleRun) removedPeerInfo(address, name string) filterapi.PeerFilterInfo {
+func (r *roleRun) removedPeerInfo(networkInstance, address, name string) filterapi.PeerFilterInfo {
 	addr, err := netip.ParseAddr(address)
 	if err != nil {
 		reportErr := r.raiseRoleInternalDefect("removal/address/"+name,
 			"bgp-role: removed peer "+name+" address "+address+" cannot be read, so only its name is freed")
 		r.log.Warn("bgp-role: a removed peer's address cannot be read, only its name is freed",
 			"code", diagnostic.CodeDoctorInternalDefect,
+			"network-instance", normalizeRoleInstance(networkInstance),
 			"peer", name, "address", address,
 			issuequeue.Outcome(reportErr))
 	}
-	return filterapi.PeerFilterInfo{Address: addr, Name: name}
+	return filterapi.PeerFilterInfo{
+		Address:         addr,
+		Name:            name,
+		NetworkInstance: normalizeRoleInstance(networkInstance),
+	}
 }

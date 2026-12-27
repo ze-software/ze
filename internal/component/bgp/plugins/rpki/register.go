@@ -13,8 +13,19 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	rpkiPluginName = "bgp-rpki"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-rpki when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
 )
 
 func rpkiBusSends() []rpc.MessageSendDecl {
@@ -51,12 +62,12 @@ func rpkiBusReceives() []rpc.MessageReceiveDecl {
 
 func init() {
 	reg := registry.Registration{
-		Name:        "bgp-rpki",
+		Name:        rpkiPluginName,
 		Description: "RPKI origin validation via RTR protocol",
 		RFCs:        []string{"6811", "8210"},
 		Features:    "yang",
 		YANG:        rpkiyang.ZeRPKI,
-		ConfigRoots: []string{configRootBGP},
+		ConfigRoots: []string{configRootBGP, instanceRootBGP},
 		// RTR over TLS names certificates from the pki store and per-peer
 		// blackhole agreements resolve address groups under policy, so the
 		// plugin reads both; a config with only pki or policy does not need it.
@@ -99,6 +110,13 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-rpki: registration failed: " + err.Error())
 	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{rpkiPluginName},
+	}); err != nil {
+		panic("BUG: bgp-rpki: config need of the network instances: " + err.Error())
+	}
 	// The daemon serves show bgp rpki through a builtin proxy whether or not
 	// this plugin has run (register_commands.go), so its answer shape is
 	// declared here too, from the same commandDecls() Stage 1 sends: the
@@ -106,6 +124,9 @@ func init() {
 	// leaves it in place.
 	if err := command.RegisterDeclaredShapes(commandDecls()); err != nil {
 		panic("BUG: bgp-rpki: answer shapes: " + err.Error())
+	}
+	if err := command.RegisterDeclaredCommandDeclarations(commandDecls()); err != nil {
+		panic("BUG: bgp-rpki: command declarations: " + err.Error())
 	}
 
 	// This plugin connects to the caches the config names, so it owns the

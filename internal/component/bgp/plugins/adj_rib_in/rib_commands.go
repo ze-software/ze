@@ -1554,13 +1554,23 @@ func (r *AdjRIBInManager) enableValidationCommand(args []string) (status string,
 	// process reaches it through eligibilityCommand, which the announcement
 	// names, so its verdict changes are worth noting either way.
 	if r.ingestTracked {
-		ribevents.RegisterValidationOwner(ribevents.ValidationLookupConfig{
-			Eligible:   r.routeEligible,
-			Present:    r.routePresent,
-			Progress:   r.eligibilityProgress,
-			State:      r.routeValidationState,
-			StateCheck: r.validationStateReady,
-		})
+		if r.host != nil {
+			ribevents.RegisterValidationOwner(ribevents.ValidationLookupConfig{
+				Eligible:   r.host.routeEligible,
+				Present:    r.host.routePresent,
+				Progress:   r.host.eligibilityProgress,
+				State:      r.host.routeValidationState,
+				StateCheck: r.host.validationStateReady,
+			})
+		} else {
+			ribevents.RegisterValidationOwner(ribevents.ValidationLookupConfig{
+				Eligible:   r.routeEligible,
+				Present:    r.routePresent,
+				Progress:   r.eligibilityProgress,
+				State:      r.routeValidationState,
+				StateCheck: r.validationStateReady,
+			})
+		}
 	}
 	r.validationGate = true
 	answer := map[string]any{"validation-enabled": true}

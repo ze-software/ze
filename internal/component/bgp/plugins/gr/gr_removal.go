@@ -17,29 +17,38 @@ import "slices"
 // and deletes its per-peer Prometheus series. Its immutable owner cannot
 // borrow a same-address successor's capability; no tombstone history is kept.
 func (gp *grPlugin) onPeerRemoved(source grPeer) {
-	gp.state.removePeer(source) // stop restart/LLST timers, drop GR/LLGR state
-
+	inst := normalizeGRInstance(source.networkInstance)
 	peerAddr := source.peer()
 	gp.mu.Lock()
-	delete(gp.peerCaps, source.owner)
-	delete(gp.peerLLGRCaps, source.owner)
-	delete(gp.sentLLGRFamilies, source.owner)
-	delete(gp.earlierRetained, source.owner)
-	delete(gp.endedRetention, source.owner)
-	delete(gp.openDecodeFailures, source.owner)
-	gp.capabilityOmissions = slices.DeleteFunc(gp.capabilityOmissions, func(o grCapabilityOmission) bool {
-		return o.peer == peerAddr
-	})
-	for key := range gp.openDecodeWarned {
-		if key.owner == source.owner {
-			delete(gp.openDecodeWarned, key)
+	st := gp.stateForInstanceLocked(inst)
+	var mgr *grStateManager
+	if st != nil {
+		mgr = st.state
+		delete(st.peerCaps, source.owner)
+		delete(st.peerLLGRCaps, source.owner)
+		delete(st.sentLLGRFamilies, source.owner)
+		delete(st.earlierRetained, source.owner)
+		delete(st.endedRetention, source.owner)
+		delete(st.openDecodeFailures, source.owner)
+		for key := range st.openDecodeWarned {
+			if key.owner == source.owner {
+				delete(st.openDecodeWarned, key)
+			}
 		}
 	}
+	gp.capabilityOmissions = slices.DeleteFunc(gp.capabilityOmissions, func(o grCapabilityOmission) bool {
+		return o.networkInstance == inst && o.peer == peerAddr
+	})
 	gp.mu.Unlock()
 
-	if m := grMetricsPtr.Load(); m != nil {
-		m.staleRoutes.Delete(source.peer())
-		m.timerExpired.Delete(source.peer())
+	if mgr != nil {
+		mgr.removePeer(source) // stop restart/LLST timers, drop GR/LLGR state
 	}
-	logger().Debug("gr: peer removed, released GR state and per-peer metrics", "peer", source)
+
+	if m := grMetricsPtr.Load(); m != nil {
+		metricInst := metricInstanceLabel(inst)
+		m.staleRoutes.Delete(source.peer(), metricInst)
+		m.timerExpired.Delete(source.peer(), metricInst)
+	}
+	logger().Debug("gr: peer removed, released GR state and per-peer metrics", "network-instance", inst, "peer", source)
 }

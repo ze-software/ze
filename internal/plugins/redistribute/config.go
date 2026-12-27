@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -122,6 +123,26 @@ func compileRuleChains(block string, rules []configredist.ImportRule, policyCfg 
 	return nil
 }
 
+// tablesFromSections returns the active (tableID -> networkInstance) mapping
+// carried by sections, always including the default main table.
+func tablesFromSections(sections []sdk.ConfigSection) map[uint32]string {
+	tables := map[uint32]string{mainTable: ""}
+	for i := range sections {
+		section := &sections[i]
+		if section.Root != instanceRoot {
+			continue
+		}
+		if section.Table == 0 {
+			continue
+		}
+		if section.NetworkInstance == "" {
+			continue
+		}
+		tables[section.Table] = canonicalInstanceName(section.NetworkInstance)
+	}
+	return tables
+}
+
 // ruleState carries the rules a reload verified until it applies them, and the
 // evaluator an apply replaced until the transaction commits or rolls back.
 // Safe for concurrent use: the SDK may run the stages on different goroutines.
@@ -129,11 +150,14 @@ type ruleState struct {
 	// runtimeContext keeps this original SDK instance's report queue on
 	// apply and rollback. A zero-value test state has no running reporter.
 	runtimeContext context.Context
+	hub            *tableConsumerHub
 	mu             sync.Mutex
+	activeTables   map[uint32]string
 	pending        []configredist.ImportRule
+	pendingTables  map[uint32]string // non-nil when verify succeeded for the current transaction
 	verified       bool
 	previous       *configredist.Evaluator
-	replaced       bool
+	prevTables     map[uint32]string // non-nil when apply replaced the running rules
 }
 
 // configure installs the startup rules. A config this plugin cannot turn into
@@ -143,6 +167,14 @@ func (s *ruleState) configure(sections []sdk.ConfigSection) error {
 	rules, err := rulesFromSections(sections)
 	if err != nil {
 		return err
+	}
+	tables := tablesFromSections(sections)
+	s.mu.Lock()
+	s.activeTables = tables
+	hub := s.hub
+	s.mu.Unlock()
+	if hub != nil {
+		hub.syncTables(tables)
 	}
 	consumerHeld.install(configredist.NewEvaluator(rules))
 	return nil
@@ -155,18 +187,22 @@ func (s *ruleState) verify(sections []sdk.ConfigSection) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pending, s.verified = nil, false
+	s.pendingTables = nil
 	rules, err := rulesFromSections(sections)
 	if err != nil {
 		return err
 	}
 	s.pending, s.verified = rules, true
+	s.pendingTables = tablesFromSections(sections)
 	return nil
 }
 
 // apply installs the verified rules, keeps the evaluator it replaced for a
-// rollback, and reconciles every consumer with the new rules
-// (reconcileConsumers). An apply with no verified candidate changes nothing:
-// the transaction did not touch this plugin's root.
+// rollback, ensures per-table factory consumers exist for newly configured
+// network instances, reconciles every consumer with the new rules
+// (reconcileConsumers), and retires consumers of removed instances. An apply
+// with no verified candidate changes nothing: the transaction did not touch
+// this plugin's root.
 func (s *ruleState) apply() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,11 +210,28 @@ func (s *ruleState) apply() error {
 	if !s.verified {
 		return nil
 	}
-	s.previous, s.replaced = configredist.Global(), true
+	prevTables := maps.Clone(s.activeTables)
+	if prevTables == nil {
+		prevTables = map[uint32]string{mainTable: ""}
+	}
+	s.previous = configredist.Global()
+	s.prevTables = prevTables
+	newTables := s.pendingTables
+	if newTables == nil {
+		newTables = map[uint32]string{mainTable: ""}
+	}
+	s.activeTables = newTables
 	ev := configredist.NewEvaluator(s.pending)
 	consumerHeld.install(ev)
 	s.pending, s.verified = nil, false
+	s.pendingTables = nil
+	if s.hub != nil {
+		s.hub.syncTables(newTables)
+	}
 	reconcileConsumers(s.runtimeContext, ev)
+	if s.hub != nil {
+		s.hub.retireRemovedTables(newTables)
+	}
 	return nil
 }
 
@@ -188,12 +241,22 @@ func (s *ruleState) apply() error {
 func (s *ruleState) rollback() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.replaced {
+	if s.prevTables != nil {
+		restoredTables := s.prevTables
+		s.activeTables = restoredTables
 		consumerHeld.install(s.previous)
+		if s.hub != nil {
+			s.hub.syncTables(restoredTables)
+		}
 		reconcileConsumers(s.runtimeContext, s.previous)
+		if s.hub != nil {
+			s.hub.retireRemovedTables(restoredTables)
+		}
 	}
-	s.previous, s.replaced = nil, false
-	s.pending, s.verified = nil, false
+	s.previous = nil
+	s.prevTables = nil
+	s.pending = nil
+	s.pendingTables = nil
 	return nil
 }
 
@@ -220,5 +283,6 @@ func reconcileConsumers(ctx context.Context, ev *configredist.Evaluator) {
 func (s *ruleState) committed() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.previous, s.replaced = nil, false
+	s.previous = nil
+	s.prevTables = nil
 }

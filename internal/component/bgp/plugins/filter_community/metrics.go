@@ -21,32 +21,28 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // Metric names, following docs/plugin-development/metrics.md
 // (ze_{scope}_{subject}_{event}_total) with the scope filter_community, the
 // package name, as bgp-filter-path-asn does.
 const (
-	metricScrubbed     = "ze_filter_community_value_scrubbed_total"
-	metricRelationTag  = "ze_filter_community_relation_tag_written_total"
-	metricBlackholeTag = "ze_filter_community_blackhole_guard_added_total"
+	metricScrubbed      = "ze_filter_community_value_scrubbed_total"
+	metricRelationTag   = "ze_filter_community_relation_tag_written_total"
+	metricBlackholeTag  = "ze_filter_community_blackhole_guard_added_total"
+	metricLabelInstance = "network_instance"
+	widthLabelStandard  = "standard"
+	widthLabelLarge     = "large"
 )
 
-// Label values. Bounded and compile-time constant. The guard labels are the
-// YANG keywords an operator writes, so the config, the log and the metric say
-// the same thing.
-const (
-	widthLabelStandard = "standard"
-	widthLabelLarge    = "large"
-)
-
-// communityMetrics holds every child counter, resolved once at build time.
-//
-// CounterVec.With allocates for its variadic on every call, so resolving here
-// keeps the ingress path allocation-free (ai/rules/performance.md). Pre-creating
-// every child also makes each series present at 0 from startup, so an alert on
-// a rate does not wait for the first rewrite.
+// communityMetrics holds every child counter for the default network instance
+// (resolved once at build time to keep the default hot path allocation-free)
+// beside the underlying vectors for named network instances.
 type communityMetrics struct {
+	scrubbedVec      metrics.CounterVec
+	relationTagVec   metrics.CounterVec
+	guardVec         metrics.CounterVec
 	scrubbedStandard metrics.Counter
 	scrubbedLarge    metrics.Counter
 	relationTag      metrics.Counter
@@ -56,21 +52,36 @@ type communityMetrics struct {
 
 var communityMetricsPtr atomic.Pointer[communityMetrics]
 
+func metricInstanceLabel(instance string) string {
+	if instance == "" {
+		return ni.DefaultName
+	}
+	if instance == ni.DefaultName {
+		return ni.DefaultName
+	}
+	return instance
+}
+
 // buildMetrics registers the metric set against reg.
 func buildMetrics(reg metrics.Registry) *communityMetrics {
 	scrubbed := reg.CounterVec(metricScrubbed,
-		"COMMUNITY and LARGE_COMMUNITY values carrying the local AS as Global Administrator removed from received routes by scrub-own-ga (RFC 7454 Section 11), by width.",
-		[]string{"width"})
+		"COMMUNITY and LARGE_COMMUNITY values carrying the local AS as Global Administrator removed from received routes by scrub-own-ga (RFC 7454 Section 11), by width and network instance.",
+		[]string{"width", metricLabelInstance})
+	relationTag := reg.CounterVec(metricRelationTag,
+		"Received routes written the RFC 8195 relation-to-origin large community (Section 3.2), by network instance.",
+		[]string{metricLabelInstance})
 	guard := reg.CounterVec(metricBlackholeTag,
-		"Received BLACKHOLE routes the blackhole-propagation guard added a propagation community to (RFC 7999 Section 3.2), by the community added.",
-		[]string{"community"})
+		"Received BLACKHOLE routes the blackhole-propagation guard added a propagation community to (RFC 7999 Section 3.2), by the community added and network instance.",
+		[]string{"community", metricLabelInstance})
 	return &communityMetrics{
-		scrubbedStandard: scrubbed.With(widthLabelStandard),
-		scrubbedLarge:    scrubbed.With(widthLabelLarge),
-		relationTag: reg.Counter(metricRelationTag,
-			"Received routes written the RFC 8195 relation-to-origin large community (Section 3.2)."),
-		guardNoExport:    guard.With(blackholeGuardNoExport),
-		guardNoAdvertise: guard.With(blackholeGuardNoAdvertise),
+		scrubbedVec:      scrubbed,
+		relationTagVec:   relationTag,
+		guardVec:         guard,
+		scrubbedStandard: scrubbed.With(widthLabelStandard, ni.DefaultName),
+		scrubbedLarge:    scrubbed.With(widthLabelLarge, ni.DefaultName),
+		relationTag:      relationTag.With(ni.DefaultName),
+		guardNoExport:    guard.With(blackholeGuardNoExport, ni.DefaultName),
+		guardNoAdvertise: guard.With(blackholeGuardNoAdvertise, ni.DefaultName),
 	}
 }
 
@@ -93,33 +104,58 @@ func cmetrics() *communityMetrics {
 	return communityMetricsPtr.Load()
 }
 
-// recordScrub counts own-GA values one rewrite removed. The caller MUST call it
-// only after the rebuild that removes them succeeded.
-func recordScrub(code attribute.AttributeCode, removedValues int) {
+// recordScrubInInstance counts own-GA values one rewrite removed in instance.
+// The caller MUST call it only after the rebuild that removes them succeeded.
+func recordScrubInInstance(instance string, code attribute.AttributeCode, removedValues int) {
 	m := cmetrics()
-	if code == attribute.AttrLargeCommunity {
-		m.scrubbedLarge.Add(float64(removedValues))
+	inst := metricInstanceLabel(instance)
+	if inst == ni.DefaultName {
+		if code == attribute.AttrLargeCommunity {
+			m.scrubbedLarge.Add(float64(removedValues))
+			return
+		}
+		m.scrubbedStandard.Add(float64(removedValues))
 		return
 	}
-	m.scrubbedStandard.Add(float64(removedValues))
+	width := widthLabelStandard
+	if code == attribute.AttrLargeCommunity {
+		width = widthLabelLarge
+	}
+	m.scrubbedVec.With(width, inst).Add(float64(removedValues))
 }
 
-// recordRelationTag counts one route written its relation tag. The caller MUST
-// call it only after the tag was appended.
-func recordRelationTag() {
-	cmetrics().relationTag.Inc()
+// recordRelationTagInInstance counts one route written its relation tag in instance.
+// The caller MUST call it only after the tag was appended.
+func recordRelationTagInInstance(instance string) {
+	m := cmetrics()
+	inst := metricInstanceLabel(instance)
+	if inst == ni.DefaultName {
+		m.relationTag.Inc()
+		return
+	}
+	m.relationTagVec.With(inst).Inc()
 }
 
-// recordBlackholeGuard counts one route the guard added a community to. The
-// caller MUST call it only after the community was appended, with the
+// recordBlackholeGuardInInstance counts one route the guard added a community to in instance.
+// The caller MUST call it only after the community was appended, with the
 // community blackholeGuardCommunity answered: those two are the only values it
 // can add, and each has its own series.
-func recordBlackholeGuard(added attribute.Community) {
+func recordBlackholeGuardInInstance(instance string, added attribute.Community) {
 	m := cmetrics()
+	inst := metricInstanceLabel(instance)
+	if inst == ni.DefaultName {
+		if added == attribute.CommunityNoAdvertise {
+			m.guardNoAdvertise.Inc()
+		}
+		if added == attribute.CommunityNoExport {
+			m.guardNoExport.Inc()
+		}
+		return
+	}
 	if added == attribute.CommunityNoAdvertise {
-		m.guardNoAdvertise.Inc()
+		m.guardVec.With(blackholeGuardNoAdvertise, inst).Inc()
 	}
 	if added == attribute.CommunityNoExport {
-		m.guardNoExport.Inc()
+		m.guardVec.With(blackholeGuardNoExport, inst).Inc()
 	}
 }

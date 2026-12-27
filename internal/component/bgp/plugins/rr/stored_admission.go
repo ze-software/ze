@@ -265,6 +265,7 @@ func parseRROfferExclusion(raw string) rrOfferExclusion {
 
 func rrExportOfferStatus(input *rpc.CurrentExportOfferInput, status rpc.CurrentExportOfferStatus) *rpc.CurrentExportOfferOutput {
 	return &rpc.CurrentExportOfferOutput{
+		NetworkInstance:    normalizeRRInstance(input.NetworkInstance),
 		Destination:        input.Destination,
 		DestinationOwner:   input.DestinationOwner,
 		DestinationSession: input.DestinationSession,

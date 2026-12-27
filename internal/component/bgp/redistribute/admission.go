@@ -41,23 +41,42 @@ type bgpAcceptedRecord struct {
 	peer     netip.Addr
 }
 
+// admissionIDAllocator is an optional narrow interface satisfied by a
+// multi-table scoped updater so every per-table BGP consumer sharing one
+// engine connection draws admission IDs from ONE shared monotonic counter and
+// releases completed IDs from the shared lookup table (AC-41).
+type admissionIDAllocator interface {
+	NextAdmissionID() (uint64, error)
+	ReleaseAdmissionID(id uint64)
+}
+
 // This is the BGP adapter's accepted input, not another candidate RIB. One
 // mutation gate orders the existing update-route calls and is cancellable.
 // The separate leaf mutex protects only published accepted data, never RPC.
 // Bounds: current accepted source/scope records plus unresolved original
 // predecessors, capped at bgpAcceptedRecordsMax. Completed records leave no history.
-// Each factory constructs exactly once before SDK.Run and publishes at Started;
-// its ID clock never resets during that authenticated connection's lifetime.
+// Each factory constructs before SDK.Run and publishes at Started; its ID clock
+// never resets during that authenticated connection's lifetime.
 type bgpAcceptedRecords struct {
 	mu        sync.RWMutex
 	mutations chan struct{}
+	alloc     admissionIDAllocator
 	next      uint64
 	groups    map[bgpAcceptedKey]map[netip.Addr]*bgpAcceptedRecord
 	ids       map[uint64]*bgpAcceptedRecord
 }
 
 func newBGPAcceptedRecords() *bgpAcceptedRecords {
-	return &bgpAcceptedRecords{mutations: make(chan struct{}, 1), groups: make(map[bgpAcceptedKey]map[netip.Addr]*bgpAcceptedRecord), ids: make(map[uint64]*bgpAcceptedRecord)}
+	return newBGPAcceptedRecordsWithAllocator(nil)
+}
+
+func newBGPAcceptedRecordsWithAllocator(alloc admissionIDAllocator) *bgpAcceptedRecords {
+	return &bgpAcceptedRecords{
+		mutations: make(chan struct{}, 1),
+		alloc:     alloc,
+		groups:    make(map[bgpAcceptedKey]map[netip.Addr]*bgpAcceptedRecord),
+		ids:       make(map[uint64]*bgpAcceptedRecord),
+	}
 }
 
 // begin MUST be followed by release after every callback and final result joined.
@@ -165,11 +184,22 @@ func (records *bgpAcceptedRecords) offer(fam family.Family, entry configredist.R
 	if len(records.ids) >= bgpAcceptedRecordsMax {
 		return nil, nil, errors.New("accepted BGP redistribution record limit reached; withdraw an existing source before admitting another")
 	}
-	if records.next == math.MaxUint64 {
-		return nil, nil, errors.New("accepted BGP redistribution identities exhausted; restart the accepting process before another admission")
+	var id uint64
+	if records.alloc != nil {
+		var allocErr error
+		id, allocErr = records.alloc.NextAdmissionID()
+		if allocErr != nil {
+			return nil, nil, allocErr
+		}
+		records.next = id
+	} else {
+		if records.next == math.MaxUint64 {
+			return nil, nil, errors.New("accepted BGP redistribution identities exhausted; restart the accepting process before another admission")
+		}
+		records.next++
+		id = records.next
 	}
-	records.next++
-	record := &bgpAcceptedRecord{key: key, id: records.next, snapshot: snapshot, state: rpc.OriginAdmissionCurrent, peer: peer}
+	record := &bgpAcceptedRecord{key: key, id: id, snapshot: snapshot, state: rpc.OriginAdmissionCurrent, peer: peer}
 	if group == nil {
 		group = make(map[netip.Addr]*bgpAcceptedRecord)
 		records.groups[key] = group
@@ -196,9 +226,15 @@ func (records *bgpAcceptedRecords) offer(fam family.Family, entry configredist.R
 // exact IDs stay withdraw-only until confirmed replacement or exact cleanup.
 func (records *bgpAcceptedRecords) finish(replaced []*bgpAcceptedRecord) {
 	records.mu.Lock()
-	defer records.mu.Unlock()
 	for _, record := range replaced {
 		delete(records.ids, record.id)
+	}
+	alloc := records.alloc
+	records.mu.Unlock()
+	if alloc != nil {
+		for _, record := range replaced {
+			alloc.ReleaseAdmissionID(record.id)
+		}
 	}
 }
 
@@ -229,7 +265,6 @@ func (records *bgpAcceptedRecords) retiring(fam family.Family, removal configred
 
 func (records *bgpAcceptedRecords) withdrawn(record *bgpAcceptedRecord) {
 	records.mu.Lock()
-	defer records.mu.Unlock()
 	peer := record.peer
 	group := records.groups[record.key]
 	if group[peer] == record {
@@ -239,6 +274,11 @@ func (records *bgpAcceptedRecords) withdrawn(record *bgpAcceptedRecord) {
 		delete(records.groups, record.key)
 	}
 	delete(records.ids, record.id)
+	alloc := records.alloc
+	records.mu.Unlock()
+	if alloc != nil {
+		alloc.ReleaseAdmissionID(record.id)
+	}
 }
 
 func (records *bgpAcceptedRecords) lookup(ctx context.Context, input rpc.OriginAdmissionLookupInput) (*rpc.OriginAdmissionLookupOutput, error) {

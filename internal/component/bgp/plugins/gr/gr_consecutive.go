@@ -54,7 +54,11 @@ type grEarlierRetained struct {
 func (gp *grPlugin) retainedConnections(source grSource) []grSource {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	record, recorded := gp.earlierRetained[source.owner]
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return []grSource{source}
+	}
+	record, recorded := st.earlierRetained[source.owner]
 	if !recorded {
 		return []grSource{source}
 	}
@@ -104,14 +108,15 @@ func (gp *grPlugin) recordEarlierRetained(source grSource, previous []grSource, 
 	}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
+	st := gp.ensureStateForInstanceLocked(source.networkInstance)
 	if len(earlier) == 0 {
-		delete(gp.earlierRetained, source.owner)
+		delete(st.earlierRetained, source.owner)
 		return
 	}
-	if gp.earlierRetained == nil {
-		gp.earlierRetained = make(map[uint64]grEarlierRetained)
+	if st.earlierRetained == nil {
+		st.earlierRetained = make(map[uint64]grEarlierRetained)
 	}
-	gp.earlierRetained[source.owner] = grEarlierRetained{current: source.connectionID, sources: earlier}
+	st.earlierRetained[source.owner] = grEarlierRetained{current: source.connectionID, sources: earlier}
 }
 
 // reportEarlierConnectionsUnknown tells the operator that the route store's
@@ -170,22 +175,30 @@ func earlierConnections(source grSource, answer json.RawMessage) ([]grSource, bo
 func (gp *grPlugin) forgetEarlierRetained(source grSource) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	record, recorded := gp.earlierRetained[source.owner]
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return
+	}
+	record, recorded := st.earlierRetained[source.owner]
 	if !recorded {
 		return
 	}
 	if record.current != source.connectionID {
 		return
 	}
-	delete(gp.earlierRetained, source.owner)
+	delete(st.earlierRetained, source.owner)
 }
 
-// dropEarlierRetained drops the peer's record whatever cycle it names: the
-// peer retains nothing any more. Safe for concurrent use.
-func (gp *grPlugin) dropEarlierRetained(owner uint64) {
+// dropEarlierRetainedInInstance drops the peer's record in inst whatever cycle
+// it names: the peer retains nothing any more. Safe for concurrent use.
+func (gp *grPlugin) dropEarlierRetainedInInstance(inst string, owner uint64) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	delete(gp.earlierRetained, owner)
+	st := gp.stateForInstanceLocked(inst)
+	if st == nil {
+		return
+	}
+	delete(st.earlierRetained, owner)
 }
 
 // restalePreservedLLGR marks LLGR-stale the routes the connection that just
@@ -226,7 +239,7 @@ func (gp *grPlugin) restalePreservedLLGR(source grSource, families []family.Fami
 			gp.removeNoLLGR(retained, famStr)
 			gp.attachLLGRStale(retained, famStr)
 		}
-		if gp.state.llgrFamilyActive(source, fam) {
+		if gp.stateManagerFor(source.networkInstance).llgrFamilyActive(source, fam) {
 			restaled = append(restaled, fam)
 			continue
 		}
@@ -268,7 +281,7 @@ func (gp *grPlugin) attachLLGRStale(source grSource, famStr string) {
 // immediately if the following purge does not arrive.
 func (gp *grPlugin) markLLGRStale(source grSource, fam family.Family) {
 	remaining := time.Nanosecond
-	if deadline, active := gp.state.llgrDeadline(source, fam); active {
+	if deadline, active := gp.stateManagerFor(source.networkInstance).llgrDeadline(source, fam); active {
 		if left := time.Until(deadline); left > 0 {
 			remaining = left
 		}
@@ -284,6 +297,6 @@ func (gp *grPlugin) markLLGRStale(source grSource, fam family.Family) {
 // community."
 func (gp *grPlugin) readvertiseLLGR(source grSource, families []family.Family) {
 	for _, fam := range families {
-		gp.dispatchCommand(source.peer(), "clear bgp rib out-excluding-owner", "owner", textbuf.StringUint(source.owner), "family", fam.String())
+		gp.dispatchCommandInInstance(source.networkInstance, source.peer(), "clear bgp rib out-excluding-owner", "owner", textbuf.StringUint(source.owner), "family", fam.String())
 	}
 }

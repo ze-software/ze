@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -55,10 +56,57 @@ const (
 // BGP (plugin.BGPNotRunning).
 const noBGPConsequence = "there is no peer whose policy can be shown or tested"
 
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	inst := ctx.Instance
+	if inst == "" {
+		inst = ctx.NetworkInstance
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
+func instanceCommand(bare, instance string) string {
+	if instance == "" {
+		return bare
+	}
+	words := strings.Fields(bare)
+	if len(words) == 0 {
+		return bare
+	}
+	return textbuf.Join(command.WithInstance(words, instance), " ")
+}
+
+func peersInInstance(ctx *plugindispatch.CommandContext) ([]plugin.PeerInfo, *plugin.Response, error) {
+	r := ctx.Reactor()
+	inst := effectiveInstance(ctx)
+	if inst == "" {
+		if ii, ok := r.(plugin.ReactorInstanceIntrospector); ok {
+			return ii.PeersInInstance(""), nil, nil
+		}
+		return r.Peers(), nil, nil
+	}
+	ii, ok := r.(plugin.ReactorInstanceIntrospector)
+	if !ok {
+		fault := opererr.New(
+			"BGP reactor does not support network instance "+inst,
+			"the running BGP reactor cannot isolate peers by network instance, so default peers are never substituted",
+			"show bgp peer",
+		)
+		return nil, plugin.OperatorErrorResponse(fault), fault
+	}
+	return ii.PeersInInstance(inst), nil, nil
+}
+
 func handleShowPolicyChain(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if _, refusal, err := plugindispatch.RequireBGP(ctx, noBGPConsequence); err != nil {
 		return refusal, err
 	}
+	inst := effectiveInstance(ctx)
 
 	// The direction is the `direction` leaf of the command's choice modifier
 	// group: the validator binds the word typed, import or export, to that
@@ -69,7 +117,10 @@ func handleShowPolicyChain(ctx *plugindispatch.CommandContext, validated command
 	direction, _ := validated.Value(policyLeafDirection)
 
 	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
-	matched := ctx.Reactor().Peers()
+	matched, peersResp, peersErr := peersInInstance(ctx)
+	if peersErr != nil {
+		return peersResp, peersErr
+	}
 	for _, selector := range selectors {
 		matched = filterPeersByPolicySelector(matched, selector)
 	}
@@ -80,7 +131,7 @@ func handleShowPolicyChain(ctx *plugindispatch.CommandContext, validated command
 			fault := opererr.New(
 				tb.Str("peer not found: ").Str(selectors[len(selectors)-1]).String(),
 				"no configured BGP peer matched the selector",
-				"show bgp peer",
+				instanceCommand("show bgp peer", inst),
 			)
 			return plugin.OperatorErrorResponse(fault), nil
 		}
@@ -276,11 +327,12 @@ func handleShowPolicyTest(ctx *plugindispatch.CommandContext, validated command.
 	if _, refusal, err := plugindispatch.RequireBGP(ctx, noBGPConsequence); err != nil {
 		return refusal, err
 	}
+	inst := effectiveInstance(ctx)
 
 	selectors := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyPeer)
 	if len(selectors) == 0 {
 		var fix textbuf.Buffer
-		fix.Str("show policy test ").Str(parsed.direction).Str(" update <hex> | limit peer <peer>")
+		fix.Str(instanceCommand(cmdShowPolicyTest, inst)).Byte(' ').Str(parsed.direction).Str(" update <hex> | limit peer <peer>")
 		fault := opererr.New(
 			"no peer specified for policy test",
 			"show policy test runs a dry-run against one peer's policy chain",
@@ -289,7 +341,10 @@ func handleShowPolicyTest(ctx *plugindispatch.CommandContext, validated command.
 		return plugin.OperatorErrorResponse(fault), nil
 	}
 
-	matched := ctx.Reactor().Peers()
+	matched, peersResp, peersErr := peersInInstance(ctx)
+	if peersErr != nil {
+		return peersResp, peersErr
+	}
 	for _, selector := range selectors {
 		matched = filterPeersByPolicySelector(matched, selector)
 	}
@@ -299,7 +354,7 @@ func handleShowPolicyTest(ctx *plugindispatch.CommandContext, validated command.
 		fault := opererr.New(
 			tb2.Str("peer not found: ").Str(selectors[len(selectors)-1]).String(),
 			"no configured BGP peer matched the selector",
-			"show bgp peer",
+			instanceCommand("show bgp peer", inst),
 		)
 		return plugin.OperatorErrorResponse(fault), nil
 	}
@@ -307,7 +362,7 @@ func handleShowPolicyTest(ctx *plugindispatch.CommandContext, validated command.
 	if len(matched) > 1 {
 		var problem, fix textbuf.Buffer
 		problem.Str("selector matches multiple peers, narrow to one: ").Str(selectors[len(selectors)-1])
-		fix.Str("show policy test ").Str(parsed.direction).Str(" update <hex> | limit peer <peer>")
+		fix.Str(instanceCommand(cmdShowPolicyTest, inst)).Byte(' ').Str(parsed.direction).Str(" update <hex> | limit peer <peer>")
 		fault := opererr.New(
 			problem.String(),
 			"show policy test evaluates one peer's policy chain at a time",

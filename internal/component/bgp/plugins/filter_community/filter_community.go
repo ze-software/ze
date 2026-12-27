@@ -20,9 +20,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,9 +36,11 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -46,23 +50,42 @@ var logger = slogutil.LazyLogger("bgp.filter.community")
 
 const configRootBGP = "bgp"
 
+// communityState holds one network instance's runtime community rules and
+// blackhole agreements. Guarded by mu.
+type communityState struct {
+	definitions communityDefs
+	peerConfigs map[string]filterConfig
+	agreements  *blackholeAgreements
+}
+
 // state holds the plugin's runtime state, the fields of the installed
 // communityConfig. Protected by mu for concurrent access from filter closures.
 var (
 	mu          sync.RWMutex
 	definitions communityDefs
 	// peerConfigs is keyed by peer name, and by configjson.CapabilityGroupKey for
-	// a dynamic group's template. lookupPeerConfigLocked resolves both.
+	// a dynamic group's template in the default network instance.
 	peerConfigs map[string]filterConfig
-	// agreements is the RFC 7999 Section 3.1 agreement of every session, read by
-	// the egress gate. It is not inside filterConfig: a peer whose only statement
-	// is a blackhole container has no filterConfig (hasAnyRule drops it) and
-	// still holds an agreement.
+	// agreements is the RFC 7999 Section 3.1 agreement of every default-instance
+	// session, read by the egress gate.
 	agreements *blackholeAgreements
+	// instances holds per-VRF runtime state keyed by canonical network instance
+	// ("" for default, VRF name for named instances).
+	instances map[string]*communityState
 	// communityIssues carries internal-defect events raised by the community
 	// attribute handlers to the daemon report bus (AC-80).
 	communityIssues atomic.Pointer[issuequeue.Queue]
 )
+
+func normalizeCommunityInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == ni.DefaultName {
+		return ""
+	}
+	return instance
+}
 
 // bgpBlackholeConfig records the bgp-level blackhole block so a global edit
 // emits an unscoped commit notice rather than a per-peer one.
@@ -71,12 +94,21 @@ type bgpBlackholeConfig struct {
 	authorized  []netip.Prefix
 }
 
-// communityConfig is everything the filter reads from the bgp and policy
-// subtrees: one value, installed whole under mu, so a filter call sees the
-// definitions, the per-peer configs and the agreements of one config and never
-// a mix. rawBlackhole and addressGroups are retained as pure values so
-// policy-only reloads re-resolve blackhole @group agreements without breaking
-// unchanged-config equality.
+// communityInstanceConfig holds one network instance's parsed community config.
+type communityInstanceConfig struct {
+	definitions  communityDefs
+	peerConfigs  map[string]filterConfig
+	peerAddrs    map[string]string
+	agreements   *blackholeAgreements
+	bgpEgress    egressSide
+	bgpBlackhole bgpBlackholeConfig
+	rawBlackhole *blackholecfg.Raw
+}
+
+// communityConfig is everything the filter reads from the bgp,
+// network/instance/*/bgp, and policy subtrees: one value, installed whole
+// under mu, so a filter call sees the definitions, the per-peer configs and
+// the agreements of one config and never a mix.
 type communityConfig struct {
 	definitions   communityDefs
 	peerConfigs   map[string]filterConfig
@@ -85,6 +117,7 @@ type communityConfig struct {
 	bgpEgress     egressSide
 	bgpBlackhole  bgpBlackholeConfig
 	rawBlackhole  *blackholecfg.Raw
+	instances     map[string]*communityInstanceConfig
 	addressGroups map[string]any
 }
 
@@ -120,12 +153,61 @@ func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.Defi
 	return filterapi.NewDefinitionTx(communityConfig{}, parse, published, install)
 }
 
-// parseCommunitySections applies delivered bgp and policy roots over base in
-// either section order. An omitted root retains base's state; an empty policy
-// root clears address groups.
+func parseCommunityInstanceBGPSection(section sdk.ConfigSection) (map[string]any, string, error) {
+	if section.NetworkInstance == "" {
+		return nil, "", errors.New("filter-community: network instance bgp section: missing network-instance name")
+	}
+	if section.NetworkInstance == ni.DefaultName {
+		return nil, "", fmt.Errorf("filter-community: network instance %s bgp section: default instance belongs at top-level bgp", section.NetworkInstance)
+	}
+	inst, err := rpc.NormalizeWireNetworkInstance(section.NetworkInstance)
+	if err != nil {
+		return nil, "", fmt.Errorf("filter-community: %w", err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &root); err != nil {
+		return nil, inst, errFilterCommunityInvalidBgpConfigJson
+	}
+	if root == nil {
+		return nil, inst, errFilterCommunityInvalidBgpConfigJson
+	}
+	if len(root) == 0 {
+		return nil, inst, nil
+	}
+	networkMap := configvalue.Section(ni.ConfigRoot, root)
+	if networkMap == nil {
+		return nil, inst, fmt.Errorf("filter-community: network instance %s bgp section: missing %s container", inst, ni.ConfigRoot)
+	}
+	entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+	if len(entries) == 0 {
+		return nil, inst, nil
+	}
+	if len(entries) > 1 {
+		return nil, inst, fmt.Errorf("filter-community: network instance %s bgp section: holds %d instances, want 1", inst, len(entries))
+	}
+	if entries[0].Key != inst {
+		return nil, inst, fmt.Errorf("filter-community: network instance %s bgp section: holds instance %q", inst, entries[0].Key)
+	}
+	rawBGP, present := entries[0].Fields[configRootBGP]
+	// refuse-by-default: guards parseCommunitySections -- an instance entry with no bgp container removes that instance's community state
+	if !present {
+		return nil, inst, nil
+	}
+	subtree, ok := rawBGP.(map[string]any)
+	if !ok {
+		return nil, inst, fmt.Errorf("filter-community: network instance %s bgp section: bgp value holds %T, not an object", inst, rawBGP)
+	}
+	return subtree, inst, nil
+}
+
+// parseCommunitySections applies delivered bgp, network/instance/*/bgp, and
+// policy roots over base in either section order. An omitted root retains
+// base's state; an empty policy root clears address groups.
 func parseCommunitySections(base communityConfig, sections []sdk.ConfigSection) (communityConfig, bool, error) {
 	var bgpCfg map[string]any
 	hasBGP := false
+	instanceTrees := make(map[string]map[string]any)
+	hasInstanceBGP := false
 	addressGroups := base.addressGroups
 	hasPolicy := false
 	for _, section := range sections {
@@ -144,23 +226,34 @@ func parseCommunitySections(base communityConfig, sections []sdk.ConfigSection) 
 			}
 			bgpCfg = parsed
 			hasBGP = true
+		case instanceRootBGP:
+			parsed, inst, err := parseCommunityInstanceBGPSection(section)
+			if err != nil {
+				return communityConfig{}, false, err
+			}
+			instanceTrees[inst] = parsed
+			hasInstanceBGP = true
 		}
 	}
-	if !hasBGP && !hasPolicy {
+	if !hasBGP && !hasInstanceBGP && !hasPolicy {
 		return communityConfig{}, false, nil
 	}
 	groups := lookupFromAddressGroups(addressGroups)
+	cfg := base
+	cfg.addressGroups = addressGroups
 	if hasBGP {
-		cfg, err := parseCommunityConfig(bgpCfg, groups)
+		parsed, err := parseCommunityConfig(bgpCfg, groups)
 		if err != nil {
 			return communityConfig{}, false, fmt.Errorf("filter-community: %w", err)
 		}
-		cfg.addressGroups = addressGroups
-		return cfg, true, nil
-	}
-	cfg := base
-	cfg.addressGroups = addressGroups
-	if cfg.rawBlackhole != nil {
+		cfg.definitions = parsed.definitions
+		cfg.peerConfigs = parsed.peerConfigs
+		cfg.peerAddrs = parsed.peerAddrs
+		cfg.agreements = parsed.agreements
+		cfg.bgpEgress = parsed.bgpEgress
+		cfg.bgpBlackhole = parsed.bgpBlackhole
+		cfg.rawBlackhole = parsed.rawBlackhole
+	} else if hasPolicy && cfg.rawBlackhole != nil {
 		agreed, err := resolveBlackholeAgreements(cfg.rawBlackhole, groups)
 		if err != nil {
 			return communityConfig{}, false, fmt.Errorf("filter-community: %w", err)
@@ -171,6 +264,76 @@ func parseCommunitySections(base communityConfig, sections []sdk.ConfigSection) 
 		}
 		cfg.agreements = agreed
 		cfg.bgpBlackhole = bgpBlackhole
+	}
+
+	nextInstances := make(map[string]*communityInstanceConfig, len(base.instances)+len(instanceTrees))
+	if hasInstanceBGP {
+		for inst, prev := range base.instances {
+			if _, delivered := instanceTrees[inst]; delivered {
+				continue
+			}
+			if prev == nil {
+				continue
+			}
+			copied := *prev
+			if hasPolicy && copied.rawBlackhole != nil {
+				agreed, err := resolveBlackholeAgreements(copied.rawBlackhole, groups)
+				if err != nil {
+					return communityConfig{}, false, fmt.Errorf("filter-community: network instance %s: %w", inst, err)
+				}
+				bgpBlackhole, err := resolveBGPBlackhole(copied.rawBlackhole, groups)
+				if err != nil {
+					return communityConfig{}, false, fmt.Errorf("filter-community: network instance %s: %w", inst, err)
+				}
+				copied.agreements = agreed
+				copied.bgpBlackhole = bgpBlackhole
+			}
+			nextInstances[inst] = &copied
+		}
+		for _, inst := range slices.Sorted(maps.Keys(instanceTrees)) {
+			tree := instanceTrees[inst]
+			if len(tree) == 0 {
+				continue
+			}
+			parsed, err := parseCommunityConfig(tree, groups)
+			if err != nil {
+				return communityConfig{}, false, fmt.Errorf("filter-community: network instance %s: %w", inst, err)
+			}
+			nextInstances[inst] = &communityInstanceConfig{
+				definitions:  parsed.definitions,
+				peerConfigs:  parsed.peerConfigs,
+				peerAddrs:    parsed.peerAddrs,
+				agreements:   parsed.agreements,
+				bgpEgress:    parsed.bgpEgress,
+				bgpBlackhole: parsed.bgpBlackhole,
+				rawBlackhole: parsed.rawBlackhole,
+			}
+		}
+	} else {
+		for inst, prev := range base.instances {
+			if prev == nil {
+				continue
+			}
+			copied := *prev
+			if hasPolicy && copied.rawBlackhole != nil {
+				agreed, err := resolveBlackholeAgreements(copied.rawBlackhole, groups)
+				if err != nil {
+					return communityConfig{}, false, fmt.Errorf("filter-community: network instance %s: %w", inst, err)
+				}
+				bgpBlackhole, err := resolveBGPBlackhole(copied.rawBlackhole, groups)
+				if err != nil {
+					return communityConfig{}, false, fmt.Errorf("filter-community: network instance %s: %w", inst, err)
+				}
+				copied.agreements = agreed
+				copied.bgpBlackhole = bgpBlackhole
+			}
+			nextInstances[inst] = &copied
+		}
+	}
+	if len(nextInstances) > 0 {
+		cfg.instances = nextInstances
+	} else {
+		cfg.instances = nil
 	}
 	return cfg, true, nil
 }
@@ -216,23 +379,68 @@ func lookupFromAddressGroups(addressGroups map[string]any) policygroup.Lookup {
 // publishCommunityConfig makes cfg what every later filter call reads. It
 // cannot fail.
 func publishCommunityConfig(cfg communityConfig) {
+	next := make(map[string]*communityState, 1+len(cfg.instances))
+	next[""] = &communityState{
+		definitions: cfg.definitions,
+		peerConfigs: cfg.peerConfigs,
+		agreements:  cfg.agreements,
+	}
+	for inst, instCfg := range cfg.instances {
+		if instCfg == nil {
+			continue
+		}
+		next[inst] = &communityState{
+			definitions: instCfg.definitions,
+			peerConfigs: instCfg.peerConfigs,
+			agreements:  instCfg.agreements,
+		}
+	}
 	mu.Lock()
 	definitions = cfg.definitions
 	peerConfigs = cfg.peerConfigs
 	agreements = cfg.agreements
+	instances = next
 	mu.Unlock()
+}
+
+// stateForInstanceLocked returns the communityState for instance ("" for
+// default, VRF name for named instances). Caller MUST hold mu.
+func stateForInstanceLocked(instance string) *communityState {
+	inst := normalizeCommunityInstance(instance)
+	if inst == "" {
+		return &communityState{
+			definitions: definitions,
+			peerConfigs: peerConfigs,
+			agreements:  agreements,
+		}
+	}
+	return instances[inst]
+}
+
+func changedInstanceCommunityExports(before, after *communityInstanceConfig) (agreementsChanged, egressChanged bool) {
+	var b, a communityInstanceConfig
+	if before != nil {
+		b = *before
+	}
+	if after != nil {
+		a = *after
+	}
+	bgpBlackholeChanged := !reflect.DeepEqual(b.bgpBlackhole, a.bgpBlackhole)
+	agrChanged, _, _ := changedBlackholeAgreements(b.agreements, a.agreements)
+	agreementsChanged = bgpBlackholeChanged || agrChanged
+	defsChanged := !reflect.DeepEqual(b.definitions, a.definitions)
+	bgpEgressChanged := !reflect.DeepEqual(b.bgpEgress, a.bgpEgress)
+	sidePeers, sideGroups := changedEgressSideScopes(
+		egressSides(b.peerConfigs), egressSides(a.peerConfigs),
+		b.peerAddrs, a.peerAddrs,
+	)
+	egressChanged = agreementsChanged || defsChanged || bgpEgressChanged || len(sidePeers) > 0 || len(sideGroups) > 0
+	return agreementsChanged, egressChanged
 }
 
 // changedCommunityExports answers the export members whose decisions differ
 // between two configs, together with the affected peer or dynamic-group scopes
-// when the edit is scoped rather than global. The egress member reads the
-// community definitions, the blackhole agreements, and each peer's egress tag
-// and strip lists (egressFilter); the blackhole-agreement member reads the
-// agreements alone (evaluateCommunityFilter). Global bgp-level or shared
-// community definition edits leave Peers and Groups empty so every peer
-// referencing the changed member reconciles; peer-scoped and dynamic-group
-// edits populate Peers and/or Groups. An edit of only the ingress side changes
-// neither member.
+// when the edit is scoped rather than global.
 func changedCommunityExports(before, after communityConfig) filterapi.DefinitionChange {
 	var filters []string
 	var peers []string
@@ -242,15 +450,6 @@ func changedCommunityExports(before, after communityConfig) filterapi.Definition
 	bgpBlackholeChanged := !reflect.DeepEqual(before.bgpBlackhole, after.bgpBlackhole)
 	agrChanged, agrPeers, agrGroups := changedBlackholeAgreements(before.agreements, after.agreements)
 	agreementsChanged := bgpBlackholeChanged || agrChanged
-	if agreementsChanged {
-		filters = append(filters, blackholeFilterName)
-		if bgpBlackholeChanged {
-			unscoped = true
-		} else {
-			peers = append(peers, agrPeers...)
-			groups = append(groups, agrGroups...)
-		}
-	}
 
 	defsChanged := !reflect.DeepEqual(before.definitions, after.definitions)
 	bgpEgressChanged := !reflect.DeepEqual(before.bgpEgress, after.bgpEgress)
@@ -260,6 +459,36 @@ func changedCommunityExports(before, after communityConfig) filterapi.Definition
 	)
 	egressChanged := agreementsChanged || defsChanged || bgpEgressChanged ||
 		len(sidePeers) > 0 || len(sideGroups) > 0
+
+	// Check named network instances as well.
+	namedKeys := make(map[string]struct{}, len(before.instances)+len(after.instances))
+	for k := range before.instances {
+		namedKeys[k] = struct{}{}
+	}
+	for k := range after.instances {
+		namedKeys[k] = struct{}{}
+	}
+	for inst := range namedKeys {
+		instAgr, instEgress := changedInstanceCommunityExports(before.instances[inst], after.instances[inst])
+		if instAgr {
+			agreementsChanged = true
+			unscoped = true
+		}
+		if instEgress {
+			egressChanged = true
+			unscoped = true
+		}
+	}
+
+	if agreementsChanged {
+		filters = append(filters, blackholeFilterName)
+		if bgpBlackholeChanged {
+			unscoped = true
+		} else {
+			peers = append(peers, agrPeers...)
+			groups = append(groups, agrGroups...)
+		}
+	}
 	if egressChanged {
 		filters = append(filters, egressFilterName)
 		if defsChanged || bgpEgressChanged {
@@ -460,7 +689,7 @@ func runFilterCommunity(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRootBGP, instanceRootBGP, policy.RootName},
 		// The same declarations register.go makes (communityFilterDecls,
 		// communityInsertions), so Stage 1 and the compiled registry agree.
 		Filters:          communityFilterDecls(),
@@ -604,13 +833,20 @@ func configLabel(key string) string {
 //
 // The caller holds mu.
 func lookupPeerConfigLocked(name, group string) (filterConfig, bool) {
+	return lookupPeerConfigInState(stateForInstanceLocked(""), name, group)
+}
+
+func lookupPeerConfigInState(state *communityState, name, group string) (filterConfig, bool) {
+	if state == nil {
+		return filterConfig{}, false
+	}
 	if name != "" {
-		if fc, ok := peerConfigs[name]; ok {
+		if fc, ok := state.peerConfigs[name]; ok {
 			return fc, true
 		}
 	}
 	if group != "" {
-		if fc, ok := peerConfigs[configjson.CapabilityGroupKey(group)]; ok {
+		if fc, ok := state.peerConfigs[configjson.CapabilityGroupKey(group)]; ok {
 			return fc, true
 		}
 	}
@@ -622,18 +858,24 @@ func lookupPeerConfigLocked(name, group string) (filterConfig, bool) {
 // It looks up the source peer's filter config and applies strip, RFC 7454
 // Section 11 scrub, RFC 7999 propagation guard, then tag.
 func ingressFilter(src filterapi.PeerFilterInfo, payload []byte, _ map[string]any) []byte {
+	inst := normalizeCommunityInstance(src.NetworkInstance)
 	mu.RLock()
-	defs := definitions
-	fc, hasCfg := lookupPeerConfigLocked(src.Name, src.GroupName)
+	state := stateForInstanceLocked(inst)
+	var defs communityDefs
+	if state != nil {
+		defs = state.definitions
+	}
+	fc, hasCfg := lookupPeerConfigInState(state, src.Name, src.GroupName)
 	mu.RUnlock()
 
 	if !hasCfg {
 		return nil
 	}
 
-	modified := applyIngressFilter(payload, defs, fc, src.LocalAS, src.PeerAS, src.RouteServerAS)
+	modified := applyIngressFilterInInstance(inst, payload, defs, fc, src.LocalAS, src.PeerAS, src.RouteServerAS)
 	if modified != nil {
 		logger().Info("community ingress applied",
+			"network-instance", inst,
 			"peer", src.Name,
 			"tag", fc.ingressTag,
 			"strip", fc.ingressStrip,
@@ -645,38 +887,27 @@ func ingressFilter(src filterapi.PeerFilterInfo, payload []byte, _ map[string]an
 }
 
 // relationIngressFilter returns the relation member's rewritten payload, or
-// nil when unchanged. evaluateCommunityFilter accepts the route and derives its edits.
-//
-// It is a SECOND member rather than a step inside ingressFilter above, and
-// the reason is ordering rather than tidiness. The relation parameter derives
-// from what the source peer IS to us, which only the role plugin can answer.
-// That plugin publishes the answer (src-peer-role) from its OTC procedure, a
-// member it inserts; the config loader places every inserted member ahead of
-// the operator's, so the relation member always reads the answer written.
-// The operator orders ingress and relation against each other by their
-// position in the chain.
+// nil when unchanged.
 func relationIngressFilter(src filterapi.PeerFilterInfo, payload []byte, meta map[string]any) []byte {
+	inst := normalizeCommunityInstance(src.NetworkInstance)
 	mu.RLock()
-	fc, hasCfg := lookupPeerConfigLocked(src.Name, src.GroupName)
+	state := stateForInstanceLocked(inst)
+	fc, hasCfg := lookupPeerConfigInState(state, src.Name, src.GroupName)
 	mu.RUnlock()
 
 	if !hasCfg || !fc.relationTagEnabled() {
 		return nil
 	}
 
-	// iBGP carries no customer/peer/provider relation: the source is inside
-	// the local AS, so RFC 8195 Section 3.2 has nothing to state about it. A
-	// tag written here would be a claim about a relationship that does not
-	// exist. IsIBGP is the one rule (PeerSettings.IsIBGP): comparing PeerAS
-	// with LocalAS reads an RFC 7705 migration session as EBGP and tags it.
 	if src.IsIBGP {
 		return nil
 	}
 
 	peerRole := relationPeerRoleFromMeta(meta)
-	modified := applyRelationTag(payload, fc, src.LocalAS, peerRole)
+	modified := applyRelationTagInInstance(inst, payload, fc, src.LocalAS, peerRole)
 	if modified != nil {
 		logger().Info("community relation tag applied",
+			"network-instance", inst,
 			"peer", src.Name,
 			"peer-role", peerRole,
 			"function", fc.relationFunctionNumber(),
@@ -687,12 +918,7 @@ func relationIngressFilter(src filterapi.PeerFilterInfo, payload []byte, meta ma
 }
 
 // egressFilter is the decision the egress member answers
-// (evaluateCommunityFilter). It applies the destination peer's egress
-// community strip/tag rules and then withholds any route whose transmitted
-// COMMUNITIES will carry BLACKHOLE toward an unagreed bilateral eBGP peer.
-//
-// The agreement gate runs even when the peer has no community filterConfig,
-// because a destination with no community policy still owes the agreement.
+// (evaluateCommunityFilter).
 func egressFilter(_, dest filterapi.PeerFilterInfo, payload []byte, _ map[string]any, mods *filterapi.ModAccumulator) bool {
 	return egressFilterWithCommunities(dest, communityData(payload, attribute.AttrCommunity), mods)
 }
@@ -701,10 +927,16 @@ func egressFilter(_, dest filterapi.PeerFilterInfo, payload []byte, _ map[string
 // and evaluates RFC 7999 Section 3.1 against the resulting COMMUNITIES that Ze
 // will transmit.
 func egressFilterWithCommunities(dest filterapi.PeerFilterInfo, communities []byte, mods *filterapi.ModAccumulator) bool {
+	inst := normalizeCommunityInstance(dest.NetworkInstance)
 	mu.RLock()
-	defs := definitions
-	agreed := agreements
-	fc, hasCfg := lookupPeerConfigLocked(dest.Name, dest.GroupName)
+	state := stateForInstanceLocked(inst)
+	var defs communityDefs
+	var agreed *blackholeAgreements
+	if state != nil {
+		defs = state.definitions
+		agreed = state.agreements
+	}
+	fc, hasCfg := lookupPeerConfigInState(state, dest.Name, dest.GroupName)
 	mu.RUnlock()
 
 	if hasCfg {
@@ -717,6 +949,7 @@ func egressFilterWithCommunities(dest filterapi.PeerFilterInfo, communities []by
 	if blackholeEgressRefused(agreed, dest, communities, mods) {
 		logger().Debug("blackhole route withheld: destination did not agree to the BLACKHOLE community",
 			"code", codeDoctorBGPBlackholeWithheld,
+			"network-instance", inst,
 			"dest", dest.Address, "dest-name", dest.Name)
 		return false
 	}

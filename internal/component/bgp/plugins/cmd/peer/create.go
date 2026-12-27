@@ -70,6 +70,7 @@ func handleBgpPeerCreate(ctx *plugindispatch.CommandContext, validated command.V
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	// The address is the selector the dispatcher bound from the token after
 	// `peer`. It is parsed rather than resolved: the peer does not exist yet, so
@@ -86,7 +87,7 @@ func handleBgpPeerCreate(ctx *plugindispatch.CommandContext, validated command.V
 		}, fmt.Errorf("%w, got %q: %w", errCreateAddress, selector, err)
 	}
 
-	spec, err := parsePeerCreateSpec(selector, args)
+	spec, err := parsePeerCreateSpec(selector, args, inst)
 	if err != nil {
 		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
 			return plugin.OperatorErrorResponse(refusal), refusal
@@ -102,7 +103,7 @@ func handleBgpPeerCreate(ctx *plugindispatch.CommandContext, validated command.V
 			continue
 		}
 		var problem, why, fix textbuf.Buffer
-		problem.Str("create bgp peer: unknown bus endpoint ").Quoted(endpoint)
+		problem.Str(instanceCommand(cmdBgpPeerCreate, inst)).Str(": unknown bus endpoint ").Quoted(endpoint)
 		why.Str("create bgp peer only grants send access to bus endpoints declared in the running configuration")
 		fix.Str("name an endpoint declared under bus { endpoint ").Str(endpoint).Str(" { ... } } or declare the endpoint first")
 		refusal := opererr.New(problem.String(), why.String(), fix.String())
@@ -110,7 +111,17 @@ func handleBgpPeerCreate(ctx *plugindispatch.CommandContext, validated command.V
 	}
 
 	createdBy, _ := ctx.Sender.Issuer()
-	if grantReactor, ok := ctx.Reactor().(dynamicPeerGrantReactor); ok {
+	if inst != "" {
+		if grantReactor, ok := ctx.Reactor().(dynamicPeerGrantInstanceReactor); ok {
+			err = grantReactor.AddDynamicPeerWithGrantInInstance(inst, addr, spec.tree, createdBy, spec.endpoints)
+		} else {
+			ctrl, ctrlResp, ctrlErr := instanceController(ctx.Reactor(), inst)
+			if ctrlErr != nil {
+				return ctrlResp, ctrlErr
+			}
+			err = ctrl.AddDynamicPeerInInstance(inst, addr, spec.tree)
+		}
+	} else if grantReactor, ok := ctx.Reactor().(dynamicPeerGrantReactor); ok {
 		err = grantReactor.AddDynamicPeerWithGrant(addr, spec.tree, createdBy, spec.endpoints)
 	} else {
 		err = ctx.Reactor().AddDynamicPeer(addr, spec.tree)
@@ -146,8 +157,8 @@ func isDeclaredBusEndpoint(ctx *plugindispatch.CommandContext, name string) bool
 	if ctx.Server == nil {
 		return false
 	}
-	if srv, ok := ctx.Server.(*pluginserver.Server); ok {
-		if _, declared := srv.BusConfig().Endpoints[name]; declared {
+	if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
+		if _, exists := srv.BusConfig().Endpoints[name]; exists {
 			return true
 		}
 	}
@@ -187,8 +198,9 @@ func isDeclaredBusEndpoint(ctx *plugindispatch.CommandContext, name string) bool
 // selector is the address token the dispatcher bound. It arrives again as the
 // first argument, because the dispatcher hands the handler every token after
 // the command path, so it is skipped here rather than refused.
-func parsePeerCreateSpec(selector string, args []string) (*peerCreateSpec, error) {
+func parsePeerCreateSpec(selector string, args []string, instance string) (*peerCreateSpec, error) {
 	spec := &peerCreateSpec{tree: make(map[string]any)}
+	cmdName := instanceCommand(cmdBgpPeerCreate, instance)
 
 	for i := 0; i < len(args); i++ {
 		keyword := args[i]
@@ -219,9 +231,9 @@ func parsePeerCreateSpec(selector string, args []string) (*peerCreateSpec, error
 	localAddr := localAddressOf(spec.tree)
 	if localAddr == "" {
 		return nil, opererr.New(
-			"create bgp peer: local-address is required",
+			cmdName+": local-address is required",
 			"Ze opens this connection, so the command states the local address it sends from",
-			"create bgp peer "+selector+" asn "+remoteAS+" local-address <ip | auto>",
+			cmdName+" "+selector+" asn "+remoteAS+" local-address <ip | auto>",
 		)
 	}
 	if localAddr != "auto" {
@@ -230,7 +242,7 @@ func parsePeerCreateSpec(selector string, args []string) (*peerCreateSpec, error
 				return nil, opererr.New(
 					"local ip "+localAddr+" is not an address Ze can send from",
 					"it means any address, and the word for that is auto",
-					"create bgp peer "+selector+" asn "+remoteAS+" local-address auto, or give an address of this router",
+					cmdName+" "+selector+" asn "+remoteAS+" local-address auto, or give an address of this router",
 				)
 			}
 		}

@@ -10,7 +10,6 @@
 package role
 
 import (
-	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -22,25 +21,17 @@ import (
 // RFC 9234 role (internal/core/diagnostic/codes.go).
 const doctorPeerNoRoleCode = "doctor-bgp-peer-no-role"
 
+type roleDoctorSubtree struct {
+	instance string
+	bgp      map[string]any
+}
+
 // checkRolelessPeers enumerates the peers and the dynamic groups that declare
-// no RFC 9234 role. Such a peer is accepted, but the checks a role inserts (the
-// RFC 9234 Section 5 OTC procedures, the RFC 7454 Section 9 upstream check) run
-// only on a peer that declares a relationship, so the operator is told which
-// sessions no relationship was stated for, and the gap is a decision they can
-// see rather than a silence.
-//
-// A WARNING, not an error: the config loads and the daemon starts on it. The
-// plugin names the same peers in one aggregated line when it installs the
-// config; this check is the door an operator opens on purpose.
-//
-// A config the check cannot read is reported as unknown, never as a config
-// with no roleless peer.
+// no RFC 9234 role across both the default bgp block and every named network
+// instance's bgp block.
 func checkRolelessPeers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	if !ok || tree == nil {
-		return nil
-	}
-	if tree.GetContainer(configRootBGP) == nil {
 		return nil
 	}
 	names, err := rolelessPeersFromTree(tree)
@@ -59,54 +50,63 @@ func checkRolelessPeers(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagno
 }
 
 // rolelessPeersFromTree names the roleless peers of the config tree, read from
-// the bgp section the engine delivers this plugin.
+// both the default bgp section and every network/instance/*/bgp section.
 //
 // It prunes a CLONE: PruneInactive modifies in place, and the doctor runner
 // shares one tree across every later check.
 func rolelessPeersFromTree(tree *config.Tree) ([]string, error) {
-	bgpSubtree, present, err := roleBGPSubtreeFromTree(tree)
+	subtrees, err := roleBGPSubtreesFromTree(tree)
 	if err != nil {
 		return nil, err
 	}
 	// refuse-by-default: guards checkRolelessPeers -- an absent bgp section means no peers exist to lack a role
-	if !present {
+	if len(subtrees) == 0 {
 		return nil, nil
 	}
-	return detachedRun().rolelessPeers(bgpSubtree)
+	run := detachedRun()
+	var names []string
+	for _, entry := range subtrees {
+		peerNames, err := run.rolelessPeers(entry.bgp)
+		if err != nil {
+			return nil, err
+		}
+		prefix := roleSubjectPrefix(entry.instance)
+		for _, name := range peerNames {
+			names = append(names, prefix+name)
+		}
+	}
+	return names, nil
 }
 
-// roleBGPSubtreeFromTree clones tree, prunes inactive nodes, and returns the
-// delivered bgp subtree. present is false when the bgp block is absent or
-// prunes to nothing.
-func roleBGPSubtreeFromTree(tree *config.Tree) (map[string]any, bool, error) {
+// roleBGPSubtreesFromTree clones tree, prunes inactive nodes, and returns the
+// bgp subtrees for the default instance and every named network instance via
+// config.BGPBlocks (single walk, default "" first, then sorted by instance).
+func roleBGPSubtreesFromTree(tree *config.Tree) ([]roleDoctorSubtree, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
 
-	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
-	if err != nil {
-		return nil, false, err
-	}
-	for _, section := range sections {
-		if section.Root != configRootBGP {
+	blocks := config.BGPBlocks(clone)
+	subtrees := make([]roleDoctorSubtree, 0, len(blocks))
+	for _, block := range blocks {
+		if block.Tree == nil {
 			continue
 		}
-		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
-		if !ok {
-			return nil, false, errRoleInvalidBGPConfigJSON
-		}
-		return bgpSubtree, true, nil
+		subtrees = append(subtrees, roleDoctorSubtree{
+			instance: block.Instance,
+			bgp:      block.Tree.ToPluginMap(),
+		})
 	}
-	return nil, false, nil
+	return subtrees, nil
 }
 
 // checkRoleConfigUnapplied reports role configuration issues that prevent
 // bgp-role from applying the Role capability and OTC leak protection on a peer
 // (AC-60: no usable static remote IP; AC-66: invalid role value or unrecognized
-// / non-string export token). Dynamic group templates are skipped.
+// / non-string export token) across the default and named network instances.
 func checkRoleConfigUnapplied(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	// refuse-by-default: guards registry.DoctorCheckDef -- no config tree supplied to this post-config check means no BGP role config to inspect
@@ -116,10 +116,7 @@ func checkRoleConfigUnapplied(ctx registry.DoctorCheckContext) []rpc.DoctorCheck
 	if tree == nil {
 		return nil
 	}
-	if tree.GetContainer(configRootBGP) == nil {
-		return nil
-	}
-	bgpSubtree, present, err := roleBGPSubtreeFromTree(tree)
+	subtrees, err := roleBGPSubtreesFromTree(tree)
 	if err != nil {
 		return []rpc.DoctorCheckDiagnostic{{
 			Code:     codeDoctorBGPRoleConfigUnapplied,
@@ -131,21 +128,21 @@ func checkRoleConfigUnapplied(ctx registry.DoctorCheckContext) []rpc.DoctorCheck
 		}}
 	}
 	// refuse-by-default: guards registry.DoctorCheckDef -- an absent or fully inactive bgp section has no role config to check
-	if !present {
+	if len(subtrees) == 0 {
 		return nil
 	}
-	issues := detachedRun().collectRoleConfigIssues(bgpSubtree)
-	if len(issues) == 0 {
-		return nil
-	}
-	diags := make([]rpc.DoctorCheckDiagnostic, 0, len(issues))
-	for _, issue := range issues {
-		diags = append(diags, rpc.DoctorCheckDiagnostic{
-			Code:     codeDoctorBGPRoleConfigUnapplied,
-			Severity: string(diagnostic.SeverityError),
-			Message:  issue.message,
-			Fix:      issue.fix,
-		})
+	run := detachedRun()
+	var diags []rpc.DoctorCheckDiagnostic
+	for _, entry := range subtrees {
+		issues := run.collectRoleConfigIssuesInInstance(entry.instance, entry.bgp)
+		for _, issue := range issues {
+			diags = append(diags, rpc.DoctorCheckDiagnostic{
+				Code:     codeDoctorBGPRoleConfigUnapplied,
+				Severity: string(diagnostic.SeverityError),
+				Message:  issue.message,
+				Fix:      issue.fix,
+			})
+		}
 	}
 	return diags
 }

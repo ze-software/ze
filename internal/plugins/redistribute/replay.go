@@ -526,6 +526,6 @@ func handleReplayBatch(ctx context.Context, b *redistevents.RouteChangeBatch) {
 func dispatchReplayed(ctx context.Context, consumer configredist.RedistConsumer, fam family.Family, source, peer string, b *redistevents.RouteChangeBatch, entry *redistevents.RouteChangeEntry, view *configredist.RedistRoute, sets ribpolicy.Sets, generation uint64) {
 	injectEntryToConsumer(ctx, consumer, fam, source, peer, b.OriginASN, b.Community, entry, view, sets, generation)
 	if m := getMetrics(); m != nil && m.replayTotal != nil {
-		m.replayTotal.With(source).Inc()
+		m.replayTotal.With(source, instanceLabelForTable(entry.Table)).Inc()
 	}
 }

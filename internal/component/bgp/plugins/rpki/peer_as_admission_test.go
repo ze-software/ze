@@ -71,7 +71,7 @@ func TestJSONUpdateRequiresPeerAS(t *testing.T) {
 				if len(emitted) != 0 {
 					t.Errorf("unusable peer AS emitted validation events: %s", emitted)
 				}
-				want := `ze_rpki_updates_refused_total{reason="` + test.refusal + `"} 1`
+				want := `ze_rpki_updates_refused_total{network_instance="default",reason="` + test.refusal + `"} 1`
 				out := scrapeRPKIMetrics(t, reg)
 				if !strings.Contains(out, want) {
 					t.Errorf("refusal was not counted with its cause; want %s in metrics:\n%s", want, out)

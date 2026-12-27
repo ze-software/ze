@@ -57,26 +57,21 @@ type irrPlugin struct {
 	started bool
 
 	mu sync.RWMutex
-	// config holds the policies of every session and listen range, nil before
-	// the first configure, and datasets the one state of each list they enforce.
-	config   *irrConfig
-	datasets map[datasetRef]*datasetState
-	// window holds every configuration that may still be running somewhere. config
-	// is the newest one applied; while a commit applies, the older ones judge too
-	// (window.go).
-	window commitWindow
-	// members holds the listen ranges' members the filter follows, by session with
-	// their address, at most one for a name. The re-admission worker promotes them
-	// here once a verdict met them (members.go).
-	members map[session]netip.Addr
-	// snapshot is the judging configurations, the lists and the members as the
-	// evaluator reads them, republished by every writer of one (publishLocked).
-	snapshot atomic.Pointer[irrSnapshot]
-	restore  transaction.FilterRestoreSnapshot[irrRestoreState]
+	// Default routing instance state embedded directly so default-instance
+	// access stays lock-free and field-compatible with existing code.
+	irrInstanceState
+	// instances holds named network instances keyed by canonical VRF name.
+	// Guarded by mu; instanceTable carries an immutable copy for lock-free
+	// lookups on the hot filter path.
+	instances          map[string]*irrInstanceState
+	instanceTable      atomic.Pointer[map[string]*irrInstanceState]
+	lastDelivery       irrDelivery
+	pendingTxInstances []string
 
-	// memberRefused counts the members memberMax refused since there was last room
-	// for one, at most memberMax of them, and is zero while there is room.
-	memberRefused atomic.Uint64
+	// datasets holds the one shared compiled state of every IRR list enforced
+	// across all routing instances. Guarded by mu.
+	datasets map[datasetRef]*datasetState
+	restore  transaction.FilterRestoreSnapshot[irrRestoreState]
 
 	// reader reads the irr plugin's stored lists and writes the filter's
 	// interest key (stored.go). Nil in tests that build the plugin as a
@@ -88,14 +83,11 @@ type irrPlugin struct {
 	// its wait budget until the first read publishes or a live restore takes over.
 	startupTimedOut atomic.Bool
 
-	// readmit holds the prefixes the filter rejected because the list did not
-	// authorize them yet (readmit.go). Nil in tests that build the plugin as a
-	// literal, where nothing is held.
-	readmit *readmitter
-
-	// waits holds the peers the filter told to wait for a list, and names them once
-	// it is stored (peer_waits.go). Nil in tests that ask no question.
-	waits *peerWaits
+	// Shared wake channels for the two coordinator loops (AC-54 constant
+	// goroutine budget across any number of VRFs).
+	readmitWake      chan struct{}
+	readmitCompleted chan struct{}
+	waitsWake        chan struct{}
 
 	// invalidPeerCount counts filter UPDATE verdicts whose peer identifier
 	// could not be parsed as an IP address. invalidPeerWarned rate-limits
@@ -118,12 +110,20 @@ func runFilterIRR(conn net.Conn) int {
 	var issues *issuequeue.Queue
 	var issuesOnce sync.Once
 
-	plug := &irrPlugin{plugin: p}
+	plug := &irrPlugin{
+		plugin:           p,
+		readmitWake:      make(chan struct{}, 1),
+		readmitCompleted: make(chan struct{}, 1),
+		waitsWake:        make(chan struct{}, 1),
+	}
 	plug.reader = newStoreReader(plug, p)
 	engine := dispatchEngine{plugin: p}
 	plug.readmit = newReadmitter(engine, plug, readmitInterval)
 	plug.readmit.watch = &memberWatch{plug: plug, engine: engine}
+	plug.readmit.onWake = plug.wakeReadmitCoordinator
+	plug.readmit.onCompleted = plug.wakeReadmitCompleted
 	plug.waits = newPeerWaits(plug, sdkWaitEngine{commands: engine, events: p})
+	plug.waits.onPoke = plug.wakeWaitsCoordinator
 	p.OnPeerReady(plug.answerPeerReady)
 
 	// A plugin holding OnConfigure alone answers every config-apply OK and
@@ -135,7 +135,13 @@ func runFilterIRR(conn net.Conn) int {
 		issuesOnce.Do(func() {
 			issues = issuequeue.Start(p)
 			plug.issues = issues
-			plug.readmit.issues = issues
+			plug.mu.RLock()
+			for _, st := range plug.allInstancesLocked() {
+				if st.readmit != nil {
+					st.readmit.issues = issues
+				}
+			}
+			plug.mu.RUnlock()
 		})
 		if transaction.HasFilterRestoreStartup(sections) {
 			plug.restore.PrivateStart()
@@ -149,8 +155,8 @@ func runFilterIRR(conn net.Conn) int {
 	// plugin runs internal, the filter-update batch when it runs forked.
 	p.OnFilter(plug.evaluate)
 
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
-		return plug.handleCommandWithPipes(command, args, pipes)
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipes []sdk.PipeOperation) (string, any, error) {
+		return plug.handleCommandWithPipesInInstance(instance.Name, command, args, pipes)
 	})
 	p.OnDoctorCheck(plug.answerDoctorCheck)
 
@@ -178,9 +184,10 @@ func runFilterIRR(conn net.Conn) int {
 		plug.started = true
 		plug.mu.Unlock()
 		// The three workers live as long as the plugin, across every configure
-		// cycle: the readmitter stops with stop, the others with ctx.
-		workers.Go(func() { plug.readmit.run(stop) })
-		workers.Go(func() { plug.waits.run(ctx) })
+		// cycle and every network instance: the readmit coordinator stops with
+		// stop, the others with ctx.
+		workers.Go(func() { plug.runReadmitCoordinator(stop) })
+		workers.Go(func() { plug.runWaitsCoordinator(ctx) })
 		plug.reader.start(ctx, &workers)
 		return nil
 	})
@@ -190,7 +197,7 @@ func runFilterIRR(conn net.Conn) int {
 		Pipes:            pipeDecls(),
 		Sends:            filterIRRBusSends(),
 		Receives:         filterIRRBusReceives(),
-		WantsConfig:      []string{configRootBGP},
+		WantsConfig:      []string{configRootBGP, instanceRootBGP},
 		ConfigOperations: transaction.FilterRestoreOperations(configRootBGP),
 		ConfigCompletion: true,
 		Filters:          filterDecls(),
@@ -202,31 +209,50 @@ func runFilterIRR(conn net.Conn) int {
 	return 0
 }
 
-// readmitAfterPublish wakes the readmitter: a list that arrived or changed may
-// now authorize a prefix the filter rejected.
+// readmitAfterPublish wakes every active instance's readmitter: a shared list
+// that arrived or changed may now authorize a prefix any instance rejected.
 func (plug *irrPlugin) readmitAfterPublish() {
-	if plug.readmit != nil {
-		plug.readmit.notify()
+	for _, st := range plug.allInstancesSnapshot() {
+		plug.readmitAfterPublishInInstance(st)
 	}
 }
 
-// readmitIfRepublished wakes the readmitter when a snapshot replaced judgedBy, the
-// one a verdict that just held a prefix was judged by. The list that admits the
-// prefix can be published between the read of judgedBy and the hold: the wake of
-// that publish then finds nothing held, and no other wake has to come before the
-// worker's timer. The caller MUST have made the hold first, so that a publish this
-// read does not see wakes a worker that finds it.
-func (plug *irrPlugin) readmitIfRepublished(judgedBy *irrSnapshot) {
-	if plug.snapshot.Load() != judgedBy {
-		plug.readmitAfterPublish()
+func (plug *irrPlugin) readmitAfterPublishInInstance(st *irrInstanceState) {
+	if st == nil {
+		return
+	}
+	if st.readmit != nil {
+		st.readmit.notify()
 	}
 }
 
-// readmitAfterCommit wakes the readmitter for a transaction that completed, after
-// the delay the engine needs to end it (readmitRetryMin).
+// readmitIfRepublishedInInstance wakes the readmitter when a snapshot replaced
+// judgedBy, the one a verdict that just held a prefix was judged by. The list
+// that admits the prefix can be published between the read of judgedBy and the
+// hold: the wake of that publish then finds nothing held, and no other wake has
+// to come before the worker's timer. The caller MUST have made the hold first,
+// so that a publish this read does not see wakes a worker that finds it.
+func (plug *irrPlugin) readmitIfRepublishedInInstance(st *irrInstanceState, judgedBy *irrSnapshot) {
+	if st == nil {
+		return
+	}
+	if st.snapshot.Load() != judgedBy {
+		plug.readmitAfterPublishInInstance(st)
+	}
+}
+
+// readmitAfterCommit wakes the default instance's readmitter for a transaction
+// that completed, after the delay the engine needs to end it (readmitRetryMin).
 func (plug *irrPlugin) readmitAfterCommit() {
-	if plug.readmit != nil {
-		plug.readmit.notifyCompleted()
+	plug.readmitAfterCommitInInstance(&plug.irrInstanceState)
+}
+
+func (plug *irrPlugin) readmitAfterCommitInInstance(st *irrInstanceState) {
+	if st == nil {
+		return
+	}
+	if st.readmit != nil {
+		st.readmit.notifyCompleted()
 	}
 }
 
@@ -256,12 +282,16 @@ func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.Filter
 	if err != nil {
 		return plug.refuseFields(in, err)
 	}
-	snap := plug.snapshot.Load()
+	inst := plug.lookupInstanceFast(in.NetworkInstance)
+	var snap *irrSnapshot
+	if inst != nil {
+		snap = inst.snapshot.Load()
+	}
 	from := newSession(fields.PeerName, fields.PeerGroup, in.PeerAS)
 	// While a commit applies, every configuration in play that has the reference
 	// must accept (rulingOf). With none under way there is one.
 	ruled := snap.rulingOf(from, in.PeerAS, in.Filter)
-	standing := plug.meetSession(snap, from, in.Peer)
+	standing := plug.meetSessionInInstance(inst, snap, from, in.Peer)
 
 	reason := rejectNoList
 	switch {
@@ -296,9 +326,9 @@ func (plug *irrPlugin) handleFilterUpdate(in *sdk.FilterUpdateInput) *sdk.Filter
 	// judgeListed rejects whole only when none is in list), so the per-prefix
 	// verdicts are the whole account of what the update held.
 	holds := judged.rejected > 0 && snap.mayHold(from, in.PeerAS, standing)
-	plug.trackVerdict(in, from, holds, &judged)
+	plug.trackVerdictInInstance(inst, in, from, holds, &judged)
 	if holds {
-		plug.readmitIfRepublished(snap)
+		plug.readmitIfRepublishedInInstance(inst, snap)
 	}
 	return out
 }
@@ -358,12 +388,19 @@ func (plug *irrPlugin) refuseFields(in *sdk.FilterUpdateInput, err error) *sdk.F
 // longer held, and a rejected one is held when holds says a list of the session
 // may still admit it: any other hold could only leak.
 func (plug *irrPlugin) trackVerdict(in *sdk.FilterUpdateInput, from session, holds bool, judged *routeNLRI) {
-	if plug.readmit == nil {
+	plug.trackVerdictInInstance(&plug.irrInstanceState, in, from, holds, judged)
+}
+
+func (plug *irrPlugin) trackVerdictInInstance(inst *irrInstanceState, in *sdk.FilterUpdateInput, from session, holds bool, judged *routeNLRI) {
+	if inst == nil {
+		return
+	}
+	if inst.readmit == nil {
 		return
 	}
 	// The path almost every UPDATE takes: nothing to hold and nothing held. The
 	// count is atomic, so this path takes no lock.
-	if !holds && plug.readmit.heldCount() == 0 {
+	if !holds && inst.readmit.heldCount() == 0 {
 		return
 	}
 	peer, err := netip.ParseAddr(in.Peer)
@@ -374,7 +411,7 @@ func (plug *irrPlugin) trackVerdict(in *sdk.FilterUpdateInput, from session, hol
 		return
 	}
 	for i := range judged.families {
-		plug.readmit.track(peer, from, holds, &judged.families[i])
+		inst.readmit.track(peer, from, holds, &judged.families[i])
 	}
 }
 
@@ -687,9 +724,10 @@ func filterDecls() []sdk.FilterDecl {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:    cmdShowIRR,
-			Shape:   "tab",
-			Columns: irrEntryColumns,
+			Name:     cmdShowIRR,
+			Shape:    "tab",
+			Columns:  irrEntryColumns,
+			Instance: true,
 			// One word after the command is a peer: `show bgp irr 192.0.2.1`
 			// answers as `show bgp irr | limit peer 192.0.2.1`.
 			DefaultSelector: limitKeyPeer,
@@ -702,9 +740,10 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:    cmdShowIRRCheck,
-			Shape:   "doc",
-			Columns: irrCheckColumns,
+			Name:     cmdShowIRRCheck,
+			Shape:    "doc",
+			Columns:  irrCheckColumns,
+			Instance: true,
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowIRRCheck + " 192.0.2.1 198.51.100.0/24", Summary: "Check whether a peer's IRR filter accepts a prefix"},
 			},

@@ -152,9 +152,13 @@ func (m *memberMark) end() bool { return m.state.CompareAndSwap(memberUnmet, mem
 // the one the last snapshot has, else a new one. The caller MUST hold plug.mu for
 // writing.
 func (plug *irrPlugin) memberMarksLocked() map[session]*memberMark {
-	last := plug.snapshot.Load()
-	marks := make(map[session]*memberMark, len(plug.members))
-	for member := range plug.members {
+	return plug.memberMarksForLocked(&plug.irrInstanceState)
+}
+
+func (plug *irrPlugin) memberMarksForLocked(inst *irrInstanceState) map[session]*memberMark {
+	last := inst.snapshot.Load()
+	marks := make(map[session]*memberMark, len(inst.members))
+	for member := range inst.members {
 		mark := last.markOf(member)
 		if mark == nil {
 			mark = &memberMark{}
@@ -170,10 +174,17 @@ func (plug *irrPlugin) memberMarksLocked() map[session]*memberMark {
 // member the snapshot holds, or for one whose list is known while the filter
 // follows all it can.
 func (plug *irrPlugin) meetSession(snap *irrSnapshot, from session, peer string) memberStanding {
+	return plug.meetSessionInInstance(&plug.irrInstanceState, snap, from, peer)
+}
+
+func (plug *irrPlugin) meetSessionInInstance(inst *irrInstanceState, snap *irrSnapshot, from session, peer string) memberStanding {
+	if inst == nil {
+		return memberKnown
+	}
 	if !from.dynamic() {
 		return memberKnown
 	}
-	r := plug.readmit
+	r := inst.readmit
 	if r == nil {
 		return memberKnown
 	}
@@ -190,20 +201,24 @@ func (plug *irrPlugin) meetSession(snap *irrSnapshot, from session, peer string)
 	if !known.waits && r.members.crowded.Load() {
 		return memberKnown
 	}
-	return plug.recordMember(from, peer, known, 0)
+	return plug.recordMemberInInstance(inst, from, peer, known, 0)
 }
 
-// askMember follows the AS number of the listen-range member the engine asks about,
-// so that its list is fetched before its session is up. A member whose group states
-// its AS-SET needs none, and is followed from its first UPDATE (meetSession).
-func (plug *irrPlugin) askMember(from session, peer string) memberStanding {
+// askMemberInInstance follows the AS number of the listen-range member the
+// engine asks about, so that its list is fetched before its session is up. A
+// member whose group states its AS-SET needs none, and is followed from its
+// first UPDATE (meetSession).
+func (plug *irrPlugin) askMemberInInstance(inst *irrInstanceState, from session, peer string) memberStanding {
+	if inst == nil {
+		return memberKnown
+	}
 	if !from.dynamic() {
 		return memberKnown
 	}
-	if plug.readmit == nil {
+	if inst.readmit == nil {
 		return memberKnown
 	}
-	snap := plug.snapshot.Load()
+	snap := inst.snapshot.Load()
 	known := snap.memberOf(from)
 	if !known.naming {
 		return memberKnown
@@ -217,14 +232,14 @@ func (plug *irrPlugin) askMember(from session, peer string) memberStanding {
 			return memberKnown
 		}
 	}
-	return plug.recordMember(from, peer, known, now)
+	return plug.recordMemberInInstance(inst, from, peer, known, now)
 }
 
-// recordMember queues a member for the worker to promote, and says what that means
-// for its list. askedAt is 0 for a member a verdict met. The caller MUST have found
-// plug.readmit set.
-func (plug *irrPlugin) recordMember(from session, peer string, known snapshotMember, askedAt int64) memberStanding {
-	r := plug.readmit
+// recordMemberInInstance queues a member for the worker to promote, and says what
+// that means for its list. askedAt is 0 for a member a verdict met. The caller
+// MUST have found inst.readmit set.
+func (plug *irrPlugin) recordMemberInInstance(inst *irrInstanceState, from session, peer string, known snapshotMember, askedAt int64) memberStanding {
+	r := inst.readmit
 	address, err := netip.ParseAddr(peer)
 	if err != nil {
 		return memberKnown // trackVerdict parses the same text and reports it
@@ -241,10 +256,10 @@ func (plug *irrPlugin) recordMember(from session, peer string, known snapshotMem
 		return memberKnown
 	}
 	// The worker may have promoted this member since the verdict read its snapshot.
-	if !plug.snapshot.Load().memberOf(from).waits {
+	if !inst.snapshot.Load().memberOf(from).waits {
 		return memberAwaited
 	}
-	plug.refuseMember(from, address)
+	plug.refuseMemberInInstance(inst, from, address)
 	return memberRefused
 }
 
@@ -277,10 +292,10 @@ func (r *readmitter) queueMember(met recordedMember, waits bool) bool {
 	return true
 }
 
-// refuseMember counts a member the cap refused, and warns for the first since
-// there was last room.
-func (plug *irrPlugin) refuseMember(from session, address netip.Addr) {
-	r := plug.readmit
+// refuseMemberInInstance counts a member the cap refused, and warns for the first
+// since there was last room.
+func (plug *irrPlugin) refuseMemberInInstance(inst *irrInstanceState, from session, address netip.Addr) {
+	r := inst.readmit
 	r.mu.Lock()
 	first := len(r.members.refused) == 0
 	if first {
@@ -289,7 +304,7 @@ func (plug *irrPlugin) refuseMember(from session, address netip.Addr) {
 	if len(r.members.refused) < memberMax {
 		r.members.refused[from] = struct{}{}
 	}
-	plug.memberRefused.Store(uint64(len(r.members.refused)))
+	inst.memberRefused.Store(uint64(len(r.members.refused)))
 	r.mu.Unlock()
 	if !first {
 		return
@@ -330,49 +345,53 @@ func rangesOf(configs []*irrConfig) map[string]bool {
 // names a list. Past memberMax the others go: no list depends on their record.
 // The caller MUST hold plug.mu for writing.
 func (plug *irrPlugin) keepMembersLocked(judging []*irrConfig) []session {
-	if len(plug.members) == 0 {
+	return plug.keepMembersForLocked(&plug.irrInstanceState, judging)
+}
+
+func (plug *irrPlugin) keepMembersForLocked(inst *irrInstanceState, judging []*irrConfig) []session {
+	if len(inst.members) == 0 {
 		return nil
 	}
 	ranges := rangesOf(judging)
 	var following []session
-	for member := range plug.members {
+	for member := range inst.members {
 		naming, ranged := ranges[member.group]
 		if !ranged {
-			delete(plug.members, member)
+			delete(inst.members, member)
 			continue
 		}
 		if naming {
 			following = append(following, member)
 		}
 	}
-	for member := range plug.members {
-		if len(plug.members) <= memberMax {
+	for member := range inst.members {
+		if len(inst.members) <= memberMax {
 			break
 		}
 		if !ranges[member.group] {
-			delete(plug.members, member)
+			delete(inst.members, member)
 		}
 	}
 	return following
 }
 
-// countMembersLocked tells the verdict path how many members the filter follows,
-// and forgets the refused ones once there is room. The caller MUST hold plug.mu:
-// the order is plug.mu, then the readmitter's mu, and no path takes them the other
-// way round.
-func (plug *irrPlugin) countMembersLocked(following int) {
-	if plug.readmit == nil {
+// countMembersForLocked tells the verdict path how many members the filter
+// follows, and forgets the refused ones once there is room. The caller MUST
+// hold plug.mu: the order is plug.mu, then the readmitter's mu, and no path
+// takes them the other way round.
+func (plug *irrPlugin) countMembersForLocked(inst *irrInstanceState, following int) {
+	if inst.readmit == nil {
 		return
 	}
-	r := plug.readmit
+	r := inst.readmit
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	q := &r.members
-	q.followed, q.following = len(plug.members), following
+	q.followed, q.following = len(inst.members), following
 	q.crowded.Store(!q.room(false))
 	if q.room(true) {
 		q.refused = nil
-		plug.memberRefused.Store(0)
+		inst.memberRefused.Store(0)
 	}
 }
 
@@ -388,17 +407,26 @@ type memberEngine interface {
 // concurrent use: only the worker calls it.
 type memberWatch struct {
 	plug   *irrPlugin
+	inst   *irrInstanceState
 	engine memberEngine
 	// unread is true since a read of the peer rows failed, so one outage logs once.
 	unread bool
 }
 
+func (w *memberWatch) instance() *irrInstanceState {
+	if w.inst != nil {
+		return w.inst
+	}
+	return &w.plug.irrInstanceState
+}
+
 // promote makes the filter follow the members recorded since the last call: the AS
 // numbers that name a list enter the lists and the interest key. A member replaces
 // the one of its name, whose session ended before this one could send a route, so
-// plug.members never holds two sessions of one address.
+// inst.members never holds two sessions of one address.
 func (w *memberWatch) promote() {
-	plug, r := w.plug, w.plug.readmit
+	plug, inst := w.plug, w.instance()
+	r := inst.readmit
 	r.mu.Lock()
 	q := &r.members
 	recorded := q.recorded
@@ -412,18 +440,18 @@ func (w *memberWatch) promote() {
 		return
 	}
 	plug.mu.Lock()
-	maps.DeleteFunc(plug.members, func(member session, _ netip.Addr) bool {
+	maps.DeleteFunc(inst.members, func(member session, _ netip.Addr) bool {
 		_, met := recorded[member.name]
 		return met
 	})
-	if plug.members == nil {
-		plug.members = make(map[session]netip.Addr, len(recorded))
+	if inst.members == nil {
+		inst.members = make(map[session]netip.Addr, len(recorded))
 	}
 	for _, met := range recorded {
-		plug.members[met.session] = met.address
+		inst.members[met.session] = met.address
 	}
 	plug.followLocked()
-	snap := plug.snapshot.Load()
+	snap := inst.snapshot.Load()
 	for _, met := range recorded {
 		mark := snap.markOf(met.session)
 		if mark == nil {
@@ -441,7 +469,7 @@ func (w *memberWatch) promote() {
 // holds the cutover it drops nothing: a refused restore puts back the configurations
 // under it.
 func (w *memberWatch) prune() {
-	plug := w.plug
+	plug, inst := w.plug, w.instance()
 	epoch, available := plug.restore.Generation()
 	if !available {
 		return
@@ -451,7 +479,7 @@ func (w *memberWatch) prune() {
 		// could otherwise have its first holds dropped.
 		plug.mu.RLock()
 		defer plug.mu.RUnlock()
-		plug.readmit.prune(heldRetentionOf(plug.judgingLocked()))
+		inst.readmit.prune(heldRetentionOf(inst.judgingLocked()))
 	})
 }
 
@@ -460,10 +488,10 @@ func (w *memberWatch) prune() {
 // configured peer has its address. The member can come back after the read, so what a
 // verdict did since the sweep began stays. A read that fails drops nothing.
 func (w *memberWatch) sweep() {
-	plug := w.plug
-	followed := plug.unmeetMembers()
-	mark := plug.readmit.mark()
-	if followed+len(plug.readmit.memberHolders()) == 0 {
+	plug, inst := w.plug, w.instance()
+	followed := plug.unmeetMembersInInstance(inst)
+	mark := inst.readmit.mark()
+	if followed+len(inst.readmit.memberHolders()) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readmitCommandTimeout)
@@ -482,32 +510,33 @@ func (w *memberWatch) sweep() {
 		return
 	}
 	w.unread = false
-	plug.readmit.dropEndedMembers(live, mark)
-	if plug.dropEnded(live) {
+	inst.readmit.dropEndedMembers(live, mark)
+	if plug.dropEndedInInstance(inst, live) {
 		plug.readAgain()
 	}
 }
 
-// unmeetMembers makes every followed member unmet, and answers how many there are.
-func (plug *irrPlugin) unmeetMembers() int {
+// unmeetMembersInInstance makes every followed member unmet, and answers how
+// many there are.
+func (plug *irrPlugin) unmeetMembersInInstance(inst *irrInstanceState) int {
 	plug.mu.RLock()
 	defer plug.mu.RUnlock()
-	snap := plug.snapshot.Load()
-	for member := range plug.members {
+	snap := inst.snapshot.Load()
+	for member := range inst.members {
 		snap.members[member].unmeet()
 	}
-	return len(plug.members)
+	return len(inst.members)
 }
 
-// dropEnded drops the record of each member that live does not name, no verdict met
-// since unmeetMembers and no question named for memberUnusedMax, with the warnings
-// about it. It reports whether there was one.
-func (plug *irrPlugin) dropEnded(live map[session]netip.Addr) bool {
+// dropEndedInInstance drops the record of each member that live does not name,
+// no verdict met since unmeetMembersInInstance and no question named for
+// memberUnusedMax, with the warnings about it. It reports whether there was one.
+func (plug *irrPlugin) dropEndedInInstance(inst *irrInstanceState, live map[session]netip.Addr) bool {
 	plug.mu.Lock()
 	defer plug.mu.Unlock()
-	snap := plug.snapshot.Load()
+	snap := inst.snapshot.Load()
 	var ended []netip.Addr
-	for member, address := range plug.members {
+	for member, address := range inst.members {
 		if _, up := live[member]; up {
 			continue
 		}
@@ -517,13 +546,13 @@ func (plug *irrPlugin) dropEnded(live map[session]netip.Addr) bool {
 		if !snap.members[member].end() {
 			continue
 		}
-		delete(plug.members, member)
+		delete(inst.members, member)
 		ended = append(ended, address)
 	}
 	if len(ended) == 0 {
 		return false
 	}
-	plug.readmit.clearWarning(ended...)
+	inst.readmit.clearWarning(ended...)
 	plug.followLocked()
 	return true
 }

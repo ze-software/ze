@@ -130,12 +130,13 @@ func init() {
 		SignalsSessionReady: true,
 		// Its peer-up replay and its live forwards reach a peer on two rails:
 		// the engine holds the live ones until the replay is reported.
-		FencesLiveForwards: true,
-		RunEngine:          runRouteReflector,
-		Commands:           commandDecls(),
-		Pipes:              pipeDecls(),
-		Sends:              rrBusSends(),
-		Receives:           rrBusReceives(),
+		FencesLiveForwards:      true,
+		SupportsNetworkInstance: true,
+		RunEngine:               runRouteReflector,
+		Commands:                commandDecls(),
+		Pipes:                   pipeDecls(),
+		Sends:                   rrBusSends(),
+		Receives:                rrBusReceives(),
 		DoctorChecks: []registry.DoctorCheckDef{{
 			Name:         rrAttachGrantsCheckName,
 			Phase:        rpc.DoctorPhasePostConfig,

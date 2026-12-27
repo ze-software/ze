@@ -70,22 +70,23 @@ func handlePeerNotify(ctx *plugindispatch.CommandContext, validated command.Vali
 	if _, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 	free := validated.PositionalTokens()
 	code, free, err := notifyOctet(validated, notifyLeafCode, free)
 	if err != nil {
-		return notifyUsageRefusal(err.Error())
+		return notifyUsageRefusal(err.Error(), inst)
 	}
 	subcode, free, err := notifyOctet(validated, notifyLeafSubcode, free)
 	if err != nil {
-		return notifyUsageRefusal(err.Error())
+		return notifyUsageRefusal(err.Error(), inst)
 	}
 	// Every word after the two octets is the text's (ze:rest-of-line), so a
 	// token left here was typed in front of them and fills no leaf.
 	if len(free) > 0 {
 		var tb textbuf.Buffer
-		return notifyUsageRefusal(tb.Str("a word that fills no argument, got '").Str(free[0]).Str("'").String())
+		return notifyUsageRefusal(tb.Str("a word that fills no argument, got '").Str(free[0]).Str("'").String(), inst)
 	}
-	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "notify")
+	addr, errResp, err := resolveSinglePeerInInstance(ctx, "notify")
 	if err != nil {
 		return errResp, err
 	}
@@ -102,12 +103,21 @@ func handlePeerNotify(ctx *plugindispatch.CommandContext, validated command.Vali
 			err,
 			"notify refused; the session stays up",
 			"The hex Data field could not be encoded as a NOTIFICATION payload",
-			"request peer <selector> notify <code> <subcode> hex <octets>",
+			instanceCommand("request peer <selector> notify <code> <subcode> hex <octets>", inst),
 		)
 		return plugin.OperatorErrorResponse(fault), fault
 	}
 	// RFC 4271 Section 4.5
-	if err := ctx.Reactor().TeardownPeer(addr, code, subcode, data); err != nil {
+	if inst == "" {
+		err = ctx.Reactor().TeardownPeer(addr, code, subcode, data)
+	} else {
+		ctrl, ctrlResp, ctrlErr := instanceController(ctx.Reactor(), inst)
+		if ctrlErr != nil {
+			return ctrlResp, ctrlErr
+		}
+		err = ctrl.TeardownPeerInInstance(inst, addr, code, subcode, data)
+	}
+	if err != nil {
 		var tb textbuf.Buffer
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -168,9 +178,9 @@ func notifyData(code message.NotifyErrorCode, subcode uint8, text string, hasTex
 
 // notifyUsageRefusal names what is wrong with the code and subcode and the
 // form to type.
-func notifyUsageRefusal(got string) (*plugin.Response, error) {
+func notifyUsageRefusal(got, instance string) (*plugin.Response, error) {
 	var tb textbuf.Buffer
 	reason := tb.Str("notify takes an error code and an error subcode, each 0 to 255: ").Str(got).
-		Str("\nrun: request peer <selector> notify <code> <subcode> [text | hex <octets>]").String()
+		Str("\nrun: ").Str(instanceCommand("request peer <selector> notify <code> <subcode> [text | hex <octets>]", instance)).String()
 	return &plugin.Response{Status: plugin.StatusError, Error: reason}, errNotifyUsage
 }

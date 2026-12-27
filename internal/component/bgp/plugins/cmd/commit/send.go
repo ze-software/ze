@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -107,7 +108,17 @@ func judgeSends(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReact
 				continue
 			}
 			asked[carried{send.peers, fam}] = struct{}{}
-			if err := bgpReactor.SelectedPeersCarry(selector.ParseDefault(send.peers), uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender); err != nil {
+			var err error
+			if inst := effectiveInstance(ctx); inst == "" {
+				err = bgpReactor.SelectedPeersCarry(selector.ParseDefault(send.peers), uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender)
+			} else if ir, ok := bgpReactor.(interface {
+				SelectedPeersCarryInInstance(string, *selector.Selector, uint16, uint8, plugin.Sender) error
+			}); ok {
+				err = ir.SelectedPeersCarryInInstance(inst, selector.ParseDefault(send.peers), uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender)
+			} else {
+				err = bgpReactor.SelectedPeersCarry(selector.ParseDefault(send.peers), uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender)
+			}
+			if err != nil {
 				var problem textbuf.Buffer
 				problem.Str("no route of ").Str(fam.String()).Str(" can go to ").Quoted(send.peers).Str(": ").Err(err)
 				return opererr.Wrap(err, problem.String(),

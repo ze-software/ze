@@ -426,7 +426,8 @@ type otcIngressDecision struct {
 // sets, the one reader. It changes nothing but the drop counters. Safe for
 // concurrent use.
 func (r *roleRun) decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDecision {
-	cfg, capRole := r.getFilterConfig(src.Address.String(), src.Name, src.GroupName)
+	inst := normalizeRoleInstance(src.NetworkInstance)
+	cfg, capRole := r.getFilterConfigInInstance(inst, src.Address.String(), src.Name, src.GroupName)
 
 	var decision otcIngressDecision
 	// The source peer's role from our configuration, recorded for every route.
@@ -473,17 +474,17 @@ func (r *roleRun) decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte)
 
 	switch result {
 	case otcRejectLeak:
-		r.recordDrop(dropLeak, src.Address, remoteRole)
+		r.recordDropInInstance(dropLeak, inst, src.Address, remoteRole)
 		r.log.Debug("OTC ingress reject: route leak",
-			"peer", src.Address, "remote-role", remoteRole)
+			"network-instance", inst, "peer", src.Address, "remote-role", remoteRole)
 		if leakSparesOtherFamily(payload) {
 			decision.result = otcRejectLeakNative
 		}
 		return decision
 	case otcTreatWithdraw:
-		r.recordDrop(dropMalformedOTC, src.Address, remoteRole)
+		r.recordDropInInstance(dropMalformedOTC, inst, src.Address, remoteRole)
 		r.log.Info("OTC treat-as-withdraw: malformed OTC",
-			"peer", src.Address)
+			"network-instance", inst, "peer", src.Address)
 		return decision
 	}
 
@@ -698,8 +699,12 @@ func (r *roleRun) refusalSparesOtherFamily(src, dest filterapi.PeerFilterInfo, p
 	if !families.announcesBesideOTCScope() {
 		return false
 	}
-	srcCfg, _ := r.getFilterConfig(src.Address.String(), src.Name, src.GroupName)
-	destCfg, destCapRole := r.getFilterConfig(dest.Address.String(), dest.Name, dest.GroupName)
+	inst := normalizeRoleInstance(dest.NetworkInstance)
+	if inst == "" {
+		inst = normalizeRoleInstance(src.NetworkInstance)
+	}
+	srcCfg, _ := r.getFilterConfigInInstance(inst, src.Address.String(), src.Name, src.GroupName)
+	destCfg, destCapRole := r.getFilterConfigInInstance(inst, dest.Address.String(), dest.Name, dest.GroupName)
 	if destCfg != nil {
 		if _, suppressed := r.sourceRoleSuppressed(r.resolvePeerRole(destCapRole, destCfg), meta, srcCfg); suppressed {
 			return true
@@ -724,13 +729,17 @@ func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []
 	if !isPayloadUnicast(payload) {
 		return true
 	}
+	inst := normalizeRoleInstance(dest.NetworkInstance)
+	if inst == "" {
+		inst = normalizeRoleInstance(src.NetworkInstance)
+	}
 	if privateOTCLeavesPublicAS(dest, payload) {
-		r.recordDrop(dropPrivateOTC, dest.Address, "")
+		r.recordDropInInstance(dropPrivateOTC, inst, dest.Address, "")
 		return false
 	}
 
-	srcCfg, _ := r.getFilterConfig(src.Address.String(), src.Name, src.GroupName)
-	destCfg, destCapRole := r.getFilterConfig(dest.Address.String(), dest.Name, dest.GroupName)
+	srcCfg, _ := r.getFilterConfigInInstance(inst, src.Address.String(), src.Name, src.GroupName)
+	destCfg, destCapRole := r.getFilterConfigInInstance(inst, dest.Address.String(), dest.Name, dest.GroupName)
 
 	// An advertised role is an operator export-set input even on a roleless
 	// destination. It does not activate the RFC procedures there: RFC 9234
@@ -747,9 +756,9 @@ func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []
 	// propagated to Providers, Peers, or RSes."
 	// This check does not depend on source peer configuration.
 	if checkOTCEgress(destRemoteRole, extractAttrsFromPayload(payload)) {
-		r.recordDrop(dropOTCPresent, dest.Address, destRemoteRole)
+		r.recordDropInInstance(dropOTCPresent, inst, dest.Address, destRemoteRole)
 		r.log.Debug("OTC egress suppress (wire-bytes)",
-			"src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole)
+			"network-instance", inst, "src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole)
 		return false
 	}
 
@@ -758,9 +767,9 @@ func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []
 	// Provider/Peer/RS destination.
 	// RFC 9234 Section 3.1 (quoted on sourceRoleSuppressed).
 	if srcRole, suppressed := r.sourceRoleSuppressed(destRemoteRole, meta, srcCfg); suppressed {
-		r.recordDrop(dropSourceRole, dest.Address, destRemoteRole)
+		r.recordDropInInstance(dropSourceRole, inst, dest.Address, destRemoteRole)
 		r.log.Debug("OTC egress suppress (src-role)",
-			"src", src.Address, "src-role", srcRole, "dest", dest.Address, "dest-role", destRemoteRole)
+			"network-instance", inst, "src", src.Address, "src-role", srcRole, "dest", dest.Address, "dest-role", destRemoteRole)
 		return false
 	}
 
@@ -816,14 +825,14 @@ func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []
 		// The recorded lookup is taken HERE, on the cold suppression path,
 		// rather than beside the config read above: the accepting path never
 		// needs it and must not pay a second lock (ai/rules/performance.md).
-		recorded := r.remoteRoleRecorded(dest.Address.String(), dest.Name)
+		recorded := r.remoteRoleRecordedInInstance(inst, dest.Address.String(), dest.Name)
 		reason := dropExportSet
 		if !recorded {
 			reason = dropRoleUnrecorded
 		}
-		r.recordDrop(reason, dest.Address, destRole)
+		r.recordDropInInstance(reason, inst, dest.Address, destRole)
 		r.log.Debug("OTC egress suppress (export set)",
-			"src", src.Address, "dest", dest.Address, "dest-role", destRole,
+			"network-instance", inst, "src", src.Address, "dest", dest.Address, "dest-role", destRole,
 			"role-recorded", recorded,
 			"export", srcCfg.resolvedExport)
 		return false // Destination role not in export set.

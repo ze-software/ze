@@ -238,8 +238,8 @@ func TestRoleDropsAreCounted(t *testing.T) {
 
 			accept := tt.run(t)
 			assert.False(t, accept, "the route must be dropped for this subtest to prove anything")
-			assert.Equal(t, int64(1), rec.value(tt.metric, tt.reason),
-				"drop must increment %s{reason=%q}", tt.metric, tt.reason)
+			assert.Equal(t, int64(1), rec.value(tt.metric, tt.reason+",default"),
+				"drop must increment %s{reason=%q,network_instance=\"default\"}", tt.metric, tt.reason)
 		})
 	}
 }
@@ -278,10 +278,10 @@ func TestRoleAcceptedRouteIsNotCounted(t *testing.T) {
 		reasonLabelLeak, reasonLabelMalformedOTC,
 		reasonLabelOTCPresent, reasonLabelSourceRole, reasonLabelExportSet,
 	} {
-		assert.Zero(t, rec.value(metricRouteRejects, reason),
-			"accepted route must not increment rejects{reason=%q}", reason)
-		assert.Zero(t, rec.value(metricRouteSuppressions, reason),
-			"accepted route must not increment suppressions{reason=%q}", reason)
+		assert.Zero(t, rec.value(metricRouteRejects, reason+",default"),
+			"accepted route must not increment rejects{reason=%q,network_instance=\"default\"}", reason)
+		assert.Zero(t, rec.value(metricRouteSuppressions, reason+",default"),
+			"accepted route must not increment suppressions{reason=%q,network_instance=\"default\"}", reason)
 	}
 }
 

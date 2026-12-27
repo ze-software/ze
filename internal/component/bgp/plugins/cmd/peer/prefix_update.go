@@ -62,6 +62,7 @@ func handleBgpPeerPrefixUpdate(ctx *plugindispatch.CommandContext, _ command.Val
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 
 	configPath := ctx.Server.ConfigPath()
 	if configPath == "" {
@@ -97,7 +98,7 @@ func handleBgpPeerPrefixUpdate(ctx *plugindispatch.CommandContext, _ command.Val
 
 	sc := system.ExtractSystemConfig(ed.Tree())
 
-	if fault := validatePeeringDBConfig(sc.PeeringDBURL, sc.PeeringDBSourceAddress); fault != nil {
+	if fault := validatePeeringDBConfigInInstance(sc.PeeringDBURL, sc.PeeringDBSourceAddress, inst); fault != nil {
 		return plugin.OperatorErrorResponse(fault), fault
 	}
 
@@ -148,7 +149,7 @@ func handleBgpPeerPrefixUpdate(ctx *plugindispatch.CommandContext, _ command.Val
 			continue
 		}
 
-		if ok := updatePeerPrefixConfig(ed, p, counts, sc.PeeringDBMargin, today, &result); !ok {
+		if ok := updatePeerPrefixConfig(ed, inst, p, counts, sc.PeeringDBMargin, today, &result); !ok {
 			results = append(results, result)
 			continue
 		}
@@ -201,14 +202,14 @@ func waitForPeeringDBRateLimit(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-func updatePeerPrefixConfig(ed *cli.Editor, p *plugin.PeerInfo, counts peeringdb.PrefixCounts, margin uint8, today string, result *peerResult) bool {
+func updatePeerPrefixConfig(ed *cli.Editor, instance string, p *plugin.PeerInfo, counts peeringdb.PrefixCounts, margin uint8, today string, result *peerResult) bool {
 	changes := make(map[string]any)
 	peerKey := p.Name
 	if peerKey == "" {
 		peerKey = p.Address.String()
 	}
 
-	basePath := []string{"bgp", "peer", peerKey}
+	basePath := bgpConfigPath(instance, configListPeer, peerKey)
 
 	if counts.IPv4 > 0 {
 		newMax := peeringdb.ApplyMargin(counts.IPv4, margin)
@@ -251,22 +252,27 @@ func updatePeerPrefixConfig(ed *cli.Editor, p *plugin.PeerInfo, counts peeringdb
 }
 
 func validatePeeringDBConfig(rawURL, rawSource string) *opererr.Error {
+	return validatePeeringDBConfigInInstance(rawURL, rawSource, "")
+}
+
+func validatePeeringDBConfigInInstance(rawURL, rawSource, instance string) *opererr.Error {
 	const (
 		fixURL    = "set system peeringdb url " + peeringdb.KnownURL
 		fixSource = "set system peeringdb source-address auto"
 	)
+	cmdPrefix := instanceCommand("update bgp peer prefix", instance) + ": "
 	trimmedURL := strings.TrimSpace(rawURL)
 	trimmedSource := strings.TrimSpace(rawSource)
 	if trimmedURL == "" && trimmedSource == "" {
 		return opererr.New(
-			"update bgp peer prefix: system peeringdb url and source-address are not set",
+			cmdPrefix+"system peeringdb url and source-address are not set",
 			"Ze contacts no PeeringDB server that the configuration does not name; prefix limits did not change",
 			fixURL+"\n     "+fixSource,
 		)
 	}
 	if trimmedURL == "" {
 		return opererr.New(
-			"update bgp peer prefix: system peeringdb url is not set",
+			cmdPrefix+"system peeringdb url is not set",
 			"Ze contacts no PeeringDB server that the configuration does not name; prefix limits did not change",
 			fixURL,
 		)
@@ -274,7 +280,7 @@ func validatePeeringDBConfig(rawURL, rawSource string) *opererr.Error {
 	parsed, err := url.Parse(trimmedURL)
 	if err != nil {
 		return opererr.Wrap(err,
-			"update bgp peer prefix: system peeringdb url "+trimmedURL+" is not valid",
+			cmdPrefix+"system peeringdb url "+trimmedURL+" is not valid",
 			"Ze sends PeeringDB requests to an http or https URL; prefix limits did not change",
 			fixURL,
 		)
@@ -282,21 +288,21 @@ func validatePeeringDBConfig(rawURL, rawSource string) *opererr.Error {
 	scheme := strings.ToLower(parsed.Scheme)
 	if scheme != "http" && scheme != "https" {
 		return opererr.New(
-			"update bgp peer prefix: system peeringdb url "+trimmedURL+" must be an http or https URL",
+			cmdPrefix+"system peeringdb url "+trimmedURL+" must be an http or https URL",
 			"Ze sends PeeringDB requests over HTTP or HTTPS; prefix limits did not change",
 			fixURL,
 		)
 	}
 	if parsed.Host == "" {
 		return opererr.New(
-			"update bgp peer prefix: system peeringdb url "+trimmedURL+" has no host",
+			cmdPrefix+"system peeringdb url "+trimmedURL+" has no host",
 			"Ze sends PeeringDB requests to an http or https URL with a host; prefix limits did not change",
 			fixURL,
 		)
 	}
 	if trimmedSource == "" {
 		return opererr.New(
-			"update bgp peer prefix: system peeringdb source-address is not set",
+			cmdPrefix+"system peeringdb source-address is not set",
 			"Ze opens this connection, so the configuration states the address it sends from; prefix limits did not change",
 			fixSource,
 		)
@@ -304,21 +310,21 @@ func validatePeeringDBConfig(rawURL, rawSource string) *opererr.Error {
 	src, err := network.ParseSourceAddress(trimmedSource)
 	if err != nil {
 		return opererr.Wrap(err,
-			"update bgp peer prefix: system peeringdb source-address "+trimmedSource+" cannot be used",
+			cmdPrefix+"system peeringdb source-address "+trimmedSource+" cannot be used",
 			"Ze opens this connection, so the configuration states an IP address of this router or auto; prefix limits did not change",
 			fixSource,
 		)
 	}
 	if src.IsListener() {
 		return opererr.New(
-			"update bgp peer prefix: system peeringdb source-address "+trimmedSource+" is an unspecified address",
+			cmdPrefix+"system peeringdb source-address "+trimmedSource+" is an unspecified address",
 			"Ze opens this connection, so the configuration states an IP address of this router or auto; prefix limits did not change",
 			fixSource,
 		)
 	}
 	if err := network.CheckSourceFamily(src, parsed.Hostname()); err != nil {
 		return opererr.Wrap(err,
-			"update bgp peer prefix: "+err.Error(),
+			cmdPrefix+err.Error(),
 			"source-address and PeeringDB server must use the same IP address family; prefix limits did not change",
 			fixSource,
 		)

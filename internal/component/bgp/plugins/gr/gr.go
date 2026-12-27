@@ -39,17 +39,30 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+const metricLabelNetworkInstance = "network_instance"
+
+func metricInstanceLabel(instance string) string {
+	if instance == "" {
+		return ni.DefaultName
+	}
+	if instance == ni.DefaultName {
+		return ni.DefaultName
+	}
+	return instance
+}
+
 // grMetrics holds Prometheus metrics for GR state.
 type grMetrics struct {
-	activePeers  metrics.Gauge      // Peers currently in GR
-	staleRoutes  metrics.GaugeVec   // Stale routes pending refresh (peer)
-	timerExpired metrics.CounterVec // GR restart timer expirations (peer)
+	activePeers  metrics.GaugeVec   // Peers currently in GR (network_instance)
+	staleRoutes  metrics.GaugeVec   // Stale routes pending refresh (peer, network_instance)
+	timerExpired metrics.CounterVec // GR restart timer expirations (peer, network_instance)
 }
 
 // grMetricsPtr stores GR metrics, set by SetMetricsRegistry.
@@ -58,9 +71,9 @@ var grMetricsPtr atomic.Pointer[grMetrics]
 // SetMetricsRegistry creates GR metrics from the given registry.
 func SetMetricsRegistry(reg metrics.Registry) {
 	m := &grMetrics{
-		activePeers:  reg.Gauge("ze_gr_active_peers", "Peers currently in GR."),
-		staleRoutes:  reg.GaugeVec("ze_gr_stale_routes", "Stale routes pending refresh.", []string{"peer"}),
-		timerExpired: reg.CounterVec("ze_gr_timer_expired_total", "GR restart timer expirations.", []string{"peer"}),
+		activePeers:  reg.GaugeVec("ze_gr_active_peers", "Peers currently in GR.", []string{metricLabelNetworkInstance}),
+		staleRoutes:  reg.GaugeVec("ze_gr_stale_routes", "Stale routes pending refresh.", []string{"peer", metricLabelNetworkInstance}),
+		timerExpired: reg.CounterVec("ze_gr_timer_expired_total", "GR restart timer expirations.", []string{"peer", metricLabelNetworkInstance}),
 	}
 	grMetricsPtr.Store(m)
 }
@@ -121,13 +134,11 @@ type openDecodeWarnKey struct {
 	kind  string
 }
 
-// grPlugin holds runtime state for the GR plugin during the event loop.
-// Created in runGRPlugin after the 5-stage handshake completes.
-type grPlugin struct {
-	sdk    *sdk.Plugin
-	issues *issuequeue.Queue
-
-	mu           sync.Mutex
+// grState holds the per-network-instance GR/LLGR runtime state. The default
+// instance ("") is embedded directly on grPlugin so existing single-instance
+// tests continue accessing its fields without extra indirection, while named
+// network instances live in grPlugin.instances with complete isolation.
+type grState struct {
 	peerCaps     map[uint64]*grPeerCap   // original owner -> last seen GR capability from OPEN
 	peerLLGRCaps map[uint64]*llgrPeerCap // original owner -> last seen LLGR capability from OPEN
 	// sentLLGRFamilies holds, per peer, the AFI/SAFI Ze declared in the LLGR Capability
@@ -154,6 +165,17 @@ type grPlugin struct {
 	// OPEN capability failure for the runtime doctor check (AC-50).
 	// Cleared on readable reconnect, disconnect, or peer removal. Guarded by mu.
 	openDecodeFailures map[uint64]openDecodeFailureRecord
+}
+
+// grPlugin holds runtime state for the GR plugin during the event loop.
+// Created in runGRPlugin after the 5-stage handshake completes.
+type grPlugin struct {
+	sdk    *sdk.Plugin
+	issues *issuequeue.Queue
+
+	mu sync.Mutex
+	grState
+	instances map[string]*grState // canonical non-empty VRF name -> isolated GR state
 	// capabilityOmissions holds configured GR/LLGR families omitted when this
 	// running process built its capability declaration (AC-48). Replaced on
 	// Stage 2 configure, reload apply, and rollback; pruned on peer removal.
@@ -205,11 +227,12 @@ func runGRPlugin(conn net.Conn) int {
 		sdk:          p,
 		peerCaps:     make(map[uint64]*grPeerCap),
 		peerLLGRCaps: make(map[uint64]*llgrPeerCap),
+		instances:    make(map[string]*grState),
 	}
 
 	gp.wireStateCallbacks()
 	defer func() {
-		gp.state.stopAll()
+		gp.stopAllInstances()
 		if issues != nil {
 			issues.Stop()
 		}
@@ -261,6 +284,7 @@ func runGRPlugin(conn net.Conn) int {
 		setEgressState(&egressFilterState{
 			mu:           &gp.mu,
 			peerLLGRCaps: gp.peerLLGRCaps,
+			instances:    &gp.instances,
 			issues:       gp.issues,
 		})
 
@@ -308,7 +332,7 @@ func runGRPlugin(conn net.Conn) int {
 	p.OnDoctorCheck(gp.doctorCheck)
 
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRootBGP, instanceRootBGP},
 		// The same declarations register.go makes (grFilterDecls,
 		// grInsertions, grBusSends, grBusReceives), so Stage 1 and the
 		// compiled registry agree.
@@ -342,43 +366,118 @@ func runGRPlugin(conn net.Conn) int {
 //
 // It is a method rather than inline setup in runGRPlugin so a test can install
 // the production callbacks without a plugin connection.
+// stateForInstanceLocked returns the GR state for canonical network instance
+// inst, or nil when inst is a named instance with no state yet. Never falls
+// back to the default instance for a named instance. Caller MUST hold gp.mu.
+func (gp *grPlugin) stateForInstanceLocked(inst string) *grState {
+	inst = normalizeGRInstance(inst)
+	if inst == "" {
+		return &gp.grState
+	}
+	return gp.instances[inst]
+}
+
+// ensureStateForInstanceLocked returns the GR state for canonical network
+// instance inst, creating it (with wired GR/LLGR callbacks) if absent. Caller
+// MUST hold gp.mu.
+func (gp *grPlugin) ensureStateForInstanceLocked(inst string) *grState {
+	inst = normalizeGRInstance(inst)
+	if inst == "" {
+		if gp.peerCaps == nil {
+			gp.peerCaps = make(map[uint64]*grPeerCap)
+		}
+		if gp.peerLLGRCaps == nil {
+			gp.peerLLGRCaps = make(map[uint64]*llgrPeerCap)
+		}
+		if gp.state == nil {
+			gp.state = gp.newWiredStateManager()
+		}
+		return &gp.grState
+	}
+	if gp.instances == nil {
+		gp.instances = make(map[string]*grState)
+	}
+	st, ok := gp.instances[inst]
+	if !ok {
+		st = &grState{
+			peerCaps:     make(map[uint64]*grPeerCap),
+			peerLLGRCaps: make(map[uint64]*llgrPeerCap),
+			state:        gp.newWiredStateManager(),
+		}
+		gp.instances[inst] = st
+	}
+	return st
+}
+
+// stateManagerFor returns the grStateManager for canonical network instance
+// inst, creating the instance lazily if needed. Safe for concurrent use.
+func (gp *grPlugin) stateManagerFor(inst string) *grStateManager {
+	gp.mu.Lock()
+	defer gp.mu.Unlock()
+	return gp.ensureStateForInstanceLocked(inst).state
+}
+
+// stopAllInstances stops every GR/LLGR timer across the default and all named
+// network instances.
+func (gp *grPlugin) stopAllInstances() {
+	gp.mu.Lock()
+	managers := make([]*grStateManager, 0, 1+len(gp.instances))
+	if gp.state != nil {
+		managers = append(managers, gp.state)
+	}
+	for _, st := range gp.instances {
+		if st != nil && st.state != nil {
+			managers = append(managers, st.state)
+		}
+	}
+	gp.mu.Unlock()
+	for _, mgr := range managers {
+		mgr.stopAll()
+	}
+}
+
 func (gp *grPlugin) wireStateCallbacks() {
-	gp.state = newGRStateManager(func(source grSource) {
+	gp.state = gp.newWiredStateManager()
+}
+
+func (gp *grPlugin) newWiredStateManager() *grStateManager {
+	mgr := newGRStateManager(func(source grSource) {
 		gp.onTimerExpired(source)
 	})
 	// RFC 9494: LLGR callbacks compose generic RIB commands.
 	// LLGR_STALE = 0xFFFF0006, NO_LLGR = 0xFFFF0007 (wire hex).
-	gp.state.onLLGREnter = func(source grSource, fam family.Family, llst uint32) {
-		if !gp.state.llgrFamilyActive(source, fam) {
+	mgr.onLLGREnter = func(source grSource, fam family.Family, llst uint32) {
+		if !mgr.llgrFamilyActive(source, fam) {
 			return
 		}
 		famStr := fam.String()
 		// 1. Delete routes with NO_LLGR community
 		gp.removeNoLLGR(source, famStr)
-		if !gp.state.llgrFamilyActive(source, fam) {
+		if !mgr.llgrFamilyActive(source, fam) {
 			return
 		}
 		// 2. Attach LLGR_STALE community to remaining stale routes
 		gp.attachLLGRStale(source, famStr)
-		if !gp.state.llgrFamilyActive(source, fam) {
+		if !mgr.llgrFamilyActive(source, fam) {
 			return
 		}
 		// 3. Raise stale level to 2 (depreference threshold) via mark-stale
 		// with this family's original expiry, so the RIB can enforce it too.
 		gp.markLLGRStale(source, fam)
 	}
-	gp.state.onLLGREntryDone = func(source grSource, families []family.Family) {
+	mgr.onLLGREntryDone = func(source grSource, families []family.Family) {
 		gp.readvertiseLLGR(source, families)
 	}
 	// RFC 9494 Section 4.2: the expiry and the release reach every connection
 	// the cycle retains, not only the one that ended last.
-	gp.state.onLLGRFamilyExpired = func(source grSource, fam family.Family) {
+	mgr.onLLGRFamilyExpired = func(source grSource, fam family.Family) {
 		gp.dispatchRetained(source, "request bgp rib source purge-stale", "family", fam.String())
 	}
-	gp.state.onLLGRComplete = func(source grSource) {
+	mgr.onLLGRComplete = func(source grSource) {
 		gp.dispatchRetained(source, "request bgp rib source release-routes")
 		gp.forgetEarlierRetained(source)
 	}
+	return mgr
 }
 
 // handleStructuredEvent dispatches a StructuredEvent to the appropriate GR handler.
@@ -391,7 +490,7 @@ func (gp *grPlugin) handleStructuredEvent(se *rpc.StructuredEvent) error {
 	if se.EventType == rpc.EventKindState {
 		if se.State == rpc.SessionStateDown {
 			if se.Reason == rpc.ReasonPeerRemoved {
-				peer, err := newGRPeer(se.PeerAddress, se.PeerOwner)
+				peer, err := newGRPeerInInstance(se.NetworkInstance, se.PeerAddress, se.PeerOwner)
 				if err != nil {
 					return err
 				}
@@ -402,7 +501,7 @@ func (gp *grPlugin) handleStructuredEvent(se *rpc.StructuredEvent) error {
 	}
 	switch se.EventType {
 	case rpc.EventKindState, rpc.EventKindOpen:
-		source, err := newGRSource(se.PeerAddress, se.PeerOwner, se.ConnectionID)
+		source, err := newGRSourceInInstance(se.NetworkInstance, se.PeerAddress, se.PeerOwner, se.ConnectionID)
 		if err != nil {
 			return err
 		}
@@ -473,7 +572,7 @@ func (gp *grPlugin) handleStructuredOpen(source grSource, msg *bgptypes.RawMessa
 		return
 	}
 	if !decodeFailed {
-		gp.clearOpenDecodeFailure(source.owner)
+		gp.clearOpenDecodeFailureInInstance(source.networkInstance, source.owner)
 	}
 
 	// RFC 4724 Section 4.2, RFC 9494 Section 4.5.
@@ -490,14 +589,18 @@ func (gp *grPlugin) forgetGRCapability(source grSource) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
 
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return
+	}
 	// RFC 4724 Section 4.2: "if the Graceful Restart Capability is not received in the
 	// re-established session at all, then the Receiving Speaker MUST immediately remove all
 	// the stale routes from the peer that it is retaining for that address family."
-	delete(gp.peerCaps, source.owner)
+	delete(st.peerCaps, source.owner)
 	// RFC 9494 Section 4.5: "If the LLGR Capability is received without an accompanying GR
 	// Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST
 	// behave as though no LLGR Capability has been received."
-	delete(gp.peerLLGRCaps, source.owner)
+	delete(st.peerLLGRCaps, source.owner)
 }
 
 // extractGRCaps walks raw capability bytes looking for codes 64 (GR) and 71 (LLGR).
@@ -547,10 +650,12 @@ func (gp *grPlugin) extractGRCapsWithStatus(source grSource, data []byte, foundG
 			peerCap := grResultToPeerCap(result)
 			peerCap.connectionID = source.connectionID
 			gp.mu.Lock()
-			gp.peerCaps[source.owner] = peerCap
+			st := gp.ensureStateForInstanceLocked(source.networkInstance)
+			st.peerCaps[source.owner] = peerCap
 			gp.mu.Unlock()
 			foundGR = true
 			logger().Debug("gr: stored peer GR capability",
+				"network-instance", source.networkInstance,
 				"peer", source,
 				"restart-time", peerCap.RestartTime,
 				"families", len(peerCap.Families))
@@ -565,9 +670,11 @@ func (gp *grPlugin) extractGRCapsWithStatus(source grSource, data []byte, foundG
 			peerCap := llgrResultToPeerCap(result)
 			peerCap.connectionID = source.connectionID
 			gp.mu.Lock()
-			gp.peerLLGRCaps[source.owner] = peerCap
+			st := gp.ensureStateForInstanceLocked(source.networkInstance)
+			st.peerLLGRCaps[source.owner] = peerCap
 			gp.mu.Unlock()
 			logger().Debug("gr: stored peer LLGR capability",
+				"network-instance", source.networkInstance,
 				"peer", source,
 				"families", len(peerCap.Families))
 		}
@@ -587,9 +694,9 @@ func (gp *grPlugin) extractGRCapsWithStatus(source grSource, data []byte, foundG
 // still own routes, and that answer becomes the record of the earlier
 // connections this cycle addresses (recordEarlierRetained).
 func (gp *grPlugin) retainPeerFamilies(source grSource, previous []grSource) {
-	families := gp.state.retainedFamilies(source)
+	families := gp.stateManagerFor(source.networkInstance).retainedFamilies(source)
 	if len(families) == 0 {
-		gp.dropEarlierRetained(source.owner)
+		gp.dropEarlierRetainedInInstance(source.networkInstance, source.owner)
 		return
 	}
 	args := make([]string, 2, 2+len(families))
@@ -615,14 +722,7 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			return
 		}
 		// Clear any OPEN decode failure recorded for this disconnecting connection.
-		gp.clearOpenDecodeFailureForConnection(source.owner, source.connectionID)
-		// RFC 4724 Section 4: "It is noted that the normal BGP procedures
-		// MUST be followed when the TCP session terminates due to the
-		// sending or receiving of a BGP NOTIFICATION message." The reactor
-		// names a NOTIFICATION close rpc.ReasonNotification, and a session
-		// whose received UPDATEs it could not publish
-		// rpc.ReasonAdjRIBInInvalid (reactor/peer_close.go, sessionCloseFor);
-		// rpc.ReasonForbidsRetention keeps no route for either.
+		gp.clearOpenDecodeFailureForConnectionInInstance(source.networkInstance, source.owner, source.connectionID)
 		normalProcedures := rpc.ReasonForbidsRetention(reason)
 
 		gp.mu.Lock()
@@ -630,7 +730,8 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			gp.mu.Unlock()
 			return
 		}
-		cap := gp.peerCaps[source.owner]
+		st := gp.ensureStateForInstanceLocked(source.networkInstance)
+		cap := st.peerCaps[source.owner]
 		if cap != nil {
 			if cap.connectionID != source.connectionID {
 				cap = nil
@@ -639,12 +740,10 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 		// RFC 9494 Section 5: "They MUST require affirmative configuration per AFI/SAFI
 		// in order to enable them." Only the families both OPENs declared take part.
 		llgrCap := gp.exchangedLLGRLocked(source)
+		mgr := st.state
 		gp.mu.Unlock()
 
-		plan := gp.state.onSessionDownPlan(source, cap, llgrCap, normalProcedures)
-		// Read before this DOWN's retention replaces the record: the
-		// connections the continued cycle retained, the one that ended before
-		// this one included.
+		plan := mgr.onSessionDownPlan(source, cap, llgrCap, normalProcedures)
 		var previous []grSource
 		if plan.preservedLLGRActive {
 			previous = gp.retainedConnections(plan.prevSource)
@@ -657,81 +756,50 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			}
 		}
 		if plan.activated {
-			// RFC 9494 Section 4.2: "After the session goes down, and before the
-			// session is re-established, the stale routes for an AFI/SAFI MUST be
-			// retained."
 			gp.retainPeerFamilies(source, previous)
 			perFamily := plan.preservedLLGRActive || (len(plan.immediateLLGRFams) > 0 && cap.RestartTime > 0)
 			if perFamily {
-				// Families that start a conventional GR period at this DOWN get
-				// cap.RestartTime; omitted-GR families deemed zero Restart Time
-				// get 0. Preserved LLGR families keep their original deadlines.
 				for _, fam := range plan.markStaleFams {
 					gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, textbuf.StringUint16(cap.RestartTime), "family", fam.String())
 				}
-				// RFC 9494 Section 4.2: "If the Graceful Restart Capability that
-				// was received does not list all AFIs/SAFIs supported by the
-				// session, then the GR Restart Time shall be deemed zero for
-				// those AFIs/SAFIs that are not listed."
 				for _, fam := range plan.immediateLLGRFams {
 					gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, "0", "family", fam.String())
 				}
 				if plan.preservedLLGRActive {
-					// RFC 4724 Section 4.2: "it MUST retain the routes received
-					// from the peer for all the address families that were
-					// previously received in the Graceful Restart Capability and
-					// MUST mark them as stale routing information."
-					// RFC 9494 Section 4.2: "However, in the case of consecutive
-					// restarts, the previously marked stale routes MUST NOT be
-					// deleted before the timer for the Long-Lived Stale Time
-					// expires."
 					gp.restalePreservedLLGR(source, plan.preservedLLGRFams)
 				}
 			} else {
 				gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, textbuf.StringUint16(cap.RestartTime))
 			}
 		} else {
-			// Nothing is retained, so no earlier connection is either.
-			gp.dropEarlierRetained(source.owner)
+			gp.dropEarlierRetainedInInstance(source.networkInstance, source.owner)
 		}
-		// RFC 4724 Section 4.2: "If the session does not get re-established
-		// within the "Restart Time" that the peer advertised previously, the
-		// Receiving Speaker MUST delete all the stale routes from the peer that
-		// it is retaining."
-		// RFC 9494 Section 4.2: "Once the Restart Time period ends (including
-		// the case in which the Restart Time is zero), the LLGR period is said
-		// to have begun and the following procedures MUST be performed:"
-		// Retain and mark stale before GR expiry or immediate LLGR entry.
 		if plan.completeDown != nil {
 			plan.completeDown()
 		}
 
 	case rpc.SessionStateUp:
-
 		gp.mu.Lock()
 		if !gp.connectionCurrentLocked(source) {
 			gp.mu.Unlock()
 			return
 		}
-		newCap := gp.peerCaps[source.owner]
+		st := gp.ensureStateForInstanceLocked(source.networkInstance)
+		newCap := st.peerCaps[source.owner]
 		if newCap != nil {
 			if newCap.connectionID != source.connectionID {
 				newCap = nil
 			}
 		}
-		// RFC 9494 Section 5: "They MUST require affirmative configuration per AFI/SAFI
-		// in order to enable them." Only the families both OPENs declared take part.
 		newLLGRCap := gp.exchangedLLGRLocked(source)
+		mgr := st.state
 		gp.mu.Unlock()
 
-		retainedSource, purged, _, completed := gp.state.onSessionReestablishedComplete(source, newCap, newLLGRCap)
+		retainedSource, purged, _, completed := mgr.onSessionReestablishedComplete(source, newCap, newLLGRCap)
 		for _, fam := range purged {
 			gp.dispatchRetained(retainedSource, "request bgp rib source purge-stale", "family", fam.String())
 		}
 		if completed {
-			// RFC 4724 Section 4.2: every retained family was purged on
-			// re-establishment; release the retained original cycle so bgp-rib
-			// clears its gr-state, safety timer, and retainedPeers entry.
 			gp.dispatchRetained(retainedSource, "request bgp rib source release-routes")
 			gp.forgetEarlierRetained(retainedSource)
 		}
@@ -858,10 +926,12 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 			peerCap := grResultToPeerCap(result)
 			peerCap.connectionID = source.connectionID
 			gp.mu.Lock()
-			gp.peerCaps[source.owner] = peerCap
+			st := gp.ensureStateForInstanceLocked(source.networkInstance)
+			st.peerCaps[source.owner] = peerCap
 			gp.mu.Unlock()
 			foundGR = true
 			logger().Debug("gr: stored peer GR capability",
+				"network-instance", source.networkInstance,
 				"peer", source,
 				"restart-time", peerCap.RestartTime,
 				"families", len(peerCap.Families))
@@ -882,16 +952,18 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 			peerCap := llgrResultToPeerCap(result)
 			peerCap.connectionID = source.connectionID
 			gp.mu.Lock()
-			gp.peerLLGRCaps[source.owner] = peerCap
+			st := gp.ensureStateForInstanceLocked(source.networkInstance)
+			st.peerLLGRCaps[source.owner] = peerCap
 			gp.mu.Unlock()
 			logger().Debug("gr: stored peer LLGR capability",
+				"network-instance", source.networkInstance,
 				"peer", source,
 				"families", len(peerCap.Families))
 		}
 	}
 
 	if !decodeFailed {
-		gp.clearOpenDecodeFailure(source.owner)
+		gp.clearOpenDecodeFailureInInstance(source.networkInstance, source.owner)
 	}
 
 	// RFC 4724 Section 4.2, RFC 9494 Section 4.5.
@@ -915,7 +987,7 @@ func (gp *grPlugin) handleOpenEvent(source grSource, payload map[string]any) {
 // RFC 9494 Section 4.2: "After the session goes down, and before the session is
 // re-established, the stale routes for an AFI/SAFI MUST be retained."
 func (gp *grPlugin) handleNegotiatedOnlyDown(source grSource) {
-	gp.clearOpenDecodeFailureForConnection(source.owner, source.connectionID)
+	gp.clearOpenDecodeFailureForConnectionInInstance(source.networkInstance, source.owner, source.connectionID)
 	gp.emitRetention(source)
 }
 
@@ -960,7 +1032,7 @@ func (gp *grPlugin) handleEOREvent(source grSource, payload map[string]any) {
 		return
 	}
 
-	retainedSource, shouldPurge, completed := gp.state.onEORReceivedComplete(source, fam)
+	retainedSource, shouldPurge, completed := gp.stateManagerFor(source.networkInstance).onEORReceivedComplete(source, fam)
 	if shouldPurge {
 		// RFC 4724: purge only stale routes for this family (selective, not
 		// nuclear), from every connection the retained cycle holds.
@@ -980,7 +1052,7 @@ func (gp *grPlugin) handleEOREvent(source grSource, payload map[string]any) {
 // RFC 4724 Section 4.2: delete all stale routes from the peer.
 func (gp *grPlugin) onTimerExpired(source grSource) {
 	if m := grMetricsPtr.Load(); m != nil {
-		m.timerExpired.With(source.peer()).Inc()
+		m.timerExpired.With(source.peer(), metricInstanceLabel(source.networkInstance)).Inc()
 	}
 	gp.releaseRoutes(source)
 }
@@ -1000,19 +1072,23 @@ func (gp *grPlugin) releaseRoutes(source grSource) {
 func (gp *grPlugin) forgetConnectionCapabilities(source grSource) {
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	if cap := gp.peerCaps[source.owner]; cap != nil {
+	st := gp.stateForInstanceLocked(source.networkInstance)
+	if st == nil {
+		return
+	}
+	if cap := st.peerCaps[source.owner]; cap != nil {
 		if cap.connectionID == source.connectionID {
-			delete(gp.peerCaps, source.owner)
+			delete(st.peerCaps, source.owner)
 		}
 	}
-	if cap := gp.peerLLGRCaps[source.owner]; cap != nil {
+	if cap := st.peerLLGRCaps[source.owner]; cap != nil {
 		if cap.connectionID == source.connectionID {
-			delete(gp.peerLLGRCaps, source.owner)
+			delete(st.peerLLGRCaps, source.owner)
 		}
 	}
-	if sent, ok := gp.sentLLGRFamilies[source.owner]; ok {
+	if sent, ok := st.sentLLGRFamilies[source.owner]; ok {
 		if sent.source.connectionID == source.connectionID {
-			delete(gp.sentLLGRFamilies, source.owner)
+			delete(st.sentLLGRFamilies, source.owner)
 		}
 	}
 }
@@ -1033,7 +1109,7 @@ func (gp *grPlugin) forgetConnectionCapabilities(source grSource) {
 // routing information." The forwarding owners hold copies of those routes,
 // so they are told which families to keep rather than send a departure for.
 func (gp *grPlugin) emitRetention(source grSource) {
-	payload, err := retention.Encode(source.owner, source.connectionID, source.peer(), gp.state.retainedFamilies(source))
+	payload, err := retention.Encode(source.owner, source.connectionID, source.peer(), gp.stateManagerFor(source.networkInstance).retainedFamilies(source))
 	if err != nil {
 		gp.reportRetentionNotSent(source, "not encoded", err)
 		return
@@ -1045,22 +1121,15 @@ func (gp *grPlugin) emitRetention(source grSource) {
 	if gp.sdk == nil {
 		return // unit test without a hook -- no SDK available
 	}
-	if _, err := gp.sdk.EmitEvent(context.Background(), retention.Namespace, retention.EventType, "", "", payload); err != nil {
+	if _, err := gp.sdk.EmitEventInInstance(context.Background(), source.networkInstance, retention.Namespace, retention.EventType, "", "", payload); err != nil {
 		gp.reportRetentionNotSent(source, "not emitted", err)
 	}
 }
 
-// dispatchSource narrows a registered lifecycle command to the captured
-// original owner and physical connection. Callers MUST supply newGRSource's result, never an address
-// lookup. The RIB owns target validation; this value grants no authority.
 func (gp *grPlugin) dispatchSource(source grSource, command string, tail ...string) {
 	gp.dispatchSourceAnswer(source, command, tail...)
 }
 
-// dispatchSourceAnswer is dispatchSource for the one caller that reads the
-// RIB's answer. False means the command was not applied, and the answer is
-// then empty; an applied command dispatched through dispatchHook also answers
-// empty, which its reader MUST treat as "not said", never as "none".
 func (gp *grPlugin) dispatchSourceAnswer(source grSource, command string, tail ...string) (json.RawMessage, bool) {
 	args := make([]string, 0, 4+len(tail))
 	args = append(args, "owner", textbuf.StringUint(source.owner), "connection", textbuf.StringUint(source.connectionID))
@@ -1071,11 +1140,9 @@ func (gp *grPlugin) dispatchSourceAnswer(source grSource, command string, tail .
 	if !gp.prepareValidationCleanup(source, command, tail) {
 		return nil, false
 	}
-	return gp.dispatchCommandAnswer(source.peer(), command, args...)
+	return gp.dispatchCommandAnswerInInstance(source.networkInstance, source.peer(), command, args...)
 }
 
-// dispatches answers whether a dispatched command can reach anything: the
-// engine, or one of the two test hooks. A source-only unit has none.
 func (gp *grPlugin) dispatches() bool {
 	if gp.sdk != nil {
 		return true
@@ -1086,18 +1153,12 @@ func (gp *grPlugin) dispatches() bool {
 	return gp.answerHook != nil
 }
 
-// dispatchCommand sends a command to the engine for inter-plugin coordination.
-// The result distinguishes applied cleanup from a refusal; the state machine
-// still proceeds, and passive validation notification requires applied success.
-func (gp *grPlugin) dispatchCommand(peer, command string, args ...string) bool {
-	_, applied := gp.dispatchCommandAnswer(peer, command, args...)
+func (gp *grPlugin) dispatchCommandInInstance(networkInstance, peer, command string, args ...string) bool {
+	_, applied := gp.dispatchCommandAnswerInInstance(networkInstance, peer, command, args...)
 	return applied
 }
 
-// dispatchCommandAnswer is dispatchCommand with the answer the command gave.
-// The answer is empty when the command was not applied and when dispatchHook
-// took it.
-func (gp *grPlugin) dispatchCommandAnswer(peer, command string, args ...string) (json.RawMessage, bool) {
+func (gp *grPlugin) dispatchCommandAnswerInInstance(networkInstance, peer, command string, args ...string) (json.RawMessage, bool) {
 	if gp.dispatchHook != nil {
 		gp.dispatchHook(command, args...)
 		return nil, true
@@ -1109,7 +1170,7 @@ func (gp *grPlugin) dispatchCommandAnswer(peer, command string, args ...string) 
 		return nil, false // No production command was applied without an SDK.
 	}
 	ctx := context.Background()
-	status, answer, err := gp.sdk.DispatchCommandArgs(ctx, command, args, "")
+	status, answer, err := gp.sdk.DispatchCommandArgsInInstance(ctx, networkInstance, command, args, "")
 	if err != nil {
 		gp.reportRIBCommandFailed(peer, command, args, err)
 		return nil, false
@@ -1118,7 +1179,7 @@ func (gp *grPlugin) dispatchCommandAnswer(peer, command string, args ...string) 
 		gp.reportRIBCommandFailed(peer, command, args, fmt.Errorf("%w (status=%s)", errGRSourceCommandRefused, status))
 		return nil, false
 	}
-	logger().Debug("gr: dispatch ok", "command", command, "args", args, "status", status)
+	logger().Debug("gr: dispatch ok", "network-instance", networkInstance, "command", command, "args", args, "status", status)
 	return answer, true
 }
 
@@ -1293,22 +1354,30 @@ func GetYANG() string {
 // Callers MUST NOT hold gp.mu.
 func (gp *grPlugin) reportOpenDecodeFailure(source grSource, kind, detail string, err error) {
 	gp.recordOpenDecodeFailure(source, kind, detail, err)
-	if !gp.shouldWarnOpenDecode(source.owner, kind, time.Now()) {
+	if !gp.shouldWarnOpenDecodeInInstance(source.networkInstance, source.owner, kind, time.Now()) {
 		return
 	}
 	peer := source.peer()
-	fix := fixShowBGPPeerDetail(peer)
+	fix := fixShowBGPPeerDetailInInstance(source.networkInstance, peer)
 	var msgBuf textbuf.Buffer
+	msgBuf.Str("gr: ")
+	if source.networkInstance != "" {
+		msgBuf.Str("network instance ").Str(source.networkInstance).Byte(' ')
+	}
 	msg := fitReportText(
-		msgBuf.Str("gr: ").Str(detail).Str(" for peer ").Str(peer).Str(": ").Err(err).Str("; undecodable capability ignored for this OPEN").String(),
+		msgBuf.Str(detail).Str(" for peer ").Str(peer).Str(": ").Err(err).Str("; undecodable capability ignored for this OPEN").String(),
 		rpc.ReportMessageMax,
 	)
 	var subjBuf textbuf.Buffer
+	if source.networkInstance != "" {
+		subjBuf.Str(source.networkInstance).Byte('/')
+	}
 	subject := fitReportText(subjBuf.Str(peer).Byte('/').Str(kind).String(), rpc.ReportSubjectMax)
 	reportErr := gp.issues.RaiseError(codeDoctorBGPGRCapabilityDecode, subject, msg, fix, func(cbErr error) {
 		logger().Warn("gr: failed to report OPEN capability decode error to daemon",
 			"code", codeDoctorBGPGRCapabilityDecode,
 			"fix", fix,
+			"network-instance", source.networkInstance,
 			"peer", peer,
 			"peer-owner", source.owner,
 			"kind", kind,
@@ -1317,6 +1386,7 @@ func (gp *grPlugin) reportOpenDecodeFailure(source grSource, kind, detail string
 	logger().Warn(msg,
 		"code", codeDoctorBGPGRCapabilityDecode,
 		"fix", fix,
+		"network-instance", source.networkInstance,
 		"peer", peer,
 		"peer-owner", source.owner,
 		"kind", kind,
@@ -1349,40 +1419,45 @@ func fitReportText(s string, maxBytes int) string {
 // shouldWarnOpenDecode enforces a 1-minute per-(owner, kind) warn window inside
 // a bounded openDecodeWarnMax-entry map. Callers MUST NOT hold gp.mu.
 func (gp *grPlugin) shouldWarnOpenDecode(owner uint64, kind string, now time.Time) bool {
+	return gp.shouldWarnOpenDecodeInInstance("", owner, kind, now)
+}
+
+func (gp *grPlugin) shouldWarnOpenDecodeInInstance(inst string, owner uint64, kind string, now time.Time) bool {
 	key := openDecodeWarnKey{owner: owner, kind: kind}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()
-	if gp.openDecodeWarned == nil {
-		gp.openDecodeWarned = make(map[openDecodeWarnKey]time.Time)
+	st := gp.ensureStateForInstanceLocked(inst)
+	if st.openDecodeWarned == nil {
+		st.openDecodeWarned = make(map[openDecodeWarnKey]time.Time)
 	}
-	if last, ok := gp.openDecodeWarned[key]; ok {
+	if last, ok := st.openDecodeWarned[key]; ok {
 		if now.Sub(last) < openDecodeWarnWindow {
 			return false
 		}
 	}
-	if _, exists := gp.openDecodeWarned[key]; !exists {
-		if len(gp.openDecodeWarned) >= openDecodeWarnMax {
-			for k, t := range gp.openDecodeWarned {
+	if _, exists := st.openDecodeWarned[key]; !exists {
+		if len(st.openDecodeWarned) >= openDecodeWarnMax {
+			for k, t := range st.openDecodeWarned {
 				if now.Sub(t) >= openDecodeWarnWindow {
-					delete(gp.openDecodeWarned, k)
+					delete(st.openDecodeWarned, k)
 				}
 			}
 		}
-		if len(gp.openDecodeWarned) >= openDecodeWarnMax {
+		if len(st.openDecodeWarned) >= openDecodeWarnMax {
 			var oldestKey openDecodeWarnKey
 			var oldestTime time.Time
 			first := true
-			for k, t := range gp.openDecodeWarned {
+			for k, t := range st.openDecodeWarned {
 				if first {
 					oldestKey, oldestTime, first = k, t, false
 				} else if t.Before(oldestTime) {
 					oldestKey, oldestTime = k, t
 				}
 			}
-			delete(gp.openDecodeWarned, oldestKey)
+			delete(st.openDecodeWarned, oldestKey)
 		}
 	}
-	gp.openDecodeWarned[key] = now
+	st.openDecodeWarned[key] = now
 	return true
 }
 

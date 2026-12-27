@@ -216,7 +216,7 @@ filter or names another set, and `clear irr`, leave it running, and its UPDATEs 
 rejected and held as below.
 <!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- answerPeerReady, readinessOf, readyUnder, explainWait, explainMissing -->
 <!-- source: internal/component/bgp/plugins/filter_irr/peer_waits.go -- peerWaits.record, peerWaits.forget, peerWaits.run, peerWaits.settle, peerWaits.announce -->
-<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- askMember, recordMember, memberUnusedMax -->
+<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- askMember, recordMemberInInstance, memberUnusedMax -->
 <!-- test: internal/component/bgp/plugins/filter_irr/readiness_test.go TestPeerReadyAnswers -->
 <!-- test: internal/component/bgp/plugins/filter_irr/peer_waits_test.go TestPeerReadyWithdrawnByCommit, TestPeerReadyForgetsReadyPeer, TestPeerReadyNoNoticeDuringRestore, TestPeerReadyNoticeAfterPeerLeft, TestPeerReadyNoticeAfterQuestionWithNoASNumber -->
 <!-- source: internal/component/bgp/plugins/filter_irr/members.go -- meetSession, queueMember, memberWatch.promote, memberWatch.sweep, keepMembersLocked -->

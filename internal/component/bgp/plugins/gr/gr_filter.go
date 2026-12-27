@@ -189,7 +189,9 @@ func evaluateLLGREgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error)
 		meta[filterapi.MetaKeyRebuilt] = true
 	}
 	var mods filterapi.ModAccumulator
-	src := filterapi.PeerFilterInfo{LLGRAdvertised: session.sourceLLGR}
+	inst := normalizeGRInstance(route.NetworkInstance())
+	session.dest.NetworkInstance = inst
+	src := filterapi.PeerFilterInfo{LLGRAdvertised: session.sourceLLGR, NetworkInstance: inst}
 	// RFC 9494 Section 4.3
 	lost := session.lostLLGRStale(advertisedStaleLevel(src, route.Raw(), meta), route.Raw())
 	// RFC 9494 Section 4.3

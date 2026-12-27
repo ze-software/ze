@@ -13,8 +13,18 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-rs when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
 )
 
 func rsBusSends() []rpc.MessageSendDecl {
@@ -68,7 +78,7 @@ func init() {
 		Name:        rsPluginName,
 		Description: "Route Server",
 		RFCs:        []string{"7947"},
-		ConfigRoots: []string{configRootBGP},
+		ConfigRoots: []string{configRootBGP, instanceRootBGP},
 		// The policy root holds policy { statement } definitions checked against
 		// rs-client import chains (RFC 7947 Section 2.2.2.1); a read root never
 		// auto-loads the plugin.
@@ -161,8 +171,16 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: rs: registration failed: " + err.Error())
 	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{rsPluginName},
+	}); err != nil {
+		panic("BUG: rs: config need of the network instances: " + err.Error())
+	}
 	// show bgp rs is declared in YANG (ze-rs-cmd.yang), so the dispatcher
 	// judges the words typed after it against its node (cmd_show.go).
+	command.RegisterInstanceCommand(cmdShowBGPRS)
 	plugindispatch.RegisterRPCs(showBGPRSRPC())
 	// The daemon serves show bgp rs through that proxy whether or not this
 	// plugin has run, so its answer shape is declared here too, from the same

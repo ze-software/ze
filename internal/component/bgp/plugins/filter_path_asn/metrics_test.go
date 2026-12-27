@@ -98,7 +98,7 @@ func TestRejectIncrementsCounter(t *testing.T) {
 		},
 		path:   updateFor(sequence(65001, 3356, 65002)),
 		action: sdk.FilterReject,
-		series: `direction="import",position="transit",reason="listed-asn"`,
+		series: `direction="import",network_instance="default",position="transit",reason="listed-asn"`,
 	}, {
 		name: "origin_match_on_import",
 		in: sdk.FilterUpdateInput{
@@ -106,7 +106,7 @@ func TestRejectIncrementsCounter(t *testing.T) {
 		},
 		path:   updateFor(sequence(65001, 3356)),
 		action: sdk.FilterReject,
-		series: `direction="import",position="origin",reason="listed-asn"`,
+		series: `direction="import",network_instance="default",position="origin",reason="listed-asn"`,
 	}, {
 		// On export the input carries the DESTINATION peer, so no token is a
 		// neighbor and the leading 3356 is judged transit.
@@ -116,7 +116,7 @@ func TestRejectIncrementsCounter(t *testing.T) {
 		},
 		path:   updateFor(sequence(3356, 65002)),
 		action: sdk.FilterReject,
-		series: `direction="export",position="transit",reason="listed-asn"`,
+		series: `direction="export",network_instance="default",position="transit",reason="listed-asn"`,
 	}, {
 		name: "pattern_match_on_import",
 		in: sdk.FilterUpdateInput{
@@ -124,7 +124,7 @@ func TestRejectIncrementsCounter(t *testing.T) {
 		},
 		path:   updateFor(sequence(65001, 174, 65002)),
 		action: sdk.FilterReject,
-		series: `direction="import",position="regex",reason="listed-asn"`,
+		series: `direction="import",network_instance="default",position="regex",reason="listed-asn"`,
 	}, {
 		name: "clean_path_counts_nothing",
 		in: sdk.FilterUpdateInput{
@@ -170,7 +170,7 @@ func TestRejectLabelsAreBounded(t *testing.T) {
 		"every direction times every slot, all created at 0 before any traffic")
 
 	series := regexp.MustCompile(`^` + regexp.QuoteMeta(metricRejects) +
-		`\{direction="(import|export)",position="(direct|transit|origin|nth|regex|unspecified)",` +
+		`\{direction="(import|export)",network_instance="default",position="(direct|transit|origin|nth|regex|unspecified)",` +
 		`reason="listed-asn"\} 0$`)
 	for _, line := range lines {
 		assert.Regexp(t, series, line, "a label value outside the closed vocabulary")

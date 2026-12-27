@@ -134,7 +134,7 @@ func forwardResult(err error) error {
 func (rr *routeReflector) rejectCached(id uint64, cause error) error {
 	ctx, cancel := context.WithTimeout(rr.replayParent(), updateRouteTimeout)
 	defer cancel()
-	if err := rr.plugin.ReleaseCached(ctx, []uint64{id}); err != nil {
+	if err := rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{id}); err != nil {
 		rr.noteWorkFailure("rejected cache release", err)
 		return fmt.Errorf("%w; cache release: %w", cause, err)
 	}

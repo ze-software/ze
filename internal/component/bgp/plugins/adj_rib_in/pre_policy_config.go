@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"reflect"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/importobserve"
@@ -14,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
@@ -37,11 +40,13 @@ type prePolicyConfig struct {
 	maxBytes int
 }
 
-// adjRIBInConfig holds the plugin's own bgp/pre-policy-rib root beside the
-// read-only policy registry used by `| limit community-list` and
-// `| limit as-path-list` on both views.
+// adjRIBInConfig holds the plugin's own bgp/pre-policy-rib and
+// network/instance/*/bgp/pre-policy-rib roots beside the read-only policy
+// registry used by `| limit community-list` and `| limit as-path-list` on both
+// views.
 type adjRIBInConfig struct {
 	prePolicy        prePolicyConfig
+	instances        map[string]prePolicyConfig
 	inspectionPolicy *policy.Registry
 }
 
@@ -58,10 +63,65 @@ func samePrePolicyConfig(a, b prePolicyConfig) bool {
 	return reflect.DeepEqual(a.peers, b.peers)
 }
 
+func samePrePolicyInstances(a, b map[string]prePolicyConfig) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		vb, ok := b[k]
+		if !ok {
+			return false
+		}
+		if !samePrePolicyConfig(va, vb) {
+			return false
+		}
+	}
+	return true
+}
+
+func parseInstancePrePolicySection(section sdk.ConfigSection) (instance string, root map[string]any, present bool, err error) {
+	inst := normalizeAdjRIBInInstance(section.NetworkInstance)
+	if inst == "" {
+		return "", nil, false, fmt.Errorf("read %s: missing network instance name", instancePrePolicyConfigRoot)
+	}
+	var wrapper map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &wrapper); err != nil {
+		return "", nil, false, fmt.Errorf("read network instance %s bgp pre-policy-rib: %w", inst, err)
+	}
+	if len(wrapper) == 0 {
+		return inst, nil, false, nil
+	}
+	netMap, ok := wrapper[ni.ConfigRoot].(map[string]any)
+	if !ok {
+		return "", nil, false, fmt.Errorf("read network instance %s bgp pre-policy-rib: unexpected wrapper shape", inst)
+	}
+	instList, ok := netMap[ni.InstanceListKey].(map[string]any)
+	if !ok {
+		return "", nil, false, fmt.Errorf("read network instance %s bgp pre-policy-rib: missing instance list", inst)
+	}
+	instMap, ok := instList[inst].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	bgpMap, ok := instMap["bgp"].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	preMap, ok := bgpMap["pre-policy-rib"].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	return inst, preMap, true, nil
+}
+
 func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSection) (adjRIBInConfig, bool, error) {
-	cfg := base
+	cfg := adjRIBInConfig{
+		prePolicy:        base.prePolicy,
+		inspectionPolicy: base.inspectionPolicy,
+	}
 	readPrePolicy := false
 	readPolicy := false
+	nextInstances := maps.Clone(base.instances)
 	for _, section := range sections {
 		switch section.Root {
 		case policy.RootName:
@@ -87,21 +147,52 @@ func parseAdjRIBInConfigSections(base adjRIBInConfig, sections []sdk.ConfigSecti
 				cfg.prePolicy = prePolicyConfig{}
 			}
 			readPrePolicy = true
+		case instancePrePolicyConfigRoot:
+			inst, root, present, err := parseInstancePrePolicySection(section)
+			if err != nil {
+				return adjRIBInConfig{}, false, err
+			}
+			readPrePolicy = true
+			if !present {
+				delete(nextInstances, inst)
+				continue
+			}
+			if root == nil {
+				delete(nextInstances, inst)
+				continue
+			}
+			parsed, err := readPrePolicyConfig(root)
+			if err != nil {
+				return adjRIBInConfig{}, false, fmt.Errorf("network instance %s: %w", inst, err)
+			}
+			if nextInstances == nil {
+				nextInstances = make(map[string]prePolicyConfig)
+			}
+			nextInstances[inst] = parsed
 		}
 	}
 	if readPrePolicy {
+		if len(nextInstances) > 0 {
+			cfg.instances = nextInstances
+		}
 		return cfg, true, nil
 	}
 	if readPolicy {
+		cfg.instances = base.instances
 		return cfg, true, nil
 	}
 	// Missing on a transaction that removes the owned root installs the disabled
 	// pre-policy state while keeping the last read-only policy registry.
 	cfg.prePolicy = prePolicyConfig{}
+	cfg.instances = nil
 	return cfg, true, nil
 }
 
 func newAdjRIBInConfigTx(r *AdjRIBInManager, inputs *prePolicyRuntime) *sdk.ConfigTx[adjRIBInConfig] {
+	return newAdjRIBInHostConfigTx(nil, r, inputs)
+}
+
+func newAdjRIBInHostConfigTx(host *adjRIBHost, r *AdjRIBInManager, inputs *prePolicyRuntime) *sdk.ConfigTx[adjRIBInConfig] {
 	var running atomic.Pointer[adjRIBInConfig]
 	parse := func(sections []sdk.ConfigSection) (adjRIBInConfig, bool, error) {
 		if current := running.Load(); current != nil {
@@ -111,16 +202,18 @@ func newAdjRIBInConfigTx(r *AdjRIBInManager, inputs *prePolicyRuntime) *sdk.Conf
 	}
 	install := func(cfg adjRIBInConfig) error {
 		prev := running.Load()
-		if prev == nil || !samePrePolicyConfig(prev.prePolicy, cfg.prePolicy) {
-			if err := inputs.install(cfg.prePolicy); err != nil {
+		if prev == nil || !samePrePolicyConfig(prev.prePolicy, cfg.prePolicy) || !samePrePolicyInstances(prev.instances, cfg.instances) {
+			if err := inputs.installAll(cfg.prePolicy, cfg.instances); err != nil {
 				return err
 			}
 		}
-		if r != nil {
+		if host != nil {
+			host.setInspectionPolicy(cfg.inspectionPolicy)
+		} else if r != nil {
 			r.inspectionPolicy.Store(cfg.inspectionPolicy)
 		}
 		if inputs != nil {
-			inputs.store.inspectionPolicy.Store(cfg.inspectionPolicy)
+			inputs.setInspectionPolicy(cfg.inspectionPolicy)
 		}
 		installed := cfg
 		running.Store(&installed)
@@ -199,18 +292,71 @@ func unsupportedPrePolicyFamily(name string) error {
 }
 
 type prePolicyRuntime struct {
-	store prePolicyStore
-	bus   ze.EventBus
-	stop  func()
+	mu               sync.RWMutex
+	store            prePolicyStore
+	instances        map[string]*prePolicyStore
+	inspectionPolicy atomic.Pointer[policy.Registry]
+	bus              ze.EventBus
+	stop             func()
 }
 
-func (r *prePolicyRuntime) install(cfg prePolicyConfig) error {
-	if len(cfg.peers) != 0 {
+func (r *prePolicyRuntime) observe(event importobserve.Message) {
+	inst := normalizeAdjRIBInInstance(event.Session.NetworkInstance)
+	if inst == "" {
+		r.store.observe(event)
+		return
+	}
+	r.mu.RLock()
+	st := r.instances[inst]
+	r.mu.RUnlock()
+	if st == nil {
+		return
+	}
+	st.observe(event)
+}
+
+func (r *prePolicyRuntime) storeForInstance(inst string) *prePolicyStore {
+	inst = normalizeAdjRIBInInstance(inst)
+	if inst == "" {
+		return &r.store
+	}
+	r.mu.RLock()
+	st := r.instances[inst]
+	r.mu.RUnlock()
+	if st != nil {
+		return st
+	}
+	// Return an empty store carrying the inspection policy rather than falling
+	// back to the default instance's pre-policy routes.
+	empty := &prePolicyStore{}
+	empty.inspectionPolicy.Store(r.inspectionPolicy.Load())
+	return empty
+}
+
+func (r *prePolicyRuntime) setInspectionPolicy(reg *policy.Registry) {
+	r.inspectionPolicy.Store(reg)
+	r.store.inspectionPolicy.Store(reg)
+	r.mu.RLock()
+	for _, st := range r.instances {
+		st.inspectionPolicy.Store(reg)
+	}
+	r.mu.RUnlock()
+}
+
+func (r *prePolicyRuntime) installAll(def prePolicyConfig, instances map[string]prePolicyConfig) error {
+	anyActive := len(def.peers) != 0
+	for _, cfg := range instances {
+		if len(cfg.peers) != 0 {
+			anyActive = true
+			break
+		}
+	}
+	if anyActive {
 		if r.stop == nil {
 			if r.bus == nil {
 				return errors.New("bgp pre-policy-rib requires bgp-adj-rib-in to run in the daemon process")
 			}
-			stop, err := importobserve.Subscribe(r.bus, r.store.observe)
+			stop, err := importobserve.Subscribe(r.bus, r.observe)
 			if err != nil {
 				return err
 			}
@@ -220,7 +366,35 @@ func (r *prePolicyRuntime) install(cfg prePolicyConfig) error {
 		r.stop()
 		r.stop = nil
 	}
-	r.store.installConfig(cfg)
+	r.store.installConfig(def)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(instances) == 0 {
+		for _, st := range r.instances {
+			st.installConfig(prePolicyConfig{})
+		}
+		r.instances = nil
+		return nil
+	}
+	if r.instances == nil {
+		r.instances = make(map[string]*prePolicyStore, len(instances))
+	}
+	for inst, st := range r.instances {
+		if _, exists := instances[inst]; !exists {
+			st.installConfig(prePolicyConfig{})
+			delete(r.instances, inst)
+		}
+	}
+	pol := r.inspectionPolicy.Load()
+	for inst, cfg := range instances {
+		st, ok := r.instances[inst]
+		if !ok {
+			st = &prePolicyStore{}
+			st.inspectionPolicy.Store(pol)
+			r.instances[inst] = st
+		}
+		st.installConfig(cfg)
+	}
 	return nil
 }
 

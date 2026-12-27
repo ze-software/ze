@@ -60,8 +60,14 @@ func (plug *irrPlugin) answerPeerReady(in *sdk.PeerReadyInput) *sdk.PeerReadyOut
 		asn:     in.RemoteAS,
 		filters: slices.Clone(in.Filters),
 	}
-	standing := plug.askMember(asked.session, in.Address)
-	verdict := plug.readinessOf(&asked)
+	inst := plug.lookupInstanceFast(in.NetworkInstance)
+	if inst == nil {
+		verdict := readyVerdict{state: readyNoPolicy}
+		reason, fix := plug.explainWaitInInstance(nil, in, verdict, memberKnown)
+		return &sdk.PeerReadyOutput{Answer: sdk.PeerReadyWait, Reason: oneLine(reason), Fix: oneLine(fix)}
+	}
+	standing := plug.askMemberInInstance(inst, asked.session, in.Address)
+	verdict := plug.readinessOfInInstance(inst, &asked)
 	if verdict.state == readyNeedsAS {
 		// It says nothing about the AS number an earlier question carried. A member
 		// that waited for the list of that number and left is still named once it is
@@ -69,14 +75,14 @@ func (plug *irrPlugin) answerPeerReady(in *sdk.PeerReadyInput) *sdk.PeerReadyOut
 		return startAnswer(verdict)
 	}
 	if verdict.starts() {
-		plug.waits.forget(in.Peer)
+		inst.waits.forget(in.Peer)
 		return startAnswer(verdict)
 	}
 	// Recorded before the worker looks again, so a list published since the verdict
 	// still names the peer.
-	plug.waits.record(in.Peer, asked)
-	plug.waits.poke()
-	reason, fix := plug.explainWait(in, verdict, standing)
+	inst.waits.record(in.Peer, asked)
+	inst.waits.poke()
+	reason, fix := plug.explainWaitInInstance(inst, in, verdict, standing)
 	return &sdk.PeerReadyOutput{Answer: sdk.PeerReadyWait, Reason: oneLine(reason), Fix: oneLine(fix)}
 }
 
@@ -90,12 +96,19 @@ func startAnswer(verdict readyVerdict) *sdk.PeerReadyOutput {
 // readinessOf judges a question by the published snapshot. The caller MUST NOT hold
 // plug.mu: a publisher takes the restore gate first.
 func (plug *irrPlugin) readinessOf(q *peerQuestion) readyVerdict {
+	return plug.readinessOfInInstance(&plug.irrInstanceState, q)
+}
+
+func (plug *irrPlugin) readinessOfInInstance(inst *irrInstanceState, q *peerQuestion) readyVerdict {
+	if inst == nil {
+		return readyVerdict{state: readyNoPolicy}
+	}
 	verdict := readyVerdict{state: readyRestoring}
 	epoch, available := plug.restore.Generation()
 	if !available {
 		return verdict
 	}
-	plug.restore.Publish(epoch, func() { verdict = plug.snapshot.Load().readiness(q) })
+	plug.restore.Publish(epoch, func() { verdict = inst.snapshot.Load().readiness(q) })
 	return verdict
 }
 
@@ -156,6 +169,10 @@ func (snap *irrSnapshot) readyUnder(q *peerQuestion, filter string) readyVerdict
 
 // explainWait says why the peer waits and which command ends it.
 func (plug *irrPlugin) explainWait(in *sdk.PeerReadyInput, verdict readyVerdict, standing memberStanding) (reason, fix string) {
+	return plug.explainWaitInInstance(&plug.irrInstanceState, in, verdict, standing)
+}
+
+func (plug *irrPlugin) explainWaitInInstance(inst *irrInstanceState, in *sdk.PeerReadyInput, verdict readyVerdict, standing memberStanding) (reason, fix string) {
 	var why textbuf.Buffer
 	switch verdict.state {
 	case readyRestoring:
@@ -165,6 +182,9 @@ func (plug *irrPlugin) explainWait(in *sdk.PeerReadyInput, verdict readyVerdict,
 		if in.RemoteAS != 0 {
 			why.Str(" with AS number ").Uint32(in.RemoteAS)
 		}
+		if label := formatInstanceLabel(normalizeNetworkInstance(in.NetworkInstance)); label != "" {
+			why.Str(label)
+		}
 		return why.Str(", so it would reject every route").String(), fixShowBGPIRR
 	case readyNoList:
 		if standing == memberRefused {
@@ -173,14 +193,14 @@ func (plug *irrPlugin) explainWait(in *sdk.PeerReadyInput, verdict readyVerdict,
 				Uint32(in.RemoteAS).Str(" until another member has left")
 			return why.String(), "ze " + fixGroupASSet(in.Group)
 		}
-		return plug.explainMissing(verdict.missing)
+		return plug.explainMissingInInstance(inst, verdict.missing)
 	case readyUnspecified, readyNow, readyNeedsAS:
 	}
 	panic("BUG: filter_irr: a peer that may start was told to wait")
 }
 
-// explainMissing says which list is missing and what the IRR server did about it.
-func (plug *irrPlugin) explainMissing(ref datasetRef) (reason, fix string) {
+// explainMissingInInstance says which list is missing and what the IRR server did about it.
+func (plug *irrPlugin) explainMissingInInstance(inst *irrInstanceState, ref datasetRef) (reason, fix string) {
 	asSet, problem := ref.asSet, ""
 	plug.mu.RLock()
 	// A member just recorded has no state yet.
@@ -200,7 +220,11 @@ func (plug *irrPlugin) explainMissing(ref datasetRef) (reason, fix string) {
 	}
 	why.Str("no IRR prefix list is stored for ").Str(asSet).Str(": ")
 	if problem == "" {
-		plug.waits.describeFetch(&why, asSet)
+		var waits *peerWaits
+		if inst != nil {
+			waits = inst.waits
+		}
+		waits.describeFetch(&why, asSet)
 	} else {
 		why.Str("the stored copy cannot be used (").Str(problem).Byte(')')
 	}

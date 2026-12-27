@@ -342,7 +342,7 @@ func (rs *routeServer) recoverBound(ctx context.Context, target rpc.ForwardTarge
 		return nil
 	}
 	meta := map[string]any{"recovery-source": source, "recovery-source-owner": fmt.Sprint(owner), "recovery-generation": fmt.Sprint(generation)}
-	_, _, err = rs.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{PeerSelector: target.Destination, Command: command, Meta: meta, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
+	_, _, err = rs.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{NetworkInstance: rs.networkInstance, PeerSelector: target.Destination, Command: command, Meta: meta, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession})
 	rs.rememberUnknownOutput([]rpc.ForwardTarget{target}, err)
 	return err
 }

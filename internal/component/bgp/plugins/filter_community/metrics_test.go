@@ -55,11 +55,11 @@ func seriesValue(t *testing.T, reg *metrics.PrometheusRegistry, series string) f
 }
 
 const (
-	seriesScrubStandard  = metricScrubbed + `{width="standard"}`
-	seriesScrubLarge     = metricScrubbed + `{width="large"}`
-	seriesRelationTag    = metricRelationTag
-	seriesGuardNoExport  = metricBlackholeTag + `{community="no-export"}`
-	seriesGuardNoAdverti = metricBlackholeTag + `{community="no-advertise"}`
+	seriesScrubStandard  = metricScrubbed + `{network_instance="default",width="standard"}`
+	seriesScrubLarge     = metricScrubbed + `{network_instance="default",width="large"}`
+	seriesRelationTag    = metricRelationTag + `{network_instance="default"}`
+	seriesGuardNoExport  = metricBlackholeTag + `{community="no-export",network_instance="default"}`
+	seriesGuardNoAdverti = metricBlackholeTag + `{community="no-advertise",network_instance="default"}`
 )
 
 // TestScrubCountsEachRemovedValueByWidth scrubs one route carrying two own-GA

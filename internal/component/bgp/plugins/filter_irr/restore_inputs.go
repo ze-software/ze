@@ -25,7 +25,12 @@ func selectIRRRestoreInputs(ctx context.Context, sections []rpc.ConfigSection, s
 	if !found {
 		return nil
 	}
-	states := newDatasets(parseIRRConfig(delivery.bgp))
+	configs := make([]*irrConfig, 0, 1+len(delivery.instances))
+	configs = append(configs, parseIRRConfig(delivery.bgp))
+	for _, bgpMap := range delivery.instances {
+		configs = append(configs, parseIRRConfig(bgpMap))
+	}
+	states := newDatasets(configs...)
 	reader, err := store.NewRestoreReader(source, sections)
 	if err != nil {
 		return err

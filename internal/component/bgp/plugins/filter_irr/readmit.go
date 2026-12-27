@@ -165,6 +165,9 @@ type readmitter struct {
 	wake chan struct{}
 	// completed has depth 1 too: a config transaction completed.
 	completed chan struct{}
+	// onWake and onCompleted notify the shared coordinator loop when set.
+	onWake      func()
+	onCompleted func()
 	// watch is the worker's side of the members of listen ranges. Nil in tests that
 	// have none, where a recorded member is never promoted.
 	watch *memberWatch
@@ -210,6 +213,9 @@ func (r *readmitter) notifyCompleted() {
 	case r.completed <- struct{}{}:
 	default:
 	}
+	if r.onCompleted != nil {
+		r.onCompleted()
+	}
 }
 
 // notify asks the worker for a pass. It never blocks.
@@ -217,6 +223,27 @@ func (r *readmitter) notify() {
 	select {
 	case r.wake <- struct{}{}:
 	default:
+	}
+	if r.onWake != nil {
+		r.onWake()
+	}
+}
+
+func (r *readmitter) drainWake() bool {
+	select {
+	case <-r.wake:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *readmitter) drainCompleted() bool {
+	select {
+	case <-r.completed:
+		return true
+	default:
+		return false
 	}
 }
 

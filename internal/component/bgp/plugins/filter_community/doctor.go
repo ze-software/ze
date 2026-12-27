@@ -49,10 +49,7 @@ func checkBlackholeWithheld(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDi
 	if tree == nil {
 		return nil
 	}
-	if tree.GetContainer(configRootBGP) == nil {
-		return nil
-	}
-	bgpSubtree, groups, err := communityBGPSubtreeFromTree(tree)
+	subtrees, groups, err := communityBGPSubtreesFromTree(tree)
 	if err != nil {
 		var tb textbuf.Buffer
 		tb.Str("bgp-filter-community: could not inspect RFC 7999 blackhole agreements because the bgp configuration could not be read: ").Err(err).Byte('.')
@@ -63,13 +60,26 @@ func checkBlackholeWithheld(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDi
 			Fix:      fixCommunityConfigValidate,
 		}}
 	}
-	if bgpSubtree == nil {
+	if len(subtrees) == 0 {
 		return nil
 	}
-	return blackholeWithheldFindings(bgpSubtree, groups)
+	var findings []rpc.DoctorCheckDiagnostic
+	for _, entry := range subtrees {
+		if entry.instance == "" {
+			findings = append(findings, blackholeWithheldFindings(entry.bgp, groups)...)
+			continue
+		}
+		findings = append(findings, blackholeWithheldFindingsInInstance(entry.instance, entry.bgp, groups)...)
+	}
+	return findings
 }
 
-func communityBGPSubtreeFromTree(tree *config.Tree) (map[string]any, policygroup.Lookup, error) {
+type communityDoctorSubtree struct {
+	instance string
+	bgp      map[string]any
+}
+
+func communityBGPSubtreesFromTree(tree *config.Tree) ([]communityDoctorSubtree, policygroup.Lookup, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return nil, policygroup.Lookup{}, err
@@ -78,21 +88,18 @@ func communityBGPSubtreeFromTree(tree *config.Tree) (map[string]any, policygroup
 	config.PruneInactive(clone, schema)
 	groups := config.PolicyLookup(clone)
 
-	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRootBGP})
-	if err != nil {
-		return nil, policygroup.Lookup{}, err
-	}
-	for _, section := range sections {
-		if section.Root != configRootBGP {
+	blocks := config.BGPBlocks(clone)
+	subtrees := make([]communityDoctorSubtree, 0, len(blocks))
+	for _, block := range blocks {
+		if block.Tree == nil {
 			continue
 		}
-		bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
-		if !ok {
-			return nil, policygroup.Lookup{}, errFilterCommunityInvalidBgpConfigJson
-		}
-		return bgpSubtree, groups, nil
+		subtrees = append(subtrees, communityDoctorSubtree{
+			instance: block.Instance,
+			bgp:      block.Tree.ToPluginMap(),
+		})
 	}
-	return map[string]any{}, groups, nil
+	return subtrees, groups, nil
 }
 
 type blackholePeerInfo struct {
@@ -105,14 +112,22 @@ type blackholePeerInfo struct {
 	tagsBlackholeEgress bool
 }
 
-// blackholeWithheldFindings inspects a decoded bgp config subtree and emits
-// one warning per bilateral eBGP destination that lacks agreement to 65535:666
-// when BLACKHOLE-tagged routes can reach it.
+// blackholeWithheldFindings inspects a decoded default-instance bgp config
+// subtree and emits one warning per bilateral eBGP destination that lacks
+// agreement to 65535:666 when BLACKHOLE-tagged routes can reach it.
 func blackholeWithheldFindings(bgpCfg map[string]any, groups policygroup.Lookup) []rpc.DoctorCheckDiagnostic {
+	return blackholeWithheldFindingsInInstance("", bgpCfg, groups)
+}
+
+func blackholeWithheldFindingsInInstance(instance string, bgpCfg map[string]any, groups policygroup.Lookup) []rpc.DoctorCheckDiagnostic {
 	rules, err := blackholecfg.Parse(bgpCfg, groups)
 	if err != nil {
 		var tb textbuf.Buffer
-		tb.Str("bgp-filter-community: could not parse RFC 7999 blackhole agreements: ").Err(err).Byte('.')
+		tb.Str("bgp-filter-community: ")
+		if instance != "" {
+			tb.Str("network instance ").Str(instance).Str(": ")
+		}
+		tb.Str("could not parse RFC 7999 blackhole agreements: ").Err(err).Byte('.')
 		return []rpc.DoctorCheckDiagnostic{{
 			Code:     codeDoctorBGPBlackholeWithheld,
 			Severity: string(diagnostic.SeverityWarning),
@@ -155,8 +170,8 @@ func blackholeWithheldFindings(bgpCfg map[string]any, groups policygroup.Lookup)
 		}
 
 		peers = append(peers, blackholePeerInfo{
-			label:               blackholePeerLabel(peerName, origin),
-			fix:                 blackholeAgreementFix(peerName, origin),
+			label:               blackholePeerLabelInInstance(instance, peerName, origin),
+			fix:                 blackholeAgreementFixInInstance(instance, peerName, origin),
 			isIBGP:              isIBGP,
 			isRSClient:          isRSClient,
 			agreedBlackhole:     agreed,
@@ -293,20 +308,27 @@ func sessionRSClient(peerMap, groupMap map[string]any) bool {
 	return false
 }
 
-func blackholePeerLabel(peerName string, origin configjson.PeerOrigin) string {
+func blackholePeerLabelInInstance(instance, peerName string, origin configjson.PeerOrigin) string {
 	var tb textbuf.Buffer
+	if instance != "" {
+		tb.Str("network instance ").Str(instance).Byte(' ')
+	}
 	if origin.Template {
 		return tb.Str("group ").Str(origin.Group).String()
 	}
 	return tb.Str("peer ").Str(peerName).String()
 }
 
-func blackholeAgreementFix(peerName string, origin configjson.PeerOrigin) string {
+func blackholeAgreementFixInInstance(instance, peerName string, origin configjson.PeerOrigin) string {
 	var tb textbuf.Buffer
-	if origin.Template {
-		return tb.Str("set bgp group ").Str(origin.Group).Str(" blackhole communities blackhole").String()
+	tb.Str("set ")
+	if instance != "" {
+		tb.Str("network instance ").Str(instance).Byte(' ')
 	}
-	tb.Str("set bgp ")
+	if origin.Template {
+		return tb.Str("bgp group ").Str(origin.Group).Str(" blackhole communities blackhole").String()
+	}
+	tb.Str("bgp ")
 	if origin.Group != "" {
 		tb.Str("group ").Str(origin.Group).Byte(' ')
 	}

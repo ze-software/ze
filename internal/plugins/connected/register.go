@@ -10,6 +10,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -82,19 +83,12 @@ func init() {
 	command.RegisterProtocolProvider(ribProvider())
 
 	reg := registry.Registration{
-		Name:        pluginName,
-		Description: "Connected routes: redistribute directly connected interface prefixes",
-		Features:    "yang",
-		YANG:        connectedyang.ZeConnectedConf,
-		ConfigRoots: []string{pluginName},
-		// StartAfter, never a load, toward the orchestrator: connected answers
-		// the BGP redistribute orchestrator's late-join replay request, and a
-		// build or config without BGP simply never asks (./le plugin coupling
-		// check). The load runs the other way: the BGP RIB names connected in
-		// its own OptionalDependencies, so a config with BGP starts this plugin
-		// without a `connected { }` block, and a written block selects the same
-		// single instance (internal/component/bgp/plugins/rib/register_connected_linux.go).
-		StartAfter: []string{"redistribute-orchestrator"},
+		Name:                    pluginName,
+		Description:             "Connected routes: redistribute directly connected interface prefixes",
+		Features:                "yang",
+		YANG:                    connectedyang.ZeConnectedConf,
+		ConfigRoots:             []string{pluginName},
+		SupportsNetworkInstance: true,
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.
 		Dependencies: []string{policy.PluginName},
@@ -104,6 +98,14 @@ func init() {
 		// before connected requests the initial address inventory. It is
 		// optional only in that a build without the interface plugin still runs
 		// connected.
+		//
+		// Ordering against redistribute-orchestrator runs through the list-key
+		// ConfigNeeds attached below: AddConfigNeed adds connected to
+		// redistribute-orchestrator's OptionalDependencies, pulling connected on
+		// `import connected` (even with no `connected { }` or top-level `bgp`
+		// block), ordering connected before redistribute-orchestrator so
+		// redistribute-orchestrator's startup replay reaches connected, and
+		// keeping the dependency graph acyclic (./le plugin coupling check).
 		OptionalDependencies: []string{"interface"},
 		Sends:                connectedSends(),
 		Receives:             connectedReceives(),
@@ -122,5 +124,23 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: connected: registration failed: " + err.Error())
+	}
+	// List-key ConfigNeeds on redistribute-orchestrator so `import connected`
+	// at the top level (e.g. destination ospf/isis/bgp) or inside a named
+	// network instance auto-loads connected with no `connected { }` block and
+	// no top-level `bgp` block (AC-44).
+	if err := registry.AddConfigNeed("redistribute-orchestrator", registry.ConfigNeed{
+		Path:      []string{"redistribute", "destination", registry.AnyEntry, "import"},
+		Value:     pluginName,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: connected: redistribute config need failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed("redistribute-orchestrator", registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, "redistribute", "destination", registry.AnyEntry, "import"},
+		Value:     pluginName,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: connected: network-instance redistribute config need failed: " + err.Error())
 	}
 }

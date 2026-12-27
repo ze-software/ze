@@ -62,11 +62,11 @@ func conditionCheck(list *rejectList) policy.ConditionCheck[policychain.MatchRou
 			sender = senderASN{asn: session.Sender, known: true}
 		}
 		if found, ok := matchPositions(asPath, sender, list.positions, list.nth); ok {
-			r.CountRefusal(rejectCounter(direction, rejectSlot(found.at)))
+			r.CountRefusal(rejectCounterInInstance(session.Peer.NetworkInstance, direction, rejectSlot(found.at)))
 			return false, nil
 		}
 		if _, ok := matchPattern(asPath, list.patterns); ok {
-			r.CountRefusal(rejectCounter(direction, slotPattern))
+			r.CountRefusal(rejectCounterInInstance(session.Peer.NetworkInstance, direction, slotPattern))
 			return false, nil
 		}
 		return true, nil

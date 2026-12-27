@@ -16,6 +16,7 @@ package gr
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -38,12 +40,71 @@ const grConfigName = "graceful-restart"
 // RFC 4724 Section 3: "Capability code: 64".
 const grCapCode = 64
 
-// grCapabilities computes gr's declaration from the bgp root. runGRPlugin
-// registers it; the tests drive it through the SDK's CandidateCapabilities.
-var grCapabilities = configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-	// RFC 9494: LLGR capability (code 71) declared alongside GR (code 64)
-	return append(extractGRCapabilities(data), extractLLGRCapabilities(data)...), nil
-})
+// parseGRInstanceBGPSection unwraps a `network/instance/*/bgp` config section
+// into its canonical network instance name and bgp subtree map. An empty `{}`
+// section signals removal (present == false).
+func parseGRInstanceBGPSection(section sdk.ConfigSection) (instance string, bgpSubtree map[string]any, present bool, err error) {
+	inst := normalizeGRInstance(section.NetworkInstance)
+	if inst == "" {
+		return "", nil, false, fmt.Errorf("bgp-gr: %s section missing network instance name", instanceRootBGP)
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &root); err != nil {
+		return "", nil, false, errGRInvalidBGPConfigJSON
+	}
+	if len(root) == 0 {
+		return inst, nil, false, nil
+	}
+	netMap, ok := root[ni.ConfigRoot].(map[string]any)
+	if !ok {
+		return "", nil, false, errGRInvalidBGPConfigJSON
+	}
+	instList, ok := netMap[ni.InstanceListKey].(map[string]any)
+	if !ok {
+		return "", nil, false, errGRInvalidBGPConfigJSON
+	}
+	instMap, ok := instList[inst].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	bgpMap, ok := instMap[configRootBGP].(map[string]any)
+	if !ok {
+		return inst, nil, false, nil
+	}
+	return inst, bgpMap, true, nil
+}
+
+// grCapabilities computes gr's declaration from both the default bgp root and
+// every network/instance/*/bgp root, stamping each declaration with its
+// NetworkInstance. runGRPlugin registers gp.capabilityExtractor(); the tests
+// drive grCapabilities through the SDK's CandidateCapabilities.
+var grCapabilities sdk.CapabilityExtractor = func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+	var caps []sdk.CapabilityDecl
+	for _, s := range sections {
+		switch s.Root {
+		case configRootBGP:
+			// RFC 9494: LLGR capability (code 71) declared alongside GR (code 64)
+			caps = append(caps, extractGRCapabilities(s.Data)...)
+			caps = append(caps, extractLLGRCapabilities(s.Data)...)
+		case instanceRootBGP:
+			inst, bgpSubtree, present, err := parseGRInstanceBGPSection(s)
+			if err != nil {
+				return sdk.CapabilityDeclaration{}, err
+			}
+			if !present {
+				continue
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			grCaps := extractGRCapabilitiesFromSubtree(inst, bgpSubtree, true, nil)
+			llgrCaps := extractLLGRCapabilitiesFromSubtree(inst, bgpSubtree, true, nil)
+			caps = append(caps, grCaps...)
+			caps = append(caps, llgrCaps...)
+		}
+	}
+	return sdk.CapabilityDeclaration{Capabilities: caps}, nil
+}
 
 // grRestartTimeDefault is the Restart Time Ze advertises when the
 // "restart-time" leaf is absent. It matches the YANG default.
@@ -124,6 +185,10 @@ func parseGRCapValue(capMap map[string]any, peerAddr string, sessionFamilies []s
 }
 
 func parseGRCapValueWithOmissions(capMap map[string]any, peerAddr string, sessionFamilies []string, logWarnings bool, onOmission func(grCapabilityOmission)) string {
+	return parseGRCapValueWithOmissionsInInstance("", capMap, peerAddr, sessionFamilies, logWarnings, onOmission)
+}
+
+func parseGRCapValueWithOmissionsInInstance(instance string, capMap map[string]any, peerAddr string, sessionFamilies []string, logWarnings bool, onOmission func(grCapabilityOmission)) string {
 	if capMap == nil {
 		return ""
 	}
@@ -154,7 +219,7 @@ func parseGRCapValueWithOmissions(capMap map[string]any, peerAddr string, sessio
 			if parsed > grRestartTimeMax {
 				if logWarnings {
 					logger().Warn("graceful-restart short-lived restart-time exceeds 12-bit max, clamping",
-						"code", diagnostic.CodeDoctorInternalDefect, "peer", peerAddr, "value", parsed)
+						"code", diagnostic.CodeDoctorInternalDefect, "network-instance", instance, "peer", peerAddr, "value", parsed)
 				}
 				restartTime = grRestartTimeMax
 			} else {
@@ -174,15 +239,16 @@ func parseGRCapValueWithOmissions(capMap map[string]any, peerAddr string, sessio
 		if tuples == grFamilyMax {
 			if logWarnings {
 				logger().Warn("graceful-restart family list truncated at the RFC 4724 maximum",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "maximum", grFamilyMax, "configured", len(families))
+					"code", codeDoctorBGPGRCapability, "network-instance", instance, "peer", peerAddr, "maximum", grFamilyMax, "configured", len(families))
 			}
 			if onOmission != nil {
 				var reasonBuf textbuf.Buffer
 				onOmission(grCapabilityOmission{
-					peer:   peerAddr,
-					phase:  grShortLivedNode,
-					family: name,
-					reason: reasonBuf.Str("exceeds RFC 4724 maximum of ").Int(grFamilyMax).Str(" families (").Int(int64(len(families))).Str(" configured)").String(),
+					networkInstance: instance,
+					peer:            peerAddr,
+					phase:           grShortLivedNode,
+					family:          name,
+					reason:          reasonBuf.Str("exceeds RFC 4724 maximum of ").Int(grFamilyMax).Str(" families (").Int(int64(len(families))).Str(" configured)").String(),
 				})
 			}
 			break
@@ -191,38 +257,31 @@ func parseGRCapValueWithOmissions(capMap map[string]any, peerAddr string, sessio
 		if !ok {
 			if logWarnings {
 				logger().Warn("graceful-restart skips an address family the family index does not know",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", name)
+					"code", codeDoctorBGPGRCapability, "network-instance", instance, "peer", peerAddr, "family", name)
 			}
 			if onOmission != nil {
 				onOmission(grCapabilityOmission{
-					peer:   peerAddr,
-					phase:  grShortLivedNode,
-					family: name,
-					reason: grOmissionReasonUnknownFamily,
+					networkInstance: instance,
+					peer:            peerAddr,
+					phase:           grShortLivedNode,
+					family:          name,
+					reason:          grOmissionReasonUnknownFamily,
 				})
 			}
 			continue
 		}
-		// RFC 4724 Section 4: "A BGP speaker MAY advertise the Graceful
-		// Restart Capability for an address family to its peer if it has the
-		// ability to preserve its forwarding state for the address family when
-		// BGP restarts." What Ze keeps across a restart is the RIB plugin's
-		// copy of the routes, which it sends again. bgp-rib is a Dependency of
-		// this plugin (register.go), so it is loaded wherever this runs, and it
-		// stores a family only through that family's NLRI splitter (rib.go,
-		// insertPoolNLRIs). Every compiled-in family has one; a family an
-		// external plugin registers at runtime may not, and is left out.
 		if !nlrisplit.Supported(fam) {
 			if logWarnings {
 				logger().Warn("graceful-restart omits an address family the RIB cannot store",
-					"code", codeDoctorBGPGRCapability, "peer", peerAddr, "family", name)
+					"code", codeDoctorBGPGRCapability, "network-instance", instance, "peer", peerAddr, "family", name)
 			}
 			if onOmission != nil {
 				onOmission(grCapabilityOmission{
-					peer:   peerAddr,
-					phase:  grShortLivedNode,
-					family: name,
-					reason: grOmissionReasonNotStorable,
+					networkInstance: instance,
+					peer:            peerAddr,
+					phase:           grShortLivedNode,
+					family:          name,
+					reason:          grOmissionReasonNotStorable,
 				})
 			}
 			continue
@@ -263,46 +322,44 @@ func grAdvertisedFamilies(shortData map[string]any, sessionFamilies []string) []
 }
 
 // refuseUncarriedGRSections runs the graceful-restart family check over every
-// bgp section of one delivery. It is the whole of what this plugin refuses,
-// and both config-verify and Stage 2 call it so that the two answer alike
-// (runGRPlugin, gr.go).
+// bgp and network/instance/*/bgp section of one delivery. It is the whole of
+// what this plugin refuses, and both config-verify and Stage 2 call it so that
+// the two answer alike (runGRPlugin, gr.go).
 func refuseUncarriedGRSections(sections []sdk.ConfigSection) error {
 	for _, section := range sections {
-		if section.Root != configRootBGP {
-			continue
-		}
-		if err := refuseUncarriedGRFamilies(section.Data); err != nil {
-			return err
+		switch section.Root {
+		case configRootBGP:
+			if err := refuseUncarriedGRFamilies(section.Data); err != nil {
+				return err
+			}
+		case instanceRootBGP:
+			inst, bgpSubtree, present, err := parseGRInstanceBGPSection(section)
+			if err != nil {
+				return err
+			}
+			if !present {
+				continue
+			}
+			if bgpSubtree == nil {
+				continue
+			}
+			if err := refuseUncarriedGRFamiliesSubtree(inst, bgpSubtree); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// refuseUncarriedGRFamilies returns the first "graceful-restart family" in the
-// document that names an address family the peer does not carry.
-//
-// Caller MUST run it over a bgp config section before extractGRCapabilities
-// reads the same section. It is the guard that lets parseGRCapValue narrow the
-// family list with no error return of its own.
-//
-// The check cannot be declarative and cannot be a config validator. The YANG
-// engine implements no "must", and yang.CustomValidator.ValidateFn
-// (internal/component/config/validators.go) is handed one path and one value,
-// so it can never see the peer's own family list beside the name under test.
-// Stage 2 is the first point that holds both.
-//
-// RFC 4724 Section 3: "The AFI and SAFI, taken in combination, indicate that
-// Graceful Restart is supported for routes that are advertised with the same
-// AFI and SAFI." A session carries no route of a family it does not negotiate,
-// so such a tuple promises the peer that Ze preserves routes that cannot
-// exist. The operator is told rather than corrected, because either half of
-// the configuration can be the one they meant.
 func refuseUncarriedGRFamilies(jsonStr string) error {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
 	if !ok {
 		return nil
 	}
+	return refuseUncarriedGRFamiliesSubtree("", bgpSubtree)
+}
 
+func refuseUncarriedGRFamiliesSubtree(instance string, bgpSubtree map[string]any) error {
 	var refusal error
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
 		if refusal != nil {
@@ -310,6 +367,10 @@ func refuseUncarriedGRFamilies(jsonStr string) error {
 		}
 		sessionFamilies := configjson.SessionFamilies(peerMap, groupMap)
 		if err := refusePeerGRFamilies(grCapabilityFor(peerMap, groupMap), peerAddr, sessionFamilies); err != nil {
+			if instance != "" {
+				refusal = fmt.Errorf("network instance %s: %w", instance, err)
+				return
+			}
 			refusal = err
 		}
 	})
@@ -341,6 +402,7 @@ func grCapabilityFor(peerMap, groupMap map[string]any) map[string]any {
 // session carries, and checks each long-lived entry's stale-time.
 func refusePeerGRFamilies(capMap map[string]any, peerAddr string, sessionFamilies []string) error {
 	grData, ok := capMap[grConfigName].(map[string]any)
+	// refuse-by-default: guards refuseUncarriedGRFamiliesSubtree -- a peer with no graceful-restart container has no GR families to check
 	if !ok {
 		return nil
 	}
@@ -431,56 +493,69 @@ func extractGRCapabilitiesWithOmissions(jsonStr string, logWarnings bool, onOmis
 		}
 		return nil, false
 	}
+	return extractGRCapabilitiesFromSubtree("", bgpSubtree, logWarnings, onOmission), true
+}
 
+func extractGRCapabilitiesFromSubtree(instance string, bgpSubtree map[string]any, logWarnings bool, onOmission func(grCapabilityOmission)) []sdk.CapabilityDecl {
 	var caps []sdk.CapabilityDecl
 
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
-		// One family list serves both capabilities of this peer.
-		// RFC 9494 Section 4.2: "If the Graceful Restart Capability that was
-		// received does not list all AFIs/SAFIs supported by the session, then
-		// the GR Restart Time shall be deemed zero for those AFIs/SAFIs that
-		// are not listed." A family Ze lists in the code-71 capability and
-		// omits here would carry a Restart Time of zero on arrival, so the two
-		// lists come from one reading of the configuration.
 		families := configjson.SessionFamilies(peerMap, groupMap)
-
-		// The peer's own container, or its group's. grCapabilityFor states
-		// that precedence once, and refuseUncarriedGRFamilies reads the same
-		// answer, so the guard can never refuse a container this walk would
-		// not have advertised.
-		capValue := parseGRCapValueWithOmissions(grCapabilityFor(peerMap, groupMap), peerAddr, families, logWarnings, onOmission)
+		capValue := parseGRCapValueWithOmissionsInInstance(instance, grCapabilityFor(peerMap, groupMap), peerAddr, families, logWarnings, onOmission)
 		if capValue == "" {
 			return
 		}
 
 		caps = append(caps, sdk.CapabilityDecl{
-			Code:     grCapCode,
-			Encoding: sdk.CapEncodingHex,
-			Payload:  capValue,
-			Peers:    []string{configjson.CapabilitySelector(peerAddr, origin)},
+			Code:            grCapCode,
+			Encoding:        sdk.CapEncodingHex,
+			Payload:         capValue,
+			Peers:           []string{configjson.CapabilitySelector(peerAddr, origin)},
+			NetworkInstance: instance,
 		})
 		if logWarnings {
-			logger().Debug("gr capability", "peer", peerAddr)
+			logger().Debug("gr capability", "network-instance", instance, "peer", peerAddr)
 		}
 	})
 
-	return caps, true
+	return caps
 }
 
 // capabilityExtractor returns the SDK capability extractor bound to gp so an
 // invalid BGP config JSON section raises doctor-internal-defect through
-// gp.issues in addition to logging.
+// gp.issues in addition to logging, across both bgp and network/instance/*/bgp.
 func (gp *grPlugin) capabilityExtractor() sdk.CapabilityExtractor {
-	return configjson.BGPCapabilityExtractor(func(data string) ([]sdk.CapabilityDecl, error) {
-		grCaps, ok := extractGRCapabilitiesWithOmissions(data, true, nil, func() {
-			gp.reportInternalDefect("bgp-config-json", "invalid JSON in bgp config section while building GR capabilities", nil)
-		})
-		// refuse-by-default: guards runGRPlugin -- invalid BGP config JSON declares no GR capabilities after reporting the internal defect
-		if !ok {
-			return nil, nil
+	return func(sections []sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+		var caps []sdk.CapabilityDecl
+		for _, s := range sections {
+			switch s.Root {
+			case configRootBGP:
+				grCaps, ok := extractGRCapabilitiesWithOmissions(s.Data, true, nil, func() {
+					gp.reportInternalDefect("bgp-config-json", "invalid JSON in bgp config section while building GR capabilities", nil)
+				})
+				if !ok {
+					return sdk.CapabilityDeclaration{}, errGRInvalidBGPConfigJSON
+				}
+				caps = append(caps, grCaps...)
+				caps = append(caps, extractLLGRCapabilities(s.Data)...)
+			case instanceRootBGP:
+				inst, bgpSubtree, present, err := parseGRInstanceBGPSection(s)
+				if err != nil {
+					gp.reportInternalDefect("bgp-config-json/"+s.NetworkInstance, "invalid JSON in network instance bgp config section while building GR capabilities", err)
+					return sdk.CapabilityDeclaration{}, err
+				}
+				if !present {
+					continue
+				}
+				if bgpSubtree == nil {
+					continue
+				}
+				caps = append(caps, extractGRCapabilitiesFromSubtree(inst, bgpSubtree, true, nil)...)
+				caps = append(caps, extractLLGRCapabilitiesFromSubtree(inst, bgpSubtree, true, nil)...)
+			}
 		}
-		return append(grCaps, extractLLGRCapabilities(data)...), nil
-	})
+		return sdk.CapabilityDeclaration{Capabilities: caps}, nil
+	}
 }
 
 // collectGRCapabilityOmissions walks one bgp config JSON section without
@@ -493,5 +568,15 @@ func collectGRCapabilityOmissions(jsonStr string) []grCapabilityOmission {
 	}
 	extractGRCapabilitiesWithOmissions(jsonStr, false, record, nil)
 	extractLLGRCapabilitiesWithOmissions(jsonStr, false, record)
+	return omissions
+}
+
+func collectGRCapabilityOmissionsFromSubtree(instance string, bgpSubtree map[string]any) []grCapabilityOmission {
+	var omissions []grCapabilityOmission
+	record := func(o grCapabilityOmission) {
+		omissions = append(omissions, o)
+	}
+	extractGRCapabilitiesFromSubtree(instance, bgpSubtree, false, record)
+	extractLLGRCapabilitiesFromSubtree(instance, bgpSubtree, false, record)
 	return omissions
 }

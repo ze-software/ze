@@ -14,6 +14,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -104,7 +105,15 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + " registration failed: " + err.Error())
 	}
-	registerInstanceNeed()
+	// A declared root that crosses a list loads nothing by itself, so attach
+	// the ConfigNeed to network-instance directly from register.go.
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRoot},
+		Value:     registry.AnyValue,
+		Providers: []string{Name},
+	}); err != nil {
+		panic("BUG: " + Name + ": config need of the network instances: " + err.Error())
+	}
 }
 
 func runPlugin(conn net.Conn) int {
@@ -122,12 +131,20 @@ func runPlugin(conn net.Conn) int {
 		issues      *issuequeue.Queue
 		workers     sync.WaitGroup
 	)
+	// Register ONE OnOriginAdmissionLookup callback on the single connection
+	// before SDK.Run so all per-table BGP consumers share one lookup and one
+	// monotonic admission ID counter (AC-41).
+	hub := newTableConsumerHub(p)
+	hub.ensureTable(mainTable, "")
+	setTableHub(hub)
+
 	// OnStarted runs synchronously before Run enters its event loop. Its run
 	// worker MUST finish before the original queue stops and p closes. Stop
 	// seals report admission and drains accepted reports. A copied event
 	// callback that runs later keeps this queue and logs its late refusal.
 	defer func() {
 		cancel()
+		tableHubPtr.CompareAndSwap(hub, nil)
 		if !initialized {
 			return
 		}
@@ -140,7 +157,7 @@ func runPlugin(conn net.Conn) int {
 
 	// The import rules are this plugin's to install: it owns the redistribute
 	// root, and the evaluator it reads is the one it sets.
-	rules := &ruleState{}
+	rules := &ruleState{hub: hub}
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		if !initialized {
 			initialized = true
@@ -162,9 +179,8 @@ func runPlugin(conn net.Conn) int {
 		return nil
 	})
 
-	factoryConsumers := constructFactoryConsumers(p, []uint32{mainTable})
 	p.OnStarted(func(startedCtx context.Context) error {
-		publishFactoryConsumers(factoryConsumers)
+		hub.start()
 		workers.Go(func() {
 			run(withRedistributionIssues(startedCtx, issues))
 		})
@@ -173,10 +189,10 @@ func runPlugin(conn net.Conn) int {
 
 	// Peer state subscription is declared in Stage 1 Receives (dormant on
 	// non-BGP builds); on a down->up edge fire a targeted replay so a
-	// newly-established peer receives the current redistribute route set. Mirrors
-	// the watchdog's state-subscription pattern (in-process DirectBridge via
-	// OnStructuredEvent, text fallback via OnEvent). A state event names no
-	// network instance: every BGP session is in the main table.
+	// newly-established peer receives the current redistribute route set for
+	// its own network instance's routing table. Mirrors the watchdog's
+	// state-subscription pattern (in-process DirectBridge via OnStructuredEvent,
+	// text fallback via OnEvent).
 	p.SetEncoding("text")
 	p.OnStructuredEvent(func(events []any) error {
 		bus := getEventBus()
@@ -188,24 +204,41 @@ func runPlugin(conn net.Conn) int {
 			if se.PeerAddress == "" {
 				continue
 			}
+			table, known := resolveStateEventTable(se.NetworkInstance, hub)
+			if !known {
+				logger().Warn(Name+": peer state event names unknown network instance, ignoring",
+					"code", diagnostic.CodeDoctorInternalDefect,
+					"network_instance", se.NetworkInstance, "peer", se.PeerAddress,
+					"fix", "ze show doctor")
+				continue
+			}
 			if se.State == rpc.SessionStateUp {
-				coord.onStateUp(bus, mainTable, se.PeerAddress, se.Reason)
+				coord.onStateUp(bus, table, se.PeerAddress, se.Reason)
 			} else if se.State != rpc.SessionStateUnspecified {
-				coord.onPeerDown(mainTable, se.PeerAddress)
+				coord.onPeerDown(table, se.PeerAddress)
 			}
 		}
 		return nil
 	})
 	p.OnEvent(func(eventStr string) error {
-		peerAddr, state, reason := parseStateEvent(eventStr)
+		peerAddr, state, reason, instance := parseStateEvent(eventStr)
 		if peerAddr == "" {
+			return nil
+		}
+		table, known := resolveStateEventTable(instance, hub)
+		// refuse-by-default: guards runPlugin -- text peer state event for an unknown network instance is dropped after warning rather than routed to table 254
+		if !known {
+			logger().Warn(Name+": text peer state event names unknown network instance, ignoring",
+				"code", diagnostic.CodeDoctorInternalDefect,
+				"network_instance", instance, "peer", peerAddr,
+				"fix", "ze show doctor")
 			return nil
 		}
 		bus := getEventBus()
 		if state == "up" {
-			coord.onStateUp(bus, mainTable, peerAddr, reason)
+			coord.onStateUp(bus, table, peerAddr, reason)
 		} else {
-			coord.onPeerDown(mainTable, peerAddr)
+			coord.onPeerDown(table, peerAddr)
 		}
 		return nil
 	})
@@ -255,18 +288,20 @@ func publishFactoryConsumers(consumers []tableConsumer) {
 	}
 }
 
-// parseStateEvent extracts the peer address, state and reason from a text state event
-// (the non-DirectBridge / external-plugin delivery path). Format:
-// "peer 10.0.0.1 remote as 65001 state up [reason attached] initial-replay 42\n".
-// It reads the value after state, not the final token; replay receipts are not
-// relevant to this non-readiness consumer. Unrecognized lines return ("", "", "").
-func parseStateEvent(text string) (peerAddr, state, reason string) {
+// parseStateEvent extracts the peer address, state, reason, and optional
+// network-instance name from a text state event (the non-DirectBridge /
+// external-plugin delivery path). Format:
+// "peer 10.0.0.1 remote as 65001 state up [reason attached] [network-instance red] initial-replay 42\n".
+// It reads the values after each keyword, not the final token; replay receipts
+// are not relevant to this non-readiness consumer. Unrecognized lines return
+// ("", "", "", "").
+func parseStateEvent(text string) (peerAddr, state, reason, instance string) {
 	fields := strings.Fields(strings.TrimRight(text, "\n"))
 	if len(fields) < 4 {
-		return "", "", ""
+		return "", "", "", ""
 	}
 	if fields[0] != "peer" {
-		return "", "", ""
+		return "", "", "", ""
 	}
 	for i := 2; i < len(fields)-1; i++ {
 		switch fields[i] {
@@ -276,10 +311,13 @@ func parseStateEvent(text string) (peerAddr, state, reason string) {
 		case "reason":
 			i++
 			reason = fields[i]
+		case "network-instance":
+			i++
+			instance = fields[i]
 		}
 	}
 	if state == "" {
-		return "", "", ""
+		return "", "", "", ""
 	}
-	return fields[1], state, reason
+	return fields[1], state, reason, instance
 }

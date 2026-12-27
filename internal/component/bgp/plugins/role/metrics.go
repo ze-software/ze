@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // Metric names follow docs/plugin-development/metrics.md
@@ -23,6 +24,7 @@ import (
 const (
 	metricRouteRejects      = "ze_role_route_rejects_total"
 	metricRouteSuppressions = "ze_role_route_suppressions_total"
+	metricLabelInstance     = "network_instance"
 )
 
 // dropReason identifies why the role plugin refused a route. It is a typed
@@ -84,14 +86,15 @@ var dropIsIngress = [dropReasonCount]bool{
 	dropMalformedOTC: true,
 }
 
-// roleMetrics holds the plugin's drop counters, pre-resolved per reason.
+// roleMetrics holds the plugin's drop counters, pre-resolved per reason for
+// the default network instance plus vectors for named network instances.
 type roleMetrics struct {
-	// drops[r] is the child counter for reason r, resolved once at build time.
-	// CounterVec.With allocates a []string for its variadic on every call, so
-	// resolving the label here keeps the forward path allocation-free
-	// (ai/rules/performance.md). Pre-creating every child also makes
-	// each series present at 0 from startup, so an alert on a rate does not
-	// depend on the series having appeared.
+	rejectsVec      metrics.CounterVec
+	suppressionsVec metrics.CounterVec
+	// drops[r] is the child counter for reason r in the default network
+	// instance, resolved once at build time. CounterVec.With allocates a
+	// []string for its variadic on every call, so resolving the label here
+	// keeps the default forward path allocation-free (ai/rules/performance.md).
 	drops [dropReasonCount]metrics.Counter
 }
 
@@ -103,20 +106,23 @@ var roleMetricsPtr atomic.Pointer[roleMetrics]
 // buildMetrics registers the metric set against reg.
 func buildMetrics(reg metrics.Registry) *roleMetrics {
 	rejects := reg.CounterVec(metricRouteRejects,
-		"Routes made ineligible on ingress by RFC 9234 role rules, by reason.",
-		[]string{"reason"})
+		"Routes made ineligible on ingress by RFC 9234 role rules, by reason and network instance.",
+		[]string{"reason", metricLabelInstance})
 	suppressions := reg.CounterVec(metricRouteSuppressions,
-		"Routes withheld from a peer by RFC 9234 role rules or role export policy, by reason.",
-		[]string{"reason"})
+		"Routes withheld from a peer by RFC 9234 role rules or role export policy, by reason and network instance.",
+		[]string{"reason", metricLabelInstance})
 
-	m := &roleMetrics{}
+	m := &roleMetrics{
+		rejectsVec:      rejects,
+		suppressionsVec: suppressions,
+	}
 	for i := range int(dropReasonCount) {
 		r := dropReason(i)
 		vec := suppressions
 		if dropIsIngress[r] {
 			vec = rejects
 		}
-		m.drops[r] = vec.With(dropReasonLabels[r])
+		m.drops[r] = vec.With(dropReasonLabels[r], ni.DefaultName)
 	}
 	return m
 }
@@ -158,11 +164,12 @@ const (
 )
 
 type dropKey struct {
-	peer   netip.Addr
-	reason dropReason
+	networkInstance string
+	peer            netip.Addr
+	reason          dropReason
 }
 
-// roleDropWindow counts the drops of one (peer, reason) by minute. Each bucket
+// roleDropWindow counts the drops of one (instance, peer, reason) by minute. Each bucket
 // packs the Unix second of its last drop above its count, so one
 // compare-and-swap replaces an expired minute and counts the drop: a worker
 // never sees the new minute with the old count.
@@ -170,12 +177,13 @@ type roleDropWindow struct {
 	buckets [dropBucketCount]atomic.Uint64
 }
 
-// roleDropSample is one (peer, reason) drop total within the rolling 1-hour
+// roleDropSample is one (instance, peer, reason) drop total within the rolling 1-hour
 // window, read by runtimeDoctorCheck.
 type roleDropSample struct {
-	peer   string
-	reason string
-	count  uint64
+	networkInstance string
+	peer            string
+	reason          string
+	count           uint64
 }
 
 // dropTable is copy-on-write: a published map never changes. The forward path
@@ -194,10 +202,14 @@ func (r *roleRun) loadDropTable() dropTable {
 // (peer, reason). A key already in the table costs one map read and one
 // compare-and-swap: no shared lock and no allocation. Safe for concurrent use.
 func (r *roleRun) recordDropEvent(peer netip.Addr, reason dropReason, now time.Time) {
+	r.recordDropEventInInstance("", peer, reason, now)
+}
+
+func (r *roleRun) recordDropEventInInstance(inst string, peer netip.Addr, reason dropReason, now time.Time) {
 	if reason >= dropReasonCount {
 		return
 	}
-	key := dropKey{peer: peer, reason: reason}
+	key := dropKey{networkInstance: normalizeRoleInstance(inst), peer: peer, reason: reason}
 	second := max(now.Unix(), 0)
 	win, ok := r.loadDropTable()[key]
 	if ok {
@@ -329,13 +341,14 @@ func (r *roleRun) recentDropsSnapshot(now time.Time) []roleDropSample {
 			peerStr = key.peer.String()
 		}
 		samples = append(samples, roleDropSample{
-			peer:   peerStr,
-			reason: dropReasonLabels[key.reason],
-			count:  count,
+			networkInstance: key.networkInstance,
+			peer:            peerStr,
+			reason:          dropReasonLabels[key.reason],
+			count:           count,
 		})
 	}
 	slices.SortFunc(samples, func(a, b roleDropSample) int {
-		return cmp.Or(cmp.Compare(a.peer, b.peer), cmp.Compare(a.reason, b.reason))
+		return cmp.Or(cmp.Compare(a.networkInstance, b.networkInstance), cmp.Compare(a.peer, b.peer), cmp.Compare(a.reason, b.reason))
 	})
 	return samples
 }
@@ -358,8 +371,21 @@ func (r *roleRun) recentDropsSnapshot(now time.Time) []roleDropSample {
 // and one compare-and-swap (recordDropEvent) and the latch one atomic load: no
 // lock, no closure and no boxed arguments. Per-route detail stays at Debug.
 func (r *roleRun) recordDrop(reason dropReason, peer netip.Addr, peerRole string) {
-	rmetrics().drops[reason].Inc()
-	r.recordDropEvent(peer, reason, r.now())
+	r.recordDropInInstance(reason, "", peer, peerRole)
+}
+
+func (r *roleRun) recordDropInInstance(reason dropReason, inst string, peer netip.Addr, peerRole string) {
+	inst = normalizeRoleInstance(inst)
+	m := rmetrics()
+	switch {
+	case inst == "":
+		m.drops[reason].Inc()
+	case dropIsIngress[reason]:
+		m.rejectsVec.With(dropReasonLabels[reason], inst).Inc()
+	default:
+		m.suppressionsVec.With(dropReasonLabels[reason], inst).Inc()
+	}
+	r.recordDropEventInInstance(inst, peer, reason, r.now())
 
 	// Load first so the steady state is a plain atomic read; CompareAndSwap runs
 	// once per reason and settles the race between concurrent forward workers.
@@ -378,6 +404,7 @@ func (r *roleRun) recordDrop(reason dropReason, peer netip.Addr, peerRole string
 	}
 	r.log.Warn("role dropped a route",
 		"code", codeDoctorBGPRoleRoutesDropped,
+		"network-instance", inst,
 		"reason", dropReasonLabels[reason],
 		"direction", direction,
 		"peer", peer,

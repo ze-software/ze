@@ -8,13 +8,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
-
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
+	peersel "github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -39,7 +42,116 @@ const rawTypeKeyword = "type"
 // BGP message type carries the value 0, so it collides with nothing.
 const rawFullPacket uint8 = 0
 
+type instanceRawSender interface {
+	SendRawMessageInInstance(networkInstance string, peerAddr netip.Addr, msgType uint8, payload []byte, sender plugin.Sender) error
+}
+
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	inst := ctx.Instance
+	if inst == "" {
+		inst = ctx.NetworkInstance
+	}
+	if inst == ni.DefaultName {
+		return ""
+	}
+	return inst
+}
+
+func rawPeerMatchesSelector(p *plugin.PeerInfo, sel *peersel.Selector) bool {
+	switch sel.SelectorKind() {
+	case peersel.KindAll:
+		return true
+	case peersel.KindAddr:
+		match := p.Address == sel.IP()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindName:
+		match := p.Name == sel.NameValue()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindASN:
+		peerAS, known := p.PeerAS.ASN()
+		match := known && peerAS == sel.ASNValue()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindAddrs, peersel.KindGlob:
+		return sel.Matches(p.Address)
+	default:
+		return sel.Matches(p.Address)
+	}
+}
+
+func resolveRawPeerInInstance(ctx *plugindispatch.CommandContext, inst string) (netip.Addr, *plugin.Response, error) {
+	if inst == "" {
+		return plugindispatch.ResolveSinglePeer(ctx, "raw")
+	}
+	sel := ctx.PeerSelector()
+	if sel == "" {
+		return plugindispatch.ResolveSinglePeer(ctx, "raw")
+	}
+	if sel == "*" {
+		return plugindispatch.ResolveSinglePeer(ctx, "raw")
+	}
+	ii, ok := ctx.Reactor().(plugin.ReactorInstanceIntrospector)
+	if !ok {
+		fault := opererr.New(
+			"BGP reactor does not support network instance "+inst,
+			"the running BGP reactor cannot isolate peers by network instance, so default peers are never substituted",
+			"show bgp peer",
+		)
+		return netip.Addr{}, plugin.OperatorErrorResponse(fault), fault
+	}
+	parsed := peersel.ParseDefault(sel)
+	if parsed.IsExclude() {
+		return plugindispatch.ResolveSinglePeer(ctx, "raw")
+	}
+	if strings.HasPrefix(strings.TrimSpace(sel), "!") {
+		return plugindispatch.ResolveSinglePeer(ctx, "raw")
+	}
+	peers := ii.PeersInInstance(inst)
+	var matched []netip.Addr
+	for i := range peers {
+		if rawPeerMatchesSelector(&peers[i], parsed) {
+			matched = append(matched, peers[i].Address)
+		}
+	}
+	switch len(matched) {
+	case 1:
+		if errResp, err := plugindispatch.PermitSenderPeer(ctx, matched[0]); err != nil {
+			return netip.Addr{}, errResp, err
+		}
+		return matched[0], nil, nil
+	case 0:
+		if ip, perr := netip.ParseAddr(sel); perr == nil {
+			if errResp, err := plugindispatch.PermitSenderPeer(ctx, ip); err != nil {
+				return netip.Addr{}, errResp, err
+			}
+			return ip, nil, nil
+		}
+		showHint := textbuf.Join(command.WithInstance([]string{"show", "bgp"}, inst), " ")
+		var tb textbuf.Buffer
+		msg := tb.Str("raw: no peer matches selector ").Quoted(sel).
+			Str("; use a peer address or a configured peer name (see `").Str(showHint).Str("`)").String()
+		return netip.Addr{}, &plugin.Response{Status: plugin.StatusError, Error: msg}, errors.New(msg)
+	default:
+		var tb textbuf.Buffer
+		msg := tb.Str("raw: selector ").Quoted(sel).Str(" matches ").Int(int64(len(matched))).
+			Str(" peers; it must identify exactly one").String()
+		return netip.Addr{}, &plugin.Response{Status: plugin.StatusError, Error: msg}, errors.New(msg)
+	}
+}
+
 func init() {
+	command.RegisterInstanceCommand("send bgp raw")
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-raw", Handler: handleRaw, RequiresSelector: true},
 	)
@@ -61,10 +173,11 @@ func handleRaw(ctx *plugindispatch.CommandContext, validated command.ValidatedAr
 	if err != nil {
 		return errResp, err
 	}
+	inst := effectiveInstance(ctx)
 	// Resolve the selector to one peer. Accepts an address OR a configured peer
 	// name (and any other selector form); the wildcard is refused, since raw
 	// injects bytes into a single session.
-	peerAddr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "raw")
+	peerAddr, errResp, err := resolveRawPeerInInstance(ctx, inst)
 	if err != nil {
 		return errResp, err
 	}
@@ -94,7 +207,14 @@ func handleRaw(ctx *plugindispatch.CommandContext, validated command.ValidatedAr
 	// ctx.Sender is the authority. A process needs an attached send [ raw ]
 	// grant; an operator does not. Neither authority waives the session's
 	// export-final admission or its diagnostic ownership checks.
-	if err := r.SendRawMessage(peerAddr, msgType, payload, ctx.Sender); err != nil {
+	if inst == "" {
+		err = r.SendRawMessage(peerAddr, msgType, payload, ctx.Sender)
+	} else if ir, ok := ctx.Reactor().(instanceRawSender); ok {
+		err = ir.SendRawMessageInInstance(inst, peerAddr, msgType, payload, ctx.Sender)
+	} else {
+		err = r.SendRawMessage(peerAddr, msgType, payload, ctx.Sender)
+	}
+	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  fmt.Sprintf("send error: %v", err),

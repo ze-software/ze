@@ -84,5 +84,5 @@ func streamBGPMonitor(ctx context.Context, s plugindispatch.Runtime, w io.Writer
 			"ze show system subsystem list",
 		)
 	}
-	return StreamMonitor(ctx, srv.Monitors(), w, validated.PipeOperations())
+	return StreamMonitorInInstance(ctx, srv.Monitors(), w, validated.Instance(), validated.PipeOperations())
 }

@@ -101,6 +101,27 @@ type upstreamSet []uint32
 
 func (r *roleRun) installUpstreamSet(set upstreamSet) { r.upstreamASNs.Store(&set) }
 
+func (r *roleRun) upstreamSetForInstance(inst string) upstreamSet {
+	inst = normalizeRoleInstance(inst)
+	if inst == "" {
+		if ptr := r.upstreamASNs.Load(); ptr != nil {
+			return *ptr
+		}
+		return nil
+	}
+	r.filterMu.RLock()
+	st := r.instances[inst]
+	r.filterMu.RUnlock()
+	// refuse-by-default: guards evaluateUpstream -- a network instance with no role state has no configured upstream ASNs
+	if st == nil {
+		return nil
+	}
+	if ptr := st.upstreamASNs.Load(); ptr != nil {
+		return *ptr
+	}
+	return nil
+}
+
 // deriveUpstreamSet builds the set from the bgp and policy roots: the remote
 // ASN of every peer whose role import is customer, and every ASN of each
 // asn-set a transit-asns leaf names on any peer or group.
@@ -111,8 +132,13 @@ func (r *roleRun) installUpstreamSet(set upstreamSet) { r.upstreamASNs.Store(&se
 // A transit-asns naming no asn-set is refused, so the commit fails rather
 // than run a check missing the providers the operator listed.
 func (r *roleRun) deriveUpstreamSet(bgpSubtree, policyRoot map[string]any) (upstreamSet, error) {
+	return r.deriveUpstreamSetInInstance("", bgpSubtree, policyRoot)
+}
+
+func (r *roleRun) deriveUpstreamSetInInstance(instance string, bgpSubtree, policyRoot map[string]any) (upstreamSet, error) {
 	var set upstreamSet
 	var setErr error
+	prefix := roleSubjectPrefix(instance)
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
 		if setErr != nil {
 			return
@@ -126,8 +152,8 @@ func (r *roleRun) deriveUpstreamSet(bgpSubtree, policyRoot map[string]any) (upst
 		if roleCfg != nil && roleCfg.role == roleCustomer {
 			asn, configured, err := remoteASN(peerMap, groupMap)
 			if err != nil {
-				setErr = fmt.Errorf("bgp-role: peer %s has role import customer, so its remote ASN is an upstream, "+
-					"and it cannot be read: %w; fix: set session asn remote to the provider's ASN", peerAddr, err)
+				setErr = fmt.Errorf("bgp-role: %speer %s has role import customer, so its remote ASN is an upstream, "+
+					"and it cannot be read: %w; fix: set session asn remote to the provider's ASN", prefix, peerAddr, err)
 				return
 			}
 			// A peer whose AS arrives in the OPEN (a dynamic group's members,
@@ -140,7 +166,7 @@ func (r *roleRun) deriveUpstreamSet(bgpSubtree, policyRoot map[string]any) (upst
 		for _, m := range []map[string]any{peerMap, groupMap} {
 			names, err := transitSetASNs(m, policyRoot)
 			if err != nil {
-				setErr = fmt.Errorf("bgp-role: peer %s: %w", peerAddr, err)
+				setErr = fmt.Errorf("bgp-role: %speer %s: %w", prefix, peerAddr, err)
 				return
 			}
 			set = append(set, names...)
@@ -245,11 +271,7 @@ var errUpstreamPathUnread = errors.New("bgp-role: upstream check: the route's AS
 // other than the session's own remote ASN, which the check never compares
 // (D-16: the session to a provider itself). It keeps nothing of the route.
 func (r *roleRun) evaluateUpstream(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
-	setPtr := r.upstreamASNs.Load()
-	if setPtr == nil {
-		return &sdk.FilterUpdateOutput{Action: sdk.FilterAccept}, nil
-	}
-	set := *setPtr
+	set := r.upstreamSetForInstance(route.NetworkInstance())
 	if len(set) == 0 {
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterAccept}, nil
 	}

@@ -86,18 +86,22 @@ const reservedCommunityHigh uint32 = 0xFFFF
 // Each width's removal is counted (recordScrub) once its rebuild succeeded:
 // ownGA*Values lists every occurrence, and the rebuild removes each one.
 func scrubOwnGACommunities(payload []byte, localAS uint32, keep map[uint32]bool, relationFunction, routeServerAS uint32) []byte {
+	return scrubOwnGACommunitiesInInstance("", payload, localAS, keep, relationFunction, routeServerAS)
+}
+
+func scrubOwnGACommunitiesInInstance(networkInstance string, payload []byte, localAS uint32, keep map[uint32]bool, relationFunction, routeServerAS uint32) []byte {
 	current := payload
 
 	if vals := ownGAStandardValues(current, localAS, keep, relationFunction, routeServerAS); len(vals) > 0 {
 		if modified := ingressStripCommunities(current, attribute.AttrCommunity, 4, vals); modified != nil {
 			current = modified
-			recordScrub(attribute.AttrCommunity, len(vals))
+			recordScrubInInstance(networkInstance, attribute.AttrCommunity, len(vals))
 		}
 	}
 	if vals := ownGALargeValues(current, localAS, keep, relationFunction, routeServerAS); len(vals) > 0 {
 		if modified := ingressStripCommunities(current, attribute.AttrLargeCommunity, 12, vals); modified != nil {
 			current = modified
-			recordScrub(attribute.AttrLargeCommunity, len(vals))
+			recordScrubInInstance(networkInstance, attribute.AttrLargeCommunity, len(vals))
 		}
 	}
 

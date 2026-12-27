@@ -10,36 +10,113 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-func sameRPKIPolicy(a, b *rpkiConfig) bool {
+func samePeerActionMap(a, b map[configjson.PeerConfigKey]peerActionSet) bool {
+	return maps.EqualFunc(a, b, func(x, y peerActionSet) bool {
+		return x.OriginInvalid == y.OriginInvalid && x.OriginNotFound == y.OriginNotFound &&
+			x.ASPAInvalid == y.ASPAInvalid && x.ASPAUnknown == y.ASPAUnknown &&
+			x.ASPAMode == y.ASPAMode && x.LocalRSClient == y.LocalRSClient &&
+			x.BlackholeExempt == y.BlackholeExempt &&
+			slices.Equal(x.BlackholeCommunities, y.BlackholeCommunities)
+	})
+}
+
+func sameRPKIGlobalPolicy(a, b *rpkiConfig) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	return a.ValidationTimeout == b.ValidationTimeout && a.ASPAValidation == b.ASPAValidation &&
 		a.ASPAInvalidAction == b.ASPAInvalidAction && a.ASPAUnknownAction == b.ASPAUnknownAction &&
-		a.OriginInvalidAction == b.OriginInvalidAction && a.OriginNotFoundAction == b.OriginNotFoundAction &&
-		maps.EqualFunc(a.PeerActions, b.PeerActions, func(a, b peerActionSet) bool {
-			return a.OriginInvalid == b.OriginInvalid && a.OriginNotFound == b.OriginNotFound &&
-				a.ASPAInvalid == b.ASPAInvalid && a.ASPAUnknown == b.ASPAUnknown &&
-				a.ASPAMode == b.ASPAMode && a.LocalRSClient == b.LocalRSClient &&
-				a.BlackholeExempt == b.BlackholeExempt &&
-				slices.Equal(a.BlackholeCommunities, b.BlackholeCommunities)
-		})
+		a.OriginInvalidAction == b.OriginInvalidAction && a.OriginNotFoundAction == b.OriginNotFoundAction
+}
+
+func sameRTRTransport(a, b *rpkiConfig) bool {
+	if a == nil {
+		return b == nil
+	}
+	if b == nil {
+		return false
+	}
+	if a.pkiConfig != b.pkiConfig {
+		return false
+	}
+	return slices.EqualFunc(a.CacheServers, b.CacheServers, func(x, y cacheServerConfig) bool {
+		if x.Address != y.Address {
+			return false
+		}
+		if x.Port != y.Port {
+			return false
+		}
+		if x.Preference != y.Preference {
+			return false
+		}
+		if x.SourceAddress != y.SourceAddress {
+			return false
+		}
+		if x.TrustedNetwork != y.TrustedNetwork {
+			return false
+		}
+		if (x.TLS == nil) != (y.TLS == nil) {
+			return false
+		}
+		if x.TLS == nil {
+			return true
+		}
+		return *x.TLS == *y.TLS
+	})
+}
+
+func sameRPKIPolicy(a, b *rpkiConfig) bool {
+	if !sameRPKIGlobalPolicy(a, b) {
+		return false
+	}
+	if a == nil {
+		return true
+	}
+	if !samePeerActionMap(a.PeerActions, b.PeerActions) {
+		return false
+	}
+	if !maps.Equal(a.ConfiguredInstances, b.ConfiguredInstances) {
+		return false
+	}
+	if len(a.InstancePeerActions) != len(b.InstancePeerActions) {
+		return false
+	}
+	for inst, actionsA := range a.InstancePeerActions {
+		if !samePeerActionMap(actionsA, b.InstancePeerActions[inst]) {
+			return false
+		}
+	}
+	return true
+}
+
+func validationTimeoutArgs(next *rpkiConfig) []string {
+	timeout := uint16(30)
+	if next.ValidationTimeout != 0 {
+		timeout = next.ValidationTimeout
+	}
+	var tb textbuf.Buffer
+	tb.Uint16(timeout)
+	return []string{"refresh", "timeout", tb.String()}
 }
 
 // replaceConfig stops the old transport before installing another generation.
 // Policy changes fence old queued decisions and re-evaluate retained received
 // attributes while Adj-RIB-In holds those routes pending. Changing only the
 // transport or its PKI identity does not withdraw and reannounce the whole RIB.
+// Adding, changing, or removing a named network instance's BGP section touches
+// only that instance's trackers and policy while leaving the shared RTR sessions,
+// ROACache, aSPACache, and every other VRF untouched.
 func (rp *rPKIPlugin) replaceConfig(previous, next *rpkiConfig) error {
 	return rp.changeConfig(previous, next, false)
 }
@@ -65,6 +142,15 @@ func (rp *rPKIPlugin) changeConfig(previous, next *rpkiConfig, restore bool) err
 		rp.startSessions(next)
 		return nil
 	}
+
+	// Fast per-VRF path: global active status and global RPKI policy/timeout did
+	// not change; only per-instance peer policies or the set of named instances
+	// changed. Keep the shared RTR sessions, ROACache, aSPACache, and all
+	// unaffected VRFs completely untouched.
+	if wasActive && active && sameRPKIGlobalPolicy(previous, next) {
+		return rp.changePerInstancePolicy(previous, next, restore)
+	}
+
 	budget := replaceConfigMax
 	storeAnswers := true
 	if active && !restore {
@@ -84,30 +170,145 @@ func (rp *rPKIPlugin) changeConfig(previous, next *rpkiConfig, restore bool) err
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	if !active {
-		if _, _, err := rp.plugin.DispatchCommandArgs(ctx, "request bgp adj-rib-in disable-validation", nil, ""); err != nil {
-			return fmt.Errorf("rpki: disable validation: %w", err)
+		for _, entry := range rp.allInstances() {
+			if _, _, err := rp.plugin.DispatchCommandArgsInInstance(ctx, entry.name, "request bgp adj-rib-in disable-validation", nil, ""); err != nil {
+				return fmt.Errorf("rpki: disable validation: %w", err)
+			}
 		}
 		rp.startSessions(next)
-		rp.aspaTracker.clear()
-		rp.originTracker.clear()
+		for _, entry := range rp.allInstances() {
+			if entry.state.aspaTracker != nil {
+				entry.state.aspaTracker.clear()
+			}
+			if entry.state.originTracker != nil {
+				entry.state.originTracker.clear()
+			}
+		}
 		return nil
 	}
-	timeout := uint16(30)
-	if next.ValidationTimeout != 0 {
-		timeout = next.ValidationTimeout
-	}
-	if storeAnswers {
-		rp.awaitDeliveredStored(ctx)
-	}
-	args := []string{"refresh", "timeout", strconv.FormatUint(uint64(timeout), 10)}
-	_, data, err := rp.plugin.DispatchCommandArgs(ctx, "request bgp adj-rib-in enable-validation", args, "")
-	if err != nil {
-		return fmt.Errorf("rpki: enable validation: %w", err)
+	args := validationTimeoutArgs(next)
+	targets := configuredInstanceList(next)
+	snapshots := make(map[string]json.RawMessage, len(targets))
+	for _, inst := range targets {
+		if storeAnswers {
+			rp.awaitDeliveredStoredInInstance(ctx, inst)
+		}
+		_, data, err := rp.plugin.DispatchCommandArgsInInstance(ctx, inst, "request bgp adj-rib-in enable-validation", args, "")
+		if err != nil {
+			return fmt.Errorf("rpki: enable validation: %w", err)
+		}
+		snapshots[inst] = data
 	}
 	rp.startSessions(next)
-	rp.aspaTracker.clear()
-	rp.originTracker.clear()
-	return rp.revalidateConfigSnapshot(ctx, data)
+	for _, inst := range targets {
+		st := rp.ensureInstanceState(inst)
+		if st.aspaTracker != nil {
+			st.aspaTracker.clear()
+		}
+		if st.originTracker != nil {
+			st.originTracker.clear()
+		}
+		if err := rp.revalidateConfigSnapshotInInstance(ctx, inst, snapshots[inst]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changePerInstancePolicy applies per-instance peer-action additions, edits,
+// and removals while leaving shared RTR sessions, ROACache, aSPACache, and
+// unaffected VRFs completely untouched.
+func (rp *rPKIPlugin) changePerInstancePolicy(previous, next *rpkiConfig, restore bool) error {
+	var removed, changed []string
+	if !samePeerActionMap(previous.PeerActions, next.PeerActions) {
+		changed = append(changed, "")
+	}
+	for inst := range previous.ConfiguredInstances {
+		if _, kept := next.ConfiguredInstances[inst]; !kept {
+			removed = append(removed, inst)
+		}
+	}
+	for inst := range next.ConfiguredInstances {
+		_, existed := previous.ConfiguredInstances[inst]
+		if !existed || !samePeerActionMap(previous.InstancePeerActions[inst], next.InstancePeerActions[inst]) {
+			changed = append(changed, inst)
+		}
+	}
+	slices.Sort(removed)
+	slices.Sort(changed)
+
+	budget := replaceConfigMax
+	storeAnswers := true
+	if len(changed) > 0 && !restore && rp.plugin != nil {
+		asked := time.Now()
+		storeAnswers = rp.awaitStoreAnswer()
+		budget -= time.Since(asked)
+	}
+
+	if !sameRTRTransport(previous, next) {
+		rp.startSessions(next)
+	}
+
+	rp.validationMu.Lock()
+	defer rp.validationMu.Unlock()
+	rp.dispatchMu.Lock()
+	defer rp.dispatchMu.Unlock()
+	rp.validationGeneration.Add(1)
+
+	for _, inst := range removed {
+		rp.removeInstanceState(inst)
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+
+	args := validationTimeoutArgs(next)
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+
+	for _, inst := range changed {
+		var actions map[configjson.PeerConfigKey]peerActionSet
+		if inst == "" {
+			actions = next.PeerActions
+		} else {
+			actions = next.InstancePeerActions[inst]
+		}
+		st := rp.ensureInstanceState(inst)
+		if rp.plugin == nil {
+			st.perPeerActions.Store(&actions)
+			continue
+		}
+		if storeAnswers {
+			rp.awaitDeliveredStoredInInstance(ctx, inst)
+		}
+		_, data, err := rp.plugin.DispatchCommandArgsInInstance(ctx, inst, "request bgp adj-rib-in enable-validation", args, "")
+		if err != nil {
+			return fmt.Errorf("rpki: enable validation: %w", err)
+		}
+		st.perPeerActions.Store(&actions)
+		if st.aspaTracker != nil {
+			st.aspaTracker.clear()
+		}
+		if st.originTracker != nil {
+			st.originTracker.clear()
+		}
+		if err := rp.revalidateConfigSnapshotInInstance(ctx, inst, data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// configuredInstanceList returns default ("") followed by all configured named
+// instances in sorted order.
+func configuredInstanceList(cfg *rpkiConfig) []string {
+	out := make([]string, 0, 1+len(cfg.ConfiguredInstances))
+	out = append(out, "")
+	for inst := range cfg.ConfiguredInstances {
+		out = append(out, inst)
+	}
+	slices.Sort(out[1:])
+	return out
 }
 
 const (
@@ -135,69 +336,81 @@ type deliveredUpdate struct {
 	msgID   uint64
 }
 
-// noteDelivered records the newest UPDATE a source handed this plugin. An
+// noteDeliveredInInstance records the newest UPDATE a source handed this plugin. An
 // observation that names no owner or no physical connection is skipped: the
 // store reports progress for a complete original source alone, and one
 // incomplete source makes it refuse the whole query. Caller MUST hold
-// validationMu. Safe beside forgetDelivered.
-func (rp *rPKIPlugin) noteDelivered(address string, source rpkiSource, msgID uint64) {
+// validationMu. Safe beside forgetDeliveredInInstance.
+func (rp *rPKIPlugin) noteDeliveredInInstance(networkInstance, address string, source rpkiSource, msgID uint64) {
 	if source.owner == 0 {
 		return
 	}
 	if source.connection == 0 {
 		return
 	}
-	rp.deliveredMu.Lock()
-	defer rp.deliveredMu.Unlock()
-	if rp.delivered == nil {
-		rp.delivered = make(map[rpkiSource]deliveredUpdate)
+	st := rp.ensureInstanceState(networkInstance)
+	st.deliveredMu.Lock()
+	defer st.deliveredMu.Unlock()
+	if st.delivered == nil {
+		st.delivered = make(map[rpkiSource]deliveredUpdate)
 	}
-	if msgID > rp.delivered[source].msgID {
-		rp.delivered[source] = deliveredUpdate{address: address, msgID: msgID}
+	if msgID > st.delivered[source].msgID {
+		st.delivered[source] = deliveredUpdate{address: address, msgID: msgID}
 	}
 }
 
-// forgetDelivered drops an ended connection, or every connection of a removed
-// peer. It takes deliveredMu alone, so a config transition that holds
-// validationMu while it waits for that source sees a DOWN that reaches this
-// plugin (handlePeerDown says which one does not). Safe for concurrent use.
-func (rp *rPKIPlugin) forgetDelivered(source rpkiSource, ownerRemoved bool) {
-	rp.deliveredMu.Lock()
-	defer rp.deliveredMu.Unlock()
-	if !ownerRemoved {
-		delete(rp.delivered, source)
+// forgetDeliveredInInstance drops an ended connection, or every connection of a
+// removed peer, in networkInstance. It takes deliveredMu alone, so a config
+// transition that holds validationMu while it waits for that source sees a DOWN
+// that reaches this plugin (handlePeerDown says which one does not).
+// Safe for concurrent use.
+func (rp *rPKIPlugin) forgetDeliveredInInstance(networkInstance string, source rpkiSource, ownerRemoved bool) {
+	st := rp.instanceState(networkInstance)
+	if st == nil {
 		return
 	}
-	for known := range rp.delivered {
+	st.deliveredMu.Lock()
+	defer st.deliveredMu.Unlock()
+	if !ownerRemoved {
+		delete(st.delivered, source)
+		return
+	}
+	for known := range st.delivered {
 		if known.owner == source.owner {
-			delete(rp.delivered, known)
+			delete(st.delivered, known)
 		}
 	}
 }
 
-// admitUpdate records a delivered UPDATE and reports whether validation is
-// active to judge it. Both happen under validationMu, for the reason
+// admitUpdateInInstance records a delivered UPDATE and reports whether validation
+// is active to judge it. Both happen under validationMu, for the reason
 // handleStructuredUpdate gives. Safe for concurrent use.
-func (rp *rPKIPlugin) admitUpdate(address string, source rpkiSource, msgID uint64) bool {
+func (rp *rPKIPlugin) admitUpdateInInstance(networkInstance, address string, source rpkiSource, msgID uint64) bool {
 	rp.validationMu.Lock()
 	defer rp.validationMu.Unlock()
-	rp.noteDelivered(address, source, msgID)
+	rp.noteDeliveredInInstance(networkInstance, address, source, msgID)
 	return rp.active.Load()
 }
 
-// deliveredSources lists what the store must hold before its snapshot is
-// complete, in the form its source-progress projection reads.
-func (rp *rPKIPlugin) deliveredSources() ([]ribevents.ReplaySource, error) {
-	rp.deliveredMu.Lock()
-	defer rp.deliveredMu.Unlock()
-	sources := make([]ribevents.ReplaySource, 0, len(rp.delivered))
-	for source, update := range rp.delivered {
+// deliveredSourcesInInstance lists what the store must hold before its snapshot is
+// complete for networkInstance, in the form its source-progress projection reads.
+func (rp *rPKIPlugin) deliveredSourcesInInstance(networkInstance string) ([]ribevents.ReplaySource, error) {
+	st := rp.instanceState(networkInstance)
+	if st == nil {
+		return nil, nil
+	}
+	inst := normalizeNetworkInstance(networkInstance)
+	st.deliveredMu.Lock()
+	defer st.deliveredMu.Unlock()
+	sources := make([]ribevents.ReplaySource, 0, len(st.delivered))
+	for source, update := range st.delivered {
 		address, err := netip.ParseAddr(update.address)
 		if err != nil {
 			return nil, fmt.Errorf("rpki: delivered UPDATE names no peer address: %w", err)
 		}
 		sources = append(sources, ribevents.ReplaySource{
-			Address: address, PeerOwner: source.owner, ConnectionID: source.connection, MessageID: update.msgID,
+			NetworkInstance: inst,
+			Address:         address, PeerOwner: source.owner, ConnectionID: source.connection, MessageID: update.msgID,
 		})
 	}
 	return sources, nil
@@ -242,37 +455,26 @@ func (rp *rPKIPlugin) reportStoreUnready(detail string, cause error) {
 		issuequeue.Outcome(reportErr))
 }
 
-// awaitDeliveredStored waits until Adj-RIB-In holds every UPDATE already
-// delivered to this plugin, and MUST run before the validation gate opens. It
-// returns within storeCatchUpMax whatever the store does: the bound ends a
-// query in flight too, in process and forked alike, because both transports
-// return to the caller when its context ends. A query that fails says nothing
-// about the other sources, so it is asked again until the bound. A store that
-// is not running ends the wait at once: enable-validation meets the same
-// absence and reports it.
-//
-// The engine delivers one UPDATE to the two plugins through separate queues.
-// This plugin can therefore have dropped an UPDATE, or judged it under the
-// policy being replaced, that Adj-RIB-In stores only after the gate opened. Its
-// routes are then in no snapshot and no later UPDATE repeats them, so they stay
-// pending until the validation timeout admits them unvalidated.
-//
-// Caller MUST hold validationMu: a later UPDATE waits on it and is judged under
-// the new policy, so the set waited for does not grow.
-func (rp *rPKIPlugin) awaitDeliveredStored(ctx context.Context) {
+// awaitDeliveredStoredInInstance waits until Adj-RIB-In holds every UPDATE
+// already delivered to this plugin for networkInstance, and MUST run before the
+// validation gate opens. Caller MUST hold validationMu.
+func (rp *rPKIPlugin) awaitDeliveredStoredInInstance(ctx context.Context, networkInstance string) {
 	bounded, cancel := context.WithTimeout(ctx, storeCatchUpMax)
 	defer cancel()
 	poll := time.NewTicker(storeCatchUpPoll)
 	defer poll.Stop()
 	var failure error
+	dispatch := func(callCtx context.Context, command string, args ...string) (string, json.RawMessage, error) {
+		return rp.dispatchCommandInInstance(callCtx, networkInstance, command, args...)
+	}
 	for {
-		sources, err := rp.deliveredSources()
+		sources, err := rp.deliveredSourcesInInstance(networkInstance)
 		if err == nil {
 			if len(sources) == 0 {
 				return
 			}
 			var covered bool
-			covered, err = ribevents.ReadReplaySourceProgress(bounded, rp.dispatchCommand, sources[0].Address.String(), sources)
+			covered, err = ribevents.ReadReplaySourceProgress(bounded, dispatch, sources[0].Address.String(), sources)
 			if covered {
 				return
 			}
@@ -316,7 +518,11 @@ func (rp *rPKIPlugin) reportStoreBehind(sources int, failure error) {
 
 // dispatchCommand is the sdk.Plugin dispatch in the shape ribevents reads.
 func (rp *rPKIPlugin) dispatchCommand(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-	return rp.plugin.DispatchCommandArgs(ctx, command, args, "")
+	return rp.dispatchCommandInInstance(ctx, "", command, args...)
+}
+
+func (rp *rPKIPlugin) dispatchCommandInInstance(ctx context.Context, networkInstance, command string, args ...string) (string, json.RawMessage, error) {
+	return rp.plugin.DispatchCommandArgsInInstance(ctx, normalizeNetworkInstance(networkInstance), command, args, "")
 }
 
 type configRouteSnapshot struct {
@@ -335,11 +541,19 @@ type configRouteSnapshot struct {
 	MsgID        uint64 `json:"msg-id"`
 }
 
-// revalidateConfigSnapshot is a config-time replay of authoritative received
-// data, not of prior acceptance decisions or outbound modified attributes.
-// MsgID remains the received UPDATE generation; Adj-RIB-In rejects a snapshot
-// overtaken by a newer UPDATE or its already buffered decision.
+// revalidateConfigSnapshot replays authoritative received data for the default instance.
 func (rp *rPKIPlugin) revalidateConfigSnapshot(ctx context.Context, data json.RawMessage) error {
+	return rp.revalidateConfigSnapshotInInstance(ctx, "", data)
+}
+
+// revalidateConfigSnapshotInInstance is a config-time replay of authoritative
+// received data for networkInstance, not of prior acceptance decisions or
+// outbound modified attributes. MsgID remains the received UPDATE generation;
+// Adj-RIB-In rejects a snapshot overtaken by a newer UPDATE or its already
+// buffered decision.
+func (rp *rPKIPlugin) revalidateConfigSnapshotInInstance(ctx context.Context, networkInstance string, data json.RawMessage) error {
+	inst := normalizeNetworkInstance(networkInstance)
+	st := rp.ensureInstanceState(inst)
 	var snapshot struct {
 		Routes []configRouteSnapshot `json:"routes"`
 	}
@@ -372,17 +586,17 @@ func (rp *rPKIPlugin) revalidateConfigSnapshot(ctx context.Context, data json.Ra
 		origin := rp.cache.Validate(route.Prefix, originAS)
 		aspa := aspaStateNone
 		var normalized []uint32
-		mode := rp.aspaModeForPeer(route.Peer, route.PeerName, route.PeerGroup)
-		neighbor := rp.aspaNeighborForPeer(route.Peer, route.PeerName, route.PeerGroup, route.PeerAS)
+		mode := rp.aspaModeForPeerInInstance(inst, route.Peer, route.PeerName, route.PeerGroup)
+		neighbor := rp.aspaNeighborForPeerInInstance(inst, route.Peer, route.PeerName, route.PeerGroup, route.PeerAS)
 		if rp.aspaEnabled.Load() && aspaAppliesTo(fam) && route.PeerAS != route.LocalAS {
 			aspa = ASPAInvalid
 			if path != nil {
 				aspa, normalized = aspaStateForPath(rp.aspaCache, path.Segments, mode)
 				// draft-ietf-sidrops-aspa-verification Sections 5.5 and 5.6 step 2.
-				aspa = rp.verifyASPANeighbor(neighbor, aspa, normalized, route.Peer)
+				aspa = rp.verifyASPANeighborInInstance(inst, neighbor, aspa, normalized, route.Peer)
 			}
 		}
-		blackhole := rp.carriesAgreedBlackhole(route.Peer, route.PeerName, route.PeerGroup, attrs)
+		blackhole := rp.carriesAgreedBlackholeInInstance(inst, route.Peer, route.PeerName, route.PeerGroup, attrs)
 		noLLGR := rpkiCarriesBlackhole(attrs, []attribute.Community{attribute.CommunityNoLLGR})
 		key := routeKey{peerAddr: route.Peer, source: rpkiSource{owner: route.PeerOwner, connection: route.ConnectionID}, family: route.Family, prefix: route.Prefix, pathID: route.PathID}
 		tracked := originRoute{
@@ -390,17 +604,18 @@ func (rp *rPKIPlugin) revalidateConfigSnapshot(ctx context.Context, data json.Ra
 			originAS: originAS, state: origin, aspaState: aspa, blackhole: blackhole, noLLGR: noLLGR, retained: route.Retained,
 			msgID: route.MsgID, unavailable: v4+v6 == 0,
 		}
-		rp.originTracker.Track(key, tracked)
+		st.originTracker.Track(key, tracked)
 		collectRPKIUpdate(updates, key, tracked)
 		if aspa != aspaStateNone {
-			rp.aspaTracker.Track(trackedRoute{
+			st.aspaTracker.Track(trackedRoute{
 				key: key, noLLGR: noLLGR, retained: route.Retained, peerName: route.PeerName, peerGroup: route.PeerGroup, peerASN: route.PeerAS,
 				msgID: route.MsgID, path: normalized, aspaState: aspa, mode: mode,
 				neighbor: neighbor,
 			})
 		}
 		batch = append(batch, validationRequest{
-			peerAddr: route.Peer, peerGroup: route.PeerGroup, family: route.Family, prefix: route.Prefix,
+			networkInstance: inst,
+			peerAddr:        route.Peer, peerGroup: route.PeerGroup, family: route.Family, prefix: route.Prefix,
 			peerName: route.PeerName, source: key.source,
 			pathID: route.PathID, msgID: route.MsgID, state: origin, aspaState: aspa,
 			originAS: originAS, blackhole: blackhole, generation: rp.validationGeneration.Load(),
@@ -416,6 +631,6 @@ func (rp *rPKIPlugin) revalidateConfigSnapshot(ctx context.Context, data json.Ra
 	}
 	// Startup can miss the first live UPDATE. Publish its retained verdicts
 	// together: the decorator consumes only one secondary per peer and MsgID.
-	rp.emitRPKIUpdates(updates)
+	rp.emitRPKIUpdatesInInstance(inst, updates)
 	return nil
 }

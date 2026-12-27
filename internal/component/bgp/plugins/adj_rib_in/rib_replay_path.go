@@ -100,11 +100,11 @@ func (r *AdjRIBInManager) replayPathCommand(args []string) (string, any, error) 
 	}
 	original := receivedPeerOf(source, owner, connection)
 	if destination == source {
-		return statusDone, ribevents.ReplayPage{Routes: []rpc.StoredRoute{}}, nil
+		return statusDone, ribevents.ReplayPage{NetworkInstance: r.networkInstance, Routes: []rpc.StoredRoute{}}, nil
 	}
 	key := compactRouteKey{Fam: fam, Prefix: prefix, PathID: uint32(pathID)}
 	route := rpc.StoredRoute{
-		SourcePeer: args[1], SourceOwner: owner, SourceConnectionID: connection, Family: args[2], PathID: uint32(pathID),
+		SourcePeer: args[1], SourceNetworkInstance: r.networkInstance, SourceOwner: owner, SourceConnectionID: connection, Family: args[2], PathID: uint32(pathID),
 		NLRIHex: prefixToWireHex(fam, args[3]), NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		Withdraw: true,
 	}
@@ -134,16 +134,19 @@ func (r *AdjRIBInManager) replayPathCommand(args []string) (string, any, error) 
 	}
 	if stored != nil && (stored.ImportFiltered || r.sourcePolicyDeniedLocked(stored.SourceOwner, stored.SourcePolicyEpoch)) {
 		// RFC 7947 Section 2.1 / RFC 8212 Section 3: a policy-denied path is answered as withdrawn.
-		route = rpc.StoredRoute{SourcePeer: route.SourcePeer, SourceOwner: route.SourceOwner, SourceReceipt: route.SourceReceipt, SourceConnectionID: route.SourceConnectionID, Family: route.Family, PathID: route.PathID,
+		route = rpc.StoredRoute{SourcePeer: route.SourcePeer, SourceNetworkInstance: r.networkInstance, SourceOwner: route.SourceOwner, SourceReceipt: route.SourceReceipt, SourceConnectionID: route.SourceConnectionID, Family: route.Family, PathID: route.PathID,
 			NLRIHex: route.NLRIHex, NLRIFraming: route.NLRIFraming, Withdraw: true}
 	}
 	r.mu.RUnlock()
-	return statusDone, ribevents.ReplayPage{Routes: []rpc.StoredRoute{route}}, nil
+	return statusDone, ribevents.ReplayPage{NetworkInstance: r.networkInstance, Routes: []rpc.StoredRoute{route}}, nil
 }
 
 func (r *AdjRIBInManager) replayFlowSpecsTo(targetPeer netip.Addr, input rpc.RelayStoredRouteInput) error {
 	var routes []rpc.StoredRoute
 	for _, key := range ribevents.FlowSpecRoutes() {
+		if normalizeAdjRIBInInstance(key.NetworkInstance) != r.networkInstance {
+			continue
+		}
 		if key.Peer == targetPeer {
 			continue
 		}
@@ -152,7 +155,7 @@ func (r *AdjRIBInManager) replayFlowSpecsTo(targetPeer netip.Addr, input rpc.Rel
 			continue
 		}
 		routes = append(routes, rpc.StoredRoute{
-			SourcePeer: key.Peer.String(), SourceOwner: key.PeerOwner, SourceReceipt: path.SourceReceipt, SourceConnectionID: key.ConnectionID, Family: key.Family.String(),
+			SourcePeer: key.Peer.String(), SourceNetworkInstance: r.networkInstance, SourceOwner: key.PeerOwner, SourceReceipt: path.SourceReceipt, SourceConnectionID: key.ConnectionID, Family: key.Family.String(),
 			PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			SourcePolicyEpoch: path.SourcePolicyEpoch,
 			NLRIHex:           hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
@@ -164,6 +167,9 @@ func (r *AdjRIBInManager) replayFlowSpecsTo(targetPeer netip.Addr, input rpc.Rel
 	r.mu.RUnlock()
 	if !up {
 		return nil
+	}
+	if input.NetworkInstance == "" {
+		input.NetworkInstance = r.networkInstance
 	}
 	input.Routes = routes
 	return r.relayRoutesTo(input)

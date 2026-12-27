@@ -158,6 +158,20 @@ func (m *grStateManager) beginExpiryLocked(owner uint64) func() {
 	}
 }
 
+// hasOwner reports whether owner currently has an active GR cycle or running
+// expiry callback in this state manager. Safe for concurrent use.
+func (m *grStateManager) hasOwner(owner uint64) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.peers[owner]; ok {
+		return true
+	}
+	return m.expiring[owner] != nil
+}
+
 // expiryRunning reports whether a timer callback of owner is still sending its
 // commands. Safe for concurrent use.
 func (m *grStateManager) expiryRunning(owner uint64) bool {

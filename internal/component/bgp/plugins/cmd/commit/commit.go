@@ -121,6 +121,7 @@ func requireCommitManager(ctx *plugindispatch.CommandContext) (*transaction.Comm
 }
 
 func init() {
+	command.RegisterInstanceCommand("request commit")
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:commit", Handler: handleCommit},
 	)
@@ -365,6 +366,27 @@ func dispatchCommitAction(ctx *plugindispatch.CommandContext, action, name, rout
 	}
 }
 
+func effectiveInstance(ctx *plugindispatch.CommandContext) string {
+	if ctx == nil {
+		return ""
+	}
+	if ctx.Instance != "" {
+		return normalizeInstance(ctx.Instance)
+	}
+	return normalizeInstance(ctx.NetworkInstance)
+}
+
+func instanceCommand(bare, instance string) string {
+	if instance == "" {
+		return bare
+	}
+	words := strings.Fields(bare)
+	if len(words) == 0 {
+		return bare
+	}
+	return textbuf.Join(command.WithInstance(words, instance), " ")
+}
+
 func normalizeInstance(instance string) string {
 	if instance == "" {
 		return ""
@@ -375,13 +397,13 @@ func normalizeInstance(instance string) string {
 	return instance
 }
 
-// handleCommitList returns all active commit names in ctx.Instance.
+// handleCommitList returns all active commit names in ctx's network instance.
 func handleCommitList(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
 		return errResp, err
 	}
-	names := cm.ListInInstance(ctx.Instance)
+	names := cm.ListInInstance(effectiveInstance(ctx))
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
@@ -391,15 +413,16 @@ func handleCommitList(ctx *plugindispatch.CommandContext) (*plugin.Response, err
 	}, nil
 }
 
-// handleNamedCommitStart begins a new named commit in ctx.Instance.
+// handleNamedCommitStart begins a new named commit in ctx's network instance.
 func handleNamedCommitStart(ctx *plugindispatch.CommandContext, name string) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
 		return errResp, err
 	}
 	peerSelector := ctx.PeerSelector()
+	inst := effectiveInstance(ctx)
 
-	if err := cm.StartInInstance(ctx.Instance, name, peerSelector); err != nil {
+	if err := cm.StartInInstance(inst, name, peerSelector); err != nil {
 		if errors.Is(err, transaction.ErrTooManyCommits) {
 			return announceRefusal(startRefusal(name, err))
 		}
@@ -414,7 +437,7 @@ func handleNamedCommitStart(ctx *plugindispatch.CommandContext, name string) (*p
 		jsonKeyPeer:    peerSelector,
 		jsonKeyMessage: "commit started",
 	}
-	if inst := normalizeInstance(ctx.Instance); inst != "" {
+	if inst != "" {
 		data[jsonKeyNetworkInstance] = inst
 	}
 	return &plugin.Response{
@@ -435,7 +458,7 @@ func handleNamedCommitEnd(ctx *plugindispatch.CommandContext, name string, sendE
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.GetInInstance(ctx.Instance, name)
+	tx, err := cm.GetInInstance(effectiveInstance(ctx), name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -549,7 +572,7 @@ func handleNamedCommitRollback(ctx *plugindispatch.CommandContext, name string) 
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.GetInInstance(ctx.Instance, name)
+	tx, err := cm.GetInInstance(effectiveInstance(ctx), name)
 	if err != nil {
 		return rollbackFailure(err)
 	}
@@ -592,7 +615,7 @@ func handleNamedCommitShow(ctx *plugindispatch.CommandContext, name string) (*pl
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.GetInInstance(ctx.Instance, name)
+	tx, err := cm.GetInInstance(effectiveInstance(ctx), name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -641,7 +664,8 @@ func handleNamedCommitWithdraw(ctx *plugindispatch.CommandContext, name, route s
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.GetInInstance(ctx.Instance, name)
+	inst := effectiveInstance(ctx)
+	tx, err := cm.GetInInstance(inst, name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -661,7 +685,7 @@ func handleNamedCommitWithdraw(ctx *plugindispatch.CommandContext, name, route s
 	if masked := prefix.Masked(); masked != prefix {
 		var problem, fix textbuf.Buffer
 		problem.Str(route).Str(" has bits set past its prefix length")
-		fix.Str("request commit withdraw ")
+		fix.Str(instanceCommand("request commit withdraw", inst)).Byte(' ')
 		command.WriteInvocationValue(&fix, name)
 		fix.Str(" route ").Str(masked.String())
 		return announceRefusal(opererr.New(problem.String(),
@@ -681,7 +705,7 @@ func handleNamedCommitWithdraw(ctx *plugindispatch.CommandContext, name, route s
 		return errResp, err
 	}
 	var fix textbuf.Buffer
-	fix.Str("request commit withdraw ")
+	fix.Str(instanceCommand("request commit withdraw", inst)).Byte(' ')
 	command.WriteInvocationValue(&fix, name)
 	fix.Str(" route <prefix>")
 	if refusal := judgeSends(ctx, bgpReactor, withdrawalSends(tx.PeerSelector(), []nlri.NLRI{n}), fix.String()); refusal != nil {

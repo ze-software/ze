@@ -1576,17 +1576,24 @@ request subscribe plugin bgp-rpki bgp event rpki                # Events one plu
 Stream live events or display live dashboards. All monitor commands follow verb-first syntax: `monitor <module>`. A stream is narrowed by pipe operations after the command, never by words in its path ("The pipe wins", Design decisions).
 
 ```
-monitor event                                                     # All events, all peers
+monitor event                                                     # All events, all peers (default instance)
 monitor event | limit peer <selector>                             # The events of the peers a selector matches
 monitor event | limit event <type>,<type>                         # Only the listed event types
 monitor event | limit event !<type>,<type>                        # Every type but the listed ones
 monitor event | limit direction received                          # Received events only
 monitor event | limit event update | limit peer <addr> | limit direction received  # Combined
 monitor event update,state                                        # One word: | limit event update,state
-monitor bgp                                                       # Bare: live peer dashboard (TUI); BGP event stream elsewhere
+monitor bgp                                                       # Bare: live peer dashboard (TUI); BGP event stream elsewhere (default instance)
 monitor bgp | limit peer <selector> | limit event <type>,<type>   # The BGP event stream, narrowed; never the dashboard
 monitor bgp 192.0.2.1                                             # One word: | limit peer 192.0.2.1
+monitor network instance <name> bgp                               # BGP event stream scoped strictly to network instance <name>
+monitor network instance <name> event                             # All events scoped strictly to network instance <name>
 ```
+
+Both `monitor bgp` and `monitor event` declare `Instance: true` (`command.RegisterInstanceCommand`). Bare forms stream default-instance events only; `monitor network instance <name> bgp` and `monitor network instance <name> event` stream only events tagged with `<name>` and append `instance=<name>` to the monitoring header line. For instance-form streams, authorization judges the bare command (`monitor bgp` / `monitor event`), while START/STOP accounting records the full instance-form line.
+<!-- source: internal/component/bgp/plugins/cmd/monitor/monitor.go -- StreamMonitorInInstance -->
+<!-- source: internal/component/plugin/server/monitor.go -- NewMonitorClientForInstance, (*MonitorClient).wants, (*MonitorManager).DeliverInInstance -->
+<!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor -->
 
 | `\| limit` key | Value kind (`monitor event` / `monitor bgp`) | Default |
 |----------------|----------------------------------------------|---------|
