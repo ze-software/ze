@@ -109,7 +109,7 @@
       "action": "Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test).",
       "detail": "These execute code and pass unconditionally. Breaking the code under test would not turn them red.",
       "inert": {
-        "denominator": 65240,
+        "denominator": 66296,
         "numerator": 106,
         "percent": 0.2
       },
@@ -117,7 +117,7 @@
       "label": "Tests with no reachable failure call",
       "question": "Q1",
       "status": "ok",
-      "value": "106 / 65240 (floor 106)",
+      "value": "106 / 66296 (floor 106)",
       "worst": [
         {
           "file": "internal/chaos/chaos_test.go",
@@ -176,18 +176,18 @@
       "action": "This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.",
       "counts": {
         "bench_funcs": 176,
-        "ci_files": 4130,
-        "et_files": 248,
+        "ci_files": 4248,
+        "et_files": 249,
         "fuzz_funcs": 126,
-        "test_files": 14470,
-        "test_funcs": 65297
+        "test_files": 14826,
+        "test_funcs": 66363
       },
-      "detail": "14470 Go test files, 126 fuzz targets, 176 benchmarks, 4130 .ci scenarios, 248 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.",
+      "detail": "14826 Go test files, 126 fuzz targets, 176 benchmarks, 4248 .ci scenarios, 249 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.",
       "key": "inventory",
       "label": "In-repo test inventory",
       "question": "Q2",
       "status": "ok",
-      "value": "65297 test functions"
+      "value": "66363 test functions"
     },
     {
       "action": "Replace a sleep with a payload-predicate wait (wait_until, dispatch_until), then lower the floor in the same change.",
@@ -207,13 +207,13 @@
       "key": "negative-tests",
       "label": "Test files that expect a specific error",
       "overall": {
-        "denominator": 14470,
-        "numerator": 6233,
-        "percent": 43.1
+        "denominator": 14826,
+        "numerator": 6438,
+        "percent": 43.4
       },
       "question": "Q2",
       "status": "ok",
-      "value": "6233 / 14470",
+      "value": "6438 / 14826",
       "worst": [
         {
           "area": "internal/chaos/report",
@@ -229,7 +229,7 @@
         },
         {
           "area": "internal/core/env",
-          "files": 6,
+          "files": 8,
           "negative": 0,
           "percent": 0.0
         },
@@ -287,7 +287,7 @@
           "with_rfc_tag": 0
         },
         "2026": {
-          "packages": 885,
+          "packages": 895,
           "with_ci": 38,
           "with_fuzz": 56,
           "with_rfc_tag": 157

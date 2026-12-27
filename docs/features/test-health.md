@@ -22,7 +22,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 
 ### Tests with no reachable failure call
 
-**106 / 65240 (floor 106)** (ok)
+**106 / 66296 (floor 106)** (ok)
 
 These execute code and pass unconditionally. Breaking the code under test would not turn them red.
 
@@ -84,15 +84,15 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 ### In-repo test inventory
 
-**65297 test functions** (ok)
+**66363 test functions** (ok)
 
-14470 Go test files, 126 fuzz targets, 176 benchmarks, 4130 .ci scenarios, 248 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
+14826 Go test files, 126 fuzz targets, 176 benchmarks, 4248 .ci scenarios, 249 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
 
 *Action if this degrades:* This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.
 
 ### Test files that expect a specific error
 
-**6233 / 14470** (ok)
+**6438 / 14826** (ok)
 
 Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, ...), with comments stripped. Setup guards of the form `if err != nil { t.Fatal(err) }` are deliberately NOT counted: those assert the happy path. Blind spot: expecting *an* error is weaker than pinning the right one.
 
@@ -102,7 +102,7 @@ Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, .
 |---|---|---|---|
 | internal/chaos/report | 0 | 6 | 0.0 |
 | internal/core/authlimit | 0 | 8 | 0.0 |
-| internal/core/env | 0 | 6 | 0.0 |
+| internal/core/env | 0 | 8 | 0.0 |
 | internal/perf/cli | 0 | 5 | 0.0 |
 | internal/plugins/crashes | 0 | 5 | 0.0 |
 | internal/chaos/web | 1 | 17 | 5.9 |
@@ -122,7 +122,7 @@ A technique adopted only forward from its introduction shows here as a step: rec
 | package first commit | packages with tests | with a fuzz target | with an RFC-tagged test | with a .ci scenario |
 |---|---|---|---|---|
 | 2025 | 1 | 0 | 0 | 0 |
-| 2026 | 885 | 56 | 157 | 38 |
+| 2026 | 895 | 56 | 157 | 38 |
 
 ## Integrity
 
