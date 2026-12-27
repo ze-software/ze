@@ -202,15 +202,20 @@ func TestDecryptedProbePacketIsESPTheProbeSADecrypts(t *testing.T) {
 // output and rejects missing or malformed lines.
 // PREVENTS: silently defaulting missing or unparseable counter lines to zero.
 func TestParseVPPSACountersReadsPacketsSeqAndReplay(t *testing.T) {
-	zeroDetail := `[0] sa 1 (0x1) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]
+	zeroDetail := `[0] sa 3 (0x3) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay tunnel inbound ]
    locks 2
    salt 0x60616263
-   seq 0 seq-hi 0
+   inbound thread-index:0
+   outbound thread-index:0
    inbound seq 0
-   tx/rx:[packets:0 bytes:0]
+   outbound seq 0
    crypto alg aes-gcm-256 key 40414243
-   SA replayed packet:[packets:0]
-   SA integrity check failed:[packets:0]
+   integrity alg none key [redacted]
+   UDP:[src:0 dst:0]
+   tx/rx:[packets:0 bytes:0]
+   SA errors:
+   "SA replayed packet":[packets:0]
+   "Integrity check failed":[packets:0]
 `
 	got, err := parseVPPSACounters(zeroDetail)
 	if err != nil {
@@ -221,13 +226,14 @@ func TestParseVPPSACountersReadsPacketsSeqAndReplay(t *testing.T) {
 		t.Fatalf("zero counters = %+v, want %+v", got, wantZero)
 	}
 
-	activeDetail := `[2] sa 1 (0x1) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]
+	activeDetail := `[2] sa 3 (0x3) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay tunnel inbound ]
    locks 2
-   seq 0 seq-hi 0
-   inbound seq 3 seq-hi 0
+   inbound seq 3
+   outbound seq 0
    tx/rx:[packets:3 bytes:240]
-   SA replayed packet:[packets:1]
-   SA integrity check failed:[packets:0]
+   SA errors:
+   "SA replayed packet":[packets:1]
+   "Integrity check failed":[packets:0]
 `
 	got, err = parseVPPSACounters(activeDetail)
 	if err != nil {
@@ -244,15 +250,15 @@ func TestParseVPPSACountersReadsPacketsSeqAndReplay(t *testing.T) {
 	}{
 		{"empty output", ""},
 		{"missing tx/rx", strings.Replace(activeDetail, "tx/rx:[packets:3 bytes:240]", "", 1)},
-		{"missing inbound seq", strings.Replace(activeDetail, "inbound seq 3 seq-hi 0", "", 1)},
-		{"missing replayed counter", strings.Replace(activeDetail, "SA replayed packet:[packets:1]", "", 1)},
+		{"missing inbound seq", strings.Replace(activeDetail, "inbound seq 3", "", 1)},
+		{"missing replayed counter", strings.Replace(activeDetail, `"SA replayed packet":[packets:1]`, "", 1)},
 		{"malformed tx/rx packets", strings.Replace(activeDetail, "packets:3", "packets:three", 1)},
 		{"malformed tx/rx bytes", strings.Replace(activeDetail, "bytes:240", "bytes:-5", 1)},
 		{"unterminated tx/rx", strings.Replace(activeDetail, "bytes:240]", "bytes:240", 1)},
 		{"missing tx/rx bytes field", strings.Replace(activeDetail, " bytes:240", "", 1)},
 		{"malformed inbound seq", strings.Replace(activeDetail, "inbound seq 3", "inbound seq bad", 1)},
-		{"malformed replayed count", strings.Replace(activeDetail, "SA replayed packet:[packets:1]", "SA replayed packet:[packets:NaN]", 1)},
-		{"unterminated replayed count", strings.Replace(activeDetail, "SA replayed packet:[packets:1]", "SA replayed packet:[packets:1", 1)},
+		{"malformed replayed count", strings.Replace(activeDetail, `"SA replayed packet":[packets:1]`, `"SA replayed packet":[packets:NaN]`, 1)},
+		{"unterminated replayed count", strings.Replace(activeDetail, `"SA replayed packet":[packets:1]`, `"SA replayed packet":[packets:1`, 1)},
 	}
 	for _, tc := range invalidCases {
 		if counters, err := parseVPPSACounters(tc.detail); err == nil {

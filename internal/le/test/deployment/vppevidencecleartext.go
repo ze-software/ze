@@ -1282,7 +1282,7 @@ func parseVPPInboundSeq(trimmed string) (uint64, bool, error) {
 }
 
 func parseVPPReplayed(trimmed string) (uint64, bool, error) {
-	_, rest, ok := strings.Cut(trimmed, "SA replayed packet:[packets:")
+	_, rest, ok := strings.Cut(trimmed, `"SA replayed packet":[packets:`)
 	if !ok {
 		return 0, false, nil
 	}
