@@ -844,6 +844,8 @@ func spdActionName(a dataplane.SPAction) string {
 		return "bypass"
 	case dataplane.SPActionDiscard:
 		return "discard"
+	case dataplane.SPActionResolve:
+		return "resolve"
 	default:
 		panic("BUG: unknown operator SPD action")
 	}

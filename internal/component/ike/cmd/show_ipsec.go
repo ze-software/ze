@@ -320,7 +320,24 @@ func (c sadCounters) lookup(id dataplane.SAIdentity) (bytes, packets uint64, ok 
 	if !found {
 		return 0, 0, false
 	}
+	if info.CountersUnknown {
+		return 0, 0, false
+	}
 	return info.BytesCurrent, info.PacketsCurrent, true
+}
+
+// countersUnknown reports whether the SA is present in the read SAD with
+// unmeasured counters (SAInfo.CountersUnknown), as distinct from an absent SA
+// (drift) or a failed dump (!c.known).
+func (c sadCounters) countersUnknown(id dataplane.SAIdentity) bool {
+	if !c.known {
+		return false
+	}
+	info, found := c.byID[id]
+	if !found {
+		return false
+	}
+	return info.CountersUnknown
 }
 
 // readSADCounters dumps the kernel SAD for the counter columns.
@@ -481,12 +498,20 @@ func addChildCounters(child map[string]any, info *engine.PeerInfo, kernel sadCou
 	child["packets-out"] = counterOrNil(outPackets, outKnown)
 
 	// A successful, stable dump with a missing identity is drift and leaves that
-	// SA's counters null. An unreadable or changing observation makes the whole
-	// counter observation unknown.
+	// SA's counters null while keeping counters-known true. An unreadable or
+	// changing observation, or an SA present in the dump with CountersUnknown,
+	// makes the child's counter observation unknown.
 	//
-	// Deriving this from whether the lookups hit would collapse the two and throw
-	// the more interesting one away.
-	child["counters-known"] = kernel.known
+	// Deriving this solely from whether the lookups hit would collapse drift and
+	// an unread dataplane into one signal and throw the distinction away.
+	countersKnown := kernel.known
+	if kernel.countersUnknown(info.ChildInID) {
+		countersKnown = false
+	}
+	if kernel.countersUnknown(info.ChildOutID) {
+		countersKnown = false
+	}
+	child["counters-known"] = countersKnown
 }
 
 func counterOrNil(v uint64, known bool) any {

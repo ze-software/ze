@@ -119,7 +119,9 @@ var observeDataplane = engine.ObserveDataplane
 // A read the kernel refused is classified by its errno (engine.XFRMRequestCause):
 // EPERM is the CAP_NET_ADMIN xfrm_user_rcv_msg asks even of a dump, EACCES a
 // security module, EPROTONOSUPPORT a kernel without CONFIG_XFRM_USER; any other
-// answer is named as one Ze does not classify. The handler runs in the daemon, so
+// answer is named as one Ze does not classify. A VPP readback failure
+// (dataplane.ErrVPPRead) is formatted with its VPP cause and fix without
+// invoking Linux XFRM netlink classification. The handler runs in the daemon, so
 // the fix is the daemon's.
 func dataplaneReadError(what string, err error) *plugin.Response {
 	var b textbuf.Buffer
@@ -130,6 +132,9 @@ func dataplaneReadError(what string, err error) *plugin.Response {
 		b.Str("the active dataplane backend cannot enumerate the ").Str(what)
 		b.Str(": ").Err(err)
 		b.Str("; this reports nothing about what the kernel holds, so it is not the same answer as an empty ").Str(what)
+	case errors.Is(err, dataplane.ErrVPPRead):
+		b.Str("cannot read the VPP ").Str(what).Str(": ").Err(err)
+		b.Str("; to fix it: check VPP daemon status and stats socket access, then run the command again")
 	default:
 		b.Str("cannot read the ").Str(what).Str(": ").Str(engine.XFRMRequestCause(err)).Str(": ").Err(err)
 		b.Str("; to fix it: ").Str(engine.XFRMRequestFix(err, "run the command again"))
@@ -339,10 +344,10 @@ func saInfoRow(sa *dataplane.SAInfo) map[string]any {
 		fieldIntegrity:       sa.Integrity,
 		"integrity-keybits":  sa.IntegrityKeyBits,
 		"replay-window":      sa.ReplayWindow,
-		"bytes":              sa.BytesCurrent,
-		"packets":            sa.PacketsCurrent,
-		"bytes-hard":         sa.BytesHard,
-		"packets-hard":       sa.PacketsHard,
+		"bytes":              counterOrNil(sa.BytesCurrent, !sa.CountersUnknown),
+		"packets":            counterOrNil(sa.PacketsCurrent, !sa.CountersUnknown),
+		"bytes-hard":         counterOrNil(sa.BytesHard, !sa.LimitsUnknown),
+		"packets-hard":       counterOrNil(sa.PacketsHard, !sa.LimitsUnknown),
 		"added-at":           timeString(sa.AddedAt),
 		"used-at":            timeString(sa.UsedAt),
 	}
@@ -373,8 +378,8 @@ func policyInfoToMap(p *dataplane.PolicyInfo) map[string]any {
 	// code in its port pair (dataplane.IsICMPProto). The rows name them as such, beside
 	// the raw port columns the kernel stores.
 	if dataplane.IsICMPProto(p.UpperProto) {
-		row["icmp-type"] = portString(p.SrcPort)
-		row["icmp-code"] = portString(p.DstPort)
+		row["icmp-type"] = portOrRangeString(p.SrcPort, p.SrcPortRange)
+		row["icmp-code"] = portOrRangeString(p.DstPort, p.DstPortRange)
 	}
 	// RFC 4301 Section 6.2: whether an outbound ICMP error may be mapped back onto
 	// the SA this entry resolves to, as the dataplane holds it on the entry.
@@ -421,19 +426,19 @@ func displacedFinalActionName(p *dataplane.PolicyInfo) string {
 // policyInfoRow renders the columns every policy row carries.
 func policyInfoRow(p *dataplane.PolicyInfo) map[string]any {
 	return map[string]any{
-		fieldSrc:       prefixString(p.Src),
-		fieldDst:       prefixString(p.Dst),
-		"src-port":     portString(p.SrcPort),
-		"dst-port":     portString(p.DstPort),
+		fieldSrc:       prefixOrRangeString(p.Src, p.SrcRange),
+		fieldDst:       prefixOrRangeString(p.Dst, p.DstRange),
+		"src-port":     portOrRangeString(p.SrcPort, p.SrcPortRange),
+		"dst-port":     portOrRangeString(p.DstPort, p.DstPortRange),
 		fieldDirection: policyDirName(p.Dir),
 		"upper-proto":  p.UpperProto,
 		"priority":     p.Priority,
 		jsonKeyIfID:    p.IfID,
 		"if-index":     p.IfIndex,
-		// RFC 4301 Section 4.4.1: the SPD selection function. Ze holds one SPD per
-		// if_id, so each row names the SPD it sits in ("node", the bound XFRM
-		// interface, or "if-id <n>") and the job Ze installed it for. A row Ze did
-		// not install reads role "unknown", never a blank cell.
+		// RFC 4301 Section 4.4.1: the SPD selection function. Each row names the
+		// SPD it sits in ("node", the bound interface, "if-id <n>", "socket", or
+		// "vpp-spd-<id>") and the job Ze installed it for. A row Ze did not
+		// install reads role "unknown", never a blank cell.
 		"spd":          p.SPDName(),
 		"role":         p.Role.String(),
 		"action":       policyActionName(p.Action),
@@ -554,6 +559,15 @@ func ipString(ip net.IP) string {
 	return ip.String()
 }
 
+// prefixOrRangeString renders a non-CIDR inclusive range verbatim when present,
+// falling back to prefixString so XFRM rows remain unchanged.
+func prefixOrRangeString(n *net.IPNet, raw string) string {
+	if raw != "" {
+		return raw
+	}
+	return prefixString(n)
+}
+
 // prefixString names the wildcard rather than rendering an empty span, so a
 // site-to-site selector is legible. A nil prefix is the wildcard ze installs.
 func prefixString(n *net.IPNet) string {
@@ -561,6 +575,15 @@ func prefixString(n *net.IPNet) string {
 		return "any"
 	}
 	return n.String()
+}
+
+// portOrRangeString renders a non-exact, non-any inclusive port range verbatim
+// when present, falling back to portString so XFRM rows remain unchanged.
+func portOrRangeString(p dataplane.PortMatch, raw string) string {
+	if raw != "" {
+		return raw
+	}
+	return portString(p)
 }
 
 func portString(p dataplane.PortMatch) string {
@@ -623,8 +646,8 @@ func policyDirName(dir dataplane.SADir) string {
 	}
 }
 
-// policyActionName renders an SPD disposition of RFC 4301 Section 4.4.1 as the word
-// an operator configures it with.
+// policyActionName renders an SPD disposition of RFC 4301 Section 4.4.1 (and
+// VPP's foreign RESOLVE action) as the word an operator sees.
 //
 // It NEVER defaults to a disposition. The predecessor returned "protect" for
 // everything that was not a bypass, so the discard entries of Section 7.4 printed as
@@ -638,6 +661,8 @@ func policyActionName(a dataplane.SPAction) string {
 		return "bypass"
 	case dataplane.SPActionDiscard:
 		return "discard"
+	case dataplane.SPActionResolve:
+		return "resolve"
 	default:
 		// Registered-backend policy actions are an open set.
 		return unknownValue
