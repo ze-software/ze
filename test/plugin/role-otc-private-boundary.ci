@@ -1,0 +1,141 @@
+# Test: does a running daemon with internal bgp-role withhold a Private Use OTC
+# route on public eBGP egress while forwarding an own-AS public OTC route unchanged?
+# Why not a unit test: unit tests call OTCEgressFilter directly and cannot prove
+# that the running daemon supplies the destination's typed session facts (IsIBGP,
+# LocalAS, PeerAS) to bgp-role, keeps both source routes in Adj-RIB-In, withholds
+# the Private Use OTC route on the wire, and forwards the control byte-identical.
+#
+# VALIDATES: RFC 9234 Section 5 Internet-facing boundary (AC-1, own-AS control) --
+# peer1 (AS 64512, no role config) sends 10.0.1.0/24 carrying OTC 64497 (Ze's own
+# public AS) and 10.0.0.0/24 carrying OTC 64512 (RFC 6996 Private Use). Toward
+# dest-peer (external Customer, public AS 64498, Ze local AS 64497), Ze forwards
+# 10.0.1.0/24 with OTC 64497 byte-for-byte unchanged, withholds 10.0.0.0/24 with
+# reason=private-otc, sends exactly one route update, and retains both routes in
+# Adj-RIB-In (fixture plugin/role-private-otc-boundary).
+# PREVENTS: Private Use OTC leaking across a public eBGP boundary, or an egress
+# rule dropping/rewriting Ze's own public OTC.
+
+option=timeout:value=25s
+
+# Source peer (AS 64512, no role config) on 127.0.0.1.
+# Holds sends via await-file until dest-peer has received Ze's initial-sync EOR
+# and written dest.up, so dest-peer's seq=1 is deterministically EOR and seq=2 is
+# the forwarded control route. linger keeps the session open until fixture teardown.
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+option=await-file:path=dest.up
+option=open:value=drop-capability:code=9
+# seq=1: control route 10.0.1.0/24: ORIGIN=IGP, AS_PATH=[64512], NEXT_HOP=1.1.1.1, OTC=64497 (0x0000FBF1)
+# attrLen=001B (4+9+7+7=27), total=0036 (19+2+2+27+4=54)
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FC0040030401010101C023040000FBF1180A0001
+# seq=2: private-OTC route 10.0.0.0/24: ORIGIN=IGP, AS_PATH=[64512], NEXT_HOP=1.1.1.1, OTC=64512 (0x0000FC00)
+# attrLen=001B (4+9+7+7=27), total=0036 (19+2+2+27+4=54)
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FC0040030401010101C023040000FC00180A0000
+# seq=3: Ze's End-of-RIB on peer1 (replayed by await-file if it arrived during the wait)
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+# Dest peer (external Customer, public AS 64498) on 127.0.0.2.
+# Writes dest.up on Ze's initial-sync EOR (seq=1), then expects the control route
+# with OTC 64497 unchanged (seq=2), and rejects either NLRI form of 10.0.0.0/24.
+# linger keeps the session established until teardown so a leaked route retracts success.
+stdin=dest:terminator=EOF_DEST
+option=tcp_connections:value=1
+option=linger:value=true
+option=established-file:path=dest.up
+# Drop ze-peer's default mirrored role then advertise Customer (0x03).
+option=open:value=drop-capability:code=9
+option=open:value=add-capability:code=9:hex=03
+# seq=1: Ze's initial End-of-RIB
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2: control route 10.0.1.0/24 with OTC=64497 (C023040000FBF1) byte-for-byte unchanged
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FC0040030401010101C023040000FBF1180A0001
+reject=bgp:conn=1:scope=announced:pattern=180A0000
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0000
+EOF_DEST
+
+# Native compiled fixture: plugin/role-private-otc-boundary
+# ze configuration: public AS 64497; peer1 has no role config; dest-peer is external Customer at AS 64498
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint test-private-otc {
+		external {
+			run "le test fixture plugin/role-private-otc-boundary";
+		}
+		encoding json;
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			rs-client true;
+			asn {
+				local 64497
+				remote 64512
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+	}
+	peer dest-peer {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.2
+				accept false
+			}
+		}
+		session {
+			rs-client true;
+			asn {
+				local 64497
+				remote 64498
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		role {
+			import provider
+			export default
+		}
+	}
+}
+EOF_CONF
+
+# Process orchestration
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=dest
+cmd=foreground:seq=3:exec=ze --plugin ze.bgp-role -:stdin=ze-bgp:timeout=25s
+expect=exit:code=0
+# recordDrop's first-occurrence WARN (role/metrics.go): proves private-otc egress
+# suppression on dest-peer 127.0.0.2 withheld the Private Use OTC route.
+expect=stderr:pattern=role dropped a route.*reason=private-otc.*direction=egress.*peer=127\.0\.0\.2
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL

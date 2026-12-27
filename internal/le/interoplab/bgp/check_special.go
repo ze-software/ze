@@ -1,5 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- concurrent state validation.
 // Related: checkers.go -- registry entry for the load scenario.
+// Related: check_otc_private_boundary.go -- RFC 9234 Internet-facing OTC boundary checker.
 package bgp
 
 import (
@@ -72,24 +73,27 @@ var specialCheckers = map[string]interoplab.Checker{
 	// The same FRR assertions with bgp-role forked: only ze.conf's plugin block
 	// differs, so one checker judges both (failures name the internal scenario).
 	"bgp-role-otc-withdraw-frr-forked": checkOTCWithdrawal,
-	"bgp-route-server-frr":             checkRouteServerASPath,
-	routeServerFilteredScenario:        checkRouteServerFilteredAdjRIBIn,
-	"bgp-self-nexthop-withheld-frr":    checkSelfNextHopWithheld,
-	srv6ResolvabilityScenario:          checkSRv6ResolvabilityFRR,
-	"bgp-wellknown-noexport-frr":       checkNoExportBoundary,
-	"bgp-holdtime-deadpeer-frr":        checkHoldtimeDeadPeer,
-	"isis-max-metric-frr":              checkISISMaxLinkMetric,
-	"isis-p2p-frr":                     checkISISDynamicHostname,
-	"isis-per-level-hello-frr":         checkISISPerLevelHelloTimers,
-	"isis-purge-reorig-frr":            checkISISOwnLSPPurge,
-	"no-family-peer-eor-frr":           checkNoFamilyEndOfRIB,
-	"ospf-lfa-frr":                     checkOSPFLFA,
-	"ospf-stub-nssa-frr":               checkNSSADefault,
-	"ospf-ti-lfa-frr":                  checkOSPFTILFA,
-	"ospf-te-frr":                      checkOSPFTEBGPLS,
-	"ospf-te-interas-frr":              checkOSPFInterASBGPLS,
-	"bgp-max-prefix-per-family-frr":    checkMaxPrefixPerFamily,
-	"gtsm-related-icmp-ttl":            checkGTSMRelatedICMPTTL,
+	otcPrivateBoundaryScenario:         checkOTCPrivateBoundary,
+	// Same FRR boundary and private-otc counter assertions with bgp-role forked.
+	otcPrivateBoundaryForkedScenario: checkOTCPrivateBoundary,
+	"bgp-route-server-frr":           checkRouteServerASPath,
+	routeServerFilteredScenario:      checkRouteServerFilteredAdjRIBIn,
+	"bgp-self-nexthop-withheld-frr":  checkSelfNextHopWithheld,
+	srv6ResolvabilityScenario:        checkSRv6ResolvabilityFRR,
+	"bgp-wellknown-noexport-frr":     checkNoExportBoundary,
+	"bgp-holdtime-deadpeer-frr":      checkHoldtimeDeadPeer,
+	"isis-max-metric-frr":            checkISISMaxLinkMetric,
+	"isis-p2p-frr":                   checkISISDynamicHostname,
+	"isis-per-level-hello-frr":       checkISISPerLevelHelloTimers,
+	"isis-purge-reorig-frr":          checkISISOwnLSPPurge,
+	"no-family-peer-eor-frr":         checkNoFamilyEndOfRIB,
+	"ospf-lfa-frr":                   checkOSPFLFA,
+	"ospf-stub-nssa-frr":             checkNSSADefault,
+	"ospf-ti-lfa-frr":                checkOSPFTILFA,
+	"ospf-te-frr":                    checkOSPFTEBGPLS,
+	"ospf-te-interas-frr":            checkOSPFInterASBGPLS,
+	"bgp-max-prefix-per-family-frr":  checkMaxPrefixPerFamily,
+	"gtsm-related-icmp-ttl":          checkGTSMRelatedICMPTTL,
 }
 
 func checkBFDFailover(ctx context.Context, check *interoplab.CheckContext) (resultErr error) {
