@@ -714,7 +714,7 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	}); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, teardownOff, 20, 120, "ip_table_add_del del 1002", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, "ip_table_add_del del 1002", func(e plugin16VPPEntry) bool {
 		return vppIsTableAddDel(e, 1002, false, false)
 	}); err != nil {
 		return err
