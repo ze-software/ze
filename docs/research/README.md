@@ -28,6 +28,9 @@ For current Ze behavior, prefer `../features.md`, [../guide/](../guide/README.md
 | [qos-map.md](qos-map.md) | Vendor configuration reference for 802.1p and PCP QoS maps |
 | [rfc7606-validation-cache.md](rfc7606-validation-cache.md) | Research results rejecting an RFC 7606 validation cache |
 | [ripe-best-common-practices.md](ripe-best-common-practices.md) | Assessment of all 20 RIPE Best Common Practices against Ze default behavior |
+| [sdwan-design.md](sdwan-design.md) | SD-WAN branch configuration example, packet walkthrough, and explicit disposition design |
+| [sdwan-mef-70.2-ledger.md](sdwan-mef-70.2-ledger.md) | Requirement-by-requirement MEF 70.2 router behavior ledger mapped to SD-WAN child specs |
+| [sdwan-requirements.md](sdwan-requirements.md) | SD-WAN tender gap analysis against MEF 70.2, 88, 105, and 117 |
 | [vpp-deployment-notes.md](vpp-deployment-notes.md) | VPP operational deployment notes from IPng Networks articles |
 | [vpp-deployment-reference.md](vpp-deployment-reference.md) | VPP deployment reference across IPng Networks, VyOS, and GoVPP |
 | [ze-vpp-analysis.md](ze-vpp-analysis.md) | Feasibility analysis for VPP dataplane integration in Ze |
