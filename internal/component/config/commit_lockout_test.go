@@ -156,7 +156,7 @@ func TestSourceListsReadTheLoweredEnvironment(t *testing.T) {
 		},
 		{
 			name:        "inactive deny-from member does not refuse session",
-			cand:        "environment {\n\tssh {\n\t\tenabled true;\n\t\tdeny-from [ inactive: 198.51.100.7 203.0.113.0/24 ];\n\t}\n}\n",
+			cand:        "environment {\n\tssh {\n\t\tenabled true;\n\t\tdeny-from [ inactive:198.51.100.7 203.0.113.0/24 ];\n\t}\n}\n",
 			origin:      origin,
 			wantRefused: false,
 		},

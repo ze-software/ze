@@ -22,7 +22,7 @@ import (
 
 var _ = env.MustRegister(env.EnvEntry{
 	Key:         "ze.test-mgmt.listen",
-	Subsystem:   "test",
+	Type:        env.TypeString,
 	Description: "Synthetic management listen variable for listener resolver unit tests",
 })
 

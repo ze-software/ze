@@ -304,8 +304,13 @@ func TestListenerSurvivesDevice(t *testing.T) {
 			t.Fatalf("the look at the new device: %v", err)
 		}
 		want := connect(t, h.socket(t, 1))
-		if got := receive(t, answer, "the connection on the new device"); got.err != nil || got.conn != want {
+		got := receive(t, answer, "the connection on the new device")
+		unwrapped, hasNetConn := got.conn.(interface{ NetConn() net.Conn })
+		if got.err != nil || !hasNetConn || unwrapped.NetConn() != want {
 			t.Errorf("Accept answered %v, %v, want the connection of the new socket", got.conn, got.err)
+		}
+		if got.conn != nil && vrfnet.AddrNetworkInstance(got.conn.LocalAddr()) != "red" {
+			t.Errorf("Accept LocalAddr instance = %q, want %q", vrfnet.AddrNetworkInstance(got.conn.LocalAddr()), "red")
 		}
 
 		h.set(11, nil)
