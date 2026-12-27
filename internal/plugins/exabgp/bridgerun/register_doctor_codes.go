@@ -16,6 +16,11 @@ const codeDoctorUnencodableEvent = "doctor-exabgp-unencodable-event"
 // report its runtime exit disposition (`keep` or `withdraw`) to the daemon.
 const codeDoctorExitDispositionFailed = "doctor-exabgp-exit-disposition-failed"
 
+// codeDoctorRouterIDLookupFailed reports that the ExaBGP wrapper could not
+// query or parse `show bgp peer | session-facts` to resolve IPv4 `next-hop self`
+// router-IDs for IPv6 neighbors.
+const codeDoctorRouterIDLookupFailed = "doctor-exabgp-router-id-lookup-failed"
+
 // Operator inspection commands listed beside every bridgerun doctor code.
 const (
 	exampleShowDoctor   = "ze show doctor"
@@ -65,6 +70,20 @@ var exitDispositionFailedCodeMeta = diagnostic.CodeMeta{
 	},
 }
 
+var routerIDLookupFailedCodeMeta = diagnostic.CodeMeta{
+	Code:  codeDoctorRouterIDLookupFailed,
+	Title: "ExaBGP wrapper failed to resolve peer router-IDs for next-hop self",
+	Description: "The ExaBGP wrapper could not query or parse `show bgp peer | session-facts` " +
+		"while resolving IPv4 `next-hop self` announcements for IPv6 neighbors, so `next-hop self` " +
+		"was passed through unchanged. Verify that the endpoint's bus send filter permits " +
+		"`cli:show bgp peer` and that the BGP daemon is responding to session-facts queries.",
+	Examples: []string{
+		exampleShowDoctor,
+		exampleShowWarnings,
+		"ze show diagnostic " + codeDoctorRouterIDLookupFailed,
+	},
+}
+
 func init() {
 	if err := diagnostic.Register(invalidBase64UpdateCodeMeta); err != nil {
 		panic("BUG: bridgerun: register invalid-base64-update diagnostic code: " + err.Error())
@@ -83,5 +102,11 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorExitDispositionFailed}); err != nil {
 		panic("BUG: bridgerun: register exit-disposition-failed event code: " + err.Error())
+	}
+	if err := diagnostic.Register(routerIDLookupFailedCodeMeta); err != nil {
+		panic("BUG: bridgerun: register router-id-lookup-failed diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRouterIDLookupFailed}); err != nil {
+		panic("BUG: bridgerun: register router-id-lookup-failed event code: " + err.Error())
 	}
 }

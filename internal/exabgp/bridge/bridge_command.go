@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
@@ -139,6 +140,13 @@ type Command struct {
 	// Held says the route given to Watchdog starts withdrawn (ExaBGP's
 	// `withdraw` flag). It means nothing without Watchdog.
 	Held bool
+	// Selector overrides Translation.Selector for this command when non-empty.
+	// A single script line that splits across peers with different next hops
+	// (such as an IPv4 `next-hop self` announce reaching both IPv4 and IPv6
+	// neighbors) places each partition's selector on its Command so netting,
+	// flushing, watchdog hand-off, and failure attribution address each
+	// partition separately while AnswerBatch emits one answer for the line.
+	Selector string
 }
 
 // RouteKey names the routes one command carries.
@@ -346,6 +354,17 @@ type Translator struct {
 	// OwnEndpointName is this wrapper's bus endpoint name, used as the fallback
 	// mapping for its own process name when APIEndpoints is not populated.
 	OwnEndpointName string
+	// PeerRouterIDs maps a remote peer's IP address to its local IPv4 BGP
+	// router-id. When an IPv4 announcement carries `next-hop self` for an IPv6
+	// neighbor present in this map, the bridge replaces `self` with that
+	// router-id so Ze sends a traditional IPv4 NEXT_HOP (matching ExaBGP's
+	// Session.ip_self / Neighbor.ip_self).
+	PeerRouterIDs map[netip.Addr]netip.Addr
+	// WildcardPeers is the ordered list of remote peer addresses used to expand
+	// an unscoped wildcard (`*`) selector when an IPv4 announcement carries
+	// `next-hop self` and at least one peer is IPv6 with an entry in
+	// PeerRouterIDs.
+	WildcardPeers []string
 }
 
 // SetAPIEndpointMap installs a copy of endpoints as the ExaBGP process-name to
@@ -690,35 +709,155 @@ func (t Translator) convertRoute(selector, rest string) ([]Command, bool, error)
 			verb = nlriDel
 			body = strings.TrimSpace(rest[len(withdrawVerb):])
 		}
-		if commands, matched, err := convertAttributesForm(selector, rest, verb); matched {
+		if commands, matched, err := t.convertAttributesForm(selector, rest, verb); matched {
 			return commands, true, err
 		}
 		// ExaBGP writes a flowspec route with no family word, `flow route
 		// ...`, as well as the family-qualified `ipv4 flow ...` that
 		// convertFamilyRoute reads below.
-		if command, matched, err := convertFlowRoute(selector, flowFamilyDefault, verb, body); matched {
+		if commands, matched, err := t.convertFlowRouteCommands(selector, flowFamilyDefault, verb, body); matched {
 			if err != nil {
 				return nil, true, err
 			}
-			return []Command{command}, true, nil
+			return commands, true, nil
 		}
 	}
 
 	if strings.HasPrefix(restLower, announceRoute) {
-		command, err := convertAnnounce(selector, rest[len(announceRoute):])
+		command, err := t.convertAnnounce(selector, rest[len(announceRoute):])
 		return command, true, err
 	}
 	if strings.HasPrefix(restLower, withdrawRoute) {
-		command, err := convertWithdraw(selector, rest[len(withdrawRoute):])
+		command, err := t.convertWithdraw(selector, rest[len(withdrawRoute):])
 		return command, true, err
 	}
 	if strings.HasPrefix(restLower, announceVerb) {
-		return convertAnnounceFamily(selector, rest[len(announceVerb):])
+		return t.convertAnnounceFamily(selector, rest[len(announceVerb):])
 	}
 	if strings.HasPrefix(restLower, withdrawVerb) {
-		return convertWithdrawFamily(selector, rest[len(withdrawVerb):])
+		return t.convertWithdrawFamily(selector, rest[len(withdrawVerb):])
 	}
 	return nil, false, nil
+}
+
+// nextHopSelfWord is the keyword a script writes for `next-hop self`.
+const nextHopSelfWord = "self"
+
+// nhopAttrPrefix is the update-text prefix written for an explicit next hop.
+const nhopAttrPrefix = "nhop "
+
+// nextHopPartition is one target peer group when an IPv4 `next-hop self`
+// announcement splits across peers with different effective next hops.
+type nextHopPartition struct {
+	selector string
+	nextHop  string // empty keeps `self`; non-empty is the IPv4 router-id
+}
+
+// isIPv4Family reports whether family is an IPv4 address family (`ipv4/*`).
+func isIPv4Family(family string) bool {
+	return strings.HasPrefix(family, bridgeAFIv4+"/")
+}
+
+// partitionIPv4NextHopSelf splits selector into deterministic peer groups when
+// at least one target is an IPv6 peer with a valid IPv4 router-id in
+// t.PeerRouterIDs. It returns nil when no target needs rewriting, leaving the
+// original selector (including `*`) untouched.
+func (t Translator) partitionIPv4NextHopSelf(selector string) []nextHopPartition {
+	if len(t.PeerRouterIDs) == 0 {
+		return nil
+	}
+	var targets []string
+	if selector == bridgeEveryPeer {
+		if len(t.WildcardPeers) == 0 {
+			return nil
+		}
+		targets = t.WildcardPeers
+	} else {
+		targets = strings.Split(selector, ",")
+	}
+
+	hasOverride := false
+	for _, target := range targets {
+		if _, ok := t.ipv6PeerRouterID(target); ok {
+			hasOverride = true
+			break
+		}
+	}
+	if !hasOverride {
+		return nil
+	}
+
+	type group struct {
+		nextHop string
+		peers   []string
+	}
+	groups := make([]group, 0, 2)
+	indexByNH := make(map[string]int, 2)
+	for _, target := range targets {
+		nh := ""
+		if rid, ok := t.ipv6PeerRouterID(target); ok {
+			nh = rid.String()
+		}
+		idx, exists := indexByNH[nh]
+		if !exists {
+			idx = len(groups)
+			indexByNH[nh] = idx
+			groups = append(groups, group{nextHop: nh})
+		}
+		groups[idx].peers = append(groups[idx].peers, target)
+	}
+
+	partitions := make([]nextHopPartition, 0, len(groups))
+	for _, g := range groups {
+		partitions = append(partitions, nextHopPartition{
+			selector: selectorForAddresses(g.peers),
+			nextHop:  g.nextHop,
+		})
+	}
+	return partitions
+}
+
+// ipv6PeerRouterID returns the local IPv4 router-id for an IPv6 peer address
+// when present and valid in t.PeerRouterIDs.
+func (t Translator) ipv6PeerRouterID(peer string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(peer)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	if !addr.Is6() {
+		return netip.Addr{}, false
+	}
+	rid, ok := t.PeerRouterIDs[addr]
+	if !ok {
+		return netip.Addr{}, false
+	}
+	if !rid.IsValid() {
+		return netip.Addr{}, false
+	}
+	if !rid.Is4() {
+		return netip.Addr{}, false
+	}
+	return rid, true
+}
+
+// routeCommands renders route commands for selector, partitioning IPv4
+// announcements carrying `next-hop self` when any target is an IPv6 peer with
+// a local IPv4 router-id in t.PeerRouterIDs.
+func (t Translator) routeCommands(selector, family, verb string, attrs routeAttributes, nlriTokens []string, perNLRI bool) []Command {
+	if verb == nlriAdd && isIPv4Family(family) && attrs.hasNextHopSelf() {
+		if partitions := t.partitionIPv4NextHopSelf(selector); len(partitions) > 0 {
+			commands := make([]Command, 0, len(partitions))
+			for _, part := range partitions {
+				partCmds := oneCommandPerNLRI(part.selector, family, verb, attrs.withNextHop(part.nextHop), nlriTokens, perNLRI)
+				for i := range partCmds {
+					partCmds[i].Selector = part.selector
+				}
+				commands = append(commands, partCmds...)
+			}
+			return commands
+		}
+	}
+	return oneCommandPerNLRI(selector, family, verb, attrs, nlriTokens, perNLRI)
 }
 
 // buildRouteCommand renders one ze update-text command from a family, an NLRI
@@ -728,7 +867,7 @@ func (t Translator) convertRoute(selector, rest string) ([]Command, bool, error)
 // -- `announce route <prefix>` and `announce <afi> <safi> <nlri>` -- cannot
 // disagree about which attributes they carry, which is exactly what they did
 // until 2026-09-05 (bridge_attribute.go).
-func buildRouteCommand(selector, family, verb, body string) ([]Command, error) {
+func (t Translator) buildRouteCommand(selector, family, verb, body string) ([]Command, error) {
 	nlriTokens, attrTokens := splitRouteBodyForFamily(family, strings.Fields(strings.TrimSpace(body)))
 	nlriTokens = shapePluginNLRI(family, nlriTokens)
 	nlriTokens, err := defaultPrefixLengths(family, nlriTokens)
@@ -752,7 +891,7 @@ func buildRouteCommand(selector, family, verb, body string) ([]Command, error) {
 	}
 	warnRouteLine(attrs)
 
-	return oneCommandPerNLRI(selector, family, verb, attrs, nlriTokens, false), nil
+	return t.routeCommands(selector, family, verb, attrs, nlriTokens, false), nil
 }
 
 // oneCommandPerNLRI renders the ze commands for one ExaBGP route line.
@@ -834,15 +973,15 @@ const flowFamilyDefault = "ipv4/" + bridgeFlowSAFI
 // convertAnnounceFamily translates an ExaBGP announce that states its family,
 // which is every announce apart from a plain `announce route`. It reports false
 // when the text after the verb states no family the bridge reads.
-func convertAnnounceFamily(selector, rest string) ([]Command, bool, error) {
-	return convertFamilyRoute(selector, rest, nlriAdd)
+func (t Translator) convertAnnounceFamily(selector, rest string) ([]Command, bool, error) {
+	return t.convertFamilyRoute(selector, rest, nlriAdd)
 }
 
 // convertWithdrawFamily translates an ExaBGP withdraw that states its family,
 // which is every withdraw apart from a plain `withdraw route`. It reports false
 // when the text after the verb states no family the bridge reads.
-func convertWithdrawFamily(selector, rest string) ([]Command, bool, error) {
-	return convertFamilyRoute(selector, rest, nlriDel)
+func (t Translator) convertWithdrawFamily(selector, rest string) ([]Command, bool, error) {
+	return t.convertFamilyRoute(selector, rest, nlriDel)
 }
 
 // convertFamilyRoute translates a route whose line states its own family.
@@ -852,7 +991,7 @@ func convertWithdrawFamily(selector, rest string) ([]Command, bool, error) {
 // had diverged: the announce read four attribute keywords and the withdraw read
 // none, because the withdraw took `strings.Fields(routeStr)[0]` as the whole
 // route and discarded everything after it.
-func convertFamilyRoute(selector, rest, verb string) ([]Command, bool, error) {
+func (t Translator) convertFamilyRoute(selector, rest, verb string) ([]Command, bool, error) {
 	rest = strings.TrimSpace(rest)
 
 	// RFC 4761 Section 3.2.2: ExaBGP's `vpls` route (bridge_vpls.go).
@@ -869,11 +1008,11 @@ func convertFamilyRoute(selector, rest, verb string) ([]Command, bool, error) {
 			}
 			return []Command{command}, true, nil
 		}
-		command, err := convertAnnounceSRPolicy(selector, afi, match[2])
+		commands, err := t.convertAnnounceSRPolicy(selector, afi, match[2])
 		if err != nil {
 			return nil, true, err
 		}
-		return []Command{command}, true, nil
+		return commands, true, nil
 	}
 
 	match := bridgeFamilyRE.FindStringSubmatch(rest)
@@ -888,26 +1027,26 @@ func convertFamilyRoute(selector, rest, verb string) ([]Command, bool, error) {
 	var tb textbuf.Buffer
 	fam := tb.Str(afi).Byte('/').Str(safi).String()
 	if safi == bridgeFlowSAFI || safi == bridgeFlowVPNSAFI {
-		command, err := convertFlowSpec(selector, fam, routeStr, verb)
+		commands, err := t.convertFlowSpec(selector, fam, routeStr, verb)
 		if err != nil {
 			return nil, true, err
 		}
-		return []Command{command}, true, nil
+		return commands, true, nil
 	}
 
-	command, err := buildRouteCommand(selector, fam, verb, routeStr)
+	command, err := t.buildRouteCommand(selector, fam, verb, routeStr)
 	return command, true, err
 }
 
 // convertAnnounce translates `announce route <prefix> ...`, the ExaBGP spelling
 // that states no family and takes it from the prefix.
-func convertAnnounce(selector, routeStr string) ([]Command, error) {
-	return buildRouteCommand(selector, familyOfRoute(routeStr), nlriAdd, routeStr)
+func (t Translator) convertAnnounce(selector, routeStr string) ([]Command, error) {
+	return t.buildRouteCommand(selector, familyOfRoute(routeStr), nlriAdd, routeStr)
 }
 
 // convertWithdraw translates `withdraw route <prefix> ...`.
-func convertWithdraw(selector, routeStr string) ([]Command, error) {
-	return buildRouteCommand(selector, familyOfRoute(routeStr), nlriDel, routeStr)
+func (t Translator) convertWithdraw(selector, routeStr string) ([]Command, error) {
+	return t.buildRouteCommand(selector, familyOfRoute(routeStr), nlriDel, routeStr)
 }
 
 // familyOfRoute reads the family out of the prefix a family-less ExaBGP route
@@ -982,7 +1121,7 @@ func prefixSAFI(prefix string) string {
 //
 // It reports an extended-community item ExaBGP refuses
 // (CheckExtendedCommunityList), so the route is not sent.
-func convertAnnounceSRPolicy(selector, afi, rest string) (Command, error) {
+func (t Translator) convertAnnounceSRPolicy(selector, afi, rest string) ([]Command, error) {
 	rest = strings.TrimSpace(rest)
 	parts := strings.Fields(rest)
 
@@ -999,7 +1138,7 @@ func convertAnnounceSRPolicy(selector, afi, rest string) (Command, error) {
 			value, next := collectBridgeAttrValue(parts, i+1)
 			if key == bridgeAttrExtCommunity {
 				if err := CheckExtendedCommunityList(value); err != nil {
-					return Command{}, err
+					return nil, err
 				}
 			}
 			attrs = append(attrs, key+" "+value)
@@ -1024,6 +1163,27 @@ func convertAnnounceSRPolicy(selector, afi, rest string) (Command, error) {
 		}
 	}
 
+	if afi == bridgeAFIv4 && strings.EqualFold(nhop, nextHopSelfWord) {
+		if partitions := t.partitionIPv4NextHopSelf(selector); len(partitions) > 0 {
+			commands := make([]Command, 0, len(partitions))
+			for _, part := range partitions {
+				partNH := nhop
+				if part.nextHop != "" {
+					partNH = part.nextHop
+				}
+				cmd := buildAnnounceSRPolicyCommand(part.selector, afi, partNH, distinguisher, color, endpoint, attrs, extra)
+				cmd.Selector = part.selector
+				commands = append(commands, cmd)
+			}
+			return commands, nil
+		}
+	}
+	return []Command{buildAnnounceSRPolicyCommand(selector, afi, nhop, distinguisher, color, endpoint, attrs, extra)}, nil
+}
+
+// buildAnnounceSRPolicyCommand renders one SR-Policy announce command and its
+// withdrawal for selector.
+func buildAnnounceSRPolicyCommand(selector, afi, nhop, distinguisher, color, endpoint string, attrs, extra []string) Command {
 	var tb textbuf.Buffer
 	tb.Str("send bgp ").Str(selector).Str(" update text")
 	if nhop != "" {
@@ -1051,7 +1211,7 @@ func convertAnnounceSRPolicy(selector, afi, rest string) (Command, error) {
 		Text:       tb.String(),
 		Key:        srPolicyKey(afi, distinguisher, color, endpoint, false),
 		Withdrawal: withdrawal.String(),
-	}, nil
+	}
 }
 
 // srPolicyKey names one SR-Policy candidate path, stated where the command is
@@ -1158,11 +1318,52 @@ const (
 // carries it on (api-broken-flow.ci).
 //
 // It reports an attribute ExaBGP itself refuses, so the route is not sent.
-func convertFlowSpec(selector, family, routeStr, verb string) (Command, error) {
+func (t Translator) convertFlowSpec(selector, family, routeStr, verb string) ([]Command, error) {
 	fam, attrs, rd, nlri, err := parseFlowSpecBridgeRoute(family, routeStr)
 	if err != nil {
-		return Command{}, err
+		return nil, err
 	}
+	if verb == nlriAdd && isIPv4Family(fam) && flowSpecAttrsHaveNextHopSelf(attrs) {
+		if partitions := t.partitionIPv4NextHopSelf(selector); len(partitions) > 0 {
+			commands := make([]Command, 0, len(partitions))
+			for _, part := range partitions {
+				partAttrs := replaceFlowSpecNextHop(attrs, part.nextHop)
+				cmd := buildFlowSpecCommand(part.selector, fam, partAttrs, rd, nlri, verb)
+				cmd.Selector = part.selector
+				commands = append(commands, cmd)
+			}
+			return commands, nil
+		}
+	}
+	return []Command{buildFlowSpecCommand(selector, fam, attrs, rd, nlri, verb)}, nil
+}
+
+func flowSpecAttrsHaveNextHopSelf(attrs []string) bool {
+	for _, attr := range attrs {
+		if val, ok := strings.CutPrefix(attr, nhopAttrPrefix); ok {
+			if strings.EqualFold(val, nextHopSelfWord) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func replaceFlowSpecNextHop(attrs []string, nextHop string) []string {
+	if nextHop == "" {
+		return attrs
+	}
+	out := slices.Clone(attrs)
+	for i, attr := range out {
+		if _, ok := strings.CutPrefix(attr, nhopAttrPrefix); ok {
+			out[i] = nhopAttrPrefix + nextHop
+			break
+		}
+	}
+	return out
+}
+
+func buildFlowSpecCommand(selector, fam string, attrs []string, rd, nlri, verb string) Command {
 	cmdParts := make([]string, 1, len(attrs)+2)
 	cmdParts[0] = "send bgp " + selector + " update text"
 	cmdParts = append(cmdParts, attrs...)
@@ -1209,7 +1410,7 @@ func convertFlowSpec(selector, family, routeStr, verb string) (Command, error) {
 		delParts = append(delParts, delNLRI.String())
 		command.Withdrawal = textbuf.Join(delParts, " ")
 	}
-	return command, nil
+	return command
 }
 
 // parseFlowSpecBridgeRoute splits a family-form flow route into its family, its
@@ -1231,7 +1432,7 @@ func parseFlowSpecBridgeRoute(family, routeStr string) (string, []string, string
 		switch key {
 		case bridgeAttrNextHop:
 			if i+1 < len(parts) {
-				attrs = append(attrs, "nhop "+familyNextHop(fam, parts[i+1]))
+				attrs = append(attrs, nhopAttrPrefix+familyNextHop(fam, parts[i+1]))
 				i += 2
 			} else {
 				i++

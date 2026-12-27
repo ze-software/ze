@@ -187,7 +187,9 @@ func (s ScriptLines) dispatch(ctx context.Context, r LineRunner, batch []BatchLi
 		if err != nil {
 			s.Log.Warn("exabgp-bridge dispatch failed", "script", s.Name, "error", err, "cmd", text)
 			for _, part := range set.parts {
-				answers[part.Line] = BatchAnswer{Failed: true, Error: err.Error()}
+				if !answers[part.Line].Failed {
+					answers[part.Line] = BatchAnswer{Failed: true, Error: err.Error()}
+				}
 			}
 			continue
 		}
@@ -216,7 +218,7 @@ func (s ScriptLines) setText(batch []BatchLine, set *dispatchSet) (string, error
 	if part.Command.Watchdog == "" {
 		return set.text(), nil
 	}
-	return watchdogGiveCommand(s.Name, batch[part.Line].Translation.Selector, part.Command)
+	return watchdogGiveCommand(s.Name, dispatchSelector(batch[part.Line], part.Command), part.Command)
 }
 
 // failSelectorLines records err against every route line of the run that
@@ -227,7 +229,7 @@ func failSelectorLines(batch []BatchLine, netted []BatchDispatch, answers []Batc
 		if !line.Translation.Route {
 			continue
 		}
-		if line.Translation.Selector != selector {
+		if dispatchSelector(line, dispatch.Command) != selector {
 			continue
 		}
 		if answers[dispatch.Line].Failed {

@@ -83,28 +83,68 @@ var (
 // prefix in a bare `source` or `destination` makes it an IPv6 route. ExaBGP
 // reads the AFI off the prefix the same way, because `flow route` states none
 // (src/exabgp/configuration/flow/parser.py, source and destination).
-func convertFlowRoute(selector, family, verb, body string) (Command, bool, error) {
+func parseFlowRoute(family, verb, body string) (flowRoute, bool, error) {
 	tokens, ok := flowRouteBody(body)
 	if !ok {
-		return Command{}, false, nil
+		return flowRoute{}, false, nil
 	}
 
 	if verb != flowVerbAdd && verb != flowVerbDel {
-		return Command{}, true, fmt.Errorf("exabgp flow route: verb %q is neither %q nor %q", verb, flowVerbAdd, flowVerbDel)
+		return flowRoute{}, true, fmt.Errorf("exabgp flow route: verb %q is neither %q nor %q", verb, flowVerbAdd, flowVerbDel)
 	}
 	if !flowRouteFamily(family) {
-		return Command{}, true, fmt.Errorf("exabgp flow route: %q is not a flowspec family", family)
+		return flowRoute{}, true, fmt.Errorf("exabgp flow route: %q is not a flowspec family", family)
 	}
 
 	route := flowRoute{family: family}
 	if err := route.read(tokens); err != nil {
-		return Command{}, true, err
+		return flowRoute{}, true, err
 	}
 	// RFC 8955 Section 4.2
 	if err := flowRouteMatchable(body, route.family, route.types); err != nil {
+		return flowRoute{}, true, err
+	}
+	return route, true, nil
+}
+
+func convertFlowRoute(selector, family, verb, body string) (Command, bool, error) {
+	route, ok, err := parseFlowRoute(family, verb, body)
+	if !ok {
+		return Command{}, false, nil
+	}
+	if err != nil {
 		return Command{}, true, err
 	}
 	return route.command(selector, verb), true, nil
+}
+
+// convertFlowRouteCommands translates one ExaBGP `flow route ...` body and
+// partitions IPv4 announcements carrying `next-hop self` across IPv6 peers
+// that carry a local IPv4 router-id in t.PeerRouterIDs.
+func (t Translator) convertFlowRouteCommands(selector, family, verb, body string) ([]Command, bool, error) {
+	route, ok, err := parseFlowRoute(family, verb, body)
+	if !ok {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	if verb == flowVerbAdd && isIPv4Family(route.family) && strings.EqualFold(route.nhop, nextHopSelfWord) {
+		if partitions := t.partitionIPv4NextHopSelf(selector); len(partitions) > 0 {
+			commands := make([]Command, 0, len(partitions))
+			for _, part := range partitions {
+				partRoute := route
+				if part.nextHop != "" {
+					partRoute.nhop = part.nextHop
+				}
+				cmd := partRoute.command(part.selector, verb)
+				cmd.Selector = part.selector
+				commands = append(commands, cmd)
+			}
+			return commands, true, nil
+		}
+	}
+	return []Command{route.command(selector, verb)}, true, nil
 }
 
 // flowRouteMatchable answers flowspec.ErrFlowSpecUnmatchable, naming the route

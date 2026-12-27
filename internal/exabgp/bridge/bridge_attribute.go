@@ -243,6 +243,39 @@ func (a routeAttributes) nextHopIPv6() bool {
 // next-hop, read from the table rather than restated.
 func (a routeAttributes) nextHopKeyword() string { return bridgeRouteAttrs[bridgeAttrNextHop].Ze }
 
+// hasNextHopSelf reports whether the parsed attributes carry `nhop self`
+// (case-insensitive).
+func (a routeAttributes) hasNextHopSelf() bool {
+	keyword := a.nextHopKeyword()
+	if !a.Has(keyword) {
+		return false
+	}
+	for i := 0; i+1 < len(a.Tokens); i++ {
+		if a.Tokens[i] == keyword {
+			return strings.EqualFold(a.Tokens[i+1], nextHopSelfWord)
+		}
+	}
+	return false
+}
+
+// withNextHop returns a copy of a with its `nhop` token value replaced by
+// nextHop, without mutating the original Tokens slice.
+func (a routeAttributes) withNextHop(nextHop string) routeAttributes {
+	if nextHop == "" {
+		return a
+	}
+	keyword := a.nextHopKeyword()
+	copied := slices.Clone(a.Tokens)
+	for i := 0; i+1 < len(copied); i++ {
+		if copied[i] == keyword {
+			copied[i+1] = nextHop
+			break
+		}
+	}
+	a.Tokens = copied
+	return a
+}
+
 // Has reports whether the ze keyword was written. It reads the ze spelling
 // rather than the ExaBGP one, so `rd` answers for `route-distinguisher` too.
 func (a routeAttributes) Has(zeKeyword string) bool { return a.written[zeKeyword] }
@@ -471,11 +504,13 @@ var bridgeMappedNextHopFamilies = map[string]bool{
 
 // familyNextHop answers the next-hop of a route of the family as ExaBGP sends
 // it: an IPv4 address on a bridgeMappedNextHopFamilies route is mapped into
-// IPv6. Every other value, `self` included, is answered as written: `self`
-// resolves against the session, and the engine refuses an IPv4 session's
-// address for an IPv6 route (resolveNextHop), as ExaBGP answers the script
-// "the route (ipv6) does not have the same family as the BGP tcp session"
-// (Session.ip_self, bgp/neighbor/session.py at f9bfb853b).
+// IPv6. Every other value, `self` included, is answered as written here:
+// IPv4 announcements carrying `self` for IPv6 peers are later partitioned into
+// each peer's IPv4 router-id (Translator.partitionIPv4NextHopSelf), while
+// `self` on an IPv6 route passes through so the engine refuses an IPv4
+// session's address for an IPv6 route (resolveNextHop), matching ExaBGP
+// ("the route (ipv6) does not have the same family as the BGP tcp session",
+// Session.ip_self, bgp/neighbor/session.py at f9bfb853b).
 func familyNextHop(family, value string) string {
 	if !bridgeMappedNextHopFamilies[family] {
 		return value

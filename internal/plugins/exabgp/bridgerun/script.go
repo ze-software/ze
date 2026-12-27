@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -54,12 +55,17 @@ type script struct {
 	log   *slog.Logger
 	forms FormSpecs
 
-	// filterMu guards translator, negScope, and negPeers across concurrent
+	// filterMu guards translator, negScope, negPeers, peerRouterIDs,
+	// wildcardPeers, routerIDsLoaded, and filterGen across concurrent
 	// ApplyFilter, Broadcast, and batch calls.
-	filterMu   sync.RWMutex
-	translator bridge.Translator
-	negScope   negotiatedScope
-	negPeers   map[netip.Addr]bool
+	filterMu        sync.RWMutex
+	translator      bridge.Translator
+	negScope        negotiatedScope
+	negPeers        map[netip.Addr]bool
+	peerRouterIDs   map[netip.Addr]netip.Addr
+	wildcardPeers   []string
+	routerIDsLoaded bool
+	filterGen       uint64
 
 	// api is the API version this script is held to and the format its events
 	// are written in (bridge.ScriptVersion).
@@ -115,13 +121,18 @@ func newScript(log *slog.Logger, translator bridge.Translator, setting *atomic.U
 }
 
 // setFilter updates the script's send scope and negotiated-block grant set
-// atomically under filterMu.
+// atomically under filterMu, invalidating cached peer router-IDs so the next
+// `next-hop self` batch refreshes against the updated bus scope.
 func (s *script) setFilter(peers []string, noPeers bool, negScope negotiatedScope, negPeers map[netip.Addr]bool) {
 	s.filterMu.Lock()
 	s.translator.Peers = slices.Clone(peers)
 	s.translator.NoPeers = noPeers
 	s.negScope = negScope
 	s.negPeers = negPeers
+	s.peerRouterIDs = nil
+	s.wildcardPeers = nil
+	s.routerIDsLoaded = false
+	s.filterGen++
 	s.filterMu.Unlock()
 }
 
@@ -168,8 +179,199 @@ func (s *script) bindExitDisposition(ctx context.Context, d Dispatcher) {
 func (s *script) snapshotTranslator() bridge.Translator {
 	s.filterMu.RLock()
 	tr := s.translator
+	if len(s.peerRouterIDs) > 0 {
+		tr.PeerRouterIDs = maps.Clone(s.peerRouterIDs)
+	}
+	if len(s.wildcardPeers) > 0 {
+		tr.WildcardPeers = slices.Clone(s.wildcardPeers)
+	}
 	s.filterMu.RUnlock()
 	return tr
+}
+
+// invalidateRouterIDs clears cached peer router-IDs and wildcard peer lists
+// after a neighbor create or delete so the next `next-hop self` batch sees the
+// updated peer set.
+func (s *script) invalidateRouterIDs() {
+	s.filterMu.Lock()
+	s.peerRouterIDs = nil
+	s.wildcardPeers = nil
+	s.routerIDsLoaded = false
+	s.filterGen++
+	s.filterMu.Unlock()
+}
+
+// ensurePeerRouterIDs lazily populates cached per-peer IPv4 router-IDs and
+// wildcard peers from `show bgp peer | session-facts` when a batch uses
+// `next-hop self` and may reach an IPv6 peer whose router-ID is not yet cached.
+// Lookup errors are logged and never fail the batch so non-IPv6 paths and
+// callers without session-facts support stay unaffected.
+func (s *script) ensurePeerRouterIDs(ctx context.Context, d Dispatcher, lines []string) {
+	need, gen := s.needsRouterIDLookup(lines)
+	if !need {
+		return
+	}
+	cmd := bridge.ShowNeighborCommand(&bridge.ShowNeighborQuery{Mode: bridge.ShowNeighborModeSummary})
+	_, detail, err := d.DispatchCommand(ctx, cmd)
+	if err != nil {
+		s.log.Warn("exabgp-bridge: peer router-id lookup failed; IPv4 next-hop self will pass through unchanged",
+			"code", codeDoctorRouterIDLookupFailed, "script", s.name, "error", err, "cmd", cmd)
+		return
+	}
+	peers, err := bridge.ParseShowNeighborPeers(detail)
+	if err != nil {
+		s.log.Warn("exabgp-bridge: peer router-id lookup returned unreadable session facts; IPv4 next-hop self will pass through unchanged",
+			"code", codeDoctorRouterIDLookupFailed, "script", s.name, "error", err, "cmd", cmd)
+		return
+	}
+
+	routerIDs := make(map[netip.Addr]netip.Addr, len(peers))
+	wildcard := make([]string, 0, len(peers))
+	for i := range peers {
+		if !peers[i].Address.IsValid() {
+			continue
+		}
+		addrText := peers[i].Address.String()
+		if !slices.Contains(wildcard, addrText) {
+			wildcard = append(wildcard, addrText)
+		}
+		if peers[i].RouterID.IsValid() && peers[i].RouterID.Is4() {
+			routerIDs[peers[i].Address] = peers[i].RouterID
+		}
+	}
+
+	s.filterMu.Lock()
+	if s.filterGen == gen {
+		s.peerRouterIDs = routerIDs
+		s.wildcardPeers = wildcard
+		s.routerIDsLoaded = true
+	}
+	s.filterMu.Unlock()
+}
+
+// needsRouterIDLookup reports whether a `next-hop self` batch needs a fresh
+// `show bgp peer | session-facts` query together with the filterGen snapshot.
+func (s *script) needsRouterIDLookup(lines []string) (bool, uint64) {
+	s.filterMu.RLock()
+	defer s.filterMu.RUnlock()
+
+	if s.translator.NoPeers {
+		return false, s.filterGen
+	}
+	if len(s.translator.Peers) == 0 {
+		if !s.routerIDsLoaded {
+			return true, s.filterGen
+		}
+		if len(s.wildcardPeers) == 0 {
+			return true, s.filterGen
+		}
+	} else {
+		for _, peer := range s.translator.Peers {
+			addr, err := netip.ParseAddr(peer)
+			if err != nil {
+				continue
+			}
+			if !addr.Is6() {
+				continue
+			}
+			if !s.routerIDsLoaded {
+				return true, s.filterGen
+			}
+			if !s.peerRouterIDs[addr].IsValid() {
+				return true, s.filterGen
+			}
+		}
+	}
+	for _, line := range lines {
+		if !lineHasNextHopSelf(line) {
+			continue
+		}
+		if lineHasUncachedIPv6Peer(line, s.peerRouterIDs) {
+			return true, s.filterGen
+		}
+	}
+	return false, s.filterGen
+}
+
+// batchHasNextHopSelf reports whether any line in lines contains both the
+// `next-hop` and `self` words (case-insensitive).
+func batchHasNextHopSelf(lines []string) bool {
+	return slices.ContainsFunc(lines, lineHasNextHopSelf)
+}
+
+func lineHasNextHopSelf(line string) bool {
+	hasNextHop := false
+	hasSelf := false
+	for word := range strings.FieldsSeq(line) {
+		trimmed := strings.Trim(word, ";{}")
+		if strings.EqualFold(trimmed, "next-hop") {
+			hasNextHop = true
+		}
+		if strings.EqualFold(trimmed, "self") {
+			hasSelf = true
+		}
+		if hasNextHop && hasSelf {
+			return true
+		}
+	}
+	return false
+}
+
+// lineHasUncachedIPv6Peer scans the peer-selector prefix of line (before
+// `announce` or `withdraw`) for an IPv6 remote peer address absent from cached.
+func lineHasUncachedIPv6Peer(line string, cached map[netip.Addr]netip.Addr) bool {
+	skipValue := false
+	for word := range strings.FieldsSeq(line) {
+		cleaned := strings.Trim(word, "[],")
+		if skipValue {
+			skipValue = false
+			continue
+		}
+		switch strings.ToLower(cleaned) {
+		case "announce", "withdraw":
+			return false
+		case "local-ip", "local-address", "router-id":
+			skipValue = true
+			continue
+		}
+		addr, err := netip.ParseAddr(cleaned)
+		if err != nil {
+			continue
+		}
+		if !addr.Is6() {
+			continue
+		}
+		if !cached[addr].IsValid() {
+			return true
+		}
+	}
+	return false
+}
+
+// batchMutatesNeighbors reports whether any line creates or deletes a neighbor
+// in either API 4 (`create|delete neighbor`) or API 6 (`peer create|delete`).
+func batchMutatesNeighbors(lines []string) bool {
+	return slices.ContainsFunc(lines, lineMutatesNeighbor)
+}
+
+func lineMutatesNeighbor(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return false
+	}
+	first := strings.ToLower(fields[0])
+	second := strings.ToLower(fields[1])
+	switch first {
+	case "create", "delete":
+		return second == "neighbor"
+	case "peer":
+		if second == "create" {
+			return true
+		}
+		return second == "delete"
+	default:
+		return false
+	}
 }
 
 // grantsNegotiated reports whether peer grants `bgp:negotiated` to this script.
@@ -324,6 +526,9 @@ func (s *script) read(ctx context.Context, d Dispatcher) {
 // batch translates, nets, dispatches, flushes, and answers the lines of one
 // read through bridge.ScriptLines.Batch.
 func (s *script) batch(ctx context.Context, d Dispatcher, lines []string) {
+	if batchHasNextHopSelf(lines) {
+		s.ensurePeerRouterIDs(ctx, d, lines)
+	}
 	bridge.ScriptLines{
 		Name:       s.name,
 		Log:        s.log,
@@ -332,6 +537,9 @@ func (s *script) batch(ctx context.Context, d Dispatcher, lines []string) {
 		Ack:        &s.ack,
 		Group:      &s.group,
 	}.Batch(ctx, scriptRunner{s: s, d: d}, s.writer(ctx), lines)
+	if batchMutatesNeighbors(lines) {
+		s.invalidateRouterIDs()
+	}
 }
 
 // scriptRunner is how bridgerun reaches ze for one script's batch.

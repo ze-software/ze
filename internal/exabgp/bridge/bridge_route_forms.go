@@ -122,7 +122,7 @@ func eorCommand(selector, family string) Command {
 // bare `label` makes it a labeled one.
 //
 // It reports false when the line is not this form.
-func convertAttributesForm(selector, rest, verb string) ([]Command, bool, error) {
+func (t Translator) convertAttributesForm(selector, rest, verb string) ([]Command, bool, error) {
 	fields := strings.Fields(strings.TrimSpace(rest))
 	if len(fields) < 2 {
 		return nil, false, nil
@@ -178,7 +178,7 @@ func convertAttributesForm(selector, rest, verb string) ([]Command, bool, error)
 		}
 	}
 	warnRouteLine(attrs)
-	return oneCommandPerNLRI(selector, family, verb, attrs, prefixes, false), true, nil
+	return t.routeCommands(selector, family, verb, attrs, prefixes, false), true, nil
 }
 
 // familyForAttributes reads the family off an attribute set and the first

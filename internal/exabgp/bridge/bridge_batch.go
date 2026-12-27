@@ -271,6 +271,16 @@ type BatchDispatch struct {
 	Command Command
 }
 
+// dispatchSelector answers the peer selector for one dispatched command of
+// line: cmd.Selector when the command carries a per-partition selector, and
+// line.Translation.Selector otherwise.
+func dispatchSelector(line BatchLine, cmd Command) string {
+	if cmd.Selector != "" {
+		return cmd.Selector
+	}
+	return line.Translation.Selector
+}
+
 // Net cancels the commands one batch takes back, and orders what survives.
 //
 // Three rules, and each is ExaBGP's own.
@@ -326,12 +336,12 @@ func Net(lines []BatchLine) []BatchDispatch {
 		if !all[i].Command.WithdrawsAdjRIBOut {
 			continue
 		}
-		clearSelector := lines[all[i].Line].Translation.Selector
+		clearSelector := dispatchSelector(lines[all[i].Line], all[i].Command)
 		for earlier := range i {
 			if !all[earlier].Command.Key.Route() {
 				continue
 			}
-			if adjRIBOutClearCovers(clearSelector, lines[all[earlier].Line].Translation.Selector) {
+			if adjRIBOutClearCovers(clearSelector, dispatchSelector(lines[all[earlier].Line], all[earlier].Command)) {
 				canceled[earlier] = true
 			}
 		}
@@ -368,7 +378,7 @@ func netRun(netted []BatchDispatch, lines []BatchLine, run []BatchDispatch, canc
 			continue
 		}
 		id := key.identity(run[i].Command.Watchdog)
-		sel := lines[run[i].Line].Translation.Selector
+		sel := dispatchSelector(lines[run[i].Line], run[i].Command)
 		if !key.Withdraw {
 			announced[id] = append(announced[id], i)
 			continue
@@ -377,7 +387,7 @@ func netRun(netted []BatchDispatch, lines []BatchLine, run []BatchDispatch, canc
 		needsBarrier := false
 		remaining := announced[id][:0]
 		for _, earlier := range announced[id] {
-			earlierSel := lines[run[earlier].Line].Translation.Selector
+			earlierSel := dispatchSelector(lines[run[earlier].Line], run[earlier].Command)
 			if adjRIBOutClearCovers(sel, earlierSel) {
 				canceled[earlier] = true
 				continue
@@ -566,10 +576,11 @@ func BatchSelectors(lines []BatchLine, netted []BatchDispatch) []string {
 		if !line.Translation.Route {
 			continue
 		}
-		if slices.Contains(selectors, line.Translation.Selector) {
+		sel := dispatchSelector(line, dispatch.Command)
+		if slices.Contains(selectors, sel) {
 			continue
 		}
-		selectors = append(selectors, line.Translation.Selector)
+		selectors = append(selectors, sel)
 	}
 	return selectors
 }
