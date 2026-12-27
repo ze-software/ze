@@ -47,17 +47,17 @@ func TestReloadSkipsTheUnchangedSettingOfAGoneDevice(t *testing.T) {
 // `errs = append(errs, absent)` in applyConfigLayer turns both red.
 func TestReloadRefusesANewSettingTheKernelDoesNotHave(t *testing.T) {
 	for _, tt := range []struct {
-		name, key string
+		name, key, value string
 	}{
-		{name: "added", key: applyKeyBuffer},
-		{name: "changed", key: applyKeyCookies},
+		{name: "added", key: applyKeyBuffer, value: "4096"},
+		{name: "changed", key: applyKeyCookies, value: "0"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			applier, kernel := newTestApplier(t, settingsTree(bootSettings(), ""))
 			kernel.gone[tt.key] = true
 			after := bootSettings()
 			after[applyKeyBacklog] = "4096"
-			after[tt.key] = "0"
+			after[tt.key] = tt.value
 			err := reloadTo(t, applier, after)
 			require.ErrorContains(t, err, "the kernel does not have these configured sysctl keys: "+tt.key+"\n")
 			require.ErrorContains(t, err, "delete sysctl setting "+tt.key)
