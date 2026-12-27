@@ -172,3 +172,53 @@ func TestWireguardValidatorIsRegisteredAndReadsTheWholeTree(t *testing.T) {
 		t.Fatalf("ValidateCustomSections returned unexpected failures: %+v", failures)
 	}
 }
+
+// TestVerifyWireguardRefusesNonZeroFWMark checks AC-6: non-zero fwmark on
+// WireGuard under interface backend vpp is refused with an *opererr.Error,
+// whereas zero/absent fwmark, kernel backend, and inactive entries are accepted.
+//
+// VALIDATES: AC-6 -- non-zero fwmark refused on VPP backend.
+func TestVerifyWireguardRefusesNonZeroFWMark(t *testing.T) {
+	withMark := func(backend, fwmark string, inactiveEntry bool) *config.Tree {
+		tree := wireguardCandidateTree(backend, []string{"wg0"}, "true")
+		wg := tree.GetContainer("interface").GetList(wireguardNodeName)["wg0"]
+		if fwmark != "" {
+			wg.Set("fwmark", fwmark)
+		}
+		if inactiveEntry {
+			wg.SetInactive(true)
+		}
+		return tree
+	}
+
+	t.Run("vpp with non-zero fwmark refuses", func(t *testing.T) {
+		err := verifyWireguardFWMarkTree(withMark("vpp", "51820", false))
+		if err == nil {
+			t.Fatal("expected refusal for non-zero fwmark on VPP")
+		}
+		oe, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+		}
+		if !strings.Contains(oe.Problem(), "wg0") || !strings.Contains(oe.Problem(), "51820") {
+			t.Errorf("problem = %q, want wg0 and 51820 named", oe.Problem())
+		}
+		if oe.Why() != wireguardFWMarkWhy {
+			t.Errorf("why = %q, want %q", oe.Why(), wireguardFWMarkWhy)
+		}
+	})
+
+	for name, tree := range map[string]*config.Tree{
+		"vpp with absent fwmark":    withMark("vpp", "", false),
+		"vpp with zero fwmark":      withMark("vpp", "0", false),
+		"vpp with hex zero fwmark":  withMark("vpp", "0x0", false),
+		"vpp with inactive wg":      withMark("vpp", "51820", true),
+		"kernel with non-zero mark": withMark("kernel", "51820", false),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := verifyWireguardFWMarkTree(tree); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}

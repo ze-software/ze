@@ -50,30 +50,32 @@ const yangTrue = "true"
 
 // ifaceConfig is the parsed representation of the interface config section.
 type ifaceConfig struct {
-	Backend         string
-	DHCPAuto        bool // auto-discover first ethernet for DHCP
-	Ethernet        []ifaceEntry
-	Dummy           []ifaceEntry
-	Veth            []vethEntry
-	CrossConnect    []crossConnect
-	Bond            []bondEntry
-	Bridge          []bridgeEntry
-	Tunnel          []tunnelEntry
-	Wireguard       []wireguardEntry
-	XFRM            []xfrmEntry
-	PPPoEClient     []pppoeClientEntry
-	Loopback        *loopbackEntry
-	Instances       *networkinstance.Registry // the named network instances; nil holds none (instance_config.go)
-	VPPMainTableID  uint32                    // fib.vpp.table-id (0 when omitted); owned by fib-vpp
-	PolicyNames     []policyInterface         // the interfaces the policy routes name (running_config.go)
-	previousManaged map[string]bool           // runtime-only: names Ze managed before this apply
-	held            heldInterfaces            // runtime-only: the kernel before the commit of this config (adopted.go)
-	undone          bool                      // runtime-only: the commit of this config is being undone, so what held names stays
-	adopts          *adoption                 // runtime-only: what the commit of this config takes over (adoption.go)
-	returning       *adoption                 // runtime-only: what a start with this config gives back (adoption_store.go)
-	nameRefusal     *nameRefusal              // runtime-only: a refusal that waits for the verify of the operations (freed_names.go)
-	removals        *wholeDevices             // runtime-only: what the interfaces were before the commit deleted the first one (instance_operation.go)
-	backendRefusal  error                     // runtime-only: the same, for a commit that also changes the backend (backend_switch.go)
+	Backend            string
+	DHCPAuto           bool // auto-discover first ethernet for DHCP
+	Ethernet           []ifaceEntry
+	Dummy              []ifaceEntry
+	Veth               []vethEntry
+	CrossConnect       []crossConnect
+	Bond               []bondEntry
+	Bridge             []bridgeEntry
+	Tunnel             []tunnelEntry
+	Wireguard          []wireguardEntry
+	XFRM               []xfrmEntry
+	PPPoEClient        []pppoeClientEntry
+	Loopback           *loopbackEntry
+	Instances          *networkinstance.Registry // the named network instances; nil holds none (instance_config.go)
+	VPPMainTableID     uint32                    // fib.vpp.table-id (0 when omitted); owned by fib-vpp
+	VPPLCPHostMirrored bool                      // true when vpp omitted or lcp.enabled != false && lcp.netns == ""
+	FibKernelEnabled   bool                      // true when a non-empty fib/kernel section was delivered
+	PolicyNames        []policyInterface         // the interfaces the policy routes name (running_config.go)
+	previousManaged    map[string]bool           // runtime-only: names Ze managed before this apply
+	held               heldInterfaces            // runtime-only: the kernel before the commit of this config (adopted.go)
+	undone             bool                      // runtime-only: the commit of this config is being undone, so what held names stays
+	adopts             *adoption                 // runtime-only: what the commit of this config takes over (adoption.go)
+	returning          *adoption                 // runtime-only: what a start with this config gives back (adoption_store.go)
+	nameRefusal        *nameRefusal              // runtime-only: a refusal that waits for the verify of the operations (freed_names.go)
+	removals           *wholeDevices             // runtime-only: what the interfaces were before the commit deleted the first one (instance_operation.go)
+	backendRefusal     error                     // runtime-only: the same, for a commit that also changes the backend (backend_switch.go)
 }
 
 // osNameMap returns the logical-name -> os-name overrides for every ethernet
@@ -455,6 +457,14 @@ func parseResolvedIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, err
 	if err != nil {
 		return nil, err
 	}
+	cfg.VPPLCPHostMirrored, err = parseVPPLCPHostMirrored(sections)
+	if err != nil {
+		return nil, err
+	}
+	cfg.FibKernelEnabled, err = parseFibKernelEnabled(sections)
+	if err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 
@@ -506,6 +516,84 @@ func parseVPPMainTableID(sections []sdk.ConfigSection) (uint32, error) {
 		}
 	}
 	return 0, nil
+}
+
+// parseVPPLCPHostMirrored reports whether VPP LCP TAPs land in Ze's own host
+// network namespace (true when vpp is omitted, or when vpp.lcp.enabled != false
+// and vpp.lcp.netns is empty).
+func parseVPPLCPHostMirrored(sections []sdk.ConfigSection) (bool, error) {
+	for i := range sections {
+		if sections[i].Root != "vpp" {
+			continue
+		}
+		trimmed := strings.TrimSpace(sections[i].Data)
+		if trimmed == "" {
+			return true, nil
+		}
+		if trimmed == "{}" {
+			return true, nil
+		}
+		var outer map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &outer); err != nil {
+			return false, fmt.Errorf("vpp: %w", err)
+		}
+		inner := configvalue.Section("vpp", outer)
+		if inner == nil {
+			inner = outer
+		}
+		lcpSection := configvalue.Section("lcp", inner)
+		if lcpSection == nil {
+			return true, nil
+		}
+		if rawEnabled, ok := lcpSection["enabled"]; ok && rawEnabled != nil {
+			switch v := rawEnabled.(type) {
+			case bool:
+				if !v {
+					return false, nil
+				}
+			case string:
+				if strings.EqualFold(strings.TrimSpace(v), "false") {
+					return false, nil
+				}
+			}
+		}
+		if rawNetns, ok := lcpSection["netns"]; ok && rawNetns != nil {
+			if s, isStr := rawNetns.(string); isStr && strings.TrimSpace(s) != "" {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	return true, nil
+}
+
+// parseFibKernelEnabled reports whether a non-empty fib/kernel section was
+// delivered, meaning the Linux kernel FIB writer is configured alongside VPP.
+func parseFibKernelEnabled(sections []sdk.ConfigSection) (bool, error) {
+	for i := range sections {
+		if sections[i].Root != "fib/kernel" {
+			continue
+		}
+		trimmed := strings.TrimSpace(sections[i].Data)
+		if trimmed == "" {
+			return false, nil
+		}
+		if trimmed == "{}" {
+			return false, nil
+		}
+		var outer map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &outer); err != nil {
+			return false, fmt.Errorf("fib/kernel: %w", err)
+		}
+		if len(outer) == 0 {
+			return false, nil
+		}
+		if configvalue.Section("fib/kernel", outer) == nil {
+			return false, nil
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // policyLookupFromSections extracts the delivered policy section from one

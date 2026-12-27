@@ -251,13 +251,13 @@ func (b *vppBackendImpl) isTunnelOf(spec *iface.TunnelSpec, src, dst ip_types.Ad
 		if err != nil {
 			return false, fmt.Errorf("ifacevpp: tunnel %q: %w", spec.Name, err)
 		}
-		return kind == spec.Kind && sameAddress(tun.Src, src) && sameAddress(tun.Dst, dst), nil
+		return kind == spec.Kind && tun.OuterTableID == b.MainTableID() && sameAddress(tun.Src, src) && sameAddress(tun.Dst, dst), nil
 	case iface.TunnelKindIPIP:
 		tun, found, err := b.ipipTunnelAt(spec.Name, idx)
 		if err != nil {
 			return false, err
 		}
-		return found && sameAddress(tun.Src, src) && sameAddress(tun.Dst, dst), nil
+		return found && tun.TableID == b.MainTableID() && sameAddress(tun.Src, src) && sameAddress(tun.Dst, dst), nil
 	case iface.TunnelKindVxlan:
 		tun, found, err := b.vxlanTunnelAt(spec.Name, idx)
 		if err != nil {
@@ -270,7 +270,7 @@ func (b *vppBackendImpl) isTunnelOf(spec *iface.TunnelSpec, src, dst ip_types.Ad
 		if err != nil {
 			return false, err
 		}
-		return sameAddress(tun.SrcAddress, src) && sameAddress(tun.DstAddress, dst) && tun.Vni == spec.VNI && tun.DstPort == vxlanPort(spec) && tun.DecapNextIndex == decap, nil
+		return tun.EncapVrfID == b.MainTableID() && sameAddress(tun.SrcAddress, src) && sameAddress(tun.DstAddress, dst) && tun.Vni == spec.VNI && tun.DstPort == vxlanPort(spec) && tun.DecapNextIndex == decap, nil
 	case iface.TunnelKindUnknown, iface.TunnelKindIP6GRE, iface.TunnelKindIP6GRETap,
 		iface.TunnelKindSIT, iface.TunnelKindIP6Tnl, iface.TunnelKindIPIP6:
 		return false, fmt.Errorf("ifacevpp: tunnel %q: VPP makes no %s tunnel", spec.Name, spec.Kind)

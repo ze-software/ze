@@ -616,7 +616,7 @@ func applyBondReload(
 				return released, errs, deferred, true
 			}
 		case bondReloadVPPRecreate:
-			if errs, deferred, stopped = runBondVPPRecreateReload(e.Name, bondIndex, infos, prev, hadPrev, updateSpec, undoSpec, released, b, journal, record); stopped {
+			if errs, deferred, stopped = runBondVPPRecreateReload(cfg, previous, e.Name, bondIndex, infos, prev, hadPrev, updateSpec, undoSpec, released, b, journal, record); stopped {
 				return released, errs, deferred, true
 			}
 		case bondReloadNone:
@@ -663,6 +663,8 @@ func runBondVPPReattachReload(
 }
 
 func runBondVPPRecreateReload(
+	cfg *ifaceConfig,
+	previous *ifaceConfig,
 	bondName string,
 	bondIndex int,
 	infos []InterfaceInfo,
@@ -677,6 +679,10 @@ func runBondVPPRecreateReload(
 	if errs, deferred, stopped = runBondVPPReattachReload(bondName, bondIndex, infos, prev, hadPrev, released, b, journal, record); stopped {
 		return errs, deferred, true
 	}
+	undoCfg := previous
+	if undoCfg == nil {
+		undoCfg = cfg
+	}
 	if err := applyBackendStep(b, journal, func() error {
 		return b.DeleteInterface(bondName)
 	}, func() error {
@@ -686,7 +692,7 @@ func runBondVPPRecreateReload(
 		if err := b.CreateBond(undoSpec); err != nil {
 			return err
 		}
-		return remakeOwnedHostSide(b, bondName)
+		return remakeOwnedHostSide(undoCfg, b, bondName)
 	}); err != nil {
 		errs, deferred = record("bond "+bondName+" delete for recreate", err)
 		return errs, deferred, true
@@ -695,7 +701,7 @@ func runBondVPPRecreateReload(
 		if err := b.CreateBond(updateSpec); err != nil {
 			return err
 		}
-		return remakeOwnedHostSide(b, bondName)
+		return remakeOwnedHostSide(cfg, b, bondName)
 	}, func() error {
 		return b.DeleteInterface(bondName)
 	}); err != nil {

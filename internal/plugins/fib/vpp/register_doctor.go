@@ -28,6 +28,7 @@ func init() {
 		srv6FormerTableCodeMeta,
 		srv6FormerLocatorCodeMeta,
 		tableIDCodeMeta,
+		tableIDMissingCodeMeta,
 		routeRefusedCodeMeta,
 		routeFailedCodeMeta,
 		sourcePriorityCodeMeta,

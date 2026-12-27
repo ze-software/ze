@@ -211,7 +211,11 @@ steering of a prefix no message names stays. Once the sweep delay has passed,
 The runtime check `fib-vpp-table-id` reports the difference instead, as a warning
 under `doctor-fib-vpp-table-id-pending`, with a restart of Ze as the fix. It is
 silent while there is no writer, because the next one opens with the committed
-table.
+table. Before sweeping stale routes on a non-zero writer table, `sweepForTable`
+queries `ip_table_dump` via `hasIPTable`: if that table is absent (or `ip_table_dump`
+cannot be read), the sweep skips deleting and preserves tracked routes in `stale`,
+and `fib-vpp-table-id` surfaces `doctor-fib-vpp-table-missing` until VPP reports
+the table.
 
 <!-- source: internal/plugins/fib/vpp/doctor_table.go -- tableIDCheckDecl, tableIDDoctorFindings -->
 <!-- test: internal/plugins/fib/vpp/table_pending_test.go TestFibVPPDoctorReportsAPendingTable -->

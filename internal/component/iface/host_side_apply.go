@@ -9,7 +9,9 @@ package iface
 import (
 	"errors"
 	"fmt"
+	"slices"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -106,10 +108,13 @@ type hostSidePass struct {
 	cfg *ifaceConfig
 	b   Backend
 	// backend is b, or nil when it gives no Linux side.
-	backend HostSideBackend
-	journal *sdk.Journal
-	trees   []hostSideTree
-	barred  map[string]bool
+	backend         HostSideBackend
+	journal         *sdk.Journal
+	trees           []hostSideTree
+	barred          map[string]bool
+	treesBound      bool
+	previous        *ifaceConfig
+	previousDevices map[string]string
 	// sides is what each interface got that this pass asked for.
 	sides map[string]HostSideResult
 	// before are the interfaces of the config that ran, and nil when none did.
@@ -144,6 +149,7 @@ func openHostSides(cfg *ifaceConfig, b Backend, journal *sdk.Journal) (*hostSide
 // name is bound to.
 func (p *hostSidePass) bind(devices map[string]string) {
 	p.trees, p.barred = hostSideTrees(p.cfg, devices), hostSideBarred(p.cfg, devices)
+	p.treesBound = true
 }
 
 // own gives the dummy or the bond name its Linux side. It MUST run before the interface goes up.
@@ -165,6 +171,9 @@ func (p *hostSidePass) ensure(req HostSideRequest, vlans []hostSideVLAN) error {
 		var err error
 		change, err = giveHostSide(p.backend, req, vlans)
 		if err == nil {
+			if enslaveErr := p.enslaveHostSide(req, change.side); enslaveErr != nil {
+				return errors.Join(enslaveErr, change.undo(p.backend))
+			}
 			return nil
 		}
 		if isMissingAnswer(err) {
@@ -174,7 +183,8 @@ func (p *hostSidePass) ensure(req HostSideRequest, vlans []hostSideVLAN) error {
 		return errors.Join(err, change.undo(p.backend))
 	}, func() error {
 		p.remade = p.remade || len(change.lost) > 0
-		return change.undo(p.backend)
+		leaveErr := leaveMirroredHostSide(p.cfg, req, change.side)
+		return errors.Join(leaveErr, change.undo(p.backend))
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", req.Configured, err)
@@ -194,6 +204,7 @@ func (p *hostSidePass) release(previous *ifaceConfig, devices, previousDevices m
 	if p.backend == nil {
 		return nil
 	}
+	p.previous, p.previousDevices = previous, previousDevices
 	p.bind(devices)
 	earlier := hostSideTrees(previous, previousDevices)
 	if previous != nil {
@@ -283,6 +294,9 @@ func (p *hostSidePass) remove(tree *hostSideTree, vlan *hostSideVLAN) error {
 	}
 	removed := false
 	if err := applyBackendStep(p.b, p.journal, func() error {
+		if err := leaveRemovedHostSide(p.previous, p.cfg, req, p.sides); err != nil {
+			return err
+		}
 		var err error
 		removed, err = p.backend.RemoveHostSide(req.Interface)
 		removed = removed || isMissingAnswer(err)
@@ -292,7 +306,7 @@ func (p *hostSidePass) remove(tree *hostSideTree, vlan *hostSideVLAN) error {
 			return nil
 		}
 		p.remade = true
-		return remakeHostSideOf(p.backend, tree, vlan)
+		return remakeHostSideOf(p.cfg, p.backend, tree, vlan)
 	}); err != nil {
 		return fmt.Errorf("%s: %w", req.Configured, err)
 	}
@@ -305,6 +319,10 @@ func (p *hostSidePass) remove(tree *hostSideTree, vlan *hostSideVLAN) error {
 func (p *hostSidePass) give() error {
 	if p.backend == nil {
 		return nil
+	}
+	preInstances, _, _ := p.mirroredTargets()
+	if err := p.reconcileMirroredVRFs(p.previous, p.previousDevices); err != nil {
+		return err
 	}
 	for i := range p.trees {
 		tree := &p.trees[i]
@@ -332,6 +350,14 @@ func (p *hostSidePass) give() error {
 			// Asked for on a parent with none too: the backend then names the VLAN in
 			// the reason it gives ze doctor for the parent.
 			if err := p.ensure(req, nil); err != nil {
+				return err
+			}
+		}
+	}
+	if len(preInstances) > 0 {
+		postInstances, _, _ := p.mirroredTargets()
+		if len(postInstances) < len(preInstances) {
+			if err := p.reconcileMirroredVRFs(p.previous, p.previousDevices); err != nil {
 				return err
 			}
 		}
@@ -483,11 +509,11 @@ func remakeHostSide(cfg *ifaceConfig, devices map[string]string, name string, b 
 			continue
 		}
 		if tree.side.Interface == name {
-			return errors.Join(backend.PrepareHostSides(), remakeHostSideOf(backend, tree, nil))
+			return errors.Join(backend.PrepareHostSides(), remakeHostSideOf(cfg, backend, tree, nil))
 		}
 		for j := range tree.vlans {
 			if tree.vlans[j].side.Interface == name {
-				return errors.Join(backend.PrepareHostSides(), remakeHostSideOf(backend, tree, &tree.vlans[j]))
+				return errors.Join(backend.PrepareHostSides(), remakeHostSideOf(cfg, backend, tree, &tree.vlans[j]))
 			}
 		}
 	}
@@ -509,10 +535,13 @@ func finishRemadeHostSides(cfg *ifaceConfig, b Backend) error {
 
 // remakeHostSideOf makes the Linux side of vlan, or of the interface of tree when vlan is nil. The
 // name of a VLAN device follows that of its parent, which only the backend knows.
-func remakeHostSideOf(backend HostSideBackend, tree *hostSideTree, vlan *hostSideVLAN) error {
+func remakeHostSideOf(cfg *ifaceConfig, backend HostSideBackend, tree *hostSideTree, vlan *hostSideVLAN) error {
 	parent, err := giveHostSide(backend, tree.side, nil)
 	if err != nil {
 		return err
+	}
+	if err := enslaveMirroredHostSide(cfg, tree.side, parent.side, nil, nil, nil, nil); err != nil {
+		return errors.Join(err, parent.undo(backend))
 	}
 	if vlan == nil {
 		return nil
@@ -520,19 +549,33 @@ func remakeHostSideOf(backend HostSideBackend, tree *hostSideTree, vlan *hostSid
 	if parent.side.Place == HostSideNone {
 		return nil
 	}
-	_, err = giveHostSide(backend, vlan.on(parent.side.HostName), nil)
-	return err
+	vlanReq := vlan.on(parent.side.HostName)
+	vlanChange, err := giveHostSide(backend, vlanReq, nil)
+	if err != nil {
+		return err
+	}
+	if err := enslaveMirroredHostSide(cfg, vlanReq, vlanChange.side, nil, nil, nil, nil); err != nil {
+		return errors.Join(err, vlanChange.undo(backend))
+	}
+	return nil
 }
 
 // remakeOwnedHostSide gives a bond of VPP that the apply made again its Linux side.
-func remakeOwnedHostSide(b Backend, name string) error {
+func remakeOwnedHostSide(cfg *ifaceConfig, b Backend, name string) error {
 	backend, capable := b.(HostSideBackend)
 	// refuse-by-default: guards runBondVPPRecreateReload -- a backend that gives no Linux side made the whole bond
 	if !capable {
 		return nil
 	}
-	_, err := giveHostSide(backend, ownedHostSide(name), nil)
-	return err
+	req := ownedHostSide(name)
+	change, err := giveHostSide(backend, req, nil)
+	if err != nil {
+		return err
+	}
+	if err := enslaveMirroredHostSide(cfg, req, change.side, nil, nil, nil, nil); err != nil {
+		return errors.Join(err, change.undo(backend))
+	}
+	return nil
 }
 
 // giveHostSidesOnConnect asks for the Linux sides of the running config again, after a connection
@@ -555,6 +598,9 @@ func giveHostSidesOnConnect(cfg *ifaceConfig, b Backend) error {
 		return err
 	}
 	p.bind(cfg.bindDevices(infos))
+	if err := p.reconcileMirroredVRFs(nil, nil); err != nil {
+		return err
+	}
 	for i := range p.trees {
 		tree := &p.trees[i]
 		if tree.disabled {
@@ -575,4 +621,415 @@ func giveHostSidesOnConnect(cfg *ifaceConfig, b Backend) error {
 	}
 	p.settle()
 	return nil
+}
+
+// openMirrorBackend opens the host netlink backend for mirroring VPP named
+// instances into Linux VRFs when LCP shadows them in Ze's own namespace.
+// Tests override this seam to inject an in-memory netlink stub.
+var openMirrorBackend = func() (Backend, error) {
+	return OpenBackend(defaultBackendName)
+}
+
+func mirroredLCPActiveConfig(cfg *ifaceConfig) bool {
+	return cfg != nil &&
+		cfg.Backend == vppBackendName &&
+		cfg.VPPLCPHostMirrored &&
+		cfg.FibKernelEnabled &&
+		cfg.Instances != nil &&
+		len(cfg.Instances.Named()) > 0
+}
+
+func (p *hostSidePass) mirroredVRFsActive() bool {
+	return p.backend != nil && mirroredLCPActiveConfig(p.cfg)
+}
+
+func registryOwner(reg *networkinstance.Registry, name string) (string, bool) {
+	if reg == nil {
+		return "", false
+	}
+	if name == "" {
+		return "", false
+	}
+	for _, inst := range reg.Named() {
+		if slices.Contains(inst.Interfaces, name) {
+			return inst.Name, true
+		}
+	}
+	return "", false
+}
+
+func instanceOwner(reg *networkinstance.Registry, configured, device string) (string, bool) {
+	if reg == nil {
+		return "", false
+	}
+	if name, ok := registryOwner(reg, configured); ok {
+		return name, true
+	}
+	if device != "" && device != configured {
+		return registryOwner(reg, device)
+	}
+	return "", false
+}
+
+func hostSideResultTapName(req HostSideRequest, side HostSideResult) string {
+	if side.HostName != "" {
+		return side.HostName
+	}
+	return req.HostName
+}
+
+func hostSideConfiguredTap(req HostSideRequest, sides map[string]HostSideResult) string {
+	if sides != nil {
+		if side, ok := sides[req.Interface]; ok && side.HostName != "" {
+			return side.HostName
+		}
+	}
+	return req.HostName
+}
+
+func mirroredLCPTargets(
+	cfg *ifaceConfig,
+	trees []hostSideTree,
+	barred map[string]bool,
+	sides map[string]HostSideResult,
+) (instances []networkinstance.Instance, keptHostNames []string, hostOwners map[string]string) {
+	if cfg == nil {
+		return nil, nil, nil
+	}
+	if len(trees) == 0 {
+		return nil, nil, nil
+	}
+	active := mirroredLCPActiveConfig(cfg)
+	var byInst map[string][]string
+	if active {
+		byInst = make(map[string][]string)
+		hostOwners = make(map[string]string)
+	}
+	for i := range trees {
+		tree := &trees[i]
+		if tree.disabled {
+			continue
+		}
+		if barred[tree.side.Interface] {
+			continue
+		}
+		parentTap := hostSideConfiguredTap(tree.side, sides)
+		if side, seen := sides[tree.side.Interface]; !seen || side.Place == HostSideOwnNamespace {
+			keptHostNames = append(keptHostNames, parentTap)
+			if active {
+				if instName, ok := instanceOwner(cfg.Instances, tree.side.Configured, tree.side.Interface); ok {
+					byInst[instName] = append(byInst[instName], parentTap)
+					hostOwners[parentTap] = instName
+				}
+			}
+		}
+		for j := range tree.vlans {
+			vlan := &tree.vlans[j]
+			if barred[vlan.side.Interface] {
+				continue
+			}
+			vlanReq := vlan.on(parentTap)
+			vlanTap := hostSideConfiguredTap(vlanReq, sides)
+			if side, seen := sides[vlan.side.Interface]; !seen || side.Place == HostSideOwnNamespace {
+				keptHostNames = append(keptHostNames, vlanTap)
+				if active {
+					if instName, ok := instanceOwner(cfg.Instances, vlan.side.Configured, vlan.side.Interface); ok {
+						byInst[instName] = append(byInst[instName], vlanTap)
+						hostOwners[vlanTap] = instName
+					}
+				}
+			}
+		}
+	}
+	if !active {
+		return nil, keptHostNames, nil
+	}
+	if len(byInst) == 0 {
+		return nil, keptHostNames, nil
+	}
+	for _, inst := range cfg.Instances.Named() {
+		if len(byInst[inst.Name]) == 0 {
+			continue
+		}
+		instances = append(instances, networkinstance.Instance{
+			Name:       inst.Name,
+			TableID:    inst.TableID,
+			Interfaces: byInst[inst.Name],
+		})
+	}
+	return instances, keptHostNames, hostOwners
+}
+
+func mirroredUnboundTargets(cfg *ifaceConfig) (instances []networkinstance.Instance, keptHostNames []string, hostOwners map[string]string) {
+	if cfg == nil {
+		return nil, nil, nil
+	}
+	devices := make(map[string]string)
+	for i := range registeredKinds {
+		kind := &registeredKinds[i]
+		if kind.HostSide == HostSideUnspecified {
+			continue
+		}
+		for _, e := range kind.Entries(cfg) {
+			devices[e.Name] = e.Name
+		}
+	}
+	return mirroredLCPTargets(cfg, hostSideTrees(cfg, devices), hostSideBarred(cfg, devices), nil)
+}
+
+func mirroredConfigTargets(cfg *ifaceConfig, devices map[string]string) ([]networkinstance.Instance, []string, map[string]string) {
+	if cfg == nil {
+		return nil, nil, nil
+	}
+	if len(devices) > 0 {
+		return mirroredLCPTargets(cfg, hostSideTrees(cfg, devices), hostSideBarred(cfg, devices), nil)
+	}
+	return mirroredUnboundTargets(cfg)
+}
+
+func (p *hostSidePass) mirroredTargets() ([]networkinstance.Instance, []string, map[string]string) {
+	if p.treesBound {
+		return mirroredLCPTargets(p.cfg, p.trees, p.barred, p.sides)
+	}
+	return mirroredUnboundTargets(p.cfg)
+}
+
+func buildMirroredIfaceConfig(
+	instances []networkinstance.Instance,
+	liveLinks map[string]InterfaceInfo,
+	keptHostNames []string,
+	hostOwners map[string]string,
+) (*ifaceConfig, error) {
+	cfg := &ifaceConfig{Backend: defaultBackendName}
+	seenKept := make(map[string]bool, len(keptHostNames))
+	for _, hostName := range keptHostNames {
+		if hostName == "" {
+			continue
+		}
+		if seenKept[hostName] {
+			continue
+		}
+		if _, exists := liveLinks[hostName]; !exists {
+			continue
+		}
+		seenKept[hostName] = true
+		cfg.Ethernet = append(cfg.Ethernet, ifaceEntry{Name: hostName})
+	}
+	if len(instances) == 0 {
+		return cfg, nil
+	}
+	filtered := make([]networkinstance.Instance, 0, len(instances))
+	for i := range instances {
+		inst := instances[i]
+		var liveMembers []string
+		for _, member := range inst.Interfaces {
+			if _, exists := liveLinks[member]; !exists {
+				continue
+			}
+			if hostOwners[member] != inst.Name {
+				continue
+			}
+			liveMembers = append(liveMembers, member)
+		}
+		filtered = append(filtered, networkinstance.Instance{
+			Name:       inst.Name,
+			TableID:    inst.TableID,
+			Interfaces: liveMembers,
+		})
+	}
+	reg, err := networkinstance.NewRegistry(filtered)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Instances = reg
+	return cfg, nil
+}
+
+func indexLiveLinks(b Backend) (map[string]InterfaceInfo, error) {
+	infos, err := b.ListInterfaces()
+	if err != nil {
+		return nil, err
+	}
+	links := make(map[string]InterfaceInfo, len(infos))
+	for i := range infos {
+		links[infos[i].Name] = infos[i]
+	}
+	return links, nil
+}
+
+func withMirrorBackend(fn func(b Backend, kernel InstanceBackend) error) error {
+	mb, err := openMirrorBackend()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = mb.Close() }()
+	kernel, ok := mb.(InstanceBackend)
+	if !ok {
+		return fmt.Errorf("iface: mirror backend %T does not implement InstanceBackend", mb)
+	}
+	return fn(mb, kernel)
+}
+
+func (p *hostSidePass) reconcileMirroredVRFs(previous *ifaceConfig, previousDevices map[string]string) error {
+	curInstances, curKept, curOwners := p.mirroredTargets()
+	prevInstances, prevKept, prevOwners := mirroredConfigTargets(previous, previousDevices)
+	if len(curInstances) == 0 && len(prevInstances) == 0 {
+		return nil
+	}
+	return withMirrorBackend(func(mb Backend, _ InstanceBackend) error {
+		liveLinks, err := indexLiveLinks(mb)
+		if err != nil {
+			return err
+		}
+		mirrorCfg, err := buildMirroredIfaceConfig(curInstances, liveLinks, curKept, curOwners)
+		if err != nil {
+			return err
+		}
+		mirrorPrev, err := buildMirroredIfaceConfig(prevInstances, liveLinks, prevKept, prevOwners)
+		if err != nil {
+			return err
+		}
+		_, err = placeInterfaces(mirrorCfg, mirrorPrev, mb, p.journal)
+		return err
+	})
+}
+
+func (p *hostSidePass) enslaveHostSide(req HostSideRequest, side HostSideResult) error {
+	if !p.mirroredVRFsActive() {
+		return nil
+	}
+	var trees []hostSideTree
+	if p.treesBound {
+		trees = p.trees
+	}
+	return enslaveMirroredHostSide(p.cfg, req, side, trees, p.barred, p.sides, p.journal)
+}
+
+func enslaveMirroredHostSide(
+	cfg *ifaceConfig,
+	req HostSideRequest,
+	side HostSideResult,
+	trees []hostSideTree,
+	barred map[string]bool,
+	sides map[string]HostSideResult,
+	journal *sdk.Journal,
+) error {
+	if side.Place != HostSideOwnNamespace {
+		return nil
+	}
+	if !mirroredLCPActiveConfig(cfg) {
+		return nil
+	}
+	instName, ok := instanceOwner(cfg.Instances, req.Configured, req.Interface)
+	// refuse-by-default: guards ensure and remakeHostSideOf -- interfaces in the default instance stay out of any Linux VRF
+	if !ok {
+		return nil
+	}
+	tap := hostSideResultTapName(req, side)
+	return withMirrorBackend(func(mb Backend, kernel InstanceBackend) error {
+		vrfLink, err := mb.GetLink(instName)
+		if errors.Is(err, ErrInterfaceNotFound) {
+			var instances []networkinstance.Instance
+			var kept []string
+			var owners map[string]string
+			if len(trees) > 0 {
+				instances, kept, owners = mirroredLCPTargets(cfg, trees, barred, sides)
+			} else {
+				instances, kept, owners = mirroredUnboundTargets(cfg)
+			}
+			liveLinks, listErr := indexLiveLinks(mb)
+			if listErr != nil {
+				return listErr
+			}
+			mirrorCfg, cfgErr := buildMirroredIfaceConfig(instances, liveLinks, kept, owners)
+			if cfgErr != nil {
+				return cfgErr
+			}
+			if _, placeErr := placeInterfaces(mirrorCfg, nil, mb, journal); placeErr != nil {
+				return placeErr
+			}
+			vrfLink, err = mb.GetLink(instName)
+		}
+		if err != nil {
+			return err
+		}
+		if tapLink, tapErr := mb.GetLink(tap); tapErr == nil && tapLink.MasterIndex == vrfLink.Index {
+			return nil
+		}
+		return kernel.JoinInstance(tap, instName)
+	})
+}
+
+func leaveMirroredHostSide(cfg *ifaceConfig, req HostSideRequest, side HostSideResult) error {
+	if side.Place != HostSideOwnNamespace {
+		return nil
+	}
+	if !mirroredLCPActiveConfig(cfg) {
+		return nil
+	}
+	_, ok := instanceOwner(cfg.Instances, req.Configured, req.Interface)
+	// refuse-by-default: guards ensure undo -- interfaces in the default instance have no VRF membership to leave
+	if !ok {
+		return nil
+	}
+	tap := hostSideResultTapName(req, side)
+	return withMirrorBackend(func(mb Backend, kernel InstanceBackend) error {
+		link, err := mb.GetLink(tap)
+		if errors.Is(err, ErrInterfaceNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if link.MasterIndex == 0 {
+			return nil
+		}
+		err = kernel.LeaveInstance(tap)
+		if errors.Is(err, ErrInterfaceNotFound) {
+			return nil
+		}
+		return err
+	})
+}
+
+func leaveRemovedHostSide(previous, cfg *ifaceConfig, req HostSideRequest, sides map[string]HostSideResult) error {
+	if !mirroredLCPActiveConfig(previous) && !mirroredLCPActiveConfig(cfg) {
+		return nil
+	}
+	var hadOwner bool
+	if mirroredLCPActiveConfig(previous) {
+		_, hadOwner = instanceOwner(previous.Instances, req.Configured, req.Interface)
+	}
+	if !hadOwner && mirroredLCPActiveConfig(cfg) {
+		_, hadOwner = instanceOwner(cfg.Instances, req.Configured, req.Interface)
+	}
+	// refuse-by-default: guards release -- leaving interfaces owned only by the default instance were never enslaved to a Linux VRF
+	if !hadOwner {
+		return nil
+	}
+	candidates := []string{req.HostName}
+	if s, ok := sides[req.Interface]; ok && s.HostName != "" && !slices.Contains(candidates, s.HostName) {
+		candidates = append(candidates, s.HostName)
+	}
+	return withMirrorBackend(func(mb Backend, kernel InstanceBackend) error {
+		for _, tap := range candidates {
+			if tap == "" {
+				continue
+			}
+			link, err := mb.GetLink(tap)
+			if errors.Is(err, ErrInterfaceNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if link.MasterIndex == 0 {
+				continue
+			}
+			if leaveErr := kernel.LeaveInstance(tap); leaveErr != nil && !errors.Is(leaveErr, ErrInterfaceNotFound) {
+				return leaveErr
+			}
+		}
+		return nil
+	})
 }

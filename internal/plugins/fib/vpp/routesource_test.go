@@ -571,3 +571,51 @@ func TestFibLinuxRouteDumpFailureReported(t *testing.T) {
 	assert.Contains(t, findings[0].Message, "cannot tell")
 	assert.Contains(t, findings[0].Message, core.ErrReplyTimeout.Error())
 }
+
+// TestFibVPPSweepChecksTableBeforeDelete guards against the 2026-12-22 journal
+// bug: when f.ipTableID is non-zero and absent from VPP ip_table_dump (or
+// ip_table_dump fails), stale-route sweep must skip deleting routes and keep
+// s.stale intact, while `fib-vpp-table-id` surfaces doctor-fib-vpp-table-missing
+// and clears automatically once VPP reports the table.
+//
+// VALIDATES: journal 2026-12-22 row + Phase B pre-sweep guard and doctor finding.
+func TestFibVPPSweepChecksTableBeforeDelete(t *testing.T) {
+	ch := &testChannel{
+		ipTables:   append(bothFamilies(), ip.IPTable{TableID: 100}),
+		fibSources: []fib.FibSource{{ID: testRouteSourceID, Priority: fibSourcePriority, Name: fibSourceName}},
+		ipDump:     []ip.IPRouteV2{vppRoute(100, "198.51.100.0/24", testRouteSourceID)},
+	}
+
+	f := newStaleRouteWriter(ch)
+	f.ipTableID = 100
+	key := staleKey(100, "198.51.100.0/24")
+	require.Contains(t, f.routes.stale, key)
+
+	// Missing table in VPP ip_table_dump preserves stale state and raises doctor error.
+	ch.ipTables = bothFamilies()
+	reqBefore := len(ch.requests)
+	f.sweepStaleRoutes()
+	assert.Empty(t, routeDeletes(ch, reqBefore), "must not delete routes when VPP table is absent")
+	assert.Contains(t, f.routes.stale, key, "tracked stale routes must stay preserved")
+
+	findings := tableIDDoctorFindings(f, 100)
+	require.Len(t, findings, 1)
+	assert.Equal(t, codeTableIDMissing, findings[0].Code)
+	assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+
+	// Failed ip_table_dump also preserves stale state instead of mis-sweeping.
+	ch.sendErr = core.ErrReplyTimeout
+	reqBefore = len(ch.requests)
+	f.sweepStaleRoutes()
+	assert.Empty(t, routeDeletes(ch, reqBefore))
+	assert.Contains(t, f.routes.stale, key)
+	ch.sendErr = nil
+
+	// Once VPP reports table 100, doctor clears and sweep removes the stale route.
+	ch.ipTables = append(bothFamilies(), ip.IPTable{TableID: 100})
+	assert.Empty(t, tableIDDoctorFindings(f, 100), "missing-table finding must clear once VPP holds the table")
+	reqBefore = len(ch.requests)
+	f.sweepStaleRoutes()
+	assert.Contains(t, routeDeletes(ch, reqBefore), key)
+	assert.Empty(t, f.routes.stale)
+}

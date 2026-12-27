@@ -63,6 +63,7 @@ func (b *vppBackendImpl) createVxlanTunnelLocked(spec iface.TunnelSpec) error {
 	req := &vxlan.VxlanAddDelTunnelV3{
 		IsAdd:          true,
 		Instance:       vppAutoInstance,
+		EncapVrfID:     b.MainTableID(),
 		SrcAddress:     src,
 		DstAddress:     dst,
 		DstPort:        vxlanPort(&spec),
@@ -137,6 +138,7 @@ func (b *vppBackendImpl) deleteKeptVxlan(name string, idx interface_types.Interf
 	}
 	return b.deleteVxlan(name, &vxlan.VxlanAddDelTunnelV3{
 		Instance:   uint32(idx),
+		EncapVrfID: tun.EncapVrfID,
 		SrcAddress: tun.SrcAddress,
 		DstAddress: tun.DstAddress,
 		DstPort:    tun.DstPort,

@@ -255,12 +255,40 @@ func listIPTables(ch api.Channel) ([]ip.IPTable, error) {
 	}
 }
 
-// sweep removes every leftover that no add or removal of this run claimed
-// since markStale. A route that could not be removed is kept for the doctor
-// check. The sweep ends when the connection is gone, and keeps the leftovers it
-// did not reach in the same way. The caller holds the writer's lock and has
-// checked that the writer is not retired, so the channel is still open.
-func (s *routeSource) sweep() {
+// hasIPTable reports whether VPP holds an IP table with id in ip_table_dump.
+func hasIPTable(ch api.Channel, id uint32) (bool, error) {
+	tables, err := listIPTables(ch)
+	if err != nil {
+		return false, err
+	}
+	for i := range tables {
+		if tables[i].TableID == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// sweepForTable removes every leftover that no add or removal of this run
+// claimed since markStale, after guarding non-zero writer table IDs with a
+// pre-sweep VPP ip_table_dump check so a missing table never turns an ignored
+// error into a mis-sweep or drops tracked stale state. The caller holds the
+// writer's lock and has checked that the writer is not retired, so the channel
+// is still open.
+func (s *routeSource) sweepForTable(ipTableID uint32) {
+	if ipTableID != 0 && s.ch != nil {
+		exists, err := hasIPTable(s.ch, ipTableID)
+		if err != nil {
+			logger().Error("fib-vpp: VPP IP table check failed before stale-route sweep; keeping tracked routes",
+				"table", ipTableID, "error", err, "code", codeTableIDMissing)
+			return
+		}
+		if !exists {
+			logger().Error("fib-vpp: VPP IP table is missing before stale-route sweep; skipping sweep and keeping tracked routes",
+				"table", ipTableID, "code", codeTableIDMissing)
+			return
+		}
+	}
 	s.mu.Lock()
 	keys := make([]ipRouteKey, 0, len(s.stale))
 	for k := range s.stale {
@@ -303,7 +331,7 @@ func (f *fibVPP) sweepStaleRoutes() {
 	if f.routes == nil {
 		return
 	}
-	f.routes.sweep()
+	f.routes.sweepForTable(f.ipTableID)
 }
 
 // recordFailure logs a leftover that could not be removed, and keeps it for the

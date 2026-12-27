@@ -109,11 +109,12 @@ func (b *vppBackendImpl) createGRETunnelLocked(spec iface.TunnelSpec, typ gre.Gr
 		return nil
 	}
 	tun := gre.GreTunnel{
-		Type:     typ,
-		Mode:     tunnel_types.TUNNEL_API_MODE_P2P,
-		Instance: vppAutoInstance,
-		Src:      src,
-		Dst:      dst,
+		Type:         typ,
+		Mode:         tunnel_types.TUNNEL_API_MODE_P2P,
+		Instance:     vppAutoInstance,
+		OuterTableID: b.MainTableID(),
+		Src:          src,
+		Dst:          dst,
 	}
 	reply := &gre.GreTunnelAddDelReply{}
 	if err := b.ch.SendRequest(&gre.GreTunnelAddDel{IsAdd: true, Tunnel: tun}).ReceiveReply(reply); err != nil {
@@ -175,6 +176,7 @@ func (b *vppBackendImpl) createIPIPTunnelLocked(spec iface.TunnelSpec) error {
 	reply := &ipip.IpipAddTunnelReply{}
 	req := &ipip.IpipAddTunnel{Tunnel: ipip.IpipTunnel{
 		Instance: vppAutoInstance,
+		TableID:  b.MainTableID(),
 		Src:      src,
 		Dst:      dst,
 		Mode:     tunnel_types.TUNNEL_API_MODE_P2P,

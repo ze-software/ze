@@ -20,12 +20,15 @@ const tableIDCheckName = "fib-vpp-table-id"
 // codeTableIDPending names a committed table-id no writer uses yet.
 const codeTableIDPending = "doctor-fib-vpp-table-id-pending"
 
+// codeTableIDMissing names a writer IP table that is absent from VPP ip_table_dump.
+const codeTableIDMissing = "doctor-fib-vpp-table-missing"
+
 // tableIDCheckDecl declares the runtime check in fib-vpp's Stage 1
 // registration, so `show doctor` asks fib-vpp's process for it.
 var tableIDCheckDecl = rpc.DoctorCheckDecl{
 	Name:  tableIDCheckName,
 	Phase: rpc.DoctorPhaseRuntime,
-	Codes: []string{codeTableIDPending},
+	Codes: []string{codeTableIDPending, codeTableIDMissing},
 }
 
 // tableIDCodeMeta is the explanation `ze show diagnostic` prints for
@@ -44,25 +47,58 @@ var tableIDCodeMeta = diagnostic.CodeMeta{
 	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-table-id-pending"},
 }
 
+// tableIDMissingCodeMeta is the explanation `ze show diagnostic` prints for
+// codeTableIDMissing.
+var tableIDMissingCodeMeta = diagnostic.CodeMeta{
+	Code:  codeTableIDMissing,
+	Title: "The configured VPP IP table is missing in VPP",
+	Description: "The FIB writer's `fib vpp table-id` table was not found in VPP `ip_table_dump`. Rather than " +
+		"mis-sweeping or discarding tracked routes on a missing-table error, fib-vpp skips stale-route removal and " +
+		"keeps tracked routes until VPP holds the table. The finding clears once VPP reports the table.",
+	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-table-missing"},
+}
+
 // tableIDDoctorFindings answers the fib-vpp-table-id check: one warning while
-// the writer f programs another table than committed. With no writer there is
-// no table in use, and the next writer opens with the committed one.
+// the writer f programs another table than committed, and one error when
+// VPP ip_table_dump does not report a non-zero writer table. With no writer there
+// is no table in use, and the next writer opens with the committed one.
 func tableIDDoctorFindings(f *fibVPP, committed uint32) []rpc.DoctorCheckDiagnostic {
 	// refuse-by-default: guards runFibVPPWithOpener -- no writer programs a table, and the vpp component reports why VPP is unreachable
 	if f == nil {
 		return nil
 	}
-	if f.ipTableID == committed {
-		return nil
+	f.mu.Lock()
+	ipTableID, retired, routes := f.ipTableID, f.retired, f.routes
+	f.mu.Unlock()
+
+	var findings []rpc.DoctorCheckDiagnostic
+	if ipTableID != committed {
+		var message textbuf.Buffer
+		message.Str("fib-vpp: the configuration sets `fib vpp table-id` to ").Uint(uint64(committed)).
+			Str(", and Ze still programs its routes into VPP table ").Uint(uint64(ipTableID)).
+			Str(". Ze uses the new table when VPP next connects or when Ze restarts")
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Severity: string(diagnostic.SeverityWarning),
+			Code:     codeTableIDPending,
+			Message:  message.String(),
+			Fix:      privilege.RestartRemedy(),
+		})
 	}
-	var message textbuf.Buffer
-	message.Str("fib-vpp: the configuration sets `fib vpp table-id` to ").Uint(uint64(committed)).
-		Str(", and Ze still programs its routes into VPP table ").Uint(uint64(f.ipTableID)).
-		Str(". Ze uses the new table when VPP next connects or when Ze restarts")
-	return []rpc.DoctorCheckDiagnostic{{
-		Severity: string(diagnostic.SeverityWarning),
-		Code:     codeTableIDPending,
-		Message:  message.String(),
-		Fix:      privilege.RestartRemedy(),
-	}}
+	if !retired && ipTableID != 0 && routes != nil && routes.ch != nil {
+		exists, err := hasIPTable(routes.ch, ipTableID)
+		if err == nil && !exists {
+			var message, fix textbuf.Buffer
+			message.Str("fib-vpp: VPP IP table ").Uint(uint64(ipTableID)).
+				Str(" does not exist in VPP `ip_table_dump`, so stale-route sweep is paused and tracked routes are kept")
+			fix.Str("Create VPP IP table ").Uint(uint64(ipTableID)).
+				Str(" or configure a table id that exists in VPP")
+			findings = append(findings, rpc.DoctorCheckDiagnostic{
+				Severity: string(diagnostic.SeverityError),
+				Code:     codeTableIDMissing,
+				Message:  message.String(),
+				Fix:      fix.String(),
+			})
+		}
+	}
+	return findings
 }

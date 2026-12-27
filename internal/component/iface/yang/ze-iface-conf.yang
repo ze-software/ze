@@ -1813,6 +1813,7 @@ Ze sends a priority with no entry as PCP 0.";
             }
 
             leaf fwmark {
+                ze:backend "kernel";
                 type uint32;
                 default 0;
                 description "Ze passes the value to the kernel through the wgctrl call

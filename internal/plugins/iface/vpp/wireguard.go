@@ -59,13 +59,16 @@ func (b *vppBackendImpl) CreateWireguardDevice(name string) error {
 // The routes to a peer go before it does and are added after it, so that VPP
 // ties each next hop to a peer it has (wireguard_routes.go).
 func (b *vppBackendImpl) ConfigureWireguardDevice(spec iface.WireguardSpec) error {
+	if spec.FirewallMark != 0 {
+		return fmt.Errorf("ifacevpp: wireguard %q: fwmark %d is not supported on VPP backend", spec.Name, spec.FirewallMark)
+	}
 	b.opMu.Lock()
 	defer b.opMu.Unlock()
 	idx, err := b.ensureWireguardInterfaceLocked(spec)
 	if err != nil {
 		return err
 	}
-	missing, err := wantedPeers(&spec, idx)
+	missing, err := wantedPeers(&spec, idx, b.MainTableID())
 	if err != nil {
 		return err
 	}
@@ -105,13 +108,13 @@ type wantedPeer struct {
 }
 
 // wantedPeers answers the enabled peers of spec for the interface at idx.
-func wantedPeers(spec *iface.WireguardSpec, idx interface_types.InterfaceIndex) ([]wantedPeer, error) {
+func wantedPeers(spec *iface.WireguardSpec, idx interface_types.InterfaceIndex, tableID uint32) ([]wantedPeer, error) {
 	wanted := make([]wantedPeer, 0, len(spec.Peers))
 	for i := range spec.Peers {
 		if spec.Peers[i].Disable {
 			continue
 		}
-		peer, err := toVPPPeer(spec.Name, idx, &spec.Peers[i])
+		peer, err := toVPPPeer(spec.Name, idx, &spec.Peers[i], tableID)
 		if err != nil {
 			return nil, err
 		}
@@ -131,6 +134,9 @@ func samePeer(held, wanted *wireguard.WireguardPeer) bool {
 		return false
 	}
 	if held.PersistentKeepalive != wanted.PersistentKeepalive {
+		return false
+	}
+	if held.TableID != wanted.TableID {
 		return false
 	}
 	if !sameEndpoint(held.Endpoint, wanted.Endpoint) {
@@ -255,7 +261,7 @@ func (b *vppBackendImpl) deleteWireguard(name string, idx interface_types.Interf
 // toVPPPeer answers p as VPP takes it. A preshared key is rejected: this API
 // revision has no field for it, so accepting it would silently weaken the
 // tunnel.
-func toVPPPeer(ifaceName string, idx interface_types.InterfaceIndex, p *iface.WireguardPeerSpec) (wireguard.WireguardPeer, error) {
+func toVPPPeer(ifaceName string, idx interface_types.InterfaceIndex, p *iface.WireguardPeerSpec, tableID uint32) (wireguard.WireguardPeer, error) {
 	if p.HasPresharedKey {
 		return wireguard.WireguardPeer{}, fmt.Errorf("ifacevpp: wireguard %q peer %q: preshared key not supported on VPP backend (wireguard_peer API has no field)", ifaceName, p.Name)
 	}
@@ -264,6 +270,7 @@ func toVPPPeer(ifaceName string, idx interface_types.InterfaceIndex, p *iface.Wi
 		Port:                p.EndpointPort,
 		PersistentKeepalive: p.PersistentKeepalive,
 		SwIfIndex:           idx,
+		TableID:             tableID,
 	}
 	if p.EndpointIP != "" {
 		endpoint, err := ip_types.ParseAddress(p.EndpointIP)

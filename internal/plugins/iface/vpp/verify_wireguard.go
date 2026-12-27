@@ -6,6 +6,8 @@ package ifacevpp
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -18,12 +20,18 @@ const (
 	// interface wireguard against vpp plugins wireguard over the whole tree.
 	wireguardTreeValidatorName = "iface-vpp-wireguard-plugin"
 
+	// wireguardFWMarkValidatorName is the original-tree validator name that
+	// refuses non-zero WireGuard fwmark under interface backend vpp.
+	wireguardFWMarkValidatorName = "iface-vpp-wireguard-fwmark"
+
 	// fixEnableVPPWireguardPlugin is the operator command that enables VPP's
 	// wireguard_plugin.so in startup.conf.
 	fixEnableVPPWireguardPlugin = "set vpp plugins wireguard true" //nolint:gosec // operator CLI fix command, not a credential
 
 	wireguardNodeName         = "wireguard"
+	wireguardFWMarkLeaf       = "fwmark"
 	wireguardSchemaDefaultWhy = "ze reads the interface backend default from the YANG schema rather than assuming one"
+	wireguardFWMarkWhy        = "VPP routes WireGuard outer packets using WireguardPeer.TableID (fib vpp table-id) rather than Linux firewall marks"
 	configValidateFix         = "ze config validate"
 )
 
@@ -182,4 +190,54 @@ func wireguardPluginMissingProblem(ifaces []string) string {
 	}
 	return tb.Str("interface wireguard (").Join(ifaces, ", ").
 		Str(") require vpp plugins wireguard under interface backend vpp").String()
+}
+
+// verifyWireguardFWMarkTree refuses non-zero WireGuard fwmark values when
+// interface backend resolves to vpp, because VPP does not mark kernel packets
+// or apply kernel fwmark routing policy.
+func verifyWireguardFWMarkTree(tree *config.Tree) error {
+	if tree == nil {
+		return nil
+	}
+	ifaceTree := tree.GetContainer("interface")
+	if ifaceTree == nil {
+		return nil
+	}
+	if ifaceTree.IsInactive() {
+		return nil
+	}
+	wgMap := ifaceTree.GetList(wireguardNodeName)
+	if len(wgMap) == 0 {
+		return nil
+	}
+	backend, err := resolveInterfaceBackend(ifaceTree)
+	if err != nil {
+		return err
+	}
+	if backend != backendVPP {
+		return nil
+	}
+	names := activeWireguardInterfaces(ifaceTree)
+	var tb textbuf.Buffer
+	for _, name := range names {
+		entry := wgMap[name]
+		val := strings.TrimSpace(activeLeaf(entry, wireguardFWMarkLeaf))
+		if val == "" {
+			continue
+		}
+		mark, parseErr := strconv.ParseUint(val, 0, 32)
+		if parseErr == nil && mark == 0 {
+			continue
+		}
+		tb.Reset()
+		problem := tb.Str("interface wireguard ").Str(name).
+			Str(" sets fwmark ").Str(val).
+			Str(", which is not supported on interface backend vpp").String()
+		return opererr.New(
+			problem,
+			wireguardFWMarkWhy,
+			"Remove fwmark from the WireGuard interface or switch interface backend to kernel",
+		)
+	}
+	return nil
 }

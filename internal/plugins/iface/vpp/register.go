@@ -45,6 +45,9 @@ func init() {
 	ifaceLinkOwner = owner
 	// Registered only in the ze_vpp-gated VPP interface plugin so !ze_vpp builds
 	// hold no phantom ConfigReads claims for the VPP/FIB-VPP schemas.
+	if err := registry.AddConfigRead("interface", "fib/kernel"); err != nil {
+		panic("BUG: iface-vpp: config read registration (fib/kernel) failed: " + err.Error())
+	}
 	if err := registry.AddConfigRead("interface", "fib/vpp"); err != nil {
 		panic("BUG: iface-vpp: config read registration (fib/vpp) failed: " + err.Error())
 	}

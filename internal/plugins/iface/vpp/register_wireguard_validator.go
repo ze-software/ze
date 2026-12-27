@@ -15,4 +15,7 @@ func init() {
 	if err := config.RegisterTreeValidator(wireguardSourceValidatorName, verifyWireguardSourceTree); err != nil {
 		panic("BUG: iface-vpp: wireguard source validator registration failed: " + err.Error())
 	}
+	if err := config.RegisterTreeValidator(wireguardFWMarkValidatorName, verifyWireguardFWMarkTree); err != nil {
+		panic("BUG: iface-vpp: wireguard fwmark validator registration failed: " + err.Error())
+	}
 }

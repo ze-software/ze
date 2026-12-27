@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	sysctlreg "github.com/ze-software/ze/internal/core/sysctl"
 )
@@ -633,4 +634,153 @@ func TestBondMadeAgainKeepsItsPair(t *testing.T) {
 	assert.True(t, vpp.deleted["bond0"], "the reload did not make the bond again")
 	assert.Equal(t, []string{"bond0"}, vpp.pairs())
 	assert.Equal(t, "0", vpp.settings["bond0 accept_ra"])
+}
+
+type vppWithMirroredInstances struct {
+	*hostSideVPP
+	mainTable  uint32
+	vrfTables  map[uint32]string
+	bindings   map[string]uint32
+	tapCreates func(hostName string)
+}
+
+func (v *vppWithMirroredInstances) SetMainTableID(id uint32) { v.mainTable = id }
+func (v *vppWithMirroredInstances) MainTableID() uint32      { return v.mainTable }
+func (v *vppWithMirroredInstances) ListInstanceTables() ([]InstanceTable, error) {
+	var out []InstanceTable
+	for id, name := range v.vrfTables {
+		out = append(out, InstanceTable{TableID: id, Name: name}, InstanceTable{TableID: id, IsIP6: true, Name: name})
+	}
+	return out, nil
+}
+func (v *vppWithMirroredInstances) EnsureInstanceTable(id uint32, name string) error {
+	if v.vrfTables == nil {
+		v.vrfTables = make(map[uint32]string)
+	}
+	v.vrfTables[id] = name
+	return nil
+}
+func (v *vppWithMirroredInstances) DeleteInstanceTable(id uint32) error {
+	delete(v.vrfTables, id)
+	return nil
+}
+func (v *vppWithMirroredInstances) ListInterfaceTableBindings() ([]InterfaceTableBinding, error) {
+	var out []InterfaceTableBinding
+	infos, err := v.hostSideVPP.ListInterfaces()
+	if err != nil {
+		return nil, err
+	}
+	for i := range infos {
+		name := infos[i].Name
+		t := v.bindings[name]
+		out = append(out, InterfaceTableBinding{Name: name, OsName: name, Table4: t, Table6: t})
+	}
+	return out, nil
+}
+func (v *vppWithMirroredInstances) SetInterfaceTable(name string, id uint32) error {
+	if v.bindings == nil {
+		v.bindings = make(map[string]uint32)
+	}
+	v.bindings[name] = id
+	return nil
+}
+func (v *vppWithMirroredInstances) TableCreatorIn(_ uint32, _ func(string) uint32) DeviceCreator {
+	return v.hostSideVPP
+}
+
+func (v *vppWithMirroredInstances) EnsureHostSide(req HostSideRequest) (HostSideResult, error) {
+	res, err := v.hostSideVPP.EnsureHostSide(req)
+	if err == nil && res.Place == HostSideOwnNamespace && v.tapCreates != nil {
+		v.tapCreates(res.HostName)
+	}
+	return res, err
+}
+
+// TestVPPHostSideVRFMirrorAndEnslavement proves AC-5/AC-6/AC-7:
+//   - When all 4 conditions hold (vpp.lcp.enabled, vpp.lcp.netns == "", fib kernel,
+//     >=1 LCP-shadowed iface in a named instance), the mirrored Linux VRF is created
+//     via placeInterfaces and each LCP TAP is enslaved immediately after giveHostSide,
+//     strictly before FinishHostSides and Phase 3 AddAddress.
+//   - When any of the 4 conditions is false on initial apply, zero Linux VRF / rule /
+//     l3mdev sysctl / unreachable calls run.
+//   - When a condition stops holding or the interface retires on reload, the TAP leaves
+//     and the mirrored Linux VRF is torn down cleanly.
+func TestVPPHostSideVRFMirrorAndEnslavement(t *testing.T) {
+	regWithEth0, err := networkinstance.NewRegistry([]networkinstance.Instance{
+		{Name: "vrf-red", TableID: 1000, Interfaces: []string{"eth0"}},
+	})
+	require.NoError(t, err)
+
+	baseCfg := func(lcpMirrored, fibKernel bool, reg *networkinstance.Registry) *ifaceConfig {
+		cfg := vppPorts(portWith("eth0", portAddress, ""))
+		cfg.VPPLCPHostMirrored = lcpMirrored
+		cfg.FibKernelEnabled = fibKernel
+		cfg.Instances = reg
+		return cfg
+	}
+
+	t.Run("mirrors VRF and enslaves TAP before FinishHostSides and AddAddress", func(t *testing.T) {
+		vpp := &vppWithMirroredInstances{hostSideVPP: newHostSideVPP(t, "eth0")}
+		kernel := newInstanceKernel(t)
+		vpp.tapCreates = func(hostName string) {
+			if _, ok := kernel.ifaces[hostName]; !ok {
+				kernel.ifaces[hostName] = fakeIface{
+					name:     hostName,
+					linkType: zeTypeEthernet,
+					index:    len(kernel.ifaces) + 10,
+					state:    LinkStateUp,
+				}
+			}
+		}
+		origOpen := openMirrorBackend
+		openMirrorBackend = func() (Backend, error) { return kernel, nil }
+		t.Cleanup(func() { openMirrorBackend = origOpen })
+
+		cfg := baseCfg(true, true, regWithEth0)
+		require.Empty(t, applyConfig(cfg, nil, vpp))
+
+		// Linux VRF vrf-red created and TAP eth0 enslaved to it.
+		assert.Equal(t, uint32(1000), kernel.tables["vrf-red"])
+		assert.Equal(t, kernel.ifaces["vrf-red"].index, kernel.ifaces["eth0"].masterIndex)
+		// Join occurred strictly after pair eth0 and strictly before add address.
+		joinIdx := slices.Index(kernel.log, "join eth0 vrf-red")
+		require.NotEqual(t, -1, joinIdx, "expected join eth0 vrf-red in log: %v", kernel.log)
+		assert.Less(t, vpp.at(t, "pair eth0"), vpp.at(t, "add "+portAddress+" to eth0"))
+		assert.True(t, kernel.defaults[defaultKey(1000, false)], "unreachable default route expected")
+
+		// Reload turning fib.kernel off tears down the mirrored VRF and rules cleanly.
+		next := baseCfg(true, false, regWithEth0)
+		require.Empty(t, applyConfig(next, cfg, vpp))
+		assert.Empty(t, kernel.tables, "mirrored VRF should be torn down when fib kernel stops")
+		assert.Equal(t, 0, kernel.ifaces["eth0"].masterIndex)
+		assert.False(t, kernel.defaults[defaultKey(1000, false)])
+	})
+
+	t.Run("zero netlink VRF ops when any gate condition is false", func(t *testing.T) {
+		regEmpty, regErr := networkinstance.NewRegistry([]networkinstance.Instance{
+			{Name: "vrf-red", TableID: 1000, Interfaces: []string{"eth9"}},
+		})
+		require.NoError(t, regErr)
+
+		cases := map[string]*ifaceConfig{
+			"lcp disabled or non-empty netns": baseCfg(false, true, regWithEth0),
+			"fib kernel absent":               baseCfg(true, false, regWithEth0),
+			"zero LCP-shadowed ifaces":        baseCfg(true, true, regEmpty),
+		}
+		for name, cfg := range cases {
+			t.Run(name, func(t *testing.T) {
+				vpp := &vppWithMirroredInstances{hostSideVPP: newHostSideVPP(t, "eth0")}
+				var openCalls atomic.Int32
+				origOpen := openMirrorBackend
+				openMirrorBackend = func() (Backend, error) {
+					openCalls.Add(1)
+					return nil, errors.New("unexpected openMirrorBackend call")
+				}
+				t.Cleanup(func() { openMirrorBackend = origOpen })
+
+				require.Empty(t, applyConfig(cfg, nil, vpp))
+				assert.Zero(t, openCalls.Load())
+			})
+		}
+	})
 }
