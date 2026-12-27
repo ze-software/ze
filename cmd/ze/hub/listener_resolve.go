@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -660,13 +661,15 @@ func defaultListenerConflictProblem(serviceName, servicePath string, tree *zecon
 		if other.Port != target.Port {
 			continue
 		}
-		if !listenerHostsOverlap(target.Host, other.Host) {
+		targetHost := listenerEndpointHost(target)
+		otherHost := listenerEndpointHost(other)
+		if !listenerHostsOverlap(targetHost, otherHost) {
 			continue
 		}
 		var problem textbuf.Buffer
-		problem.Str(serviceName).Str(" default listener ").Str(net.JoinHostPort(target.Host, target.Port)).
+		problem.Str(serviceName).Str(" default listener ").Str(net.JoinHostPort(targetHost, strconv.Itoa(int(target.Port)))).
 			Str(" (").Str(target.Path).Str(", from an empty server list) conflicts with ").
-			Str(other.Path).Str(" (").Str(net.JoinHostPort(other.Host, other.Port)).Byte(')')
+			Str(other.Path).Str(" (").Str(net.JoinHostPort(otherHost, strconv.Itoa(int(other.Port)))).Byte(')')
 
 		var why textbuf.Buffer
 		why.Str("the ").Str(serviceName).
@@ -703,6 +706,22 @@ func listenerServiceNameForPath(servicePath string) string {
 	default:
 		return ""
 	}
+}
+
+func listenerEndpointHost(ep *zeconfig.ListenerEndpoint) string {
+	if ep == nil {
+		return "0.0.0.0"
+	}
+	if ep.IP == nil {
+		return "0.0.0.0"
+	}
+	if ep.IP.IsUnspecified() {
+		if ep.IP.To4() == nil {
+			return "::"
+		}
+		return "0.0.0.0"
+	}
+	return ep.IP.String()
 }
 
 func listenerHostsOverlap(a, b string) bool {
