@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -108,7 +109,7 @@ func checkProspectiveReceived(data json.RawMessage, expected map[string]rfc4271P
 }
 
 func rfc4271ProspectiveResolved(ctx context.Context, plugin *sdk.Plugin, address string) error {
-	metrics, err := plugin.RouteMetrics(ctx, []string{address})
+	metrics, err := plugin.RouteMetrics(ctx, rpc.DefaultRouteTableID, []string{address})
 	if err != nil {
 		return err
 	}

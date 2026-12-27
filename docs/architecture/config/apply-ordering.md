@@ -67,16 +67,22 @@ listener settings, then routing configuration. Skip unchanged work. A move
 still restores affected bindings even when their configuration is unchanged.
 
 On live commits, the transaction solver splits Phase 5 into Phase 5a and
-Phase 5b. `RoutingPrioritiesFromParticipants` maps each routing participant to
-its configured `rib distance` priority (using `rib distance ebgp` when any eBGP
-peer is configured, or `rib distance ibgp` when only iBGP peers are configured).
-`TopologicalSortWithPriorities` and `placeZone3Nodes` place non-routing binders
-in Phase 5a and sort routing protocol groups in Phase 5b by ascending
-`(RoutingPriority, ownerName)`.
+Phase 5b. `RoutingPrioritiesFromParticipants` and
+`InstanceRoutingPrioritiesFromParticipants` map each routing participant (and,
+for a multi-VRF routing owner, each configured network instance) to its
+configured `rib distance` priority (using `rib distance ebgp` when any eBGP
+peer is configured in that instance, or `rib distance ibgp` when only iBGP peers
+are configured). `TopologicalSortWithInstancePriorities` (and
+`TopologicalSortWithPriorities`) and `placeZone3Nodes` place non-routing
+binders in Phase 5a and sort Phase 5b routing groups by `(owner, distance)`
+bucket in ascending `(Distance, Owner)` order. This allows one multi-VRF `bgp`
+process to apply eBGP VRFs at `rib distance ebgp` and iBGP VRFs at
+`rib distance ibgp` independently while keeping zero stagger across VRFs
+sharing one `(owner, distance)` bucket.
 
 A non-routing operation that depends on a routing one cannot run in Phase 5a.
-`zone3Groups` places it with the last routing protocol it waits for, after the
-operations it depends on and before the next protocol, whether the dependency is
+`zone3Groups` places it with the last routing bucket it waits for, after the
+operations it depends on and before the next bucket, whether the dependency is
 direct or passes through other operations. For example, an operation that
 consumes a BGP peer runs after the operation that modifies that peer. It takes
 no stagger of its own. An operation that depends on no routing protocol stays in
@@ -89,15 +95,22 @@ rollback callback stored on `TxResult.ManagementUndo`.
 
 Inside Phase 5b, `OperationExecutor.Execute` enforces a one-second start-to-start
 stagger (`DefaultRoutingStagger`) through an injected `clock.Clock` across
-distinct routing owners. The first routing owner starts immediately. Each later
-routing owner waits only for the remaining portion of one second since the
-previous owner started, with zero intra-owner wait. `computeApplyDeadline` adds
-`RoutingStaggerAllowance` to the base apply deadline. Rollback runs unstaggered
-under `computeRollbackDeadline` and undoes Zone 3 operations, the management
-hook, Zone 1 and Zone 2 operations, and coarse sections in reverse order.
+distinct `(owner, distance)` routing buckets. The first routing bucket starts
+immediately. Each later distinct bucket waits only for the remaining portion of
+one second since the previous bucket started, with zero intra-bucket wait across
+multiple operations or VRFs sharing one `(owner, distance)` bucket. When a
+newly auto-loaded routing owner spans multiple distance buckets, `operationNodes`
+synthesizes one `SectionApplyBucketNode` per bucket carrying sorted
+`network-instances` (keeping a single `SectionApplyNode` and exact `{}` on
+`routing-activate` for default and single-bucket routers). `computeApplyDeadline`
+adds `RoutingStaggerAllowance` (counting distinct `(owner, distance)` buckets)
+to the base apply deadline. Rollback runs unstaggered under
+`computeRollbackDeadline` and undoes Zone 3 operations, the management hook,
+Zone 1 and Zone 2 operations, and coarse sections in reverse order.
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirements 13 through 17 -->
-<!-- source: internal/component/config/transaction/solver.go -- RoutingPrioritiesFromParticipants, TopologicalSortWithPriorities, ManagementBoundaryIndex, placeZone3Nodes, zone3Groups -->
+<!-- source: internal/component/config/transaction/solver.go -- RoutingBucket, RoutingPrioritiesFromParticipants, InstanceRoutingPrioritiesFromParticipants, TopologicalSortWithInstancePriorities, TopologicalSortWithPriorities, ManagementBoundaryIndex, placeZone3Nodes, routingBucketGroups, zone3Groups -->
 <!-- test: internal/component/config/transaction/routing_order_test.go TestSolverPlacesDependentsOfRoutingOperations -->
+<!-- test: internal/component/config/transaction/vrf_transaction_test.go TestPerVRFRoutingDistanceOrdering -->
 <!-- source: internal/component/config/transaction/executor.go -- DefaultRoutingStagger, ManagementApplyHook, OperationExecutor.Execute, waitRoutingStagger, rollbackApplied -->
 <!-- source: internal/component/config/transaction/orchestrator_budget.go -- RoutingStaggerAllowance, computeApplyDeadline, computeRollbackDeadline -->
 
@@ -716,14 +729,23 @@ A plan holds one of the two `sysctl` operations, or none.
 
 | The device goes | Its addresses | Disturbed |
 |---|---|---|
-| from the default instance to a named one | `remove-address`, `add-instance-address` | each address |
-| from a named instance to the default one | `remove-instance-address`, `add-address` | each address: a binder of the default instance has to bind it now |
-| from one named instance to another, or to another table | `remove-instance-address`, `add-instance-address` | none |
+| from the default instance to a named one | `remove-address`, `add-instance-address` | each address in the default instance |
+| from a named instance to the default one | `remove-instance-address`, `add-address` | each address in its old named instance and in the default instance (a binder of the default instance has to bind it now) |
+| from one named instance to another, or to another table | `remove-instance-address`, `add-instance-address` | each address in the departing named instance only |
 
-An address in a named instance is no address of the default one, so its two operations have
-labels of their own and declare no address in `Produces`. An added one settles on
-`(interface, instance-addr-added)`. The exception is a removal of an address that the same
-commit brings to the default instance: it declares the address, which disturbs it.
+An address in a named instance has operation labels of its own
+(`add-instance-address`, `remove-instance-address`) and populates `Produces`
+with a `ResourceRef` carrying `NetworkInstance: <instance>` (likewise on
+`configure-interfaces` when that operation adds a named-instance address).
+Because `resourceIdentity` and `DisturbedAddressesInInstance` scope resources
+by `NetworkInstance`, disturbed-address ordering stops and restarts BGP peers
+bound to that address strictly within that VRF without disturbing the default
+instance or any other VRF. An added one settles on
+`(interface, instance-addr-added)`. When a removal also brings the same IP to
+the default instance, it additionally declares the default-instance address in
+`Produces` so default-instance binders rebind.
+<!-- test: internal/component/config/transaction/vrf_transaction_test.go TestDisturbedAddressStaysInItsInstance -->
+<!-- test: internal/component/bgp/plugin/vrf_operation_test.go TestBGPDisturbedAddressStaysInItsInstance -->
 
 A port of a bridge or a bond that goes to an instance cannot move at `place-interfaces`.
 The configure operation takes it out first, so it also adds its addresses, and the plan

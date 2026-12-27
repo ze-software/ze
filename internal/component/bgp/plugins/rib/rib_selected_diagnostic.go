@@ -44,9 +44,9 @@ const fixShowBGPPeerRows = "ze show bgp peer"
 
 func (r *RIBManager) reportSelectedDestinations(ctx context.Context, cause error) error {
 	if cause == nil {
-		return r.plugin.ClearIssue(ctx, codeDoctorBGPSelectedOutput, selectedReportSubject)
+		return r.plugin.ClearIssueInInstance(ctx, r.networkInstance, codeDoctorBGPSelectedOutput, selectedReportSubject)
 	}
-	return r.plugin.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportWarning, Code: codeDoctorBGPSelectedOutput,
+	return r.plugin.RaiseIssue(ctx, sdk.Issue{NetworkInstance: r.networkInstance, Severity: rpc.ReportWarning, Code: codeDoctorBGPSelectedOutput,
 		Subject: selectedReportSubject, Message: report.FitMessage(cause.Error()), Fix: fixShowBGPPeerRows})
 }
 

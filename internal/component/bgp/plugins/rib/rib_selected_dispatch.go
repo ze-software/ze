@@ -124,23 +124,24 @@ type selectedDestination struct {
 // peer/election/storage locks, call the engine, or wait for a worker. Current
 // selection callbacks read this mutex alone, independently of event delivery.
 type selectedDispatch struct {
-	mu           sync.Mutex
-	ctx          context.Context
-	cancel       context.CancelFunc
-	send         rpc.SelectRoutesHandler
-	refresh      selectedRefreshSender
-	configured   selectedConfiguredReplay
-	ready        func(context.Context, string, uint64) error
-	reporter     *selectedReporter
-	current      map[advertiseKey]*selectedScopedRoute
-	origins      map[advertiseKey]map[originIdentity]map[originScope]*originContribution
-	scoped       map[originScope]map[advertiseKey]originScopedWinner
-	distances    map[string]uint8
-	admission    uint64
-	destinations map[selectedDestinationID]*selectedDestination
-	cut          scopedRevision
-	changed      chan struct{}
-	onSettled    func()
+	mu              sync.Mutex
+	networkInstance string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	send            rpc.SelectRoutesHandler
+	refresh         selectedRefreshSender
+	configured      selectedConfiguredReplay
+	ready           func(context.Context, string, uint64) error
+	reporter        *selectedReporter
+	current         map[advertiseKey]*selectedScopedRoute
+	origins         map[advertiseKey]map[originIdentity]map[originScope]*originContribution
+	scoped          map[originScope]map[advertiseKey]originScopedWinner
+	distances       map[string]uint8
+	admission       uint64
+	destinations    map[selectedDestinationID]*selectedDestination
+	cut             scopedRevision
+	changed         chan struct{}
+	onSettled       func()
 	// ownAggregate reports whether an origin is the aggregate this RIB makes for
 	// key. It is set before the first admission and never changed, takes locks of
 	// its own, and MUST NOT be called with mu held. Nil means no aggregates.
@@ -366,7 +367,7 @@ func (d *selectedDispatch) destinationOwnerUp(peer netip.Addr, owner, session ui
 	}
 	address := peer.String()
 	refreshFamilies := selectedRefreshFamilies()
-	input := rpc.SelectRoutesInput{Destination: address, DestinationSession: session}
+	input := rpc.SelectRoutesInput{NetworkInstance: d.networkInstance, Destination: address, DestinationSession: session}
 	envelope, err := newSelectedBatchEnvelope(input)
 	if err != nil {
 		return err
@@ -807,7 +808,7 @@ func (d *selectedDispatch) currentSelection(ctx context.Context, input rpc.Curre
 	if err := destination.ctx.Err(); err != nil {
 		return nil, err
 	}
-	output := &rpc.CurrentSelectionOutput{Destination: input.Destination, DestinationSession: input.DestinationSession,
+	output := &rpc.CurrentSelectionOutput{NetworkInstance: input.NetworkInstance, Destination: input.Destination, DestinationSession: input.DestinationSession,
 		Cut: uint64(d.cut), Results: make([]rpc.CurrentSelectionResult, len(keys))}
 	for i, key := range keys {
 		requested := input.Keys[i]

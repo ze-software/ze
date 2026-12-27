@@ -25,7 +25,7 @@ type injectRecorder struct {
 	calls []injection
 }
 
-func (r *injectRecorder) inject(protocol, peerKey string, updateBody []byte) error {
+func (r *injectRecorder) inject(_ uint32, protocol, peerKey string, updateBody []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, injection{protocol: protocol, peerKey: peerKey, body: bytes.Clone(updateBody)})

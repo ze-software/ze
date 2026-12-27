@@ -346,7 +346,27 @@ const (
 )
 
 // RoutingActivateInput is the input for MethodRoutingActivate.
-type RoutingActivateInput struct{}
+// When NetworkInstances is empty, the plugin activates all configured
+// instances (or the default instance on a non-VRF router), and JSON encoding
+// produces exact "{}" bytes.
+type RoutingActivateInput struct {
+	NetworkInstances []string `json:"network-instances,omitempty"`
+}
+
+// UnmarshalJSON enforces network-instance-label syntax for every entry in
+// NetworkInstances when present.
+func (input *RoutingActivateInput) UnmarshalJSON(data []byte) error {
+	type raw RoutingActivateInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if err := ValidateRoutingActivateInstances(decoded.NetworkInstances); err != nil {
+		return err
+	}
+	*input = RoutingActivateInput(decoded)
+	return nil
+}
 
 // RoutingActivateOutput is the output for MethodRoutingActivate.
 type RoutingActivateOutput struct{}
@@ -1840,11 +1860,13 @@ type RouteRemoveOutput struct {
 // RouteMetricsAddressMax bounds one next-hop resolution batch.
 const RouteMetricsAddressMax = 4096
 
-// RouteMetricsInput reads resolved next-hop distances from the engine's main
-// table (254), and from no other table. A prospective route names that table.
-// An empty address list requests only the current routing revision.
+// RouteMetricsInput reads resolved next-hop distances from the engine's
+// Loc-RIB for the requested mandatory TableID (254 for the main table, or
+// 1000..1999 for a network instance table). A prospective route must name that
+// same table. An empty address list requests only the current routing revision.
 type RouteMetricsInput struct {
 	NetworkInstance string   `json:"network-instance,omitempty"`
+	TableID         uint32   `json:"table-id"`
 	Addresses       []string `json:"addresses,omitempty"`
 	// ProspectiveRoutes, when present, supplies one independent proposed
 	// contribution per address. Each distance is computed after that one
@@ -1894,6 +1916,7 @@ type RouteMetricsOutput struct {
 // encodes as base64 in JSON.
 type InjectWireRouteInput struct {
 	NetworkInstance string `json:"network-instance,omitempty"`
+	TableID         uint32 `json:"table-id"`
 	Protocol        string `json:"protocol"`
 	PeerKey         string `json:"peer-key"`
 	UpdateBody      []byte `json:"update-body"`
@@ -2315,14 +2338,15 @@ type ConfigOperationDecl struct {
 // ResourceRef is the solver-visible target for an operation. All fields are
 // values so the payload is safe across internal and external plugin boundaries.
 type ResourceRef struct {
-	Kind      ResourceKind `json:"kind"`
-	Name      string       `json:"name,omitempty"`
-	Interface string       `json:"interface,omitempty"`
-	Address   string       `json:"address,omitempty"`
-	Peer      string       `json:"peer,omitempty"`
-	Port      uint16       `json:"port,omitempty"`
-	Prefix    string       `json:"prefix,omitempty"`
-	NextHop   string       `json:"next-hop,omitempty"`
+	Kind            ResourceKind `json:"kind"`
+	Name            string       `json:"name,omitempty"`
+	Interface       string       `json:"interface,omitempty"`
+	Address         string       `json:"address,omitempty"`
+	Peer            string       `json:"peer,omitempty"`
+	Port            uint16       `json:"port,omitempty"`
+	Prefix          string       `json:"prefix,omitempty"`
+	NextHop         string       `json:"next-hop,omitempty"`
+	NetworkInstance string       `json:"network-instance,omitempty"`
 }
 
 // ConfigOperationParams carries operation-specific values. Component-owned

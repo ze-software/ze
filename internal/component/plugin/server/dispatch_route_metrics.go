@@ -26,6 +26,12 @@ func (s *Server) opRouteMetrics(ctx context.Context, proc *process.Process, para
 		return nil, err
 	}
 	input.NetworkInstance = resolved
+	if err := rpc.ValidateRouteTableID(input.TableID); err != nil {
+		return nil, err
+	}
+	if err := enforcePinnedEndpointTableID(s, proc, input.TableID); err != nil {
+		return nil, err
+	}
 	if len(input.Addresses) > rpc.RouteMetricsAddressMax {
 		return nil, fmt.Errorf("route-metrics: address count exceeds %d", rpc.RouteMetricsAddressMax)
 	}
@@ -39,13 +45,20 @@ func (s *Server) opRouteMetrics(ctx context.Context, proc *process.Process, para
 		if err != nil {
 			return nil, err
 		}
-		if err := checkMetricsTables(input.ProspectiveRoutes); err != nil {
+		if err := checkMetricsTables(input.ProspectiveRoutes, input.TableID); err != nil {
 			return nil, err
 		}
 	}
-	loc := locrib.Default()
-	if loc == nil {
+	tables := locrib.DefaultTables()
+	if tables == nil {
 		return nil, fmt.Errorf("route-metrics: engine has no Loc-RIB")
+	}
+	loc, err := tables.Table(input.TableID)
+	if err != nil {
+		return nil, err
+	}
+	if loc == nil {
+		return nil, fmt.Errorf("route-metrics: engine has no Loc-RIB for table %d", input.TableID)
 	}
 	// Read before resolving: a change during this batch invalidates it on the
 	// next request, including a change to a recursive hop not in Addresses.
@@ -67,29 +80,38 @@ func (s *Server) opRouteMetrics(ctx context.Context, proc *process.Process, para
 }
 
 // checkMetricsTables refuses a prospective route that belongs to a table other
-// than the main one, or whose next hop is looked up in another: the answer comes
-// from the main table's routes alone.
-func checkMetricsTables(routes []rpc.RouteInstallEntry) error {
+// than the requested tableID, or whose next hop is looked up in another table:
+// each route-metrics query resolves strictly within its requested table.
+func checkMetricsTables(routes []rpc.RouteInstallEntry, tableID uint32) error {
 	for i := range routes {
 		e := &routes[i]
-		if e.TableID != networkinstance.DefaultTableID {
-			return metricsTableRefusal(e.Prefix, " names route table ", e.TableID,
-				"ask only for routes of the main table; Ze has no next-hop metrics for another one")
+		if e.TableID != tableID {
+			var fix textbuf.Buffer
+			if tableID == networkinstance.DefaultTableID {
+				fix.Str("ask only for routes of the main table, or set route-metrics table-id to ").Uint32(e.TableID)
+			} else {
+				fix.Str("set table-id on each prospective route to ").Uint32(tableID)
+			}
+			return metricsTableRefusal(e.Prefix, " names route table ", e.TableID, tableID, fix.String())
 		}
 		switch e.NextHopTableID {
-		case 0, networkinstance.DefaultTableID:
+		case 0, tableID:
 			continue
 		}
 		var fix textbuf.Buffer
-		fix.Str(`leave "next-hop-table-id" out of the entry, or set it to `).Uint32(networkinstance.DefaultTableID)
-		return metricsTableRefusal(e.Prefix, " looks its next hop up in route table ", e.NextHopTableID, fix.String())
+		fix.Str(`leave "next-hop-table-id" out of the entry, or set it to `).Uint32(tableID)
+		return metricsTableRefusal(e.Prefix, " looks its next hop up in route table ", e.NextHopTableID, tableID, fix.String())
 	}
 	return nil
 }
 
-func metricsTableRefusal(prefix, names string, table uint32, fix string) error {
+func metricsTableRefusal(prefix, names string, routeTable, queryTable uint32, fix string) error {
 	var problem, why textbuf.Buffer
-	problem.Str(routeOpMetrics).Str(": route ").Str(prefix).Str(names).Uint32(table)
-	why.Str("next-hop metrics answer for the main table, ").Uint32(networkinstance.DefaultTableID).Str(", alone")
+	problem.Str(routeOpMetrics).Str(": route ").Str(prefix).Str(names).Uint32(routeTable)
+	if queryTable == networkinstance.DefaultTableID {
+		why.Str("next-hop metrics answer for the main table, ").Uint32(networkinstance.DefaultTableID).Str(", alone")
+	} else {
+		why.Str("next-hop metrics for table ").Uint32(queryTable).Str(" answer for table ").Uint32(queryTable).Str(" alone")
+	}
 	return opererr.New(problem.String(), why.String(), fix)
 }

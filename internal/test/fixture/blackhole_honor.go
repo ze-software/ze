@@ -122,7 +122,7 @@ func blackholeHonorCoverState(ctx context.Context, p *sdk.Plugin) error {
 	if path.Hidden {
 		return errors.New("terminal cover is hidden")
 	}
-	metrics, err := p.RouteMetrics(ctx, []string{blackholeHonorHop})
+	metrics, err := p.RouteMetrics(ctx, rpc.DefaultRouteTableID, []string{blackholeHonorHop})
 	if err != nil {
 		return err
 	}

@@ -674,20 +674,31 @@ interface out, and one on the rules gives the command that lists the VRF devices
 
 ## A host address is an address of the default network instance
 
-A feature that chooses or checks an address of its own does it for the default network
-instance. An address that only a member of a named instance holds is not reached from
-there, so the feature MUST NOT read the plain list of the host. A member is a link whose
-master is a VRF device with Ze's mark. The members of a VRF device that Ze did not make
-count as interfaces of the default instance. One rule decides it, `vrfnet.LinksInside`,
-and the reader takes the entry that fits what it reads:
+A feature that runs in the default instance only chooses or checks addresses of
+the default network instance, whereas a VRF-aware feature such as BGP evaluates
+each instance against that instance's own addresses (`network.InterfaceAddrsInInstance`,
+`network.InterfacePrefixesInInstance`, `network.AddressInDetectionInInstance`,
+and `network.AddressOwedInInstance`, backed by `iface`'s per-instance
+`owedAddresses.owesInInstance`). An address that only a member of a named
+instance holds is not reached from the default instance, so default-only
+features MUST NOT read the plain list of the host. A member is a link whose
+master is a VRF device with Ze's mark. The members of a VRF device that Ze did
+not make count as interfaces of the default instance. One rule decides it,
+`vrfnet.LinksInside`, and the reader takes the entry that fits what it reads:
 
 | The reader needs | It calls |
 |---|---|
-| addresses only: LDP, IKE, the BGP aggregate | `network.InterfaceAddrs`, in place of `net.InterfaceAddrs` |
+| addresses only (default instance): LDP, IKE, default-instance BGP | `network.InterfaceAddrs`, in place of `net.InterfaceAddrs` |
+| addresses, DAD, or owed addresses of one named network instance: multi-VRF BGP | `network.InterfaceAddrsInInstance`, `network.InterfacePrefixesInInstance`, `network.AddressInDetectionInInstance`, `network.AddressOwedInInstance` |
 | the interface list of the backend: default-instance OSPF, sFlow, `dhcp-auto` | `iface.ListDefaultInstanceInterfaces`. It reads membership from the list itself, because an index of the VPP backend is not a kernel index |
 | the interface list of one named network instance: named-instance OSPF | `iface.ListInstanceInterfaces(name)`. Returns only links whose master is Ze's VRF device for `name`, so named-instance router-id derivation reads strictly its own instance's interfaces |
 | `net.Interfaces`: the self-signed certificate, the container doctor | `vrfnet.InstanceLinks` |
 | links it has listed already: RSVP-TE | `vrfnet.InstanceLinksIn`, because its netlink handle can be in another network namespace than the calling thread |
+| VRF device startup found-vs-created state (RFC 4724 F-bit) | `iface.InstanceDeviceStartup` / `iface.InstanceForwardingPreserved`, recorded on the first startup `placeInterfaces` pass |
+<!-- source: internal/component/iface/address_owed.go -- owedAddresses.owesInInstance, owedBy -->
+<!-- source: internal/component/iface/instance_startup_state.go -- InstanceDeviceStartupState, InstanceDeviceStartup, InstanceForwardingPreserved -->
+<!-- test: internal/component/iface/address_owed_test.go TestOwedAddressesInInstance -->
+<!-- test: internal/component/iface/instance_startup_state_test.go TestForwardingStatePerInstance -->
 
 `InstanceLinks` asks the kernel as little as it can, because the BGP aggregate reads the
 addresses for each route change:

@@ -81,8 +81,8 @@ func TestRPCNetworkInstanceWireCodecAndRejectEmpty(t *testing.T) {
 		makeCarrier("SelectRoutesInput", networkInstanceJSONKey, `{"destination":"192.0.2.2","destination-session":1,"routes":[]}`, func(v *SelectRoutesInput) string { return v.NetworkInstance }),
 		makeCarrier("SelectRefreshInput", networkInstanceJSONKey, `{"destination":"192.0.2.2","peer-owner":1,"destination-session":2,"family":"ipv4/unicast","action":1,"deadline-ms":1000}`, func(v *SelectRefreshInput) string { return v.NetworkInstance }),
 		makeCarrier("SelectRefreshOutput", networkInstanceJSONKey, `{"destination":"192.0.2.2","peer-owner":1,"destination-session":2,"family":"ipv4/unicast","action":1,"outcome":1}`, func(v *SelectRefreshOutput) string { return v.NetworkInstance }),
-		makeCarrier("RouteMetricsInput", networkInstanceJSONKey, `{"addresses":["192.0.2.2"]}`, func(v *RouteMetricsInput) string { return v.NetworkInstance }),
-		makeCarrier("InjectWireRouteInput", networkInstanceJSONKey, `{"protocol":"bmp","peer-key":"p1","update-body":"AAAAAA=="}`, func(v *InjectWireRouteInput) string { return v.NetworkInstance }),
+		makeCarrier("RouteMetricsInput", networkInstanceJSONKey, `{"table-id":254,"addresses":["192.0.2.2"]}`, func(v *RouteMetricsInput) string { return v.NetworkInstance }),
+		makeCarrier("InjectWireRouteInput", networkInstanceJSONKey, `{"table-id":254,"protocol":"bmp","peer-key":"p1","update-body":"AAAAAA=="}`, func(v *InjectWireRouteInput) string { return v.NetworkInstance }),
 		makeCarrier("ValidationDecision", networkInstanceJSONKey, `{"Accept":true,"PeerAddr":"192.0.2.2","peer-owner":"1","connection-id":"2","Family":"ipv4/unicast","Prefix":"203.0.113.0/24"}`, func(v *ValidationDecision) string { return v.NetworkInstance }),
 		makeCarrier("EmitEventInput", networkInstanceJSONKey, `{"namespace":"bgp","event-type":"rpki","direction":"received","peer-address":"192.0.2.2","event":"{}"}`, func(v *EmitEventInput) string { return v.NetworkInstance }),
 		makeCarrier("DispatchCommandInput", networkInstanceJSONKey, `{"command":"show bgp"}`, func(v *DispatchCommandInput) string { return v.NetworkInstance }),
@@ -251,7 +251,7 @@ func TestDirectBridgeFlatSlotsNetworkInstance(t *testing.T) {
 			gotRelease = inst
 			return nil
 		})
-		b.SetInjectWireRouteInstance(func(inst, _, _ string, _ []byte) error {
+		b.SetInjectWireRouteInstance(func(inst string, _ uint32, _, _ string, _ []byte) error {
 			gotInject = inst
 			return nil
 		})
@@ -267,7 +267,7 @@ func TestDirectBridgeFlatSlotsNetworkInstance(t *testing.T) {
 		require.NoError(t, err)
 		err = b.ReleaseCachedInInstance(ctx, "red", []uint64{1})
 		require.NoError(t, err)
-		err = b.InjectWireRouteInInstance("red", "bmp", "p1", []byte{0, 0, 0, 0})
+		err = b.InjectWireRouteInInstance("red", 1001, "bmp", "p1", []byte{0, 0, 0, 0})
 		require.NoError(t, err)
 
 		assert.Equal(t, "red", gotCmd)
@@ -287,7 +287,7 @@ func TestDirectBridgeFlatSlotsNetworkInstance(t *testing.T) {
 		require.Error(t, err)
 		err = b.ReleaseCachedInInstance(ctx, bad, []uint64{1})
 		require.Error(t, err)
-		err = b.InjectWireRouteInInstance(bad, "bmp", "p1", []byte{0, 0, 0, 0})
+		err = b.InjectWireRouteInInstance(bad, 1001, "bmp", "p1", []byte{0, 0, 0, 0})
 		require.Error(t, err)
 	})
 
@@ -305,7 +305,7 @@ func TestDirectBridgeFlatSlotsNetworkInstance(t *testing.T) {
 		})
 		b.SetEmitEvent(func(_, _, _, _, _ string) (int, error) { return 1, nil })
 		b.SetReleaseCached(func(_ context.Context, _ []uint64) error { return nil })
-		b.SetInjectWireRoute(func(_, _ string, _ []byte) error { return nil })
+		b.SetInjectWireRoute(func(_ uint32, _, _ string, _ []byte) error { return nil })
 		b.SetReady()
 
 		_, err := b.DispatchCommandInInstance(ctx, "red", "show bgp")
@@ -318,7 +318,7 @@ func TestDirectBridgeFlatSlotsNetworkInstance(t *testing.T) {
 		require.Error(t, err)
 		err = b.ReleaseCachedInInstance(ctx, "red", []uint64{1})
 		require.Error(t, err)
-		err = b.InjectWireRouteInInstance("red", "bmp", "p1", []byte{0, 0, 0, 0})
+		err = b.InjectWireRouteInInstance("red", 1001, "bmp", "p1", []byte{0, 0, 0, 0})
 		require.Error(t, err)
 	})
 }

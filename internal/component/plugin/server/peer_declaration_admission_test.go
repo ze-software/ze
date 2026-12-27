@@ -151,8 +151,8 @@ func TestPendingPeerDeclarationsFenceEveryOutputRail(t *testing.T) {
 			_, err := bridge.DispatchCommandArgs(t.Context(), "send bgp", []string{"route"}, "*")
 			return err
 		}},
-		{name: "wire injection", method: rpc.MethodInjectWireRoute, input: rpc.InjectWireRouteInput{}, typed: func() error {
-			return bridge.InjectWireRoute("bmp", "peer", []byte{1})
+		{name: "wire injection", method: rpc.MethodInjectWireRoute, input: rpc.InjectWireRouteInput{TableID: rpc.DefaultRouteTableID}, typed: func() error {
+			return bridge.InjectWireRoute(rpc.DefaultRouteTableID, "bmp", "peer", []byte{1})
 		}},
 		{name: "selected", method: rpc.MethodSelectRoutes, input: selectedServerInput(), typed: func() error {
 			_, err := bridge.SelectRoutes(t.Context(), selectedServerInput())

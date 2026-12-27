@@ -12,13 +12,22 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
-const pluginName = "bgp-rib"
+const (
+	pluginName = "bgp-rib"
+	// instanceRootBGP is the `bgp` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRootBGP = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRootBGP
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads bgp-rib when only an instance has a `bgp` block.
+	instancePlugin = "network-instance"
+)
 
 const eventFlowSpecChange = "flowspec-change"
 
@@ -119,7 +128,7 @@ func init() {
 		Description:             "Route Information Base storage",
 		RFCs:                    []string{"4271"},
 		Features:                "yang",
-		ConfigRoots:             []string{configRootBGP},
+		ConfigRoots:             []string{configRootBGP, instanceRootBGP},
 		ConfigReads:             []string{configRootRIB, "policy"},
 		InProcessConfigVerifier: verifyRIBConfig,
 		DoctorChecks:            []registry.DoctorCheckDef{familyConfigDoctorCheck},
@@ -160,5 +169,12 @@ func init() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: bgp-rib: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRootBGP},
+		Value:     registry.AnyValue,
+		Providers: []string{pluginName},
+	}); err != nil {
+		panic("BUG: bgp-rib: config need of the network instances: " + err.Error())
 	}
 }

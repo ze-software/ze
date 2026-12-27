@@ -653,7 +653,7 @@ Plugins estimate only their own work, and the engine adds those estimates up:
 - Base apply deadline = `sum_p(budget(p))` over the participants of this transaction (`computeBaseApplyDeadline`)
 - A participant that declares no budget adds nothing
 - A participant set that declares nothing at all takes a 30-second default
-- Total apply deadline = base apply deadline + `RoutingStaggerAllowance` (`computeApplyDeadline`), which adds `(routingOwners - 1) * routingStagger` for distinct routing participants with diffs
+- Total apply deadline = base apply deadline + `RoutingStaggerAllowance` (`computeApplyDeadline`), which adds `(routingBuckets - 1) * routingStagger` for distinct `(owner, distance)` routing buckets (multiple VRFs sharing one `(owner, distance)` bucket add zero extra stagger)
 
 The sum is what a phase can cost, because a phase reaches its participants one
 at a time. An engine handler runs inside the emitter's goroutine and the bridge
@@ -1281,7 +1281,7 @@ config changes. Other plugins may depend on them before completing their own app
 | `(interface, instance-addr-added)` | iface | Unnumbered donor, connected routes | IP address assigned to an interface of a named network instance |
 | `(interface, instance-addr-removed)` | iface | Unnumbered donor, connected routes | Such an address removed, or its interface moved |
 | `(interface, dhcp-acquired)` | ifacedhcp | BGP, DNS | DHCP lease obtained |
-| `(bgp, listener-ready)` | BGP | iface migrate | BGP listener bound to address |
+| `(bgp, listener-ready)` | BGP | iface migrate, operation settlement | BGP listener bound to address (carries optional `network-instance`, omitted for `default`) |
 | `(bgp, state)` | BGP | RIB, monitoring | Peer state change after config apply |
 
 ### Event Flow Diagram
@@ -1630,10 +1630,14 @@ identity.
 | `modify` | None of its own. It consumes, so it lands after the create of what it binds |
 
 Two entries name one resource when their identities are equal. A resource is
-identified by its kind and the one value that names it: an interface by its
-name, a peer by its name, an address by its IP. The prefix length is no part of
-an address's name, and neither is the interface carrying it, because a peer
-declares the address it binds without knowing which device holds it. A kind no
+identified by its kind, the one value that names it (an interface by its name,
+a peer by its name, an address by its IP), and its `NetworkInstance` when set.
+The prefix length is no part of an address's name, and neither is the interface
+carrying it, because a peer declares the address it binds without knowing which
+device holds it. Named-instance address and BGP peer `ResourceRef` entries
+carry `NetworkInstance` (`omitempty`, absent for `default`), so derived edges
+and disturbed-address propagation (`DisturbedAddressesInInstance`) never cross
+VRF boundaries while default-instance identities remain unchanged. A kind no
 constant names is identified the same way, so a config root can declare a
 resource the engine never heard of.
 
@@ -1814,17 +1818,23 @@ returns an optional undo callback that the executor preserves on
 management state. If the hook fails, the transaction rolls back Zone 1 and
 Zone 2 immediately and skips every Zone 3 node.
 
-Once execution enters Phase 5b (`RoutingBoundaryIndex` and onward),
-`OperationExecutor.Execute` spaces distinct routing owners by
-`DefaultRoutingStagger` (1 second, configurable through `SetRoutingStagger` and
-timed through `clock.Clock` via `SetClock`). The first routing owner starts
-immediately. Each subsequent distinct owner waits only for the remaining part
-of the stagger interval measured from the previous owner's start timestamp.
-Multiple operations belonging to the same routing owner incur zero intra-owner
-stagger.
-<!-- source: internal/component/config/transaction/orchestrator.go -- TxCoordinator.SetManagementApplyHook, TxCoordinator.SetClock, TxCoordinator.SetRoutingStagger, TxResult -->
-<!-- source: internal/component/config/transaction/solver.go -- ManagementBoundaryIndex, RoutingBoundaryIndex -->
+Once execution enters Phase 5b (`RoutingBoundaryIndexWithInstances` and
+onward), `OperationExecutor.Execute` spaces distinct `(owner, distance)`
+routing buckets by `DefaultRoutingStagger` (1 second, configurable through
+`SetRoutingStagger` and timed through `clock.Clock` via `SetClock`). The first
+routing bucket starts immediately. Each subsequent distinct `(owner, distance)`
+bucket waits only for the remaining part of the stagger interval measured from
+the previous bucket's start timestamp. Multiple operations or VRFs sharing one
+`(owner, distance)` bucket incur zero intra-bucket stagger. For newly
+auto-loaded multi-VRF routing owners spanning multiple distance buckets,
+`operationNodes` synthesizes one `SectionApplyBucketNode` per bucket and
+passes its sorted `network-instances` to `RoutingActivateInstanceHook`
+(passing `nil` so `routing-activate` sends exact `{}` on default and
+single-bucket routers).
+<!-- source: internal/component/config/transaction/orchestrator.go -- TxCoordinator.SetManagementApplyHook, TxCoordinator.SetRoutingActivateInstanceHooks, TxCoordinator.SetClock, TxCoordinator.SetRoutingStagger, TxResult -->
+<!-- source: internal/component/config/transaction/solver.go -- RoutingBucket, InstanceRoutingPriorities, ManagementBoundaryIndex, RoutingBoundaryIndex, RoutingBoundaryIndexWithInstances -->
 <!-- source: internal/component/config/transaction/executor.go -- DefaultRoutingStagger, ManagementApplyHook, OperationExecutor.Execute, OperationExecutor.ManagementUndo, waitRoutingStagger -->
+<!-- test: internal/component/config/transaction/vrf_transaction_test.go TestPerVRFRoutingDistanceOrdering -->
 
 #### Cycle detection
 
@@ -1886,9 +1896,14 @@ declares:
 The executor arms waiters before emitting the apply event so that readiness
 events arriving during the apply callback are not missed. Each waiter subscribes
 to the readiness event's namespace and event type via `gateway.SubscribeEvent`.
-The waiter's callback checks whether the event payload contains the expected
-resource value (matched against known keys: `resource`, `address`, `name`,
-`interface`, `peer` in the payload JSON).
+The waiter's callback checks both that the event payload carries the expected
+`network-instance` (absent for `default`, matching `op.NetworkInstance` for
+named instances) and that it contains the expected resource value (matched
+against known keys: `resource`, `address`, `name`, `interface`, `peer` in the
+payload JSON), so `(bgp, listener-ready)` wakes only the matching instance's
+operation.
+<!-- source: internal/component/config/transaction/executor.go -- armSettlementWaiters, payloadMatchesInInstance, payloadNetworkInstance -->
+<!-- test: internal/component/config/transaction/vrf_transaction_test.go TestDisturbedAddressStaysInItsInstance -->
 
 Examples from the codebase:
 

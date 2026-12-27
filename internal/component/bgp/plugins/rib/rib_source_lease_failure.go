@@ -116,6 +116,12 @@ func (s *ribSourceLeases) reportFailures(ctx context.Context) bool {
 	if s == nil {
 		return false
 	}
+	if s.manager == nil {
+		return false
+	}
+	if s.manager.plugin == nil {
+		return false
+	}
 	if ctx.Err() != nil {
 		return false
 	}
@@ -142,7 +148,7 @@ func (s *ribSourceLeases) reportFailures(ctx context.Context) bool {
 		logger().Warn("BGP source authorization has not settled", "peer", peer, "error", failure,
 			"code", codeDoctorBGPSelectedOutput, "fix", fix)
 		work, cancel := context.WithTimeout(ctx, advertiseReportBudget)
-		err := s.manager.plugin.RaiseIssue(work, sdk.Issue{Severity: rpc.ReportWarning,
+		err := s.manager.plugin.RaiseIssue(work, sdk.Issue{NetworkInstance: s.manager.networkInstance, Severity: rpc.ReportWarning,
 			Code: codeDoctorBGPSelectedOutput, Subject: sourceLeaseSubject(peer), Message: message, Fix: fix})
 		cancel()
 		if err != nil {
@@ -164,7 +170,7 @@ func (s *ribSourceLeases) reportFailures(ctx context.Context) bool {
 			continue
 		}
 		work, cancel := context.WithTimeout(ctx, advertiseReportBudget)
-		err := s.manager.plugin.ClearIssue(work, codeDoctorBGPSelectedOutput, sourceLeaseSubject(peer))
+		err := s.manager.plugin.ClearIssueInInstance(work, s.manager.networkInstance, codeDoctorBGPSelectedOutput, sourceLeaseSubject(peer))
 		cancel()
 		if err != nil {
 			s.reportAfter[peer] = time.Now().Add(rpc.ReportRaiseWindow)

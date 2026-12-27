@@ -14,10 +14,23 @@ var errRIBStopped = opererr.New("BGP RIB has stopped",
 	"Its route, timer and reader ownership has ended, so it cannot accept another operation.",
 	"ze request restart")
 
-// startRIBWorkers starts this manager's readers once startup has completed.
-// peerMu serializes worker admission with shutdown's Wait; no reader or engine
-// operation runs under that lock. SDK Run MUST drain startup before shutdown.
+// startRIBWorkers starts this standalone manager's background workers,
+// including its own compaction scheduler and metrics loop. Used by unit tests
+// that drive a single RIBManager directly; the multi-VRF ribPlugin starts one
+// shared compaction scheduler and one shared metrics loop and calls
+// startInstanceWorkers on each RIBManager.
 func (r *RIBManager) startRIBWorkers(parent context.Context) error {
+	return r.startWorkers(parent, true)
+}
+
+// startInstanceWorkers starts only this RIBManager's per-instance workers
+// (AIGP/next-hop selection, aggregate reports, and aggregate retries), leaving
+// compaction and metrics to the enclosing ribPlugin's single shared workers.
+func (r *RIBManager) startInstanceWorkers(parent context.Context) error {
+	return r.startWorkers(parent, false)
+}
+
+func (r *RIBManager) startWorkers(parent context.Context, withShared bool) error {
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
 	if r.stopping {
@@ -30,11 +43,13 @@ func (r *RIBManager) startRIBWorkers(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	r.backgroundCtx = ctx
 	r.backgroundCancel = cancel
-	r.backgroundWG.Go(func() { runCompaction(ctx, pool.AllPools()) })
+	if withShared {
+		r.backgroundWG.Go(func() { runCompaction(ctx, pool.AllPools()) })
+	}
 	r.backgroundWG.Go(func() { r.runAIGPSelection(ctx) })
 	r.backgroundWG.Go(func() { r.runAggregateReports(ctx) })
 	r.backgroundWG.Go(func() { r.runAggregateRetries(ctx) })
-	if metricsPtr.Load() != nil {
+	if withShared && metricsPtr.Load() != nil {
 		r.backgroundWG.Go(func() { r.runMetricsLoop(ctx) })
 	}
 	return nil
@@ -162,6 +177,10 @@ func (r *RIBManager) stopGRExpiryLocked(state *peerGRState) {
 // cleanup owns terminal source revocation and report clearing; an ended SDK
 // connection MUST NOT be used for new lease-release or warning-clear requests.
 func (r *RIBManager) shutdownReceivedSources() {
+	r.shutdownReceivedSourcesWith(false)
+}
+
+func (r *RIBManager) shutdownReceivedSourcesWith(withdrawLocRIB bool) {
 	r.shutdownOnce.Do(func() {
 		r.peerMu.Lock()
 		r.stopping = true
@@ -182,6 +201,12 @@ func (r *RIBManager) shutdownReceivedSources() {
 		r.grTimers.Wait()
 		r.stopSelectedDispatch()
 		r.stopRecoveryRemovals()
+		if withdrawLocRIB {
+			// Withdraw every mirrored route and aggregate only after local
+			// workers (notably runAIGPSelection on loc.OnChange) have exited,
+			// so Loc-RIB removal cannot wake a reselection that re-inserts it.
+			r.withdrawAllInstalledLocRIB()
+		}
 		r.SetLocRIB(nil)
 
 		r.peerMu.Lock()

@@ -163,8 +163,12 @@ func init() {
 	// importing this component. The watch needs no interface config, so it runs
 	// where this component's monitor does not.
 	network.RegisterNeighborTable(readIPv6Neighbors, watchIPv6Neighbors)
-	// BGP asks whether an address it cannot bind yet is on its way.
-	network.RegisterAddressOwed(addressesOwed.owes)
+	// BGP asks whether an address it cannot bind yet is on its way in the
+	// default instance or a named network instance.
+	network.RegisterAddressOwedInInstance(addressesOwed.owesInInstance)
+	// BGP asks whether a named instance's VRF device persisted across restart
+	// before advertising the RFC 4724 Forwarding State F-bit.
+	networkinstance.RegisterInstanceForwardingPreserved(InstanceForwardingPreserved)
 
 	// A refusal is a programmer error in the declaration beside it and stops
 	// the process rather than leaving `ze doctor` quietly short of a check.
@@ -1051,6 +1055,9 @@ func runEngine(conn net.Conn) int {
 
 		b := GetBackend()
 
+		if activeCfg.Load() == nil {
+			instanceStartupDevices.reset()
+		}
 		if errs := applyAtStart(cfg, activeCfg.Load(), b); len(errs) > 0 {
 			return joinApplyErrors("interface config", errs)
 		}

@@ -2059,12 +2059,20 @@ is not forwarding authority. The peer selector defaults to every peer.";
              never installed or combined into one hypothetical batch.";
         input {
             uses network-instance-scope;
+            leaf table-id {
+                type uint32 {
+                    range "254 | 1000..1999";
+                }
+                mandatory true;
+                ze:help "Route table number to query.";
+                description "Kernel routing table number to resolve next-hop distances in: 254 for the main table, or 1000..1999 for a network instance table.";
+            }
             leaf-list addresses {
                 type zt:ip-address;
                 max-elements 4096;
                 ordered-by user;
-                ze:help "Next-hop addresses to resolve";
-                description "Each address is resolved in the main table (254) of the engine's current Loc-RIB.";
+                ze:help "Next-hop addresses to resolve.";
+                description "Each address is resolved in the requested table-id of the engine's current Loc-RIB.";
             }
             list prospective-routes {
                 max-elements 4096;
@@ -2204,10 +2212,18 @@ is not forwarding authority. The peer selector defaults to every peer.";
     }
     rpc inject-wire-route {
         ze:method "ze-plugin-engine:inject-wire-route";
-        description "Deliver a raw wire UPDATE payload from a forked or external plugin to the registered route injector for the named protocol and peer.";
+        description "Deliver a raw wire UPDATE payload from a forked or external plugin to the registered route injector for the named table, protocol, and peer.";
         ze:help "Inject a raw wire UPDATE payload into the engine route injector.";
         input {
             uses network-instance-scope;
+            leaf table-id {
+                type uint32 {
+                    range "254 | 1000..1999";
+                }
+                mandatory true;
+                ze:help "Target route table number.";
+                description "Kernel routing table number whose RIB receives this wire UPDATE: 254 for the main table, or 1000..1999 for a network instance table.";
+            }
             leaf protocol {
                 type string { length "1..64"; }
                 mandatory true;

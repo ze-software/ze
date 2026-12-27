@@ -192,7 +192,7 @@ func (r *RIBManager) joinPhysicalSentAttempt(ctx context.Context, input rpc.Upda
 		r.updateHook(input.Command, input.Meta)
 		return nil
 	}
-	result, err := r.plugin.UpdateRouteRequestResult(ctx, input)
+	result, err := r.sendUpdateRouteRequestResult(ctx, input)
 	if err != nil {
 		return err
 	}

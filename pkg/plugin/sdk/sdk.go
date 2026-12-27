@@ -112,7 +112,7 @@ type Plugin struct {
 	// onRoutingActivate fires via the event loop when the engine delivers
 	// ze-plugin-callback:routing-activate in ascending configured rib/distance
 	// order. Registering it automatically sets DeferRoutingActivate at Stage 1.
-	onRoutingActivate RoutingActivateHandler
+	onRoutingActivate RoutingActivateInputHandler
 	// runCtx stores the context passed to Run so callback wrappers (such as
 	// OnRoutingActivate) propagate Run's lifecycle cancellation.
 	runCtx context.Context

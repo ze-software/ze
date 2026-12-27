@@ -112,11 +112,14 @@ flushed after replacement; dispatch does not consult the current migration flag.
 
 ## SDK event correlation
 
-`sdk.NewUnion` correlates primary and secondary events by peer and message ID.
+`sdk.NewUnion` correlates primary and secondary events by `(network-instance, peer, msg-id)`
+so overlapping neighbor IPs and message IDs across VRFs never cross-correlate
+(`OnEventInInstance` and `FlushPeerInInstance`; `OnEvent` and `FlushPeer` operate
+on the default network instance).
 Its sweep interval and pending-entry limit are fixed before its worker starts.
 Package tests supply these values through the private constructor rather than
 change a running worker. Callers MUST call `Stop` when the union is no longer needed.
-<!-- source: pkg/plugin/sdk/union.go -- NewUnion, newUnion, Union.Stop -->
+<!-- source: pkg/plugin/sdk/union.go -- NewUnion, newUnion, Union.OnEventInInstance, Union.FlushPeerInInstance, Union.Stop -->
 
 ## Wire Format
 
@@ -579,7 +582,7 @@ A failed callback on an already open barrier leaves running peers in service.
 | 3. Capability | Plugin to Engine | `ze-plugin-engine:declare-capabilities` | `DeclareCapabilitiesInput` |
 | 4. Registry | Engine to Plugin | `ze-plugin-callback:share-registry` | `ShareRegistryInput` |
 | 5. Ready | Plugin to Engine | `ze-plugin-engine:ready` | `ReadyInput` |
-| Routing activate | Engine to Plugin | `ze-plugin-callback:routing-activate` | `RoutingActivateInput` (empty) |
+| Routing activate | Engine to Plugin | `ze-plugin-callback:routing-activate` | `RoutingActivateInput` (optional `network-instances`; `{}` when empty) |
 | Post | Engine to Plugin | `ze-plugin-callback:post-startup` | (empty) |
 
 **Routing distance declaration and deferred activation:** In Stage 1
@@ -622,18 +625,23 @@ restart that fails after the boot leaves the plugin down, with its stop
 recorded. A live plugin that answers with an error refuses the boot. In a reload,
 a plugin that ended refuses the reload too, whatever its policy.
 
-`Process.BeginRoutingActivation` gives each process one activation, and refuses
-one while the hold stands. The boot pass, a replacement's admission and the
-config transaction that activates a protocol its reload started
-(`routingActivateHook`) each take it before they send.
+`Process.BeginRoutingActivation` gives a single-bucket process one activation,
+and `Process.BeginRoutingActivationInstances` tracks per-bucket activations on
+multi-VRF processes (such as `bgp` activating eBGP VRFs at `rib distance ebgp`
+and iBGP VRFs at `rib distance ibgp`), refusing every caller while the hold
+stands. When `network-instances` is absent or empty, `RoutingActivateInput`
+encodes to exact `{}` bytes. The boot pass, a replacement's admission, the
+per-bucket activator (`Server.ActivateRouting`) and the config transaction that
+activates a protocol its reload started (`routingActivateHook`) each claim their
+activation before they send.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
 <!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc routing-activate -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateRoutingDistanceDecl -->
-<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingProcesses, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, routingActivateHook -->
-<!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingProcesses, activateRoutingTargets, ActivateRouting, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, routingActivateHook -->
+<!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate, PluginConn.SendRoutingActivateInstances -->
 <!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
-<!-- source: internal/component/plugin/process/peer_declarations.go -- RoutingActivationHeld, AdmitRoutingActivation, BeginRoutingActivation -->
+<!-- source: internal/component/plugin/process/peer_declarations.go -- RoutingActivationHeld, AdmitRoutingActivation, BeginRoutingActivation, BeginRoutingActivationInstances -->
 
 Stage 1 `Receives` entries name the messages the process accepts, including
 messages from different namespaces. At Stage 5, `onReady` registers them before
@@ -2904,7 +2912,7 @@ site.
 | `config-operation-commit` | `ConfigOperationCommitInput` | `ConfigOperationCommitOutput` | Commit a config operation transaction |
 | `config-complete` | `ConfigCompleteInput` (`transaction-id`, `accepted`, `deadline-ms`) | `ConfigCompleteOutput` echoes identity and decision with explicit `status` | Acknowledged whole-reload cleanup for Stage-1 `config-completion` owners; operation commit does not release their undo |
 | `source-policy` | `SourcePolicyInput` | `SourcePolicyOutput` echoes transaction, operation, source and target epoch with explicit `status` | Acknowledged prepare/apply/abort/finalize for declared retained-source owners |
-| `routing-activate` | `RoutingActivateInput` (empty) | `RoutingActivateOutput` (empty) | Activate a deferred routing protocol in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes finish |
+| `routing-activate` | `RoutingActivateInput` (optional `network-instances`; `{}` when empty) | `RoutingActivateOutput` (empty) | Activate a deferred routing protocol (or a `network-instances` bucket of a multi-VRF plugin) in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes finish |
 | `post-startup` | None | `ok` | Report that all plugin startup phases are complete |
 | `validate-open` | `ValidateOpenInput` | `ValidateOpenOutput` | Validate an OPEN message |
 | `peer-ready` | `PeerReadyInput` | `PeerReadyOutput` | Say whether a peer may start, for a filter that declared `peers-wait` ("Peer readiness") |
@@ -3429,8 +3437,8 @@ bytes each) from the process's `stderrTailRing`. `Process.monitorCmd` clears
 | `cancel-request` | `CancelRequestInput` | `CancelRequestOutput` | Cancel and join an opt-in request on the same authenticated connection |
 | `route-install` | `RouteInstallInput` | `RouteInstallOutput` | Insert a batch of computed routes into the engine Loc-RIB (forked route-installing plugin) |
 | `route-remove` | `RouteRemoveInput` | `RouteRemoveOutput` | Withdraw a batch of routes from the engine Loc-RIB (forked route-installing plugin) |
-| `route-metrics` | `RouteMetricsInput` | `RouteMetricsOutput` | Read recursive next-hop costs and the engine Loc-RIB revision |
-| `inject-wire-route` | `InjectWireRouteInput` | - | Inject a raw BGP UPDATE body into the RIB |
+| `route-metrics` | `RouteMetricsInput` (mandatory `table-id`) | `RouteMetricsOutput` | Read recursive next-hop costs and the engine Loc-RIB revision for the requested `table-id` (`254` or `1000..1999`) |
+| `inject-wire-route` | `InjectWireRouteInput` (mandatory `table-id`) | - | Inject a raw BGP UPDATE body into the RIB for the requested `table-id` (`254` or `1000..1999`); VRF-pinned external endpoints are restricted to their pinned instance's table |
 | `batch-validate` | `BatchValidateInput` | `BatchValidateResult` | Apply a batch of RPKI validation decisions |
 | `resolve-dns` | `ResolveDNSInput` | `ResolveDNSOutput` | Resolve a name through the engine's single DNS resolver, so a plugin never builds a second one |
 | `state-get` | `StateInput` | `StateOutput` | Read an owned registered runtime key |
@@ -4941,9 +4949,12 @@ installed.
 <!-- source: internal/core/rib/routeinstall/sink.go -- Sink.InsertForward -->
 <!-- source: internal/component/plugin/server/dispatch_route.go -- parseFilterFields -->
 
-`route-metrics` returns one distance per requested address, in request order.
-It reads the main table (254) only, and a prospective route that names another
-table is refused.
+`route-metrics` requires a mandatory `table-id` (`254` for the main table, or
+`1000..1999` for a network instance table) and returns one distance per
+requested address, in request order, resolved in `locrib.DefaultTables().Table(tableID)`.
+Absent `table-id`, `0`, or any table ID outside `254` and `1000..1999` is
+refused fail-closed with an operator error naming `table-id` and the valid range,
+and a VRF-pinned external endpoint may only query its pinned instance's table.
 Each distance distinguishes unresolved reachability from a resolved zero cost
 and reports whether a recursive BGP hop lacked AIGP. `recursion-loop` is true
 when the next hop is unresolved because the routes that lead to it resolve each
@@ -4954,6 +4965,7 @@ are limited to 4096 addresses; an invalid address rejects the whole batch. The
 SDK refuses a missing result or a short distance vector rather than treating
 either as a usable snapshot.
 <!-- source: internal/component/plugin/server/dispatch_route_metrics.go -- opRouteMetrics -->
+<!-- source: pkg/plugin/rpc/route_table.go -- ValidateRouteTableID -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- RouteMetrics -->
 
 An optional `prospective-routes` list uses the `RouteInstallEntry` wire shape
@@ -4964,14 +4976,28 @@ independent: they are not installed, combined into one hypothetical batch, or
 published as routing changes. This lets a selecting plugin exclude a next hop
 that would become recursive through its own destination. The SDK exposes this
 query as `RouteMetricsProspective`; ordinary `RouteMetrics` calls keep the
-current-table behavior. Metrics answer for the main table alone, so each
-proposal names `"table-id": 254`, and one that names another table, for itself or
-for its next hop, refuses the request.
+current-table behavior. Each prospective entry must match the query's `table-id`
+(and its optional `next-hop-table-id`, when set, must match that same table),
+and any cross-table entry refuses the request.
 <!-- source: pkg/plugin/rpc/types.go -- RouteMetricsInput, RouteInstallEntry -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- RouteMetricsProspective -->
 <!-- source: internal/component/plugin/server/dispatch_route.go -- parseRouteInstall -->
-<!-- source: internal/component/plugin/server/dispatch_route_metrics.go -- opRouteMetrics -->
+<!-- source: internal/component/plugin/server/dispatch_route_metrics.go -- opRouteMetrics, checkMetricsTables -->
 <!-- source: internal/core/rib/locrib/prospective.go -- PreviewSelected -->
+
+`inject-wire-route` also requires a mandatory `table-id` (`254` or `1000..1999`)
+on both the framed JSON RPC (`InjectWireRouteInput.TableID`) and the typed
+`DirectBridge` slot (`InjectWireRouteHandler` / `InjectWireRouteInstanceHandler`).
+Absent `table-id`, `0`, or any out-of-range table is refused fail-closed before
+reaching the route injector. When the caller is a VRF-pinned external endpoint
+configured via `bus { endpoint <name> { network-instance <vrf>; } }`, the engine
+resolves `<vrf>`'s configured routing table and refuses any `table-id` targeting
+a different table (naming the endpoint, instance, and both table IDs) while
+leaving both RIBs unchanged.
+<!-- source: pkg/plugin/rpc/types.go -- InjectWireRouteInput -->
+<!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge.InjectWireRoute, DirectBridge.InjectWireRouteInInstance -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- opInjectWireRoute, injectWireRoute -->
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforcePinnedEndpointTableID -->
 
 `batch-validate` carries `ValidationDecision.MsgID` as the received UPDATE
 generation. `peer-owner` and `connection-id` are decimal-string uint64 fields

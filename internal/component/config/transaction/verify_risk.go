@@ -211,7 +211,8 @@ func (o *TxCoordinator) verifyOperationPlan(ctx context.Context, diffs map[strin
 		return nil, "operation ordering", err
 	}
 	priorities := RoutingPrioritiesFromParticipants(o.participants)
-	sorted, err := TopologicalSortWithPriorities(graph, priorities)
+	instancePriorities := InstanceRoutingPrioritiesFromParticipants(o.participants)
+	sorted, err := TopologicalSortWithInstancePriorities(graph, priorities, instancePriorities)
 	if err != nil {
 		return nil, "operation ordering", err
 	}

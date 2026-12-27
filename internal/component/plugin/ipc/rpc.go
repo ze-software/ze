@@ -331,10 +331,25 @@ func (pc *PluginConn) SendPostStartup(ctx context.Context) error {
 
 // SendRoutingActivate invokes ze-plugin-callback:routing-activate on the plugin
 // over whichever transport is active (DirectBridge for internal plugins,
-// MuxConn for external plugins). Returning an error indicates the plugin
-// refused activation or the transport failed.
+// MuxConn for external plugins) with empty "{}" payload (all/default).
+// Returning an error indicates the plugin refused activation or the transport
+// failed.
 func (pc *PluginConn) SendRoutingActivate(ctx context.Context) error {
-	_, err := pc.CallRPC(ctx, rpc.MethodRoutingActivate, &rpc.RoutingActivateInput{})
+	return pc.SendRoutingActivateInstances(ctx, nil)
+}
+
+// SendRoutingActivateInstances invokes ze-plugin-callback:routing-activate on
+// the plugin scoped to networkInstances. When networkInstances is empty, the
+// JSON wire payload is exact "{}" bytes.
+func (pc *PluginConn) SendRoutingActivateInstances(ctx context.Context, networkInstances []string) error {
+	input := &rpc.RoutingActivateInput{}
+	if len(networkInstances) > 0 {
+		if err := rpc.ValidateRoutingActivateInstances(networkInstances); err != nil {
+			return err
+		}
+		input.NetworkInstances = networkInstances
+	}
+	_, err := pc.CallRPC(ctx, rpc.MethodRoutingActivate, input)
 	return err
 }
 

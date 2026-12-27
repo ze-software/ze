@@ -21,6 +21,31 @@ var ErrOperationCycle = errors.New("operation dependency cycle")
 // entry with value 0 represents a routing protocol with distance 0.
 type RoutingPriorities map[string]int
 
+// RoutingBucket identifies one Phase 5b routing distance step: a routing owner
+// paired with one configured RIB administrative distance. Operations and VRFs
+// sharing one (Owner, Distance) bucket apply in one step with zero intra-bucket
+// stagger; distinct buckets stagger by DefaultRoutingStagger.
+type RoutingBucket struct {
+	Owner    string
+	Distance int
+}
+
+// InstanceRoutingPriorities maps a routing participant name to per-instance
+// RIB administrative distances keyed by canonical network instance ("" for
+// default, or a named VRF label). When present for an owner, each operation's
+// NetworkInstance resolves its own (Owner, Distance) bucket in Phase 5b.
+type InstanceRoutingPriorities map[string]map[string]int
+
+type participantRoutingBucket struct {
+	Distance         int
+	NetworkInstances []string
+}
+
+type routingPriorityResolver struct {
+	owners    RoutingPriorities
+	instances InstanceRoutingPriorities
+}
+
 // RoutingPrioritiesFromParticipants extracts the Phase 5b routing priority map
 // from a transaction's participants.
 func RoutingPrioritiesFromParticipants(participants []Participant) RoutingPriorities {
@@ -35,6 +60,107 @@ func RoutingPrioritiesFromParticipants(participants []Participant) RoutingPriori
 		priorities[p.Name] = p.RoutingPriority
 	}
 	return priorities
+}
+
+// InstanceRoutingPrioritiesFromParticipants extracts per-instance Phase 5b
+// routing distances from participants that declare InstanceRoutingPriorities.
+func InstanceRoutingPrioritiesFromParticipants(participants []Participant) InstanceRoutingPriorities {
+	var out InstanceRoutingPriorities
+	for _, p := range participants {
+		if len(p.InstanceRoutingPriorities) == 0 {
+			continue
+		}
+		if out == nil {
+			out = make(InstanceRoutingPriorities)
+		}
+		instMap := make(map[string]int, len(p.InstanceRoutingPriorities))
+		for inst, dist := range p.InstanceRoutingPriorities {
+			instMap[normalizeNetworkInstance(inst)] = dist
+		}
+		out[p.Name] = instMap
+	}
+	return out
+}
+
+// participantRoutingBuckets returns the distinct (distance, network-instances)
+// buckets for p sorted by ascending distance. When p has zero or one distinct
+// distance across its instances, NetworkInstances is nil so single-bucket and
+// default routers send exact "{}" on routing-activate.
+func participantRoutingBuckets(p Participant) []participantRoutingBucket {
+	if !p.HasRoutingPriority() {
+		return nil
+	}
+	if len(p.InstanceRoutingPriorities) == 0 {
+		return []participantRoutingBucket{{Distance: p.RoutingPriority}}
+	}
+	byDistance := make(map[int][]string, len(p.InstanceRoutingPriorities))
+	for inst, dist := range p.InstanceRoutingPriorities {
+		byDistance[dist] = append(byDistance[dist], inst)
+	}
+	distances := make([]int, 0, len(byDistance))
+	for dist := range byDistance {
+		distances = append(distances, dist)
+	}
+	slices.Sort(distances)
+	if len(distances) == 1 {
+		return []participantRoutingBucket{{Distance: distances[0]}}
+	}
+	buckets := make([]participantRoutingBucket, len(distances))
+	for i, dist := range distances {
+		buckets[i] = participantRoutingBucket{
+			Distance:         dist,
+			NetworkInstances: normalizeActivationInstances(byDistance[dist]),
+		}
+	}
+	return buckets
+}
+
+func (r routingPriorityResolver) hasRouting() bool {
+	return len(r.owners) > 0 || len(r.instances) > 0
+}
+
+func (r routingPriorityResolver) bucketFor(op *ConfigOperation) (RoutingBucket, bool) {
+	if op == nil {
+		return RoutingBucket{}, false
+	}
+	if op.Owner == "" {
+		return RoutingBucket{}, false
+	}
+	if isSectionApplyBucket(op) {
+		return RoutingBucket{Owner: op.Owner, Distance: op.Params.Metric}, true
+	}
+	if instMap := r.instances[op.Owner]; len(instMap) > 0 {
+		inst := normalizeNetworkInstance(op.NetworkInstance)
+		if dist, ok := instMap[inst]; ok {
+			return RoutingBucket{Owner: op.Owner, Distance: dist}, true
+		}
+		if dist, ok := r.owners[op.Owner]; ok {
+			return RoutingBucket{Owner: op.Owner, Distance: dist}, true
+		}
+		if dist, single := singleMapDistance(instMap); single {
+			return RoutingBucket{Owner: op.Owner, Distance: dist}, true
+		}
+	}
+	if dist, ok := r.owners[op.Owner]; ok {
+		return RoutingBucket{Owner: op.Owner, Distance: dist}, true
+	}
+	return RoutingBucket{}, false
+}
+
+func singleMapDistance(instMap map[string]int) (int, bool) {
+	var dist int
+	first := true
+	for _, d := range instMap {
+		if first {
+			dist = d
+			first = false
+			continue
+		}
+		if d != dist {
+			return 0, false
+		}
+	}
+	return dist, !first
 }
 
 // TopologicalSort returns operations in dependency order, and rejects a graph
@@ -63,12 +189,12 @@ func TopologicalSort(graph *OperationGraph) ([]ConfigOperation, error) {
 // TopologicalSortWithPriorities returns operations in dependency order and
 // splits Zone 3 (post-addressing) into Phase 5a (non-routing coarse sections
 // and non-routing decomposed starts) followed by Phase 5b (routing protocol
-// owner groups ordered by ascending (RoutingPriority, ownerName), preserving
-// internal dependency edges within each routing owner). A non-routing operation
-// that depends on a routing one runs in Phase 5b, with the last routing owner
-// it waits for (zone3Groups).
+// (owner, distance) bucket groups ordered by ascending (Distance, Owner),
+// preserving internal dependency edges within each bucket). A non-routing
+// operation that depends on a routing one runs in Phase 5b, with the last
+// routing bucket it waits for (zone3Groups).
 //
-// An edge that asks a routing owner to wait for one the configured distances
+// An edge that asks a routing bucket to wait for one the configured distances
 // place after it contradicts that order, and is refused as a cycle is
 // (verifyEdgeOrder).
 //
@@ -76,6 +202,14 @@ func TopologicalSort(graph *OperationGraph) ([]ConfigOperation, error) {
 // addresses) and Zone 2 (phaseAddressing) remain intact ahead of Zone 3. When
 // priorities is empty, the result matches TopologicalSort.
 func TopologicalSortWithPriorities(graph *OperationGraph, priorities RoutingPriorities) ([]ConfigOperation, error) {
+	return TopologicalSortWithInstancePriorities(graph, priorities, nil)
+}
+
+// TopologicalSortWithInstancePriorities orders operations like
+// TopologicalSortWithPriorities while resolving each routing operation's
+// (Owner, Distance) bucket independently by op.NetworkInstance when
+// instancePriorities supplies per-instance distances for that owner.
+func TopologicalSortWithInstancePriorities(graph *OperationGraph, priorities RoutingPriorities, instancePriorities InstanceRoutingPriorities) ([]ConfigOperation, error) {
 	if graph == nil {
 		return nil, nil
 	}
@@ -83,8 +217,9 @@ func TopologicalSortWithPriorities(graph *OperationGraph, priorities RoutingPrio
 	if len(remaining) > 0 {
 		return nil, ErrOperationCycle
 	}
-	result := placeZone3Nodes(sorted, graph.edges, priorities)
-	if len(priorities) > 0 {
+	resolver := routingPriorityResolver{owners: priorities, instances: instancePriorities}
+	result := placeZone3Nodes(sorted, graph.edges, resolver)
+	if resolver.hasRouting() {
 		if err := verifyEdgeOrder(result, graph.edges); err != nil {
 			return nil, err
 		}
@@ -120,12 +255,19 @@ func ManagementBoundaryIndex(ops []ConfigOperation) int {
 // routing protocol work, and the non-routing operations that wait for it)
 // begins. Returns len(ops) when no operation belongs to Phase 5b.
 func RoutingBoundaryIndex(ops []ConfigOperation, priorities RoutingPriorities) int {
-	if len(priorities) == 0 {
+	return RoutingBoundaryIndexWithInstances(ops, priorities, nil)
+}
+
+// RoutingBoundaryIndexWithInstances is RoutingBoundaryIndex for schedules that
+// resolve per-instance routing distances alongside owner-level priorities.
+func RoutingBoundaryIndexWithInstances(ops []ConfigOperation, priorities RoutingPriorities, instancePriorities InstanceRoutingPriorities) int {
+	resolver := routingPriorityResolver{owners: priorities, instances: instancePriorities}
+	if !resolver.hasRouting() {
 		return len(ops)
 	}
 	boundary := ManagementBoundaryIndex(ops)
 	for i := boundary; i < len(ops); i++ {
-		if _, isRouting := priorities[ops[i].Owner]; isRouting {
+		if _, isRouting := resolver.bucketFor(&ops[i]); isRouting {
 			return i
 		}
 	}
@@ -133,23 +275,23 @@ func RoutingBoundaryIndex(ops []ConfigOperation, priorities RoutingPriorities) i
 }
 
 // placeZone3Nodes places coarse section-apply nodes at the Zone 2 -> Zone 3
-// boundary and, when priorities is non-empty, partitions Zone 3 into Phase 5a
-// (non-routing coarse sections then non-routing decomposed starts) followed by
-// Phase 5b (routing protocol owner groups ordered by ascending
-// (RoutingPriority, ownerName), each with the non-routing operations that wait
+// boundary and, when resolver has routing priorities, partitions Zone 3 into
+// Phase 5a (non-routing coarse sections then non-routing decomposed starts)
+// followed by Phase 5b (routing protocol (owner, distance) buckets ordered by
+// ascending (Distance, Owner), each with the non-routing operations that wait
 // for it). sorted MUST be in an order edges permits.
 //
 // Zone 1 (binder stops) and Zone 2 (addressing removals/additions) stay ahead
 // of Zone 3 intact, so a routing protocol's disturbed-address stop still runs
 // in Zone 1 before addressing changes and before management applies.
-func placeZone3Nodes(sorted []ConfigOperation, edges []OperationEdge, priorities RoutingPriorities) []ConfigOperation {
+func placeZone3Nodes(sorted []ConfigOperation, edges []OperationEdge, resolver routingPriorityResolver) []ConfigOperation {
 	sections := 0
 	for i := range sorted {
 		if IsSectionApply(&sorted[i]) {
 			sections++
 		}
 	}
-	if sections == 0 && len(priorities) == 0 {
+	if sections == 0 && !resolver.hasRouting() {
 		return sorted
 	}
 
@@ -165,28 +307,30 @@ func placeZone3Nodes(sorted []ConfigOperation, edges []OperationEdge, priorities
 	zone12 := ordered[:at]
 	zone3Decomposed := ordered[at:]
 
-	if len(priorities) == 0 {
+	if !resolver.hasRouting() {
 		result := make([]ConfigOperation, 0, len(sorted))
 		result = append(result, zone12...)
 		result = appendSectionNodes(result, sorted)
 		return append(result, zone3Decomposed...)
 	}
 
-	// Group 0 is Phase 5a. Group n is the nth routing owner of Phase 5b.
-	ownerGroup := routingOwnerGroups(sorted, zone3Decomposed, priorities)
-	groups := make([][]ConfigOperation, len(ownerGroup)+1)
+	// Group 0 is Phase 5a. Group n is the nth (owner, distance) bucket of Phase 5b.
+	bucketGroup := routingBucketGroups(sorted, zone3Decomposed, resolver)
+	groups := make([][]ConfigOperation, len(bucketGroup)+1)
 	sectionGroup := make(map[string]int, sections)
 	for i := range sorted {
 		if !IsSectionApply(&sorted[i]) {
 			continue
 		}
-		// An owner with no entry is not a routing protocol, and the zero it
-		// reads is Phase 5a.
-		group := ownerGroup[sorted[i].Owner]
+		// A node with no routing bucket belongs to Phase 5a (group 0).
+		group := 0
+		if bucket, isRouting := resolver.bucketFor(&sorted[i]); isRouting {
+			group = bucketGroup[bucket]
+		}
 		groups[group] = append(groups[group], sorted[i])
 		sectionGroup[sorted[i].ID] = group
 	}
-	for i, group := range zone3Groups(zone3Decomposed, edges, ownerGroup, sectionGroup) {
+	for i, group := range zone3Groups(zone3Decomposed, edges, resolver, bucketGroup, sectionGroup) {
 		groups[group] = append(groups[group], zone3Decomposed[i])
 	}
 
@@ -198,47 +342,48 @@ func placeZone3Nodes(sorted []ConfigOperation, edges []OperationEdge, priorities
 	return result
 }
 
-// routingOwnerGroups numbers the routing owners that have a Zone 3 node, from 1
-// in ascending (RoutingPriority, ownerName) order.
-func routingOwnerGroups(sorted, zone3Decomposed []ConfigOperation, priorities RoutingPriorities) map[string]int {
-	groups := make(map[string]int, len(priorities))
-	var routingOwners []string
-	add := func(owner string) {
-		if _, isRouting := priorities[owner]; !isRouting {
+// routingBucketGroups numbers the distinct (owner, distance) buckets that have
+// a Zone 3 node, from 1 in ascending (Distance, Owner) order.
+func routingBucketGroups(sorted, zone3Decomposed []ConfigOperation, resolver routingPriorityResolver) map[RoutingBucket]int {
+	groups := make(map[RoutingBucket]int)
+	var buckets []RoutingBucket
+	add := func(op *ConfigOperation) {
+		bucket, isRouting := resolver.bucketFor(op)
+		if !isRouting {
 			return
 		}
-		if _, seen := groups[owner]; seen {
+		if _, seen := groups[bucket]; seen {
 			return
 		}
-		groups[owner] = 0
-		routingOwners = append(routingOwners, owner)
+		groups[bucket] = 0
+		buckets = append(buckets, bucket)
 	}
 	for i := range sorted {
 		if IsSectionApply(&sorted[i]) {
-			add(sorted[i].Owner)
+			add(&sorted[i])
 		}
 	}
 	for i := range zone3Decomposed {
-		add(zone3Decomposed[i].Owner)
+		add(&zone3Decomposed[i])
 	}
-	slices.SortFunc(routingOwners, func(a, b string) int {
-		if c := cmp.Compare(priorities[a], priorities[b]); c != 0 {
+	slices.SortFunc(buckets, func(a, b RoutingBucket) int {
+		if c := cmp.Compare(a.Distance, b.Distance); c != 0 {
 			return c
 		}
-		return strings.Compare(a, b)
+		return strings.Compare(a.Owner, b.Owner)
 	})
-	for i, owner := range routingOwners {
-		groups[owner] = i + 1
+	for i, bucket := range buckets {
+		groups[bucket] = i + 1
 	}
 	return groups
 }
 
 // zone3Groups answers the placement group of each decomposed Zone 3 operation.
 //
-// A routing owner's operation takes its owner's group. Any other operation
-// takes the highest group among the operations it waits for, so one that
-// depends on a routing operation, directly or through others, runs with the
-// last routing owner it waits for, and one that depends on none stays in
+// A routing operation takes its (owner, distance) bucket's group. Any other
+// operation takes the highest group among the operations it waits for, so one
+// that depends on a routing operation, directly or through others, runs with
+// the last routing bucket it waits for, and one that depends on none stays in
 // group 0, Phase 5a. Placing every non-routing operation in Phase 5a would run
 // the consumer of a peer ahead of the operation that produces the peer, and the
 // edge check would then refuse a commit the graph can order.
@@ -250,7 +395,7 @@ func routingOwnerGroups(sorted, zone3Decomposed []ConfigOperation, priorities Ro
 // decomposed MUST be in an order edges permits: each operation then finds the
 // group of everything it waits for already decided, and keeping that order
 // inside one group keeps every edge inside it.
-func zone3Groups(decomposed []ConfigOperation, edges []OperationEdge, ownerGroup, sectionGroup map[string]int) []int {
+func zone3Groups(decomposed []ConfigOperation, edges []OperationEdge, resolver routingPriorityResolver, bucketGroup map[RoutingBucket]int, sectionGroup map[string]int) []int {
 	index := make(map[string]int, len(decomposed))
 	for i := range decomposed {
 		index[decomposed[i].ID] = i
@@ -275,8 +420,8 @@ func zone3Groups(decomposed []ConfigOperation, edges []OperationEdge, ownerGroup
 	}
 
 	for i := range decomposed {
-		if group, isRouting := ownerGroup[decomposed[i].Owner]; isRouting {
-			groups[i] = group
+		if bucket, isRouting := resolver.bucketFor(&decomposed[i]); isRouting {
+			groups[i] = bucketGroup[bucket]
 			continue
 		}
 		for _, from := range waitsFor[i] {

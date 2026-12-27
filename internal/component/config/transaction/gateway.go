@@ -44,6 +44,7 @@ type EventGateway interface {
 	// SubscribeEvent registers a handler for non-config settlement events.
 	// The handler receives the publisher's typed payload. It is used by the
 	// operation executor to wait for async side effects such as interface
-	// addr-added or bgp listener-ready.
+	// addr-added or bgp listener-ready (matching both the resource value and
+	// network-instance, absent for default).
 	SubscribeEvent(namespace, eventType string, handler func(payload any)) func()
 }

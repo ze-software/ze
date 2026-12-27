@@ -46,7 +46,7 @@ func TestRouteMetricsTransportNamesRecursionLoop(t *testing.T) {
 				require.NoError(t, err)
 			})
 
-			out, err := client.RouteMetrics(ctx, []string{"198.19.233.1", "198.19.235.1"})
+			out, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, []string{"198.19.233.1", "198.19.235.1"})
 			require.NoError(t, err)
 			require.Equal(t, []rpc.RouteMetric{{RecursionLoop: true}, {}}, out.Distances)
 		})

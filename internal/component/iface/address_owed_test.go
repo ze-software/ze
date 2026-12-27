@@ -232,3 +232,53 @@ func TestStartWithholdsWhatACommitWithdraws(t *testing.T) {
 	applied()
 	assert.False(t, isOwed("10.0.0.1"), "a commit brings no address to an interface with no Linux side")
 }
+
+// TestOwedAddressesInInstance checks that per-instance owed address tracking
+// isolates default and named network instances via network.AddressOwedInInstance.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-40 -- an address owed on a member
+// of red answers true only for red, never for default or blue, and withdrawing
+// that interface clears only red.
+// PREVENTS: cross-VRF owed-address bleed between overlapping customer IPs.
+func TestOwedAddressesInInstance(t *testing.T) {
+	useOwedAddresses(t)
+	cfg := &ifaceConfig{
+		Backend: vppBackendName,
+		Dummy: []ifaceEntry{
+			{Name: "dum0", Units: []unitEntry{{Label: "default", Addresses: []string{"192.0.2.1/24"}}}},
+			{Name: "dum1", Units: []unitEntry{{Label: "default", Addresses: []string{"192.0.2.1/24", "198.51.100.1/24"}}}},
+			{Name: "dum2", Units: []unitEntry{{Label: "default", Addresses: []string{"203.0.113.1/24"}}}},
+		},
+		Instances: instancesConfig(t, instance("red", 1001, "dum1"), instance("blue", 1002, "dum2")).Instances,
+	}
+
+	shared := netip.MustParseAddr("192.0.2.1")
+	redOnly := netip.MustParseAddr("198.51.100.1")
+	blueOnly := netip.MustParseAddr("203.0.113.1")
+
+	addressesOwed.begin(cfg)
+	assert.True(t, network.AddressOwed(shared))
+	assert.True(t, network.AddressOwedInInstance("", shared))
+	assert.True(t, network.AddressOwedInInstance("default", shared))
+	assert.True(t, network.AddressOwedInInstance("red", shared))
+	assert.False(t, network.AddressOwedInInstance("blue", shared))
+
+	assert.False(t, network.AddressOwed(redOnly))
+	assert.True(t, network.AddressOwedInInstance("red", redOnly))
+	assert.False(t, network.AddressOwedInInstance("blue", redOnly))
+
+	assert.False(t, network.AddressOwed(blueOnly))
+	assert.False(t, network.AddressOwedInInstance("red", blueOnly))
+	assert.True(t, network.AddressOwedInInstance("blue", blueOnly))
+	assert.False(t, network.AddressOwedInInstance("unknown", shared))
+
+	addressesOwed.withdraw("dum1")
+	assert.True(t, network.AddressOwed(shared), "withdrawing dum1 in red must keep dum0 in default owed")
+	assert.False(t, network.AddressOwedInInstance("red", shared))
+	assert.False(t, network.AddressOwedInInstance("red", redOnly))
+	assert.True(t, network.AddressOwedInInstance("blue", blueOnly))
+
+	addressesOwed.end()
+	assert.False(t, network.AddressOwed(shared))
+	assert.False(t, network.AddressOwedInInstance("blue", blueOnly))
+}

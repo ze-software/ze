@@ -371,12 +371,13 @@ func (f *rpkiFilter) refill() {
 		f.indices = append(f.indices, i)
 		f.queries = append(f.queries, ribevents.EligibilityQuery{
 			Route: ribevents.ValidationRoute{
-				Peer:         peerAddr,
-				PeerOwner:    item.InEntry.SourcePeerOwner(),
-				ConnectionID: item.InEntry.SourceConnectionID(),
-				Family:       item.Family,
-				Prefix:       item.route,
-				PathID:       item.pathID,
+				NetworkInstance: item.networkInstance,
+				Peer:            peerAddr,
+				PeerOwner:       item.InEntry.SourcePeerOwner(),
+				ConnectionID:    item.InEntry.SourceConnectionID(),
+				Family:          item.Family,
+				Prefix:          item.route,
+				PathID:          item.pathID,
 			},
 			MsgID: item.InEntry.MsgID,
 			State: true,

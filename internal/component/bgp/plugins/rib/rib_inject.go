@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -24,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -31,23 +33,40 @@ var (
 	errWithdrawProtocolRequiresProtocolPeerKey    = errors.New("withdraw protocol requires <protocol> <peer-key>")
 	errWithdrawRouterRequiresProtocolRouterPrefix = errors.New("withdraw router requires <protocol> <router-prefix>")
 	errInjectWireRouteBGPProtocol                 = errors.New("inject-wire-route rejected: protocol \"bgp\" must use the BGP UPDATE path, not protocol injection")
-	errInjectWireRouteCommandArgs                 = errors.New("inject-wire-route requires <protocol> <peer-key> <base64-update-body>")
+	errInjectWireRouteCommandArgs                 = errors.New("inject-wire-route requires <table-id> <protocol> <peer-key> <base64-update-body>")
 )
 
 // injectWireRouteCommand decodes the cross-process wire-route injection command
 // sent by the engine when bgp-rib runs forked (`opInjectWireRoute`).
 func (r *RIBManager) injectWireRouteCommand(args []string) (string, any, error) {
-	if len(args) != 3 {
+	if len(args) != 4 {
 		return statusError, "", errInjectWireRouteCommandArgs
 	}
-	body, err := base64.StdEncoding.DecodeString(args[2])
+	tableVal, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil {
+		return statusError, "", fmt.Errorf("inject-wire-route: invalid table-id %q: %w", args[0], err)
+	}
+	body, err := base64.StdEncoding.DecodeString(args[3])
 	if err != nil {
 		return statusError, "", fmt.Errorf("inject-wire-route: invalid base64 body: %w", err)
 	}
-	if err := r.handleInjectWireRoute(args[0], args[1], body); err != nil {
+	if err := r.handleInjectWireRouteForTable(uint32(tableVal), args[1], args[2], body); err != nil {
 		return statusError, "", err
 	}
 	return statusDone, map[string]any{"injected": true}, nil
+}
+
+// handleInjectWireRouteForTable validates tableID and dispatches wire-route
+// injection to this RIBManager when tableID matches its routing table.
+// Unconfigured or mismatched table IDs are refused fail-closed naming table-id.
+func (r *RIBManager) handleInjectWireRouteForTable(tableID uint32, protocol, peerKey string, updateBody []byte) error {
+	if err := rpc.ValidateRouteTableID(tableID); err != nil {
+		return err
+	}
+	if tableID != r.tableNumber() {
+		return errNoRIBForTable(tableID)
+	}
+	return r.handleInjectWireRoute(protocol, peerKey, updateBody)
 }
 
 // handleInjectWireRoute stores BGP UPDATE routes under a named protocol's

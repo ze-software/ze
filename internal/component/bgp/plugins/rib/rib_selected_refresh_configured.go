@@ -38,7 +38,7 @@ func (entry ribOutEntry) configuredForSession(session uint64) bool {
 }
 
 func (r *RIBManager) replayConfiguredRefresh(ctx context.Context, input rpc.SelectRefreshInput, state *selectedConfiguredRefresh) error {
-	return r.replayConfiguredSent(ctx, input, state, r.plugin.UpdateRouteRequestResult)
+	return r.replayConfiguredSent(ctx, input, state, r.sendUpdateRouteRequestResult)
 }
 
 // replayConfiguredSent runs after selected route receipts and before EoRR.
@@ -218,7 +218,7 @@ func sendConfiguredRefreshRoute(ctx context.Context, input rpc.SelectRefreshInpu
 	// makes the final SENT owner check reject any matching learned route,
 	// regardless of the observations the plugin received.
 	output, err := send(work, rpc.UpdateRouteInput{
-		PeerSelector: input.Destination, DestinationOwner: input.PeerOwner, DestinationSession: input.DestinationSession,
+		NetworkInstance: input.NetworkInstance, PeerSelector: input.Destination, DestinationOwner: input.PeerOwner, DestinationSession: input.DestinationSession,
 		DeadlineMS: deadline.UnixMilli(), Command: formatRouteCommand(route),
 		// A configured route carries no LLGR stale level on this rail.
 		Meta: replayRequestMeta(route, route.MsgID, 0),

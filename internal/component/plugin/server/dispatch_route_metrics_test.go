@@ -41,24 +41,24 @@ func TestRouteMetricsTransportResolvesRecursiveChanges(t *testing.T) {
 				})
 				require.NoError(t, err)
 			})
-			first, err := client.RouteMetrics(ctx, []string{"198.19.230.1"})
+			first, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, []string{"198.19.230.1"})
 			require.NoError(t, err)
 			require.Equal(t, []rpc.RouteMetric{{Cost: 107, Resolved: true, Recursive: true}}, first.Distances)
 
 			routes[1].AIGP = 200
 			_, err = client.RouteInstall(ctx, routes[1:])
 			require.NoError(t, err)
-			changed, err := client.RouteMetrics(ctx, nil)
+			changed, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, nil)
 			require.NoError(t, err)
 			require.Greater(t, changed.Revision, first.Revision, "a recursive AIGP-only change must invalidate subprocess metric caches")
-			next, err := client.RouteMetrics(ctx, []string{"198.19.230.1"})
+			next, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, []string{"198.19.230.1"})
 			require.NoError(t, err)
 			require.Equal(t, []rpc.RouteMetric{{Cost: 207, Resolved: true, Recursive: true}}, next.Distances)
 
 			routes[1].AIGPPresent = false
 			_, err = client.RouteInstall(ctx, routes[1:])
 			require.NoError(t, err)
-			missing, err := client.RouteMetrics(ctx, []string{"198.19.230.1"})
+			missing, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, []string{"198.19.230.1"})
 			require.NoError(t, err)
 			require.Equal(t, []rpc.RouteMetric{{Cost: 7, Resolved: true, Recursive: true, MissingAIGP: true}}, missing.Distances, "a BGP hop without AIGP must remain distinguishable from a valid accumulated metric")
 
@@ -67,7 +67,7 @@ func TestRouteMetricsTransportResolvesRecursiveChanges(t *testing.T) {
 			routes[1].AIGPPresent = true
 			_, err = client.RouteInstall(ctx, routes)
 			require.NoError(t, err)
-			zero, err := client.RouteMetrics(ctx, []string{"198.19.230.1", "198.19.231.1"})
+			zero, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, []string{"198.19.230.1", "198.19.231.1"})
 			require.NoError(t, err)
 			require.Equal(t, []rpc.RouteMetric{
 				{Resolved: true, Recursive: true},
@@ -93,12 +93,12 @@ func TestRouteMetricsRejectsInvalidBatch(t *testing.T) {
 			for i := range addresses {
 				addresses[i] = "198.19.239.1"
 			}
-			_, err := client.RouteMetrics(ctx, addresses[:rpc.RouteMetricsAddressMax])
+			_, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, addresses[:rpc.RouteMetricsAddressMax])
 			require.NoError(t, err, "the maximum-sized batch must remain supported")
-			out, err := client.RouteMetrics(ctx, addresses)
+			out, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, addresses)
 			require.Error(t, err)
 			require.Nil(t, out)
-			out, err = client.RouteMetrics(ctx, []string{"198.19.239.1", "not-an-address"})
+			out, err = client.RouteMetrics(ctx, networkinstance.DefaultTableID, []string{"198.19.239.1", "not-an-address"})
 			require.Error(t, err)
 			require.Nil(t, out)
 		})

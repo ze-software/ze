@@ -260,11 +260,17 @@ var engineOps = []engineOp{
 		BusMessage: busMsgBGPRaw,
 		handle:     (*Server).opInjectWireRoute,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetInjectWireRouteInstance(func(networkInstance, protocol, peerKey string, updateBody []byte) error {
+			b.SetInjectWireRouteInstance(func(networkInstance string, tableID uint32, protocol, peerKey string, updateBody []byte) error {
 				if err := proc.RequirePeerDeclarations(); err != nil {
 					return err
 				}
 				if _, err := enforceEndpointNetworkInstance(proc, networkInstance); err != nil {
+					return err
+				}
+				if err := rpc.ValidateRouteTableID(tableID); err != nil {
+					return err
+				}
+				if err := enforcePinnedEndpointTableID(s, proc, tableID); err != nil {
 					return err
 				}
 				if err := checkEngineOpBusSend(s, proc, busMsgBGPRaw); err != nil {
@@ -274,7 +280,7 @@ var engineOps = []engineOp{
 				if ctx == nil {
 					ctx = context.Background()
 				}
-				return s.injectWireRoute(ctx, protocol, peerKey, updateBody)
+				return s.injectWireRoute(ctx, tableID, protocol, peerKey, updateBody)
 			})
 		},
 	},
@@ -715,9 +721,10 @@ func (s *Server) opEmitEvent(ctx context.Context, proc *process.Process, params 
 	return s.emitEventApplied(ctx, proc, params)
 }
 
-// opInjectWireRoute is the JSON-codec fallback for inject-wire-route (AC-6): a
-// forked/external plugin with no typed slot reaches the process-wide route
-// injector over the socket instead of erroring "bridge not available".
+// opInjectWireRoute is the JSON-codec fallback for inject-wire-route (AC-5,
+// AC-51): a forked/external plugin with no typed slot reaches the route
+// injector over the socket with mandatory table-id validation and VRF-pinned
+// endpoint table isolation.
 func (s *Server) opInjectWireRoute(ctx context.Context, proc *process.Process, params json.RawMessage) (any, error) {
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
@@ -730,18 +737,24 @@ func (s *Server) opInjectWireRoute(ctx context.Context, proc *process.Process, p
 	if _, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance); err != nil {
 		return nil, err
 	}
-	if err := s.injectWireRoute(ctx, input.Protocol, input.PeerKey, input.UpdateBody); err != nil {
+	if err := rpc.ValidateRouteTableID(input.TableID); err != nil {
+		return nil, err
+	}
+	if err := enforcePinnedEndpointTableID(s, proc, input.TableID); err != nil {
+		return nil, err
+	}
+	if err := s.injectWireRoute(ctx, input.TableID, input.Protocol, input.PeerKey, input.UpdateBody); err != nil {
 		return nil, &rpc.RPCCallError{Message: err.Error()}
 	}
 	return nil, nil //nolint:nilnil // no result payload; (nil,nil) is success-with-no-content
 }
 
-// injectWireRoute delivers a protocol wire UPDATE to bgp-rib, using the
-// in-process callback when bgp-rib runs internally and forwarding over the
-// hidden plugin command when bgp-rib runs in a forked process.
-func (s *Server) injectWireRoute(ctx context.Context, protocol, peerKey string, updateBody []byte) error {
+// injectWireRoute delivers a protocol wire UPDATE for tableID to bgp-rib,
+// using the in-process callback when bgp-rib runs internally and forwarding
+// over the hidden plugin command when bgp-rib runs in a forked process.
+func (s *Server) injectWireRoute(ctx context.Context, tableID uint32, protocol, peerKey string, updateBody []byte) error {
 	if fn := rpc.GetRouteInjector(); fn != nil {
-		return fn(protocol, peerKey, updateBody)
+		return fn(tableID, protocol, peerKey, updateBody)
 	}
 	if s.dispatcher != nil {
 		cmdCtx := &dispatch.CommandContext{
@@ -749,10 +762,12 @@ func (s *Server) injectWireRoute(ctx context.Context, protocol, peerKey string, 
 			RequestContext: ctx,
 			Sender:         plugin.EngineSender(),
 		}
+		var tableBuf textbuf.Buffer
+		tableBuf.Uint32(tableID)
 		resp, err := s.dispatcher.ForwardToPlugin(
 			cmdCtx,
 			"request bgp rib wire-inject",
-			[]string{protocol, peerKey, base64.StdEncoding.EncodeToString(updateBody)},
+			[]string{tableBuf.String(), protocol, peerKey, base64.StdEncoding.EncodeToString(updateBody)},
 			"*",
 		)
 		if err != nil {

@@ -189,7 +189,7 @@ func sysribBGPMetricValues(ctx context.Context, p *sdk.Plugin, terminal, zero, m
 		{Cost: zero, Resolved: !zeroAbsent},
 		{},
 	}
-	out, err := p.RouteMetrics(ctx, addresses)
+	out, err := p.RouteMetrics(ctx, rpc.DefaultRouteTableID, addresses)
 	if err != nil {
 		return 0, err
 	}

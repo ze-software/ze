@@ -311,7 +311,7 @@ func (r *RIBManager) collectRibOutRoutes(destinationOwner uint64, fam family.Fam
 		return nil
 	}
 	routes := make([]*Route, 0, familyRoutes.Len())
-	refused := replaySourceRefused(fam, familyRoutes)
+	refused := r.replaySourceRefused(fam, familyRoutes)
 	familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 		if _, ineligible := refused[key]; ineligible {
 			return true

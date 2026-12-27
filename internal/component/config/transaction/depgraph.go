@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -224,23 +225,39 @@ func operationsRelated(relation ResourceRelation) bool {
 // hostile plugin order itself against the whole transaction
 // (ai/rules/principles.md).
 //
-// An address is identified by its IP alone. The prefix length is a property of
-// the address rather than part of its name, and the interface is where the
-// address lives rather than what it is: a peer that binds 192.0.2.1 says so
-// without knowing which interface carries it, and the box holds that address
-// once, which is what the surviving uniqueness rule says.
+// An address is identified by its IP and its network instance. The prefix
+// length is a property of the address rather than part of its name, and the
+// interface is where the address lives rather than what it is: a peer that
+// binds 192.0.2.1 in an instance says so without knowing which device carries
+// it. Named-instance resources carry their instance name so edges never cross
+// VRF boundaries even when two instances reuse the same IP or peer name; the
+// default instance omits the instance prefix so default-only keys stay
+// unchanged.
 //
 // A kind this package does not name still gets an identity, through the
 // default branch, so a root can declare a resource nothing here has heard of.
 func resourceIdentity(ref *ResourceRef) string {
 	var tb textbuf.Buffer
+	base := resourceBaseIdentity(&tb, ref)
+	if base == "" {
+		return ""
+	}
+	instance := normalizeNetworkInstance(ref.NetworkInstance)
+	if instance == "" {
+		return base
+	}
+	var out textbuf.Buffer
+	return out.Str("ni:").Str(instance).Byte(':').Str(base).String()
+}
+
+func resourceBaseIdentity(tb *textbuf.Buffer, ref *ResourceRef) string {
 	switch ref.Kind {
 	case ResourceInterface:
-		return identityKey(&tb, ref.Kind, firstNonEmpty(ref.Name, ref.Interface))
+		return identityKey(tb, ref.Kind, firstNonEmpty(ref.Name, ref.Interface))
 	case ResourceAddress:
-		return identityKey(&tb, ref.Kind, normalizeAddress(ref.Address))
+		return identityKey(tb, ref.Kind, normalizeAddress(ref.Address))
 	case ResourcePeer:
-		return identityKey(&tb, ref.Kind, ref.Peer)
+		return identityKey(tb, ref.Kind, ref.Peer)
 	case ResourceListener:
 		if ref.Address == "" {
 			return ""
@@ -253,8 +270,20 @@ func resourceIdentity(ref *ResourceRef) string {
 		return tb.Str(string(ref.Kind)).Byte(':').Str(ref.Prefix).Byte(':').Str(normalizeAddress(ref.NextHop)).String()
 	default:
 		// Resource kinds are open plugin metadata; retain identity for extensions.
-		return identityKey(&tb, ref.Kind, firstNonEmpty(ref.Name, ref.Interface, ref.Address, ref.Peer, ref.Prefix))
+		return identityKey(tb, ref.Kind, firstNonEmpty(ref.Name, ref.Interface, ref.Address, ref.Peer, ref.Prefix))
 	}
+}
+
+// normalizeNetworkInstance returns the canonical instance key: "" for the
+// default instance (including the literal "default"), or the named VRF label.
+func normalizeNetworkInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
 }
 
 // identityKey joins a kind and the value that names one resource of that kind.

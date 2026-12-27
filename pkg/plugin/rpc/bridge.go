@@ -1068,14 +1068,15 @@ func (b *DirectBridge) HasRelayStoredRoute() bool {
 
 // InjectWireRouteHandler is the typed handler for inject-wire-route via DirectBridge.
 // Skips JSON entirely -- takes raw BGP UPDATE body bytes. bmp-6.
+// tableID names the target routing table (254 for main, 1000..1999 for a VRF);
 // protocol identifies the source (e.g. "bmp"); peerKey identifies the peer
 // within that protocol's namespace; updateBody is the BGP UPDATE payload
 // (RFC 4271 Section 4.3, without the 19-byte BGP header).
-type InjectWireRouteHandler func(protocol, peerKey string, updateBody []byte) error
+type InjectWireRouteHandler func(tableID uint32, protocol, peerKey string, updateBody []byte) error
 
 // InjectWireRouteInstanceHandler is the VRF-aware typed handler for
 // inject-wire-route via DirectBridge. Empty networkInstance means default.
-type InjectWireRouteInstanceHandler func(networkInstance, protocol, peerKey string, updateBody []byte) error
+type InjectWireRouteInstanceHandler func(networkInstance string, tableID uint32, protocol, peerKey string, updateBody []byte) error
 
 // globalRouteInjector holds the process-wide InjectWireRouteHandler registered
 // by the RIB plugin. The engine-side bridge handler reads this to dispatch
@@ -1112,23 +1113,24 @@ func (b *DirectBridge) SetInjectWireRoute(fn InjectWireRouteHandler) {
 		b.SetInjectWireRouteInstance(nil)
 		return
 	}
-	b.SetInjectWireRouteInstance(func(networkInstance, protocol, peerKey string, updateBody []byte) error {
+	b.SetInjectWireRouteInstance(func(networkInstance string, tableID uint32, protocol, peerKey string, updateBody []byte) error {
 		if networkInstance != "" {
 			return errors.New("inject-wire-route handler does not support network-instance")
 		}
-		return fn(protocol, peerKey, updateBody)
+		return fn(tableID, protocol, peerKey, updateBody)
 	})
 }
 
-// InjectWireRoute calls the engine's typed inject-wire-route handler directly.
-// Returns error if the handler is not set.
-func (b *DirectBridge) InjectWireRoute(protocol, peerKey string, updateBody []byte) error {
-	return b.InjectWireRouteInInstance("", protocol, peerKey, updateBody)
+// InjectWireRoute calls the engine's typed inject-wire-route handler directly
+// for the default network instance and tableID.
+// Returns error if the handler is not set or tableID is invalid.
+func (b *DirectBridge) InjectWireRoute(tableID uint32, protocol, peerKey string, updateBody []byte) error {
+	return b.InjectWireRouteInInstance("", tableID, protocol, peerKey, updateBody)
 }
 
 // InjectWireRouteInInstance calls the engine's typed inject-wire-route handler
-// for networkInstance ("" for default) with zero heap allocations.
-func (b *DirectBridge) InjectWireRouteInInstance(networkInstance, protocol, peerKey string, updateBody []byte) error {
+// for networkInstance ("" for default) and tableID with zero heap allocations.
+func (b *DirectBridge) InjectWireRouteInInstance(networkInstance string, tableID uint32, protocol, peerKey string, updateBody []byte) error {
 	if !b.beginDispatch() {
 		return ErrBridgeClosed
 	}
@@ -1136,10 +1138,13 @@ func (b *DirectBridge) InjectWireRouteInInstance(networkInstance, protocol, peer
 	if err := ValidateNetworkInstance(networkInstance); err != nil {
 		return err
 	}
+	if err := ValidateRouteTableID(tableID); err != nil {
+		return err
+	}
 	if !b.hasInjectWireRoute.Load() {
 		return errors.New("inject-wire-route handler not set")
 	}
-	return b.injectWireRoute(networkInstance, protocol, peerKey, updateBody)
+	return b.injectWireRoute(networkInstance, tableID, protocol, peerKey, updateBody)
 }
 
 // HasInjectWireRoute reports whether the typed inject-wire-route handler is set.

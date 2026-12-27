@@ -6,7 +6,6 @@ package sdk
 
 import (
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -16,24 +15,38 @@ const defaultMaxPending = 10000
 
 // unionEntry holds one side of a correlated event pair awaiting its partner.
 type unionEntry struct {
-	primary   string
-	secondary string
-	hasPri    bool
-	hasSec    bool
-	peer      string
-	msgID     uint64
-	createdAt time.Time
+	networkInstance string
+	primary         string
+	secondary       string
+	hasPri          bool
+	hasSec          bool
+	peer            string
+	msgID           uint64
+	createdAt       time.Time
 }
 
-// correlationKey uniquely identifies a correlated event pair.
-func correlationKey(peer string, msgID uint64) string {
-	return peer + "|" + strconv.FormatUint(msgID, 10)
+// unionKey uniquely identifies a correlated event pair scoped by
+// (network-instance, peer, msg-id) so overlapping peer IPs and message IDs
+// across VRFs never cross-correlate.
+type unionKey struct {
+	networkInstance string
+	peer            string
+	msgID           uint64
 }
 
-// Union correlates two asynchronous event streams by message ID and peer address.
-// The consumer creates a union, feeds events via OnEvent, and receives joined
-// pairs via the handler callback. If the secondary event doesn't arrive within
-// the timeout, the handler is called with an empty secondary.
+func normalizeUnionInstance(networkInstance string) string {
+	if networkInstance == "default" {
+		return ""
+	}
+	return networkInstance
+}
+
+// Union correlates two asynchronous event streams by network instance, peer
+// address, and message ID.
+// The consumer creates a union, feeds events via OnEvent or OnEventInInstance,
+// and receives joined pairs via the handler callback. If the secondary event
+// doesn't arrive within the timeout, the handler is called with an empty
+// secondary.
 //
 // Stop() MUST be called when the Union is no longer needed to prevent goroutine leaks.
 type Union struct {
@@ -43,11 +56,11 @@ type Union struct {
 	handler       func(primary, secondary string)
 
 	mu            sync.Mutex
-	pending       map[string]*unionEntry
-	order         []string       // insertion order for eviction
-	orderIndex    map[string]int // key -> index in order for O(1) lookup
-	maxPending    int            // Immutable after construction.
-	sweepInterval time.Duration  // Immutable after construction.
+	pending       map[unionKey]*unionEntry
+	order         []unionKey       // insertion order for eviction
+	orderIndex    map[unionKey]int // key -> index in order for O(1) lookup
+	maxPending    int              // Immutable after construction.
+	sweepInterval time.Duration    // Immutable after construction.
 	stopCh        chan struct{}
 	stopped       bool
 }
@@ -73,8 +86,8 @@ func newUnion(primaryType, secondaryType string, timeout time.Duration, handler 
 		secondaryType: secondaryType,
 		timeout:       timeout,
 		handler:       handler,
-		pending:       make(map[string]*unionEntry),
-		orderIndex:    make(map[string]int),
+		pending:       make(map[unionKey]*unionEntry),
+		orderIndex:    make(map[unionKey]int),
 		maxPending:    maxPending,
 		sweepInterval: sweepInterval,
 		stopCh:        make(chan struct{}),
@@ -96,20 +109,29 @@ func (u *Union) Stop() {
 	}
 }
 
-// OnEvent feeds an event into the union for correlation.
+// OnEvent feeds a default-instance event into the union for correlation.
 // eventType identifies which stream (primary or secondary).
-// peer and msgID form the correlation key.
+// peer and msgID form the correlation key in the default network instance.
 func (u *Union) OnEvent(eventType, peer string, msgID uint64, event string) {
+	u.OnEventInInstance("", eventType, peer, msgID, event)
+}
+
+// OnEventInInstance feeds an event into the union for correlation scoped by
+// (networkInstance, peer, msgID). Empty string and "default" both refer to the
+// default network instance.
+func (u *Union) OnEventInInstance(networkInstance, eventType, peer string, msgID uint64, event string) {
+	inst := normalizeUnionInstance(networkInstance)
 	u.mu.Lock()
 
-	key := correlationKey(peer, msgID)
+	key := unionKey{networkInstance: inst, peer: peer, msgID: msgID}
 	entry, exists := u.pending[key]
 
 	if !exists {
 		entry = &unionEntry{
-			peer:      peer,
-			msgID:     msgID,
-			createdAt: time.Now(),
+			networkInstance: inst,
+			peer:            peer,
+			msgID:           msgID,
+			createdAt:       time.Now(),
 		}
 		u.pending[key] = entry
 		u.appendOrderLocked(key)
@@ -148,15 +170,23 @@ func (u *Union) OnEvent(eventType, peer string, msgID uint64, event string) {
 	}
 }
 
-// FlushPeer delivers all pending entries for the given peer with empty secondary.
+// FlushPeer delivers all pending default-instance entries for the given peer
+// with empty secondary.
 func (u *Union) FlushPeer(peer string) {
+	u.FlushPeerInInstance("", peer)
+}
+
+// FlushPeerInInstance delivers all pending entries for (networkInstance, peer)
+// with empty secondary, leaving other network instances untouched.
+func (u *Union) FlushPeerInInstance(networkInstance, peer string) {
+	inst := normalizeUnionInstance(networkInstance)
 	u.mu.Lock()
 
 	var toDeliver []string
-	var keys []string
+	var keys []unionKey
 
 	for key, entry := range u.pending {
-		if entry.peer == peer && entry.hasPri {
+		if entry.networkInstance == inst && entry.peer == peer && entry.hasPri {
 			toDeliver = append(toDeliver, entry.primary)
 			keys = append(keys, key)
 		}
@@ -193,7 +223,7 @@ func (u *Union) sweepExpired() {
 	u.mu.Lock()
 
 	var toDeliver []string
-	var keys []string
+	var keys []unionKey
 
 	for key, entry := range u.pending {
 		if now.Sub(entry.createdAt) > u.timeout && entry.hasPri {
@@ -231,13 +261,13 @@ func (u *Union) evictOldestLocked() []string {
 }
 
 // appendOrderLocked appends a key to the order slice and index. Caller must hold u.mu.
-func (u *Union) appendOrderLocked(key string) {
+func (u *Union) appendOrderLocked(key unionKey) {
 	u.orderIndex[key] = len(u.order)
 	u.order = append(u.order, key)
 }
 
 // removeLocked removes an entry from pending, order, and orderIndex. Caller must hold u.mu.
-func (u *Union) removeLocked(key string) {
+func (u *Union) removeLocked(key unionKey) {
 	delete(u.pending, key)
 
 	idx, ok := u.orderIndex[key]

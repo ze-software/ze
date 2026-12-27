@@ -153,7 +153,7 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		if hasFilter && fam != filterFam {
 			return true
 		}
-		refused := replaySourceRefused(fam, familyRoutes)
+		refused := r.replaySourceRefused(fam, familyRoutes)
 		familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 			if peerUp && entry.ConfigStatic {
 				return true
@@ -406,7 +406,7 @@ func (r *RIBManager) signalReplayReadyContext(parent context.Context, peerAddr s
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	status, _, err := r.plugin.DispatchCommand(ctx, command)
+	status, _, err := r.plugin.DispatchCommandInInstance(ctx, r.networkInstance, command)
 	if err != nil {
 		if parent.Err() != nil {
 			r.clearSessionReadyFailure(peerAddr)

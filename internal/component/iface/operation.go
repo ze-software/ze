@@ -318,9 +318,11 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 				arriving[addressIP(cidr)] = true
 			}
 			if byConfigure {
-				if after.inDefault(ifaceName) {
-					configureProduces = append(configureProduces, tx.ResourceRef{Kind: tx.ResourceAddress, Address: cidr})
-				}
+				configureProduces = append(configureProduces, tx.ResourceRef{
+					Kind:            tx.ResourceAddress,
+					Address:         cidr,
+					NetworkInstance: after.places[ifaceName].Instance,
+				})
 				continue
 			}
 			// A device that somebody put in the instance already does not move.

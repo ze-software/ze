@@ -13,12 +13,17 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
 // MonitorClient represents an active monitor session.
 type MonitorClient struct {
 	id string
+	// networkInstance scopes the monitor to one network instance ("" for the
+	// default instance, or the named VRF). Events from any other instance are
+	// never delivered to this client (AC-39).
+	networkInstance string
 	// peers is the `| limit peer` selection the stream opened with, parsed
 	// once, or nil for every peer. The monitor's peer key accepts
 	// address lists, globs and `as<N>` for the remote AS.
@@ -32,23 +37,34 @@ type MonitorClient struct {
 }
 
 // NewMonitorClient creates a monitor client streaming the events subs select
-// from the peers peers selects (nil for every peer), with the given buffer
-// size. A subscription carrying a PeerFilter is a Ze defect: the monitor
-// never reads it, so the constructor panics rather than stream the events of
-// peers its caller meant to leave out.
+// from the default network instance for the peers peers selects (nil for every
+// peer), with the given buffer size. A subscription carrying a PeerFilter is a
+// Ze defect: the monitor never reads it, so the constructor panics rather than
+// stream the events of peers its caller meant to leave out.
 // Caller MUST call MonitorManager.Remove(id) when done to release resources.
 func NewMonitorClient(ctx context.Context, id string, peers *selector.Selector, subs []*Subscription, bufSize int) *MonitorClient {
+	return NewMonitorClientForInstance(ctx, id, "", peers, subs, bufSize)
+}
+
+// NewMonitorClientForInstance creates a monitor client scoped to networkInstance
+// ("" or "default" for the default instance, or a named VRF).
+// Caller MUST call MonitorManager.Remove(id) when done to release resources.
+func NewMonitorClientForInstance(ctx context.Context, id, instance string, peers *selector.Selector, subs []*Subscription, bufSize int) *MonitorClient {
 	for _, sub := range subs {
 		if sub.PeerFilter != nil {
 			panic("BUG: monitor client " + id + ": a subscription carries a PeerFilter; a monitor narrows peers by its selector")
 		}
 	}
+	if instance == networkinstance.DefaultName {
+		instance = ""
+	}
 	return &MonitorClient{
-		id:            id,
-		peers:         peers,
-		subscriptions: subs,
-		EventChan:     make(chan string, bufSize),
-		Ctx:           ctx,
+		id:              id,
+		networkInstance: instance,
+		peers:           peers,
+		subscriptions:   subs,
+		EventChan:       make(chan string, bufSize),
+		Ctx:             ctx,
 	}
 }
 
@@ -58,6 +74,16 @@ func NewMonitorClient(ctx context.Context, id string, peers *selector.Selector, 
 // stream opened.
 func (mc *MonitorClient) wants(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peer *plugin.PeerInfo) bool {
 	if !mc.wantsEvent(ns, et, dir) {
+		return false
+	}
+	peerInstance := ""
+	if peer != nil {
+		peerInstance = peer.NetworkInstance
+		if peerInstance == networkinstance.DefaultName {
+			peerInstance = ""
+		}
+	}
+	if peerInstance != mc.networkInstance {
 		return false
 	}
 	if mc.peers == nil {
@@ -178,7 +204,14 @@ func (mm *MonitorManager) getMatchingTyped(ns events.NamespaceID, et events.Even
 // The peer is the one at peerAddr named peerName (may be empty), and carries
 // no AS (monitorPeer).
 func (mm *MonitorManager) Deliver(namespace, eventType, direction, peerAddr, peerName, output string) {
+	mm.DeliverInInstance(namespace, eventType, direction, "", peerAddr, peerName, output)
+}
+
+// DeliverInInstance sends a formatted event belonging to networkInstance to all
+// matching monitors. Default-instance events pass "" or "default".
+func (mm *MonitorManager) DeliverInInstance(namespace, eventType, direction, networkInstance, peerAddr, peerName, output string) {
 	peer := monitorPeer(peerAddr, peerName)
+	peer.NetworkInstance = networkInstance
 	ns := events.LookupNamespaceID(namespace)
 	et := events.LookupEventTypeID(eventType)
 	dir := events.ParseDirection(direction)

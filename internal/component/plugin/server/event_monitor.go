@@ -38,12 +38,13 @@ const (
 // types to leave out, as a peer selector's `!` names the peers to leave out.
 const eventExclusion = '!'
 
-// EventMonitorOpts holds the narrowing of a monitor stream: the event types it
-// keeps or leaves out (at most one of the two lists is set), the peer selector
-// and the direction.
+// EventMonitorOpts holds the narrowing of a monitor stream: the network
+// instance ("" for default), the event types it keeps or leaves out (at most
+// one of the two lists is set), the peer selector and the direction.
 type EventMonitorOpts struct {
-	IncludeTypes []string
-	ExcludeTypes []string
+	NetworkInstance string
+	IncludeTypes    []string
+	ExcludeTypes    []string
 	// Peer is the `| limit peer` value as typed, which the stream header
 	// shows; Peers is that value parsed once by selector.Parse, the selection
 	// the stream matches every event's peer against. Both are empty with no
@@ -124,6 +125,7 @@ func StreamEventMonitor(ctx context.Context, rt dispatch.Runtime, w io.Writer, _
 	if err != nil {
 		return err
 	}
+	opts.NetworkInstance = args.Instance()
 
 	subs := BuildEventMonitorSubscriptions(opts)
 	id := textbuf.StrUint("event-monitor-", nextEventMonitorID.Add(1))
@@ -131,7 +133,7 @@ func StreamEventMonitor(ctx context.Context, rt dispatch.Runtime, w io.Writer, _
 	clientCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	client := NewMonitorClient(clientCtx, id, opts.Peers, subs, 64)
+	client := NewMonitorClientForInstance(clientCtx, id, opts.NetworkInstance, opts.Peers, subs, 64)
 
 	monitors := s.Monitors()
 	monitors.Add(client)
@@ -309,9 +311,14 @@ func formatEventMonitorHeader(opts *EventMonitorOpts) string {
 	if opts.Direction != "" {
 		parts = append(parts, tb.Reset().Str("direction=").Str(opts.Direction).String())
 	}
-
 	if len(parts) == 0 {
-		return "monitoring: all events, all peers"
+		if opts.NetworkInstance == "" {
+			return "monitoring: all events, all peers"
+		}
+		return tb.Reset().Str("monitoring: all events, all peers, instance=").Str(opts.NetworkInstance).String()
+	}
+	if opts.NetworkInstance != "" {
+		parts = append(parts, tb.Reset().Str("instance=").Str(opts.NetworkInstance).String())
 	}
 	return tb.Reset().Str("monitoring: ").Join(parts, ", ").String()
 }

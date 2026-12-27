@@ -151,21 +151,31 @@ operations retain their readiness guard. Later configure deliveries and config
 transactions apply immediately through the same route manager.
 <!-- source: internal/plugins/static/register.go -- registerStaticCallbacks -->
 
-The BGP RIB also reads the engine's `ze-plugin-engine:route-metrics` RPC. Each
-reply contains a routing revision and resolved next-hop distances, including
-received AIGP along recursive BGP paths. A missing AIGP is reported separately
-from unresolved reachability. Both on-demand lookups (`RIBManager.igpDistance`
-and `remoteRIB.prospectiveDistance`) derive their five-second timeout from the
-plugin's run context so stopping a forked `bgp-rib` cancels unanswered lookups
-promptly. A one-second revision poll clears cached distances
-and reruns selection without another BGP UPDATE. The feed is mandatory in a
-forked RIB: startup refuses an unavailable RPC, and a failed live poll closes
-the plugin connection so engine-side disconnect cleanup removes its routes.
-The metrics answer for the main table alone: a prospective entry that names
-another table, for the route or for its next hop, is refused.
+The BGP RIB also reads the engine's `ze-plugin-engine:route-metrics` RPC,
+passing mandatory `table-id` (`254` for the main table, or `1000..1999` for a
+network instance table). Each reply contains the routing revision for that
+table's Loc-RIB (`locrib.DefaultTables().Table(tableID)`) and resolved next-hop
+distances, including received AIGP along recursive BGP paths. A missing AIGP is
+reported separately from unresolved reachability. Both on-demand lookups
+(`RIBManager.igpDistance` and `remoteRIB.prospectiveDistance`) derive their
+five-second timeout from the plugin's run context so stopping a forked `bgp-rib`
+cancels unanswered lookups promptly. A one-second revision poll clears cached
+distances and reruns selection without another BGP UPDATE. The feed is
+mandatory in a forked RIB: startup refuses an unavailable RPC, and a failed live
+poll closes the plugin connection so engine-side disconnect cleanup removes its
+routes. Each query resolves strictly within its requested `table-id`: absent or
+out-of-range `table-id` values and any prospective entry naming another table
+(for the route or for its next hop) are refused fail-closed, and a VRF-pinned
+external endpoint is restricted to its pinned instance's table.
+
+`ze-plugin-engine:inject-wire-route` likewise requires a mandatory `table-id`
+(`254` or `1000..1999`) so forked and external injectors name the exact target
+table, and VRF-pinned external endpoints are refused if they target any table
+other than their pinned network instance's table.
 
 <!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- metric feed and selected-route sink -->
 <!-- source: internal/component/plugin/server/dispatch_route_metrics.go -- registered metric RPC -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- opInjectWireRoute -->
 
 A kernel route needs an on-link next hop, so the kernel-level test adds a dummy
 interface before it asserts that fib-kernel accepted the route.

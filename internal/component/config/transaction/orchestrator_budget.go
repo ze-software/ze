@@ -7,16 +7,17 @@ package transaction
 import "time"
 
 // RoutingStaggerAllowance returns the total inter-protocol stagger time owed
-// for distinct routing protocol participants in Phase 5b:
-// max(0, distinctRoutingOwners-1) * stagger. Zero or one routing owner incurs
-// zero stagger allowance. Callers such as plugin/server and cmd/ze/hub add this
+// for distinct (owner, distance) routing buckets in Phase 5b:
+// max(0, distinctBuckets-1) * stagger. Zero or one routing bucket incurs zero
+// stagger allowance, and multiple VRFs sharing one (owner, distance) bucket add
+// zero extra stagger. Callers such as plugin/server and cmd/ze/hub add this
 // allowance to the outer reload timeout so multi-protocol staggered commits do
 // not hit a fixed timeout.
 func RoutingStaggerAllowance(participants []Participant, stagger time.Duration) time.Duration {
 	if stagger <= 0 {
 		return 0
 	}
-	seen := make(map[string]struct{}, len(participants))
+	seen := make(map[RoutingBucket]struct{}, len(participants))
 	for _, p := range participants {
 		if !p.HasRoutingPriority() {
 			continue
@@ -24,7 +25,9 @@ func RoutingStaggerAllowance(participants []Participant, stagger time.Duration) 
 		if p.Name == "" {
 			continue
 		}
-		seen[p.Name] = struct{}{}
+		for _, bucket := range participantRoutingBuckets(p) {
+			seen[RoutingBucket{Owner: p.Name, Distance: bucket.Distance}] = struct{}{}
+		}
 	}
 	if len(seen) < 2 {
 		return 0

@@ -19,8 +19,11 @@ type originView struct {
 }
 
 type tableOrigin struct {
-	key    advertiseKey
-	origin *originContribution
+	key             advertiseKey
+	origin          *originContribution
+	networkInstance string
+	tableName       string
+	tableID         uint32
 }
 
 type candidateTableSource struct {
@@ -48,7 +51,13 @@ func newCandidateTableSource(r *RIBManager, selectorStr string, walk receivedWal
 		for _, scopes := range identities {
 			for scope, origin := range scopes {
 				if r.selectsDestination(sel, scope.owner) {
-					source.origins = append(source.origins, tableOrigin{key: key, origin: origin})
+					source.origins = append(source.origins, tableOrigin{
+						key:             key,
+						origin:          origin,
+						networkInstance: r.networkInstance,
+						tableName:       r.tableName(),
+						tableID:         r.tableNumber(),
+					})
 				}
 			}
 		}
@@ -155,6 +164,7 @@ func (entry tableOrigin) item() RouteItem {
 	}
 	return RouteItem{
 		Peer: input.Destination, Family: fam, Prefix: route.Prefix, OutRoute: route,
+		networkInstance: entry.networkInstance, tableName: entry.tableName, tableID: entry.tableID,
 		route: entry.key.prefix, nativeDestination: entry.key.native,
 		Origin:      &originView{PeerOwner: input.PeerOwner, Receipt: input.OriginReceipt, Source: source},
 		originBuild: &entry.origin.input.Route,

@@ -104,7 +104,7 @@ func (r *RIBManager) reportAdvertiseIssue(ctx context.Context) {
 	logger().Warn("BGP selected routes are unavailable", "cause", failure,
 		"code", codeDoctorBGPSelectedOutput, "fix", fix)
 	ctx, cancel := context.WithTimeout(ctx, advertiseReportBudget)
-	err := r.plugin.RaiseIssue(ctx, sdk.Issue{Severity: rpc.ReportError,
+	err := r.plugin.RaiseIssue(ctx, sdk.Issue{NetworkInstance: r.networkInstance, Severity: rpc.ReportError,
 		Code: codeDoctorBGPSelectedOutput, Subject: "selected routes", Message: message, Fix: fix})
 	cancel()
 	r.advertise.mu.Lock()

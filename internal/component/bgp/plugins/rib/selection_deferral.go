@@ -44,7 +44,8 @@ const selectionDeferralMaxSeconds = 3600
 // Safe for concurrent use. When not armed (max-delay == 0), isDeferred takes a
 // single atomic load and returns false immediately.
 type selectionDeferral struct {
-	active atomic.Bool
+	active          atomic.Bool
+	networkInstance string
 
 	mu               sync.Mutex
 	armed            bool
@@ -345,7 +346,7 @@ func (d *selectionDeferral) stop() {
 		return
 	}
 	d.finishLocked()
-	ribevents.ClearSelectionDeferred()
+	ribevents.ClearSelectionDeferredInInstance(d.networkInstance)
 }
 
 func runReleasedFamilies(cb func(family.Family), families []family.Family) {
@@ -372,12 +373,12 @@ func (r *RIBManager) deferClock() clock.Clock {
 func (r *RIBManager) emitSelectionDeferred(maxDelay time.Duration) {
 	// Record active deferral state before emitting so FIB writers starting at
 	// Stage 5 (OnStarted) observe deferral armed at Stage 2 (OnConfigure).
-	ribevents.NoteSelectionDeferred(maxDelay)
+	ribevents.NoteSelectionDeferredInInstance(r.networkInstance, maxDelay)
 	eb := getEventBus()
 	if eb == nil {
 		return
 	}
-	if _, err := ribevents.SelectionDeferred.Emit(eb, &ribevents.SelectionDeferredEvent{MaxDelay: maxDelay}); err != nil {
+	if _, err := ribevents.SelectionDeferred.Emit(eb, &ribevents.SelectionDeferredEvent{NetworkInstance: r.networkInstance, MaxDelay: maxDelay}); err != nil {
 		logger().Warn("bgp-rib: selection-deferred emit failed", "code", codeDoctorBGPSelectedOutput, "error", err)
 	}
 }
@@ -387,12 +388,12 @@ func (r *RIBManager) emitSelectionDeferred(maxDelay time.Duration) {
 // routes (RFC 4724 Section 4.1), so remaining stale forwarding entries can now
 // be swept.
 func (r *RIBManager) emitSelectionComplete() {
-	ribevents.ClearSelectionDeferred()
+	ribevents.ClearSelectionDeferredInInstance(r.networkInstance)
 	eb := getEventBus()
 	if eb == nil {
 		return
 	}
-	if _, err := ribevents.SelectionComplete.Emit(eb, &ribevents.SelectionCompleteEvent{}); err != nil {
+	if _, err := ribevents.SelectionComplete.Emit(eb, &ribevents.SelectionCompleteEvent{NetworkInstance: r.networkInstance}); err != nil {
 		logger().Warn("bgp-rib: selection-complete emit failed", "code", codeDoctorBGPSelectedOutput, "error", err)
 	}
 }
@@ -448,7 +449,7 @@ func (r *RIBManager) reselectDeferredFamily(fam family.Family) {
 		}
 	}
 	if len(changes) > 0 {
-		publishBestChanges(changes, fam)
+		r.publishBestChanges(changes, fam)
 	}
 }
 

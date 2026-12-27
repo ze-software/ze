@@ -417,12 +417,13 @@ func (r *RIBManager) markHiddenFacts(owner uint64, peerRIB *storage.PeerRIB, ite
 			indices = append(indices, i)
 			queries = append(queries, ribevents.EligibilityQuery{
 				Route: ribevents.ValidationRoute{
-					Peer:         peerAddr,
-					PeerOwner:    item.InEntry.SourcePeerOwner(),
-					ConnectionID: item.InEntry.SourceConnectionID(),
-					Family:       item.Family,
-					Prefix:       item.route,
-					PathID:       item.pathID,
+					NetworkInstance: r.networkInstance,
+					Peer:            peerAddr,
+					PeerOwner:       item.InEntry.SourcePeerOwner(),
+					ConnectionID:    item.InEntry.SourceConnectionID(),
+					Family:          item.Family,
+					Prefix:          item.route,
+					PathID:          item.pathID,
 				},
 				MsgID: item.InEntry.MsgID,
 			})
@@ -481,12 +482,13 @@ func (r *RIBManager) flowSpecItemEligible(peerAddr netip.Addr, item *RouteItem) 
 		return false
 	}
 	key := ribevents.ValidationRoute{
-		Peer:         peerAddr,
-		PeerOwner:    item.InEntry.SourcePeerOwner(),
-		ConnectionID: item.InEntry.SourceConnectionID(),
-		Family:       item.Family,
-		PathID:       item.pathID,
-		NLRI:         item.nativeDestination,
+		NetworkInstance: r.networkInstance,
+		Peer:            peerAddr,
+		PeerOwner:       item.InEntry.SourcePeerOwner(),
+		ConnectionID:    item.InEntry.SourceConnectionID(),
+		Family:          item.Family,
+		PathID:          item.pathID,
+		NLRI:            item.nativeDestination,
 	}
 	return r.flowSpecEligible(key, item.InEntry.MsgID)
 }

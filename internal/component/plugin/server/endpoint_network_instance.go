@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -338,6 +339,91 @@ func refusePinnedNetworkInstanceMismatch(proc *process.Process, pinned, requeste
 	return opererr.New(
 		problemText,
 		"a VRF-pinned external endpoint may only operate inside its configured network instance",
+		fixText,
+	)
+}
+
+// resolvePinnedInstanceTable resolves the kernel routing table ID configured
+// for the named network instance pinned. It checks the live command registry
+// first and falls back to the reactor's current config tree when available.
+func resolvePinnedInstanceTable(s *Server, pinned string) (uint32, bool) {
+	known := command.NetworkInstances()
+	for i := range known {
+		if known[i].Name == pinned && known[i].TableID != 0 {
+			return known[i].TableID, true
+		}
+	}
+	if s != nil && s.reactor != nil {
+		if tree := s.reactor.GetConfigTree(); tree != nil {
+			if parsed, err := networkinstance.ParseMap(tree); err == nil && parsed != nil {
+				if inst, err := parsed.Ref(pinned); err == nil && !inst.IsDefault() && inst.TableID() != 0 {
+					return inst.TableID(), true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+// enforcePinnedEndpointTableID enforces AC-51 for table-scoped RPCs
+// (inject-wire-route and route-metrics): when proc is an external endpoint
+// pinned to a named network instance <vrf>, tableID MUST match <vrf>'s
+// configured routing table. Targeting any other table (such as 254) or an
+// unresolvable instance is refused fail-closed naming the endpoint, instance,
+// and both table IDs. Unpinned/shared plugins return nil.
+func enforcePinnedEndpointTableID(s *Server, proc *process.Process, tableID uint32) error {
+	if proc == nil {
+		return nil
+	}
+	pinned := normalizePeerInstance(proc.NetworkInstance())
+	if pinned == "" {
+		return nil
+	}
+	name := proc.Name()
+	if name == "" {
+		name = unknownPluginName
+	}
+	pinnedTable, ok := resolvePinnedInstanceTable(s, pinned)
+	if !ok {
+		var problem, fix textbuf.Buffer
+		problem.Str("endpoint ").Quoted(name).Str(" is pinned to network-instance ").Quoted(pinned).
+			Str(" whose route table is not configured, and cannot target table-id ").Uint32(tableID)
+		fix.Str("configure network instance ").Str(pinned).Str(" table <1000..1999> or update bus endpoint ").
+			Str(name).Str(" network-instance")
+		problemText := problem.String()
+		fixText := fix.String()
+		logger().Warn("plugin request refused: unresolved route table for VRF-pinned endpoint",
+			"code", diagnostic.CodeDoctorPluginRequestRefused,
+			"plugin", name,
+			"pinned", pinned,
+			"requested_table", tableID)
+		refusePluginRequestWithFix(name, problemText, fixText)
+		return opererr.New(
+			problemText,
+			"a VRF-pinned external endpoint may only access the routing table of its configured network instance",
+			fixText,
+		)
+	}
+	if tableID == pinnedTable {
+		return nil
+	}
+	var problem, fix textbuf.Buffer
+	problem.Str("endpoint ").Quoted(name).Str(" is pinned to network-instance ").Quoted(pinned).
+		Str(" (table ").Uint32(pinnedTable).Str(") and cannot target table-id ").Uint32(tableID)
+	fix.Str("set table-id to ").Uint32(pinnedTable).Str(" for network-instance ").Quoted(pinned).
+		Str(", or change bus endpoint ").Str(name).Str(" network-instance")
+	problemText := problem.String()
+	fixText := fix.String()
+	logger().Warn("plugin request refused: table-id mismatch on VRF-pinned endpoint",
+		"code", diagnostic.CodeDoctorPluginRequestRefused,
+		"plugin", name,
+		"pinned", pinned,
+		"pinned_table", pinnedTable,
+		"requested_table", tableID)
+	refusePluginRequestWithFix(name, problemText, fixText)
+	return opererr.New(
+		problemText,
+		"a VRF-pinned external endpoint may only operate on the routing table of its configured network instance",
 		fixText,
 	)
 }

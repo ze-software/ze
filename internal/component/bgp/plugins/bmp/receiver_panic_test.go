@@ -67,7 +67,7 @@ type fakeEngine struct {
 	injection chan struct{}
 }
 
-func (e *fakeEngine) inject(_, peerKey string, _ []byte) error {
+func (e *fakeEngine) inject(_ uint32, _, peerKey string, _ []byte) error {
 	e.mu.Lock()
 	armed := e.armed
 	e.injected = append(e.injected, peerKey)

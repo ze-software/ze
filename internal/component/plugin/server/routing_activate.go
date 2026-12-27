@@ -295,8 +295,9 @@ func resolveRoutingDistancesForProcesses(procs []*process.Process, tree map[stri
 }
 
 type routingActivateTarget struct {
-	proc     *process.Process
-	distance int
+	proc             *process.Process
+	distance         int
+	networkInstances []string // nil/empty activates default/all with exact "{}" payload
 }
 
 // bootRoutingPlugin is a plugin that finished a boot phase's handshake and
@@ -489,11 +490,35 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 			distance: priorities[proc.Name()],
 		}
 	}
+	return s.activateRoutingTargets(ctx, targets, stagger, boot)
+}
+
+// activateRoutingTargets sorts targets by ascending (distance, pluginName,
+// firstInstance) and delivers routing-activate for each bucket with
+// start-to-start stagger measured on s.clock(). Distinct network-instance
+// buckets targeting the same multi-VRF Process activate independently.
+func (s *Server) activateRoutingTargets(ctx context.Context, targets []routingActivateTarget, stagger time.Duration, boot bool) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	slices.SortStableFunc(targets, func(a, b routingActivateTarget) int {
 		if c := cmp.Compare(a.distance, b.distance); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.proc.Name(), b.proc.Name())
+		if c := cmp.Compare(a.proc.Name(), b.proc.Name()); c != 0 {
+			return c
+		}
+		var aFirst, bFirst string
+		if len(a.networkInstances) > 0 {
+			aFirst = a.networkInstances[0]
+		}
+		if len(b.networkInstances) > 0 {
+			bFirst = b.networkInstances[0]
+		}
+		return cmp.Compare(aFirst, bFirst)
 	})
 
 	clk := s.clock()
@@ -521,12 +546,13 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 				continue
 			}
 		}
-		if !target.proc.BeginRoutingActivation() {
+		claimed, ok := target.proc.BeginRoutingActivationInstances(target.networkInstances)
+		if !ok {
 			continue
 		}
 		prevStart = clk.Now()
 		activated = true
-		err := sendRoutingActivate(ctx, target.proc)
+		err := sendRoutingActivateInstances(ctx, target.proc, claimed)
 		if err == nil {
 			continue
 		}
@@ -543,6 +569,28 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 		}
 	}
 	return nil
+}
+
+// ActivateRouting delivers ze-plugin-callback:routing-activate to proc for the
+// optional networkInstances bucket (empty sends exact "{}" for default/all).
+// Distinct networkInstances buckets activate independently on one multi-VRF
+// Process; already-activated instances are skipped without sending twice.
+func (s *Server) ActivateRouting(ctx context.Context, proc *process.Process, networkInstances []string) error {
+	if proc == nil {
+		return errors.New("routing activate: process is nil")
+	}
+	if err := rpc.ValidateRoutingActivateInstances(networkInstances); err != nil {
+		return err
+	}
+	if proc.RoutingActivationHeld() {
+		return fmt.Errorf("routing activate %s: plugin has not finished its runtime restoration", proc.Name())
+	}
+	claimed, needsSend := proc.BeginRoutingActivationInstances(networkInstances)
+	// refuse-by-default: guards activateRoutingTargets -- every instance in networkInstances is already activated on proc, so skipping is idempotent
+	if !needsSend {
+		return nil
+	}
+	return sendRoutingActivateInstances(ctx, proc, claimed)
 }
 
 // endedWithoutAnswer reports whether err, the failure of a routing-activate sent
@@ -572,14 +620,22 @@ func (s *Server) holdsManagerSlot(proc *process.Process) bool {
 	return pm.Get(proc.Name()) == proc
 }
 
-// sendRoutingActivate delivers routing-activate to proc. The caller MUST own
-// the process's one activation (Process.BeginRoutingActivation).
+// sendRoutingActivate delivers routing-activate to proc with an empty "{}"
+// payload (default/all). The caller MUST own the process's activation via
+// Process.BeginRoutingActivation.
 func sendRoutingActivate(ctx context.Context, proc *process.Process) error {
+	return sendRoutingActivateInstances(ctx, proc, nil)
+}
+
+// sendRoutingActivateInstances delivers routing-activate to proc for
+// networkInstances (nil/empty sends exact "{}"). The caller MUST own the
+// bucket reservation via Process.BeginRoutingActivationInstances.
+func sendRoutingActivateInstances(ctx context.Context, proc *process.Process, networkInstances []string) error {
 	conn := proc.Conn()
 	if conn == nil {
 		return fmt.Errorf("routing activate %s: plugin has no connection", proc.Name())
 	}
-	if err := conn.SendRoutingActivate(ctx); err != nil {
+	if err := conn.SendRoutingActivateInstances(ctx, networkInstances); err != nil {
 		return fmt.Errorf("routing activate %s: %w", proc.Name(), err)
 	}
 	return nil

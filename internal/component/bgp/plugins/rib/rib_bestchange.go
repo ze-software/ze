@@ -2377,10 +2377,11 @@ func (r *RIBManager) replayBestPaths(req *replay.Request) {
 	allEmitted := true
 	for famName, changes := range r.collectBestPaths() {
 		batch := &bestChangeBatch{
-			Protocol: protocolNameBGP,
-			Family:   famName,
-			ReplayID: req.ReplayID,
-			Changes:  changes,
+			Protocol:        protocolNameBGP,
+			NetworkInstance: r.networkInstance,
+			Family:          famName,
+			ReplayID:        req.ReplayID,
+			Changes:         changes,
 		}
 		if _, err := ribevents.BestChange.Emit(eb, batch); err != nil {
 			allEmitted = false
@@ -2423,10 +2424,11 @@ func (r *RIBManager) replayRedistribute(req *redistevents.ReplayRequest) {
 	defer redistEmitMu.Unlock()
 	for famName, changes := range r.collectBestPaths() {
 		bgpredist.EmitBestChange(eb, &bestChangeBatch{
-			Protocol: protocolNameBGP,
-			Family:   famName,
-			ReplayID: req.ReplayID,
-			Changes:  changes,
+			Protocol:        protocolNameBGP,
+			NetworkInstance: r.networkInstance,
+			Family:          famName,
+			ReplayID:        req.ReplayID,
+			Changes:         changes,
 		})
 	}
 }
@@ -2497,7 +2499,7 @@ func (r *RIBManager) collectBestPaths() map[family.Family][]bestChangeEntry {
 			if validate {
 				asked = append(asked, len(changes))
 				queries = append(queries, ribevents.EligibilityQuery{Route: ribevents.ValidationRoute{
-					Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: pfx, PathID: pathID,
+					NetworkInstance: r.networkInstance, Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: pfx, PathID: pathID,
 				}})
 			}
 			changes = append(changes, e)
@@ -2594,27 +2596,30 @@ var bestChangeEmitMu sync.RWMutex
 var redistEmitMu sync.RWMutex
 
 func (r *RIBManager) publishBestChanges(changes []bestChangeEntry, fam family.Family) {
-	publishBestChangesWithIssues(r.issues, changes, fam)
+	publishBestChangesInInstance(r.issues, r.networkInstance, changes, fam)
 }
 
 func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
 	var issues *issuequeue.Queue
+	var instance string
 	if mgr := activeManager.Load(); mgr != nil {
 		issues = mgr.issues
+		instance = mgr.networkInstance
 	}
-	publishBestChangesWithIssues(issues, changes, fam)
+	publishBestChangesInInstance(issues, instance, changes, fam)
 }
 
-func publishBestChangesWithIssues(issues *issuequeue.Queue, changes []bestChangeEntry, fam family.Family) {
+func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, changes []bestChangeEntry, fam family.Family) {
 	eb := getEventBus()
 	if eb == nil {
 		return
 	}
 
 	batch := &bestChangeBatch{
-		Protocol: protocolNameBGP,
-		Family:   fam,
-		Changes:  changes,
+		Protocol:        protocolNameBGP,
+		NetworkInstance: instance,
+		Family:          fam,
+		Changes:         changes,
 	}
 	bestChangeEmitMu.RLock()
 	_, err := ribevents.BestChange.Emit(eb, batch)

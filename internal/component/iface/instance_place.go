@@ -145,6 +145,11 @@ func placeInterfaces(cfg, previous *ifaceConfig, b Backend, journal *sdk.Journal
 	if err != nil {
 		return nil, errors.Join(err, p.undoAll())
 	}
+	if previous == nil {
+		instanceStartupDevices.recordStartup(p.wanted, p.fresh)
+	} else {
+		instanceStartupDevices.recordReload(p.wanted, p.fresh, p.gone)
+	}
 	if p.journal.Len() == 0 {
 		return unplaced, nil
 	}

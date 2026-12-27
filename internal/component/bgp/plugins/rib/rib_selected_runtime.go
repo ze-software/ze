@@ -13,7 +13,7 @@ import (
 func (r *RIBManager) signalSelectedReady(ctx context.Context, peer string, session uint64) error {
 	var command textbuf.Buffer
 	text := command.Str("request peer ").Str(peer).Str(" plugin session ready session ").Uint(session).String()
-	status, _, err := r.plugin.DispatchCommand(ctx, text)
+	status, _, err := r.plugin.DispatchCommandInInstance(ctx, r.networkInstance, text)
 	if err != nil {
 		return fmt.Errorf("selected initial output to %s Session %d could not report readiness: %w; inspect the destination session before retrying", peer, session, err)
 	}

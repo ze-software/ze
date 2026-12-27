@@ -212,21 +212,23 @@ func TestEngineOpInjectWireRouteJSONFallback(t *testing.T) {
 
 	// Unregistered: fail closed with an explicit error, no panic.
 	rpc.RegisterRouteInjector(nil)
-	_, err := s.dispatchPluginRPCDirect(t.Context(), proc, rpc.MethodInjectWireRoute, json.RawMessage(`{"protocol":"bmp","peer-key":"p","update-body":"AQID"}`))
+	_, err := s.dispatchPluginRPCDirect(t.Context(), proc, rpc.MethodInjectWireRoute, json.RawMessage(`{"table-id":254,"protocol":"bmp","peer-key":"p","update-body":"AQID"}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no route injector registered")
 
 	// Registered: the injector receives the round-tripped values; base64 "AQID"
 	// decodes to 0x01 0x02 0x03.
+	var gotTable uint32
 	var gotProto, gotPeer string
 	var gotBody []byte
-	rpc.RegisterRouteInjector(func(protocol, peerKey string, updateBody []byte) error {
-		gotProto, gotPeer, gotBody = protocol, peerKey, updateBody
+	rpc.RegisterRouteInjector(func(tableID uint32, protocol, peerKey string, updateBody []byte) error {
+		gotTable, gotProto, gotPeer, gotBody = tableID, protocol, peerKey, updateBody
 		return nil
 	})
-	res, err := s.dispatchPluginRPCDirect(t.Context(), proc, rpc.MethodInjectWireRoute, json.RawMessage(`{"protocol":"bmp","peer-key":"peer-1","update-body":"AQID"}`))
+	res, err := s.dispatchPluginRPCDirect(t.Context(), proc, rpc.MethodInjectWireRoute, json.RawMessage(`{"table-id":254,"protocol":"bmp","peer-key":"peer-1","update-body":"AQID"}`))
 	require.NoError(t, err)
 	assert.Nil(t, res, "inject-wire-route returns no result payload")
+	assert.Equal(t, rpc.DefaultRouteTableID, gotTable)
 	assert.Equal(t, "bmp", gotProto)
 	assert.Equal(t, "peer-1", gotPeer)
 	assert.Equal(t, []byte{0x01, 0x02, 0x03}, gotBody)

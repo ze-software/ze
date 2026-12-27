@@ -1226,7 +1226,7 @@ func (bp *bmpPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
 	peerKey := bmpCompositeKey(remote, m.Peer)
 	bp.state.recordFeed(remote, m.Peer)
 
-	if err := bp.plugin.InjectWireRoute(protocolBMP, peerKey, updateBody); err != nil {
+	if err := bp.plugin.InjectWireRoute(rpc.DefaultRouteTableID, protocolBMP, peerKey, updateBody); err != nil {
 		if !bp.isStopping() {
 			incRouteInjectErrorMetric(peerKey)
 			if bp.allowReceiverInjectWarn(peerKey) {

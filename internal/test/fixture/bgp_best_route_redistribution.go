@@ -176,7 +176,7 @@ func bgpBestRouteRedistributionTopology(ctx context.Context, plugin *sdk.Plugin)
 	}); err != nil {
 		return fmt.Errorf("AC17 connected next-hop subnet: %w", err)
 	}
-	metrics, err := plugin.RouteMetrics(ctx, []string{addrTestNet1First, "192.0.2.3"})
+	metrics, err := plugin.RouteMetrics(ctx, rpc.DefaultRouteTableID, []string{addrTestNet1First, "192.0.2.3"})
 	if err != nil {
 		return err
 	}

@@ -29,6 +29,8 @@ type remoteRIB struct {
 	ctx                 context.Context
 	client              *sdk.Plugin
 	sink                *routeinstall.Sink
+	networkInstance     string
+	tableID             uint32
 	revision            uint64
 	costs               map[netip.Addr]igpcost.Distance
 	prospective         map[prospectiveMetricKey]igpcost.Distance
@@ -36,6 +38,13 @@ type remoteRIB struct {
 	metricFailed        bool
 	metricIssueRevision uint64
 	metricIssueSent     uint64
+}
+
+func (remote *remoteRIB) tableNumber() uint32 {
+	if remote.tableID == 0 {
+		return rpc.DefaultRouteTableID
+	}
+	return remote.tableID
 }
 
 // remoteUnchanged reports a re-mirror the engine would treat as a no-op. It
@@ -57,6 +66,9 @@ type remoteRoute struct {
 func (r *RIBManager) igpDistance(addr netip.Addr) igpcost.Distance {
 	remote := r.forkRIB
 	if remote == nil {
+		if r.networkInstance != "" {
+			return igpcost.Resolve(r.locRIB.Load(), addr)
+		}
 		return igpcost.Lookup(addr)
 	}
 	remote.mu.Lock()
@@ -66,7 +78,7 @@ func (r *RIBManager) igpDistance(addr netip.Addr) igpcost.Distance {
 	}
 	ctx, cancel := context.WithTimeout(remote.ctx, nextHopMetricTimeout)
 	defer cancel()
-	out, err := remote.client.RouteMetrics(ctx, []string{addr.String()})
+	out, err := remote.client.RouteMetricsInInstance(ctx, remote.networkInstance, remote.tableNumber(), []string{addr.String()})
 	// refuse-by-default: guards candidateNextHopResolved -- Resolved=false excludes a non-CIDR candidate; the failed lookup is recorded, reported and not cached.
 	if err != nil {
 		if remote.noteMetricFailure(true) {
@@ -102,12 +114,15 @@ func (r *RIBManager) setupRemoteRIB(ctx context.Context) {
 	if ctx == nil {
 		panic("BUG: bgp-rib: setupRemoteRIB called with nil context")
 	}
+	tableID := r.tableNumber()
 	r.forkRIB = &remoteRIB{
-		ctx:       ctx,
-		client:    r.plugin,
-		sink:      routeinstall.New(ctx, r.plugin),
-		costs:     make(map[netip.Addr]igpcost.Distance),
-		installed: make(map[remoteRoute]locrib.Path),
+		ctx:             ctx,
+		client:          r.plugin,
+		sink:            routeinstall.NewForTable(ctx, r.plugin, tableID),
+		networkInstance: r.networkInstance,
+		tableID:         tableID,
+		costs:           make(map[netip.Addr]igpcost.Distance),
+		installed:       make(map[remoteRoute]locrib.Path),
 	}
 }
 
@@ -121,7 +136,7 @@ func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 		case <-ticker.C:
 			r.reportRemoteMetricIssue(ctx)
 			poll, cancel := context.WithTimeout(ctx, nextHopMetricTimeout)
-			out, err := r.plugin.RouteMetrics(poll, nil)
+			out, err := r.plugin.RouteMetricsInInstance(poll, r.networkInstance, r.tableNumber(), nil)
 			cancel()
 			if err != nil {
 				if ctx.Err() != nil {
@@ -205,10 +220,10 @@ func (r *RIBManager) reportRemoteMetricIssue(ctx context.Context) {
 	defer cancel()
 	var err error
 	if failed {
-		err = r.plugin.RaiseIssue(reportCtx, sdk.Issue{Severity: rpc.ReportWarning,
+		err = r.plugin.RaiseIssue(reportCtx, sdk.Issue{NetworkInstance: r.networkInstance, Severity: rpc.ReportWarning,
 			Code: codeRemoteMetricFailure, Subject: remoteIssueSubject, Message: remoteMetricProblem, Fix: remoteMetricFix})
 	} else {
-		err = r.plugin.ClearIssue(reportCtx, codeRemoteMetricFailure, remoteIssueSubject)
+		err = r.plugin.ClearIssueInInstance(reportCtx, r.networkInstance, codeRemoteMetricFailure, remoteIssueSubject)
 	}
 	if err != nil {
 		logger().Error("The BGP RIB could not report its next-hop lookup problem; inspect the plugin connection with ze show doctor.",
@@ -223,7 +238,7 @@ func (r *RIBManager) reportRemoteMetricIssue(ctx context.Context) {
 func (r *RIBManager) reportRemoteMetricFailure(ctx context.Context) {
 	reportCtx, cancel := context.WithTimeout(ctx, nextHopMetricTimeout)
 	defer cancel()
-	if err := r.plugin.RaiseIssue(reportCtx, sdk.Issue{Severity: rpc.ReportError,
+	if err := r.plugin.RaiseIssue(reportCtx, sdk.Issue{NetworkInstance: r.networkInstance, Severity: rpc.ReportError,
 		Code: codeRemoteMetricFailure, Subject: remoteIssueSubject, Message: remoteMetricProblem, Fix: remoteMetricFix}); err != nil {
 		logger().Error("The BGP RIB could not report its failed metric feed; inspect the plugin connection with ze show doctor.",
 			"code", codeRemoteMetricFailure, "error", err)

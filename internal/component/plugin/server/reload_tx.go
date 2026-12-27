@@ -23,7 +23,10 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -689,11 +692,11 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 		coordinator.SetManagementApplyHook(mgmtHook)
 	}
 	if len(deferredProcs) > 0 {
-		hooks := make(map[string]func(context.Context) error, len(deferredProcs))
+		hooks := make(map[string]transaction.RoutingActivateInstanceHook, len(deferredProcs))
 		for _, proc := range deferredProcs {
-			hooks[proc.Name()] = routingActivateHook(proc)
+			hooks[proc.Name()] = s.routingActivateInstanceHook(proc)
 		}
-		coordinator.SetRoutingActivateHooks(hooks)
+		coordinator.SetRoutingActivateInstanceHooks(hooks)
 	}
 	coordinator.SetOperationPlanner(operationPlannerFromTrees(gateway, runningTree, candidateTree, participants, inputOperations...))
 	if restore != nil {
@@ -889,13 +892,13 @@ func operationPlannerFromTrees(gateway transaction.EventGateway, runningTree, ca
 		if err != nil {
 			return nil, err
 		}
-		disturbed := transaction.DisturbedAddresses(operations)
-		if len(disturbed) > 0 {
-			operations, err = plan.decomposeRoots(ctx, bindingRoots(askedRoots, participants), disturbed)
+		disturbedByInstance := transaction.DisturbedAddressesByInstance(operations)
+		if len(disturbedByInstance) > 0 {
+			operations, err = plan.decomposeRoots(ctx, bindingRoots(askedRoots, participants), disturbedByInstance)
 			if err != nil {
 				return nil, err
 			}
-			if err := checkDisturbanceSettled(disturbed, operations); err != nil {
+			if err := checkDisturbanceSettled(disturbedByInstance, operations); err != nil {
 				return nil, err
 			}
 		}
@@ -1037,7 +1040,7 @@ func placeName(key rpc.SectionKey) string {
 // Only a registered in-process decomposer can name further roots, so it alone
 // gets their sides and is asked for a change of one. The decompose message to a
 // plugin that declares its own decomposition carries its own root.
-func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []string) ([]transaction.ConfigOperation, error) {
+func (p *operationPlan) decomposeRoots(ctx context.Context, roots []string, disturbedByInstance map[string][]string) ([]transaction.ConfigOperation, error) {
 	retained, _ := ctx.Value(retainedOperationRootsKey{}).(map[rpc.SectionKey]bool)
 	var operations []transaction.ConfigOperation
 	for _, root := range roots {
@@ -1049,7 +1052,7 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 			if retained[place.entry.Key()] {
 				continue
 			}
-			ops, err := p.decomposePlace(ctx, place, disturbed)
+			ops, err := p.decomposePlace(ctx, place, disturbedByInstance)
 			if err != nil {
 				return nil, err
 			}
@@ -1059,14 +1062,33 @@ func (p *operationPlan) decomposeRoots(ctx context.Context, roots, disturbed []s
 	return operations, nil
 }
 
+// canonicalDisturbedInstance normalizes the default instance spelling ("" or
+// "default") to "" so per-instance disturbed-address lookups match
+// transaction.DisturbedAddressesByInstance.
+func canonicalDisturbedInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
+
 // decomposePlace asks each decomposer of the root for the operations of one
-// place.
-func (p *operationPlan) decomposePlace(ctx context.Context, place *operationPlace, disturbed []string) ([]transaction.ConfigOperation, error) {
+// place, passing only the disturbed addresses belonging to that place's
+// network instance.
+func (p *operationPlan) decomposePlace(ctx context.Context, place *operationPlace, disturbedByInstance map[string][]string) ([]transaction.ConfigOperation, error) {
 	root := place.entry.Root
+	disturbed := disturbedByInstance[canonicalDisturbedInstance(place.entry.NetworkInstance)]
 	req := transaction.DecomposeRequest{
-		TransactionID: p.txID, Root: root,
-		ActiveRoot: place.active.Data, CandidateRoot: place.candidate.Data,
-		DisturbedAddresses: disturbed, Origin: transaction.ReloadOriginFrom(ctx),
+		TransactionID:      p.txID,
+		Root:               root,
+		NetworkInstance:    place.entry.NetworkInstance,
+		ActiveRoot:         place.active.Data,
+		CandidateRoot:      place.candidate.Data,
+		DisturbedAddresses: disturbed,
+		Origin:             transaction.ReloadOriginFrom(ctx),
 	}
 	var operations []transaction.ConfigOperation
 	answer := func(ops []transaction.ConfigOperation, err error) error {
@@ -1117,14 +1139,16 @@ func (p *operationPlan) decomposePlace(ctx context.Context, place *operationPlac
 // candidate at Stage 2 and is owed only its activation.
 //
 // The activation brings into existence what the dropped operations would have
-// made, so it answers one coarse node for each such protocol, declaring those
+// made, so it answers one coarse node for each such protocol (or one
+// SectionApplyBucketNode per distinct (owner, distance) bucket when the owner
+// spans multiple routing distances across network instances), declaring those
 // resources. An operation of another owner that consumes one, a BGP peer for
 // example, then waits for the activation instead of running ahead of it.
 func (p *operationPlan) splitActivateOnly(ops []transaction.ConfigOperation) (kept, activations []transaction.ConfigOperation) {
-	started := make(map[string]bool)
+	started := make(map[string]transaction.Participant)
 	for i := range p.participants {
 		if p.participants[i].ActivateOnly {
-			started[p.participants[i].Name] = true
+			started[p.participants[i].Name] = p.participants[i]
 		}
 	}
 	if len(started) == 0 {
@@ -1133,7 +1157,7 @@ func (p *operationPlan) splitActivateOnly(ops []transaction.ConfigOperation) (ke
 	kept = make([]transaction.ConfigOperation, 0, len(ops))
 	produced := make(map[string][]transaction.ResourceRef)
 	for i := range ops {
-		if !started[ops[i].Owner] {
+		if _, isStarted := started[ops[i].Owner]; !isStarted {
 			kept = append(kept, ops[i])
 			continue
 		}
@@ -1143,9 +1167,42 @@ func (p *operationPlan) splitActivateOnly(ops []transaction.ConfigOperation) (ke
 		produced[ops[i].Owner] = append(produced[ops[i].Owner], ops[i].Produces...)
 	}
 	for _, owner := range slices.Sorted(maps.Keys(produced)) {
-		activations = append(activations, transaction.SectionApplyNode(owner, produced[owner]))
+		participant := started[owner]
+		buckets := splitActivationBuckets(participant, produced[owner])
+		activations = append(activations, buckets...)
 	}
 	return kept, activations
+}
+
+// splitActivationBuckets emits one SectionApplyNode for single-bucket/default
+// owners or one SectionApplyBucketNode per distinct (owner, distance) bucket
+// when participant carries multiple per-instance routing distances.
+func splitActivationBuckets(participant transaction.Participant, refs []transaction.ResourceRef) []transaction.ConfigOperation {
+	if len(participant.InstanceRoutingPriorities) == 0 {
+		return []transaction.ConfigOperation{transaction.SectionApplyNode(participant.Name, refs)}
+	}
+	byDist := make(map[int][]string, len(participant.InstanceRoutingPriorities))
+	for inst, dist := range participant.InstanceRoutingPriorities {
+		byDist[dist] = append(byDist[dist], inst)
+	}
+	if len(byDist) <= 1 {
+		return []transaction.ConfigOperation{transaction.SectionApplyNode(participant.Name, refs)}
+	}
+	distances := slices.Sorted(maps.Keys(byDist))
+	refsByDist := make(map[int][]transaction.ResourceRef, len(distances))
+	for i := range refs {
+		inst := canonicalDisturbedInstance(refs[i].NetworkInstance)
+		dist, ok := participant.InstanceRoutingPriorities[inst]
+		if !ok {
+			dist = participant.RoutingPriority
+		}
+		refsByDist[dist] = append(refsByDist[dist], refs[i])
+	}
+	nodes := make([]transaction.ConfigOperation, 0, len(distances))
+	for _, dist := range distances {
+		nodes = append(nodes, transaction.SectionApplyBucketNode(participant.Name, dist, byDist[dist], refsByDist[dist]))
+	}
+	return nodes
 }
 
 func decomposesRoot(participant transaction.Participant, root string) bool {
@@ -1263,13 +1320,50 @@ func bindingRoots(askedRoots []string, participants []transaction.Participant) [
 var ErrDisturbanceUnsettled = errors.New("config operation planning disturbs a different address set on the second pass")
 
 // checkDisturbanceSettled reports whether the second pass took the same
-// addresses off the host as the first.
-func checkDisturbanceSettled(disturbed []string, operations []transaction.ConfigOperation) error {
-	settled := transaction.DisturbedAddresses(operations)
-	if slices.Equal(settled, disturbed) {
+// per-instance addresses off the host as the first.
+func checkDisturbanceSettled(disturbed map[string][]string, operations []transaction.ConfigOperation) error {
+	settled := transaction.DisturbedAddressesByInstance(operations)
+	if disturbedMapsEqual(settled, disturbed) {
 		return nil
 	}
 	return fmt.Errorf("%w: first pass %v, second pass %v", ErrDisturbanceUnsettled, disturbed, settled)
+}
+
+func disturbedMapsEqual(a, b map[string][]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		vb, ok := b[k]
+		if !ok {
+			return false
+		}
+		if !slices.Equal(va, vb) {
+			return false
+		}
+	}
+	return true
+}
+
+// routingActivateInstanceHook answers the per-bucket activation hook a config
+// transaction runs for proc, a routing protocol newly auto-loaded by this
+// reload. OperationExecutor supplies the bucket's network-instances (nil for
+// default/single-bucket routers so routing-activate stays exact "{}") and owns
+// the Phase 5b stagger between buckets, so this hook activates the single
+// target immediately through Server.activateRoutingTargets.
+func (s *Server) routingActivateInstanceHook(proc *process.Process) transaction.RoutingActivateInstanceHook {
+	return func(ctx context.Context, networkInstances []string) error {
+		if proc.RoutingActivationHeld() {
+			return fmt.Errorf("routing activate %s: plugin has not finished its runtime restoration", proc.Name())
+		}
+		if err := rpc.ValidateRoutingActivateInstances(networkInstances); err != nil {
+			return err
+		}
+		return s.activateRoutingTargets(ctx, []routingActivateTarget{{
+			proc:             proc,
+			networkInstances: networkInstances,
+		}}, 0, false)
+	}
 }
 
 // sortedDiffRoots returns the config roots this transaction has a diff on, in
@@ -1441,6 +1535,10 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	instanceRoutingPriorities, err := resolveInstanceRoutingDistancesForProcesses(procs, candidateTree, nil, routingPriorities)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 
 	diffMap, err := declaredDiffSections(diff, runningTree, candidateTree, declaredRoots)
 	if err != nil {
@@ -1475,15 +1573,16 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		})
 		routingPriority, isRouting := routingPriorities[ap.proc.Name()]
 		participants = append(participants, transaction.Participant{
-			Name:             ap.proc.Name(),
-			Projected:        maps.Clone(ap.projected),
-			ConfigRoots:      expandWildcardRoots(owned, allRoots),
-			WantsConfig:      slices.Clone(reg.ConfigReads),
-			ConfigOperations: reg.ConfigOperations,
-			VerifyBudget:     reg.VerifyBudget,
-			ApplyBudget:      reg.ApplyBudget,
-			RoutingPriority:  routingPriority,
-			IsRouting:        isRouting,
+			Name:                      ap.proc.Name(),
+			Projected:                 maps.Clone(ap.projected),
+			ConfigRoots:               expandWildcardRoots(owned, allRoots),
+			WantsConfig:               slices.Clone(reg.ConfigReads),
+			ConfigOperations:          reg.ConfigOperations,
+			VerifyBudget:              reg.VerifyBudget,
+			ApplyBudget:               reg.ApplyBudget,
+			RoutingPriority:           routingPriority,
+			IsRouting:                 isRouting,
+			InstanceRoutingPriorities: maps.Clone(instanceRoutingPriorities[ap.proc.Name()]),
 		})
 		copied := make([]rpc.ConfigSection, len(ap.sections))
 		copy(copied, ap.sections)
@@ -1500,11 +1599,12 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 			applyBudget = reg.ApplyBudget
 		}
 		participants = append(participants, transaction.Participant{
-			Name:            proc.Name(),
-			ApplyBudget:     applyBudget,
-			RoutingPriority: routingPriority,
-			IsRouting:       isRouting,
-			ActivateOnly:    true,
+			Name:                      proc.Name(),
+			ApplyBudget:               applyBudget,
+			RoutingPriority:           routingPriority,
+			IsRouting:                 isRouting,
+			InstanceRoutingPriorities: maps.Clone(instanceRoutingPriorities[proc.Name()]),
+			ActivateOnly:              true,
 		})
 	}
 
@@ -1517,6 +1617,213 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 	// stand in for that, and it was a central enumeration of one component's
 	// name in a core file (ai/rules/principles.md).
 	return participants, diffMap, verifySections, nil
+}
+
+// instanceWildcardPrefix is the declared-root prefix for a block inside each
+// named network instance (`network/instance/*/<block>`).
+const instanceWildcardPrefix = networkinstance.ConfigRoot + "/" + networkinstance.InstanceListKey + "/" + registry.AnyEntry + "/"
+
+// resolveInstanceRoutingDistancesForProcesses resolves per-instance RIB
+// administrative distances for any multi-VRF routing plugin in procs whose
+// compiled registration declares a dynamic RoutingDistance.ResolveKey and owns
+// a `network/instance/*/<block>` root. When an owner has active instances in
+// candidateTree, routingPriorities[name] is also updated to the minimum active
+// instance distance so VRF-only eBGP routers do not inherit an empty-default
+// iBGP fallback priority.
+func resolveInstanceRoutingDistancesForProcesses(procs []*process.Process, candidateTree map[string]any, schema *config.Schema, routingPriorities map[string]int) (map[string]map[string]int, error) {
+	if candidateTree == nil {
+		return map[string]map[string]int{}, nil
+	}
+	visible := config.PluginConfigMap(candidateTree)
+	var (
+		distances       map[string]uint8
+		distancesLoaded bool
+		out             map[string]map[string]int
+	)
+	for _, proc := range procs {
+		if proc == nil {
+			continue
+		}
+		cfg := proc.Config()
+		if !cfg.IsCompiled() {
+			continue
+		}
+		compiled := registry.LookupWithoutYANG(cfg.CompiledIdentity())
+		if compiled == nil {
+			continue
+		}
+		if compiled.RoutingDistance.ResolveKey == nil {
+			continue
+		}
+		ownedRoots, baseByWildcard := multiVRFDistanceRoots(compiled)
+		if len(baseByWildcard) == 0 {
+			continue
+		}
+		entries, err := config.DeclaredRootEntries(nil, candidateTree, ownedRoots)
+		if err != nil {
+			return nil, err
+		}
+		if !distancesLoaded {
+			distances, err = config.ResolveRIBDistances(candidateTree, schema)
+			if err != nil {
+				return nil, opererr.Wrap(err,
+					"could not resolve rib distance configuration",
+					"routing apply ordering requires valid rib/distance values",
+					"ze config validate")
+			}
+			distancesLoaded = true
+		}
+		perInst, err := resolveProcessInstanceDistances(proc.Name(), compiled.RoutingDistance.ResolveKey, visible, entries, baseByWildcard, distances, len(routingPriorities))
+		if err != nil {
+			return nil, err
+		}
+		if len(perInst) == 0 {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]map[string]int)
+		}
+		out[proc.Name()] = perInst
+		minDist := minInstanceDistance(perInst)
+		routingPriorities[proc.Name()] = minDist
+	}
+	return out, nil
+}
+
+func multiVRFDistanceRoots(compiled *registry.Registration) (ownedRoots []string, baseByWildcard map[string]string) {
+	baseByWildcard = make(map[string]string)
+	for _, root := range compiled.ConfigRoots {
+		if slices.Contains(compiled.ConfigReads, root) {
+			continue
+		}
+		ownedRoots = append(ownedRoots, root)
+		if base, ok := strings.CutPrefix(root, instanceWildcardPrefix); ok && base != "" && !strings.Contains(base, "/") {
+			baseByWildcard[root] = base
+		}
+	}
+	return ownedRoots, baseByWildcard
+}
+
+func resolveProcessInstanceDistances(
+	pluginName string,
+	resolveKey registry.RoutingDistanceKeyResolver,
+	visible map[string]any,
+	entries []config.RootEntry,
+	baseByWildcard map[string]string,
+	distances map[string]uint8,
+	routingOwnerCount int,
+) (map[string]int, error) {
+	var perInst map[string]int
+	for i := range entries {
+		entry := &entries[i]
+		if !entry.InCandidate {
+			continue
+		}
+		var targetTree map[string]any
+		if entry.NetworkInstance == "" {
+			targetTree = visible
+		} else {
+			baseRoot, ok := baseByWildcard[entry.Root]
+			if !ok {
+				continue
+			}
+			scoped, found := scopeTreeForInstanceRoot(visible, entry.NetworkInstance, baseRoot)
+			if !found {
+				continue
+			}
+			targetTree = scoped
+		}
+		key, err := resolveKey(targetTree)
+		if err != nil {
+			return nil, opererr.Wrap(err,
+				"plugin \""+pluginName+"\" could not resolve its routing distance key",
+				"administrative-distance ordering requires a valid rib/distance key from the configuration",
+				"ze config validate")
+		}
+		if !registry.ValidRoutingDistanceKey(key) {
+			return nil, opererr.New(
+				"plugin \""+pluginName+"\" resolved invalid routing distance key \""+key+"\"",
+				"routing distance key must match [a-z][a-z0-9-]* (1..64 bytes)",
+				"ze config validate")
+		}
+		dist, err := lookupRoutingDistance(pluginName, key, distances, routingOwnerCount)
+		if err != nil {
+			return nil, err
+		}
+		if perInst == nil {
+			perInst = make(map[string]int)
+		}
+		perInst[canonicalDisturbedInstance(entry.NetworkInstance)] = dist
+	}
+	return perInst, nil
+}
+
+func lookupRoutingDistance(pluginName, key string, distances map[string]uint8, routingOwnerCount int) (int, error) {
+	if len(distances) == 0 {
+		if routingOwnerCount > 1 {
+			return 0, opererr.New(
+				"cannot order multiple routing protocols without rib/distance schema",
+				"rib/distance is absent from the linked YANG schema while multiple routing protocols are configured",
+				"include ze-rib-conf (ze_rib) in the build or configure at most one routing protocol")
+		}
+		return 0, nil
+	}
+	dist, ok := distances[key]
+	if !ok {
+		return 0, opererr.New(
+			"plugin \""+pluginName+"\" references unknown rib/distance key \""+key+"\"",
+			"key \""+key+"\" is not present in rib/distance",
+			"configure a valid rib/distance leaf or fix the plugin's routing-distance-key declaration")
+	}
+	return int(dist), nil
+}
+
+func scopeTreeForInstanceRoot(visible map[string]any, instanceName, baseRoot string) (map[string]any, bool) {
+	networkMap, ok := visible[networkinstance.ConfigRoot].(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	for _, entry := range configvalue.ListEntries(networkMap[networkinstance.InstanceListKey]) {
+		name, err := configvalue.EntryKey(entry.Key, entry.Fields)
+		if err != nil {
+			continue
+		}
+		if name != instanceName {
+			continue
+		}
+		block, present := entry.Fields[baseRoot]
+		if !present {
+			return nil, false
+		}
+		if block == nil {
+			return nil, false
+		}
+		scoped := make(map[string]any, len(visible))
+		for k, v := range visible {
+			if k == networkinstance.ConfigRoot {
+				continue
+			}
+			if k == baseRoot {
+				continue
+			}
+			scoped[k] = v
+		}
+		scoped[baseRoot] = block
+		return scoped, true
+	}
+	return nil, false
+}
+
+func minInstanceDistance(perInst map[string]int) int {
+	first := true
+	minDist := 0
+	for _, d := range perInst {
+		if first || d < minDist {
+			minDist = d
+			first = false
+		}
+	}
+	return minDist
 }
 
 // declaredDiffSections files the changes of a transaction under the roots the

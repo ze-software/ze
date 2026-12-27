@@ -1350,10 +1350,17 @@ func (s *Server) cleanup() {
 // carries the global capabilities, so a caller that stops at the first non-empty
 // result stops at the globals and never reaches its later selectors.
 func (s *Server) GetPluginCapabilitiesForSelectors(selectors ...string) []plugin.InjectedCapability {
+	return s.GetPluginCapabilitiesForSelectorsInInstance("", selectors...)
+}
+
+// GetPluginCapabilitiesForSelectorsInInstance returns plugin-declared
+// capabilities for one peer in instance, resolved in selector order with
+// instance-global capabilities last.
+func (s *Server) GetPluginCapabilitiesForSelectorsInInstance(instance string, selectors ...string) []plugin.InjectedCapability {
 	if s.capInjector == nil {
 		return nil
 	}
-	return s.capInjector.GetCapabilitiesForSelectors(selectors...)
+	return s.capInjector.GetCapabilitiesForSelectorsInInstance(instance, selectors...)
 }
 
 // PluginsWithPerPeerOpenPolicy names the plugins that hold OPEN-validation policy for
@@ -1379,6 +1386,12 @@ func (s *Server) GetPluginCapabilitiesForSelectors(selectors ...string) []plugin
 // answer from every name this returns, and refuses the OPEN fail-closed when one does
 // not answer.
 func (s *Server) PluginsWithPerPeerOpenPolicy(selectors ...string) []string {
+	return s.PluginsWithPerPeerOpenPolicyInInstance("", selectors...)
+}
+
+// PluginsWithPerPeerOpenPolicyInInstance names the plugins that hold
+// OPEN-validation policy for one peer in instance, sorted and deduplicated.
+func (s *Server) PluginsWithPerPeerOpenPolicyInInstance(instance string, selectors ...string) []string {
 	if s.capInjector == nil {
 		return nil
 	}
@@ -1396,21 +1409,7 @@ func (s *Server) PluginsWithPerPeerOpenPolicy(selectors ...string) []string {
 		return nil
 	}
 
-	var names []string
-	for _, injected := range s.capInjector.GetCapabilitiesForSelectors(selectors...) {
-		if injected.PeerAddr == "" {
-			continue
-		}
-		if !validators[injected.Plugin] {
-			continue
-		}
-		if slices.Contains(names, injected.Plugin) {
-			continue
-		}
-		names = append(names, injected.Plugin)
-	}
-	slices.Sort(names)
-	return names
+	return s.capInjector.PluginsWithPerPeerOpenPolicyInInstance(instance, validators, selectors...)
 }
 
 // allPluginCapabilities returns all stored capabilities (global + all per-peer).

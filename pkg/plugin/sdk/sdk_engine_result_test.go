@@ -32,7 +32,7 @@ func TestRouteEngineCallsRejectMissingResults(t *testing.T) {
 		if _, err := p.BatchValidate(context.Background(), nil); err == nil {
 			t.Fatalf("batch validation accepted missing result %q", result)
 		}
-		if _, err := p.RouteMetrics(context.Background(), nil); err == nil {
+		if _, err := p.RouteMetrics(context.Background(), rpc.DefaultRouteTableID, nil); err == nil {
 			t.Fatalf("metric snapshot accepted missing result %q", result)
 		}
 	}
@@ -58,11 +58,11 @@ func TestRouteMetricsRequiresOneDistancePerAddress(t *testing.T) {
 		}
 	})
 	addresses := []string{"192.0.2.1"}
-	if _, err := p.RouteMetrics(context.Background(), addresses); err == nil {
+	if _, err := p.RouteMetrics(context.Background(), rpc.DefaultRouteTableID, addresses); err == nil {
 		t.Fatal("metric snapshot accepted a missing address result")
 	}
 	result = json.RawMessage(`{"revision":1,"distances":[{"cost":0,"resolved":false,"missing-aigp":false}]}`)
-	out, err := p.RouteMetrics(context.Background(), addresses)
+	out, err := p.RouteMetrics(context.Background(), rpc.DefaultRouteTableID, addresses)
 	if err != nil {
 		t.Fatal(err)
 	}

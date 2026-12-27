@@ -140,6 +140,27 @@ func TestInstanceChangeMovesAddresses(t *testing.T) {
 			assert.ElementsMatch(t, tc.disturbed, tx.DisturbedAddresses(ops))
 		})
 	}
+	t.Run("named instance address operations carry NetworkInstance in Produces", func(t *testing.T) {
+		k.addVRF("blue", 1005, instanceAlias, LinkStateUp)
+		moveInRedActive := `{"interface":{"backend":"test","dummy":{` +
+			`"dum0":{"unit":{"default":{"ipv4":{"address":"10.0.0.1/24"}}}},` +
+			`"dum1":{"unit":{"default":{"ipv4":{"address":"10.0.0.2/24"}}}}}}}`
+		moveInRedCandidate := `{"interface":{"backend":"test","dummy":{` +
+			`"dum0":{"unit":{"default":{"ipv4":{"address":"10.0.0.2/24"}}}},` +
+			`"dum1":{"unit":{"default":{"ipv4":{"address":"10.0.0.1/24"}}}}}}}`
+		bothInRed := `{"network":{"instance":{"red":{"table":"1001","interface":["dum0","dum1"]}}}}`
+		change := instanceChange{active: moveInRedActive, candidate: moveInRedCandidate, from: bothInRed, to: bothInRed}
+		ops := change.plan(t)
+		assert.Empty(t, tx.DisturbedAddresses(ops), "default instance must see no disturbance")
+		assert.Empty(t, tx.DisturbedAddressesInInstance(ops, "blue"), "blue must see no disturbance")
+		assert.Equal(t, []string{"10.0.0.1", "10.0.0.2"}, tx.DisturbedAddressesInInstance(ops, "red"))
+		for i := range ops {
+			if ops[i].Type == operationAddInstanceAddress || ops[i].Type == operationRemoveInstanceAddress {
+				require.Len(t, ops[i].Produces, 1)
+				assert.Equal(t, "red", ops[i].Produces[0].NetworkInstance)
+			}
+		}
+	})
 }
 
 // VALIDATES: place-interfaces comes after every removal and after the sysctl settings, and
@@ -281,7 +302,9 @@ func TestInstancePortGetsItsAddressLast(t *testing.T) {
 	}
 	ops := change.plan(t)
 	assert.Equal(t, []string{"place-interfaces", "configure-interfaces"}, describeOperations(ops))
-	assert.Empty(t, ops[len(ops)-1].Produces, "no program of the default instance waits for this address")
+	assert.Equal(t, []tx.ResourceRef{{Kind: tx.ResourceAddress, Address: "10.0.0.1/24", NetworkInstance: "red"}}, ops[len(ops)-1].Produces,
+		"the address is produced for red alone, so no program of the default instance waits for it")
+	assert.Empty(t, tx.DisturbedAddresses(ops))
 }
 
 // VALIDATES: a change of `network` alone lists the network cards, and refuses the commit when

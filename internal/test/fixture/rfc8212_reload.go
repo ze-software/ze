@@ -102,7 +102,7 @@ func rfc8212ReloadTopology(ctx context.Context, p *sdk.Plugin) error {
 		return err
 	}
 	addresses := []string{addrTestNet1First, "192.0.2.3"}
-	metrics, err := p.RouteMetrics(ctx, addresses)
+	metrics, err := p.RouteMetrics(ctx, rpc.DefaultRouteTableID, addresses)
 	if err != nil {
 		return err
 	}

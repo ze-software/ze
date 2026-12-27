@@ -74,9 +74,10 @@ const (
 // (rowKeyPeer, rowKeyFamily in rib_pipeline.go): one is read by PromQL, the
 // other by a consumer of a command's output.
 const (
-	metricLabelPeer   = "peer"
-	metricLabelFamily = "family"
-	metricLabelPool   = "pool"
+	metricLabelPeer            = "peer"
+	metricLabelFamily          = "family"
+	metricLabelPool            = "pool"
+	metricLabelNetworkInstance = "network_instance"
 )
 
 // Envelope fields of the JSON payloads the rib commands return. A route
@@ -161,23 +162,23 @@ func getEventBus() ze.EventBus {
 
 // ribMetrics holds Prometheus gauges for RIB route counts and churn.
 type ribMetrics struct {
-	routesIn     metrics.Gauge    // global total
-	routesOut    metrics.Gauge    // global total
-	routesInVec  metrics.GaugeVec // per-peer
-	routesOutVec metrics.GaugeVec // per-peer
+	routesIn     metrics.GaugeVec // labels: network_instance
+	routesOut    metrics.GaugeVec // labels: network_instance
+	routesInVec  metrics.GaugeVec // labels: peer, network_instance
+	routesOutVec metrics.GaugeVec // labels: peer, network_instance
 
 	// Route churn counters
-	routeInserts                  metrics.CounterVec // labels: peer, family
-	routeWithdrawals              metrics.CounterVec // labels: peer, family
+	routeInserts                  metrics.CounterVec // labels: peer, family, network_instance
+	routeWithdrawals              metrics.CounterVec // labels: peer, family, network_instance
 	srv6SIDUnresolvableExclusions metrics.CounterVec // labels: family
-	selectedCurrent               metrics.Gauge
-	selectedDestinations          metrics.Gauge
-	selectedPending               metrics.Gauge
-	selectedInFlight              metrics.Gauge
-	selectedFailures              metrics.Gauge
-	selectedBatches               metrics.CounterVec // labels: outcome
+	selectedCurrent               metrics.GaugeVec   // labels: network_instance
+	selectedDestinations          metrics.GaugeVec   // labels: network_instance
+	selectedPending               metrics.GaugeVec   // labels: network_instance
+	selectedInFlight              metrics.GaugeVec   // labels: network_instance
+	selectedFailures              metrics.GaugeVec   // labels: network_instance
+	selectedBatches               metrics.CounterVec // labels: outcome, network_instance
 
-	// Attribute pool metrics (polled from pool.AllPools())
+	// Attribute pool metrics (polled from shared pool.AllPools())
 	poolInternTotal metrics.GaugeVec // labels: pool -- monotonic, use rate()
 	poolDedupHits   metrics.GaugeVec // labels: pool -- monotonic, use rate()
 	poolSlotsUsed   metrics.GaugeVec // labels: pool
@@ -185,12 +186,12 @@ type ribMetrics struct {
 	// Best-path interner reverse-table occupancy per type (peers, nextHops,
 	// metrics). Operators can alert on approach to the uint16 cap (65536);
 	// realistic deployments sit in the tens to low hundreds per table.
-	bestpathInternerSize metrics.GaugeVec // labels: table
+	bestpathInternerSize metrics.GaugeVec // labels: table, network_instance
 
 	// Per-shard depth of the bestPrev sharded store. One series per
-	// (family, shard); useful for confirming hash distribution and for
-	// alerting on a hot shard that does not balance with the others.
-	bestprevShardDepth metrics.GaugeVec // labels: family, shard
+	// (family, shard, network_instance); useful for confirming hash
+	// distribution and for alerting on a hot shard that does not balance.
+	bestprevShardDepth metrics.GaugeVec // labels: family, shard, network_instance
 }
 
 // metricsPtr stores RIB metrics gauges, set by SetMetricsRegistry.
@@ -201,20 +202,20 @@ var metricsPtr atomic.Pointer[ribMetrics]
 // Called via ConfigureMetrics callback before RunEngine.
 func SetMetricsRegistry(reg metrics.Registry) {
 	m := &ribMetrics{
-		routesIn:     reg.Gauge("ze_rib_routes_in_total", "Total Adj-RIB-In route count."),
-		routesOut:    reg.Gauge("ze_rib_routes_out_total", "Total Adj-RIB-Out route count."),
-		routesInVec:  reg.GaugeVec("ze_rib_routes_in", "Adj-RIB-In route count per peer.", []string{metricLabelPeer}),
-		routesOutVec: reg.GaugeVec("ze_rib_routes_out", "Adj-RIB-Out route count per peer.", []string{metricLabelPeer}),
+		routesIn:     reg.GaugeVec("ze_rib_routes_in_total", "Total Adj-RIB-In route count.", []string{metricLabelNetworkInstance}),
+		routesOut:    reg.GaugeVec("ze_rib_routes_out_total", "Total Adj-RIB-Out route count.", []string{metricLabelNetworkInstance}),
+		routesInVec:  reg.GaugeVec("ze_rib_routes_in", "Adj-RIB-In route count per peer.", []string{metricLabelPeer, metricLabelNetworkInstance}),
+		routesOutVec: reg.GaugeVec("ze_rib_routes_out", "Adj-RIB-Out route count per peer.", []string{metricLabelPeer, metricLabelNetworkInstance}),
 
-		routeInserts:                  reg.CounterVec("ze_rib_route_inserts_total", "Routes inserted into Adj-RIB-In.", []string{metricLabelPeer, metricLabelFamily}),
-		routeWithdrawals:              reg.CounterVec("ze_rib_route_withdrawals_total", "Routes withdrawn from Adj-RIB-In.", []string{metricLabelPeer, metricLabelFamily}),
+		routeInserts:                  reg.CounterVec("ze_rib_route_inserts_total", "Routes inserted into Adj-RIB-In.", []string{metricLabelPeer, metricLabelFamily, metricLabelNetworkInstance}),
+		routeWithdrawals:              reg.CounterVec("ze_rib_route_withdrawals_total", "Routes withdrawn from Adj-RIB-In.", []string{metricLabelPeer, metricLabelFamily, metricLabelNetworkInstance}),
 		srv6SIDUnresolvableExclusions: reg.CounterVec("ze_rib_srv6_sid_unresolvable_exclusions_total", "BGP candidate paths excluded before best-path selection due to an unresolvable SRv6 Service SID.", []string{metricLabelFamily}),
-		selectedCurrent:               reg.Gauge("ze_rib_selected_current_keys", "Current selected native route keys."),
-		selectedDestinations:          reg.Gauge("ze_rib_selected_destinations", "Admitted selected-output destination Sessions."),
-		selectedPending:               reg.Gauge("ze_rib_selected_pending_keys", "Current selected-output reconciliation obligations across destinations."),
-		selectedInFlight:              reg.Gauge("ze_rib_selected_inflight_keys", "Selected keys in final-writer batches currently in flight."),
-		selectedFailures:              reg.Gauge("ze_rib_selected_failed_destinations", "Current destinations with unresolved selected-output failures."),
-		selectedBatches:               reg.CounterVec("ze_rib_selected_batches_total", "Selected final-writer batches by completed or failed outcome.", []string{"outcome"}),
+		selectedCurrent:               reg.GaugeVec("ze_rib_selected_current_keys", "Current selected native route keys.", []string{metricLabelNetworkInstance}),
+		selectedDestinations:          reg.GaugeVec("ze_rib_selected_destinations", "Admitted selected-output destination Sessions.", []string{metricLabelNetworkInstance}),
+		selectedPending:               reg.GaugeVec("ze_rib_selected_pending_keys", "Current selected-output reconciliation obligations across destinations.", []string{metricLabelNetworkInstance}),
+		selectedInFlight:              reg.GaugeVec("ze_rib_selected_inflight_keys", "Selected keys in final-writer batches currently in flight.", []string{metricLabelNetworkInstance}),
+		selectedFailures:              reg.GaugeVec("ze_rib_selected_failed_destinations", "Current destinations with unresolved selected-output failures.", []string{metricLabelNetworkInstance}),
+		selectedBatches:               reg.CounterVec("ze_rib_selected_batches_total", "Selected final-writer batches by completed or failed outcome.", []string{"outcome", metricLabelNetworkInstance}),
 
 		poolInternTotal: reg.GaugeVec("ze_attr_pool_intern_total", "Total Intern() calls per pool.", []string{metricLabelPool}),
 		poolDedupHits:   reg.GaugeVec("ze_attr_pool_dedup_hits_total", "Intern() dedup hits per pool.", []string{metricLabelPool}),
@@ -222,11 +223,11 @@ func SetMetricsRegistry(reg metrics.Registry) {
 
 		bestpathInternerSize: reg.GaugeVec("ze_rib_bestpath_interner_size",
 			"Best-path interner reverse-table entry count (cap 65536 per table).",
-			[]string{"table"}),
+			[]string{"table", metricLabelNetworkInstance}),
 
 		bestprevShardDepth: reg.GaugeVec("ze_rib_bestprev_shard_depth",
 			"Number of stored bestPathRecords per (family, shard).",
-			[]string{metricLabelFamily, "shard"}),
+			[]string{metricLabelFamily, "shard", metricLabelNetworkInstance}),
 	}
 	metricsPtr.Store(m)
 }
@@ -341,9 +342,15 @@ type peerReplayHandle struct {
 	cancel context.CancelFunc
 }
 
-// RIBManager implements a BGP RIB plugin.
+// RIBManager implements a BGP RIB plugin instance for one network instance.
 // It tracks routes received from and sent to peers.
 type RIBManager struct {
+	// networkInstance is canonical "" for the default instance (table 254), or
+	// the VRF name for a named network instance (table 1000..1999). Immutable
+	// after construction.
+	networkInstance string
+	tableID         uint32
+
 	// stopping closes intake, timer and background-reader admission under
 	// peerMu. SDK Run drains delivery before shutdown joins and releases them.
 	stopping         bool
@@ -718,14 +725,24 @@ func (r *RIBManager) runMetricsLoop(ctx context.Context) {
 	}
 }
 
-// updateMetrics refreshes RIB route count gauges from current state.
-// Deletes Prometheus labels for peers that are no longer in the RIB,
-// preventing stale series from accumulating in long-running daemons.
+// updateMetrics refreshes RIB route count gauges from current state and polls
+// shared attribute pool counters. Used by standalone managers and unit tests;
+// the multi-VRF ribPlugin calls updateInstanceMetrics per instance and
+// updatePoolMetrics once per cycle.
 func (r *RIBManager) updateMetrics() {
 	m := metricsPtr.Load()
 	if m == nil {
 		return
 	}
+	r.updateInstanceMetrics(m)
+	updatePoolMetrics(m)
+}
+
+// updateInstanceMetrics refreshes all network_instance-scoped RIB gauges for r.
+// Deletes Prometheus labels for peers and shards that disappeared since the
+// previous cycle so long-running daemons accumulate no stale series.
+func (r *RIBManager) updateInstanceMetrics(m *ribMetrics) {
+	inst := r.metricInstance()
 
 	r.peerMu.RLock()
 
@@ -751,7 +768,7 @@ func (r *RIBManager) updateMetrics() {
 	}
 
 	for peer, count := range inCounts {
-		m.routesInVec.With(peer).Set(float64(count))
+		m.routesInVec.With(peer, inst).Set(float64(count))
 	}
 	currentOut := make(map[string]bool, r.ribOut.PeerCount())
 	totalOut := 0
@@ -772,7 +789,7 @@ func (r *RIBManager) updateMetrics() {
 	r.peerMu.RUnlock()
 
 	for label, count := range outCounts {
-		m.routesOutVec.With(label).Set(float64(count))
+		m.routesOutVec.With(label, inst).Set(float64(count))
 	}
 
 	r.updateSelectedMetrics(m)
@@ -788,30 +805,30 @@ func (r *RIBManager) updateMetrics() {
 	// Delete stale peer labels (peers removed since last cycle)
 	for peer := range r.lastMetricsInPeers {
 		if !currentIn[peer] {
-			m.routesInVec.Delete(peer)
+			m.routesInVec.Delete(peer, inst)
 		}
 	}
 	for peer := range r.lastMetricsOutPeers {
 		if !currentOut[peer] {
-			m.routesOutVec.Delete(peer)
+			m.routesOutVec.Delete(peer, inst)
 		}
 	}
 	r.lastMetricsInPeers = currentIn
 	r.lastMetricsOutPeers = currentOut
 
-	m.routesIn.Set(float64(totalIn))
-	m.routesOut.Set(float64(totalOut))
+	m.routesIn.With(inst).Set(float64(totalIn))
+	m.routesOut.With(inst).Set(float64(totalOut))
 
-	m.bestpathInternerSize.With("peers").Set(float64(internerPeers))
-	m.bestpathInternerSize.With("nexthops").Set(float64(internerNextHops))
-	m.bestpathInternerSize.With("metrics").Set(float64(internerMetrics))
+	m.bestpathInternerSize.With("peers", inst).Set(float64(internerPeers))
+	m.bestpathInternerSize.With("nexthops", inst).Set(float64(internerNextHops))
+	m.bestpathInternerSize.With("metrics", inst).Set(float64(internerMetrics))
 
 	// Per-shard depth of the bestPrev sharded store. Walks every family
 	// and every shard under per-shard read locks. Track emitted label
 	// combos so (family, shard) series for a vanished family are deleted
 	// rather than left stale at their last value. Single-goroutine
-	// invariant: updateMetrics is only called from runMetricsLoop, so
-	// r.lastMetricsBestprev needs no mutex.
+	// invariant: updateInstanceMetrics is only called from the metrics loop,
+	// so r.lastMetricsBestprev needs no mutex.
 	currentBestprev := make(map[bestprevLabelKey]bool)
 	if r.bestPrev != nil {
 		for _, fam := range r.bestPrev.familyList() {
@@ -819,19 +836,22 @@ func (r *RIBManager) updateMetrics() {
 			famStr := fam.String()
 			for shardIdx, depth := range depths {
 				shardStr := bestprevShardLabel(shardIdx)
-				m.bestprevShardDepth.With(famStr, shardStr).Set(float64(depth))
+				m.bestprevShardDepth.With(famStr, shardStr, inst).Set(float64(depth))
 				currentBestprev[bestprevLabelKey{family: famStr, shard: shardStr}] = true
 			}
 		}
 	}
 	for key := range r.lastMetricsBestprev {
 		if !currentBestprev[key] {
-			m.bestprevShardDepth.Delete(key.family, key.shard)
+			m.bestprevShardDepth.Delete(key.family, key.shard, inst)
 		}
 	}
 	r.lastMetricsBestprev = currentBestprev
+}
 
-	// Attribute pool dedup metrics (polled from atomic counters)
+// updatePoolMetrics polls atomic counters for the process-wide shared attrpool
+// shard set once per metrics cycle across all network instances.
+func updatePoolMetrics(m *ribMetrics) {
 	for _, entry := range poolNames() {
 		pm := entry.pool.Metrics()
 		m.poolInternTotal.With(entry.name).Set(float64(pm.InternTotal))
@@ -896,7 +916,8 @@ func (r *RIBManager) SetLocRIB(loc *locrib.RIB) {
 // panics on the first intern call against the nil map.
 func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 	r := &RIBManager{
-		plugin: plugin,
+		tableID: rpc.DefaultRouteTableID,
+		plugin:  plugin,
 		ribInPool: map[redistevents.ProtocolID]map[string]*storage.PeerRIB{
 			bmpProtocolID: make(map[string]*storage.PeerRIB),
 		},
@@ -921,7 +942,7 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 // (sdk.Registration.ApplyBudget in runRIBPlugin).
 const ribApplyBudgetSecs = 60
 
-// runRIBPlugin runs the RIB plugin using the SDK RPC protocol.
+// runRIBPlugin runs the single-process multi-VRF RIB plugin using the SDK RPC protocol.
 // This is the in-process entry point called via InternalPluginRunner.
 func runRIBPlugin(conn net.Conn) int {
 	logger().Debug("bgp rib plugin starting (RPC)")
@@ -929,232 +950,91 @@ func runRIBPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-rib", conn)
 	defer func() { _ = p.Close() }()
 
-	// Populate the command table before creating the manager. init() has
+	// Populate the command table before creating the runtime. init() has
 	// already built it, through commandDecls(), and sync.Once makes this the
 	// cheap restatement of the requirement rather than a second build.
 	registerBuiltinCommands()
 
-	r := newRIBManager(p)
 	ctx, cancel := sdk.SignalContext()
-
-	var (
-		initialized         bool
-		issues              *issuequeue.Queue
-		publishedManager    bool
-		registeredFlowSpec  bool
-		registeredRedirect  bool
-		recovery            *ribevents.RecoveryOwner
-		releaseGateDispatch func()
-		registeredInjector  bool
-		sdkEBSlot           *ze.EventBus
-		prevEBSlot          *ze.EventBus
-	)
-	defer func() {
-		if !initialized {
-			return
-		}
-		r.shutdownReceivedSources()
-		if registeredInjector {
-			rpc.RegisterRouteInjector(nil)
-		}
-		if sdkEBSlot != nil {
-			eventBusPtr.CompareAndSwap(sdkEBSlot, prevEBSlot)
-		}
-		r.SetLocRIB(nil) // SDK Run MUST drain event delivery before this detach.
-		if releaseGateDispatch != nil {
-			releaseGateDispatch()
-		}
-		if recovery != nil {
-			recovery.Close() // SDK Run MUST drain event delivery before unpublishing.
-		}
-		if registeredRedirect {
-			ribevents.RegisterFlowSpecRedirectLookup(nil)
-		}
-		if registeredFlowSpec {
-			ribevents.RegisterFlowSpecLookup(nil, nil, nil, nil)
-		}
-		if publishedManager {
-			activeManager.CompareAndSwap(r, nil)
-		}
-		if issues != nil {
-			issues.Stop()
-		}
-	}()
+	rp := newRIBPlugin(ctx, p, !p.IsInternal())
+	defer rp.shutdown()
 	defer cancel()
 
-	initRuntime := func() error {
-		if initialized {
-			return nil
-		}
-		initialized = true
-		issues = issuequeue.Start(p)
-		r.issues = issues
-
-		selected, err := newSelectedDispatch(ctx, p.SelectRoutes, r.signalSelectedReady, r.reportSelectedDestinations)
-		if err != nil {
-			logger().Error("BGP selected output could not start", "error", err,
-				"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
-			return err
-		}
-		selected.ownAggregate = r.originIsOwnAggregate
-		r.peerMu.Lock()
-		r.selectedDispatch = selected
-		r.peerMu.Unlock()
-		// Both final refresh writers must be bound before the first UP.
-		if err := selected.setRefreshWriters(p.SelectRefresh, r.replayConfiguredRefresh); err != nil {
-			logger().Error("BGP selected refresh could not start", "error", err,
-				"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
-			return err
-		}
-
-		activeManager.Store(r)
-		publishedManager = true
-		ribevents.RegisterFlowSpecLookup(r.flowSpecEligible, r.flowSpecPresent, r.flowSpecPath, r.flowSpecRoutes, r.sourceProgress)
-		registeredFlowSpec = true
-		ribevents.RegisterFlowSpecRedirectLookup(r.flowSpecRedirectRefusedFor)
-		registeredRedirect = true
-		recovery = ribevents.PublishRecovery(r.recoveryRoutes)
-		// A forked bgp-rib reads the receive store's verdicts through the command
-		// its validation-gate announcement names (ribevents.RouteEligible asks it
-		// through this dispatch), rather than refusing every path.
-		releaseGateDispatch = ribevents.RegisterGateDispatch(func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-			return p.DispatchCommandArgs(ctx, command, args, "")
-		})
-
-		// In-process consumers use the shared Loc-RIB; a subprocess mirrors selected
-		// routes and resolves next-hop distances over the registered engine RPC.
-		r.SetLocRIB(locrib.Default())
-		if r.locRIB.Load() == nil {
-			r.setupRemoteRIB(ctx)
-		}
-		rpc.RegisterRouteInjector(r.handleInjectWireRoute)
-		registeredInjector = true
-
-		// A forked RIB has no daemon bus: its best-change, FlowSpec change and
-		// validation-change emissions reach the engine through the SDK instead,
-		// and so the same subscribers.
-		if !p.IsInternal() {
-			eb := ze.EventBus(&sdkEventBus{plugin: p})
-			sdkEBSlot = &eb
-			prevEBSlot = eventBusPtr.Swap(sdkEBSlot)
-		}
-
-		r.sourceLeases = newRIBSourceLeases(r)
-		r.sourceLeases.start(ctx)
-		selected.setOnSettled(r.sourceLeases.notify)
-		// Started before events flow; stopped after Run has drained delivery.
-		r.startRecoveryRemovals(ctx, r.sendRecoveryRemoval)
-		return nil
-	}
-
 	// Register Stage 1 callback declarations before Run so declare-registration
-	// derives CurrentSelection and OriginIntake; each delegates to the lazily
-	// initialized selectedDispatch created in Stage 2 OnConfigure.
-	p.OnCurrentSelection(func(callCtx context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
-		r.peerMu.Lock()
-		d := r.selectedDispatch
-		r.peerMu.Unlock()
-		if d == nil {
-			return nil, errors.New("bgp-rib: selected dispatcher is not initialized")
-		}
-		return d.currentSelection(callCtx, input)
-	})
-	p.OnOriginIntake(func(callCtx context.Context, input rpc.OriginIntakeInput) (*rpc.UpdateRouteOutput, error) {
-		r.peerMu.Lock()
-		d := r.selectedDispatch
-		r.peerMu.Unlock()
-		if d == nil {
-			return nil, errors.New("bgp-rib: selected dispatcher is not initialized")
-		}
-		return d.originIntake(callCtx, input)
-	})
+	// derives CurrentSelection and OriginIntake; each routes by NetworkInstance
+	// to the matching RIBManager initialized in Stage 2 OnConfigure.
+	p.OnCurrentSelection(rp.handleCurrentSelection)
+	p.OnOriginIntake(rp.handleOriginIntake)
+
+	// RFC 8212 Section 3: the source-policy lifecycle (source_policy.go).
+	p.OnSourcePolicy(rp.handleSourcePolicy)
+	p.OnDoctorCheck(rp.doctorCheck)
 
 	// Structured event handler for DirectBridge delivery.
-	// Eliminates JSON round-trip: reads peer metadata from StructuredEvent fields,
-	// raw wire bytes from RawMessage's AttrsWire/WireUpdate.
-	// RFC 8212 Section 3: the source-policy lifecycle (source_policy.go).
-	p.OnSourcePolicy(r.handleSourcePolicy)
-	p.OnDoctorCheck(r.doctorCheck)
-
+	// Eliminates JSON round-trip: routes by NetworkInstance to ribs[instance].
 	p.OnStructuredEvent(func(events []any) error {
 		for _, event := range events {
 			se, ok := event.(*rpc.StructuredEvent)
 			if !ok || se.PeerAddress == "" {
 				continue
 			}
-			r.dispatchStructured(se)
+			rp.dispatchStructured(se)
 		}
 		return nil
 	})
 
 	// Fallback: JSON event handler for non-DirectBridge delivery (external plugins).
 	p.OnEvent(func(jsonStr string) error {
-		r.dispatchText(jsonStr)
+		rp.dispatchText(jsonStr)
 		return nil
 	})
 
-	// Register command handler for bgp-rib plugin commands. pipe is the list the
-	// engine declared for the line, the same on DirectBridge and on the forked
-	// transport (ExecuteCommandInput.Pipe): the route reads build their stages
-	// from it.
-	p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
-		return r.handleCommand(command, peer, args, pipe...)
-	})
+	// Register instance-aware command handler for bgp-rib plugin commands.
+	p.OnExecuteInstanceCommand(rp.handleExecuteCommand)
 
-	// Config: maximum-paths, relax-as-path, the RFC 7999 honoring rules and the
-	// AS notation, installed at Stage 2 and on every reload that changes them
-	// (config_tx.go). RFC 4271 Section 9.1.2 extension: maximum-paths > 1 enables
-	// ECMP/multipath best-path selection with up to N equal-cost paths per prefix.
-	// The notation is recorded here only when this rib runs outside the daemon.
-	configTx := r.newConfigTx(!p.IsInternal())
+	// Config: maximum-paths, relax-as-path, RFC 7999 honoring rules, SRv6
+	// resolvability bypass, aggregates, and AS notation across default and
+	// every configured named network instance (config_tx.go).
+	configTx := rp.newConfigTx()
 	configTx.Register(p)
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		if err := initRuntime(); err != nil {
+		if err := rp.initRuntime(); err != nil {
 			return err
 		}
 		return configTx.Configure(sections)
 	})
 
 	// Event subscriptions come from Stage 1 Receives (ribBusReceives in
-	// register.go), activated atomically at Stage 5 before SignalAPIReady so
-	// the RIB sees every sent and received UPDATE, every ROUTE-REFRESH a peer
-	// sends, every validation/gate event and every replay-request from the
-	// first route onward. Request format=full for raw
-	// bytes and enveloped delivery so dispatchText tells non-BGP events apart.
+	// register.go), activated atomically at Stage 5 before SignalAPIReady.
 	p.SetEventFormat("full")
 	p.SetEnvelope(true)
 
-	// Start compaction scheduler after 5-stage startup completes.
-	// The scheduler runs as a goroutine tied to the plugin context,
-	// reclaiming dead buffer space in attribute pools under route churn.
+	// Start ONE shared compaction scheduler, ONE shared metrics loop, and
+	// per-instance workers after 5-stage startup completes.
 	p.OnStarted(func(ctx context.Context) error {
-		// Both run once this RIB's subscriptions are live: the announcement
-		// tells every reader which command answers the FlowSpec lookup, and
-		// the query makes the receive store announce its validation gate again
-		// in case bgp-rpki enabled it before this RIB subscribed. A failure
-		// leaves a reader in another process failing closed (no FlowSpec rule
-		// forwarded or replayed, every path refused while validation is on),
-		// so it is logged rather than stopping the RIB.
-		if err := r.announceFlowSpecGate(); err != nil {
-			logger().Error("bgp-rib: flowspec-gate not announced: a process without this RIB's lookup forwards and replays no FlowSpec rule",
-				"code", codeDoctorBGPRIBGateUnannounced, "fix", r.advertiseRepair(), "error", err)
-		}
-		if err := r.askGateOwners(); err != nil {
-			logger().Error("bgp-rib: gate-query not sent: a validation gate enabled before this RIB subscribed stays unknown here",
-				"code", codeDoctorBGPRIBGateUnannounced, "fix", r.advertiseRepair(), "error", err)
-		}
-		if r.forkRIB != nil {
-			if _, err := p.RouteMetrics(ctx, nil); err != nil {
-				return fmt.Errorf("bgp-rib requires engine next-hop metrics: %w", err)
+		if defaultMgr, ok := rp.ribForInstance(""); ok {
+			if err := defaultMgr.announceFlowSpecGate(); err != nil {
+				logger().Error("bgp-rib: flowspec-gate not announced: a process without this RIB's lookup forwards and replays no FlowSpec rule",
+					"code", codeDoctorBGPRIBGateUnannounced, "fix", defaultMgr.advertiseRepair(), "error", err)
+			}
+			if err := defaultMgr.askGateOwners(); err != nil {
+				logger().Error("bgp-rib: gate-query not sent: a validation gate enabled before this RIB subscribed stays unknown here",
+					"code", codeDoctorBGPRIBGateUnannounced, "fix", defaultMgr.advertiseRepair(), "error", err)
+			}
+			if defaultMgr.forkRIB != nil {
+				if _, err := p.RouteMetrics(ctx, rpc.DefaultRouteTableID, nil); err != nil {
+					return fmt.Errorf("bgp-rib requires engine next-hop metrics: %w", err)
+				}
 			}
 		}
-		return r.startRIBWorkers(ctx)
+		return rp.startWorkers(ctx)
 	})
 
-	p.OnEventSettlement(r.settleEvents)
+	p.OnEventSettlement(rp.settleEvents)
 	err := p.Run(ctx, &sdk.Registration{
-		// Receive BGP policy and system distances at Stage 2 and on reload.
-		WantsConfig:         []string{configRootBGP, configRootRIB},
+		// Receive BGP policy (default and named instances), system distances,
+		// and global policy definitions at Stage 2 and on reload.
+		WantsConfig:         []string{configRootBGP, instanceRootBGP, configRootRIB, policy.RootName},
 		Commands:            commandDecls(),
 		Dissemination:       disseminationDecls(),
 		Sends:               ribBusSends(),
@@ -1162,16 +1042,7 @@ func runRIBPlugin(conn net.Conn) int {
 		SignalsSessionReady: true,
 		FencesLiveForwards:  true,
 		DoctorChecks:        ribDoctorDeclarations(),
-		// ApplyBudget bounds a reload's apply: a selection-rule edit
-		// (maximum-paths, relax-as-path, blackhole honoring) reselects every
-		// stored route inside it (installConfig), one election per route. With
-		// no budget declared the engine allows 30 seconds for the whole phase
-		// across every participant; a full table of about a million routes,
-		// elected at a few microseconds each, needs several seconds of that,
-		// and the rollback re-runs the walk under three times the budget. The
-		// value is static because the engine reads the registration's budget
-		// for every transaction (transaction-protocol.md).
-		ApplyBudget: ribApplyBudgetSecs,
+		ApplyBudget:         ribApplyBudgetSecs,
 	})
 	if err != nil {
 		logger().Error("bgp rib plugin failed", "error", err)
@@ -1194,7 +1065,11 @@ func (r *RIBManager) updateRouteContext(parent context.Context, peerSelector str
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	_, _, err := r.plugin.UpdateRoute(ctx, peerSelector, command)
+	_, _, err := r.plugin.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{
+		NetworkInstance: r.networkInstance,
+		PeerSelector:    peerSelector,
+		Command:         command,
+	})
 	if err != nil {
 		r.reportForwardRefused(forwardOpUpdateRoute, peerSelector, "", err)
 	}
@@ -1243,6 +1118,9 @@ func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.Update
 		r.updateHook(input.Command, input.Meta)
 		return nil
 	}
+	if input.NetworkInstance == "" {
+		input.NetworkInstance = r.networkInstance
+	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	_, _, err := r.plugin.UpdateRouteRequest(ctx, input)
@@ -1265,7 +1143,7 @@ func (r *RIBManager) dispatchPeerAction(peerSelector, action string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	status, _, err := r.plugin.DispatchCommand(ctx, command)
+	status, _, err := r.plugin.DispatchCommandInInstance(ctx, r.networkInstance, command)
 	if err != nil {
 		r.reportForwardRefused(forwardOpDispatchPeerAction, peerSelector, action, err)
 		return
@@ -1878,7 +1756,7 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 		})
 	}
 	if m := metricsPtr.Load(); m != nil {
-		m.routeInserts.With(peerRIB.PeerAddr(), famStr).Add(float64(len(prefixes)))
+		m.routeInserts.With(peerRIB.PeerAddr(), famStr, r.metricInstance()).Add(float64(len(prefixes)))
 	}
 	logger().Debug("pool: inserted routes", "peer", peerRIB.PeerAddr(), "family", famStr, "count", len(prefixes))
 	return err == nil
@@ -1897,7 +1775,7 @@ func (r *RIBManager) removePoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 		peerRIB.Withdraw(fam, wd)
 	}
 	if m := metricsPtr.Load(); m != nil {
-		m.routeWithdrawals.With(peerRIB.PeerAddr(), famStr).Add(float64(len(withdrawns)))
+		m.routeWithdrawals.With(peerRIB.PeerAddr(), famStr, r.metricInstance()).Add(float64(len(withdrawns)))
 	}
 	logger().Debug("pool: withdrew routes", "peer", peerRIB.PeerAddr(), "family", famStr, "count", len(withdrawns))
 	return err == nil
@@ -2404,49 +2282,49 @@ func commandDecls() []sdk.CommandDecl {
 		// command the providers forward to, answered from the declared pipe
 		// operations. It carries no operator rendering (address fields,
 		// examples): a provider line renders by its provider's hidden RPC.
-		{Name: cmdShowRIB, Shape: shapeTab},
-		{Name: "clear bgp rib in"},
-		{Name: "clear bgp rib out"},
-		{Name: ownerExcludedResendCommand, Shape: shapeMap, Failures: ownerExcludedResendFailureDecls()},
+		{Name: cmdShowRIB, Shape: shapeTab, Instance: true},
+		{Name: "clear bgp rib in", Instance: true},
+		{Name: "clear bgp rib out", Instance: true},
+		{Name: ownerExcludedResendCommand, Shape: shapeMap, Instance: true, Failures: ownerExcludedResendFailureDecls()},
 		// The plumbing commands below are hidden by the ze:hidden of their
 		// nodes, never by this list.
-		{Name: boundReplayCommand, Shape: shapeMap},
+		{Name: boundReplayCommand, Shape: shapeMap, Instance: true},
 		// GR support: route retention and stale tracking (RFC 4724)
-		{Name: "request bgp rib retain-routes"},
-		{Name: "request bgp rib release-routes"},
-		{Name: "request bgp rib mark-stale"},
-		{Name: "request bgp rib purge-stale"},
+		{Name: "request bgp rib retain-routes", Instance: true},
+		{Name: "request bgp rib release-routes", Instance: true},
+		{Name: "request bgp rib mark-stale", Instance: true},
+		{Name: "request bgp rib purge-stale", Instance: true},
 		// Source-owned DOWN selection; the engine provides causal sent ordering.
-		{Name: "request bgp rib recovery", Shape: shapeMap},
+		{Name: "request bgp rib recovery", Shape: shapeMap, Instance: true},
 		// BGP stop-drain Adj-RIB-Out replay; the BGP plugin orders it with DrainEventsApplied.
-		{Name: cmdDrainReplay, Shape: shapeMap},
+		{Name: cmdDrainReplay, Shape: shapeMap, Instance: true},
 		// Committed export-policy reconciliation of non-selected local Adj-RIB-Out entries.
-		{Name: ribevents.ReconcileExportLocalCommand, Shape: shapeMap},
+		{Name: ribevents.ReconcileExportLocalCommand, Shape: shapeMap, Instance: true},
 		// Condition-flip local direct-row rebuild (unbracketed) and settled ordinary family refresh.
-		{Name: ribevents.RefeedLocalCommand, Shape: shapeMap, Failures: refeedLocalFailureDecls()},
-		{Name: ribevents.RefreshSelectedCommand, Shape: shapeMap, Failures: refreshSelectedFailureDecls()},
+		{Name: ribevents.RefeedLocalCommand, Shape: shapeMap, Instance: true, Failures: refeedLocalFailureDecls()},
+		{Name: ribevents.RefreshSelectedCommand, Shape: shapeMap, Instance: true, Failures: refreshSelectedFailureDecls()},
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
 		{Name: flowSpecGateCommand, Shape: shapeMap},
 		// Plugin-to-plugin plumbing: bgp-adj-rib-in queries BGP's recorded
 		// selection (winner and multipath siblings) for its rows in batches.
-		{Name: ribinspect.CommandQuerySelected, Shape: shapeMap},
+		{Name: ribinspect.CommandQuerySelected, Shape: shapeMap, Instance: true},
 		// Engine plumbing: the reactor asks what Graceful Restart retains of an
 		// idle dynamic member before it removes the member.
-		{Name: ribevents.QueryRetainedCommand, Shape: shapeMap},
+		{Name: ribevents.QueryRetainedCommand, Shape: shapeMap, Instance: true},
 		// Device-local read-only source for managed fleet metric sampling.
 		{Name: cmdFleetSourceBGPRIB, Shape: shapeDoc},
 		// LLGR uses these through the engine dispatcher, not private handlers.
-		{Name: "request bgp rib attach-community"},
-		{Name: "request bgp rib delete-with-community"},
+		{Name: "request bgp rib attach-community", Instance: true},
+		{Name: "request bgp rib delete-with-community", Instance: true},
 		// Route injection (manual RIB manipulation)
-		{Name: "request bgp rib inject"},
-		{Name: "request bgp rib withdraw peer"},
+		{Name: "request bgp rib inject", Instance: true},
+		{Name: "request bgp rib withdraw peer", Instance: true},
 		// Protocol-scoped route management (BMP integration)
 		{Name: "request bgp rib withdraw protocol"},
 		{Name: "request bgp rib withdraw router"},
-		{Name: cmdInjectWireRoute, Shape: shapeMap},
+		{Name: cmdInjectWireRoute, Shape: shapeMap, Instance: true},
 		// Zero-copy forward-handle fast path (rib-arch-6)
-		{Name: "request bgp rib fastpath"},
+		{Name: "request bgp rib fastpath", Instance: true},
 	}, sourceCommandDecls())
 }

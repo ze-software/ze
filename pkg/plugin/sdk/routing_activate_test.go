@@ -155,3 +155,67 @@ func TestOnRoutingActivateOverBridge(t *testing.T) {
 		t.Fatal("bridged plugin did not exit after bye")
 	}
 }
+
+// TestOnRoutingActivateInputPassesNetworkInstances verifies that
+// OnRoutingActivateInput receives optional NetworkInstances buckets, keeps
+// empty RoutingActivateInput byte-identical to "{}", and refuses invalid
+// instance labels.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-25 SDK routing-activate bucket
+// delivery and default "{}" wire parity.
+// PREVENTS: Dropping network-instances on decode or changing default "{}" wire bytes.
+func TestOnRoutingActivateInputPassesNetworkInstances(t *testing.T) {
+	t.Parallel()
+
+	rawEmpty, err := json.Marshal(&rpc.RoutingActivateInput{})
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(rawEmpty), "empty RoutingActivateInput must encode to exact {} bytes")
+
+	p, engine := newTestPair(t)
+	received := make(chan []string, 4)
+	p.OnRoutingActivateInput(func(_ context.Context, input rpc.RoutingActivateInput) error {
+		received <- input.NetworkInstances
+		return nil
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- p.Run(ctx, &Registration{RoutingDistanceKey: "ebgp"})
+	}()
+
+	req := readEngineRequest(t, ctx, engine.mux)
+	require.Equal(t, rpc.MethodDeclareRegistration, req.Method)
+	var decl rpc.DeclareRegistrationInput
+	require.NoError(t, json.Unmarshal(req.Params, &decl))
+	assert.True(t, decl.DeferRoutingActivate, "OnRoutingActivateInput must set DeferRoutingActivate automatically")
+	require.NoError(t, engine.mux.SendResult(ctx, req.ID, &rpc.DeclareRegistrationOutput{ProtocolVersion: rpc.ProtocolVersion}))
+
+	require.NoError(t, callAndExpectOK(ctx, engine.mux, "ze-plugin-callback:configure", rpc.ConfigureInput{}))
+	req = readEngineRequest(t, ctx, engine.mux)
+	require.NoError(t, engine.mux.SendOK(ctx, req.ID))
+	require.NoError(t, callAndExpectOK(ctx, engine.mux, "ze-plugin-callback:share-registry", rpc.ShareRegistryInput{}))
+	req = readEngineRequest(t, ctx, engine.mux)
+	require.NoError(t, engine.mux.SendOK(ctx, req.ID))
+
+	// First bucket: eBGP VRFs.
+	require.NoError(t, callAndExpectOK(ctx, engine.mux, rpc.MethodRoutingActivate, &rpc.RoutingActivateInput{
+		NetworkInstances: []string{"default", "red"},
+	}))
+	assert.Equal(t, []string{"default", "red"}, <-received)
+
+	// Second bucket: iBGP VRFs.
+	require.NoError(t, callAndExpectOK(ctx, engine.mux, rpc.MethodRoutingActivate, &rpc.RoutingActivateInput{
+		NetworkInstances: []string{"blue"},
+	}))
+	assert.Equal(t, []string{"blue"}, <-received)
+
+	// Invalid label inside network-instances is refused fail-closed.
+	_, err = engine.mux.CallRPC(ctx, rpc.MethodRoutingActivate, json.RawMessage(`{"network-instances":[""]}`))
+	require.Error(t, err)
+
+	require.NoError(t, callAndExpectOK(ctx, engine.mux, "ze-plugin-callback:bye", rpc.ByeInput{Reason: "done"}))
+	require.NoError(t, <-errCh)
+}

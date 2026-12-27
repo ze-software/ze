@@ -872,7 +872,7 @@ func installTerminalNextHops(ctx context.Context, plugin *sdk.Plugin, prefixes [
 	if err := sysribInstall(ctx, plugin, entries...); err != nil {
 		return fmt.Errorf("install terminal next hops: %w", err)
 	}
-	metrics, err := plugin.RouteMetrics(ctx, addresses)
+	metrics, err := plugin.RouteMetrics(ctx, rpc.DefaultRouteTableID, addresses)
 	if err != nil {
 		return fmt.Errorf("query terminal next hop metrics: %w", err)
 	}

@@ -84,6 +84,13 @@ type RouteItem struct {
 	// BGP's own rows.
 	injected string
 
+	// networkInstance, tableName, and tableID identify the owning network
+	// instance for BGP's own rows. Zero values default to the default instance
+	// (table "default", id 254).
+	networkInstance string
+	tableName       string
+	tableID         uint32
+
 	// route, rawNLRI, pathID and addPath name a received path for markBestFacts
 	// and markHiddenFacts: the prefix for CIDR families, or cloned raw wire
 	// NLRI bytes for non-CIDR entries carrying OtherAttrs (such as transposed
@@ -299,6 +306,9 @@ func (s *inboundSource) Next() (RouteItem, bool) {
 				Direction:         rpc.DirectionReceived,
 				HasInEntry:        true,
 				InEntry:           entry,
+				networkInstance:   s.r.networkInstance,
+				tableName:         s.r.tableName(),
+				tableID:           s.r.tableNumber(),
 				route:             route,
 				rawNLRI:           rawNLRI,
 				pathID:            pathID,
@@ -442,6 +452,7 @@ func (s *protocolInboundSource) Next() (RouteItem, bool) {
 				Direction:         rpc.DirectionReceived,
 				HasInEntry:        true,
 				InEntry:           entry,
+				networkInstance:   s.r.networkInstance,
 				route:             route,
 				pathID:            pathID,
 				addPath:           addPath[fam],
@@ -556,12 +567,15 @@ func (s *outboundSource) Next() (RouteItem, bool) {
 				selected = selectionSelected
 			}
 			s.items = append(s.items, RouteItem{
-				Peer:      peerStr,
-				Family:    fam,
-				Prefix:    rt.Prefix,
-				Direction: rpc.DirectionSent,
-				OutRoute:  rt,
-				route:     destination, nativeDestination: native,
+				Peer:            peerStr,
+				Family:          fam,
+				Prefix:          rt.Prefix,
+				Direction:       rpc.DirectionSent,
+				OutRoute:        rt,
+				networkInstance: s.r.networkInstance,
+				tableName:       s.r.tableName(),
+				tableID:         s.r.tableNumber(),
+				route:           destination, nativeDestination: native,
 				storeOwner: peer,
 				// The fact the sent event recorded: false on a direct or
 				// ConfigStatic row sent outside the election (C-3).
@@ -1657,24 +1671,34 @@ func itemNextHopAddr(item RouteItem) netip.Addr {
 }
 
 // routeTableMatch keeps routes whose core `table` equals table. BGP's own rows
-// sit in `default`; injected protocol rows carry `table` null and match none.
+// carry their owning instance's table name (`default` or the VRF name);
+// injected protocol rows carry `table` null and match none.
 func routeTableMatch(table string) func(RouteItem) bool {
 	return func(item RouteItem) bool {
 		if item.injected != "" {
 			return false
 		}
-		return rowTableDefault == table
+		itemTable := item.tableName
+		if itemTable == "" {
+			itemTable = rowTableDefault
+		}
+		return itemTable == table
 	}
 }
 
 // routeTableIDMatch keeps routes whose table has the number table. BGP's own
-// rows sit in the main table; injected protocol rows sit in none of Ze's.
+// rows carry their owning instance's table number (254 for default, 1000..1999
+// for named VRFs); injected protocol rows sit in none of Ze's.
 func routeTableIDMatch(table uint32) func(RouteItem) bool {
 	return func(item RouteItem) bool {
 		if item.injected != "" {
 			return false
 		}
-		return table == networkinstance.DefaultTableID
+		itemID := item.tableID
+		if itemID == 0 {
+			itemID = networkinstance.DefaultTableID
+		}
+		return itemID == table
 	}
 }
 

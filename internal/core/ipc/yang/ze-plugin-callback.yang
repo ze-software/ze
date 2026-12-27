@@ -128,6 +128,14 @@ module ze-plugin-callback {
         ze:method "ze-plugin-callback:routing-activate";
         ze:help "Activate a deferred routing protocol plugin in administrative-distance order.";
         description "Delivered after Stage 5 ready in ascending configured rib/distance order to plugins that declared defer-routing-activate. Returning an error refuses startup or reload.";
+        input {
+            leaf-list network-instances {
+                type zt:network-instance-label;
+                ordered-by user;
+                ze:help "Network instances to activate in this step.";
+                description "Optional network instance names to activate in this routing-distance step. Absent means all configured instances or the default instance on a non-VRF router.";
+            }
+        }
     }
 
     grouping source-policy-receipt {

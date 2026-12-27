@@ -40,30 +40,30 @@ func TestRouteMetricsProspectiveTransportPreservesIndependentReachability(t *tes
 				require.NoError(t, err)
 			})
 			addresses := []string{"198.19.243.1"}
-			before, err := client.RouteMetrics(ctx, addresses)
+			before, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, addresses)
 			require.NoError(t, err)
 			require.True(t, before.Distances[0].Resolved)
 			proposal := rpc.RouteInstallEntry{TableID: networkinstance.DefaultTableID, Protocol: cover.Protocol, AFI: 1, SAFI: 1,
 				Prefix: "198.19.243.0/25", Instance: 1, NextHop: addresses[0], IsBGP: true}
-			loop, err := client.RouteMetricsProspective(ctx, addresses, []rpc.RouteInstallEntry{proposal})
+			loop, err := client.RouteMetricsProspective(ctx, networkinstance.DefaultTableID, addresses, []rpc.RouteInstallEntry{proposal})
 			require.NoError(t, err)
 			require.False(t, loop.Distances[0].Resolved, "the proposed /25 captures its own next hop")
 			require.Equal(t, before.Revision, loop.Revision, "a preview must not publish a routing change")
 
 			proposal.Prefix = "203.0.113.0/24"
-			independent, err := client.RouteMetricsProspective(ctx, addresses, []rpc.RouteInstallEntry{proposal})
+			independent, err := client.RouteMetricsProspective(ctx, networkinstance.DefaultTableID, addresses, []rpc.RouteInstallEntry{proposal})
 			require.NoError(t, err)
 			require.True(t, independent.Distances[0].Resolved, "an independent zero-cost next hop stays usable")
 			proposal.Prefix = cover.Prefix
-			same, err := client.RouteMetricsProspective(ctx, addresses, []rpc.RouteInstallEntry{proposal})
+			same, err := client.RouteMetricsProspective(ctx, networkinstance.DefaultTableID, addresses, []rpc.RouteInstallEntry{proposal})
 			require.NoError(t, err)
 			require.True(t, same.Distances[0].Resolved, "the preferred same-prefix terminal route must survive")
 
-			after, err := client.RouteMetrics(ctx, addresses)
+			after, err := client.RouteMetrics(ctx, networkinstance.DefaultTableID, addresses)
 			require.NoError(t, err)
 			require.Equal(t, before, after, "the original routing table must remain untouched")
 			proposal.Prefix = "invalid"
-			_, err = client.RouteMetricsProspective(ctx, addresses, []rpc.RouteInstallEntry{proposal})
+			_, err = client.RouteMetricsProspective(ctx, networkinstance.DefaultTableID, addresses, []rpc.RouteInstallEntry{proposal})
 			require.Error(t, err, "malformed proposals must not become partial success")
 		})
 	}

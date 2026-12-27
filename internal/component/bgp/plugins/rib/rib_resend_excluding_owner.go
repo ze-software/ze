@@ -636,7 +636,7 @@ func (r *RIBManager) sendExcludedReplay(ctx context.Context, target replayDestin
 	if r.plugin == nil {
 		return nil, errors.New("owner-excluded replay has no bound update-route sender")
 	}
-	output, err := r.plugin.UpdateRouteRequestResult(work, input)
+	output, err := r.sendUpdateRouteRequestResult(work, input)
 	if refusal := classifyRetiredSession(target.session, output, err); refusal != nil {
 		r.settleReplaySessionRetired(target.owner, target.session, refusal)
 		return output, refusal

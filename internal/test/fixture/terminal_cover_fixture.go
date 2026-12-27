@@ -175,7 +175,7 @@ func (covers terminalCovers) state(ctx context.Context, p *sdk.Plugin, specs []t
 // metricsState verifies that the engine resolves every address non-recursively
 // at zero cost.
 func (covers terminalCovers) metricsState(ctx context.Context, p *sdk.Plugin) error {
-	metrics, err := p.RouteMetrics(ctx, covers.addresses)
+	metrics, err := p.RouteMetrics(ctx, rpc.DefaultRouteTableID, covers.addresses)
 	if err != nil {
 		return err
 	}

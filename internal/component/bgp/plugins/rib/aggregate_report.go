@@ -140,7 +140,8 @@ func (a *aggregateReporter) settle(ctx context.Context, now time.Time) bool {
 		}
 		if !a.report(ctx, now, prefix, func(work context.Context) error {
 			return a.manager.plugin.RaiseIssue(work, sdk.Issue{
-				Severity: rpc.ReportWarning, Code: codeDoctorBGPAggregateSuppressed,
+				NetworkInstance: a.manager.networkInstance,
+				Severity:        rpc.ReportWarning, Code: codeDoctorBGPAggregateSuppressed,
 				Subject: aggregateReportSubject(prefix), Message: aggregateSuppressedMessage(prefix, reason),
 				Fix: fixShowBGPRIB,
 			})
@@ -155,7 +156,7 @@ func (a *aggregateReporter) settle(ctx context.Context, now time.Time) bool {
 			continue
 		}
 		if !a.report(ctx, now, prefix, func(work context.Context) error {
-			return a.manager.plugin.ClearIssue(work, codeDoctorBGPAggregateSuppressed, aggregateReportSubject(prefix))
+			return a.manager.plugin.ClearIssueInInstance(work, a.manager.networkInstance, codeDoctorBGPAggregateSuppressed, aggregateReportSubject(prefix))
 		}) {
 			owed = true
 			continue

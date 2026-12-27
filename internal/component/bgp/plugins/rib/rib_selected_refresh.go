@@ -304,7 +304,7 @@ func (d *selectedDispatch) startRefreshLocked(destination *selectedDestination) 
 	delete(destination.refreshPending, fam)
 	destination.refreshOrder = destination.refreshOrder[1:]
 	refresh := &selectedRefreshRun{phase: selectedRefreshBegin, input: rpc.SelectRefreshInput{
-		Destination: destination.address, PeerOwner: owner,
+		NetworkInstance: d.networkInstance, Destination: destination.address, PeerOwner: owner,
 		DestinationSession: destination.session, Family: fam.String(),
 	}}
 	destination.refreshActive = refresh
@@ -533,7 +533,7 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 		defer close(completed)
 	}
 	if destination.ctx.Err() != nil {
-		recordSelectedBatch(destination.ctx.Err())
+		d.recordSelectedBatch(destination.ctx.Err())
 		return destination.ctx.Err()
 	}
 	if active := destination.refreshActive; active != nil {
@@ -565,7 +565,7 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 			destination.acknowledged[items[i].key] = ack
 		}
 	}
-	recordSelectedBatch(err)
+	d.recordSelectedBatch(err)
 	destination.failure = err
 	if _, retired := errors.AsType[*sessionRetiredRefusal](err); retired {
 		d.settleRetiredLocked(destination, err)

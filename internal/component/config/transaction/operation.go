@@ -5,6 +5,7 @@ package transaction
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -59,6 +61,11 @@ func IsSectionApply(op *ConfigOperation) bool {
 	return op.Type == OperationSectionApply
 }
 
+// sectionApplyBucketProperty marks a synthesized SectionApplyNode that
+// activates one (owner, distance) routing bucket carrying explicit
+// network-instances rather than the whole owner in a single "{}" step.
+const sectionApplyBucketProperty = "routing-distance-bucket"
+
 // SectionApplyNode returns the coarse node standing for one participant's whole
 // section apply. produces names the resources that apply brings into existence,
 // for the one participant whose section is known to: a routing protocol the
@@ -72,6 +79,66 @@ func SectionApplyNode(owner string, produces []ResourceRef) ConfigOperation {
 		Type:     OperationSectionApply,
 		Produces: produces,
 	}
+}
+
+// SectionApplyBucketNode returns a synthesized coarse node activating one
+// (owner, distance) routing bucket for a multi-VRF routing owner. When
+// networkInstances is empty, it returns the single-bucket SectionApplyNode so
+// default and single-bucket routers keep exact "{}" routing-activate payloads.
+func SectionApplyBucketNode(owner string, distance int, networkInstances []string, produces []ResourceRef) ConfigOperation {
+	if len(networkInstances) == 0 {
+		return SectionApplyNode(owner, produces)
+	}
+	instances := normalizeActivationInstances(networkInstances)
+	encoded, err := json.Marshal(instances)
+	if err != nil {
+		panic("BUG: transaction: marshal routing bucket network instances: " + err.Error())
+	}
+	var tb textbuf.Buffer
+	return ConfigOperation{
+		ID:       tb.Str(string(OperationSectionApply)).Byte('-').Str(owner).Str("-d").Int(int64(distance)).String(),
+		Owner:    owner,
+		Type:     OperationSectionApply,
+		Produces: produces,
+		Params: ConfigOperationParams{
+			Property: sectionApplyBucketProperty,
+			Metric:   distance,
+			Config:   encoded,
+		},
+	}
+}
+
+func normalizeActivationInstances(instances []string) []string {
+	out := make([]string, 0, len(instances))
+	for _, name := range instances {
+		if name == "" {
+			name = networkinstance.DefaultName
+		}
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func isSectionApplyBucket(op *ConfigOperation) bool {
+	return IsSectionApply(op) && op.Params.Property == sectionApplyBucketProperty
+}
+
+func sectionApplyNetworkInstances(op *ConfigOperation) ([]string, error) {
+	if !isSectionApplyBucket(op) {
+		return nil, nil
+	}
+	if len(op.Params.Config) == 0 {
+		return nil, nil
+	}
+	var instances []string
+	if err := json.Unmarshal(op.Params.Config, &instances); err != nil {
+		return nil, fmt.Errorf("decode routing bucket %s network instances: %w", op.ID, err)
+	}
+	if len(instances) == 0 {
+		return nil, nil
+	}
+	return instances, nil
 }
 
 // ErrOperationNoVerb reports an operation that declared no verb. It is refused
@@ -163,6 +230,7 @@ const maxSettlementTimeout = 60 * time.Second
 type DecomposeRequest struct {
 	TransactionID      string
 	Root               string
+	NetworkInstance    string
 	ActiveRoot         string
 	CandidateRoot      string
 	Diff               DiffSection
@@ -180,7 +248,7 @@ type RootSides struct {
 }
 
 // DisturbedAddresses returns every local address the planned operations take
-// off the host, each named once and sorted.
+// off the default network instance, each named once and sorted.
 //
 // An address is DISTURBED when the commit removes it, when it moves to another
 // interface, or when its prefix length changes. Each of those is applied by
@@ -191,14 +259,24 @@ type RootSides struct {
 // (docs/architecture/config/apply-ordering.md).
 //
 // The address is named by its IP alone, the way resourceIdentity names it,
-// because the IP is what a binder binds. The prefix length is a property of
-// the address and the interface is where the address lives.
+// because the IP is what a binder binds. Named-instance removals carry their
+// NetworkInstance on Produces and stay isolated to DisturbedAddressesInInstance
+// so disturbance never crosses VRF boundaries.
 //
 // This is the whole of what the core establishes. Which binder holds which
 // address, and what stopping a binder means, belong to the component that
 // binds it: the core knows no root's semantics and keeps no list of binders
 // (ai/rules/principles.md).
 func DisturbedAddresses(ops []ConfigOperation) []string {
+	return DisturbedAddressesInInstance(ops, "")
+}
+
+// DisturbedAddressesInInstance returns every local address the planned
+// operations take off instance ("" or "default" for the default instance, or a
+// named VRF), each named once and sorted. Addresses disturbed in other
+// instances are excluded.
+func DisturbedAddressesInInstance(ops []ConfigOperation, instance string) []string {
+	want := normalizeNetworkInstance(instance)
 	seen := make(map[string]struct{}, len(ops))
 	addresses := make([]string, 0, len(ops))
 	for i := range ops {
@@ -207,6 +285,9 @@ func DisturbedAddresses(ops []ConfigOperation) []string {
 		}
 		for _, ref := range ops[i].Produces {
 			if ref.Kind != ResourceAddress {
+				continue
+			}
+			if normalizeNetworkInstance(ref.NetworkInstance) != want {
 				continue
 			}
 			address := normalizeAddress(ref.Address)
@@ -222,6 +303,45 @@ func DisturbedAddresses(ops []ConfigOperation) []string {
 	}
 	slices.Sort(addresses)
 	return addresses
+}
+
+// DisturbedAddressesByInstance groups all disturbed local addresses by
+// canonical network instance ("" for default, or the named VRF label), with
+// each instance's slice deduplicated and sorted.
+func DisturbedAddressesByInstance(ops []ConfigOperation) map[string][]string {
+	byInstance := make(map[string]map[string]struct{})
+	for i := range ops {
+		if ops[i].Verb != VerbDestroy {
+			continue
+		}
+		for _, ref := range ops[i].Produces {
+			if ref.Kind != ResourceAddress {
+				continue
+			}
+			address := normalizeAddress(ref.Address)
+			if address == "" {
+				continue
+			}
+			inst := normalizeNetworkInstance(ref.NetworkInstance)
+			if byInstance[inst] == nil {
+				byInstance[inst] = make(map[string]struct{})
+			}
+			byInstance[inst][address] = struct{}{}
+		}
+	}
+	if len(byInstance) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(byInstance))
+	for inst, seen := range byInstance {
+		addrs := make([]string, 0, len(seen))
+		for addr := range seen {
+			addrs = append(addrs, addr)
+		}
+		slices.Sort(addrs)
+		out[inst] = addrs
+	}
+	return out
 }
 
 // OperationDecomposerRoots returns every config root that registered an

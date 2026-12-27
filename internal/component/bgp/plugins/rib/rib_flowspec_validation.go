@@ -470,6 +470,7 @@ func (r *RIBManager) reconcileFlowSpecs() {
 				if !ok || entry.AddRef() != nil {
 					return true
 				}
+				key.NetworkInstance = r.networkInstance
 				domain, destination, matchable := flowSpecDestination(fam, []byte(key.NLRI))
 				first, _, local, valid := flowSpecASPath(entry)
 				candidate := r.extractCandidate(fam, owner, peer, routes.PeerAddr(), entry)
@@ -541,7 +542,7 @@ func (r *RIBManager) reconcileFlowSpecs() {
 						pathID, _, _ := parsePrevKey(fam, raw, flags[fam])
 						asked = append(asked, len(unicast))
 						queries = append(queries, ribevents.EligibilityQuery{
-							Route: ribevents.ValidationRoute{Peer: peer, PeerOwner: entry.SourcePeerOwner(), ConnectionID: entry.SourceConnectionID(), Family: fam, Prefix: prefix, PathID: pathID},
+							Route: ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer, PeerOwner: entry.SourcePeerOwner(), ConnectionID: entry.SourceConnectionID(), Family: fam, Prefix: prefix, PathID: pathID},
 							MsgID: entry.MsgID,
 						})
 					}
@@ -643,7 +644,7 @@ func (r *RIBManager) drainFlowSpecEvents() {
 			}
 			if replay {
 				for rule, winner := range next.best {
-					r.emitFlowSpec(&ribevents.FlowSpecChange{Family: rule.family, NLRI: []byte(rule.nlri),
+					r.emitFlowSpec(&ribevents.FlowSpecChange{NetworkInstance: r.networkInstance, Family: rule.family, NLRI: []byte(rule.nlri),
 						ExtendedCommunities: bytes.Clone(winner.communities), IPv6ExtendedCommunities: bytes.Clone(winner.ipv6Communities)})
 				}
 			}
@@ -682,7 +683,7 @@ func (r *RIBManager) emitFlowSpecChanges(previous, next *flowSpecState) {
 			change := old.change
 			change.Action = routeaction.Withdraw
 			r.publishBestChanges([]bestChangeEntry{change}, rule.family)
-			r.emitFlowSpec(&ribevents.FlowSpecChange{Family: rule.family, NLRI: []byte(rule.nlri), Withdraw: true})
+			r.emitFlowSpec(&ribevents.FlowSpecChange{NetworkInstance: r.networkInstance, Family: rule.family, NLRI: []byte(rule.nlri), Withdraw: true})
 		}
 	}
 	for rule, winner := range next.best {
@@ -698,7 +699,7 @@ func (r *RIBManager) emitFlowSpecChanges(previous, next *flowSpecState) {
 			}
 		}
 		r.publishBestChanges([]bestChangeEntry{change}, rule.family)
-		r.emitFlowSpec(&ribevents.FlowSpecChange{Family: rule.family, NLRI: []byte(rule.nlri),
+		r.emitFlowSpec(&ribevents.FlowSpecChange{NetworkInstance: r.networkInstance, Family: rule.family, NLRI: []byte(rule.nlri),
 			ExtendedCommunities: bytes.Clone(winner.communities), IPv6ExtendedCommunities: bytes.Clone(winner.ipv6Communities)})
 	}
 	if len(validation) > 0 {

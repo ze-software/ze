@@ -125,7 +125,7 @@ func busSendOpCapRunUndeclared(ctx context.Context, p *sdk.Plugin, doneFile stri
 		return err
 	}
 
-	err = p.InjectWireRoute("bmp", busSendOpCapPeerKey, busSendOpCapUpdateBody)
+	err = p.InjectWireRoute(rpc.DefaultRouteTableID, "bmp", busSendOpCapPeerKey, busSendOpCapUpdateBody)
 	if err := busAssertUndeclaredRefusal("inject-wire-route", err, epPath, busMsgBGPRaw); err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func busSendOpCapRunDeclared(ctx context.Context, p *sdk.Plugin, installedFile, 
 		return fmt.Errorf("declared route-remove returned removed=%d, want 1", removed)
 	}
 
-	if err := p.InjectWireRoute("bmp", busSendOpCapPeerKey, busSendOpCapUpdateBody); err != nil {
+	if err := p.InjectWireRoute(rpc.DefaultRouteTableID, "bmp", busSendOpCapPeerKey, busSendOpCapUpdateBody); err != nil {
 		return fmt.Errorf("declared inject-wire-route failed: %w", err)
 	}
 

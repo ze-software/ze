@@ -279,36 +279,37 @@ func (p *Plugin) RouteRemove(ctx context.Context, routes []rpc.RouteRemoveEntry)
 	return out.Removed, nil
 }
 
-// RouteMetrics uses the registered engine RPC on both socket and Direct rails.
-func (p *Plugin) RouteMetrics(ctx context.Context, addresses []string) (*rpc.RouteMetricsOutput, error) {
-	return p.RouteMetricsInInstance(ctx, "", addresses)
+// RouteMetrics uses the registered engine RPC on both socket and Direct rails
+// to resolve next-hop distances in tableID (254 for main, 1000..1999 for VRF).
+func (p *Plugin) RouteMetrics(ctx context.Context, tableID uint32, addresses []string) (*rpc.RouteMetricsOutput, error) {
+	return p.RouteMetricsInInstance(ctx, "", tableID, addresses)
 }
 
 // RouteMetricsInInstance resolves next-hop distances in networkInstance ("" for
-// default) over the registered engine RPC.
-func (p *Plugin) RouteMetricsInInstance(ctx context.Context, networkInstance string, addresses []string) (*rpc.RouteMetricsOutput, error) {
+// default) and tableID over the registered engine RPC.
+func (p *Plugin) RouteMetricsInInstance(ctx context.Context, networkInstance string, tableID uint32, addresses []string) (*rpc.RouteMetricsOutput, error) {
 	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
 		return nil, err
 	}
-	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{NetworkInstance: networkInstance, Addresses: addresses})
+	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{NetworkInstance: networkInstance, TableID: tableID, Addresses: addresses})
 }
 
-// RouteMetricsProspective resolves each address after its matching proposed
-// contribution, without installing any route. The proposals are independent.
-func (p *Plugin) RouteMetricsProspective(ctx context.Context, addresses []string, routes []rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
-	return p.RouteMetricsProspectiveInInstance(ctx, "", addresses, routes)
+// RouteMetricsProspective resolves each address in tableID after its matching
+// proposed contribution, without installing any route. Proposals are independent.
+func (p *Plugin) RouteMetricsProspective(ctx context.Context, tableID uint32, addresses []string, routes []rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
+	return p.RouteMetricsProspectiveInInstance(ctx, "", tableID, addresses, routes)
 }
 
 // RouteMetricsProspectiveInInstance resolves each address in networkInstance
-// ("" for default) after its matching proposed contribution.
-func (p *Plugin) RouteMetricsProspectiveInInstance(ctx context.Context, networkInstance string, addresses []string, routes []rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
+// ("" for default) and tableID after its matching proposed contribution.
+func (p *Plugin) RouteMetricsProspectiveInInstance(ctx context.Context, networkInstance string, tableID uint32, addresses []string, routes []rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
 	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
 		return nil, err
 	}
 	if len(routes) != len(addresses) {
 		return nil, fmt.Errorf("route-metrics: got %d prospective routes for %d addresses", len(routes), len(addresses))
 	}
-	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{NetworkInstance: networkInstance, Addresses: addresses, ProspectiveRoutes: routes})
+	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{NetworkInstance: networkInstance, TableID: tableID, Addresses: addresses, ProspectiveRoutes: routes})
 }
 
 func (p *Plugin) routeMetrics(ctx context.Context, input *rpc.RouteMetricsInput) (*rpc.RouteMetricsOutput, error) {
@@ -329,26 +330,28 @@ func (p *Plugin) routeMetrics(ctx context.Context, input *rpc.RouteMetricsInput)
 	return out, nil
 }
 
-// InjectWireRoute sends raw BGP UPDATE body bytes to the RIB under a named
-// protocol. Zero-copy via DirectBridge typed handler (no hex encoding) for
-// in-process plugins; a forked/external plugin with no typed slot falls back to
-// the JSON codec over the socket (rpc.MethodInjectWireRoute). The method has no
-// ctx parameter, so the fallback uses a background context.
-func (p *Plugin) InjectWireRoute(protocol, peerKey string, updateBody []byte) error {
-	return p.InjectWireRouteInInstance("", protocol, peerKey, updateBody)
+// InjectWireRoute sends raw BGP UPDATE body bytes to the RIB for tableID under
+// a named protocol. Zero-copy via DirectBridge typed handler (no hex encoding)
+// for in-process plugins; a forked/external plugin with no typed slot falls
+// back to the JSON codec over the socket (rpc.MethodInjectWireRoute). The
+// method has no ctx parameter, so the fallback uses a background context.
+func (p *Plugin) InjectWireRoute(tableID uint32, protocol, peerKey string, updateBody []byte) error {
+	return p.InjectWireRouteInInstance("", tableID, protocol, peerKey, updateBody)
 }
 
 // InjectWireRouteInInstance sends raw BGP UPDATE body bytes to the RIB under
-// networkInstance ("" for default) over DirectBridge or framed JSON RPC.
-func (p *Plugin) InjectWireRouteInInstance(networkInstance, protocol, peerKey string, updateBody []byte) error {
+// networkInstance ("" for default) and tableID over DirectBridge or framed JSON
+// RPC.
+func (p *Plugin) InjectWireRouteInInstance(networkInstance string, tableID uint32, protocol, peerKey string, updateBody []byte) error {
 	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
 		return err
 	}
 	if p.bridge != nil && p.bridge.HasInjectWireRoute() {
-		return p.bridge.InjectWireRouteInInstance(networkInstance, protocol, peerKey, updateBody)
+		return p.bridge.InjectWireRouteInInstance(networkInstance, tableID, protocol, peerKey, updateBody)
 	}
 	input := &rpc.InjectWireRouteInput{
 		NetworkInstance: networkInstance,
+		TableID:         tableID,
 		Protocol:        protocol,
 		PeerKey:         peerKey,
 		UpdateBody:      updateBody,

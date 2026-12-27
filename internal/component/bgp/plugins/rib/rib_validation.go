@@ -25,6 +25,7 @@ import (
 func (r *RIBManager) validationEligible(peer netip.Addr, peerOwner, connectionID uint64, routes *storage.PeerRIB, fam family.Family, wire []byte, msgID uint64) bool {
 	if ribevents.IsFlowSpec(fam) {
 		key, ok := flowSpecKey(peer, peerOwner, connectionID, fam, wire, routes.IsAddPath(fam))
+		key.NetworkInstance = r.networkInstance
 		return ok && r.flowSpecEligible(key, msgID)
 	}
 	if !ribevents.ValidationEnabled() || !storage.IsCIDRFamily(fam) {
@@ -35,7 +36,7 @@ func (r *RIBManager) validationEligible(peer netip.Addr, peerOwner, connectionID
 		return false
 	}
 	return ribevents.RouteEligible(ribevents.ValidationRoute{
-		Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: prefix, PathID: pathID,
+		NetworkInstance: r.networkInstance, Peer: peer, PeerOwner: peerOwner, ConnectionID: connectionID, Family: fam, Prefix: prefix, PathID: pathID,
 	}, msgID)
 }
 
@@ -260,7 +261,7 @@ func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data
 // asked once per ribevents.EligibilityBatchMax copies rather than once per
 // route. A locally injected route has no source peer and is never refused. A
 // nil set refuses none. Caller MUST hold r.peerMu.
-func replaySourceRefused(fam family.Family, familyRoutes ribOutFamilyView) map[ribOutKey]struct{} {
+func (r *RIBManager) replaySourceRefused(fam family.Family, familyRoutes ribOutFamilyView) map[ribOutKey]struct{} {
 	if !ribevents.ValidationEnabled() {
 		return nil
 	}
@@ -281,7 +282,7 @@ func replaySourceRefused(fam family.Family, familyRoutes ribOutFamilyView) map[r
 		}
 		keys = append(keys, key)
 		queries = append(queries, ribevents.EligibilityQuery{Route: ribevents.ValidationRoute{
-			Peer: peer, PeerOwner: entry.SourceOwner, ConnectionID: entry.SourceConnectionID, Family: fam, Prefix: key.Prefix, PathID: key.PathID,
+			NetworkInstance: r.networkInstance, Peer: peer, PeerOwner: entry.SourceOwner, ConnectionID: entry.SourceConnectionID, Family: fam, Prefix: key.Prefix, PathID: key.PathID,
 		}})
 		return true
 	})

@@ -13,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -323,13 +322,14 @@ func (remote *remoteRIB) prospectiveDistance(fam family.Family, prefix netip.Pre
 	}
 	ctx, cancel := context.WithTimeout(remote.ctx, nextHopMetricTimeout)
 	defer cancel()
-	out, err := remote.client.RouteMetricsProspective(ctx, []string{path.NextHop.String()}, []rpc.RouteInstallEntry{{
+	tableID := remote.tableNumber()
+	out, err := remote.client.RouteMetricsProspectiveInInstance(ctx, remote.networkInstance, tableID, []string{path.NextHop.String()}, []rpc.RouteInstallEntry{{
 		Protocol: protocolNameBGP, AFI: uint16(fam.AFI), SAFI: uint8(fam.SAFI), Prefix: prefix.String(),
 		// Zero for a learned route. An aggregate's discard sets it, and that
 		// path's Instance tells its cached answers from a learned route's.
 		RouteType:      uint8(path.RouteType),
 		LocalAggregate: path.LocalAggregate,
-		Instance:       path.Instance, TableID: networkinstance.DefaultTableID,
+		Instance:       path.Instance, TableID: tableID,
 		NextHop: path.NextHop.String(), IsBGP: true, IsEBGP: path.IsEBGP,
 		Metric: path.Metric, AIGP: path.AIGP, AIGPPresent: path.AIGPPresent,
 	}})

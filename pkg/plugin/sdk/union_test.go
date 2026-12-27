@@ -264,3 +264,99 @@ func TestUnionCorrelationKey(t *testing.T) {
 		return calls == 2
 	}, 2*time.Second, time.Millisecond)
 }
+
+// TestSDKUnionIsolatesOverlappingVRFs verifies that Union keys correlation by
+// (network-instance, peer, msg-id) so identical peer IPs and message IDs across
+// default, red, and blue never cross-correlate, and FlushPeerInInstance only
+// flushes the target network instance.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine sdk.Union multi-VRF isolation.
+// PREVENTS: RPKI verdicts from VRF red decorating an UPDATE in default or blue
+// when both VRFs share the same neighbor IP and message ID.
+func TestSDKUnionIsolatesOverlappingVRFs(t *testing.T) {
+	type pair struct {
+		primary   string
+		secondary string
+	}
+	var mu sync.Mutex
+	var got []pair
+
+	u := NewUnion("update", "rpki", 5*time.Second, func(primary, secondary string) {
+		mu.Lock()
+		got = append(got, pair{primary: primary, secondary: secondary})
+		mu.Unlock()
+	})
+	defer u.Stop()
+
+	const sharedPeer = "192.0.2.2"
+	const sharedMsgID = uint64(42)
+
+	// Primary arrives for both default and red with identical peer IP and msg-id.
+	u.OnEventInInstance("", "update", sharedPeer, sharedMsgID, `pri-default`)
+	u.OnEventInInstance("red", "update", sharedPeer, sharedMsgID, `pri-red`)
+
+	// Secondary for red must correlate ONLY with red's primary, never default's.
+	u.OnEventInInstance("red", "rpki", sharedPeer, sharedMsgID, `sec-red`)
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 1
+	}, 2*time.Second, time.Millisecond)
+
+	mu.Lock()
+	if got[0] != (pair{primary: "pri-red", secondary: "sec-red"}) {
+		mu.Unlock()
+		t.Fatalf("red secondary correlated with wrong primary: got %+v", got[0])
+	}
+	mu.Unlock()
+
+	// Explicit "default" normalizes to "" and correlates with default's pending primary.
+	u.OnEventInInstance("default", "rpki", sharedPeer, sharedMsgID, `sec-default`)
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 2
+	}, 2*time.Second, time.Millisecond)
+
+	mu.Lock()
+	if got[1] != (pair{primary: "pri-default", secondary: "sec-default"}) {
+		mu.Unlock()
+		t.Fatalf("default secondary correlated with wrong primary: got %+v", got[1])
+	}
+	mu.Unlock()
+
+	// FlushPeerInInstance flushes only the targeted VRF's pending entries.
+	u.OnEventInInstance("", "update", sharedPeer, 99, `flush-default`)
+	u.OnEventInInstance("red", "update", sharedPeer, 99, `flush-red`)
+	u.FlushPeerInInstance("red", sharedPeer)
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 3
+	}, 2*time.Second, time.Millisecond)
+
+	mu.Lock()
+	if got[2] != (pair{primary: "flush-red", secondary: ""}) {
+		mu.Unlock()
+		t.Fatalf("FlushPeerInInstance flushed wrong VRF: got %+v", got[2])
+	}
+	mu.Unlock()
+
+	// Default's msg 99 is still pending and correlates normally.
+	u.OnEventInInstance("", "rpki", sharedPeer, 99, `sec-flush-default`)
+
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 4
+	}, 2*time.Second, time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if got[3] != (pair{primary: "flush-default", secondary: "sec-flush-default"}) {
+		t.Fatalf("default msg 99 lost after red flush: got %+v", got[3])
+	}
+}

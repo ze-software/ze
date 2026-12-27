@@ -275,7 +275,7 @@ func TestRouteMetricsRefusesOtherTable(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			ask := func(entry rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
-				return client.RouteMetricsProspective(ctx, []string{"198.18.66.1"}, []rpc.RouteInstallEntry{entry})
+				return client.RouteMetricsProspective(ctx, networkinstance.DefaultTableID, []string{"198.18.66.1"}, []rpc.RouteInstallEntry{entry})
 			}
 			for _, refused := range []struct {
 				entry rpc.RouteInstallEntry

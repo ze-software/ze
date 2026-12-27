@@ -1793,7 +1793,7 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 			candidates = append(candidates, &accepted)
 			if gate != nil {
 				gate.queries = append(gate.queries, ribevents.EligibilityQuery{
-					Route: ribevents.ValidationRoute{Peer: peer, PeerOwner: path.Entry.SourcePeerOwner(), ConnectionID: path.Entry.SourceConnectionID(), Family: fam, Prefix: pfx, PathID: path.PathID},
+					Route: ribevents.ValidationRoute{NetworkInstance: r.networkInstance, Peer: peer, PeerOwner: path.Entry.SourcePeerOwner(), ConnectionID: path.Entry.SourceConnectionID(), Family: fam, Prefix: pfx, PathID: path.PathID},
 					MsgID: path.Entry.MsgID,
 				})
 			}

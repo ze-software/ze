@@ -52,16 +52,63 @@ func (p *Process) AdmitRoutingActivation() {
 	p.routingActivationHeld.Store(false)
 }
 
-// BeginRoutingActivation reserves this process's one routing-activate delivery
-// and reports whether the caller owns it. Boot activation and a replacement's
-// own admission can both reach a process that restarts while boot activates
-// the routing plugins; the one that loses MUST NOT send. It refuses every
-// caller while the activation is held. Safe for concurrent use.
+// BeginRoutingActivation reserves this process's one whole-process
+// routing-activate delivery and reports whether the caller owns it. Boot
+// activation and a replacement's own admission can both reach a process that
+// restarts while boot activates the routing plugins; the one that loses MUST
+// NOT send. It refuses every caller while the activation is held. Safe for
+// concurrent use.
 func (p *Process) BeginRoutingActivation() bool {
+	_, ok := p.BeginRoutingActivationInstances(nil)
+	return ok
+}
+
+// BeginRoutingActivationInstances reserves routing-activate delivery for the
+// given network-instance bucket (empty means whole-process / default) and
+// returns the subset of instances newly claimed by this caller plus whether
+// the caller owns a send. Once whole-process activation is claimed, every
+// subsequent call returns (nil, false). For non-empty buckets, distinct
+// network instances may activate independently on one multi-VRF process (for
+// example eBGP VRFs at rib distance ebgp and iBGP VRFs at rib distance ibgp),
+// while duplicate instances are never activated twice. Refuses every caller
+// while RoutingActivationHeld is true. Safe for concurrent use.
+func (p *Process) BeginRoutingActivationInstances(networkInstances []string) ([]string, bool) {
 	if p.RoutingActivationHeld() {
-		return false
+		return nil, false
 	}
-	return p.routingActivationBegun.CompareAndSwap(false, true)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.RoutingActivationHeld() {
+		return nil, false
+	}
+	if len(networkInstances) == 0 {
+		if p.routingActivationAll {
+			return nil, false
+		}
+		if len(p.routingActivatedInstances) > 0 {
+			return nil, false
+		}
+		p.routingActivationAll = true
+		return nil, true
+	}
+	if p.routingActivationAll {
+		return nil, false
+	}
+	if p.routingActivatedInstances == nil {
+		p.routingActivatedInstances = make(map[string]struct{}, len(networkInstances))
+	}
+	var claimed []string
+	for _, inst := range networkInstances {
+		if _, already := p.routingActivatedInstances[inst]; already {
+			continue
+		}
+		p.routingActivatedInstances[inst] = struct{}{}
+		claimed = append(claimed, inst)
+	}
+	if len(claimed) == 0 {
+		return nil, false
+	}
+	return claimed, true
 }
 
 // HoldRuntimeRestoration MUST run before a replacement exposes its runtime

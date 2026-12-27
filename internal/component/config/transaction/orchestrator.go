@@ -96,9 +96,15 @@ type Participant struct {
 	ApplyBudget      int  // Estimated apply seconds.
 	RoutingPriority  int  // Configured RIB administrative distance for Phase 5b ordering.
 	IsRouting        bool // True when participant is a routing protocol ordered in Phase 5b.
+	// InstanceRoutingPriorities maps canonical network instance name ("" for
+	// default, or a named VRF) to its configured RIB administrative distance
+	// when a single multi-VRF routing owner serves instances with independent
+	// distances (e.g., eBGP VRFs at 20 and iBGP VRFs at 200). When empty,
+	// RoutingPriority applies to all of the participant's operations.
+	InstanceRoutingPriorities map[string]int
 	// ActivateOnly marks a routing protocol this reload started. It took the
 	// candidate at Stage 2, so it owes no operation, and an activation hook is
-	// all it receives (SetRoutingActivateHooks).
+	// all it receives (SetRoutingActivateHooks or SetRoutingActivateInstanceHooks).
 	ActivateOnly bool
 }
 
@@ -156,19 +162,27 @@ type OperationPlanRequest struct {
 // OperationPlanner returns ordering-sensitive operations for a transaction.
 type OperationPlanner func(context.Context, OperationPlanRequest) ([]ConfigOperation, error)
 
+// RoutingActivateInstanceHook activates one (owner, distance) routing bucket
+// for a newly auto-loaded multi-VRF routing owner. networkInstances is nil when
+// the owner activates in one bucket (default/single-bucket routers keep exact
+// "{}" on routing-activate), or the sorted instance labels (using "default" for
+// the default instance) when one owner spans multiple distance buckets.
+type RoutingActivateInstanceHook func(ctx context.Context, networkInstances []string) error
+
 // TxCoordinator coordinates a single config transaction across participants.
 // One TxCoordinator instance per transaction. Not reusable.
 type TxCoordinator struct {
-	gateway              EventGateway
-	participants         []Participant
-	restartFn            RestartFunc
-	operationPlanner     OperationPlanner
-	operationCutover     func(context.Context) (context.Context, error)
-	managementApplyHook  ManagementApplyHook
-	routingActivateHooks map[string]func(context.Context) error
-	clk                  clock.Clock
-	routingStagger       time.Duration
-	txID                 string
+	gateway                      EventGateway
+	participants                 []Participant
+	restartFn                    RestartFunc
+	operationPlanner             OperationPlanner
+	operationCutover             func(context.Context) (context.Context, error)
+	managementApplyHook          ManagementApplyHook
+	routingActivateHooks         map[string]func(context.Context) error
+	routingActivateInstanceHooks map[string]RoutingActivateInstanceHook
+	clk                          clock.Clock
+	routingStagger               time.Duration
+	txID                         string
 
 	// Deadline overrides for testing.
 	verifyDeadlineOverride time.Duration
@@ -295,8 +309,27 @@ func (o *TxCoordinator) SetRoutingActivateHooks(hooks map[string]func(context.Co
 	o.routingActivateHooks = hooks
 }
 
+// SetRoutingActivateInstanceHooks installs per-owner activation hooks that
+// receive the bucket's network-instances list (nil for single-bucket/default
+// routers so routing-activate stays exact "{}").
+func (o *TxCoordinator) SetRoutingActivateInstanceHooks(hooks map[string]RoutingActivateInstanceHook) {
+	o.routingActivateInstanceHooks = hooks
+}
+
 func (o *TxCoordinator) hasRoutingActivateHook(name string) bool {
-	return len(o.routingActivateHooks) > 0 && o.routingActivateHooks[name] != nil
+	if len(o.routingActivateHooks) > 0 && o.routingActivateHooks[name] != nil {
+		return true
+	}
+	return len(o.routingActivateInstanceHooks) > 0 && o.routingActivateInstanceHooks[name] != nil
+}
+
+func (o *TxCoordinator) participantByName(name string) (Participant, bool) {
+	for _, p := range o.participants {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Participant{}, false
 }
 
 // SetClock injects the clock used for Phase 5b inter-protocol routing stagger.
@@ -635,7 +668,7 @@ func (o *TxCoordinator) runApply(ctx context.Context, diffs map[string][]DiffSec
 	for _, p := range o.participants {
 		if o.hasRoutingActivateHook(p.Name) {
 			o.recordApplyStart(p.Name, time.Now())
-			if err := o.routingActivateHooks[p.Name](ctx); err != nil {
+			if err := o.invokeRoutingActivateHook(ctx, p); err != nil {
 				o.recordApplyResult(p.Name, true, err.Error())
 				return err
 			}
@@ -705,6 +738,25 @@ func (o *TxCoordinator) runApply(ctx context.Context, diffs map[string][]DiffSec
 	return nil
 }
 
+func (o *TxCoordinator) invokeRoutingActivateHook(ctx context.Context, p Participant) error {
+	if hook := o.routingActivateInstanceHooks[p.Name]; hook != nil {
+		buckets := participantRoutingBuckets(p)
+		if len(buckets) > 1 {
+			for _, bucket := range buckets {
+				if err := hook(ctx, bucket.NetworkInstances); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		return hook(ctx, nil)
+	}
+	if hook := o.routingActivateHooks[p.Name]; hook != nil {
+		return hook(ctx)
+	}
+	return nil
+}
+
 // emitSectionApply publishes one participant's section apply event. The
 // orchestrator's own apply phase and the executor's coarse node both call it,
 // so a coarse node carries the payload the section apply carries: same
@@ -749,6 +801,16 @@ func (o *TxCoordinator) operationNodes(ops []ConfigOperation, diffs map[string][
 	nodes := make([]ConfigOperation, 0, len(ops)+len(uncovered))
 	nodes = append(nodes, ops...)
 	for _, name := range uncovered {
+		if o.hasRoutingActivateHook(name) {
+			if p, found := o.participantByName(name); found {
+				if buckets := participantRoutingBuckets(p); len(buckets) > 1 {
+					for _, bucket := range buckets {
+						nodes = append(nodes, SectionApplyBucketNode(name, bucket.Distance, bucket.NetworkInstances, nil))
+					}
+					continue
+				}
+			}
+		}
 		nodes = append(nodes, SectionApplyNode(name, nil))
 	}
 	return nodes
@@ -773,13 +835,16 @@ func (o *TxCoordinator) sectionDiffsFor(diffs map[string][]DiffSection) SectionD
 
 func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOperation, diffs map[string][]DiffSection) *TxResult {
 	priorities := RoutingPrioritiesFromParticipants(o.participants)
+	instancePriorities := InstanceRoutingPrioritiesFromParticipants(o.participants)
 	executor := NewOperationExecutor(o.gateway, o.txID)
 	executor.SetSectionDiffs(o.sectionDiffsFor(diffs))
 	executor.SetRoutingPriorities(priorities)
+	executor.SetInstanceRoutingPriorities(instancePriorities)
 	executor.SetClock(o.clk)
 	executor.SetRoutingStagger(o.routingStagger)
 	executor.SetManagementApplyHook(o.managementApplyHook)
 	executor.SetRoutingActivateHooks(o.routingActivateHooks)
+	executor.SetRoutingActivateInstanceHooks(o.routingActivateInstanceHooks)
 	o.mu.Lock()
 	o.applyBaseDeadline = o.computeBaseApplyDeadline()
 	o.applyDeadline = o.computeApplyDeadline()
@@ -870,9 +935,10 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOpe
 // HasRoutingPriority reports whether p is a routing protocol participant
 // ordered in Phase 5b. Setting IsRouting allows administrative distance 0 to
 // be distinguished from a zero-value non-routing Participant{}, while a
-// positive RoutingPriority also marks p as routing.
+// positive RoutingPriority or non-empty InstanceRoutingPriorities also marks p
+// as routing.
 func (p Participant) HasRoutingPriority() bool {
-	return p.IsRouting || p.RoutingPriority > 0
+	return p.IsRouting || p.RoutingPriority > 0 || len(p.InstanceRoutingPriorities) > 0
 }
 
 // OwnedDiffs returns the effective sections for one of this participant's

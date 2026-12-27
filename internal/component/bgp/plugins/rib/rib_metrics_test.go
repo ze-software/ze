@@ -49,23 +49,23 @@ func TestSetMetricsRegistry(t *testing.T) {
 	m := metricsPtr.Load()
 	require.NotNil(t, m, "metricsPtr should be set")
 
-	// Set global totals and verify they appear in scrape output
-	m.routesIn.Set(42)
-	m.routesOut.Set(7)
+	// Set per-instance totals and verify they appear in scrape output.
+	m.routesIn.With("default").Set(42)
+	m.routesOut.With("default").Set(7)
 
-	// Set per-peer values
-	m.routesInVec.With("10.0.0.1").Set(30)
-	m.routesInVec.With("10.0.0.2").Set(12)
-	m.routesOutVec.With("10.0.0.1").Set(5)
-	m.routesOutVec.With("10.0.0.2").Set(2)
+	// Set per-peer values.
+	m.routesInVec.With("10.0.0.1", "default").Set(30)
+	m.routesInVec.With("10.0.0.2", "default").Set(12)
+	m.routesOutVec.With("10.0.0.1", "default").Set(5)
+	m.routesOutVec.With("10.0.0.2", "default").Set(2)
 
 	body := scrapeRIBMetrics(t, reg)
-	assert.Contains(t, body, "ze_rib_routes_in_total 42")
-	assert.Contains(t, body, "ze_rib_routes_out_total 7")
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.1"} 30`)
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.2"} 12`)
-	assert.Contains(t, body, `ze_rib_routes_out{peer="10.0.0.1"} 5`)
-	assert.Contains(t, body, `ze_rib_routes_out{peer="10.0.0.2"} 2`)
+	assert.Contains(t, body, `ze_rib_routes_in_total{network_instance="default"} 42`)
+	assert.Contains(t, body, `ze_rib_routes_out_total{network_instance="default"} 7`)
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.1"} 30`)
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.2"} 12`)
+	assert.Contains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.1"} 5`)
+	assert.Contains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.2"} 2`)
 }
 
 // TestUpdateMetrics verifies route count gauges are populated from RIB state.
@@ -102,12 +102,12 @@ func TestUpdateMetrics(t *testing.T) {
 	r.updateMetrics()
 
 	body := scrapeRIBMetrics(t, reg)
-	// Global totals
-	assert.Contains(t, body, "ze_rib_routes_in_total 2")
-	assert.Contains(t, body, "ze_rib_routes_out_total 3")
-	// Per-peer labels
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.1"} 2`)
-	assert.Contains(t, body, `ze_rib_routes_out{peer="10.0.0.2"} 3`)
+	// Per-instance totals.
+	assert.Contains(t, body, `ze_rib_routes_in_total{network_instance="default"} 2`)
+	assert.Contains(t, body, `ze_rib_routes_out_total{network_instance="default"} 3`)
+	// Per-peer labels.
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.1"} 2`)
+	assert.Contains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.2"} 3`)
 }
 
 // TestUpdateMetricsNilRegistry verifies updateMetrics is a no-op without metrics.
@@ -139,8 +139,8 @@ func TestUpdateMetricsEmpty(t *testing.T) {
 	r.updateMetrics()
 
 	body := scrapeRIBMetrics(t, reg)
-	assert.Contains(t, body, "ze_rib_routes_in_total 0")
-	assert.Contains(t, body, "ze_rib_routes_out_total 0")
+	assert.Contains(t, body, `ze_rib_routes_in_total{network_instance="default"} 0`)
+	assert.Contains(t, body, `ze_rib_routes_out_total{network_instance="default"} 0`)
 }
 
 // TestUpdateMetricsMultiplePeers verifies counts aggregate across peers.
@@ -185,14 +185,14 @@ func TestUpdateMetricsMultiplePeers(t *testing.T) {
 	r.updateMetrics()
 
 	body := scrapeRIBMetrics(t, reg)
-	// Global totals: 1 + 2 = 3 routes in, 1 + 2 = 3 routes out
-	assert.Contains(t, body, "ze_rib_routes_in_total 3")
-	assert.Contains(t, body, "ze_rib_routes_out_total 3")
-	// Per-peer labels
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.1"} 1`)
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.2"} 2`)
-	assert.Contains(t, body, `ze_rib_routes_out{peer="10.0.0.1"} 1`)
-	assert.Contains(t, body, `ze_rib_routes_out{peer="10.0.0.2"} 2`)
+	// Per-instance totals: 1 + 2 = 3 routes in, 1 + 2 = 3 routes out.
+	assert.Contains(t, body, `ze_rib_routes_in_total{network_instance="default"} 3`)
+	assert.Contains(t, body, `ze_rib_routes_out_total{network_instance="default"} 3`)
+	// Per-peer labels.
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.2"} 2`)
+	assert.Contains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.2"} 2`)
 }
 
 // TestUpdateMetricsStalePeerCleanup verifies that per-peer labels are deleted
@@ -230,9 +230,9 @@ func TestUpdateMetricsStalePeerCleanup(t *testing.T) {
 	r.updateMetrics()
 
 	body := scrapeRIBMetrics(t, reg)
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.1"} 1`)
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.2"} 1`)
-	assert.Contains(t, body, `ze_rib_routes_out{peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.2"} 1`)
+	assert.Contains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.1"} 1`)
 
 	// Cycle 2: remove peer 10.0.0.2 from ribInPool and 10.0.0.1 from ribOut
 	delete(r.bgpPeers, 2)
@@ -242,8 +242,8 @@ func TestUpdateMetricsStalePeerCleanup(t *testing.T) {
 
 	body = scrapeRIBMetrics(t, reg)
 	// Remaining peer still present
-	assert.Contains(t, body, `ze_rib_routes_in{peer="10.0.0.1"} 1`)
+	assert.Contains(t, body, `ze_rib_routes_in{network_instance="default",peer="10.0.0.1"} 1`)
 	// Removed peers' labels must be gone from scrape output
 	assert.NotContains(t, body, `peer="10.0.0.2"`)
-	assert.NotContains(t, body, `ze_rib_routes_out{peer="10.0.0.1"}`)
+	assert.NotContains(t, body, `ze_rib_routes_out{network_instance="default",peer="10.0.0.1"}`)
 }

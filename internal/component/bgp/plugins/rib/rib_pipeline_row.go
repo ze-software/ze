@@ -68,6 +68,10 @@ func showRow(item RouteItem) map[string]any {
 		panic("BUG: selectionState outside its set")
 	}
 	attrs := routeRowAttributes(item)
+	tableName := item.tableName
+	if tableName == "" {
+		tableName = rowTableDefault
+	}
 	row := map[string]any{
 		rowKeyPrefix:       item.Prefix,
 		rowKeyFamily:       item.Family,
@@ -78,7 +82,7 @@ func showRow(item RouteItem) map[string]any {
 		rowKeyDistance:     nil,
 		rowKeyMetric:       nil,
 		rowKeyAge:          nil,
-		rowKeyTable:        rowTableDefault,
+		rowKeyTable:        tableName,
 		rowKeyRouteType:    nil,
 		rowKeyHidden:       false,
 		rowKeyHiddenReason: nil,

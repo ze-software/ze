@@ -330,9 +330,9 @@ const cmdClearPeer = "clear bgp peer"
 
 func run(ctx context.Context, p *sdk.Plugin, peer string) {
 	_, _ = p.RouteInstall(ctx, nil)
-	_, _ = p.RouteMetrics(ctx, nil)
+	_, _ = p.RouteMetrics(ctx, rpc.DefaultRouteTableID, nil)
 	_, _, _, _ = p.ResolveDNS(ctx, "example.com", 1)
-	_ = p.InjectWireRoute("bmp", peer, nil)
+	_ = p.InjectWireRoute(rpc.DefaultRouteTableID, "bmp", peer, nil)
 	_, _ = p.BatchValidate(ctx, nil)
 	_, _, _ = p.UpdateRoute(ctx, peer, "update text")
 	_, _, _ = p.UpdateRouteRequest(ctx, rpc.UpdateRouteInput{PeerMarker: "borr", MarkerFamily: "ipv4/unicast"})

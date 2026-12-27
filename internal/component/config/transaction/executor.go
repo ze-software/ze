@@ -45,16 +45,18 @@ type SectionDiffs func(name string) ([]DiffSection, bool)
 
 // OperationExecutor applies sorted operations through config operation events.
 type OperationExecutor struct {
-	gateway              EventGateway
-	txID                 string
-	deadlineMS           int64
-	rollbackBudget       time.Duration
-	sectionDiffs         SectionDiffs
-	clk                  clock.Clock
-	routingStagger       time.Duration
-	routingPriorities    RoutingPriorities
-	managementApplyHook  ManagementApplyHook
-	routingActivateHooks map[string]func(context.Context) error
+	gateway                      EventGateway
+	txID                         string
+	deadlineMS                   int64
+	rollbackBudget               time.Duration
+	sectionDiffs                 SectionDiffs
+	clk                          clock.Clock
+	routingStagger               time.Duration
+	routingPriorities            RoutingPriorities
+	instanceRoutingPriorities    InstanceRoutingPriorities
+	managementApplyHook          ManagementApplyHook
+	routingActivateHooks         map[string]func(context.Context) error
+	routingActivateInstanceHooks map[string]RoutingActivateInstanceHook
 	// The coordinator restores dependent sections after infrastructure undo.
 	afterRollback func(context.Context, error) error
 	// mgmtApplied, mgmtBoundary, and mgmtUndo track management state applied
@@ -131,9 +133,16 @@ func (e *OperationExecutor) SetRoutingStagger(d time.Duration) {
 
 // SetRoutingPriorities configures the routing protocol owners belonging to
 // Phase 5b so Execute applies inter-protocol stagger only between distinct
-// routing owners in Zone 3.
+// (owner, distance) routing buckets in Zone 3.
 func (e *OperationExecutor) SetRoutingPriorities(priorities RoutingPriorities) {
 	e.routingPriorities = priorities
+}
+
+// SetInstanceRoutingPriorities configures per-instance RIB administrative
+// distances for multi-VRF routing owners so Execute spaces distinct
+// (owner, distance) buckets by routingStagger with zero intra-bucket stagger.
+func (e *OperationExecutor) SetInstanceRoutingPriorities(priorities InstanceRoutingPriorities) {
+	e.instanceRoutingPriorities = priorities
 }
 
 // SetManagementApplyHook installs the hook invoked at the Zone 2 -> Zone 3
@@ -147,6 +156,13 @@ func (e *OperationExecutor) SetManagementApplyHook(fn ManagementApplyHook) {
 // inside Phase 5b under the same continuous stagger as running routing plugins.
 func (e *OperationExecutor) SetRoutingActivateHooks(hooks map[string]func(context.Context) error) {
 	e.routingActivateHooks = hooks
+}
+
+// SetRoutingActivateInstanceHooks installs per-owner activation hooks that
+// receive the bucket's network-instances list (nil for single-bucket/default
+// routers so routing-activate stays exact "{}").
+func (e *OperationExecutor) SetRoutingActivateInstanceHooks(hooks map[string]RoutingActivateInstanceHook) {
+	e.routingActivateInstanceHooks = hooks
 }
 
 // ManagementUndo returns the undo closure returned by ManagementApplyHook when
@@ -163,15 +179,12 @@ func (e *OperationExecutor) clock() clock.Clock {
 	return e.clk
 }
 
-func (e *OperationExecutor) isRoutingOwner(owner string) bool {
-	if len(e.routingPriorities) == 0 {
-		return false
+func (e *OperationExecutor) routingBucketFor(op *ConfigOperation) (RoutingBucket, bool) {
+	resolver := routingPriorityResolver{
+		owners:    e.routingPriorities,
+		instances: e.instanceRoutingPriorities,
 	}
-	if owner == "" {
-		return false
-	}
-	_, ok := e.routingPriorities[owner]
-	return ok
+	return resolver.bucketFor(op)
 }
 
 func (e *OperationExecutor) runManagementApplyHook(ctx context.Context) error {
@@ -311,7 +324,8 @@ func (e *OperationExecutor) Execute(ctx context.Context, ops []ConfigOperation) 
 	clk := e.clock()
 	stagger := e.routingStagger
 	mgmtRan := false
-	var lastRoutingOwner string
+	var hasLastRoutingBucket bool
+	var lastRoutingBucket RoutingBucket
 	var lastRoutingStart time.Time
 
 	executed := make([]ConfigOperation, 0, len(ops))
@@ -326,19 +340,37 @@ func (e *OperationExecutor) Execute(ctx context.Context, ops []ConfigOperation) 
 			}
 		}
 		op := &ops[i]
-		if i >= e.mgmtBoundary && e.isRoutingOwner(op.Owner) && lastRoutingOwner != op.Owner {
-			if lastRoutingOwner != "" && stagger > 0 {
-				wait := min(stagger-clk.Now().Sub(lastRoutingStart), stagger)
-				if err := waitRoutingStagger(ctx, clk, wait); err != nil {
+		if i >= e.mgmtBoundary {
+			if bucket, isRouting := e.routingBucketFor(op); isRouting && (!hasLastRoutingBucket || lastRoutingBucket != bucket) {
+				if hasLastRoutingBucket && stagger > 0 {
+					wait := min(stagger-clk.Now().Sub(lastRoutingStart), stagger)
+					if err := waitRoutingStagger(ctx, clk, wait); err != nil {
+						e.failedOwner = op.Owner
+						e.failedErr = err.Error()
+						return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
+					}
+				}
+				hasLastRoutingBucket = true
+				lastRoutingBucket = bucket
+				lastRoutingStart = clk.Now()
+			}
+		}
+		if IsSectionApply(op) {
+			if hook := e.routingActivateInstanceHooks[op.Owner]; hook != nil {
+				instances, decodeErr := sectionApplyNetworkInstances(op)
+				if decodeErr != nil {
+					e.failedOwner = op.Owner
+					e.failedErr = decodeErr.Error()
+					return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, decodeErr)
+				}
+				if err := hook(ctx, instances); err != nil {
 					e.failedOwner = op.Owner
 					e.failedErr = err.Error()
 					return e.rollbackApplied(ctx, executed, rollbackOKCh, rollbackFailedCh, rollbackFilter, err)
 				}
+				executed = append(executed, *op)
+				continue
 			}
-			lastRoutingOwner = op.Owner
-			lastRoutingStart = clk.Now()
-		}
-		if IsSectionApply(op) {
 			if hook := e.routingActivateHooks[op.Owner]; hook != nil {
 				if err := hook(ctx); err != nil {
 					e.failedOwner = op.Owner
@@ -774,15 +806,17 @@ func waitSectionApplyAck(ctx context.Context, name string, okCh, failedCh <-chan
 }
 
 type settlementWaiter struct {
-	readiness ConfigOperationReadiness
-	timeout   time.Duration
-	done      chan struct{}
-	unsub     func()
+	readiness       ConfigOperationReadiness
+	networkInstance string
+	timeout         time.Duration
+	done            chan struct{}
+	unsub           func()
 }
 
 func (e *OperationExecutor) armSettlementWaiters(op *ConfigOperation) []*settlementWaiter {
 	rules := SettlementRulesFor(op)
 	waiters := make([]*settlementWaiter, 0, len(rules))
+	expectedInstance := normalizeNetworkInstance(op.NetworkInstance)
 	for _, rule := range rules {
 		readiness := rule.Readiness
 		if readiness.Resource == "" {
@@ -792,12 +826,13 @@ func (e *OperationExecutor) armSettlementWaiters(op *ConfigOperation) []*settlem
 			continue
 		}
 		waiter := &settlementWaiter{
-			readiness: readiness,
-			timeout:   rule.Timeout,
-			done:      make(chan struct{}, 1),
+			readiness:       readiness,
+			networkInstance: expectedInstance,
+			timeout:         rule.Timeout,
+			done:            make(chan struct{}, 1),
 		}
 		waiter.unsub = e.gateway.SubscribeEvent(readiness.Namespace, readiness.EventType, func(payload any) {
-			if !payloadMatches(readiness, payload) {
+			if !payloadMatchesInInstance(readiness, expectedInstance, payload) {
 				return
 			}
 			select {
@@ -847,6 +882,9 @@ func waitOneSettlement(ctx context.Context, opID string, waiter *settlementWaite
 	case <-waiter.done:
 		return nil
 	case <-timer.C:
+		if waiter.networkInstance != "" {
+			return fmt.Errorf("operation %s settlement timeout waiting for %s/%s %s in network instance %s after %v", opID, waiter.readiness.Namespace, waiter.readiness.EventType, waiter.readiness.Resource, waiter.networkInstance, waiter.timeout)
+		}
 		return fmt.Errorf("operation %s settlement timeout waiting for %s/%s %s after %v", opID, waiter.readiness.Namespace, waiter.readiness.EventType, waiter.readiness.Resource, waiter.timeout)
 	case <-ctx.Done():
 		return ctx.Err()
@@ -861,6 +899,17 @@ func unsubWaiters(waiters []*settlementWaiter) {
 	}
 }
 
+func payloadMatchesInInstance(readiness ConfigOperationReadiness, expectedInstance string, payload any) bool {
+	instance, ok := payloadNetworkInstance(payload)
+	if !ok {
+		return false
+	}
+	if instance != normalizeNetworkInstance(expectedInstance) {
+		return false
+	}
+	return payloadMatches(readiness, payload)
+}
+
 func payloadMatches(readiness ConfigOperationReadiness, payload any) bool {
 	if readiness.Resource == "" {
 		return true
@@ -872,6 +921,41 @@ func payloadMatches(readiness ConfigOperationReadiness, payload any) bool {
 		}
 	}
 	return false
+}
+
+func payloadNetworkInstance(payload any) (string, bool) {
+	switch v := payload.(type) {
+	case string:
+		return payloadStringNetworkInstance(v)
+	case []byte:
+		return payloadStringNetworkInstance(string(v))
+	case json.RawMessage:
+		return payloadStringNetworkInstance(string(v))
+	case map[string]any:
+		return payloadMapNetworkInstance(v), true
+	default:
+		return "", false
+	}
+}
+
+func payloadStringNetworkInstance(value string) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", true
+	}
+	if trimmed[0] != '{' {
+		return "", true
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return "", false
+	}
+	return payloadMapNetworkInstance(obj), true
+}
+
+func payloadMapNetworkInstance(obj map[string]any) string {
+	value, _ := obj["network-instance"].(string)
+	return normalizeNetworkInstance(value)
 }
 
 func payloadValues(payload any) []string {
@@ -891,7 +975,10 @@ func payloadValues(payload any) []string {
 
 func payloadStringValues(value string) []string {
 	trimmed := strings.TrimSpace(value)
-	if trimmed == "" || trimmed[0] != '{' {
+	if trimmed == "" {
+		return []string{value}
+	}
+	if trimmed[0] != '{' {
 		return []string{value}
 	}
 	var obj map[string]any

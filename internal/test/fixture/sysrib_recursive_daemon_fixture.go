@@ -180,7 +180,7 @@ func sysribRecursiveResolved(ctx context.Context, p *sdk.Plugin, capture *sysrib
 
 func sysribRecursiveMetrics(ctx context.Context, p *sdk.Plugin, resolved bool, cost4, cost6 uint64) (uint64, error) {
 	addresses := []string{"10.242.1.5", sysribRecursiveHop6, sysribRecursiveGateway4}
-	out, err := p.RouteMetrics(ctx, addresses)
+	out, err := p.RouteMetrics(ctx, rpc.DefaultRouteTableID, addresses)
 	if err != nil {
 		return 0, err
 	}

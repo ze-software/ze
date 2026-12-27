@@ -94,7 +94,7 @@ func (r *RIBManager) reselectAIGPRoutes() {
 	for _, key := range keys {
 		change, changed := r.electRoute(key.fam, key.nlriBytes, key.addPath, false, nil, pass)
 		if changed {
-			publishBestChanges([]bestChangeEntry{change}, key.fam)
+			r.publishBestChanges([]bestChangeEntry{change}, key.fam)
 		}
 	}
 }

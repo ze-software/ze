@@ -5,6 +5,7 @@
 package sdk
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,6 +138,11 @@ type AllPluginsReadyHandler func() error
 // RoutingActivateHandler activates a routing protocol plugin when the engine
 // delivers ze-plugin-callback:routing-activate in ascending rib/distance order.
 type RoutingActivateHandler func(ctx context.Context) error
+
+// RoutingActivateInputHandler activates a routing protocol plugin with the
+// decoded RoutingActivateInput (including optional NetworkInstances bucket)
+// when the engine delivers ze-plugin-callback:routing-activate.
+type RoutingActivateInputHandler func(ctx context.Context, input rpc.RoutingActivateInput) error
 
 // initCallbackDefaults registers default handlers for callbacks that have
 // graceful no-handler behavior (accept/no-op). Called from constructors.
@@ -1198,6 +1204,21 @@ func (p *Plugin) OnAllPluginsReady(fn AllPluginsReadyHandler) {
 // Returning an error propagates an RPC error response to the engine so startup
 // or reload refuses cleanly.
 func (p *Plugin) OnRoutingActivate(fn func(context.Context) error) {
+	if fn == nil {
+		p.OnRoutingActivateInput(nil)
+		return
+	}
+	p.OnRoutingActivateInput(func(ctx context.Context, _ rpc.RoutingActivateInput) error {
+		return fn(ctx)
+	})
+}
+
+// OnRoutingActivateInput sets the VRF-aware handler invoked when the engine
+// activates this routing protocol plugin via ze-plugin-callback:routing-activate,
+// receiving optional NetworkInstances from RoutingActivateInput (empty means
+// default or all configured instances). Registering a non-nil handler
+// automatically sets DeferRoutingActivate in Stage 1 declare-registration.
+func (p *Plugin) OnRoutingActivateInput(fn RoutingActivateInputHandler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.onRoutingActivate = fn
@@ -1205,7 +1226,13 @@ func (p *Plugin) OnRoutingActivate(fn func(context.Context) error) {
 		delete(p.callbacks, rpc.MethodRoutingActivate)
 		return
 	}
-	p.callbacks[rpc.MethodRoutingActivate] = func(json.RawMessage) (json.RawMessage, error) {
+	p.callbacks[rpc.MethodRoutingActivate] = func(params json.RawMessage) (json.RawMessage, error) {
+		var input rpc.RoutingActivateInput
+		if len(bytes.TrimSpace(params)) > 0 {
+			if err := json.Unmarshal(params, &input); err != nil {
+				return nil, fmt.Errorf("unmarshal routing-activate: %w", err)
+			}
+		}
 		p.mu.Lock()
 		handler := p.onRoutingActivate
 		ctx := p.runCtx
@@ -1216,7 +1243,7 @@ func (p *Plugin) OnRoutingActivate(fn func(context.Context) error) {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		return nil, handler(ctx)
+		return nil, handler(ctx, input)
 	}
 }
 

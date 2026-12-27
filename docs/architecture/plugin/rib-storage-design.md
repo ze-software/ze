@@ -44,8 +44,25 @@ tracking is keyed per network instance (`NoteSelectionDeferredInInstance`,
 In `ze-rib.yang`, the existing `grouping rib-settings` is reused to augment
 `/network/instance/*/bgp` (and its `group`, `peer`, and `group/peer` scopes)
 alongside top-level `/bgp:bgp`, while the read-only `config false` `container
-rib` placeholder remains under top-level `/bgp:bgp` only. Multi-VRF live
-tables inside `bgp-rib` land in `4e-2+`.
+rib` placeholder remains under top-level `/bgp:bgp` only.
+
+Inside `bgp-rib`, a single process hosts all configured network instances
+(Option B2). `ribPlugin` holds `ribs map[string]*RIBManager` keyed by canonical
+instance (`""` for `default` on table `254`, `<vrf>` for named instances on
+tables `1000..1999`) alongside `tableToInstance map[uint32]string`. All
+instances share **one** `attrpool` shard set, **one** `runCompaction` scheduler
+(walking every active `RIBManager` on each compaction tick), and **one**
+metrics loop. Each `RIBManager` wires directly to
+`locrib.DefaultTables().Table(tableID)` in-process or
+`routeinstall.NewForTable(tableID)` when forked, passes its `tableID` on every
+`route-metrics` call, stamps its `NetworkInstance` on all outgoing SDK/event
+calls, and publishes per-instance Prometheus metrics with label
+`network_instance` (`"default"` or `<vrf>`). Per-table `inject-wire-route`
+dispatches through `tableToInstance[tableID]` and refuses unconfigured tables
+with an operator error naming `table-id`. Removing a named instance's `bgp`
+section tears down only that instance's `RIBManager` (withdrawing its installed
+Loc-RIB/forked routes and deleting its gauges) while leaving `default` and all
+other VRFs untouched.
 <!-- source: internal/core/bgp/ribevents/ribevents.go -- BestChangeBatch, NoteSelectionDeferredInInstance, ClearSelectionDeferredInInstance, ActiveSelectionDeferralInInstance -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReplayPage -->
 <!-- source: internal/core/bgp/ribevents/replay_sources.go -- ReplaySource -->
@@ -53,6 +70,10 @@ tables inside `bgp-rib` land in `4e-2+`.
 <!-- source: internal/core/bgp/ribevents/recovery.go -- RecoveryRequest, AppendRecoveryArgs, ParseRecoveryArgs -->
 <!-- source: internal/core/bgp/ribevents/flowspec.go -- FlowSpecChange -->
 <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- grouping rib-settings -->
+<!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- ribPlugin, installConfig, startWorkers, handleInjectWireRouteForTable, teardownInstance -->
+<!-- source: internal/component/bgp/plugins/rib/config_tx.go -- ribPluginConfig, parseRIBPluginConfigSections, parseInstanceRIBSection -->
+<!-- source: internal/component/bgp/plugins/rib/rib_inject.go -- handleInjectWireRouteForTable -->
+<!-- test: internal/component/bgp/plugins/rib/vrf_rib_test.go -- TestSingleProcessBGPRIBIsolatesVRFs -->
 
 ### JSON received-route reconciliation
 

@@ -162,31 +162,41 @@ func ifacePlaceOperation() tx.ConfigOperation {
 	}
 }
 
-// addAddressOperation adds cidr to a device of the layout. In a named instance it produces
-// nothing: a program that binds the same address in the default instance does not wait for
-// this one.
+// addAddressOperation adds cidr to a device of the layout. In a named instance
+// it produces the address tagged with that instance so disturbed-address
+// ordering and consumers in that VRF wait for it without affecting the default
+// instance or any other VRF.
 func (l *instanceLayout) addAddressOperation(device, cidr string) tx.ConfigOperation {
 	op := ifaceAddressOperation(operationAddAddress, device, cidr)
 	if l.inDefault(device) {
 		return op
 	}
-	op.Type, op.Produces = operationAddInstanceAddress, nil
+	instance := l.places[device].Instance
+	op.Type = operationAddInstanceAddress
+	op.Target.NetworkInstance = instance
+	op.Produces = []tx.ResourceRef{{Kind: tx.ResourceAddress, Address: cidr, NetworkInstance: instance}}
 	return op
 }
 
-// removeAddressOperation takes cidr from a device of the layout. In a named instance it
-// produces nothing, so it disturbs nobody. The exception is an address that this commit
-// also brings to the default instance: arriving holds those by their IP address, and a
-// program there has to bind it again.
+// removeAddressOperation takes cidr from a device of the layout. In a named
+// instance it produces the address tagged with that instance so binders in that
+// VRF stop before it leaves and start after it returns, while leaving default
+// and other VRFs untouched. When arriving holds the IP (the commit also brings
+// that address to the default instance), it also declares the default-instance
+// address so a default-instance binder (such as an auto-source peer) rebinds.
 func (l *instanceLayout) removeAddressOperation(device, cidr string, arriving map[string]bool) tx.ConfigOperation {
 	op := ifaceAddressOperation(operationRemoveAddress, device, cidr)
 	if l.inDefault(device) {
 		return op
 	}
+	instance := l.places[device].Instance
 	op.Type = operationRemoveInstanceAddress
-	if !arriving[addressIP(cidr)] {
-		op.Produces = nil
+	op.Target.NetworkInstance = instance
+	produces := []tx.ResourceRef{{Kind: tx.ResourceAddress, Address: cidr, NetworkInstance: instance}}
+	if arriving[addressIP(cidr)] {
+		produces = append(produces, tx.ResourceRef{Kind: tx.ResourceAddress, Address: cidr})
 	}
+	op.Produces = produces
 	return op
 }
 
@@ -204,8 +214,9 @@ func returnAddressOperations(released *adoption, now heldInterfaces, wanted map[
 			}
 			op := ifaceAddressOperation(operationReturnAddress, device, cidr)
 			op.ID = textbuf.Join([]string{componentNameInterface, "return", operationIDAddress, sanitizeOperationID(device), sanitizeOperationID(cidr)}, "-")
-			if now.instanceOf(device) != "" {
-				op.Produces = nil // As for add-instance-address.
+			if instance := now.instanceOf(device); instance != "" {
+				op.Target.NetworkInstance = instance
+				op.Produces = []tx.ResourceRef{{Kind: tx.ResourceAddress, Address: cidr, NetworkInstance: instance}}
 			}
 			ops = append(ops, op)
 		}

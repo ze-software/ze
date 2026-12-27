@@ -97,12 +97,12 @@ func registerSourceCommands() {
 // one's node carries its summary.
 func sourceCommandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdRIBSourceRetainRoutes, Shape: shapeMap},
-		{Name: cmdRIBSourceReleaseRoutes, Shape: shapeMap},
-		{Name: cmdRIBSourceMarkStale, Shape: shapeMap},
-		{Name: cmdRIBSourcePurgeStale, Shape: shapeMap},
-		{Name: cmdRIBSourceAttachCommunity, Shape: shapeMap},
-		{Name: cmdRIBSourceDeleteWithCommunity, Shape: shapeMap},
+		{Name: cmdRIBSourceRetainRoutes, Shape: shapeMap, Instance: true},
+		{Name: cmdRIBSourceReleaseRoutes, Shape: shapeMap, Instance: true},
+		{Name: cmdRIBSourceMarkStale, Shape: shapeMap, Instance: true},
+		{Name: cmdRIBSourcePurgeStale, Shape: shapeMap, Instance: true},
+		{Name: cmdRIBSourceAttachCommunity, Shape: shapeMap, Instance: true},
+		{Name: cmdRIBSourceDeleteWithCommunity, Shape: shapeMap, Instance: true},
 	}
 }
 

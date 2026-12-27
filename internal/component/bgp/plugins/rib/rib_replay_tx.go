@@ -241,7 +241,14 @@ func (r *RIBManager) defaultReplaySend() replaySendFunc {
 	if r.plugin == nil {
 		return nil
 	}
-	return r.plugin.UpdateRouteRequestResult
+	return r.sendUpdateRouteRequestResult
+}
+
+func (r *RIBManager) sendUpdateRouteRequestResult(ctx context.Context, input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+	if input.NetworkInstance == "" {
+		input.NetworkInstance = r.networkInstance
+	}
+	return r.plugin.UpdateRouteRequestResult(ctx, input)
 }
 
 func (r *RIBManager) replayTrackerLocked(dest replayDestSession) *replaySessionTracker {

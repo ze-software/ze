@@ -67,7 +67,12 @@ func (b *sdkEventBus) emitFrames(frameTimeout time.Duration, namespace, eventTyp
 	if err != nil {
 		return 0, fmt.Errorf("encode %s/%s: %w", namespace, eventType, err)
 	}
-	input := rpc.EmitEventInput{Namespace: namespace, EventType: eventType, Event: event}
+	input := rpc.EmitEventInput{
+		NetworkInstance: sdkEventNetworkInstance(payload),
+		Namespace:       namespace,
+		EventType:       eventType,
+		Event:           event,
+	}
 	entries := sdkEventEntries(payload)
 	if entries < 2 {
 		// Unknown shapes and indivisible values keep the actual writer's
@@ -116,11 +121,39 @@ func (b *sdkEventBus) emitFrames(frameTimeout time.Duration, namespace, eventTyp
 func (b *sdkEventBus) emitSDKEvent(frameTimeout time.Duration, input *rpc.EmitEventInput) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), frameTimeout)
 	defer cancel()
-	delivered, err := b.plugin.EmitEvent(ctx, input.Namespace, input.EventType, "", "", input.Event)
+	delivered, err := b.plugin.EmitEventInInstance(ctx, input.NetworkInstance, input.Namespace, input.EventType, "", "", input.Event)
 	if err != nil {
 		return delivered, fmt.Errorf("emit %s/%s: %w", input.Namespace, input.EventType, err)
 	}
 	return delivered, nil
+}
+
+// sdkEventNetworkInstance extracts the optional network-instance label from
+// domain ribevents payloads emitted across the forked SDK bus.
+func sdkEventNetworkInstance(payload any) string {
+	switch ev := payload.(type) {
+	case *ribevents.BestChangeBatch:
+		if ev != nil {
+			return ev.NetworkInstance
+		}
+	case *ribevents.FlowSpecChange:
+		if ev != nil {
+			return ev.NetworkInstance
+		}
+	case *ribevents.SelectionDeferredEvent:
+		if ev != nil {
+			return ev.NetworkInstance
+		}
+	case *ribevents.SelectionCompleteEvent:
+		if ev != nil {
+			return ev.NetworkInstance
+		}
+	case []ribevents.ValidationRoute:
+		if len(ev) > 0 {
+			return ev[0].NetworkInstance
+		}
+	}
+	return ""
 }
 
 // sdkEventEntries names only this producer's existing batch shapes. Arbitrary

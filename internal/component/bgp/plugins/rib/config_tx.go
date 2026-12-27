@@ -9,6 +9,10 @@
 package rib
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
 	"net/netip"
 	"reflect"
 	"sync/atomic"
@@ -18,6 +22,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -39,10 +45,37 @@ type ribConfig struct {
 	inspectionPolicy  *policy.Registry
 }
 
+// instanceRIBConfig holds the parsed RIB settings and routing table ID for one
+// named network instance (`network/instance/<name>/bgp`).
+type instanceRIBConfig struct {
+	instance string
+	tableID  uint32
+	cfg      ribConfig
+}
+
+// ribPluginConfig holds the complete parsed configuration of the single-process
+// multi-VRF bgp-rib plugin across the default instance and every configured
+// named network instance.
+type ribPluginConfig struct {
+	distances        map[string]uint8
+	inspectionPolicy *policy.Registry
+	defaultCfg       ribConfig
+	instances        map[string]instanceRIBConfig
+}
+
 // unconfiguredRIB is what the rib runs before any config: one best path, no
 // relaxed AS_PATH, no blackhole honoring, asplain.
 func unconfiguredRIB() ribConfig {
 	return ribConfig{maximumPaths: defaultMultipathPaths, notation: asn.NotationPlain, redirect: flowSpecRedirectConfig{base: true}, distances: originDefaultDistances()}
+}
+
+// unconfiguredPluginRIB is what the single-process bgp-rib plugin runs before
+// any config: unconfigured default RIB and no named network instances.
+func unconfiguredPluginRIB() ribPluginConfig {
+	return ribPluginConfig{
+		distances:  originDefaultDistances(),
+		defaultCfg: unconfiguredRIB(),
+	}
 }
 
 // newConfigTx returns the rib's config transaction: Stage 2 installs at once,
@@ -87,10 +120,250 @@ func parseRIBConfig(sections []sdk.ConfigSection) (ribConfig, bool, error) {
 
 // verifyRIBConfig runs the side-effect-free RIB parser for offline config
 // validation (`ze config validate`) and commit verification so offline and
-// daemon reload verdicts agree on every RIB-owned BGP setting.
+// daemon reload verdicts agree on every RIB-owned BGP setting across both the
+// default instance and every named network instance.
 func verifyRIBConfig(sections []sdk.ConfigSection) error {
-	_, _, err := parseRIBConfig(sections)
+	_, _, err := parseRIBPluginConfig(sections)
 	return err
+}
+
+// parseRIBPluginConfig parses the initial multi-VRF config delivery for the
+// single-process bgp-rib plugin.
+func parseRIBPluginConfig(sections []sdk.ConfigSection) (ribPluginConfig, bool, error) {
+	return parseRIBPluginConfigSections(unconfiguredPluginRIB(), sections)
+}
+
+// parseRIBPluginConfigSections applies each delivered root (`rib`, `policy`,
+// `bgp`, `network/instance/*/bgp`) to base without mutating base.
+// Omitted roots keep their installed settings; an empty delivered root resets
+// or removes its settings.
+func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSection) (ribPluginConfig, bool, error) {
+	next := base
+	if base.instances != nil {
+		next.instances = make(map[string]instanceRIBConfig, len(base.instances))
+		maps.Copy(next.instances, base.instances)
+	}
+
+	distances, readDistances, distanceError := parseOriginPreferences(sections)
+	if distanceError != nil {
+		return ribPluginConfig{}, false, distanceError
+	}
+	if readDistances {
+		next.distances = distances
+		next.defaultCfg.distances = distances
+	}
+
+	readPolicy := false
+	for _, section := range sections {
+		if section.Root != policy.RootName {
+			continue
+		}
+		definitions, err := policy.RegistryFromSection(section)
+		if err != nil {
+			return ribPluginConfig{}, false, err
+		}
+		next.inspectionPolicy = definitions
+		next.defaultCfg.inspectionPolicy = definitions
+		readPolicy = true
+	}
+	groups := policyLookupFromRegistry(next.inspectionPolicy)
+
+	readDefaultBGP := false
+	hasInstanceBGP := false
+	for _, section := range sections {
+		switch section.Root {
+		case configRootBGP:
+			readDefaultBGP = true
+			bgpCfg, ok := configjson.ParseBGPSubtree(section.Data)
+			if !ok {
+				return ribPluginConfig{}, false, errRibInvalidBgpConfigJson
+			}
+			parsed, err := parseBGPConfigFields(next.defaultCfg, bgpCfg, groups)
+			if err != nil {
+				return ribPluginConfig{}, false, err
+			}
+			next.defaultCfg = parsed
+		case instanceRootBGP:
+			hasInstanceBGP = true
+		}
+	}
+
+	if readPolicy && !readDefaultBGP && next.defaultCfg.rawBlackhole != nil {
+		var err error
+		next.defaultCfg.blackhole, err = resolveBlackholeConfig(next.defaultCfg.rawBlackhole, groups)
+		if err != nil {
+			return ribPluginConfig{}, false, err
+		}
+	}
+
+	if hasInstanceBGP {
+		instances, err := parseInstanceRIBSections(sections, next.distances, next.inspectionPolicy, groups)
+		if err != nil {
+			return ribPluginConfig{}, false, err
+		}
+		next.instances = instances
+	} else if len(next.instances) > 0 && (readDistances || readPolicy) {
+		for name := range next.instances {
+			inst := next.instances[name]
+			if readDistances {
+				inst.cfg.distances = next.distances
+			}
+			if readPolicy {
+				inst.cfg.inspectionPolicy = next.inspectionPolicy
+				if inst.cfg.rawBlackhole != nil {
+					var err error
+					inst.cfg.blackhole, err = resolveBlackholeConfig(inst.cfg.rawBlackhole, groups)
+					if err != nil {
+						return ribPluginConfig{}, false, err
+					}
+				}
+			}
+			next.instances[name] = inst
+		}
+	}
+
+	if readDefaultBGP {
+		return next, true, nil
+	}
+	if hasInstanceBGP {
+		return next, true, nil
+	}
+	if readDistances {
+		return next, true, nil
+	}
+	if readPolicy {
+		return next, true, nil
+	}
+	return ribPluginConfig{}, false, nil
+}
+
+// parseInstanceRIBSections parses every `network/instance/*/bgp` section in
+// sections. An empty section ("", "{}" or empty instance list) represents a
+// removed instance BGP block and is omitted from the returned map.
+func parseInstanceRIBSections(sections []sdk.ConfigSection, distances map[string]uint8, inspectionPolicy *policy.Registry, groups policygroup.Lookup) (map[string]instanceRIBConfig, error) {
+	instances := make(map[string]instanceRIBConfig)
+	for _, section := range sections {
+		if section.Root != instanceRootBGP {
+			continue
+		}
+		instCfg, present, err := parseInstanceRIBSection(section, distances, inspectionPolicy, groups)
+		if err != nil {
+			return nil, err
+		}
+		if !present {
+			continue
+		}
+		if _, dup := instances[instCfg.instance]; dup {
+			return nil, fmt.Errorf("bgp-rib: duplicate configuration section for network instance %q", instCfg.instance)
+		}
+		instances[instCfg.instance] = instCfg
+	}
+	return instances, nil
+}
+
+// parseInstanceRIBSection parses one `network/instance/*/bgp` ConfigSection.
+// Empty sections ("", "{}") or sections with no bgp container answer
+// present=false so the instance's RIBManager is torn down on apply.
+func parseInstanceRIBSection(section sdk.ConfigSection, distances map[string]uint8, inspectionPolicy *policy.Registry, groups policygroup.Lookup) (instanceRIBConfig, bool, error) {
+	if section.NetworkInstance == "" {
+		return instanceRIBConfig{}, false, errors.New("bgp-rib: network instance bgp section is missing network-instance name")
+	}
+	if section.NetworkInstance == ni.DefaultName {
+		return instanceRIBConfig{}, false, fmt.Errorf("bgp-rib: network instance %s belongs at top-level bgp", section.NetworkInstance)
+	}
+	if section.Data == "" {
+		return instanceRIBConfig{}, false, nil
+	}
+	if section.Data == "{}" {
+		return instanceRIBConfig{}, false, nil
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &raw); err != nil {
+		return instanceRIBConfig{}, false, fmt.Errorf("bgp-rib: invalid config JSON for network instance %q: %w", section.NetworkInstance, err)
+	}
+	if len(raw) == 0 {
+		return instanceRIBConfig{}, false, nil
+	}
+	networkMap := configvalue.Section(ni.ConfigRoot, raw)
+	if networkMap == nil {
+		return instanceRIBConfig{}, false, fmt.Errorf("bgp-rib: network instance %s bgp section is missing %s container", section.NetworkInstance, ni.ConfigRoot)
+	}
+	entries := configvalue.ListEntries(networkMap[ni.InstanceListKey])
+	if len(entries) == 0 {
+		return instanceRIBConfig{}, false, nil
+	}
+	if len(entries) > 1 {
+		return instanceRIBConfig{}, false, fmt.Errorf("bgp-rib: network instance %s bgp section holds %d instances, want 1", section.NetworkInstance, len(entries))
+	}
+	entry := entries[0]
+	if entry.Key != section.NetworkInstance {
+		return instanceRIBConfig{}, false, fmt.Errorf("bgp-rib: section of network instance %q holds the bgp config of %q", section.NetworkInstance, entry.Key)
+	}
+	rawBGP, present := entry.Fields[configRootBGP]
+	if !present {
+		return instanceRIBConfig{}, false, nil
+	}
+	bgpCfg, ok := rawBGP.(map[string]any)
+	if !ok {
+		return instanceRIBConfig{}, false, fmt.Errorf("bgp-rib: network instance %s bgp value holds %T, not an object", section.NetworkInstance, rawBGP)
+	}
+	if err := ni.ValidateTableID(section.NetworkInstance, section.Table); err != nil {
+		return instanceRIBConfig{}, false, err
+	}
+	base := unconfiguredRIB()
+	base.distances = distances
+	base.inspectionPolicy = inspectionPolicy
+	parsed, err := parseBGPConfigFields(base, bgpCfg, groups)
+	if err != nil {
+		return instanceRIBConfig{}, false, err
+	}
+	return instanceRIBConfig{
+		instance: section.NetworkInstance,
+		tableID:  section.Table,
+		cfg:      parsed,
+	}, true, nil
+}
+
+// parseBGPConfigFields populates all RIB-owned settings from one parsed BGP
+// config subtree (either top-level `bgp` or `network/instance/<name>/bgp`).
+func parseBGPConfigFields(cfg ribConfig, bgpCfg map[string]any, groups policygroup.Lookup) (ribConfig, error) {
+	var err error
+	cfg.maximumPaths, cfg.relaxASPath, err = extractMultipathConfig(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	// RFC 7611 Section 2.3: ACCEPT_OWN config defaults to disabled (false).
+	cfg.acceptOwn, err = extractAcceptOwnConfig(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	cfg.rawBlackhole, cfg.blackhole, err = parseBlackholeConfig(bgpCfg, groups)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability policy.
+	cfg.srv6Resolvability, err = parseSRv6ResolvabilityConfig(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	cfg.notation, err = parseASNotation(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	cfg.redirect, err = parseFlowSpecRedirectConfig(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	cfg.selectionDeferral, cfg.expectedPeers, err = parseSelectionDeferralConfig(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	// RFC 4271 Section 9.2.2.2, Section 5.1.7; RFC 9774 Section 5.2
+	cfg.aggregates, err = parseAggregateConfig(bgpCfg)
+	if err != nil {
+		return ribConfig{}, err
+	}
+	return cfg, nil
 }
 
 // parseRIBConfigSections applies each delivered root to the installed base.
@@ -124,43 +397,11 @@ func parseRIBConfigSections(cfg ribConfig, sections []sdk.ConfigSection) (ribCon
 		if !ok {
 			return ribConfig{}, false, errRibInvalidBgpConfigJson
 		}
-		var err error
-		cfg.maximumPaths, cfg.relaxASPath, err = extractMultipathConfig(bgpCfg)
+		parsed, err := parseBGPConfigFields(cfg, bgpCfg, groups)
 		if err != nil {
 			return ribConfig{}, false, err
 		}
-		// RFC 7611 Section 2.3: ACCEPT_OWN config defaults to disabled (false).
-		cfg.acceptOwn, err = extractAcceptOwnConfig(bgpCfg)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		cfg.rawBlackhole, cfg.blackhole, err = parseBlackholeConfig(bgpCfg, groups)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		// RFC 9252 Sections 5 and 6: SRv6 Service SID resolvability policy.
-		cfg.srv6Resolvability, err = parseSRv6ResolvabilityConfig(bgpCfg)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		cfg.notation, err = parseASNotation(bgpCfg)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		cfg.redirect, err = parseFlowSpecRedirectConfig(bgpCfg)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		cfg.selectionDeferral, cfg.expectedPeers, err = parseSelectionDeferralConfig(bgpCfg)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		// RFC 4271 Section 9.2.2.2, Section 5.1.7; RFC 9774 Section 5.2
-		cfg.aggregates, err = parseAggregateConfig(bgpCfg)
-		if err != nil {
-			return ribConfig{}, false, err
-		}
-		return cfg, true, nil
+		return parsed, true, nil
 	}
 	if readPolicy && cfg.rawBlackhole != nil {
 		var err error

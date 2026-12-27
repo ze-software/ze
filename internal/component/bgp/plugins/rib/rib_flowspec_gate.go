@@ -77,7 +77,7 @@ func (r *RIBManager) emitGateEvent(event, payload string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gateEmitTimeout)
 	defer cancel()
-	if _, err := r.plugin.EmitEvent(ctx, ribevents.Namespace, event, "", "", payload); err != nil {
+	if _, err := r.plugin.EmitEventInInstance(ctx, r.networkInstance, ribevents.Namespace, event, "", "", payload); err != nil {
 		return fmt.Errorf("emit %s: %w", event, err)
 	}
 	return nil

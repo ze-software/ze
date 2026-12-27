@@ -47,7 +47,7 @@ func TestSDKNetworkInstanceBridgeAndWireParity(t *testing.T) {
 			gotRelease = inst
 			return nil
 		})
-		bridge.SetInjectWireRouteInstance(func(inst, _, _ string, _ []byte) error {
+		bridge.SetInjectWireRouteInstance(func(inst string, _ uint32, _, _ string, _ []byte) error {
 			gotInject = inst
 			return nil
 		})
@@ -92,14 +92,14 @@ func TestSDKNetworkInstanceBridgeAndWireParity(t *testing.T) {
 		_, err := p.UpdateRouteSelWithMetaResultInInstance(ctx, "red", sel, "announce route 203.0.113.0/24", nil)
 		require.NoError(t, err)
 		require.NoError(t, p.ReleaseCachedInInstance(ctx, "red", []uint64{7}))
-		require.NoError(t, p.InjectWireRouteInInstance("red", "bmp", "p1", []byte{0, 0, 0, 0}))
+		require.NoError(t, p.InjectWireRouteInInstance("red", 1001, "bmp", "p1", []byte{0, 0, 0, 0}))
 		_, err = p.DispatchCommandResultInInstance(ctx, "red", "show bgp")
 		require.NoError(t, err)
 		_, err = p.DispatchCommandArgsResultInInstance(ctx, "red", "show bgp", []string{"summary"}, "")
 		require.NoError(t, err)
 		_, err = p.EmitEventInInstance(ctx, "red", "bgp", "rpki", "received", "192.0.2.2", "{}")
 		require.NoError(t, err)
-		_, err = p.RouteMetricsInInstance(ctx, "red", []string{"192.0.2.2"})
+		_, err = p.RouteMetricsInInstance(ctx, "red", 1001, []string{"192.0.2.2"})
 		require.NoError(t, err)
 		require.NoError(t, p.RaiseIssue(ctx, Issue{
 			NetworkInstance: "red",
@@ -127,7 +127,7 @@ func TestSDKNetworkInstanceBridgeAndWireParity(t *testing.T) {
 		_, err = p.UpdateRouteSelWithMetaResultInInstance(ctx, bad, sel, "cmd", nil)
 		require.Error(t, err)
 		require.Error(t, p.ReleaseCachedInInstance(ctx, bad, []uint64{1}))
-		require.Error(t, p.InjectWireRouteInInstance(bad, "bmp", "p1", []byte{0, 0, 0, 0}))
+		require.Error(t, p.InjectWireRouteInInstance(bad, 1001, "bmp", "p1", []byte{0, 0, 0, 0}))
 		_, err = p.DispatchCommandResultInInstance(ctx, bad, "show bgp")
 		require.Error(t, err)
 		_, err = p.EmitEventInInstance(ctx, bad, "bgp", "rpki", "received", "192.0.2.2", "{}")
@@ -227,12 +227,12 @@ func TestSDKNetworkInstanceBridgeAndWireParity(t *testing.T) {
 		_, err := p.UpdateRouteSelWithMetaResultInInstance(callCtx, "red", sel, "announce route 203.0.113.0/24", nil)
 		require.NoError(t, err)
 		require.NoError(t, p.ReleaseCachedInInstance(callCtx, "red", []uint64{7}))
-		require.NoError(t, p.InjectWireRouteInInstance("red", "bmp", "p1", []byte{0, 0, 0, 0}))
+		require.NoError(t, p.InjectWireRouteInInstance("red", 1001, "bmp", "p1", []byte{0, 0, 0, 0}))
 		_, err = p.EmitEventInInstance(callCtx, "red", "bgp", "rpki", "received", "192.0.2.2", "{}")
 		require.NoError(t, err)
 		_, err = p.EmitEventAppliedInInstance(callCtx, "red", "bgp", "rpki", "received", "192.0.2.2", "{}")
 		require.NoError(t, err)
-		_, err = p.RouteMetricsInInstance(callCtx, "red", []string{"192.0.2.2"})
+		_, err = p.RouteMetricsInInstance(callCtx, "red", 1001, []string{"192.0.2.2"})
 		require.NoError(t, err)
 		require.NoError(t, p.RaiseIssue(callCtx, Issue{
 			NetworkInstance: "red",

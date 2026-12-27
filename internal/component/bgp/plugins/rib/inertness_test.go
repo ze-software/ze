@@ -83,7 +83,7 @@ func verifyRIBStage1Abort(t *testing.T, internal bool) {
 	activeManager.Store(sentinelMgr)
 
 	sentinelInjectorHit := false
-	rpc.RegisterRouteInjector(func(_, _ string, _ []byte) error {
+	rpc.RegisterRouteInjector(func(_ uint32, _, _ string, _ []byte) error {
 		sentinelInjectorHit = true
 		return nil
 	})
@@ -219,7 +219,7 @@ func verifyRIBStage1Abort(t *testing.T, internal bool) {
 	if inj == nil {
 		t.Fatal("sentinel route injector was cleared on Stage 1 abort")
 	}
-	if err := inj("bgp", "", nil); err != nil {
+	if err := inj(rpc.DefaultRouteTableID, "bgp", "", nil); err != nil {
 		t.Errorf("sentinel route injector error: %v", err)
 	}
 	if !sentinelInjectorHit {
