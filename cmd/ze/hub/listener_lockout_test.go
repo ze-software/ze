@@ -405,7 +405,7 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 		sshEntry := zeconfig.NewTree()
 		sshEntry.Set("ip", "127.0.0.1")
 		sshEntry.Set("port", "2222")
-		sshNode := candDisabledWithSSH.GetContainer("environment").GetContainer("ssh")
+		sshNode := candDisabledWithSSH.GetContainer("environment").GetOrCreateContainer("ssh")
 		sshNode.Set("enabled", "true")
 		sshNode.AddListEntry("server", "main", sshEntry)
 
