@@ -179,12 +179,23 @@ nothing then.
 A next hop that names an interface outside the instance is refused by the check of
 the `network` block (`InterfaceUse.InInstance`). So is one that names an instance,
 its own included, because a packet sent to a VRF device goes on by the routes of
-that instance. `refuseInstanceBFD` refuses a
-`bfd` container, because the session static asks for runs in the default instance.
-<!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, refuseInstanceBFD, openStoreLocked, localInstanceStores, forkedInstanceStores -->
+that instance. A next hop with an enabled `bfd` container opens its single-hop BFD
+session in the route's own network instance (`setupBFDLocked` sets
+`SessionRequest.VRF` to `staticRoute.NetworkInstance`), and `checkBFDProfiles`
+prefixes commit-time profile and opt-in refusals with
+`network instance <name> static route <prefix> next hop <addr>`. When
+`EnsureSession` refuses a next hop's BFD session at apply time (for example, an
+IPv6 next hop while `bfd { bind-v6 false }` is set), the next hop stays active
+without BFD and static raises `doctor-static-bfd-untracked` on the report bus,
+keyed by `(table, prefix, next-hop)` and cleared when the route is removed or the
+session succeeds.
+<!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, openStoreLocked, localInstanceStores, forkedInstanceStores -->
+<!-- source: internal/plugins/static/inject.go -- setupBFDLocked, reportBFDRefusalLocked, clearBFDRefusalLocked -->
+<!-- source: internal/plugins/static/register.go -- checkBFDProfiles, bfdNextHopPath -->
 <!-- source: internal/plugins/static/model.go -- ofMainTable, throughLocRIB, kernelTable -->
 <!-- source: internal/plugins/static/register_interface_use.go -- inEachInstance -->
-<!-- test: internal/plugins/static/instance_test.go TestStaticInstanceRouteUsesItsLocRIB, TestStaticInstanceBFDProfileRefused, TestStaticInstanceInterfaceOutsideRefused -->
+<!-- test: internal/plugins/static/instance_test.go TestStaticInstanceRouteUsesItsLocRIB, TestStaticInstanceInterfaceOutsideRefused -->
+<!-- test: internal/plugins/static/instance_bfd_test.go TestClientSessionFollowsInstance, TestInstanceRenameMovesBFDSession, TestInstanceProfileRefusalNamesInstance, TestRefusedBFDSessionIsReported -->
 
 ## ECMP and BFD
 
@@ -554,7 +565,9 @@ the distance `rib { distance { static } }` declares. `table` is `default` for a
 main-table route, the configured routing-table name for a named-table route, and
 the name of the instance for a route of a network instance. The kernel table ID of
 the last two is `table-id` under `attributes`; a routing table or an instance
-renamed with its ID kept refreshes the name and reprograms nothing. Under `attributes`
+renamed with its ID kept refreshes the name and reprograms nothing for routes
+without BFD, while a route with BFD returns false from `routesEqual` and
+reapplies so its BFD session moves to the new instance name. Under `attributes`
 also sit the route's `forwarding-action`, `tag` and `description`, the row's
 member `weight`, `bfd-profile` and `active` flag, and a skipped route's
 `skip-reason`.

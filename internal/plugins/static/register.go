@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/configtext"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -29,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	staticevents "github.com/ze-software/ze/internal/plugins/static/events"
 	staticyang "github.com/ze-software/ze/internal/plugins/static/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -454,7 +457,7 @@ func checkBFDProfiles(routes []staticRoute, sections []sdk.ConfigSection) error 
 			if !nh.BFDEnabled {
 				continue
 			}
-			optIns = append(optIns, "static route "+routes[i].Prefix.String()+" next-hop "+nh.Address.String())
+			optIns = append(optIns, bfdNextHopPath(routes[i], nh.Address))
 		}
 	}
 	if err := bfdapi.CheckOptIns(bfdData, optIns); err != nil {
@@ -469,11 +472,29 @@ func checkBFDProfiles(routes []staticRoute, sections []sdk.ConfigSection) error 
 				continue
 			}
 			if _, err := bfdapi.CheckProfile(bfdData, nh.BFDProfile, staticBFDMode); err != nil {
-				return fmt.Errorf("static route %s next-hop %s: %w", routes[i].Prefix, nh.Address, err)
+				return fmt.Errorf("%s: %w", bfdNextHopPath(routes[i], nh.Address), err)
 			}
 		}
 	}
 	return nil
+}
+
+// bfdNextHopPath formats the operator-facing path of a static route next hop
+// for BFD validation errors. Routes inside a named network instance start with
+// `network instance <name> static route <prefix> next hop <addr>`; default and
+// named-table routes keep their `static route <prefix> next-hop <addr>` text.
+func bfdNextHopPath(r staticRoute, addr netip.Addr) string {
+	var tb textbuf.Buffer
+	if r.NetworkInstance != "" {
+		tb.Str(ni.ConfigRoot).Byte(' ').Str(ni.InstanceListKey).Byte(' ').
+			Str(configtext.QuoteCommandWord(r.NetworkInstance)).Byte(' ').
+			Str(pluginName).Str(" route ").
+			Str(configtext.QuoteCommandWord(r.Prefix.String())).
+			Str(" next hop ").Str(configtext.QuoteCommandWord(addr.String()))
+		return tb.String()
+	}
+	tb.Str("static route ").Str(r.Prefix.String()).Str(" next-hop ").Str(addr.String())
+	return tb.String()
 }
 
 // warnIfExternal logs a warning when static is not running in-process.

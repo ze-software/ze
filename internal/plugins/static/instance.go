@@ -16,10 +16,8 @@ import (
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -186,32 +184,7 @@ func parseInstanceStaticRoutes(section sdk.ConfigSection) ([]staticRoute, error)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", block.path, err)
 		}
-		if err := refuseInstanceBFD(block.path, parsed); err != nil {
-			return nil, err
-		}
 		routes = append(routes, parsed...)
 	}
 	return routes, nil
-}
-
-// refuseInstanceBFD refuses the first next hop of a named network instance that
-// enables BFD. The session setupBFDLocked asks for names no network instance.
-func refuseInstanceBFD(blockPath string, routes []staticRoute) error {
-	for i := range routes {
-		for _, nh := range routes[i].NextHops {
-			if !nh.BFDEnabled {
-				continue
-			}
-			var path textbuf.Buffer
-			path.Str(blockPath).Str(" route ").Str(configtext.QuoteCommandWord(routes[i].Prefix.String())).
-				Str(" next hop ").Str(configtext.QuoteCommandWord(nh.Address.String())).Str(" bfd")
-			node := path.String()
-			return opererr.New(
-				node+": a BFD session of a static route runs in the default instance only",
-				"the session would test a path of the default instance, not the path of this route",
-				"delete "+node,
-			)
-		}
-	}
-	return nil
 }

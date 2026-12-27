@@ -1,19 +1,22 @@
-# Test: `ze config validate` refuses a BFD profile on a static route of a network instance
+# Test: `ze config validate` accepts valid BFD on a static route of a network instance
+#       and refuses an undefined profile or disabled BFD naming the instance path
 #
-# QUESTION: does the command an operator runs name the leaf and print the command that
-# deletes it? Is the same leaf still accepted in the main table and in a routing table?
-# WHY NOT A UNIT TEST: TestStaticInstanceBFDProfileRefused covers the check. Only the
-# command shows that the section of an instance reaches it, and what it prints.
+# QUESTION: does `ze config validate` accept `bfd { profile fast; }` on a static route
+# of `red` (on Linux with VRF support), and refuse an undefined profile `ghost` or
+# disabled `bfd { enabled false; }` naming `network instance red static route 0.0.0.0/0
+# next hop 192.0.2.254`?
+# WHY NOT A UNIT TEST: TestInstanceProfileRefusalNamesInstance covers the plugin
+# verifier directly. Only the command shows that the section of an instance reaches
+# it end-to-end and what `ze config validate` prints.
 #
-# VALIDATES: spec-vrf-4a-instance-base-and-static AC-101.
-# PREVENTS:  a BFD session in the default instance that decides about a route of red.
-#
-# It runs on any machine. Another system than Linux also refuses the instance itself, in a
-# finding of its own.
-#
-# HOME: test/parse, when it is promoted.
+# VALIDATES: spec-vrf-4d-bfd AC-16.
+# PREVENTS:  valid static next-hop BFD in an instance being refused by the retired D-1
+#            guard, or an undefined profile / disabled BFD refusal omitting the instance.
 
-stdin=instance:refused=config-plugin-verify:terminator=EOF_INSTANCE
+option=needs-linux
+option=env:var=ze.test.kernelcap.force:value=iface-vrf=present
+
+stdin=valid:terminator=EOF_VALID
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -41,7 +44,68 @@ network {
 		}
 	}
 }
-EOF_INSTANCE
+EOF_VALID
+
+stdin=ghost:refused=config-plugin-verify:terminator=EOF_GHOST
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+bfd {
+	profile fast {
+		detect-multiplier 3;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 0.0.0.0/0 {
+				next {
+					hop 192.0.2.254 {
+						bfd {
+							profile ghost;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+EOF_GHOST
+
+stdin=disabled:refused=config-plugin-verify:terminator=EOF_DISABLED
+interface {
+	backend kernel;
+	ethernet eth0 {
+	}
+}
+bfd {
+	enabled false;
+	profile fast {
+		detect-multiplier 3;
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 0.0.0.0/0 {
+				next {
+					hop 192.0.2.254 {
+						bfd {
+							profile fast;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+EOF_DISABLED
 
 stdin=default:terminator=EOF_DEFAULT
 interface {
@@ -85,10 +149,18 @@ routing {
 }
 EOF_DEFAULT
 
-cmd=foreground:seq=1:exec=ze config validate -:stdin=instance
-expect=exit:code=1
-expect=stdout:contains=network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd: a BFD session of a static route runs in the default instance only
-expect=stdout:contains=fix: delete network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd
-
-cmd=foreground:seq=2:exec=ze config validate -:stdin=default
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid
 expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=ghost
+expect=exit:code=1
+expect=stdout:contains=network instance red static route 0.0.0.0/0 next hop 192.0.2.254: bfd: profile "ghost" is not defined under bfd { profile ... } (defined: fast)
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=disabled
+expect=exit:code=1
+expect=stdout:contains=bfd: bfd { enabled false } is set, so no client may opt into BFD; remove the bfd opt-in of network instance red static route 0.0.0.0/0 next hop 192.0.2.254 first
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=default
+expect=exit:code=0
+expect=stdout:contains=configuration valid

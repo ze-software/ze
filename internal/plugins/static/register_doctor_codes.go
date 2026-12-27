@@ -32,6 +32,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "VPP accepted a request for a static route in a named table and did not answer in time (`ze.vpp.reply-timeout`, 10 seconds by default). Ze does not know if VPP has the route. Ze then sends no other static route in the same commit, so that one silent VPP does not hold the commit for one timeout per route: `show rib static | skipped` lists the routes that wait. Main-table static routes are not affected. Ze sends the routes again at the next commit that changes a static route, a routing table, BFD or an interface, and when VPP reconnects. To send them now, check that VPP answers (`vppctl show version`), then run `ze request plugin restart static`. The warning goes away when VPP confirms the routes.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-static-vpp-timeout"},
 	},
+	{
+		Code:        doctorCodeStaticBFD,
+		Title:       "Static route next hop running without BFD",
+		Description: "A static route next hop opted into BFD, but the BFD service refused to open a session for it when the route applied (for example, an IPv6 next hop while `bfd { bind-v6 false }` is set, or an authentication mismatch with an existing session to the same neighbor). The next hop stays active without BFD monitoring until the cause is corrected and the route is re-applied. Inspect BFD sessions with `ze show bfd` or apply the fix command named in the warning, then commit.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-static-bfd-untracked"},
+	},
 }
 
 func init() {
@@ -44,6 +50,9 @@ func init() {
 		panic("BUG: static: event code registration refused: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: doctorCodeVPPTimeout}); err != nil {
+		panic("BUG: static: event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: doctorCodeStaticBFD}); err != nil {
 		panic("BUG: static: event code registration refused: " + err.Error())
 	}
 }

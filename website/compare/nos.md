@@ -49,7 +49,7 @@ The matrices summarize each task. Open the evidence tables on each page for conf
 **Which limitations matter when choosing a router?**
 
 In a VRF, which Ze calls a network instance, Ze supports connected routes,
-static routes, IS-IS, OSPF, unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
+static routes (including BFD-tracked next hops), IS-IS, OSPF, unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
 and management listeners (SSH, web, looking glass, gRPC, gNMI, MCP, and
 Prometheus), while cross-VRF route leaking, outbound management clients, and
 non-unicast BGP families in a VRF (EVPN, L3VPN, FlowSpec) are not available
@@ -62,6 +62,7 @@ For a deployment decision, check the release, platform, protocol role and
 forwarding path you need. For example, Ze can exchange EVPN routes and
 configure a VXLAN tunnel separately. It cannot program the tunnel from
 those routes.
+<!-- source: internal/plugins/static/inject.go -- setupBFDLocked -->
 <!-- source: internal/plugins/isis/instance.go -- isisRuntime -->
 <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime -->
 <!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig -->

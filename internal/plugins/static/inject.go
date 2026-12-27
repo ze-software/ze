@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	staticevents "github.com/ze-software/ze/internal/plugins/static/events"
 )
 
@@ -39,9 +41,10 @@ type nhState struct {
 	// route manager's link watch of that name sets it (link.go): LinkUp clears
 	// it, LinkDown (down or deleted) sets it. A waiting next-hop is never
 	// resolved and never skipped, and stays out of the group.
-	waiting bool
-	handle  bfdapi.SessionHandle
-	unsub   func()
+	waiting        bool
+	handle         bfdapi.SessionHandle
+	unsub          func()
+	bfdWarnSubject string
 }
 
 // newNHState builds the membership a next-hop starts with: untracked by BFD
@@ -343,9 +346,11 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 		key := routeKey{table: r.Table, prefix: r.Prefix}
 		existing := rm.routes[key]
 		if rm.installedLocked(key, r) {
-			// A routing table, or a network instance, renamed with its ID kept
-			// changes no install, so the route is not reprogrammed; only the
-			// name show rib static answers follows the config.
+			// A routing table, or a network instance whose route uses no BFD,
+			// renamed with its ID kept changes no install, so the route is not
+			// reprogrammed; only the name show rib static answers follows the
+			// config. Routes with BFD return false from routesEqual so their
+			// BFD session moves to the new instance name.
 			existing.route.TableName = r.TableName
 			existing.route.NetworkInstance = r.NetworkInstance
 			continue
@@ -559,8 +564,12 @@ func (rm *routeManager) setupBFDLocked(rs *routeState) {
 		if !nhs.nh.BFDEnabled {
 			continue
 		}
+		if nhs.handle != nil {
+			continue
+		}
 		req := bfdapi.SessionRequest{
 			Peer:    nhs.nh.Address,
+			VRF:     rs.route.NetworkInstance,
 			Mode:    staticBFDMode,
 			Profile: nhs.nh.BFDProfile,
 		}
@@ -569,9 +578,10 @@ func (rm *routeManager) setupBFDLocked(rs *routeState) {
 		}
 		handle, err := rm.bfd.EnsureSession(req)
 		if err != nil {
-			logger().Warn("static: BFD session failed", "peer", nhs.nh.Address, "error", err)
+			rm.reportBFDRefusalLocked(rs.route, nhs, err)
 			continue
 		}
+		rm.clearBFDRefusalLocked(nhs)
 		nhs.handle = handle
 		ch := handle.Subscribe()
 
@@ -584,6 +594,84 @@ func (rm *routeManager) setupBFDLocked(rs *routeState) {
 
 		go rm.watchBFD(key, idx, handle, ch, done)
 	}
+}
+
+// staticBFDWarningSubject returns the unique report-bus warning subject for one
+// (table, prefix, next-hop) pair so sibling next hops and instances never
+// overwrite or clear each other's warnings.
+func staticBFDWarningSubject(r staticRoute, addr netip.Addr) string {
+	var tb textbuf.Buffer
+	tb.Str("table-").Uint32(r.kernelTable()).Byte(' ').Str(r.Prefix.String()).Byte(' ').Str(addr.String())
+	return tb.String()
+}
+
+// staticBFDInstanceLabel formats the route's network instance for operator
+// warnings and logs.
+func staticBFDInstanceLabel(r staticRoute) string {
+	if r.NetworkInstance != "" {
+		return "network instance " + r.NetworkInstance
+	}
+	return "default"
+}
+
+// staticBFDRefusalFix returns a concrete operator command that addresses why
+// BFD refused the session for this next hop.
+func staticBFDRefusalFix(addr netip.Addr, err error) string {
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok && opErr.Fix() != "" {
+		return opErr.Fix()
+	}
+	if strings.Contains(err.Error(), "bind-v6") {
+		return "set bfd bind-v6 true"
+	}
+	return "ze show bfd | limit address " + addr.String()
+}
+
+// reportBFDRefusalLocked logs and raises doctorCodeStaticBFD when BFD refuses
+// to open a session for a next hop at apply time, leaving the next hop active
+// without BFD monitoring.
+//
+// REQUIRES: the caller holds rm.mu.
+func (rm *routeManager) reportBFDRefusalLocked(r staticRoute, nhs *nhState, err error) {
+	subject := staticBFDWarningSubject(r, nhs.nh.Address)
+	instance := staticBFDInstanceLabel(r)
+	fix := staticBFDRefusalFix(nhs.nh.Address, err)
+	var tb textbuf.Buffer
+	tb.Str("static route ").Str(r.Prefix.String()).Str(" in ").Str(instance).
+		Str(" next hop ").Str(nhs.nh.Address.String()).
+		Str(" is active without BFD because BFD refused the session: ").Str(err.Error())
+	msg := report.FitMessage(tb.String())
+	failed := func(reportErr error) {
+		logger().Warn("static: daemon did not accept untracked-BFD warning",
+			"code", doctorCodeStaticBFD, "subject", subject, "error", reportErr, "fix", fix)
+	}
+	queueErr := rm.issues.RaiseWarning(doctorCodeStaticBFD, subject, msg, fix, failed)
+	nhs.bfdWarnSubject = subject
+	logger().Warn("static: BFD session refused, next hop active without BFD",
+		"code", doctorCodeStaticBFD,
+		"instance", instance,
+		"prefix", r.Prefix,
+		"peer", nhs.nh.Address,
+		"error", err,
+		"fix", fix,
+		issuequeue.Outcome(queueErr),
+	)
+}
+
+// clearBFDRefusalLocked withdraws any active doctorCodeStaticBFD warning raised
+// for nhs.
+//
+// REQUIRES: the caller holds rm.mu.
+func (rm *routeManager) clearBFDRefusalLocked(nhs *nhState) {
+	if nhs.bfdWarnSubject == "" {
+		return
+	}
+	subject := nhs.bfdWarnSubject
+	nhs.bfdWarnSubject = ""
+	failed := func(reportErr error) {
+		logger().Warn("static: daemon did not clear untracked-BFD warning",
+			"code", doctorCodeStaticBFD, "subject", subject, "error", reportErr)
+	}
+	_ = rm.issues.ClearWarning(doctorCodeStaticBFD, subject, failed) //nolint:errcheck // queue refusal is expected when no SDK queue runs (unit tests or shutdown)
 }
 
 // watchBFD follows one next-hop's BFD session until the route is torn down
@@ -620,6 +708,10 @@ func (rm *routeManager) watchBFD(key routeKey, nhIdx int, handle bfdapi.SessionH
 			// than waiting for a transition to learn it.
 			// BFD is one input to the next-hop's activity: a next-hop still
 			// waiting for its device stays inactive whatever BFD says.
+			// RFC 5882 Section 5: "If it is known, or presumed, that the remote
+			// system is BFD capable and the BFD session is not in Up state,
+			// appropriate action SHOULD be taken (such as withdrawing a static
+			// route)."
 			nhs := &rs.nhStates[nhIdx]
 			nhs.bfdUp = sc.State == bfdapi.StateUp
 
@@ -701,17 +793,17 @@ func isDone(ch <-chan struct{}) bool {
 }
 
 func (rm *routeManager) releaseBFDLocked(rs *routeState) {
-	if rm.bfd == nil {
-		return
-	}
 	for i := range rs.nhStates {
 		nhs := &rs.nhStates[i]
+		rm.clearBFDRefusalLocked(nhs)
 		if nhs.unsub != nil {
 			nhs.unsub()
 			nhs.unsub = nil
 		}
 		if nhs.handle != nil {
-			_ = rm.bfd.ReleaseSession(nhs.handle)
+			if rm.bfd != nil {
+				_ = rm.bfd.ReleaseSession(nhs.handle)
+			}
 			nhs.handle = nil
 		}
 	}

@@ -18,6 +18,7 @@ import (
 // bfdRow is the part of a row of `show bfd` that this barrier compares.
 type bfdRow struct {
 	Peer       string `json:"peer"`
+	Instance   string `json:"network-instance"`
 	State      string `json:"state"`
 	LocalDiscr uint32 `json:"local-discriminator"`
 	TxPackets  uint64 `json:"tx-packets"`
@@ -25,7 +26,7 @@ type bfdRow struct {
 }
 
 // errBFDRowUsage is the answer to arguments it cannot read.
-var errBFDRowUsage = errors.New("usage: daemon/bfd-row save|quiet|kept <peer> <file>, or sent <peer> <file> <packets>")
+var errBFDRowUsage = errors.New("usage: daemon/bfd-row save|quiet|kept <peer[@instance]> <file>, sent <peer[@instance]> <file> <packets>, or distinct <peerA[@instance]> <peerB[@instance]>")
 
 // daemonBFDRow compares the row of one session with the row it saved before. A session
 // that keeps its discriminator and its counters is the same session, which the state alone
@@ -36,6 +37,7 @@ var errBFDRowUsage = errors.New("usage: daemon/bfd-row save|quiet|kept <peer> <f
 //   - quiet refuses a session that has sent a packet since the saved row.
 //   - kept waits until the session is up, has the discriminator of the saved row, and
 //     has received two packets more than at the start of the wait.
+//   - distinct asserts that two sessions carry distinct non-zero local discriminators.
 func daemonBFDRow(ctx context.Context, args []string) error {
 	if len(args) < 3 {
 		return errBFDRowUsage
@@ -43,6 +45,16 @@ func daemonBFDRow(ctx context.Context, args []string) error {
 	action, peer, file := args[0], args[1], args[2]
 	waitCtx, cancel := context.WithTimeout(ctx, WaitBudget(50, 30*time.Second))
 	defer cancel()
+	if action == "distinct" {
+		if len(args) != 3 {
+			return errBFDRowUsage
+		}
+		if err := checkBFDDistinctDiscriminators(waitCtx, peer, file); err != nil {
+			return err
+		}
+		fmt.Println("OK: bfd-row " + strings.Join(args, " "))
+		return nil
+	}
 	now, err := readBFDRow(waitCtx, peer)
 	if err != nil {
 		return err
@@ -116,20 +128,62 @@ func readBFDRow(ctx context.Context, peer string) (bfdRow, error) {
 	return findBFDRow(stdout, peer)
 }
 
-// findBFDRow answers the one row of peer in an answer of `show bfd`. None, or two, is an error.
-func findBFDRow(answer, peer string) (bfdRow, error) {
+// checkBFDDistinctDiscriminators reads show bfd once and refuses if either
+// selector is missing or the two sessions share a zero or identical local
+// discriminator.
+func checkBFDDistinctDiscriminators(ctx context.Context, first, second string) error {
+	code, stdout, stderr, err := runCaptured(ctx, os.Environ(), "", "ze", "cli", "-c", "show bfd | json compact")
+	if err != nil {
+		return fmt.Errorf("run show bfd: %w", err)
+	}
+	if code != 0 {
+		return fmt.Errorf("show bfd exited %d: %s", code, awaitAnswerTail(stderr))
+	}
+	return requireDistinctBFDDiscriminators(stdout, first, second)
+}
+
+func requireDistinctBFDDiscriminators(answer, first, second string) error {
+	rowA, err := findBFDRow(answer, first)
+	if err != nil {
+		return err
+	}
+	rowB, err := findBFDRow(answer, second)
+	if err != nil {
+		return err
+	}
+	if rowA.LocalDiscr == 0 {
+		return fmt.Errorf("zero local discriminator for %s", first)
+	}
+	if rowB.LocalDiscr == 0 {
+		return fmt.Errorf("zero local discriminator for %s", second)
+	}
+	if rowA.LocalDiscr == rowB.LocalDiscr {
+		return fmt.Errorf("%s and %s share local discriminator %d", first, second, rowA.LocalDiscr)
+	}
+	return nil
+}
+
+// findBFDRow answers the one row matching selector (`<peer>` or
+// `<peer>@<network-instance>`) in an answer of `show bfd`. None, or two, is an
+// error.
+func findBFDRow(answer, selector string) (bfdRow, error) {
 	var rows []bfdRow
 	if err := json.Unmarshal([]byte(answer), &rows); err != nil {
 		return bfdRow{}, fmt.Errorf("decode show bfd: %w; answer: %s", err, awaitAnswerTail(answer))
 	}
+	peer, instance, hasInstance := strings.Cut(selector, "@")
 	var found []bfdRow
 	for _, row := range rows {
-		if row.Peer == peer {
-			found = append(found, row)
+		if row.Peer != peer {
+			continue
 		}
+		if hasInstance && row.Instance != instance {
+			continue
+		}
+		found = append(found, row)
 	}
 	if len(found) != 1 {
-		return bfdRow{}, fmt.Errorf("show bfd has %d rows of %s, want 1: %s", len(found), peer, awaitAnswerTail(answer))
+		return bfdRow{}, fmt.Errorf("show bfd has %d rows of %s, want 1: %s", len(found), selector, awaitAnswerTail(answer))
 	}
 	return found[0], nil
 }

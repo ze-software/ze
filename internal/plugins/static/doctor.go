@@ -39,6 +39,11 @@ const doctorCodeVPPChannel = "doctor-static-vpp-channel"
 // answer in time (unanswered.go). Registered in register_doctor_codes.go.
 const doctorCodeVPPTimeout = "doctor-static-vpp-timeout"
 
+// doctorCodeStaticBFD is the report-bus warning raised when BFD refuses to
+// open a session for a static route next hop at apply time, leaving that next
+// hop active without BFD monitoring. Registered in register_doctor_codes.go.
+const doctorCodeStaticBFD = "doctor-static-bfd-untracked"
+
 // staticDoctorChecks declares the static plugin's doctor readiness checks. The
 // interface-only next-hop check is the config-time backstop for the runtime
 // dependency an interface next-hop has on a loaded iface backend

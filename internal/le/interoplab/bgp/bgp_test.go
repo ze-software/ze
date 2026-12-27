@@ -549,6 +549,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	t.Run(aggregateFRRScenario, aggregateFRRCheckerBranches)
 	t.Run(labeledImplicitNullScenario, labeledImplicitNullCheckerBranches)
 	t.Run(bfdInstanceAuthScenario, bfdInstanceAuthCheckerBranches)
+	t.Run(bfdInstanceFRRScenario, bfdInstanceFRRCheckerBranches)
 	t.Run(niISISFRRScenario, niISISFRRCheckerBranches)
 	t.Run(niOSPFFRRScenario, niOSPFFRRCheckerBranches)
 	t.Run(niBGPFRRScenario, niBGPFRRCheckerBranches)

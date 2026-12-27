@@ -45,3 +45,42 @@ func TestBFDRowIsTheOneOfItsPeer(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: `<peer>@<network-instance>` disambiguates overlapping peer
+// addresses across instances, and requireDistinctBFDDiscriminators accepts
+// distinct non-zero discriminators while refusing identical or zero ones.
+// PREVENTS: a multi-VRF test comparing the wrong instance's row or missing
+// duplicate discriminators.
+func TestBFDRowSelectsInstanceAndChecksDistinctDiscriminators(t *testing.T) {
+	const answer = `[{"peer":"192.0.2.2","network-instance":"red","state":"up","local-discriminator":3,"tx-packets":10,"rx-packets":11},` +
+		`{"peer":"192.0.2.2","network-instance":"default","state":"up","local-discriminator":4,"tx-packets":20,"rx-packets":21}]`
+
+	red, err := findBFDRow(answer, "192.0.2.2@red")
+	if err != nil {
+		t.Fatalf("find red: %v", err)
+	}
+	if red.Instance != "red" || red.LocalDiscr != 3 {
+		t.Fatalf("red = %+v, want instance red discr 3", red)
+	}
+	def, err := findBFDRow(answer, "192.0.2.2@default")
+	if err != nil {
+		t.Fatalf("find default: %v", err)
+	}
+	if def.Instance != "default" || def.LocalDiscr != 4 {
+		t.Fatalf("def = %+v, want instance default discr 4", def)
+	}
+	if _, err := findBFDRow(answer, "192.0.2.2"); err == nil {
+		t.Fatal("ambiguous bare peer should fail when two instances share the peer")
+	}
+	if err := requireDistinctBFDDiscriminators(answer, "192.0.2.2@red", "192.0.2.2@default"); err != nil {
+		t.Fatalf("distinct discriminators refused: %v", err)
+	}
+	same := strings.Replace(answer, `"local-discriminator":4`, `"local-discriminator":3`, 1)
+	if err := requireDistinctBFDDiscriminators(same, "192.0.2.2@red", "192.0.2.2@default"); err == nil {
+		t.Fatal("identical discriminators must be refused")
+	}
+	zero := strings.Replace(answer, `"local-discriminator":4`, `"local-discriminator":0`, 1)
+	if err := requireDistinctBFDDiscriminators(zero, "192.0.2.2@red", "192.0.2.2@default"); err == nil {
+		t.Fatal("zero discriminator must be refused")
+	}
+}

@@ -1,5 +1,5 @@
 // Design: docs/architecture/static-routes.md -- static routes of the network instances
-// Related: instance.go -- the stores, the parser and the BFD refusal these tests judge
+// Related: instance.go -- the stores and the parser these tests judge
 
 package static
 
@@ -214,43 +214,6 @@ func TestStaticInstanceRouteUsesItsLocRIB(t *testing.T) {
 		require.True(t, isRefusal, "got %v", err)
 		require.Equal(t, "static route 0.0.0.0/0: local action is not allowed in network instance red", refusal.Problem())
 	})
-}
-
-// VALIDATES: spec-vrf-4a AC-101 -- an enabled bfd container on a next hop of an instance
-// is refused, with the path of the container and the command that deletes it, also when the
-// bfd block defines the profile (or when bare `bfd {}` is used). The same container in the
-// main table and in a routing table is accepted.
-// PREVENTS: a session in the default instance that takes a route of red away, or keeps it.
-//
-// MUTATION: drop the call of refuseInstanceBFD, and the container is accepted. Read only the
-// first hop there, and "second hop" is accepted.
-func TestStaticInstanceBFDProfileRefused(t *testing.T) {
-	const monitored = `{"bfd":{"profile":"fast"}}`
-	bfd := sdk.ConfigSection{Root: "bfd", Data: `{"bfd":{"profile":{"fast":{"detect-multiplier":"5"}}}}`}
-	for _, tc := range []struct{ name, hops string }{
-		{"one hop", `"192.0.2.254":` + monitored},
-		{"bare bfd container", `"192.0.2.254":{"bfd":{}}`},
-		{"second hop", `"192.0.2.253":{},"192.0.2.254":` + monitored},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := verifyInstanceSections([]sdk.ConfigSection{
-				bfd, instanceSection("red", 1001, `"0.0.0.0/0":{"next":{"hop":{`+tc.hops+`}}}`),
-			})
-			refusal, isRefusal := errors.AsType[*opererr.Error](err)
-			require.True(t, isRefusal, "got %v", err)
-			const node = "network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd"
-			require.Equal(t, node+": a BFD session of a static route runs in the default instance only", refusal.Problem())
-			require.Equal(t, "delete "+node, refusal.Fix())
-		})
-	}
-
-	hop := `{"next":{"hop":{"192.0.2.254":` + monitored + `}}}`
-	_, err := verifyInstanceSections([]sdk.ConfigSection{
-		bfd,
-		{Root: pluginName, Data: wrap("0.0.0.0/0", hop)},
-		{Root: routingtable.ConfigRoot, Data: `{"routing":{"table":{"lab":{"id":"100","static":{"route":{"0.0.0.0/0":` + hop + `}}}}}}`},
-	})
-	require.NoError(t, err)
 }
 
 // VALIDATES: spec-vrf-4a step 5 -- a route of red that names an interface of blue or of the

@@ -406,7 +406,7 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - A [cross-connect](configuration.md#join-two-network-instances) to another instance.
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
   the tunnel itself runs over the default instance.
-- A [BFD session](bfd.md) with `network-instance red` (pinned sessions and BGP/OSPF clients).
+- A [BFD session](bfd.md) with `network-instance red` (pinned sessions and BGP, OSPF, and static route clients).
 - Management service listeners (`ssh`, `web`, `looking-glass`, `api-server grpc`, `gnmi`,
   `mcp`, and `telemetry prometheus`) with `network-instance red`, including per-instance
   self-signed web certificates (containing only the addresses of `red`), per-instance
@@ -451,7 +451,6 @@ bus {
 - LDP, RSVP-TE and VRRP
 - IS-IS `filter import`, SRv6 locator publication (`locator-origin`), and BGP-LS export
 - OSPF `filter import`, Segment Routing (`segment-routing` and `fast-reroute mode ti-lfa`), opaque consumers (`opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`), `ldp-sync`, and OSPFv3 `ipsec`
-- the BFD session of a static route
 - default-only services: the REST API, `bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`,
   the BMP receiver, DHCP, and TFTP (and loopback-bound listeners — `127.0.0.1`, `::1`,
   `web insecure true`, or `mcp` without `bind-remote true` — because Ze gives a VRF device
@@ -488,7 +487,6 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A listener entry with `network-instance` for a default-only service (`bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`, BMP receiver, REST), or a loopback-bound listener in a named instance (`127.0.0.1`, `::1`, `web insecure true`, or `mcp` without `bind-remote true`) | Only the seven VRF-capable management services (SSH, web, looking glass, gRPC, gNMI, MCP, Prometheus) can listen in a named instance, and Ze gives a VRF device no loopback address. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
 | A commit that opens a management listener in an instance whose Linux device does not exist | Nobody could reach that listener |
 | A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
-| `bfd` on a static route of an instance | The BFD session of a static route runs in the default instance only |
 | A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
 | A `redistribute` rule of an instance whose destination has no block in that instance | A rule gives routes only to a protocol that runs in the same instance. See [Rules in a network instance](redistribution.md#rules-in-a-network-instance) |
 | A `redistribute` rule of an instance that imports another source than `connected`, `static`, `isis`, `ospf`, `bgp`, `ebgp`, or `ibgp` | The other sources have routes in the default instance only |

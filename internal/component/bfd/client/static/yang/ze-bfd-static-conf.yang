@@ -26,9 +26,8 @@ module ze-bfd-static-conf {
                 next hop from the ECMP group and reprograms the route with the remaining active
                 next hops. The BFD plugin must be loaded through a top-level bfd { ... } block.
                 A config that opts a next hop in while that block is absent or sets enabled false
-                is refused, naming the route and next hop. The session runs in the default
-                network instance only, so Ze refuses an enabled bfd container on a route of a
-                named network instance.";
+                is refused, naming the route and next hop. The session runs in the network
+                instance of the route.";
             ze:help "Single-hop BFD failure detection for this static next hop (RFC 5880, RFC 5881).";
 
             uses bfd:bfd-client-leaves {

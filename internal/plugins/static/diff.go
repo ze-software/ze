@@ -11,6 +11,17 @@ func routesEqual(a, b staticRoute) bool {
 	if a.Table != b.Table {
 		return false
 	}
+	// A network instance renamed with its table ID kept needs no reprogramming
+	// when no next hop uses BFD. When any next hop uses BFD, the session is
+	// keyed by the instance name and MUST move from the old name to the new one.
+	if a.NetworkInstance != b.NetworkInstance {
+		if routeHasBFD(a) {
+			return false
+		}
+		if routeHasBFD(b) {
+			return false
+		}
+	}
 	if a.Action != b.Action {
 		return false
 	}
@@ -46,6 +57,15 @@ func routesEqual(a, b staticRoute) bool {
 		}
 	}
 	return true
+}
+
+func routeHasBFD(r staticRoute) bool {
+	for _, nh := range r.NextHops {
+		if nh.BFDEnabled {
+			return true
+		}
+	}
+	return false
 }
 
 func sortedNextHops(nhs []nextHop) []nextHop {

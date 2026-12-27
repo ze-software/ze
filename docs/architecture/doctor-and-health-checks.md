@@ -2536,6 +2536,17 @@ this router cannot be listed (`doctor-ldp-addresses-unread`).
 <!-- test: internal/component/bfd/problems_test.go TestInstanceProblemCodesAreDeclared -->
 <!-- test: internal/plugins/ldp/problems_test.go TestLDPUnreadAddressesAreReported -->
 
+Static raises `doctor-static-bfd-untracked` as an active warning on the report
+bus when BFD refuses to open a session for a static route next hop at apply time
+(for example, an IPv6 peer while `bfd { bind-v6 false }` is set). The subject
+uniquely identifies `(table, prefix, next-hop)`, the message names the network
+instance, route prefix, next hop, and refusal reason, and the fix gives the
+command that addresses it. The warning clears when the route is removed,
+replaced, or a subsequent `EnsureSession` succeeds.
+<!-- source: internal/plugins/static/inject.go -- setupBFDLocked, reportBFDRefusalLocked, clearBFDRefusalLocked -->
+<!-- source: internal/plugins/static/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- test: internal/plugins/static/instance_bfd_test.go TestRefusedBFDSessionIsReported -->
+
 The interface component and its backends raise error events for an IPv6 default route that
 they cannot write (`doctor-iface-default-route`), for a step of an undo that failed before the
 previous config was applied (`doctor-iface-undo-step`), for a read of the kernel's interface

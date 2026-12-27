@@ -61,7 +61,9 @@ type staticRoute struct {
 	// of one. It is empty for a main-table route (Table 0), whose name is
 	// routingtable.MainTableName.
 	// It names the table and installs nothing: routesEqual keys on Table, and
-	// a rename that keeps the table's ID only refreshes it (applyRoutesLocked).
+	// a rename that keeps the table's ID only refreshes it (applyRoutesLocked),
+	// except for a route with BFD, which reapplies so its BFD session moves to
+	// the new instance name.
 	TableName string
 	// NetworkInstance names the network instance the route is configured in. It
 	// is empty for a route of the main table or of a routing table.
