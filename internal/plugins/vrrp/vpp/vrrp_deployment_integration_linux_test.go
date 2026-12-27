@@ -51,12 +51,13 @@ const (
 	vppVRRPGroupV6   = "gw6"
 	vppVRRPStateMst  = "master"
 
-	vppVRRPPrimaryV4 = "192.0.2.2"
-	vppVRRPVIPv4     = "192.0.2.1"
-	vppVRRPPrimaryLL = "fe80::2"
-	vppVRRPPrimaryV6 = "2001:db8:42::2"
-	vppVRRPVIPv6LL   = "fe80::42"
-	vppVRRPVIPv6Glob = "2001:db8:42::1"
+	vppVRRPPrimaryV4  = "192.0.2.2"
+	vppVRRPVIPv4      = "192.0.2.1"
+	vppVRRPLoopAddrV4 = "198.51.100.1/32"
+	vppVRRPPrimaryLL  = "fe80::2"
+	vppVRRPPrimaryV6  = "2001:db8:42::2"
+	vppVRRPVIPv6LL    = "fe80::42"
+	vppVRRPVIPv6Glob  = "2001:db8:42::1"
 
 	vppVRRPVRID          uint8  = 42
 	vppVRRPInitPrioV4    uint8  = 150
@@ -225,6 +226,9 @@ func TestVPPVRRPDeployment(t *testing.T) {
 	addIfaceAddr(vppVRRPHostIface, vppVRRPPrimaryV6+"/64")
 	vppctl("create", "loopback", interfaceRoot)
 	setIfaceState(vppVRRPLoopIface, "up")
+	// VPP's vrrp_intf_is_up requires admin_up && link_up && ip_up; without an
+	// IPv4 address on loop0, vrrp_intf_ip_up treats the tracked interface as down.
+	addIfaceAddr(vppVRRPLoopIface, vppVRRPLoopAddrV4)
 
 	// Step 3: Connect GoVPP and prove live CheckCompatiblity on all 11 declared
 	// binapi/vrrp messages.
