@@ -179,10 +179,20 @@ validated report with the hub's UTC receipt timestamp. Both snapshots survive
 disconnect and hub restart, remain absent (`nil`) for older records or devices
 that have never reported, and are deep-cloned on snapshot so callers cannot
 mutate live or writer-retained state. Three read-only commands expose them on
-every command surface: `show fleet device inventory | limit name <name>`, `show fleet
-device health | limit name <name>`, and `show fleet health`. Both per-device commands
+every command surface: `show fleet device inventory`, `show fleet
+device health | limit name <name>`, and `show fleet health`.
+`show fleet device inventory` answers a list with one row for each device the
+caller may read, the devices and the order of `show fleet devices`, and marks a
+device the hub only remembers `removed`. `| limit name <name>` narrows that list
+to one row. A device the caller may not read is left out of the list, and is
+refused as unknown when it is named. A registry that cannot be read is refused,
+never answered as an empty list. When the cause is the stored configuration of
+a device the caller may not read, the refusal leaves the cause out, because it
+names that device. The hub logs it and raises
+`doctor-managed-device-config-unreadable`, once for each device in ten minutes.
+Both per-device commands
 report explicit `reported` and `status` fields alongside `connected` and
-`received-at`: `show fleet device inventory | limit name <name>` sets `status` to
+`received-at`: `show fleet device inventory` sets `status` to
 `reported` or `not-reported`, whereas `show fleet device health | limit name <name>`
 sets `status` to `not-reported`, `healthy`, `degraded`, or `down`. The estate
 summary classifies each
@@ -191,7 +201,10 @@ retains a disconnected device's last reported health with `connected` set to
 false, and lists degraded or down devices in name order.
 <!-- source: internal/component/managed/hub/managed_registry.go -- ManagedInventorySnapshot, ManagedHealthSnapshot, recordInventoryReport, recordHealthReport -->
 <!-- source: internal/component/managed/hub/fleet_report.go -- ManagedFleetHealth, FleetHealthSummary -->
-<!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
+<!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
+<!-- source: internal/component/managed/cmd_devices.go -- registryReadRefusal -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- deviceConfigUnreadable -->
+<!-- source: internal/component/managed/cmd_devices.go -- readableFleetDevices, fleetDeviceLimit -->
 
 ### Roles
 
@@ -320,6 +333,7 @@ When a configuration drops a client, its last named rejection clears.
 | A client's SHA-1 configuration hash chain fails to converge after both diff resync and full replay (non-verify failure) | per-client drift entry (`ManagedChainDoctorEntry`) with UTC failure time, client and expected chain hashes, and bounded failure reason; cleared when chains agree again or the client holds | `doctor-managed-chain-drift` (warning) |
 | A persisted hub chain key (`meta/managed/client/<name>/chain`) fails read, strict JSON decode, or write | per-client unreadable entry (`ManagedChainUnreadableEntry`) naming the key and error; never treated as absent and healed on the next confirmed full replay | `doctor-managed-chain-unreadable` (warning) |
 | A `config-changed` a connected client was not given (the notification could not be built, or the client did not accept it) | an event on the report bus naming the client and the cause | `doctor-managed-client-notify-dropped` |
+| The configuration stored for a device cannot be read while a fleet command is answered | an event on the report bus naming the device and the cause, once for each device in ten minutes | `doctor-managed-device-config-unreadable` |
 | A `config-fetch` answer that failed to send over a live managed connection | an event on the report bus naming the client and the transport error, with no secret | `doctor-managed-config-fetch-undelivered` |
 | Hub fleet audit page or manifest persistence fails | failure count, timestamps, and error text. Previously published history remains readable until a later write succeeds | `doctor-managed-audit-write-failed` (error) |
 | Hub fleet audit admission queue drops events under load, or a device reports an offline receipt outbox overflow gap | drop count or gap count, last timestamp, and affected device | `doctor-managed-audit-dropped` (warning) |

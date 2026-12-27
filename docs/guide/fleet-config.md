@@ -856,6 +856,7 @@ authenticated operator is authorized to read:
 show fleet devices
 show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
+show fleet device inventory
 show fleet device inventory | limit name edge-01
 show fleet device health | limit name edge-01
 show fleet health
@@ -877,6 +878,13 @@ show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:
 show fleet audit | limit actor device:edge-01 | first 100
 show fleet audit | limit outcome rejected | count
 ```
+
+`show fleet device inventory` lists every device you may read, one row for each,
+in the order of `show fleet devices`. A device that sent no inventory reads
+`not-reported`, and a device the hub only remembers is marked `removed`. With
+`| limit name <name>` the answer is the same list with the row of that device,
+so a script reads the row under `data` in the JSON answer.
+`show fleet device` and `show fleet device health` need a name.
 
 The pipe form above is the canonical spelling. Each of these commands also
 takes one word typed after it as the value of its default `| limit` key, and
@@ -1146,6 +1154,7 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-listener-unbound` on the hub | The hub cannot listen on the address of the clients' block | Correct the address or free the port |
 | `doctor-hub-managed-collision` on the hub | The clients' block uses the address of the first `server` block | Give the clients' block its own port |
 | `doctor-managed-client-notify-dropped` on the hub | A connected client did not accept the notice of a change | Nothing in most cases: the hub disconnects that client, and it fetches when it reconnects |
+| `doctor-managed-device-config-unreadable` on the hub, and `show fleet devices` answers `unable to read the device registry` | The hub cannot read the configuration it stores for the device the finding names | Run `ze show data check` to inspect the store. The commands answer again once that configuration can be read |
 | `doctor-hub-unreachable` on the client | The client cannot reach the hub's address | Check the address and the route. The client keeps running and retrying |
 | The client logs `doctor-hub-unreachable` after a change, with `context deadline exceeded` | The hub did not send the configuration within 30 seconds: a large configuration on a slow link, or a hub that stalls. The client keeps the configuration it runs | Check the link to the hub and the hub's load. The client fetches again at the next change, or when it reconnects |
 | The client reconnects again and again, with `fetch: ... context deadline exceeded` in its log | The same, when the client connects: each connection ends when the fetch reaches its 30 seconds | The same. The client keeps running its configuration meanwhile |

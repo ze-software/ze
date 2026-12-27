@@ -12,12 +12,14 @@ import (
 // which the recent-events doctor check reports (see
 // docs/architecture/doctor-and-health-checks.md, "Event codes"): a managed
 // client never told of a change, a managed client whose config-fetch answer
-// could not be sent over a live connection, and a managed configuration hash
-// chain that did not converge after resync.
+// could not be sent over a live connection, a managed configuration hash
+// chain that did not converge after resync, and a stored device configuration
+// that cannot be read.
 var managedEventCodes = []diagnostic.EventCode{
 	{Code: CodeDoctorManagedClientNotifyDropped},
 	{Code: CodeDoctorManagedConfigFetchUndelivered},
 	{Code: CodeDoctorManagedChainDrift},
+	{Code: CodeDoctorManagedDeviceConfigUnreadable},
 }
 
 func init() {

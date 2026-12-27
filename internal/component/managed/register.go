@@ -79,7 +79,7 @@ func init() {
 	command.RegisterChildBoundary(fleetDevicePath)
 	command.RegisterShape([]string{fleetDevicesPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetDevicePath}, command.ShapeDoc)
-	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeDoc)
+	command.RegisterShape([]string{fleetDeviceInventoryPath}, command.ShapeTab)
 	command.RegisterShape([]string{fleetDeviceHealthPath}, command.ShapeDoc)
 	command.RegisterShape([]string{fleetHealthPath}, command.ShapeDoc)
 	rowColumns := make(command.ColumnOrder, 0, 23)
@@ -92,7 +92,7 @@ func init() {
 		"first-connected", "last-ack", "ack-version", "ack-result", "ack-error", "last-fetch-error", "persisted", "unreadable", "removed-at"))
 	command.RegisterColumns([]string{fleetDeviceInventoryPath}, command.ColumnOrder{
 		"name", connectionUp, "reported", colStatus, colReceivedAt, "collected-at",
-		"software-version", "model", "serial", "cpu", "nic", "memory", "storage", "dmi",
+		"software-version", "model", "serial", "cpu", "nic", "memory", "storage", "dmi", "removed",
 	})
 	command.RegisterColumns([]string{fleetDeviceHealthPath}, command.ColumnOrder{
 		"name", connectionUp, "reported", colStatus, colReceivedAt, "checked-at", "components",

@@ -29,6 +29,8 @@ const (
 	CodeDoctorManagedDeviceRecordUnwritable = "doctor-managed-device-record-unwritable"
 	// CodeDoctorManagedDeviceRecordUnreadable reports a stored record this hub cannot read.
 	CodeDoctorManagedDeviceRecordUnreadable = "doctor-managed-device-record-unreadable"
+	// CodeDoctorManagedDeviceConfigUnreadable reports a device configuration this hub stores and cannot read.
+	CodeDoctorManagedDeviceConfigUnreadable = "doctor-managed-device-config-unreadable"
 	// CodeDoctorManagedClientRejected is the doctor diagnostic code "doctor-managed-client-rejected".
 	CodeDoctorManagedClientRejected = "doctor-managed-client-rejected"
 	// CodeDoctorManagedCertificateRefused reports remote addresses that refused the hub's managed TLS certificate.
@@ -115,6 +117,14 @@ var managedDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Stored managed device history cannot be read",
 		Description: "The hub retains the unreadable record. A new device event replaces it, or the operator can delete the key to forget its history.",
 		Examples:    []string{exampleShowDoctor, "ze show diagnostic doctor-managed-device-record-unreadable"},
+	},
+	{
+		Code:  CodeDoctorManagedDeviceConfigUnreadable,
+		Title: "Stored configuration of a managed device cannot be read",
+		Description: "The hub could not read the configuration it stores for a device while it answered a fleet command, so every command that lists the whole fleet is refused until the read succeeds. " +
+			"The event names the device and the cause. A caller who may not read that device is refused without them.",
+		Examples:     []string{exampleShowDoctor, managedChainCheckFix, "ze show diagnostic doctor-managed-device-config-unreadable"},
+		RelatedCodes: []string{CodeDoctorManagedDeviceRecordUnreadable},
 	},
 	{
 		Code:  CodeDoctorManagedClientRejected,

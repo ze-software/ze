@@ -1,7 +1,7 @@
 // Design: docs/architecture/fleet-config.md -- managed device inventory and health reporting
 // Design: docs/architecture/api/commands.md -- show fleet device inventory, health, and estate summary
 // Related: register.go -- RPC registration, response shapes, and pipe filters
-// Related: cmd_devices.go -- shared deviceTime, registryReadRefusal, and requireFleetDeviceLimit helpers
+// Related: cmd_devices.go -- shared deviceTime, registryReadRefusal, readableFleetDevices, and device limit helpers
 
 package managed
 
@@ -24,10 +24,9 @@ const (
 	fleetReportStatusNotReported = "not-reported"
 )
 
-// fleetDeviceInventoryDoc is the structured document answered by
-// `show fleet device inventory | limit name <name>`.
-type fleetDeviceInventoryDoc struct {
-	plugin.DataMarker
+// fleetDeviceInventoryRow is one device in the list answered by
+// `show fleet device inventory`, with or without `| limit name <name>`.
+type fleetDeviceInventoryRow struct {
 	Name            string                  `json:"name"`
 	Connected       bool                    `json:"connected"`
 	Reported        bool                    `json:"reported"`
@@ -42,6 +41,7 @@ type fleetDeviceInventoryDoc struct {
 	Memory          *fleet.InventoryMemory  `json:"memory,omitempty"`
 	Storage         *fleet.InventoryStorage `json:"storage,omitempty"`
 	DMI             *fleet.InventoryDMI     `json:"dmi,omitempty"`
+	Removed         bool                    `json:"removed"`
 }
 
 // fleetDeviceHealthDoc is the structured document answered by
@@ -80,6 +80,34 @@ type fleetHealthSummaryDoc struct {
 	Devices    []fleetHealthDeviceRow `json:"devices"`
 }
 
+// selectFleetDevices answers the devices a report line selects: the one that
+// `| limit name <name>` names, or, without it, every device the caller may
+// read, in the order of `show fleet devices`. A device the hub only remembers
+// is among them, with Declared false. The caller owns the answered devices.
+func selectFleetDevices(
+	ctx *plugindispatch.CommandContext,
+	path, purpose string,
+	validated command.ValidatedArgs,
+) ([]managedhub.ManagedDevice, *plugin.Response) {
+	name, named, refusal := fleetDeviceLimit(path, purpose, validated)
+	if refusal != nil {
+		return nil, refusal
+	}
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	if named {
+		device, deviceRefusal := managedDeviceInScope(path, name, scope)
+		if deviceRefusal != nil {
+			return nil, deviceRefusal
+		}
+		return []managedhub.ManagedDevice{device}, nil
+	}
+	devices, err := readableFleetDevices(scope)
+	if err != nil {
+		return nil, registryReadRefusal(path, scope, err)
+	}
+	return devices, nil
+}
+
 func lookupManagedDevice(
 	ctx *plugindispatch.CommandContext,
 	path, purpose string,
@@ -89,7 +117,16 @@ func lookupManagedDevice(
 	if refusal != nil {
 		return managedhub.ManagedDevice{}, refusal
 	}
-	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	return managedDeviceInScope(path, name, managedhub.ResolveFleetDeviceScope(ctx))
+}
+
+// managedDeviceInScope answers the named device, or the refusal of path when
+// the hub does not hold it, the caller may not read it, or the registry cannot
+// be read. The first two are refused in the same words.
+func managedDeviceInScope(
+	path, name string,
+	scope managedhub.FleetDeviceScope,
+) (managedhub.ManagedDevice, *plugin.Response) {
 	if !scope.AllowsDevice(name) {
 		return managedhub.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
 	}
@@ -98,49 +135,56 @@ func lookupManagedDevice(
 		return managedhub.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
 	}
 	if err != nil {
-		return managedhub.ManagedDevice{}, registryReadRefusal(fleetDeviceLimitFix(path, name), err)
+		return managedhub.ManagedDevice{}, registryReadRefusal(fleetDeviceLimitFix(path, name), scope, err)
 	}
 	return device, nil
 }
 
 func handleFleetDeviceInventory(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	device, refusal := lookupManagedDevice(
+	devices, refusal := selectFleetDevices(
 		ctx,
 		fleetDeviceInventoryPath,
-		"the command reads the reported inventory of one managed device",
+		"| limit name <name> selects the reported inventory of one managed device",
 		validated,
 	)
 	if refusal != nil {
 		return refusal, nil
 	}
-	doc := fleetDeviceInventoryDoc{
+	rows := make(plugin.Slice[fleetDeviceInventoryRow], 0, len(devices))
+	for i := range devices {
+		rows = append(rows, inventoryRowFromDevice(&devices[i]))
+	}
+	return plugin.NewResponse(plugin.StatusDone, rows), nil
+}
+
+// inventoryRowFromDevice points the row at the report inside device, a
+// snapshot the caller owns, which MUST NOT change while the row is in use.
+func inventoryRowFromDevice(device *managedhub.ManagedDevice) fleetDeviceInventoryRow {
+	row := fleetDeviceInventoryRow{
 		Name:      device.Name,
 		Connected: device.Connected,
 		Status:    fleetReportStatusNotReported,
+		Removed:   !device.Declared,
 	}
-	if device.Inventory != nil {
-		report := device.Inventory.Report.Clone()
-		cpu := report.CPU
-		nic := report.NIC
-		mem := report.Memory
-		storage := report.Storage
-		dmi := report.DMI
-		doc.Reported = true
-		doc.Status = fleetReportStatusReported
-		doc.ReceivedAt = deviceTime(device.Inventory.ReceivedAt)
-		doc.CollectedAt = report.CollectedAt
-		doc.SoftwareVersion = report.SoftwareVersion
-		if dmi.Available {
-			doc.Model = dmi.Model
-			doc.Serial = dmi.Serial
-		}
-		doc.CPU = &cpu
-		doc.NIC = &nic
-		doc.Memory = &mem
-		doc.Storage = &storage
-		doc.DMI = &dmi
+	if device.Inventory == nil {
+		return row
 	}
-	return plugin.NewResponse(plugin.StatusDone, doc), nil
+	report := &device.Inventory.Report
+	row.Reported = true
+	row.Status = fleetReportStatusReported
+	row.ReceivedAt = deviceTime(device.Inventory.ReceivedAt)
+	row.CollectedAt = report.CollectedAt
+	row.SoftwareVersion = report.SoftwareVersion
+	if report.DMI.Available {
+		row.Model = report.DMI.Model
+		row.Serial = report.DMI.Serial
+	}
+	row.CPU = &report.CPU
+	row.NIC = &report.NIC
+	row.Memory = &report.Memory
+	row.Storage = &report.Storage
+	row.DMI = &report.DMI
+	return row
 }
 
 func handleFleetDeviceHealth(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -194,7 +238,7 @@ func handleFleetHealth(ctx *plugindispatch.CommandContext, _ command.ValidatedAr
 	scope := managedhub.ResolveFleetDeviceScope(ctx)
 	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {
-		return registryReadRefusal(fleetHealthPath, err), nil
+		return registryReadRefusal(fleetHealthPath, scope, err), nil
 	}
 	doc := fleetHealthSummaryDoc{
 		Devices: []fleetHealthDeviceRow{},

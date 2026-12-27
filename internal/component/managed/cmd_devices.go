@@ -174,17 +174,31 @@ func unheldDeviceRefusal(path string, devices []string, scope managedhub.FleetDe
 	return nil, false, nil
 }
 
-func handleFleetDevices(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	scope := managedhub.ResolveFleetDeviceScope(ctx)
+// readableFleetDevices answers every device the running hub declares or
+// remembers that scope lets the caller read, sorted by name. The error is a
+// registry read failure, never an empty answer.
+func readableFleetDevices(scope managedhub.FleetDeviceScope) ([]managedhub.ManagedDevice, error) {
 	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {
-		return registryReadRefusal(fleetDevicesPath, err), nil
+		return nil, err
+	}
+	readable := devices[:0]
+	for i := range devices {
+		if scope.AllowsDevice(devices[i].Name) {
+			readable = append(readable, devices[i])
+		}
+	}
+	return readable, nil
+}
+
+func handleFleetDevices(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	devices, err := readableFleetDevices(scope)
+	if err != nil {
+		return registryReadRefusal(fleetDevicesPath, scope, err), nil
 	}
 	rows := make(plugin.Slice[fleetDeviceRow], 0, len(devices))
 	for i := range devices {
-		if !scope.AllowsDevice(devices[i].Name) {
-			continue
-		}
 		rows = append(rows, rowForDevice(&devices[i]))
 	}
 	// The only command-owned operation is `limit label <k=v>`. Successive
@@ -224,18 +238,43 @@ func fleetDeviceLimitFix(path, example string) string {
 	return tb.Str(path).Str(" | ").Str(pipeOpLimit).Byte(' ').Str(fleetDeviceNameLeaf).Byte(' ').Str(example).String()
 }
 
-// requireFleetDeviceLimit extracts the single required device name from
-// `| limit name <name>` and refuses unknown pipe operations, missing names, or
-// conflicting device names. A word typed after the command never reaches it:
-// the dispatcher rewrites one word into `| limit name <word>` (the command's
-// default selector) and refuses more.
+// requireFleetDeviceLimit answers the one device name of `| limit name <name>`
+// for a command that reads a single device, and refuses a line without one.
 func requireFleetDeviceLimit(path, purpose string, validated command.ValidatedArgs) (string, *plugin.Response) {
+	name, named, refusal := fleetDeviceLimit(path, purpose, validated)
+	if refusal != nil {
+		return "", refusal
+	}
+	if !named {
+		return "", deviceNameRequiredRefusal(path, purpose)
+	}
+	return name, nil
+}
+
+func deviceNameRequiredRefusal(path, purpose string) *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(
+		path+": a device name is required",
+		purpose+"; run "+fleetDevicesPath+" to list managed devices",
+		fleetDeviceLimitFix(path, "<name>"),
+	))
+}
+
+// fleetDeviceLimit reads the device a line names with `| limit name <name>`.
+// named is false only for a line with no command-owned pipe operation, which
+// selects no single device. It refuses an unknown pipe operation, a limit that
+// names no device, and conflicting device names. A word typed after the
+// command never reaches it: the dispatcher rewrites one word into
+// `| limit name <word>` (the command's default selector) and refuses more.
+func fleetDeviceLimit(path, purpose string, validated command.ValidatedArgs) (name string, named bool, refusal *plugin.Response) {
 	ops := validated.PipeOperations()
+	if len(ops) == 0 {
+		return "", false, nil
+	}
 	for _, op := range ops {
 		if strings.EqualFold(op.Name, pipeOpLimit) {
 			continue
 		}
-		return "", plugin.OperatorErrorResponse(opererr.New(
+		return "", false, plugin.OperatorErrorResponse(opererr.New(
 			"unknown pipe operation "+op.Name+" on "+path,
 			path+" supports only | limit name <name>",
 			fleetDeviceLimitFix(path, "<name>"),
@@ -243,25 +282,21 @@ func requireFleetDeviceLimit(path, purpose string, validated command.ValidatedAr
 	}
 	names := command.PipeKeyValues(ops, pipeOpLimit, fleetDeviceNameLeaf)
 	if len(names) == 0 {
-		return "", plugin.OperatorErrorResponse(opererr.New(
-			path+": a device name is required",
-			purpose+"; run "+fleetDevicesPath+" to list managed devices",
-			fleetDeviceLimitFix(path, "<name>"),
-		))
+		return "", false, deviceNameRequiredRefusal(path, purpose)
 	}
 	selected := names[0]
 	for _, candidate := range names[1:] {
 		if candidate != selected {
 			var what textbuf.Buffer
 			what.Str(path).Str(": conflicting device names ").Str(selected).Str(" and ").Str(candidate)
-			return "", plugin.OperatorErrorResponse(opererr.New(
+			return "", false, plugin.OperatorErrorResponse(opererr.New(
 				what.String(),
 				purpose,
 				fleetDeviceLimitFix(path, candidate),
 			))
 		}
 	}
-	return selected, nil
+	return selected, true, nil
 }
 
 func handleFleetDevice(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -282,7 +317,7 @@ func handleFleetDevice(ctx *plugindispatch.CommandContext, validated command.Val
 		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
 	}
 	if err != nil {
-		return registryReadRefusal(fleetDeviceLimitFix(fleetDevicePath, name), err), nil
+		return registryReadRefusal(fleetDeviceLimitFix(fleetDevicePath, name), scope, err), nil
 	}
 	detail := fleetDeviceDetail{
 		fleetDeviceRow: rowForDevice(&device), FirstConnected: deviceTime(device.FirstConnected),
@@ -293,7 +328,17 @@ func handleFleetDevice(ctx *plugindispatch.CommandContext, validated command.Val
 	return plugin.NewResponse(plugin.StatusDone, detail), nil
 }
 
-func registryReadRefusal(path string, cause error) *plugin.Response {
-	return plugin.OperatorErrorResponse(opererr.Wrap(cause, path+": unable to read the device registry",
-		"the hub could not supply its managed device records", "ze show doctor"))
+// registryReadRefusal answers that the registry cannot be read. When the cause
+// is the configuration of a device scope hides, the answer leaves the cause
+// out, because it names that device. The hub reports it to ze show doctor.
+func registryReadRefusal(path string, scope managedhub.FleetDeviceScope, cause error) *plugin.Response {
+	what := path + ": unable to read the device registry"
+	const (
+		why = "the hub could not supply its managed device records"
+		fix = "ze show doctor"
+	)
+	if failed, ok := errors.AsType[*managedhub.DeviceConfigReadError](cause); ok && !scope.AllowsDevice(failed.Device) {
+		return plugin.OperatorErrorResponse(opererr.New(what, why, fix))
+	}
+	return plugin.OperatorErrorResponse(opererr.Wrap(cause, what, why, fix))
 }

@@ -43,6 +43,23 @@ func notifyDropped(client, cause string) {
 		message.String(), fix.String())
 }
 
+// deviceConfigEventWindow is how long one unreadable device configuration
+// stays one event. Every list command of every caller meets the same failure.
+const deviceConfigEventWindow = 10 * time.Minute
+
+// deviceConfigUnreadable logs and raises a stored device configuration the hub
+// could not read, once for each device in deviceConfigEventWindow.
+func deviceConfigUnreadable(device string, cause error) {
+	var message textbuf.Buffer
+	message.Str("the configuration stored for managed device ").Quoted(device).Str(" cannot be read: ").
+		Str(cause.Error()).Str(", so commands that list the fleet are refused")
+	if report.RaiseErrorFixOnce(managedReportSource, CodeDoctorManagedDeviceConfigUnreadable, device,
+		message.String(), managedChainCheckFix, deviceConfigEventWindow) {
+		managedLogger().Warn("stored device configuration cannot be read",
+			"code", CodeDoctorManagedDeviceConfigUnreadable, "name", device, "error", cause)
+	}
+}
+
 // certRejectionAlerts lists the six RFC 8446 / IANA TLS alerts a peer sends
 // when it refuses the hub's certificate (42 bad_certificate, 43
 // unsupported_certificate, 44 certificate_revoked, 45 certificate_expired, 46

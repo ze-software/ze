@@ -660,7 +660,7 @@ func censusTable() []censusRow {
 			refuses: []string{"missing-equals", "=west", "site="},
 		},
 		nameRow("show fleet device", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
-		nameRow("show fleet device inventory", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
+		nameRow("show fleet device inventory", "name", "managed cmd_devices.go fleetDeviceLimit", "edge1"),
 		nameRow("show fleet device health", "name", "managed cmd_devices.go requireFleetDeviceLimit", "edge1"),
 		nameRow("show fleet divergence", "name", "managed cmd_divergence_show.go divergenceShowLimitName", "edge1"),
 		{

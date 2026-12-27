@@ -42,6 +42,7 @@ type fleetInventoryAnswer struct {
 	Memory          *fleet.InventoryMemory  `json:"memory"`
 	Storage         *fleet.InventoryStorage `json:"storage"`
 	DMI             *fleet.InventoryDMI     `json:"dmi"`
+	Removed         *bool                   `json:"removed"`
 }
 
 type fleetHealthAnswer struct {
@@ -81,17 +82,24 @@ func isKnownFleetHealthStatus(status string) bool {
 	}
 }
 
+// queryInventory answers the one row of the list a named inventory line
+// answers, and refuses an answer that does not hold exactly one row.
 func (s *fleetHoldScenario) queryInventory(ctx context.Context, name string) (fleetInventoryAnswer, string, error) {
 	cmd := fleetInventoryQueryPrefix + name + fleetJSONCompactSuffix
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
 		return fleetInventoryAnswer{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	var doc fleetInventoryAnswer
-	if err := fleetDivergenceDecode(raw, &doc); err != nil {
+	var list struct {
+		Data []fleetInventoryAnswer `json:"data"`
+	}
+	if err := fleetDivergenceDecode(raw, &list); err != nil {
 		return fleetInventoryAnswer{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	return doc, raw, nil
+	if len(list.Data) != 1 {
+		return fleetInventoryAnswer{}, raw, fmt.Errorf("%s: the answer holds %d rows, want 1: %s", cmd, len(list.Data), raw)
+	}
+	return list.Data[0], raw, nil
 }
 
 func (s *fleetHoldScenario) queryHealth(ctx context.Context, name string) (fleetHealthAnswer, string, error) {

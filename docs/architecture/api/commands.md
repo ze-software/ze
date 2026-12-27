@@ -7001,7 +7001,7 @@ RPCs on every command surface.
 |---------|-----|-------|
 | `show fleet devices` | `ze-managed:fleet-devices` | table |
 | `show fleet device \| limit name <name>` | `ze-managed:fleet-device` | document |
-| `show fleet device inventory \| limit name <name>` | `ze-managed:fleet-device-inventory` | document |
+| `show fleet device inventory`, or one device with `\| limit name <name>` | `ze-managed:fleet-device-inventory` | table |
 | `show fleet device health \| limit name <name>` | `ze-managed:fleet-device-health` | document |
 | `show fleet health` | `ze-managed:fleet-health` | document |
 
@@ -7011,6 +7011,15 @@ device name supplies that key, so `show fleet device edge-01` runs as
 and `health` take precedence. The device table accepts
 `show fleet devices | limit label site=lon` or `show fleet devices site=lon`.
 Repeat `| limit label <key=value>` to require every pair.
+
+`show fleet device inventory` answers a list with one row for each device the
+caller may read, in the order of `show fleet devices`. A device the hub only
+remembers is listed with `removed` true. `| limit name <name>` narrows the list
+to the one row of that device, and the answer stays a list: in JSON the bare
+command answers the array itself, and the narrowed line answers an object that
+holds the array under `data` beside `pipe`.
+`show fleet device` and `show fleet device health` need the name.
+<!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory -->
 
 The per-device inventory and health commands return explicit `reported`,
 `status` (`reported` or `not-reported`, or the device's health status),

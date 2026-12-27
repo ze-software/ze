@@ -14,6 +14,21 @@ import (
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
+// DeviceConfigReadError reports that the hub could not read the configuration
+// it stores for one device. Its text names the device, and Err can name it
+// too, so a caller MUST NOT show either to someone who may not read Device.
+type DeviceConfigReadError struct {
+	Device string
+	Err    error
+}
+
+func (e *DeviceConfigReadError) Error() string {
+	return "read the hub configuration for " + e.Device + ": " + e.Err.Error()
+}
+
+// Unwrap answers the storage failure.
+func (e *DeviceConfigReadError) Unwrap() error { return e.Err }
+
 // A registry reader borrows the running server's store. Withdrawal takes the
 // write lock so Stop cannot return while an operator is still reading it.
 var managedRegistryReaders sync.RWMutex
@@ -187,7 +202,8 @@ func (s *ManagedServer) currentConfigVersion(name string, device *managedDevice)
 		}
 		if err != nil {
 			s.mu.Unlock()
-			return "", fmt.Errorf("read the hub configuration for %s: %w", name, err)
+			deviceConfigUnreadable(name, err)
+			return "", &DeviceConfigReadError{Device: name, Err: err}
 		}
 		current := device.version.generation == cached.generation
 		if current {
