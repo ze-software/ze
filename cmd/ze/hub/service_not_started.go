@@ -25,7 +25,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"strings"
 	"sync"
 
@@ -153,11 +152,16 @@ func announceServiceNotStarted(log *slog.Logger, console io.Writer, down service
 	}
 }
 
-// checkServicesNotStarted returns one finding for each exclusion and each
-// ignored listen variable, in order.
-func checkServicesNotStarted(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+// checkServicesNotStarted returns one finding for each exclusion and, when no
+// config tree was judged by post-config doctor checks, each ignored listen
+// variable. When ctx.Tree is non-nil, the post-config listeners check already
+// emits doctor-listen-variable-ignored from the same shared resolver.
+func checkServicesNotStarted(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	down := servicesNotStartedSnapshot()
-	ignored := listenVariableIgnoredDiagnostics()
+	var ignored []diagnostic.Diagnostic
+	if ctx.Tree == nil {
+		ignored = listenVariableIgnoredDiagnostics()
+	}
 	if len(down) == 0 && len(ignored) == 0 {
 		return nil
 	}
@@ -187,27 +191,9 @@ func serviceNotStartedDiagnostic(down serviceNotStarted) diagnostic.Diagnostic {
 }
 
 // listenUnreadable answers the operator error of a service whose address list
-// comes from an environment variable that does not parse. key is the variable
-// as the operator sets it, value what it holds, and example a value it takes.
-// The service is not started on the addresses its config block names instead:
-// the variable outranks the block, so that would bind addresses the operator
-// overrode.
+// comes from an environment variable that does not parse.
 func listenUnreadable(service, key, value, example string, cause error) *opererr.Error {
-	return opererr.Wrap(cause,
-		"The "+service+" cannot read the addresses it binds: "+key+" holds \""+value+"\".",
-		key+" outranks the addresses the config names, and its value is not a list of listen endpoints",
-		"Set "+key+" to endpoints such as "+example+", or unset it, then restart ze.")
-}
-
-// splitListenHostPort reads the one host:port an API transport's listen
-// variable holds. The problem is nil when it reads, and otherwise the operator
-// error of that transport, naming the variable, its value and the fix.
-func splitListenHostPort(service, key, value, example string) (host, port string, problem *opererr.Error) {
-	host, port, err := net.SplitHostPort(value)
-	if err != nil {
-		return "", "", listenUnreadable(service, key, value, example, err)
-	}
-	return host, port, nil
+	return zeconfig.ListenVariableUnreadable(service, key, value, example, cause)
 }
 
 // configBlockDisplay formats a config tree path such as "environment/web" or

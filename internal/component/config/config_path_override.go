@@ -169,7 +169,25 @@ func ApplyConfigPathOverrides(tree *Tree, schema *Schema) []env.ScanFinding {
 	resolvedYANG, _ := yang.DefaultLoader()
 	scan := env.ScanInherited()
 	cliEntries := env.CLIOverrideEntries()
-	return applyAndScanConfigOverrides(tree, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), cliEntries)
+	return applyAndScanConfigOverrides(tree, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), cliEntries, false)
+}
+
+// ApplyConfigPathOverridesReadOnly overlays valid CLI and OS environment
+// ze.<config-path> overrides onto tree without mutating process env variables,
+// recording cross-layer override history, or emitting logs. Intended for
+// read-only inspection paths (such as ze doctor) working on a cloned tree.
+func ApplyConfigPathOverridesReadOnly(tree *Tree, schema *Schema) {
+	if tree == nil {
+		return
+	}
+	resolvedSchema, err := resolveSchemaArg(schema)
+	if err != nil {
+		return
+	}
+	resolvedYANG, _ := yang.DefaultLoader()
+	scan := env.ScanInherited()
+	cliEntries := env.CLIOverrideEntries()
+	applyAndScanConfigOverrides(tree, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), cliEntries, true)
 }
 
 // ScanEnvironmentFindings classifies every deferred ze.* / ZE_* variable and
@@ -187,7 +205,7 @@ func ScanEnvironmentFindings(schema *Schema) []env.ScanFinding {
 	}
 	resolvedYANG, _ := yang.DefaultLoader()
 	scan := env.ScanInherited()
-	return applyAndScanConfigOverrides(nil, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), env.CLIOverrideEntries())
+	return applyAndScanConfigOverrides(nil, resolvedSchema, resolvedYANG, scan, env.StartupEnviron(), env.CLIOverrideEntries(), true)
 }
 
 // ReportBootEnvironmentScan logs recorded CLI-over-env overrides at INFO level
@@ -296,6 +314,7 @@ func applyAndScanConfigOverrides(
 	scan env.ScanResult,
 	startupEnviron []string,
 	cliEntries []env.RawEntry,
+	readOnly bool,
 ) []env.ScanFinding {
 	var findings []env.ScanFinding
 
@@ -424,7 +443,7 @@ func applyAndScanConfigOverrides(
 		cand := candidates[norm]
 
 		// Classify log subsystem shorthand & config-path forms first.
-		if handled, finding := classifyAndApplyLogSubsystem(tree, norm, cand, knownSubs, subPrefixes, shadowedNorms, getValidKeys); handled {
+		if handled, finding := classifyAndApplyLogSubsystem(tree, norm, cand, knownSubs, subPrefixes, shadowedNorms, getValidKeys, readOnly); handled {
 			if finding != nil {
 				findings = append(findings, *finding)
 			}
@@ -433,7 +452,7 @@ func applyAndScanConfigOverrides(
 
 		// Classify against linked YANG configuration schema.
 		if path, node, ok := resolveConfigPath(schema, cand.rawName); ok {
-			if finding := classifyAndApplySchemaNode(tree, schema, path, node, cand, shadowedNorms); finding != nil {
+			if finding := classifyAndApplySchemaNode(tree, schema, path, node, cand, shadowedNorms, readOnly); finding != nil {
 				findings = append(findings, *finding)
 			}
 			continue
@@ -586,6 +605,7 @@ func classifyAndApplyLogSubsystem(
 	subPrefixes map[string]string,
 	shadowedNorms map[string]bool,
 	getValidKeys func() []string,
+	readOnly bool,
 ) (handled bool, finding *env.ScanFinding) {
 	shadowed := shadowedNorms[norm]
 	var subNorm string
@@ -651,16 +671,16 @@ func classifyAndApplyLogSubsystem(
 
 	// Overlay onto tree when requested and not shadowed by a winning sibling key.
 	if tree != nil && !shadowed {
-		applyLogSubsystemToTree(tree, canonicalSub, cand.value, canonicalKey, cand.layer, isSyslog, isConfigPath)
+		applyLogSubsystemToTree(tree, canonicalSub, cand.value, canonicalKey, cand.layer, isSyslog, isConfigPath, readOnly)
 	}
 	return true, nil
 }
 
-func applyLogSubsystemToTree(tree *Tree, subName, value, canonicalKey, layer string, isSyslog, isConfigPath bool) {
+func applyLogSubsystemToTree(tree *Tree, subName, value, canonicalKey, layer string, isSyslog, isConfigPath, readOnly bool) {
 	if !isConfigPath && layer != layerCLI {
 		// Shorthand ze.log.<subsys> is read directly by slogutil; still record
 		// INFO if the config tree explicitly configured the same subsystem.
-		if hasExistingLogSubsystem(tree, subName, isSyslog) {
+		if !readOnly && hasExistingLogSubsystem(tree, subName, isSyslog) {
 			recordAndLogConfigOverride(canonicalKey, layer, value, false)
 		}
 		return
@@ -679,11 +699,13 @@ func applyLogSubsystemToTree(tree *Tree, subName, value, canonicalKey, layer str
 	entry := NewTree()
 	entry.Set(leafName, lowerVal)
 	parent.AddListEntry("subsystem", subName, entry)
-	if isConfigPath {
-		propagateWinningConfigPathToEnv(canonicalKey, lowerVal, layer)
-	}
-	if hadConfig {
-		recordAndLogConfigOverride(canonicalKey, layer, value, false)
+	if !readOnly {
+		if isConfigPath {
+			propagateWinningConfigPathToEnv(canonicalKey, lowerVal, layer)
+		}
+		if hadConfig {
+			recordAndLogConfigOverride(canonicalKey, layer, value, false)
+		}
 	}
 }
 
@@ -721,6 +743,7 @@ func classifyAndApplySchemaNode(
 	node Node,
 	cand envCandidate,
 	shadowedNorms map[string]bool,
+	readOnly bool,
 ) *env.ScanFinding {
 	canonicalKey := configPathEnvKey(path)
 
@@ -743,11 +766,13 @@ func classifyAndApplySchemaNode(
 	}
 
 	hadConfig := applyValidatedNodeOverride(tree, schema, path, node, cand.value)
-	if targetEnvKey := linkedEnvKeyForConfigPath(canonicalKey); targetEnvKey != "" {
-		propagateWinningConfigPathToEnv(targetEnvKey, cand.value, cand.layer)
-	}
-	if hadConfig {
-		recordAndLogConfigOverride(canonicalKey, cand.layer, cand.value, isSecretSchemaNode(node))
+	if !readOnly {
+		if targetEnvKey := linkedEnvKeyForConfigPath(canonicalKey); targetEnvKey != "" {
+			propagateWinningConfigPathToEnv(targetEnvKey, cand.value, cand.layer)
+		}
+		if hadConfig {
+			recordAndLogConfigOverride(canonicalKey, cand.layer, cand.value, isSecretSchemaNode(node))
+		}
 	}
 	return nil
 }

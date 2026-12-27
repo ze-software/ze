@@ -1592,6 +1592,45 @@ probe. The finding names the instance after the service.
 <!-- source: internal/component/doctor/checks_listener.go -- probeListener, listenerProbeFinding -->
 <!-- test: internal/component/doctor/checks_listener_instance_test.go TestListenerProbedInItsInstance, TestInstanceProbeOpensATCPSocket, TestInstanceProbeFindingNamesTheInstance -->
 
+Management services (SSH, web, looking glass, gNMI, MCP, REST, gRPC, and
+Prometheus) do not bypass the daemon's listener rules in doctor. When the
+compiled schema declares a management service, `collectSchemaListenersWithFindings`
+clones the configuration tree, applies config-path overrides without side effects
+(`config.ApplyConfigPathOverridesReadOnly`), and resolves the service through
+the same `config.ResolveManagementServiceListeners` function the daemon uses
+(reusing the daemon's CLI inputs on `show doctor`). A listen variable set when
+the service's entries span one named instance probes in that named instance; a
+listen variable or `ze.<service>.enabled` resolving to a loopback address in a
+named instance emits a `doctor-listen-unavailable` error naming the variable and
+its fix without probing the default instance; and a listen variable set when the
+service has entries in two or more instances emits a
+`doctor-listen-variable-ignored` warning naming the variable and configured
+entries while probing every configured entry.
+<!-- source: internal/component/doctor/checks_listener.go -- collectSchemaListenersWithFindings, managementResolveFinding -->
+<!-- source: internal/component/doctor/doctor_checks.go -- doctorOwnedChecks -->
+<!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners, IgnoredListenVariable -->
+<!-- test: internal/component/doctor/checks_listener_variable_test.go TestDoctorListenersAC17KeepsSingleNamedInstance, TestDoctorListenersAC17LoopbackInNamedInstanceEmitsErrorAndDoesNotProbe, TestDoctorListenersAC18MultiInstanceEmitsIgnoredWarningAndProbesConfigured, TestDoctorListenersAC19ListEntryOverrideAndCLIFlag -->
+
+Two additional findings guard management listeners in named instances:
+
+- `doctor-listener-instance-device` (report-bus event, warning): raised by
+  `vrffollow.ReportWaiting` whenever a management listener waits for a missing
+  VRF kernel device, sharing `networkinstance.MissingDeviceFix()` with
+  `doctor-instance-device`, and cleared automatically when the device returns or
+  the listener closes.
+- `doctor-ssh-no-default-listener` (`post-config` check `ssh-default-listener`
+  and SSH start/reconfigure warning): warns when SSH is enabled with listeners
+  only in named network instances so local CLI invocations cannot reach it in
+  the default instance, with fix `set environment ssh server local ip 127.0.0.1`.
+<!-- source: internal/component/doctor/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- source: internal/core/vrffollow/report.go -- ReportWaiting, CodeListenerInstanceDevice -->
+<!-- source: internal/core/networkinstance/device_fix.go -- MissingDeviceFix -->
+<!-- source: internal/component/ssh/listener_open.go -- noteWaiting -->
+<!-- source: internal/component/ssh/doctor_instance.go -- sshDefaultListenerDoctorCheck, checkSSHDefaultListener, warnIfNoDefaultListener -->
+<!-- source: internal/component/ssh/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- test: internal/component/ssh/doctor_instance_test.go TestCheckSSHDefaultListener_NamedOnlyWarns, TestSSHDefaultListenerDoctorCheckRegistered -->
+<!-- test: internal/component/ssh/listener_instance_test.go TestWaitingListenerRaisesAndClearsReportBus -->
+
 A probe that fails reports the refusal the daemon reports for the same bind,
 built by the same producer (`network.ListenError`, the one the BGP listener
 answers at start, at reload and when an address appears;

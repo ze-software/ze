@@ -133,6 +133,7 @@ const (
 // This helper mirrors the value-consuming flag set of cmdStart's arg loop; keep
 // the two in sync when adding a flag that takes a value.
 func startConfigPath(args []string) string {
+	var table map[string]cliEnvFlag
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--" {
 			if i+1 < len(args) {
@@ -149,6 +150,17 @@ func startConfigPath(args []string) string {
 		case flagStartCLI, flagStartWebOnly, flagStartInsecureWeb:
 			// value-less flags: no path here
 		default:
+			if strings.HasPrefix(name, "--") {
+				if table == nil {
+					table = buildCLIEnvFlagTable()
+				}
+				if spec, found := lookupCLIEnvOrConfigFlag(table, name); found {
+					if spec.typ != env.TypeBool && !hasEq {
+						i++ // the following token is this derived flag's value, not the config path
+					}
+					continue
+				}
+			}
 			if args[i] == "-" || !strings.HasPrefix(args[i], "-") {
 				return args[i]
 			}
@@ -168,6 +180,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 	insecureWeb := globalInsecureWeb
 	webOnly := globalWebOnly
 	cliEnabled := false
+	derivedTable := buildCLIEnvFlagTable()
 
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--" {
@@ -213,6 +226,21 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			env.SetCLI(envKeyMCPSecret, val)
 			mcpToken = val
 			i += consumed - 1
+		default:
+			if !strings.HasPrefix(name, "--") {
+				continue
+			}
+			consumed, outcome := applyDerivedCLIArg(derivedTable, args[i:], name, eqVal, hasEq)
+			switch outcome {
+			case derivedCLIArgUnspecified:
+				panic("BUG: applyDerivedCLIArg returned unspecified outcome")
+			case derivedCLIArgUnmatched:
+				continue
+			case derivedCLIArgInvalid:
+				return 1
+			case derivedCLIArgApplied:
+				i += consumed - 1
+			}
 		}
 	}
 

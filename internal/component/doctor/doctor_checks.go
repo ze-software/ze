@@ -184,6 +184,7 @@ var doctorOwnedChecks = []diagnostic.DoctorCheck{{
 	Codes: []string{
 		codeDoctorListenUnavailable,
 		codeDoctorListenerSetUnknown,
+		codeDoctorListenVariableIgnored,
 		diagnostic.CodeDoctorBGPListen,
 		codeDoctorBFDPort,
 		codeDoctorIPsecListen,

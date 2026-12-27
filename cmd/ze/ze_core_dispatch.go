@@ -445,69 +445,98 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 			continue
 		}
 
-		spec, found := lookupCLIEnvOrConfigFlag(table, name)
-		if !found {
-			break
+		consumed, outcome := applyDerivedCLIArg(table, args, name, eqVal, hasEq)
+		switch outcome {
+		case derivedCLIArgUnspecified:
+			panic("BUG: applyDerivedCLIArg returned unspecified outcome")
+		case derivedCLIArgUnmatched:
+			// First non-derived option ends global flag scanning.
+			syncEnvCLIOptionsToFlags()
+			return args, 0
+		case derivedCLIArgInvalid:
+			return nil, 1
+		case derivedCLIArgApplied:
+			args = args[consumed:]
 		}
+	}
+	syncEnvCLIOptionsToFlags()
+	return args, 0
+}
 
-		if spec.typ == env.TypeBool {
-			if spec.negate {
-				if hasEq {
-					fmt.Fprintln(os.Stderr, opererr.New(name+" does not take a value",
-						"negated boolean options disable the setting without a value", "ze "+name+" start").Error())
-					return nil, 1
-				}
-				env.SetCLI(spec.key, booleanTextFalse)
-				args = args[1:]
-				continue
-			}
-			val := booleanTextTrue
+// derivedCLIArgOutcome classifies the result of parsing one candidate derived
+// CLI option in zeParseGlobalFlags or cmdStart.
+type derivedCLIArgOutcome uint8
+
+const (
+	derivedCLIArgUnspecified derivedCLIArgOutcome = iota
+	derivedCLIArgUnmatched
+	derivedCLIArgApplied
+	derivedCLIArgInvalid
+)
+
+// applyDerivedCLIArg parses and records one auto-derived env or YANG config-path
+// GNU option (--<kebab> or --no-<kebab>) from args[0:]. Both zeParseGlobalFlags
+// (before the verb) and cmdStart (after `ze start`) call it so options such as
+// --web-listen and --environment-web-server work in either position.
+func applyDerivedCLIArg(table map[string]cliEnvFlag, args []string, name, eqVal string, hasEq bool) (int, derivedCLIArgOutcome) {
+	spec, found := lookupCLIEnvOrConfigFlag(table, name)
+	if !found {
+		return 0, derivedCLIArgUnmatched
+	}
+
+	if spec.typ == env.TypeBool {
+		if spec.negate {
 			if hasEq {
-				if !parseCLIBool(eqVal) {
-					fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(eqVal)+" is not a boolean",
-						"expected true/false, yes/no, on/off, enable/disable, or 1/0", "ze "+name+"=true start").Error())
-					return nil, 1
-				}
-				val = eqVal
+				fmt.Fprintln(os.Stderr, opererr.New(name+" does not take a value",
+					"negated boolean options disable the setting without a value", "ze "+name+" start").Error())
+				return 0, derivedCLIArgInvalid
 			}
-			if spec.secret {
-				warnSecretCLIFlag(name, spec.key)
-			}
-			env.SetCLI(spec.key, val)
-			args = args[1:]
-			continue
+			env.SetCLI(spec.key, booleanTextFalse)
+			return 1, derivedCLIArgApplied
 		}
-
-		val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
-		if !ok {
-			return nil, 1
-		}
-		if spec.configPath {
-			if err := config.ValidateCLIConfigFlagValue(spec.key, val); err != nil {
-				ex := config.CLIConfigFlagExample(spec.key)
-				if ex == "" {
-					ex = "<valid-value>"
-				} else if strings.ContainsAny(ex, " \t") {
-					ex = strconv.Quote(ex)
-				}
-				var fix textbuf.Buffer
-				fix.Str("ze ").Str(name).Byte(' ').Str(ex).Str(" start")
-				fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is invalid: "+err.Error(),
-					"the value does not satisfy the YANG configuration constraint for "+spec.key,
-					fix.String()).Error())
-				return nil, 1
+		val := booleanTextTrue
+		if hasEq {
+			if !parseCLIBool(eqVal) {
+				fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(eqVal)+" is not a boolean",
+					"expected true/false, yes/no, on/off, enable/disable, or 1/0", "ze "+name+"=true start").Error())
+				return 0, derivedCLIArgInvalid
 			}
-		} else if !validateEnvFlagValue(name, spec.key, spec.typ, val) {
-			return nil, 1
+			val = eqVal
 		}
 		if spec.secret {
 			warnSecretCLIFlag(name, spec.key)
 		}
 		env.SetCLI(spec.key, val)
-		args = args[consumed:]
+		return 1, derivedCLIArgApplied
 	}
-	syncEnvCLIOptionsToFlags()
-	return args, 0
+
+	val, n, valid := consumeOptionValue(args, name, eqVal, hasEq)
+	if !valid {
+		return 0, derivedCLIArgInvalid
+	}
+	if spec.configPath {
+		if err := config.ValidateCLIConfigFlagValue(spec.key, val); err != nil {
+			ex := config.CLIConfigFlagExample(spec.key)
+			if ex == "" {
+				ex = "<valid-value>"
+			} else if strings.ContainsAny(ex, " \t") {
+				ex = strconv.Quote(ex)
+			}
+			var fix textbuf.Buffer
+			fix.Str("ze ").Str(name).Byte(' ').Str(ex).Str(" start")
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is invalid: "+err.Error(),
+				"the value does not satisfy the YANG configuration constraint for "+spec.key,
+				fix.String()).Error())
+			return 0, derivedCLIArgInvalid
+		}
+	} else if !validateEnvFlagValue(name, spec.key, spec.typ, val) {
+		return 0, derivedCLIArgInvalid
+	}
+	if spec.secret {
+		warnSecretCLIFlag(name, spec.key)
+	}
+	env.SetCLI(spec.key, val)
+	return n, derivedCLIArgApplied
 }
 
 // invokeRootLocalHandler runs a handler the root fallback of zeDispatch

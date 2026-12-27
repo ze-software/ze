@@ -220,6 +220,44 @@ MCP, REST and gRPC open no listener without a credential, on loopback either.
 local user is a credential too.
 <!-- source: cmd/ze/hub/mgmt_guard.go -- filterMgmtListener, filterAPIConfig, mcpMgmtListener -->
 
+### Listen Variables and Named Network Instances
+
+Both the daemon (`cmd/ze/hub`) and `ze doctor` / `show doctor` resolve
+management service listeners (SSH, web, looking glass, gNMI, MCP, REST, gRPC,
+Prometheus) through one shared function,
+`config.ResolveManagementServiceListeners`. Derived GNU CLI options such as
+`--web-listen` or `--environment-web-server` are accepted both before and after
+`ze start`, take priority over OS environment variables, and go through the same
+resolver:
+
+- **Zero configured entries (or entries only in `default`):** `ze.<service>.listen`
+  (or `--<service>-listen`) binds in the default network instance.
+- **Configured entries in one named network instance:** `ze.<service>.listen`
+  (or `--<service>-listen`) replaces only the address and port while keeping
+  that network instance, and logs an informational line naming the replaced
+  entries and the kept instance. If the variable, derived CLI option, or
+  `ze.<service>.enabled=true` (through a loopback default such as MCP
+  `127.0.0.1:8080`) resolves to a loopback address in that named instance, Ze
+  refuses to bind, does not fall back to the default instance, and reports an
+  error naming the variable or flag and its fix.
+- **Configured entries in two or more network instances:** the listen variable
+  (or derived CLI option) is ignored so Ze never collapses multi-instance
+  listeners into one instance. All configured entries stay active and Ze emits
+  a `doctor-listen-variable-ignored` warning naming the variable and every
+  configured entry.
+- **Moving an entry between instances from the environment:** use a list-entry
+  config-path override (for example
+  `ze.environment.web.server="mgmt ip 0.0.0.0 port 3443 network-instance default"`),
+  which updates the list entry in memory before listener resolution runs at
+  start, reload, and read-only doctor checks.
+
+<!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveAllManagementListeners, ResolveManagementServiceListeners, applyMgmtListenOverride -->
+<!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, ApplyConfigPathOverridesReadOnly -->
+<!-- source: cmd/ze/ze_core_dispatch.go -- applyDerivedCLIArg, zeParseGlobalFlags -->
+<!-- source: cmd/ze/ze_core_start.go -- startConfigPath, cmdStart -->
+<!-- test: internal/component/config/mgmt_listener_resolve_test.go TestResolveManagementListenersAC17AndAC18, TestResolveManagementListenersCLIFlagBeatsEnvAndKeepsInstance -->
+<!-- test: cmd/ze/vrf_listen_override_test.go TestAC19WebListEntryEnvOverrideAndCLIFlagPrecedence -->
+
 ---
 
 ## L2TP
@@ -318,9 +356,9 @@ line with `--<config-path>`:
 | Scalar leaf | `ze.system.dns.timeout=5` or `ZE_SYSTEM_DNS_TIMEOUT=5` or `--system-dns-timeout 5` |
 | Leaf-list | `ze.system.conntrack.module="ftp,tftp"` (comma-separated members) |
 | Presence flag / container | `ze.system.log.syslog.local=true` or `--no-system-log-syslog-local` |
-| List with sub-leaves | `ze.system.name-server="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 source-address auto"` (comma-separated entry specs parsed by Ze's config entry parser) |
+| List with sub-leaves | `ze.system.name-server="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 source-address auto"` or `ze.environment.web.server="mgmt ip 0.0.0.0 port 3443 network-instance default"` (comma-separated entry specs parsed by Ze's config entry parser) |
 
-<!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, LookupCLIConfigFlag, parseListOverrideEntries -->
+<!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, ApplyConfigPathOverridesReadOnly, LookupCLIConfigFlag, parseListOverrideEntries -->
 
 ---
 

@@ -39,6 +39,7 @@ import (
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -94,15 +95,40 @@ var registerListenerDefaultsOnce sync.Once
 // answer, not a failure: a build whose linked modules carry none has no
 // schema-derived listener to probe.
 func collectSchemaListeners(tree *config.Tree) ([]serviceListener, error) {
+	listeners, _, err := collectSchemaListenersWithFindings(tree, false)
+	return listeners, err
+}
+
+// collectSchemaListenersWithFindings resolves schema-declared listeners using
+// the shared management listener resolver (config.ResolveManagementServiceListeners)
+// for management services and config.CollectListenersWithDefaults for all other
+// ze:listener services, returning any AC-17 / AC-18 diagnostics produced during
+// management listener resolution.
+func collectSchemaListenersWithFindings(tree *config.Tree, daemonConfig bool) ([]serviceListener, []diagnostic.Diagnostic, error) {
 	schema, err := listenerSchema()
 	if err != nil {
-		return nil, fmt.Errorf("cannot load the YANG schema: %w", err)
+		return nil, nil, fmt.Errorf("cannot load the YANG schema: %w", err)
 	}
 	registerListenerDefaultsOnce.Do(config.RegisterBuiltinListenerDefaults)
-	endpoints := config.CollectListenersWithDefaults(tree, schema)
 
+	discovered := config.DiscoverListenerServices(schema)
+	schemaServices := make(map[string]config.ListenerService, len(discovered))
+	for _, svc := range discovered {
+		schemaServices[svc.Name] = svc
+	}
+
+	effectiveTree := tree
+	if tree != nil && len(discovered) > 0 {
+		effectiveTree = tree.Clone()
+		config.ApplyConfigPathOverridesReadOnly(effectiveTree, schema)
+	}
+
+	endpoints := config.CollectListenersWithDefaults(effectiveTree, schema)
 	listeners := make([]serviceListener, 0, len(endpoints))
 	for _, ep := range endpoints {
+		if config.IsManagementListenerSchemaService(ep.Service) {
+			continue
+		}
 		l := serviceListener{
 			service:  ep.Service,
 			network:  ep.Protocol,
@@ -116,7 +142,65 @@ func collectSchemaListeners(tree *config.Tree) ([]serviceListener, error) {
 		}
 		listeners = append(listeners, l)
 	}
-	return listeners, nil
+
+	inputs := config.ManagementListenerResolveInputs{ReadOnly: true}
+	if daemonConfig {
+		inputs = config.DaemonManagementResolveInputs()
+		inputs.ReadOnly = true
+	}
+
+	var diags []diagnostic.Diagnostic
+	specs := config.ManagementServiceSpecs()
+	for i := range specs {
+		spec := &specs[i]
+		if _, inSchema := schemaServices[spec.SchemaServiceName]; !inSchema {
+			continue
+		}
+		res, resolveErr := config.ResolveManagementServiceListeners(spec.Name, effectiveTree, inputs)
+		if resolveErr != nil {
+			diags = append(diags, managementResolveFinding(spec.DisplayName, resolveErr))
+			continue
+		}
+		if res.Ignored != nil {
+			diags = append(diags, res.Ignored.Diagnostic())
+		}
+		for _, ep := range res.Endpoints {
+			host, port, splitErr := net.SplitHostPort(ep.Address())
+			if splitErr != nil {
+				continue
+			}
+			listeners = append(listeners, serviceListener{
+				service:  spec.SchemaServiceName,
+				network:  "tcp",
+				host:     host,
+				port:     port,
+				code:     codeDoctorListenUnavailable,
+				severity: diagnostic.SeverityWarning,
+				device:   ep.Device(),
+			})
+		}
+	}
+	return listeners, diags, nil
+}
+
+func managementResolveFinding(displayName string, err error) diagnostic.Diagnostic {
+	if oe, ok := errors.AsType[*opererr.Error](err); ok {
+		var tb textbuf.Buffer
+		tb.Str(oe.Problem()).Str(": ").Str(oe.Why())
+		return diagnostic.Diagnostic{
+			Code:     codeDoctorListenUnavailable,
+			Severity: diagnostic.SeverityError,
+			Message:  tb.String(),
+			Fix:      oe.Fix(),
+		}
+	}
+	var tb textbuf.Buffer
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorListenUnavailable,
+		Severity: diagnostic.SeverityError,
+		Message:  tb.Str(displayName).Str(": ").Err(err).String(),
+		Fix:      "ze config validate",
+	}
 }
 
 // collectAllListeners returns every endpoint ze doctor probes for a config: the
@@ -127,13 +211,18 @@ func collectSchemaListeners(tree *config.Tree) ([]serviceListener, error) {
 // collectSchemaListeners). The extractor half does not depend on the schema, so
 // it is returned either way and the caller still probes it.
 //
-// The findings name each configured interface that gives no endpoint to probe.
+// The findings name each configured interface that gives no endpoint to probe
+// and any management listen-variable findings (AC-17 / AC-18).
 //
 // Separated from checkListeners so the set can be inspected without binding
 // sockets. The dependency inventory (doctor_test.go) reads it to prove each row
 // it claims is produced by live code.
 func collectAllListeners(tree *config.Tree) ([]serviceListener, []diagnostic.Diagnostic, error) {
-	listeners, schemaErr := collectSchemaListeners(tree)
+	return collectAllListenersWithFindings(tree, false)
+}
+
+func collectAllListenersWithFindings(tree *config.Tree, daemonConfig bool) ([]serviceListener, []diagnostic.Diagnostic, error) {
+	listeners, resolveDiags, schemaErr := collectSchemaListenersWithFindings(tree, daemonConfig)
 	listeners = append(listeners, extractBGPListeners(tree)...)
 	listeners = append(listeners, extractBFDListeners(tree)...)
 	listeners = append(listeners, extractIPsecListeners(tree)...)
@@ -141,16 +230,19 @@ func collectAllListeners(tree *config.Tree) ([]serviceListener, []diagnostic.Dia
 	listeners = append(listeners, bootFiles...)
 	images, unresolvedImages := imageListeners(tree)
 	listeners = append(listeners, images...)
-	unresolved = append(unresolved, unresolvedImages...)
+	findings := make([]diagnostic.Diagnostic, 0, len(resolveDiags)+len(unresolved)+len(unresolvedImages))
+	findings = append(findings, resolveDiags...)
+	findings = append(findings, unresolved...)
+	findings = append(findings, unresolvedImages...)
 	listeners = append(listeners, extractNTPListeners(tree)...)
-	return dedupeListeners(listeners), unresolved, schemaErr
+	return dedupeListeners(listeners), findings, schemaErr
 }
 
 func checkListeners(tree *config.Tree, daemonConfig bool) []diagnostic.Diagnostic {
 	var tb textbuf.Buffer
 	var diags []diagnostic.Diagnostic
 
-	listeners, unresolved, schemaErr := collectAllListeners(tree)
+	listeners, unresolved, schemaErr := collectAllListenersWithFindings(tree, daemonConfig)
 	if schemaErr != nil {
 		diags = append(diags, listenerSetUnknown(schemaErr))
 	}

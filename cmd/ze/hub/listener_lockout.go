@@ -28,21 +28,24 @@ var lockoutResolveState struct {
 }
 
 // setLockoutResolveInputs records the hub's boot CLI flags for the session
-// listener commit lockout check while preserving any recorded ephemeral SSH
-// address. Safe for concurrent use.
+// listener commit lockout check and daemon-side doctor checks while preserving
+// any recorded ephemeral SSH address. Safe for concurrent use.
 func setLockoutResolveInputs(in listenerResolveInputs) {
 	lockoutResolveState.mu.Lock()
 	in.EphemeralSSHAddr = lockoutResolveState.inputs.EphemeralSSHAddr
 	lockoutResolveState.inputs = in
 	lockoutResolveState.mu.Unlock()
+	zeconfig.SetDaemonManagementResolveInputs(in)
 }
 
 // setLockoutEphemeralSSHAddr records the bound ephemeral SSH listener address
-// for the session listener commit lockout check. Safe for concurrent use.
+// for the session listener commit lockout check and daemon-side doctor checks.
+// Safe for concurrent use.
 func setLockoutEphemeralSSHAddr(addr string) {
 	lockoutResolveState.mu.Lock()
 	lockoutResolveState.inputs.EphemeralSSHAddr = addr
 	lockoutResolveState.mu.Unlock()
+	zeconfig.SetDaemonEphemeralSSHAddr(addr)
 }
 
 // resetLockoutResolveInputs clears the hub's recorded boot listener inputs.
@@ -51,6 +54,7 @@ func resetLockoutResolveInputs() {
 	lockoutResolveState.mu.Lock()
 	lockoutResolveState.inputs = listenerResolveInputs{}
 	lockoutResolveState.mu.Unlock()
+	zeconfig.ResetDaemonManagementResolveInputs()
 }
 
 func currentLockoutResolveInputs() listenerResolveInputs {
