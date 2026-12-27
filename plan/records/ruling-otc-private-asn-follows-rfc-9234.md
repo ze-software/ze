@@ -1,7 +1,7 @@
 # A private-ASN OTC at the Internet edge follows RFC 9234
 
 Thomas, 2026-12-07, answering the choice in
-`plan/release/fixes/spec-bgp-otc-internet-facing-edge.md` (voice-transcribed).
+`spec-bgp-otc-internet-facing-edge` (voice-transcribed).
 
 > follow the rfc/bird/frr
 
