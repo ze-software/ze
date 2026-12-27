@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // Server holds configuration for a single RADIUS server.
@@ -103,6 +104,9 @@ type socketKey struct {
 // listenUDPInDevice is a test seam over network.ListenUDPInDevice.
 var listenUDPInDevice = network.ListenUDPInDevice
 
+// deviceIndexInVRF is a test seam over vrfnet.DeviceIndex.
+var deviceIndexInVRF = vrfnet.DeviceIndex
+
 type vrfBindError struct {
 	instance string
 	cause    error
@@ -138,9 +142,11 @@ type Client struct {
 // clientSocket owns one IPv4 UDP socket bound to source and its single reader
 // goroutine. Close closes conn and waits for done.
 type clientSocket struct {
-	source network.SourceAddress
-	conn   *net.UDPConn
-	done   chan struct{}
+	source     network.SourceAddress
+	conn       *net.UDPConn
+	done       chan struct{}
+	ifindex    int
+	hasIfindex bool
 }
 
 type responseKey struct {
@@ -286,9 +292,32 @@ func (c *Client) openSocketLocked(key socketKey) (*clientSocket, error) {
 		conn:   conn,
 		done:   make(chan struct{}),
 	}
+	if key.instance != "" {
+		if idx, idxErr := deviceIndexInVRF(key.instance); idxErr == nil && idx > 0 {
+			sock.ifindex = idx
+			sock.hasIfindex = true
+		}
+	}
 	c.sockets[key] = sock
 	go c.readLoop(sock)
 	return sock, nil
+}
+
+// evictSocket removes sock from c.sockets if still current, closes it outside
+// c.mu (readLoop/dispatchResponse acquire c.mu), and joins its reader.
+func (c *Client) evictSocket(key socketKey, sock *clientSocket) {
+	if sock == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.sockets[key] != sock {
+		c.mu.Unlock()
+		return
+	}
+	delete(c.sockets, key)
+	c.mu.Unlock()
+	_ = sock.conn.Close() //nolint:errcheck // best-effort close of superseded VRF socket
+	<-sock.done
 }
 
 // closeAllSocketsLocked closes every opened socket and joins its reader
@@ -314,19 +343,41 @@ func (c *Client) socketForServer(srv Server) (*clientSocket, network.SourceAddre
 		instance: network.NormalizeDevice(srv.NetworkInstance),
 		source:   src,
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return nil, network.SourceAddress{}, errors.New("radius: client closed")
-	}
-	if sock, ok := c.sockets[key]; ok {
+	for {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return nil, network.SourceAddress{}, errors.New("radius: client closed")
+		}
+		sock, ok := c.sockets[key]
+		if ok {
+			if key.instance == "" {
+				c.mu.Unlock()
+				return sock, src, nil
+			}
+			if !sock.hasIfindex {
+				c.mu.Unlock()
+				return sock, src, nil
+			}
+			c.mu.Unlock()
+
+			curIdx, idxErr := deviceIndexInVRF(key.instance)
+			if idxErr == nil && curIdx == sock.ifindex {
+				return sock, src, nil
+			}
+			c.evictSocket(key, sock)
+			if idxErr != nil {
+				return nil, network.SourceAddress{}, vrfBindError{instance: key.instance, cause: idxErr}
+			}
+			continue
+		}
+		sock, err := c.openSocketLocked(key)
+		c.mu.Unlock()
+		if err != nil {
+			return nil, network.SourceAddress{}, err
+		}
 		return sock, src, nil
 	}
-	sock, err := c.openSocketLocked(key)
-	if err != nil {
-		return nil, network.SourceAddress{}, err
-	}
-	return sock, src, nil
 }
 
 // Close fences new requests, closes every UDP socket, and joins all answer
@@ -486,6 +537,9 @@ retryLoop:
 		writeErr := c.writeRequest(ctx, sock, buf[:n], addr, observe)
 
 		if writeErr != nil {
+			if inst := network.NormalizeDevice(srv.NetworkInstance); inst != "" {
+				c.evictSocket(socketKey{instance: inst, source: src}, sock)
+			}
 			return nil, fmt.Errorf("radius: write to %s: %w", serverAddr, writeErr)
 		}
 

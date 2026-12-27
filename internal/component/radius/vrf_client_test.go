@@ -244,3 +244,121 @@ func TestRADIUSAbsentVRFDeviceFailsOverWithoutDefaultFallback(t *testing.T) {
 	assert.ErrorIs(t, err, errServerSilent)
 	assert.Zero(t, srv1Hits.Load(), "Exchange with absent VRF must never fall back to default instance")
 }
+
+// VALIDATES: Client tracks the kernel interface index on VRF-bound UDP sockets,
+// evicts the stale socket and returns vrfBindError without falling back to the
+// default instance while the VRF is absent, and opens a fresh VRF-bound socket
+// once the VRF device is recreated with a new ifindex.
+// PREVENTS: RADIUS authentication remaining wedged on a destroyed kernel
+// SO_BINDTODEVICE socket after VRF delete and recreate until daemon restart.
+func TestVRFClientRebindsSocketWhenDeviceIndexChanges(t *testing.T) {
+	origListen := listenUDPInDevice
+	origDevIdx := deviceIndexInVRF
+	t.Cleanup(func() {
+		listenUDPInDevice = origListen
+		deviceIndexInVRF = origDevIdx
+	})
+
+	var (
+		mu       sync.Mutex
+		devIdx   = 11
+		devErr   error
+		openDevs []string
+	)
+	deviceIndexInVRF = func(device string) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if devErr != nil {
+			return 0, devErr
+		}
+		return devIdx, nil
+	}
+	listenUDPInDevice = func(nw string, src network.SourceAddress, device string) (*net.UDPConn, error) {
+		mu.Lock()
+		openDevs = append(openDevs, device)
+		mu.Unlock()
+		return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	}
+
+	secret := []byte("testing123")
+	srv := newReplyServer(t, secret, CodeAccessAccept, []Attr{{Type: AttrFilterID, Value: []byte("admin")}})
+	defer srv.close()
+
+	vrfSrv := Server{
+		Address:         srv.addr,
+		SharedKey:       secret,
+		SourceAddress:   network.SourceAddressAuto(),
+		NetworkInstance: "mgmt",
+	}
+	client, err := NewClient(ClientConfig{
+		Servers:       []Server{vrfSrv},
+		Timeout:       200 * time.Millisecond,
+		Retries:       1,
+		Purpose:       aaa.PurposeLogin,
+		NASIdentifier: "nas-test",
+	})
+	require.NoError(t, err)
+	defer closeSilent(client)
+
+	sendOne := func() (*Packet, error) {
+		auth, err := RandomAuthenticator()
+		require.NoError(t, err)
+		return client.Exchange(context.Background(), &Packet{
+			Code:          CodeAccessRequest,
+			Identifier:    client.NextID(),
+			Authenticator: auth,
+			Attrs: []Attr{
+				{Type: AttrUserName, Value: AttrString("raduser")},
+				{Type: AttrUserPassword, Value: []byte("radpass")},
+			},
+		}, vrfSrv)
+	}
+
+	// Phase 1: VRF exists at ifindex 11 -> initial cached socket works.
+	resp, err := sendOne()
+	require.NoError(t, err)
+	assert.Equal(t, uint8(CodeAccessAccept), resp.Code)
+
+	key := socketKey{instance: "mgmt", source: network.SourceAddressAuto()}
+	client.mu.Lock()
+	sock1 := client.sockets[key]
+	client.mu.Unlock()
+	require.NotNil(t, sock1)
+	assert.True(t, sock1.hasIfindex)
+	assert.Equal(t, 11, sock1.ifindex)
+
+	// Phase 2: VRF disappears -> cached socket is evicted and Exchange returns vrfBindError.
+	mu.Lock()
+	devErr = errors.New("ENODEV: no such VRF")
+	mu.Unlock()
+	_, err = sendOne()
+	require.Error(t, err)
+	assert.ErrorIs(t, err, errServerSilent)
+	var bindErr vrfBindError
+	assert.ErrorAs(t, err, &bindErr)
+
+	client.mu.Lock()
+	_, stillCached := client.sockets[key]
+	client.mu.Unlock()
+	assert.False(t, stillCached, "stale VRF socket must be evicted while VRF is absent")
+
+	// Phase 3: VRF is recreated with new ifindex 12 -> fresh socket opens and succeeds.
+	mu.Lock()
+	devErr = nil
+	devIdx = 12
+	mu.Unlock()
+	resp, err = sendOne()
+	require.NoError(t, err)
+	assert.Equal(t, uint8(CodeAccessAccept), resp.Code)
+
+	client.mu.Lock()
+	sock2 := client.sockets[key]
+	client.mu.Unlock()
+	require.NotNil(t, sock2)
+	assert.NotSame(t, sock1, sock2)
+	assert.Equal(t, 12, sock2.ifindex)
+
+	mu.Lock()
+	assert.Equal(t, []string{"mgmt", "mgmt"}, openDevs)
+	mu.Unlock()
+}
