@@ -41,6 +41,10 @@ func vppTrafficPolicyBlock(rate string) string {
 	return tb.String()
 }
 
+func vppTrafficTwoClassBlock() string {
+	return "traffic {\n\tcontrol {\n\t\tbackend vpp;\n\t\tinterface loop0 {\n\t\t\tqdisc {\n\t\t\t\ttype htb;\n\t\t\t\tclass cs6 {\n\t\t\t\t\trate 10mbit;\n\t\t\t\t\tmatch dscp {\n\t\t\t\t\t\tvalue cs6;\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tclass ef {\n\t\t\t\t\trate 20mbit;\n\t\t\t\t\tmatch dscp {\n\t\t\t\t\t\tvalue 46;\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+}
+
 func vppCountEntries(entries []plugin16VPPEntry, msg string) int {
 	n := 0
 	for _, entry := range entries {
@@ -333,7 +337,7 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 	if err := os.WriteFile(trigger, []byte("block\n"), 0o600); err != nil {
 		return err
 	}
-	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficPolicyBlock("10mbit")), true); err != nil {
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficTwoClassBlock()), true); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "withheld policer_add_del", func(e plugin16VPPEntry) bool {
@@ -374,7 +378,7 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 		return err
 	}
 	applyOffset := len(afterClear)
-	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficPolicyBlock("20mbit")), false); err != nil {
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficTwoClassBlock()), false); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, applyOffset, 20, 120, "recovered policer_add_del", func(e plugin16VPPEntry) bool {

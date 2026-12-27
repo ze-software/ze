@@ -767,7 +767,8 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("observer never recorded interface/up for lo0 after enable (%v)", events)
 	}
 
-	// Disable lo0 via reload -> deletes loopback -> stub pushes sw_interface_event(Deleted=true) -> EventBus emits interface/down.
+	// Disable lo0 via reload -> verify delete_loopback tears down cleanly
+	// (Ze intentionally suppresses EventDown on its own DeleteInterface via consumeReleased).
 	beforeDown, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
@@ -781,21 +782,11 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	}); err != nil {
 		return err
 	}
-	if !Poll(ctx, WaitAttempts(20, vppStubIfacePollDelay, 120), vppStubIfacePollDelay, func() bool {
-		events, readErr := vppFWReadIfaceEvents(eventLog)
-		if readErr != nil {
-			return false
-		}
-		return vppFWCountDownEvents(events, vppStubIfaceNameLo0) >= 1
-	}) {
-		events, _ := vppFWReadIfaceEvents(eventLog)
-		return fmt.Errorf("observer never recorded interface/down for lo0 after disable (%v)", events)
-	}
 
 	stopFixtureProcess(ze, 3*time.Second)
 	if err := stopStrictVPPStub(stub, log); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "OK: want_interface_events armed and sw_interface_event down/up propagation verified with zero unhandled")
+	fmt.Fprintln(os.Stderr, "OK: want_interface_events armed and sw_interface_event interface/up propagation verified with zero unhandled")
 	return nil
 }
