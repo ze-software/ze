@@ -40,7 +40,7 @@ system {
 	authentication {
 		user admin { password "@HASH@"; profile [ admin ]; }
 		@PROTOCOL@ {
-			server @HOST@ { port @PORT@; key "@KEY@"; }
+			server @HOST@ { port @PORT@; key "@KEY@"; source-address auto; }
 			@OPTIONS@
 		}
 	}
