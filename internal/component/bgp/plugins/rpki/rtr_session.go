@@ -180,9 +180,12 @@ type cacheGroup struct {
 	// and probe asks a more-preferred cache again as soon as it does.
 	retryAt []time.Time
 
-	vrfWake    chan struct{}
-	vrfResetMu sync.Mutex
-	vrfReset   map[string]struct{}
+	vrfWake        chan struct{}
+	vrfResetMu     sync.Mutex
+	vrfReset       map[string]struct{}
+	vrfAddrWake    chan struct{}
+	vrfAddrResetMu sync.Mutex
+	vrfAddrReset   map[string]struct{}
 
 	stopCh <-chan struct{}
 }
@@ -200,11 +203,13 @@ func newCacheGroup(sessions []*RTRSession, stopCh <-chan struct{}) *cacheGroup {
 		}
 	}
 	return &cacheGroup{
-		sessions: sessions,
-		retryAt:  make([]time.Time, len(sessions)),
-		vrfWake:  make(chan struct{}, 1),
-		vrfReset: make(map[string]struct{}),
-		stopCh:   stopCh,
+		sessions:     sessions,
+		retryAt:      make([]time.Time, len(sessions)),
+		vrfWake:      make(chan struct{}, 1),
+		vrfReset:     make(map[string]struct{}),
+		vrfAddrWake:  make(chan struct{}, 1),
+		vrfAddrReset: make(map[string]struct{}),
+		stopCh:       stopCh,
 	}
 }
 
@@ -247,6 +252,54 @@ func (g *cacheGroup) resetVRFRetry(instances []string) {
 	}
 }
 
+func (g *cacheGroup) wakeVRFIfRetrying(instance string) {
+	inst := normalizeNetworkInstance(instance)
+	g.vrfAddrResetMu.Lock()
+	if g.vrfAddrReset == nil {
+		g.vrfAddrReset = make(map[string]struct{})
+	}
+	g.vrfAddrReset[inst] = struct{}{}
+	g.vrfAddrResetMu.Unlock()
+	if g.vrfAddrWake == nil {
+		return
+	}
+	select {
+	case g.vrfAddrWake <- struct{}{}:
+	default:
+	}
+}
+
+func (g *cacheGroup) drainVRFAddrReset() []string {
+	g.vrfAddrResetMu.Lock()
+	defer g.vrfAddrResetMu.Unlock()
+	if len(g.vrfAddrReset) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(g.vrfAddrReset))
+	for inst := range g.vrfAddrReset {
+		out = append(out, inst)
+	}
+	clear(g.vrfAddrReset)
+	return out
+}
+
+func (g *cacheGroup) resetVRFRetryIfFailed(instances []string) (wokeHolder, wokeAny bool) {
+	for i, s := range g.sessions {
+		if !slices.Contains(instances, normalizeNetworkInstance(s.networkInstance)) {
+			continue
+		}
+		if g.retryAt[i].IsZero() {
+			continue
+		}
+		g.retryAt[i] = time.Time{}
+		wokeAny = true
+		if s == g.holder {
+			wokeHolder = true
+		}
+	}
+	return wokeHolder, wokeAny
+}
+
 // Run polls the caches until the stop channel closes.
 //
 // The loop has no other bound, and that is the decision: a router polls its caches for as long
@@ -282,6 +335,16 @@ func (g *cacheGroup) Run() {
 			}
 			g.resetVRFRetry(instances)
 			probing = g.holder != nil && !slices.Contains(instances, normalizeNetworkInstance(g.holder.networkInstance))
+		case <-g.vrfAddrWake:
+			instances := g.drainVRFAddrReset()
+			if len(instances) == 0 {
+				continue
+			}
+			wokeHolder, wokeAny := g.resetVRFRetryIfFailed(instances)
+			if !wokeAny {
+				continue
+			}
+			probing = g.holder != nil && !wokeHolder
 		case <-time.After(time.Until(wake)):
 		}
 
@@ -408,6 +471,7 @@ func (g *cacheGroup) load(i int) bool {
 		return false
 	}
 
+	g.retryAt[i] = time.Time{}
 	g.holder = s
 	if s.Snapshot().Synced {
 		setSessionsActive(1)

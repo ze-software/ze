@@ -13,6 +13,8 @@ import (
 
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/events"
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
@@ -223,8 +225,33 @@ func (rp *rPKIPlugin) startVRFFollower(sessions []*RTRSession, group *cacheGroup
 		return nil
 	}
 
+	eb := getEventBus()
+	var unsubAddr func()
+	if eb != nil {
+		unsubAddr = eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrAdded, events.AsString(func(_ string) {
+			if group == nil {
+				return
+			}
+			mu.Lock()
+			readyInstances := make([]string, 0, len(byInstance))
+			for inst, entry := range byInstance {
+				if !entry.seen {
+					continue
+				}
+				if entry.index == 0 {
+					continue
+				}
+				readyInstances = append(readyInstances, inst)
+			}
+			mu.Unlock()
+			for _, inst := range readyInstances {
+				group.wakeVRFIfRetrying(inst)
+			}
+		}))
+	}
+
 	follower := vrffollow.NewFollower(vrffollow.FollowerInputs{
-		Bus:   getEventBus(),
+		Bus:   eb,
 		Clock: rp.clockOrReal(),
 		Links: rp.linksOrReal(),
 		Looked: func(err error) {
@@ -268,6 +295,9 @@ func (rp *rPKIPlugin) startVRFFollower(sessions []*RTRSession, group *cacheGroup
 	}
 
 	return func() {
+		if unsubAddr != nil {
+			unsubAddr()
+		}
 		stopFollower()
 		for _, withdraw := range withdraws {
 			withdraw()

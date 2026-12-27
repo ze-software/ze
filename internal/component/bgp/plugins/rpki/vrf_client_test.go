@@ -407,3 +407,94 @@ func TestRPKIVRFFollowTeardownImmediateWakeAndWaitingReport(t *testing.T) {
 		assert.NotEqual(t, vrffollow.CodeListenerInstanceDevice, warn.Code)
 	}
 }
+
+// VALIDATES: When a VRF device exists before its member interface/address
+// arrives so an initial RTR dial fails and enters RetryInterval (600s),
+// ifaceevents.EventInstanceAddrAdded wakes the backing-off VRF session
+// immediately without waiting 600s, and leaves an already-synced holder untouched.
+// PREVENTS: RPKI remaining disconnected for 10 minutes after VRF recreation.
+func TestRPKIInstanceAddrAddedWakesFailedVRFSession(t *testing.T) {
+	origBus := getEventBus()
+	bus := newVRFTestLinkBus()
+	setEventBus(bus)
+	t.Cleanup(func() { setEventBus(origBus) })
+
+	syncCompleted := make(chan struct{}, 4)
+	portNum, _ := serveRTR(t, func(conn net.Conn) {
+		query := make([]byte, pduResetQueryLen)
+		if _, readErr := io.ReadFull(conn, query); readErr != nil {
+			return
+		}
+		response, end := cacheResponsePDU(), endOfDataPDU()
+		_, _ = conn.Write(append(response, end...))
+		syncCompleted <- struct{}{}
+	})
+
+	var (
+		failFirst atomic.Bool
+		dials     = make(chan string, 8)
+	)
+	failFirst.Store(true)
+
+	rp := newStatePlugin(t)
+	rp.links = func() (map[string]int, error) {
+		return map[string]int{"mgmt": 7}, nil
+	}
+	rp.vrfDialFn = func(ctx context.Context, d *network.RealDialer, addr string) (net.Conn, error) {
+		dials <- d.Device
+		if failFirst.Swap(false) {
+			return nil, errors.New("connect: network is unreachable")
+		}
+		return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	}
+	t.Cleanup(rp.stopSessions)
+
+	cfg := &rpkiConfig{CacheServers: []cacheServerConfig{{
+		Address:         "127.0.0.1",
+		Port:            portNum,
+		Preference:      100,
+		SourceAddress:   "auto",
+		NetworkInstance: "mgmt",
+		TrustedNetwork:  true,
+	}}}
+
+	rp.startSessions(cfg)
+
+	// 1. Initial dial runs against empty VRF, fails, and puts session in RetryInterval.
+	select {
+	case dev := <-dials:
+		assert.Equal(t, "mgmt", dev)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for initial RTR dial attempt")
+	}
+	require.Eventually(t, func() bool {
+		snaps := rp.snapshots()
+		return len(snaps) == 1 && !snaps[0].NextRetry.IsZero() && !snaps[0].Synced
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// 2. EventInstanceAddrAdded wakes the backing-off session immediately.
+	bus.publishMgmt(ifaceevents.EventInstanceAddrAdded)
+	select {
+	case dev := <-dials:
+		assert.Equal(t, "mgmt", dev)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for RTR dial wake on EventInstanceAddrAdded")
+	}
+	select {
+	case <-syncCompleted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RTR session did not complete sync after EventInstanceAddrAdded wake")
+	}
+	require.Eventually(t, func() bool {
+		snaps := rp.snapshots()
+		return len(snaps) == 1 && snaps[0].Synced
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// 3. A subsequent EventInstanceAddrAdded must not re-poll an already-synced holder.
+	bus.publishMgmt(ifaceevents.EventInstanceAddrAdded)
+	select {
+	case extra := <-dials:
+		t.Fatalf("unexpected extra RTR dial %q for already-synced holder", extra)
+	case <-time.After(150 * time.Millisecond):
+	}
+}

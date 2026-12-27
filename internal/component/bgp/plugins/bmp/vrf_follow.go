@@ -11,6 +11,8 @@ import (
 
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/events"
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
@@ -161,8 +163,9 @@ func (bp *bmpPlugin) reconcileVRFFollower(cfg *senderConfig) {
 		lastLookErr   string
 	)
 	if needStart {
+		eb := getEventBus()
 		bp.vrfFollower = vrffollow.NewFollower(vrffollow.FollowerInputs{
-			Bus:   getEventBus(),
+			Bus:   eb,
 			Clock: bp.clockOrReal(),
 			Links: bp.linksOrReal(),
 			Looked: func(err error) {
@@ -217,8 +220,19 @@ func (bp *bmpPlugin) reconcileVRFFollower(cfg *senderConfig) {
 
 	if needStart {
 		stopFn := follower.Start()
+		var unsubAddr func()
+		if eb := getEventBus(); eb != nil {
+			unsubAddr = eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrAdded, events.AsString(func(_ string) {
+				bp.onVRFAddrAdded()
+			}))
+		}
 		bp.vrfMu.Lock()
-		bp.vrfStopFollower = stopFn
+		bp.vrfStopFollower = func() {
+			if unsubAddr != nil {
+				unsubAddr()
+			}
+			stopFn()
+		}
 		bp.vrfMu.Unlock()
 
 		if bp.stopCh != nil {
@@ -305,6 +319,38 @@ func (bp *bmpPlugin) onVRFDevice(instance string, index int) error {
 		vrffollow.ReportWaiting(reportEntry.waitingReport(), reportCause)
 	}
 	return nil
+}
+
+func (bp *bmpPlugin) onVRFAddrAdded() {
+	bp.vrfMu.Lock()
+	if len(bp.vrfEntries) == 0 {
+		bp.vrfMu.Unlock()
+		return
+	}
+	ready := make(map[string]struct{}, len(bp.vrfEntries))
+	for inst, entry := range bp.vrfEntries {
+		if !entry.seen {
+			continue
+		}
+		if entry.absent {
+			continue
+		}
+		ready[inst] = struct{}{}
+	}
+	bp.vrfMu.Unlock()
+	if len(ready) == 0 {
+		return
+	}
+
+	bp.mu.RLock()
+	senders := bp.senders
+	bp.mu.RUnlock()
+
+	for _, ss := range senders {
+		if _, match := ready[normalizeNetworkInstance(ss.networkInstance)]; match {
+			ss.onVRFAddrReady()
+		}
+	}
 }
 
 func (bp *bmpPlugin) stopVRFFollower() {

@@ -306,6 +306,23 @@ func (ss *senderSession) onVRFUp(recreated bool) {
 	ss.signalVRFWake()
 }
 
+func (ss *senderSession) onVRFAddrReady() {
+	if ss.vrfAbsent.Load() {
+		return
+	}
+	ss.connMu.Lock()
+	connected := ss.conn != nil
+	down := ss.downErr != ""
+	ss.connMu.Unlock()
+	if connected {
+		return
+	}
+	if !down {
+		return
+	}
+	ss.signalVRFWake()
+}
+
 func (ss *senderSession) resetActiveForVRF(why string) {
 	ss.writeMu.Lock()
 	q := ss.queue()

@@ -545,3 +545,100 @@ func TestBMPVRFFollowTeardownImmediateWakeAndWaitingReport(t *testing.T) {
 		assert.NotEqual(t, vrffollow.CodeListenerInstanceDevice, warn.Code)
 	}
 }
+
+// VALIDATES: When a VRF device exists before its member interface/address
+// arrives so an initial BMP dial fails and enters reconnectMin (30s) backoff,
+// ifaceevents.EventInstanceAddrAdded wakes the backing-off sender immediately,
+// while an already-connected sender is left undisturbed.
+// PREVENTS: BMP remaining disconnected for 30s after VRF recreation.
+func TestBMPInstanceAddrAddedWakesBackingOffVRFSender(t *testing.T) {
+	origBus := getEventBus()
+	bus := newVRFTestLinkBus()
+	setEventBus(bus)
+	t.Cleanup(func() { setEventBus(origBus) })
+
+	connected := make(chan struct{}, 2)
+	port := serveBMPTestCollector(t, func(conn net.Conn) {
+		defer func() { _ = conn.Close() }()
+		msg, err := readBMPFromPipe(conn)
+		if err != nil {
+			return
+		}
+		if _, ok := msg.(*Initiation); !ok {
+			return
+		}
+		connected <- struct{}{}
+		buf := make([]byte, 64)
+		for {
+			if _, readErr := conn.Read(buf); readErr != nil {
+				return
+			}
+		}
+	})
+
+	var (
+		failFirst atomic.Bool
+		dials     = make(chan string, 8)
+	)
+	failFirst.Store(true)
+
+	bp := &bmpPlugin{
+		state:  newBMPState(),
+		stopCh: make(chan struct{}),
+		links: func() (map[string]int, error) {
+			return map[string]int{"mgmt": 7}, nil
+		},
+		vrfDialFn: func(ctx context.Context, d *network.RealDialer, addr string) (net.Conn, error) {
+			dials <- d.Device
+			if failFirst.Swap(false) {
+				return nil, errors.New("connect: network is unreachable")
+			}
+			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+		},
+	}
+	t.Cleanup(bp.stopSenders)
+
+	cfg := &senderConfig{
+		RouteMonitoringPolicy: policyAll,
+		StatisticsTimeout:     statisticsTimeoutOff,
+		Collectors: map[string]collectorConfig{
+			"c1": {Address: "127.0.0.1", Port: port, SourceAddress: "auto", NetworkInstance: "mgmt"},
+		},
+	}
+	bp.applySenderConfig(&senderConfig{}, cfg)
+
+	// 1. Initial dial runs against empty VRF, fails, and records a down reason in backoff.
+	select {
+	case dev := <-dials:
+		assert.Equal(t, "mgmt", dev)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for initial BMP dial attempt")
+	}
+	require.Eventually(t, func() bool {
+		bp.mu.RLock()
+		defer bp.mu.RUnlock()
+		return len(bp.senders) == 1 && bp.senders[0].downReason() != ""
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// 2. EventInstanceAddrAdded wakes the backing-off sender immediately.
+	bus.publishMgmt(ifaceevents.EventInstanceAddrAdded)
+	select {
+	case dev := <-dials:
+		assert.Equal(t, "mgmt", dev)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for BMP dial wake on EventInstanceAddrAdded")
+	}
+	select {
+	case <-connected:
+	case <-time.After(2 * time.Second):
+		t.Fatal("BMP sender did not connect after EventInstanceAddrAdded wake")
+	}
+
+	// 3. A subsequent EventInstanceAddrAdded does not disturb an already-connected sender.
+	bus.publishMgmt(ifaceevents.EventInstanceAddrAdded)
+	select {
+	case extra := <-dials:
+		t.Fatalf("unexpected extra BMP dial %q for connected sender", extra)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
