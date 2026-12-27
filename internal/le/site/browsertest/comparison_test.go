@@ -5,6 +5,7 @@ import (
 	"context"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -14,7 +15,7 @@ import (
 // PREVENTS: comparison tables clipping evidence panels or losing keyboard focus.
 func TestPublishedComparisonEvidence(t *testing.T) {
 	base, ctx := markupBrowser(t)
-	for _, page := range []string{"bgp", "igp", "nos"} {
+	for _, page := range []string{"bgp/core", "bgp/policy", "igp/ospf", "igp/isis", "nos/routing", "nos/services"} {
 		t.Run(page, func(t *testing.T) {
 			publishedViews(t, ctx, base+"/release/master/compare/"+page+"/", func(t *testing.T, _ string) {
 				issue, err := chromedp.Run(ctx, chromedp.Evaluate[string](comparisonInteraction))
@@ -26,6 +27,38 @@ func TestPublishedComparisonEvidence(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// VALIDATES: an address of the former single page reaches the section that took
+// its heading, and one whose heading stayed remains on the entry.
+func TestPublishedComparisonAnchorsArrive(t *testing.T) {
+	base, ctx := markupBrowser(t)
+	compare := base + "/release/master/compare/"
+	for address, want := range map[string]string{
+		"nos/#routing-and-control-plane-matrix": "nos/routing/#routing-and-control-plane-matrix",
+		"nos/#status-legend":                    "nos/#status-legend",
+		"bgp/#best-path-selection":              "bgp/selection/#best-path-selection",
+	} {
+		if _, err := chromedp.Run(ctx, chromedp.Navigate(compare+address)); err != nil {
+			t.Fatal(err)
+		}
+		// The redirect replaces the page, so ask until the address settles.
+		var got string
+		for range 50 {
+			answer, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+				`document.readyState === 'complete' && document.getElementById(location.hash.slice(1)) ? location.href : ''`))
+			if err == nil && answer != "" {
+				got = answer
+				break
+			}
+			if _, err := chromedp.Run(ctx, chromedp.Sleep(100*time.Millisecond)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got != compare+want {
+			t.Errorf("%s arrived at %q, want %s", address, got, want)
+		}
 	}
 }
 

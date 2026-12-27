@@ -56,7 +56,7 @@ The version table gives the sources for each column. A link on a row names one
 example of the operation. A cell can describe a narrower role. The language and
 concurrency rows describe implementation choices. They do not predict throughput.
 
-[Compare implementation choices](https://ze-software.net/release/master/compare/bgp/#overview)
+[Compare implementation choices](https://ze-software.net/release/master/compare/bgp/projects/#overview)
 
 FRR's [bgpd threads][frr-threads] handle work such as I/O and keepalives.
 [OpenBGPD][ob-daemon] separates the session engine, decision process and parent
@@ -67,7 +67,7 @@ by privilege. Process separation answers a different question from threading.
 The address family rows cover the exchange of routing information. A reflector can relay
 routes without providing the corresponding VPN service or installing labels.
 
-[Compare Address Families](https://ze-software.net/release/master/compare/bgp/#address-families)
+[Compare Address Families](https://ze-software.net/release/master/compare/bgp/address-families/#address-families)
 
 [BIRD 2][bird2] and [BIRD 3][bird3] call SAFI 4 `ipv4 mpls` and `ipv6 mpls`.
 RustyBGP has a [VPNv6 round trip](https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/event/mod.rs#L10789-L10820) and lists
@@ -104,7 +104,7 @@ routes, and it does not use them to limit which VPN routes a peer receives.
 A Yes indicates the operation in the row. It does not certify every requirement
 of the cited RFC. For example, [Ze's BGP record][ze] lists open requirements.
 
-[Compare Core Protocol](https://ze-software.net/release/master/compare/bgp/#core-protocol)
+[Compare Core Protocol](https://ze-software.net/release/master/compare/bgp/core/#core-protocol)
 
 [FRR][frr] supports `bgp update-delay`, local roles and the Only to Customer
 attribute. For local AS migration, check whether the intended neighbor is
@@ -369,7 +369,7 @@ reaches only the sessions that agreed. See
 <!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- grouping community-filter-fields -->
 <!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- grouping blackhole-honor-fields -->
 
-[Compare Policy & Route Manipulation](https://ze-software.net/release/master/compare/bgp/#policy-route-manipulation)
+[Compare Policy & Route Manipulation](https://ze-software.net/release/master/compare/bgp/policy/#policy-route-manipulation)
 
 An assignment replaces an attribute. A delta adds to or subtracts from the old
 value. [bio-rd][bio-policy] documents MED and local preference assignments.
@@ -395,7 +395,7 @@ policy assignments. A BGP policy does not establish IGP policy support.
 
 ## Security
 
-[Compare Security](https://ze-software.net/release/master/compare/bgp/#security)
+[Compare Security](https://ze-software.net/release/master/compare/bgp/security/#security)
 
 At the reviewed revision, Ze enforces TCP MD5 for explicitly addressed peers.
 A [dynamic group password](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bgp-peering.md#L223-L241) does not enforce MD5 on the listener.
@@ -409,7 +409,7 @@ does not identify a specific revision of the ASPA algorithm. The [FRR 10.7.1 RPK
 
 ## Monitoring & Observability
 
-[Compare Monitoring & Observability](https://ze-software.net/release/master/compare/bgp/#monitoring-observability)
+[Compare Monitoring & Observability](https://ze-software.net/release/master/compare/bgp/monitoring/#monitoring-observability)
 
 The session status row gives examples of what each implementation reports for
 a peer. Ze's `show bgp | status` also reports whether all configured sessions
@@ -427,7 +427,7 @@ reassembles TCP streams. An MRT route dump and a byte capture answer different q
 
 ## API & Programmability
 
-[Compare API & Programmability](https://ze-software.net/release/master/compare/bgp/#api-programmability)
+[Compare API & Programmability](https://ze-software.net/release/master/compare/bgp/api/#api-programmability)
 
 [OpenBGPD's bgplgd][ob-lg] exposes queries. [bgpctl][ob-cli] adds and removes
 announced networks at runtime. [rustbgpd's gNMI service][rust-gnmi] supports
@@ -441,7 +441,7 @@ output. Generated schema and structured logging are separate capabilities.
 
 ## Operations
 
-[Compare Operations](https://ze-software.net/release/master/compare/bgp/#operations)
+[Compare Operations](https://ze-software.net/release/master/compare/bgp/operations/#operations)
 
 BFD in this table means a BGP session can react to loss of BFD connectivity.
 [GoBGP][go-bfd] documents single-hop asynchronous operation. [rustbgpd][tour]
@@ -462,7 +462,7 @@ signals peers before closing sessions.
 
 ## Management and configuration
 
-[Compare Management and configuration](https://ze-software.net/release/master/compare/bgp/#management-and-configuration)
+[Compare Management and configuration](https://ze-software.net/release/master/compare/bgp/management/#management-and-configuration)
 
 [BIRD 2][bird2] and [BIRD 3][bird3] can check a configuration, undo the last
 change or require confirmation before a timer expires. [FRR MGMTd][frr-config]
@@ -500,7 +500,7 @@ neighboring AS. RPKI policy may exclude a path before selection. ExaBGP's
 [Adj-RIB commands][exa-cli] expose routes exchanged with peers. Best-path
 selection for forwarding is outside its role.
 
-[Compare Best-Path Selection](https://ze-software.net/release/master/compare/bgp/#best-path-selection)
+[Compare Best-Path Selection](https://ze-software.net/release/master/compare/bgp/selection/#best-path-selection)
 
 [BIRD 2][bird2] and [BIRD 3][bird3] compare the total AIGP metric after local
 preference and before AS path length when AIGP is active. FRR offers
@@ -565,8 +565,8 @@ The OSPF evidence includes [FRR 10.7.1 for IPv4][ospf4] and
 and the [Ze OSPF guide][ze-ospf]. The IS-IS comparison uses the
 [FRR 10.7.1 manual][isisfr] and [Ze IS-IS guide][ze-isis].
 
-The OSPF table compares Ze, FRR and BIRD.
-freeRtr implements OSPF too, and it was not checked for this table.
+The published tables also cover freeRtr, OpenBSD and Holo, from their source
+code and manuals. These notes discuss Ze, FRR and BIRD.
 
 **Version basis.** Ze at commit [35f84e060](https://github.com/ze-software/ze/tree/35f84e060), with the cells for RFC 8362, 8666,
 8665, 5286, 7684, 3630 and 4577 checked again at [11481de3ea](https://github.com/ze-software/ze/tree/11481de3ea) (2026-12-21). FRR at release tag `frr-10.7.1`
@@ -619,8 +619,8 @@ E-Inter-Area-Prefix, the three OSPFv3 Segment Routing rides on.
 
 The IS-IS entries use Ze at [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/).
 We found no IS-IS chapter in the BIRD 2.20.1 or 3.4.1 manual.
-This table therefore compares Ze with FRR. freeRtr implements IS-IS too, and it was
-not checked for this table.
+These notes therefore compare Ze with FRR. The published tables also cover freeRtr
+and Holo.
 
 An FRR cell names the configuration command, or the source file, at release tag
 `frr-10.7.1` (2026-08-31). FRR was not run for this table. Unclear means the inspected files did not establish support.

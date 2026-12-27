@@ -1,0 +1,22 @@
+# The products in detail
+
+## The projects
+
+These facts describe the projects behind the software. They carry no Yes or No.
+
+<!-- comparison:project -->
+
+## Product model snapshot
+
+<!-- comparison:snapshot -->
+
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+<!-- source: internal/component/plugin/registry/registry.go -- Registration -->
+
+## Source roots inspected
+
+| Product | Inspected root | <span class="concept-evidence">Primary sources of evidence</span> |
+|---|---|---|
+| Ze | `ze/` checkout | Go components, plugins, YANG modules, command/RPC declarations, docs, tests, appliance tooling. |
+| <span class="concept-software">VyOS</span> | `vyos-1x/` checkout and [vyos-build](https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd) | XML config/op definitions, Python `conf_mode` and `op_mode`, API services, tests, Debian metadata. |
+| <span class="concept-software">freeRtr</span> | `freeRtr/` checkout | Java router, config, routing, service, interface, auth, packet and user packages, plus [cfg/](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/cfg) tests and [misc/](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc) platform files. |

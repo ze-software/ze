@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"maps"
 	"strings"
 	"sync"
 
@@ -317,8 +318,17 @@ type docHeading struct {
 // The source is parsed once and rendered from the same tree, so the heading ids
 // in the answer are the ids the body carries.
 func renderMarkdown(source []byte) (string, []docHeading, error) {
+	return renderMarkdownAfter(source, nil)
+}
+
+// renderMarkdownAfter renders a page that shares its heading ids with other
+// pages. A heading whose id is in taken gets the next numbered spelling, as a
+// repeated heading of one page does. taken is left as it was given.
+func renderMarkdownAfter(source []byte, taken map[string]bool) (string, []docHeading, error) {
 	engine := markdownEngine()
-	context := parser.NewContext(parser.WithIDs(&headingSlugs{taken: map[string]bool{}}))
+	slugs := &headingSlugs{taken: map[string]bool{}}
+	maps.Copy(slugs.taken, taken)
+	context := parser.NewContext(parser.WithIDs(slugs))
 	document := engine.Parser().Parse(text.NewReader(source), parser.WithContext(context))
 	headings := documentHeadings(document, source)
 	var body bytes.Buffer

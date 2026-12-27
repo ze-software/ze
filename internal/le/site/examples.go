@@ -250,7 +250,7 @@ var requiredSiteExamples = map[string]int{
 	"architecture/testing/ci-format/index.html":    5,
 	"architecture/testing/interop/index.html":      1,
 	"blog/testing-ze-on-my-home-router/index.html": 1,
-	"compare/bgp/index.html":                       2,
+	"compare/bgp/policy/index.html":                2,
 	"features/dns-resolver/index.html":             2,
 	"features/interfaces/index.html":               4,
 	"features/mcp-integration/index.html":          1,

@@ -27,7 +27,7 @@ func TestComparisonDataReadsThisCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, page := range []string{"website/compare/bgp.md", "website/compare/igp.md", "website/compare/nos.md"} {
+	for _, page := range []string{"website/compare/bgp.md", "website/compare/igp.md", "website/compare/nos.md", "website/compare/bgp/policy.md", "website/compare/nos/routing.md"} {
 		file, mapped := data[page]
 		if !mapped {
 			t.Errorf("%s has no data file in %v", page, data)

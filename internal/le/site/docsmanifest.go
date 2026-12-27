@@ -300,11 +300,44 @@ var labDetailPages = []sitePage{
 
 // comparePages are the comparison pages, whose evidence tables carry the
 // citation cells relayoutEvidenceCells lifts onto their own lines.
+//
+// This is the one declaration of the comparisons, their pages and their order.
+// The first row of a Comparison is its entry page, and every later row with the
+// same Comparison is one section, in reading order. The links between the
+// pages, their labels, the previous and next page and the tables and headings
+// each page holds are derived from these rows and their sources
+// (comparisonpages.go). Keep Source and Comparison literal in each row: the
+// news gate reads them from this file (internal/le/doc/reach/comparison.go).
 var comparePages = []sitePage{
 	{Source: "website/compare/comparison.md", Dest: "compare/index.html", Desc: "Comparisons between Ze, BGP daemons, and router network operating systems.", Category: categoryRouting},
-	{Source: "website/compare/bgp.md", Comparison: "bgp", Dest: "compare/bgp/index.html", Desc: "How Ze compares to mature BGP daemons, including current gaps.", Category: categoryRouting},
-	{Source: "website/compare/igp.md", Comparison: comparisonIGP, Dest: "compare/igp/index.html", Desc: "How OSPF and IS-IS in Ze compare with FRR and BIRD.", Category: categoryRouting},
-	{Source: "website/compare/nos.md", Comparison: "nos", Dest: "compare/nos/index.html", Desc: "How Ze compares to VyOS and freeRtr as full router operating systems.", Category: categoryPlatform},
+	{Source: "website/compare/nos.md", Comparison: comparisonNOS, Tab: "Network OS", Dest: "compare/nos/index.html", Desc: "How Ze compares to VyOS and freeRtr as full router operating systems.", Category: categoryPlatform},
+	{Source: "website/compare/nos/routing.md", Comparison: comparisonNOS, Tab: "Routing", Dest: "compare/nos/routing/index.html", Desc: "Routing protocols, VRFs, MPLS and policy routing in Ze, VyOS and freeRtr, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/interfaces.md", Comparison: comparisonNOS, Tab: "Interfaces", Dest: "compare/nos/interfaces/index.html", Desc: "Interfaces, bridges, bonds, tunnels and data planes in Ze, VyOS and freeRtr.", Category: categoryPlatform},
+	{Source: "website/compare/nos/security.md", Comparison: comparisonNOS, Tab: labelSecurity, Dest: "compare/nos/security/index.html", Desc: "Firewall, NAT, VPN, authentication and authorization in Ze, VyOS and freeRtr, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/services.md", Comparison: comparisonNOS, Tab: "Services", Dest: "compare/nos/services/index.html", Desc: "DHCP, DNS, NTP, flow export and other network services in Ze, VyOS and freeRtr, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/management.md", Comparison: comparisonNOS, Tab: "Management", Dest: "compare/nos/management/index.html", Desc: "CLI, web UI, APIs, commits and rollback in Ze, VyOS and freeRtr, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/platform.md", Comparison: comparisonNOS, Tab: "Platform", Dest: "compare/nos/platform/index.html", Desc: "Packages, images, updates and appliances of Ze, VyOS and freeRtr, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/observability.md", Comparison: comparisonNOS, Tab: "Observability", Dest: "compare/nos/observability/index.html", Desc: "Metrics, logs, diagnostics and tests of Ze, VyOS and freeRtr, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/architecture.md", Comparison: comparisonNOS, Tab: "Architecture", Dest: "compare/nos/architecture/index.html", Desc: "How Ze, VyOS and freeRtr are built and extended, with the evidence for each finding.", Category: categoryPlatform},
+	{Source: "website/compare/nos/products.md", Comparison: comparisonNOS, Tab: "Products", Dest: "compare/nos/products/index.html", Desc: "Ze, VyOS and freeRtr in words, and the source trees this comparison read.", Category: categoryPlatform},
+	{Source: "website/compare/bgp.md", Comparison: comparisonBGP, Tab: "BGP daemons", Dest: "compare/bgp/index.html", Desc: "How Ze compares to mature BGP daemons, including current gaps.", Category: categoryRouting},
+	{Source: "website/compare/bgp/address-families.md", Comparison: comparisonBGP, Tab: "Address families", Dest: "compare/bgp/address-families/index.html", Desc: "The address families that Ze and other BGP implementations exchange.", Category: categoryRouting},
+	{Source: "website/compare/bgp/core.md", Comparison: comparisonBGP, Tab: "Core protocol", Dest: "compare/bgp/core/index.html", Desc: "BGP capabilities, timers, graceful restart and session handling across implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/policy.md", Comparison: comparisonBGP, Tab: "Policy", Dest: "compare/bgp/policy/index.html", Desc: "Route filters, attribute changes and redistribution across BGP implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/selection.md", Comparison: comparisonBGP, Tab: "Best path", Dest: "compare/bgp/selection/index.html", Desc: "The criteria each BGP implementation uses to choose a best path.", Category: categoryRouting},
+	{Source: "website/compare/bgp/security.md", Comparison: comparisonBGP, Tab: labelSecurity, Dest: "compare/bgp/security/index.html", Desc: "TCP MD5, TCP-AO, GTSM, RPKI and privilege separation across BGP implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/monitoring.md", Comparison: comparisonBGP, Tab: "Monitoring", Dest: "compare/bgp/monitoring/index.html", Desc: "BMP, MRT, metrics and session status across BGP implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/api.md", Comparison: comparisonBGP, Tab: "API", Dest: "compare/bgp/api/index.html", Desc: "Command, gRPC, REST and gNMI interfaces of BGP implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/operations.md", Comparison: comparisonBGP, Tab: "Operations", Dest: "compare/bgp/operations/index.html", Desc: "Route servers, dynamic peers, BFD and shutdown across BGP implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/management.md", Comparison: comparisonBGP, Tab: "Management", Dest: "compare/bgp/management/index.html", Desc: "Configuration checks, rollback and extensions across BGP implementations.", Category: categoryRouting},
+	{Source: "website/compare/bgp/projects.md", Comparison: comparisonBGP, Tab: "Projects", Dest: "compare/bgp/projects/index.html", Desc: "The BGP projects in words, with their test evidence and what each one is for.", Category: categoryRouting},
+	{Source: "website/compare/igp.md", Comparison: comparisonIGP, Tab: "OSPF and IS-IS", Dest: "compare/igp/index.html", Desc: "How OSPF and IS-IS in Ze compare with FRR, BIRD, freeRtr, OpenBSD and Holo.", Category: categoryRouting},
+	{Source: "website/compare/igp/ospf.md", Comparison: comparisonIGP, Tab: "OSPF", Dest: "compare/igp/ospf/index.html", Desc: "OSPFv2 and OSPFv3 areas, routes, authentication and timers in Ze and five other projects.", Category: categoryRouting},
+	{Source: "website/compare/igp/ospf-extensions.md", Comparison: comparisonIGP, Tab: "OSPF extensions", Dest: "compare/igp/ospf-extensions/index.html", Desc: "Segment routing, traffic engineering and other OSPF extensions, with the evidence for each finding.", Category: categoryRouting},
+	{Source: "website/compare/igp/isis.md", Comparison: comparisonIGP, Tab: "IS-IS", Dest: "compare/igp/isis/index.html", Desc: "IS-IS levels, metrics, authentication and timers in Ze and five other projects.", Category: categoryRouting},
+	{Source: "website/compare/igp/isis-extensions.md", Comparison: comparisonIGP, Tab: "IS-IS extensions", Dest: "compare/igp/isis-extensions/index.html", Desc: "Segment routing, SRv6 and traffic engineering in IS-IS, with the evidence for each finding.", Category: categoryRouting},
+	{Source: "website/compare/igp/operations.md", Comparison: comparisonIGP, Tab: "Operation", Dest: "compare/igp/operations/index.html", Desc: "Commands, metrics, SNMP and logs for OSPF and IS-IS in Ze and five other projects.", Category: categoryRouting},
+	{Source: "website/compare/igp/projects.md", Comparison: comparisonIGP, Tab: "Projects", Dest: "compare/igp/projects/index.html", Desc: "Licenses, languages and releases of the OSPF and IS-IS projects.", Category: categoryRouting},
 }
 
 // qualityPages describe how Ze checks itself.

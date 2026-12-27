@@ -112,6 +112,10 @@ func pathWithin(parent, child string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// previewSource holds the authored parts of each page under review, under
+// website/.
+const previewSource = "preview"
+
 // sourceOnlyDirectories are directories under website/ that must not be
 // published. The list is DEFENSIVE: an entry naming nothing costs nothing and
 // catches the directory the day it appears, which is why `.claude` and
@@ -129,15 +133,17 @@ func pathWithin(parent, child string) bool {
 // change (website/changes/fragments/README.md). A fragment is an unverified
 // claim, read by the weekly writer and the release notes, so the build stages
 // it with every other source file and this entry trims it before deployment.
+//
+// `compare` holds only Markdown sources. Its pages publish under the release
+// directory (versionRoute). `preview` holds the parts of the pages under review.
 var sourceOnlyDirectories = []string{
 	".claude", ".github", "assets/css", "assets/js", "blog/posts",
-	"changes/discord", "changes/fragments", "changes/posts", "presentations/tools", "tools",
+	"changes/discord", "changes/fragments", "changes/posts", "compare", previewSource, "presentations/tools", "tools",
 }
 
 var sourceOnlyFiles = map[string]bool{
 	".gitignore": true, "AI.md": true, "assets/vendor/README.md": true,
 	"assets/vendor/fonts/README.md": true, "CACHEDIR.TAG": true,
-	"compare/bgp.md": true, "compare/comparison.md": true, "compare/igp.md": true, "compare/nos.md": true,
 	"contribute/contribute.md": true, "contribute/guide.md": true,
 	"data/plain-figure-ratchet.json": true,
 	"docs/docs.md":                   true, "faq/faq.md": true, "install.sh": true, "legal/legal.md": true, "license/license.md": true,

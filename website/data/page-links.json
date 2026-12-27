@@ -116,7 +116,7 @@
             {
               "href": "compare/igp/",
               "label": "IGP comparison",
-              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+              "desc": "OSPF and IS-IS in Ze and five other projects."
             },
             {
               "href": "compare/nos/",
@@ -161,7 +161,7 @@
             {
               "href": "compare/igp/",
               "label": "IGP comparison",
-              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+              "desc": "OSPF and IS-IS in Ze and five other projects."
             },
             {
               "href": "compare/nos/",
@@ -295,6 +295,11 @@
               "href": "compare/bgp/",
               "label": "BGP daemon comparison",
               "desc": "Protocol-only comparison across BGP implementations."
+            },
+            {
+              "href": "compare/igp/",
+              "label": "IGP comparison",
+              "desc": "OSPF and IS-IS in Ze and five other projects."
             }
           ]
         },

@@ -680,6 +680,8 @@ const (
 	// labelFAQ names the PAGE rather than a journey, because the header's own
 	// navigation writes it too, beside the eyebrow rules that do.
 	labelFAQ = "FAQ"
+	// labelSecurity names the security page and the security section of a comparison.
+	labelSecurity = "Security"
 )
 
 // sectionFeatures is the site's feature section, named once because the
@@ -703,7 +705,7 @@ var journeyKeyLabels = map[string]string{
 	"legal":           "Legal",
 	"license":         "License",
 	roadmapName:       "Release path",
-	"security":        "Security",
+	"security":        labelSecurity,
 }
 
 // journeyLabel answers the eyebrow above one page's title.

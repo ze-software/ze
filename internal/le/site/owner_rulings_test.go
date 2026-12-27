@@ -27,9 +27,23 @@ func TestComparisonPagesExplainAIGeneratedClaims(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve repository root: %v", err)
 	}
+	// The generator writes the notice of every page that shows a comparison.
 	sources := []string{"docs/comparison.md"}
+	output := publishComparisons(t)
 	for _, page := range comparePages {
-		sources = append(sources, page.Source)
+		if page.Comparison == "" {
+			sources = append(sources, page.Source)
+			continue
+		}
+		body := readPublished(t, output, versionPath(page.Dest))
+		_, opening, _ := strings.Cut(body, "</h1>")
+		opening, _, _ = strings.Cut(opening, `<div class="doc-body">`)
+		for _, want := range []string{"AI wrote this comparison.", "We apologise for any mistakes.", //nolint:misspell // the published notice's own spelling, asserted verbatim
+			"we will correct it", `href="https://github.com/ze-software/ze/issues"`, "Ze is pre-release"} {
+			if !strings.Contains(opening, want) {
+				t.Errorf("%s lacks %q between its title and its text", page.Dest, want)
+			}
+		}
 	}
 	for _, source := range sources {
 		content, err := os.ReadFile(filepath.Join(root, source))

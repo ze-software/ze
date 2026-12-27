@@ -43,6 +43,8 @@ type sitePage struct {
 	DocRel string
 	// Comparison names a JSON data file under data/comparisons.
 	Comparison string
+	// Tab is the page's label in the rows that link the comparison pages.
+	Tab string
 }
 
 // destinationDirectory answers the page's own directory, relative to the
@@ -184,6 +186,13 @@ type docsRenderer struct {
 	// shows a demonstration and keeps the missing recordings it warned about.
 	demosLock sync.Mutex
 	demos     *demoCatalog
+
+	// comparisonsLock guards the map. Each entry reads its comparison once,
+	// for the first of its pages that is rendered.
+	comparisonsLock sync.Mutex
+	comparisons     map[string]func() (comparisonOutput, error)
+	// comparisonAssets publishes the style and scripts of a review render once.
+	comparisonAssets func() error
 }
 
 // newDocsRenderer reads the inputs every page of one build shares.
@@ -212,6 +221,8 @@ func newDocsRenderer(paths Paths) (*docsRenderer, error) {
 	return &docsRenderer{
 		paths: paths, links: links, manifest: manifest,
 		tokens: tokens, demos: newDemoCatalog(paths),
+		comparisons:      map[string]func() (comparisonOutput, error){},
+		comparisonAssets: sync.OnceValue(func() error { return publishComparisonAssets(paths) }),
 		// Project and roadmap renders also use this renderer. Only a
 		// guide needs to read the feature declarations and its links.
 		guides: sync.OnceValues(func() (guideNavigation, error) {
@@ -222,15 +233,16 @@ func newDocsRenderer(paths Paths) (*docsRenderer, error) {
 
 // render reads a page's source before publishing through the shared renderer.
 func (renderer *docsRenderer) render(page sitePage) error {
-	source, err := docsSourceText(renderer.paths.Repository, page.Source)
-	if err != nil {
-		return err
-	}
 	if page.Comparison != "" {
-		source, err = renderer.comparisonSource(page.Comparison, string(source))
+		view, err := renderer.comparisonView(&page)
 		if err != nil {
 			return err
 		}
+		return renderer.renderPage(page, []byte(view.markdown), view)
+	}
+	source, err := docsSourceText(renderer.paths.Repository, page.Source)
+	if err != nil {
+		return err
 	}
 	return renderer.renderSource(page, source)
 }
@@ -247,6 +259,12 @@ func (renderer *docsRenderer) expandDemos(body, mirror string, page sitePage) (s
 // link passes, table controls, and mirror. A generated caller supplies the bytes
 // from its own snapshot rather than materializing a second source on disk.
 func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
+	return renderer.renderPage(page, source, nil)
+}
+
+// renderPage publishes one page. view is nil for every page that is not part
+// of a comparison.
+func (renderer *docsRenderer) renderPage(page sitePage, source []byte, view *comparisonView) error {
 	links := renderer.links
 	var guideLinks string
 	if strings.HasPrefix(page.Dest, guideDirectory) {
@@ -286,6 +304,13 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 	}
 
 	title := pageTitle(metadata, plain)
+	// The mirror of a page that carries block HTML is made from the HTML. So is
+	// a comparison's, whose links and notice are HTML.
+	fromHTML := containsBlockHTML(marked)
+	var earlier map[string]bool
+	if view != nil {
+		title, earlier, fromHTML = view.title, view.earlier, true
+	}
 	description := pageDescription(page, metadata)
 	category, err := pageCategory(page, metadata)
 	if err != nil {
@@ -296,7 +321,7 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 		return err
 	}
 
-	bodyHTML, headings, err := renderMarkdown([]byte(marked))
+	bodyHTML, headings, err := renderMarkdownAfter([]byte(marked), earlier)
 	if err != nil {
 		return err
 	}
@@ -306,7 +331,7 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 		bodyHTML = rewriteDocLinks(bodyHTML, page.DocRel, renderer.manifest, page.destinationDirectory())
 		mirror = rewriteDocLinksMarkdown(mirror, page.DocRel, renderer.manifest, page.destinationDirectory())
 	}
-	if containsBlockHTML(marked) {
+	if fromHTML {
 		mirror, err = htmlToMarkdown(bodyHTML, pageCanonicalURL(page.Dest))
 		if err != nil {
 			return err
@@ -320,7 +345,14 @@ func (renderer *docsRenderer) renderSource(page sitePage, source []byte) error {
 	bodyHTML = colorCodeCells(bodyHTML)
 	bodyHTML = patchExternalLinkTargets(bodyHTML)
 	bodyHTML = wrapJourneyHero(bodyHTML, journeyLabel(page, metadata))
-	bodyHTML = insertDocTOC(bodyHTML, contents)
+	if view == nil {
+		bodyHTML = insertDocTOC(bodyHTML, contents)
+	} else {
+		bodyHTML, err = view.layout(bodyHTML, contents)
+		if err != nil {
+			return err
+		}
+	}
 
 	shell := pageShell{
 		Title:       title + " - Ze",

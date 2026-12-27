@@ -1,4 +1,5 @@
 // Design: website/AI.md -- comparison tables and their downloadable evidence.
+// Detail: comparisonpages.go puts the tables on their pages and links the pages.
 // Related: docs.go renders the expanded Markdown through the normal page pipeline.
 package site
 
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -22,17 +24,25 @@ import (
 
 const (
 	comparisonDirectory = "data/comparisons/"
+	comparisonNOS       = "nos"
+	comparisonBGP       = "bgp"
 	comparisonIGP       = "igp"
 	comparisonDetail    = "Detail"
 	comparisonEvidence  = "Evidence"
 	reviewedLabel       = "reviewed"
-	bgpCSV              = comparisonDirectory + "bgp.csv"
-	bgpJSON             = comparisonDirectory + "bgp.json"
+	bgpCSV              = comparisonDirectory + comparisonBGP + ".csv"
+	bgpJSON             = comparisonDirectory + comparisonBGP + ".json"
 	igpCSV              = comparisonDirectory + comparisonIGP + ".csv"
 	igpJSON             = comparisonDirectory + comparisonIGP + ".json"
-	nosCSV              = comparisonDirectory + "nos.csv"
-	nosJSON             = comparisonDirectory + "nos.json"
+	nosCSV              = comparisonDirectory + comparisonNOS + ".csv"
+	nosJSON             = comparisonDirectory + comparisonNOS + ".json"
 	reviewMarker        = "<!-- comparison:review -->"
+)
+
+// The two answers that say a product has a feature.
+const (
+	comparisonYes     = "Yes"
+	comparisonPartial = "Partial"
 )
 
 // These are input records. Product keys bind cells to columns even when the
@@ -45,7 +55,10 @@ type comparisonData struct {
 }
 
 type comparisonProduct struct {
-	Name      string `json:"name"`
+	Name string `json:"name"`
+	// Model says what kind of system the product is, where a comparison mixes
+	// kinds: one implements its protocols, another configures other software.
+	Model     string `json:"model"`
 	Version   string `json:"version"`
 	Reference string `json:"reference"`
 }
@@ -61,6 +74,9 @@ type comparisonTableData struct {
 }
 
 type comparisonFeature struct {
+	// Group names the block of the picture this row belongs to. The picture's
+	// script reads it from the JSON download. The tables and the CSV leave it out.
+	Group   string                    `json:"group"`
 	Area    string                    `json:"area"`
 	Feature string                    `json:"feature"`
 	Example string                    `json:"example"`
@@ -77,10 +93,15 @@ type comparisonCell struct {
 	Version       string   `json:"version"`
 	Reviewed      string   `json:"reviewed"`
 	Carried       bool     `json:"carried"`
+	// With names the software that does the work, for a product that configures
+	// other software. It is the product's own name where its own code does it.
+	With string `json:"with"`
 }
 
 type comparisonOutput struct {
-	markdown, csv           string
+	// views are the pages of the comparison, by destination.
+	views                   map[string]*comparisonView
+	csv                     string
 	stale, carried, missing int
 }
 
@@ -92,25 +113,63 @@ var (
 		"`", "&#96;", "*", "&#42;", "_", "&#95;", "~", "&#126;")
 )
 
-// A review render normally skips staging. Supply the same JSON download as a
-// full render and resolve any site facts in the CSV just as in the page mirror.
-func (renderer *docsRenderer) comparisonSource(name, template string) ([]byte, error) {
+// comparisonView answers one page of a comparison. The pages share one reading
+// of the data, because a table is checked against all of them.
+func (renderer *docsRenderer) comparisonView(page *sitePage) (*comparisonView, error) {
+	name := page.Comparison
+	renderer.comparisonsLock.Lock()
+	load := renderer.comparisons[name]
+	if load == nil {
+		load = sync.OnceValues(func() (comparisonOutput, error) { return renderer.loadComparison(name) })
+		renderer.comparisons[name] = load
+	}
+	renderer.comparisonsLock.Unlock()
+	output, err := load()
+	if err != nil {
+		return nil, err
+	}
+	view, found := output.views[page.Dest]
+	if !found {
+		return nil, fmt.Errorf("%s is not a page of the %s comparison in comparePages", page.Dest, name)
+	}
+	return view, nil
+}
+
+// loadComparison assembles the pages of one comparison and writes its
+// downloads. A review render normally skips staging. Supply the same JSON
+// download as a full render and resolve any site facts in the CSV just as in
+// the page mirror.
+func (renderer *docsRenderer) loadComparison(name string) (comparisonOutput, error) {
 	file := comparisonDirectory + name + ".json"
 	raw, err := os.ReadFile(filepath.Join(renderer.paths.Source, file)) //nolint:gosec // The docs manifest names the three comparison files.
 	if err != nil {
-		return nil, err
+		return comparisonOutput{}, err
+	}
+	if renderer.paths.producerReview {
+		if err := renderer.comparisonAssets(); err != nil {
+			return comparisonOutput{}, err
+		}
+	}
+	family := comparisonFamily(comparePages, name)
+	sources := make([]comparisonSource, len(family))
+	for index := range family {
+		text, err := docsSourceText(renderer.paths.Repository, family[index].Source)
+		if err != nil {
+			return comparisonOutput{}, err
+		}
+		sources[index] = comparisonSource{page: family[index], text: string(text)}
 	}
 	// The page, the CSV and the JSON download cite the same published URLs.
 	download, err := versionDataLinks(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return comparisonOutput{}, fmt.Errorf("%s: %w", file, err)
 	}
-	result, err := renderer.tokens.expandComparison(download, template, name, buildClock().UTC())
+	result, err := renderer.tokens.expandComparison(download, sources, comparisonEntries(comparePages), buildClock().UTC())
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return comparisonOutput{}, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := writeComparisonDownloads(renderer.paths.Output, name, result.csv, string(download)); err != nil {
-		return nil, err
+		return comparisonOutput{}, err
 	}
 	if result.stale+result.carried+result.missing > 0 {
 		var warning textbuf.Buffer
@@ -120,10 +179,24 @@ func (renderer *docsRenderer) comparisonSource(name, template string) ([]byte, e
 			Str(comparisonDirectory).Str(name).Str(".csv.\n")
 		_, err = os.Stderr.Write(warning.Bytes())
 		if err != nil {
-			return nil, err
+			return comparisonOutput{}, err
 		}
 	}
-	return []byte(result.markdown), nil
+	return result, nil
+}
+
+// publishComparisonAssets gives a review render the style and the scripts of
+// the comparison picture. A full build publishes them with every other asset.
+func publishComparisonAssets(paths Paths) error {
+	if err := renderCSS(paths.Source, paths.Output); err != nil {
+		return err
+	}
+	for _, script := range []string{"site.js", "comparison-picture.js"} {
+		if err := renderScript(filepath.Join(paths.Source, "assets", "js", script), filepath.Join(paths.Output, "assets", script)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeComparisonDownloads(output, name, rows, evidence string) error {
@@ -136,7 +209,7 @@ func writeComparisonDownloads(output, name, rows, evidence string) error {
 		return err
 	}
 	switch name {
-	case "bgp":
+	case comparisonBGP:
 		if err := writeNamedArtifact(output, bgpJSON, evidence); err != nil {
 			return err
 		}
@@ -146,7 +219,7 @@ func writeComparisonDownloads(output, name, rows, evidence string) error {
 			return err
 		}
 		return writeNamedArtifact(output, igpCSV, rows)
-	case "nos":
+	case comparisonNOS:
 		if err := writeNamedArtifact(output, nosJSON, evidence); err != nil {
 			return err
 		}
@@ -156,7 +229,10 @@ func writeComparisonDownloads(output, name, rows, evidence string) error {
 	}
 }
 
-func (snapshot siteFactSnapshot) expandComparison(raw []byte, template, name string, now time.Time) (comparisonOutput, error) {
+// expandComparison checks one comparison and answers its pages. sources are its
+// pages in order, the entry first. entries are the entry pages of every
+// comparison, which each page links.
+func (snapshot siteFactSnapshot) expandComparison(raw []byte, sources []comparisonSource, entries []sitePage, now time.Time) (comparisonOutput, error) {
 	var data comparisonData
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -173,8 +249,12 @@ func (snapshot siteFactSnapshot) expandComparison(raw []byte, template, name str
 	if len(data.Tables) == 0 {
 		return comparisonOutput{}, fmt.Errorf("supply at least one comparison table")
 	}
-	if strings.Count(template, reviewMarker) != 1 {
-		return comparisonOutput{}, fmt.Errorf("place %s once in the page", reviewMarker)
+	drafts, err := draftComparison(sources)
+	if err != nil {
+		return comparisonOutput{}, err
+	}
+	if err := placeComparisonTables(drafts, data.Tables); err != nil {
+		return comparisonOutput{}, err
 	}
 	for id, href := range data.Sources {
 		if !comparisonKey.MatchString(id) {
@@ -197,57 +277,75 @@ func (snapshot siteFactSnapshot) expandComparison(raw []byte, template, name str
 			return comparisonOutput{}, fmt.Errorf("product %q needs a name, version and project reference", id)
 		}
 	}
-	prefix := "../../" + comparisonDirectory + name
-	review := "**Last reviewed " + date + ".** [Download CSV](" + prefix + ".csv) · [Download JSON](" + prefix + ".json)\n\n"
-	review += "Hover over a finding or select its info button for the review date, the sources and any explanation. The CSV includes review dates where available. A blank date means no individual review was recorded. Project links give background.\n\n"
-	before, after, _ := strings.Cut(template, reviewMarker)
-	result := comparisonOutput{markdown: before + review + strings.TrimLeft(after, " \n")}
+	result := comparisonOutput{views: make(map[string]*comparisonView, len(drafts))}
 	var records bytes.Buffer
 	writer := csv.NewWriter(&records)
 	writer.UseCRLF = true
 	if err := writer.Write(comparisonCSVHeader); err != nil {
 		return comparisonOutput{}, err
 	}
-	for _, table := range data.Tables {
-		marker := "<!-- comparison:" + table.ID + " -->"
-		switch {
-		case !comparisonKey.MatchString(table.ID), strings.Count(result.markdown, marker) != 1:
-			return comparisonOutput{}, fmt.Errorf("table %q needs one matching marker %s", table.ID, marker)
-		}
-		rows, err := data.tableRows(table, writer, &result, now, snapshot)
+	chrome := comparisonChrome{
+		drafts: drafts, entries: entries, name: sources[0].page.Comparison, reviewed: date, products: data.Products,
+		tables: make(map[string]*comparisonTableData, len(data.Tables)),
+	}
+	rendered := make(map[string]string, len(data.Tables))
+	for index := range data.Tables {
+		table := &data.Tables[index]
+		rows, err := data.tableRows(*table, writer, &result, now, snapshot)
 		if err != nil {
 			return comparisonOutput{}, fmt.Errorf("table %s: %w", table.ID, err)
 		}
-		result.markdown = strings.Replace(result.markdown, marker, strings.TrimSpace(renderMarkdownTable(rows)), 1)
-	}
-	if strings.Contains(result.markdown, "<!-- comparison:") {
-		return comparisonOutput{}, fmt.Errorf("page contains a comparison marker without data")
+		chrome.tables[table.ID] = table
+		rendered[table.ID] = strings.TrimSpace(renderMarkdownTable(rows))
 	}
 	writer.Flush()
 	if err := writer.Error(); err != nil {
 		return comparisonOutput{}, err
 	}
 	result.csv = records.String()
+	for index := range drafts {
+		draft := &drafts[index]
+		markdown := chrome.assemble(index)
+		for _, id := range draft.tables {
+			markdown = strings.Replace(markdown, "<!-- comparison:"+id+" -->", rendered[id], 1)
+		}
+		if strings.Contains(markdown, "<!-- comparison:") {
+			return comparisonOutput{}, fmt.Errorf("%s contains a comparison marker without data", draft.page.Source)
+		}
+		markdown, err = data.withSources(markdown)
+		if err != nil {
+			return comparisonOutput{}, fmt.Errorf("%s: %w", draft.page.Source, err)
+		}
+		view := &comparisonView{title: draft.title, markdown: markdown, earlier: draft.earlier, section: index > 0}
+		if view.section {
+			view.title += ", " + drafts[0].title
+		}
+		result.views[draft.page.Dest] = view
+	}
+	return result, nil
+}
+
+// withSources appends the address of every source one page cites.
+func (d *comparisonData) withSources(markdown string) (string, error) {
 	var body textbuf.Buffer
-	body.Str(result.markdown).Str("\n\n")
+	body.Str(markdown).Str("\n\n")
 	used := make(map[string]bool)
-	for _, ref := range comparisonRef.FindAllStringSubmatch(result.markdown, -1) {
-		if data.Sources[ref[2]] == "" {
-			return comparisonOutput{}, fmt.Errorf("unknown Markdown source %q", ref[2])
+	for _, ref := range comparisonRef.FindAllStringSubmatch(markdown, -1) {
+		if d.Sources[ref[2]] == "" {
+			return "", fmt.Errorf("unknown Markdown source %q", ref[2])
 		}
 		used[ref[2]] = true
 	}
 	for _, key := range slices.Sorted(maps.Keys(used)) {
-		body.Byte('[').Str(key).Str("]: ").Str(data.Sources[key]).Byte('\n')
+		body.Byte('[').Str(key).Str("]: ").Str(d.Sources[key]).Byte('\n')
 	}
-	result.markdown = body.String()
-	return result, nil
+	return body.String(), nil
 }
 
 var comparisonCSVHeader = []string{
 	"table", "section", "area", "feature", "product", "version", "status", "qualification",
 	"notes", "source_url", "project_url", "reviewed", "review_state", "page_reviewed",
-	"example_url", "explanation", "evidence_urls",
+	"example_url", "explanation", "evidence_urls", "software",
 }
 
 func (d *comparisonData) tableRows(t comparisonTableData, writer *csv.Writer, result *comparisonOutput, now time.Time, snapshot siteFactSnapshot) ([][]string, error) {
@@ -288,6 +386,9 @@ func (d *comparisonData) tableRows(t comparisonTableData, writer *csv.Writer, re
 			t.Area != (finding.Area != ""),
 			(t.Notes == "" && finding.Notes != ""):
 			return nil, fmt.Errorf("row %q does not match the declared columns", finding.Feature)
+		}
+		if (strings.TrimSpace(finding.Group) == "") != (strings.TrimSpace(t.Rows[0].Group) == "") {
+			return nil, fmt.Errorf("row %q: give every row of the table a group, or none of them", finding.Feature)
 		}
 		label := finding.Feature
 		if finding.Example != "" {
@@ -347,11 +448,11 @@ func (d *comparisonData) tableRows(t comparisonTableData, writer *csv.Writer, re
 			if err != nil {
 				return nil, fmt.Errorf("encode evidence for %s, %s: %w", label, key, err)
 			}
-			fields = append(fields, comparisonCSVText(cell.Explanation), string(evidence))
+			fields = append(fields, comparisonCSVText(cell.Explanation), string(evidence), comparisonCSVText(cell.With))
 			if err := writer.Write(fields); err != nil {
 				return nil, err
 			}
-			row = append(row, cell.markdown(t.Heading)+cell.evidence(p.Name, finding.Feature, keys))
+			row = append(row, cell.markdown(t.Heading)+cell.software(p.Name)+cell.evidence(p.Name, finding.Feature, keys))
 		}
 		if t.Notes != "" {
 			row = append(row, finding.Notes)
@@ -411,7 +512,7 @@ func (c comparisonCell) reviewState(d *comparisonData, now time.Time) (string, e
 		if c.Status == comparisonEvidence && c.Reviewed == "" {
 			return "evidence", nil
 		}
-	case "Yes", "No", "Partial":
+	case comparisonYes, "No", comparisonPartial:
 	default:
 		return "", fmt.Errorf("unknown status %q", c.Status)
 	}
@@ -435,6 +536,17 @@ func (c comparisonCell) reviewState(d *comparisonData, now time.Time) (string, e
 		return "stale", nil
 	}
 	return reviewedLabel, nil
+}
+
+// software says whose code does the work, in the cell and in the picture.
+func (c comparisonCell) software(product string) string {
+	switch c.With {
+	case "":
+		return ""
+	case product:
+		return ` <span class="comparison-with">own code</span>`
+	}
+	return ` <span class="comparison-with">uses ` + html.EscapeString(c.With) + "</span>"
 }
 
 // Native disclosure keeps every link reachable without JavaScript. The

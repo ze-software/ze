@@ -191,9 +191,10 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	// legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP
 	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/,
 	// guides/network-instances/ and 11
-	// more guides, plus compare/igp/.
-	if len(pages) != 169 {
-		t.Errorf("the docs producer publishes %d pages, want 169 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, compare/igp/ and 11 more guides)", len(pages))
+	// more guides, plus compare/igp/ and the 25 section pages of the
+	// comparisons.
+	if len(pages) != 194 {
+		t.Errorf("the docs producer publishes %d pages, want 194 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, compare/igp/, 25 comparison sections and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {
@@ -301,7 +302,11 @@ func publishedArtifactRoutes(t *testing.T) []string {
 	if len(routes) != 735 {
 		t.Fatalf("the published route fixture holds %d routes, want the 712 at 2fa8fa2ad plus /legal/, /project/ai-development/, /guides/docker/, /guides/netlab/, /guides/ai-agent/, the 5 non-BGP use-case routes, /guides/dataplane-features/, /project/first-release/ and 11 more guides", len(routes))
 	}
-	return append(routes, "/guides/ssh-ai-assistant/", "/guides/network-instances/", "/compare/igp/")
+	routes = append(routes, "/guides/ssh-ai-assistant/", "/guides/network-instances/", "/compare/igp/")
+	for _, page := range comparisonSectionPages {
+		routes = append(routes, "/"+page)
+	}
+	return routes
 }
 
 // rfcStatusManifestPage answers the published page for the RFC status source,

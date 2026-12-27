@@ -15,7 +15,22 @@ const comparisonFixture = `{
  "tables":[{"id":"security","title":"Security","heading":"Feature","products":["ze"],
  "rows":[{"feature":"Transport","cells":{"ze":{"status":"Yes","qualification":"Linux, with A | B","source":"manual","reviewed":"2025-12-20"}}}]}]}`
 
-const comparisonTemplate = "<!-- comparison:review -->\n\n<!-- comparison:security -->"
+const comparisonTemplate = "# BGP\n\nThe lead.\n\n<!-- comparison:review -->\n\n<!-- comparison:security -->"
+
+// comparisonFixtureOutput is a comparison whose only page is its entry.
+type comparisonFixtureOutput struct {
+	comparisonOutput
+	markdown string
+}
+
+func expandComparisonFixture(snapshot siteFactSnapshot, input string, now time.Time) (comparisonFixtureOutput, error) {
+	page := sitePage{Source: "bgp.md", Dest: "compare/bgp/index.html", Comparison: comparisonBGP}
+	got, err := snapshot.expandComparison([]byte(input), []comparisonSource{{page: page, text: comparisonTemplate}}, []sitePage{page}, now)
+	if err != nil {
+		return comparisonFixtureOutput{}, err
+	}
+	return comparisonFixtureOutput{comparisonOutput: got, markdown: got.views[page.Dest].markdown}, nil
+}
 
 // VALIDATES: a dated inconclusive finding keeps its explanation, date and
 // ordered evidence through the Markdown, HTML and CSV paths.
@@ -23,7 +38,7 @@ func TestComparisonExplanation(t *testing.T) {
 	input := strings.Replace(comparisonFixture, `"sources":{`, `"sources":{"more":"https://example.org/more",`, 1)
 	input = strings.Replace(input, `"status":"Yes"`, `"status":"Unclear","explanation":"Check <ports> & A | B","references":["more"]`, 1)
 	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
-	got, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", now)
+	got, err := expandComparisonFixture(siteFactSnapshot{}, input, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +71,7 @@ func TestComparisonExplanation(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("expected one record, got %v", rows)
 	}
-	if len(rows[0]) != 17 {
+	if len(rows[0]) != 18 {
 		t.Fatalf("unexpected comparison fields %v", rows[0])
 	}
 	if rows[1][15] != "Check <ports> & A | B" {
@@ -79,7 +94,7 @@ func TestComparisonSourceReachesEveryFinding(t *testing.T) {
 	} {
 		input := strings.Replace(comparisonFixture, `"status":"Yes","qualification":"Linux, with A | B"`,
 			`"status":"`+status+`","qualification":"Linux"`, 1)
-		got, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", now)
+		got, err := expandComparisonFixture(siteFactSnapshot{}, input, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +129,7 @@ func TestComparisonExplainsNotApplicable(t *testing.T) {
 	input := strings.Replace(comparisonFixture,
 		`"status":"Yes","qualification":"Linux, with A | B","source":"manual","reviewed":"2025-12-20"`,
 		`"status":"N/A","explanation":"The program holds no kernel routes."`, 1)
-	got, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", time.Time{})
+	got, err := expandComparisonFixture(siteFactSnapshot{}, input, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +158,7 @@ func TestComparisonRefusesAnUnexplainedCell(t *testing.T) {
 	} {
 		input := strings.Replace(comparisonFixture,
 			`"status":"Yes","qualification":"Linux, with A | B","source":"manual","reviewed":"2025-12-20"`, cell, 1)
-		_, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", time.Time{})
+		_, err := expandComparisonFixture(siteFactSnapshot{}, input, time.Time{})
 		if err == nil {
 			t.Errorf("accepted %s", cell)
 			continue
@@ -160,7 +175,7 @@ func TestComparisonRefusesInvalidReferences(t *testing.T) {
 	for _, refs := range []string{`["manual"]`, `["missing"]`, `[""]`, `["more","more"]`} {
 		input := strings.Replace(comparisonFixture, `"sources":{`, `"sources":{"more":"https://example.org/more",`, 1)
 		input = strings.Replace(input, `"status":"Yes"`, `"status":"Yes","references":`+refs, 1)
-		if _, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", time.Time{}); err == nil {
+		if _, err := expandComparisonFixture(siteFactSnapshot{}, input, time.Time{}); err == nil {
 			t.Errorf("accepted references %s", refs)
 		}
 	}
@@ -169,7 +184,7 @@ func TestComparisonRefusesInvalidReferences(t *testing.T) {
 // A date on the page must not refresh a finding carried from an older review.
 func TestComparisonExportsCellEvidence(t *testing.T) {
 	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
-	got, err := (siteFactSnapshot{}).expandComparison([]byte(comparisonFixture), comparisonTemplate, "bgp", now)
+	got, err := expandComparisonFixture(siteFactSnapshot{}, comparisonFixture, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +225,7 @@ func TestComparisonRefusesIncompleteInputs(t *testing.T) {
 		{"https://example.org/guide", "javascript:alert(1)"}, {`"qualification"`, `"quallification"`},
 	} {
 		input := strings.Replace(comparisonFixture, change[0], change[1], 1)
-		if _, err := (siteFactSnapshot{}).expandComparison([]byte(input), comparisonTemplate, "bgp", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)); err == nil {
+		if _, err := expandComparisonFixture(siteFactSnapshot{}, input, time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)); err == nil {
 			t.Errorf("accepted %s changed to %s", change[0], change[1])
 		}
 	}
@@ -223,7 +238,7 @@ func TestComparisonCarriedFinding(t *testing.T) {
 	input := strings.Replace(comparisonFixture, `"source":"manual","reviewed":"2025-12-20"`, `"carried":true,"explanation":"No citation was recorded."`, 1)
 	input = strings.Replace(input, "Linux, with A | B", "{{ze:interop.scenarios_display}} scenarios", 1)
 	snapshot := siteFactSnapshot{facts: map[string]any{"interop": map[string]any{"scenarios_display": "1,234"}}}
-	result, err := snapshot.expandComparison([]byte(input), comparisonTemplate, "bgp", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC))
+	result, err := expandComparisonFixture(snapshot, input, time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}

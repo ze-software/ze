@@ -81,6 +81,15 @@
     main.has-page-sidebar:has(> .md-content > .journey-hero):has(> .md-content > .cli-reference-layout) > .page-sidebar,
     main.has-page-sidebar:has(> .feature-catalog) > .page-sidebar,
     main.has-page-sidebar:has(> .blog-reading-layout) > .page-sidebar { grid-column: 2; grid-row: 2; margin: 0; }
+    /* A comparison puts its links and its picture, at full width, between the two. */
+    main.has-page-sidebar > .md-content > .journey-hero ~ :is(.cmp-tabs, .cmp-notice, .comparison-picture) { grid-column: 1 / -1; }
+    main.has-page-sidebar > .md-content > .cmp-tabs.sets { grid-row: 2; margin: 0; }
+    main.has-page-sidebar > .md-content > .cmp-tabs.parts { grid-row: 3; margin: 0; }
+    main.has-page-sidebar > .md-content > .cmp-notice { grid-row: 4; margin: 1.2rem 0 1.6rem; }
+    main.has-page-sidebar > .md-content > .journey-hero ~ .comparison-picture { grid-row: 5; margin: 0 0 2.4rem; }
+    main.has-page-sidebar > .md-content:has(> .cmp-tabs) > .journey-hero ~ .doc-layout,
+    main.has-page-sidebar:has(> .md-content > .journey-hero):has(> .md-content > .cmp-tabs) > .page-sidebar { grid-row: 6; }
+    main.has-page-sidebar:has(> .md-content > .cmp-tabs) { row-gap: 1.2rem; }
 }
 @media (min-width: 1181px) and (max-height: 800px) {
     .site-home .home-opening .hero-start-points { margin-top: 1.25rem; }

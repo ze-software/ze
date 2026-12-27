@@ -2271,7 +2271,7 @@ footer {
     padding: 0 0 3rem;
 }
 
-.md-content > :not(table):not(pre):not(.cards):not(.audience):not(.config-explorer):not(.plugin-console):not(.plugin-groups):not(.plugin-detail-grid):not(.journey-hero):not(.doc-layout):not(.cli-reference-layout):not(.quality-hero):not(.quality-flow):not(.quality-routes):not(.quality-command-grid):not(.quality-panel):not(.compare-tools):not(.docs-path-grid):not(.doc-diagram):not(.table-column-selector):not(.faq-index):not(.faq-groups) {
+.md-content > :not(table):not(pre):not(.cards):not(.audience):not(.config-explorer):not(.plugin-console):not(.plugin-groups):not(.plugin-detail-grid):not(.journey-hero):not(.doc-layout):not(.cli-reference-layout):not(.quality-hero):not(.quality-flow):not(.quality-routes):not(.quality-command-grid):not(.quality-panel):not(.compare-tools):not(.comparison-picture):not(.cmp-tabs):not(.cmp-notice):not(.cmp-turn):not(.cmp-tabs ~ .doc-body):not(.docs-path-grid):not(.doc-diagram):not(.table-column-selector):not(.faq-index):not(.faq-groups) {
     max-width: 62rem;
 }
 
