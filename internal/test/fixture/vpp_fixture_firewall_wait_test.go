@@ -332,3 +332,11 @@ func TestVPPFWReadAndCountIfaceEvents(t *testing.T) {
 		t.Fatalf("total down count = %d, want 2", got)
 	}
 }
+
+// TestVPPFWRigStopStubNilSafe proves stopStub handles nil receivers and nil
+// stub handles cleanly without panicking during error-path cleanup.
+func TestVPPFWRigStopStubNilSafe(t *testing.T) {
+	var nilRig *vppFWRig
+	nilRig.stopStub()
+	(&vppFWRig{}).stopStub()
+}

@@ -151,7 +151,7 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 		return nil, nil, err
 	}
 
-	rig = &vppFWRig{
+	created := &vppFWRig{
 		dir:      dir,
 		socket:   socket,
 		stubLog:  logPath,
@@ -160,26 +160,26 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 		stubSeq:  1,
 		withObs:  opts.withObserver,
 	}
-	cleanups = append(cleanups, func() { rig.stopStub() })
+	cleanups = append(cleanups, func() { created.stopStub() })
 
 	stubArgs := vppFWInjectArgs(opts.inject)
 	stub, err := startVPPStub(ctx, socket, logPath, vppFWStubLifetime, stubArgs...)
 	if err != nil {
 		return nil, nil, err
 	}
-	rig.stub = stub
+	created.stub = stub
 	if !waitForFile(ctx, socket, WaitAttempts(10, vppFWPollDelay, 100), vppFWPollDelay) {
 		return nil, nil, errors.New("the VPP stub socket did not appear")
 	}
 
-	if err := rig.store(ctx, opts.body); err != nil {
+	if err := created.store(ctx, opts.body); err != nil {
 		return nil, nil, err
 	}
 
 	ready := filepath.Join(dir, "ready")
-	ze, err := startVPPZe(ctx, rig.config(opts.body), map[string]string{
+	ze, err := startVPPZe(ctx, created.config(opts.body), map[string]string{
 		envConfigDir:         dir,
-		envSSHEphemeral:      rig.addressFile(),
+		envSSHEphemeral:      created.addressFile(),
 		envReadyFile:         ready,
 		vppFWEnvVPPReply:     vppFWReplyTimeout,
 		vppFWEnvReplyTimeout: vppFWReplyTimeout,
@@ -192,17 +192,17 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 		return nil, nil, err
 	}
 	cleanups = append(cleanups, func() { stopFixtureProcess(ze, 10*time.Second) })
-	rig.ze = ze
+	created.ze = ze
 
-	for _, file := range []string{ready, rig.addressFile()} {
-		if !waitForFile(ctx, file, WaitAttempts(30, vppFWPollDelay, 350), vppFWPollDelay) {
+	for _, file := range []string{ready, created.addressFile()} {
+		if !waitForFile(ctx, file, WaitAttempts(45, vppFWPollDelay, 350), vppFWPollDelay) {
 			return nil, nil, fmt.Errorf("ze did not start: never wrote %s", file)
 		}
 	}
-	if err := rig.awaitConnected(ctx, 0); err != nil {
+	if err := created.awaitConnected(ctx, 0); err != nil {
 		return nil, nil, err
 	}
-	return rig, stopAll, nil
+	return created, stopAll, nil
 }
 
 func vppFWInjectArgs(specs []string) []string {
@@ -261,6 +261,9 @@ func (rig *vppFWRig) store(ctx context.Context, body string) error {
 
 // stopStub terminates the running VPP stub and clears the socket path.
 func (rig *vppFWRig) stopStub() {
+	if rig == nil {
+		return
+	}
 	if rig.stub == nil {
 		return
 	}
