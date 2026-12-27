@@ -1064,6 +1064,25 @@ protocol, as on Linux. [Routes to the peers on
 VPP](../features/interfaces.md#routes-to-the-peers-on-vpp) lists the routes.
 <!-- source: internal/plugins/iface/vpp/wireguard_routes.go -- wireguardRoutesWanted -->
 
+### IPsec on VPP
+
+In a `ze_vpp` build (post-release), select VPP's IPsec dataplane with
+`vpn ipsec backend vpp` alongside `interface backend vpp`. Leaving
+`vpn ipsec backend` at its `kernel` default under `interface backend vpp` is
+refused at `ze config validate`, commit, and reload with the fix
+`set vpn ipsec backend vpp` (and leaves `vpn` off at daemon start under
+`doctor-dataplane-mismatch`).
+
+Because VPP has no node-wide SPD, Ze binds its single VPP SPD to
+`vpn ipsec interface` and enforces VPP's capability limits at validate, commit,
+and reload (`vpn ipsec interface`, `unmatched bypass`, per-peer
+`icmp-error-check false`, no `df-bit set`, and no `esp-group` volume lifetimes).
+See [Native IKEv2 and IPsec](ipsec.md#configuration) for a full VPP IPsec
+configuration example and [Features by data plane](dataplane-features.md) for
+the full capability matrix.
+<!-- source: internal/component/ike/engine/register.go -- init, DataPlaneSelector, ConfigNeeds -->
+<!-- source: internal/component/ike/dataplane/register_vpp.go -- RegisterProduction, RegisterCapabilities -->
+
 ## System prerequisites
 
 VPP is not a user-space toy; DPDK needs real kernel cooperation. On a

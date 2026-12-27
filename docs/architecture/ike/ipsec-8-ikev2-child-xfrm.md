@@ -71,11 +71,42 @@ engine must support Linux XFRM and VPP.
 `internal/plugins/`.** It is coupled to the SA lifecycle, not a standalone
 plugin.
 
-**The backend is chosen by `Load("xfrm")` at engine startup, not by
-auto-detection.** Linux against VPP is a deployment decision. OSPFv3 uses the backend that
-is active, and `GetOrLoad("xfrm")` loads one only when there is none. The look and the load
-are one step, so OSPFv3 never replaces the backend the engine loads at the same time.
-<!-- source: internal/component/ike/dataplane/dataplane.go -- Load, GetOrLoad -->
+**Production backends register by plane name (`"kernel"` and `"vpp"`), separate
+from test-only backends, with static capabilities for offline and cross-backend
+verification.** Linux XFRM registers via `RegisterProduction("kernel",
+newXFRMBackend)` in `register.go` with no `"xfrm"` alias or fallback. VPP
+registers via `RegisterProduction("vpp", newVPPBackend)` in `register_vpp.go`
+(`//go:build ze_vpp`). Only names registered through `RegisterProduction` appear
+in `RegisteredBackends()` (`["kernel"]` in `!ze_vpp`, `["kernel", "vpp"]` in
+`ze_vpp`).
+
+That list feeds `ike`'s `DataPlaneSelector` and generated docs.
+Test-only backends (`"noop"`, `zetest` `"recording*"`, and unit-test fakes)
+register through `Register`. Operator configs refuse those test-only names,
+while `ze.test.ike.dataplane` can still load them.
+
+Backends declare static validation metadata through `RegisterCapabilities` and
+`BackendCapabilities` (`PolicyInterfaceRequired`, `CatchAllUnavailable`,
+`SACountersUnavailable`, and `SAOptionsCheck`). `verifyStaticBackendCapabilities`
+queries `BackendCapabilitiesFor` during offline `ze config validate` and
+cross-backend reload verification. That check runs directly against the
+metadata, so the engine never instantiates the target backend or switches on
+backend names. VPP registers all four static checks (`vppValidateSAOptions`
+shared with `vppBackend.SAOptionsSupported`). Linux kernel XFRM registers no
+static capabilities, so offline validation keeps its existing DSCP parse
+contract while online commits check live kernel capabilities.
+
+The engine selects the active backend by `Load(ikeDataplaneNameFor(cfg))` at
+Stage 2 configuration, not by auto-detection. On reload,
+`applyReloadWithBackendSwitch` switches backends live. OSPFv3 RFC 4552 manual
+IPsec remains Linux kernel XFRM and calls `GetOrLoad("kernel")`. That locked
+step loads the kernel backend only when none is active, so OSPFv3 never replaces
+a backend the IKE engine loaded.
+<!-- source: internal/component/ike/dataplane/dataplane.go -- Register, RegisterProduction, RegisteredBackends, BackendCapabilities, RegisterCapabilities, BackendCapabilitiesFor, Load, GetOrLoad -->
+<!-- source: internal/component/ike/dataplane/register.go -- init -->
+<!-- source: internal/component/ike/dataplane/register_vpp.go -- init -->
+<!-- source: internal/component/ike/dataplane/vpp.go -- vppValidateSAOptions, SAOptionsSupported -->
+<!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyStaticBackendCapabilities -->
 <!-- source: internal/plugins/ospf/ipsec_install.go -- defaultDataplaneSource -->
 
 **The outbound SPI of a Child SA is always the peer's number, never Ze's.**
@@ -1483,9 +1514,10 @@ interface MTU.
 
 **A nil dataplane looks like working code.** `Get()` returns nil when `Load()`
 was never called, and `createFirstChildSA` then skips installation in silence.
-Tests passed and the kernel held zero SAs. `Load("xfrm")` in `runEngine` is what
-closes it. A new call path that installs SAs must not reintroduce the silent
-skip.
+Tests passed and the kernel held zero SAs. `Load(ikeDataplaneNameFor(cfg))` in
+`ensureInitialized` (run by `runEngine`'s `OnConfigure` and `OnConfigApply`) is
+what closes it. A new call path that installs SAs must not reintroduce the
+silent skip.
 
 **A hardcoded interface id only works by accident.** `resolveIfID` was 1, which
 worked only if an XFRM interface happened to carry that id. It then read a config

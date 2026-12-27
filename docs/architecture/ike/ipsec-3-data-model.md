@@ -12,6 +12,23 @@ against the PKI store and the interface list.
 
 ## Decisions
 
+**`vpn ipsec backend` selects the IPsec dataplane plane (`kernel` or `vpp`).**
+`leaf backend` (`type string; default "kernel";`) sits directly under `vpn ipsec`
+in `ze-ipsec-conf.yang`, following the same plane-selector schema as
+`interface backend`, `firewall backend`, and `traffic control backend`.
+`ParseIPsecConfigWithGroups` reads it into `IPsecConfig.Backend`, defaulting to
+`"kernel"` (`defaultBackend`) whenever a `vpn ipsec` container is present and
+the leaf is omitted or empty. `EmptyConfig()` leaves `Backend` empty so an
+absent `vpn ipsec` block remains empty (`isEmptyIPsecConfig` treats any
+non-empty `Backend` as non-empty config). `IPsecConfig.Changed` reports
+`"backend"` plus every surviving peer and any configured `remote-access` block
+whenever `Backend` changes, because switching backends restarts every tunnel.
+
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- vpn ipsec backend -->
+<!-- source: internal/component/ike/ipsec/types.go -- IPsecConfig.Backend, EmptyConfig, IPsecConfig.Changed -->
+<!-- source: internal/component/ike/ipsec/config.go -- defaultBackend, ParseIPsecConfigWithGroups -->
+<!-- source: internal/component/ike/engine/config_verify_commit.go -- isEmptyIPsecConfig -->
+
 **A tree-walker parser, not code generation.** The existing config
 infrastructure already extracts YANG into Go through `config.Tree`,
 `GetContainer` and `GetListOrdered`. The L2TP parameter walker is the pattern

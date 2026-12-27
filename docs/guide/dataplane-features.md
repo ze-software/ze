@@ -34,6 +34,7 @@ fix is `ze show plugin list`, which lists the plugins the build carries.
 | `interface backend` | Primary data plane | `interface` | `kernel` | `kernel`, `vpp` |
 | `firewall backend` | Secondary | `firewall`, `system conntrack` | `kernel` | `kernel`, `vpp` |
 | `traffic control backend` | Secondary | `traffic control` | `kernel` | `kernel`, `vpp` |
+| `vpn ipsec backend` | Secondary | `vpn` | `kernel` | `kernel`, `vpp` |
 
 ## FIB Writers
 
@@ -85,7 +86,6 @@ act only on packets punted to Linux, not on packets forwarded by VPP.
 | `flow-export` | `flow-export conntrack` | `kernel` | no | predicate matches config | the kernel conntrack table sees none of the flows VPP forwards |
 | `flow-export` | `flow-export sampling` | `kernel` | no | predicate matches config | flow export sampling installs a kernel traffic-control filter |
 | `gtsm` | `bgp` | `kernel` | no | predicate matches config | GTSM programs Linux kernel host routes and a kernel nftables drop table |
-| `ike` | `vpn ipsec` | `kernel` | no | config root present | IPsec programs kernel XFRM only, and VPP forwards the packets, so the tunnels would carry no traffic |
 | `l2tp` | `environment l2tp server` | `kernel` | no | predicate matches config | L2TP programs Linux PPP interfaces in the kernel only |
 | `network-instance` | `network instance` | `kernel` | no | predicate matches config | network instances need the kernel data plane |
 | `policy-routes` | `policy route` | `kernel` | no | config root present | policy routing programs Linux kernel ip rule entries and nftables marks |

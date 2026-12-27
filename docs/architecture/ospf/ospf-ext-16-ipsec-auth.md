@@ -192,7 +192,11 @@ This path is Linux-only.
   `TestManualKeyingRefusesCounterModeCiphers` pins the refusal.
 - **The shared IKE dataplane gained additive, zero-valued fields** for the
   selector, the upper protocol, the ifindex, policy removal and the algorithm
-  plan. IKE is byte-identical with them at their zero values.
+  plan. IKE is byte-identical with them at their zero values. OSPFv3 RFC 4552
+  manual IPsec remains Linux kernel XFRM and gets the backend through
+  `dataplane.GetOrLoad("kernel")` (`defaultDataplaneSource`). Its netlink
+  `link.Type == "xfrm"` check in `refuseXFRMDevice` is unchanged.
+  <!-- source: internal/plugins/ospf/ipsec_install.go -- defaultDataplaneSource, refuseXFRMDevice -->
 - **An entry the installer could not delete is reported once, as an event of
   its own.** The installer forgets an interface's or a neighbor's entries
   whatever the dataplane answered. Ze tries again only before it next opens an OSPFv3

@@ -153,14 +153,59 @@ Config-path auto-loading runs it as an internal plugin goroutine in the daemon,
 with a `DirectBridge` after the SDK handshake, when the config holds `vpn`. A
 config with `pki` or `policy` and no `vpn` does not start it: there is no IPsec to protect,
 and an engine started anyway would build an SPD (the catch-all entry) on a box
-that configured no IPsec. The command
-handlers read the same `ActiveTable`, peer map and dataplane backend that this
-engine updates. The XFRM interface id comes from peer config.
+that configured no IPsec.
+
+The `ike` plugin integrates with Ze's unified dataplane selection through
+registration, so `config` never names IPsec directly. It declares
+`OptionalDependencies: ["vpp"]` and `ConfigNeeds` for
+`["vpn", "ipsec", "backend"] == "vpp"` requiring provider `"vpp"`. That makes
+`!ze_vpp` builds fail closed and starts `vpp` ahead of `ike` in `ze_vpp` builds.
+It also declares `DataPlaneSelector` with `LeafPath: "/vpn/ipsec/backend"`,
+`Roots: ["vpn"]`, and `RegisteredBackends: dataplane.RegisteredBackends`.
+Cross-plane mismatches with `interface backend` are refused at
+`ze config validate`, commit, and reload. At daemon start, because `ike` does
+not set `HoldsBoot`, `excludeDataPlaneMismatches` leaves `vpn` off in memory and
+reports `doctor-dataplane-mismatch`. Unknown or retired names (such as `"xfrm"`)
+and test-only names (such as `"noop"`) stay hard refusals at validate, commit,
+reload, and start. The command handlers read the same `ActiveTable`, peer map
+and dataplane backend that this engine updates. The XFRM interface id comes from
+peer config.
 
 <!-- source: internal/component/plugin/server/startup_autoload.go -- getConfigPathPlugins -->
 <!-- source: internal/component/plugin/registry/registry.go -- PluginsForConfigPaths -->
-<!-- source: internal/component/ike/engine/register.go -- init -->
+<!-- source: internal/component/ike/engine/register.go -- init, DataPlaneSelector, ConfigNeeds, OptionalDependencies -->
 <!-- source: internal/component/plugin/process/process.go -- startInternal -->
+
+**Dataplane selection parses config first, loads the backend second, switches
+live on reload, and guards Linux-only probes.** `ikeDataplaneNameFor(cfg)`
+resolves the backend in strict precedence order: `ze.test.ike.dataplane` first,
+then `cfg.Backend` (`vpn ipsec backend`), then `"kernel"`
+(`defaultIKEDataplane`). `runEngine` never loads a dataplane during Stage 1,
+preserving Stage 1 abort inertness. `OnConfigure` parses `sections` into `cfg`
+first, computes `wantName := ikeDataplaneNameFor(cfg)`, and then calls
+`ensureInitialized(wantName)` to load it and record `state.loadedBackend`.
+
+On a config reload (`OnConfigApply` via `ikeConfigStaging`),
+`applyReloadWithBackendSwitch` handles any change where `wantName` differs from
+`state.loadedBackend`. It calls `teardownForBackendSwitchLocked` to clear
+`reCtx` and `startupCfg`, stop all peers, close listeners, release the outgoing
+SPD, and reset per-backend SPD state. It then closes the old backend via
+`dataplane.CloseBackend()`, loads `wantName`, and applies `cfg`. If loading
+`wantName` or applying `cfg` fails, it stops any partial state on `wantName` and
+calls `restoreBackendLocked(prevBackend, prevCfg)`. That helper reloads the
+previous backend and re-applies the previous config so live tunnels stay intact.
+
+Linux-only checks follow the resolved backend. `checkIPsecNoPMTUDisc`
+(`doctor_pmtu_disc.go`) skips whenever `ikeDataplaneNameFor(cfg) != "kernel"`.
+`kernelcap.IPsecInUse` (`internal/component/kernelcap/predicate.go`) returns
+`false` for any non-`"kernel"` backend, so VPP deployments are never probed for
+Linux XFRM symbols.
+
+<!-- source: internal/component/ike/engine/testport.go -- ikeDataplaneNameFor, defaultIKEDataplane -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine, ensureInitialized, OnConfigure, OnConfigApply, OnConfigRollback -->
+<!-- source: internal/component/ike/engine/apply.go -- applyReloadWithBackendSwitch, teardownForBackendSwitchLocked, restoreBackendLocked -->
+<!-- source: internal/component/ike/engine/doctor_pmtu_disc.go -- checkIPsecNoPMTUDisc -->
+<!-- source: internal/component/kernelcap/predicate.go -- IPsecInUse -->
 
 **An incoming packet reaches the IKE SA its full SPI pair names, and no other.**
 RFC 7296 Section 2.6 makes the two header SPIs the connection identifier, so

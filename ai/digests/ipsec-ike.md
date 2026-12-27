@@ -7,11 +7,12 @@
 ## What it is
 Ze's own pure-Go IKEv2 daemon runs as the `ike` plugin: one `PeerSession` goroutine per
 configured peer drives a per-peer `SA` state machine (RFC 7296 IKE_SA_INIT + IKE_AUTH),
-derives Child SA (ESP) keys, and installs them into the Linux kernel via XFRM netlink messages
-(the VPP backend uses generated GoVPP binapi, but the IKE policy path still lacks
-the VPP interface that `vppPolicyInterface` requires). Two UDP listeners (port
-500 and NAT-T port 4500) demultiplex inbound packets to SAs through one shared
-`SATable`.
+derives Child SA (ESP) keys, and installs them into the dataplane selected by
+`vpn ipsec backend` — `"kernel"` by default (Linux XFRM via netlink) or `"vpp"`
+(post-release under `ze_vpp`, using generated GoVPP binapi and binding VPP's single
+SPD to `vpn ipsec interface` via `SetPolicyInterface` / `vppPolicyInterface`). Two
+UDP listeners (port 500 and NAT-T port 4500) demultiplex inbound packets to SAs
+through one shared `SATable`.
 
 Both initiator and responder roles are implemented. `tryResponderSAInit`
 (`engine/register.go`) admits an initial request from a configured `respond`
@@ -22,20 +23,24 @@ through `handleResponderEAP` (`engine/responder_eap.go`), and `runResponder`
 an unconfigured source remains a separate remote-access gap; it does not mean
 the responder or EAP server is absent.
 
-VPP SA installation uses `vppBackend.InstallSA` (`dataplane/vpp.go`), while
-`childPairPolicy` (`engine/child.go`) leaves `IfIndex` unset and
-`vppPolicyInterface` (`dataplane/vpp_policy.go`) refuses that policy. SA
-install/read-back therefore does not establish an operator-usable VPP tunnel.
-
 ## Flow
 1. **Plugin registration.** `init()` registers the `"ike"` plugin with
-   `ConfigRoots: ["vpn"]`, `ConfigReads: ["pki"]` (a PKI-only config does not
-   auto-load it) and `RunEngine: runEngine` (`engine/register.go`,
-   `engine/register.go`); it also registers the IPsec health check and the `"ipsec"`
-   redistribute source (`engine/register.go`, `engine/register.go`).
-2. **Engine bring-up.** `runEngine` (`engine/register.go`) loads the XFRM dataplane
-   backend (`dataplane.Load("xfrm")`, `engine/register.go`), creates the shared
-   `SATable` (`engine/register.go`), and registers `OnConfigure` (`engine/register.go`).
+   `ConfigRoots: ["vpn"]`, `ConfigReads: ["pki", "policy"]` (a PKI- or policy-only
+   config does not auto-load it), `OptionalDependencies: ["vpp"]`, `ConfigNeeds`
+   (`vpn ipsec backend vpp -> vpp`), `DataPlaneSelector` (`/vpn/ipsec/backend`,
+   `Roots: ["vpn"]`, `RegisteredBackends: dataplane.RegisteredBackends`), and
+   `RunEngine: runEngine` (`engine/register.go`); it also registers the IPsec
+   health check and the `"ipsec"` redistribute source (`engine/register.go`).
+2. **Engine bring-up & backend switching.** `runEngine` (`engine/register.go`)
+   loads no dataplane during Stage 1 (preserving Stage 1 abort inertness), creates
+   the shared `SATable`, and registers `OnConfigure`, `OnConfigVerify`,
+   `OnConfigApply`, and `OnConfigRollback`. `OnConfigure` parses `cfg` first,
+   resolves `wantName := ikeDataplaneNameFor(cfg)` (`ze.test.ike.dataplane` >
+   `cfg.Backend` > `"kernel"`), and calls `ensureInitialized(wantName)` to load
+   `dataplane.Load(wantName)`. On reload, `applyReloadWithBackendSwitch`
+   (`engine/apply.go`) tears down peers, listeners, and the outgoing SPD
+   (`teardownForBackendSwitchLocked`), swaps the backend, and restores the
+   previous backend and config (`restoreBackendLocked`) on failure.
 3. **Config → reconcile.** On each config push, `parseIPsecSections` (`engine/register.go`,
    `config.go`) converts SDK JSON to a `config.Tree` (`config.TreeFromPluginMap`)
    and parses `ipsec.IPsecConfig` (peers, IKE/ESP groups). The first config with peers
@@ -222,7 +227,7 @@ install/read-back therefore does not establish an operator-usable VPP tunnel.
 | `crypto/cipher.go` | `DecryptAESCBCRaw` (the engine reads the IKEv2 padding itself), HMAC integrity `ComputeIntegrity`/`VerifyIntegrity`; the AEAD transforms are `crypto/aead.go` |
 | `dataplane/dataplane.go` | `Dataplane` interface, `SAParams`/`SPParams`, backend registry |
 | `dataplane/xfrm_linux.go` | netlink API `XfrmState`/`XfrmPolicy` install/remove (Linux backend) |
-| `dataplane/register.go` | registers the `"xfrm"` and `"vpp"` backend factories |
+| `dataplane/register.go`, `register_vpp.go` | registers production backends (`"kernel"`, plus `"vpp"` with static `BackendCapabilities` under `ze_vpp`) and test-only `"noop"` |
 | `eap/peer.go` | initiator-side EAP dispatcher (MSCHAPv2, TLS) |
 | `transport/udp.go` | `UDPTransport`: UDP socket (port 500 or 4500), `Recv()` channel |
 | `transport/nat.go` | NAT-detection hash, non-ESP marker add/strip |
@@ -301,12 +306,15 @@ install/read-back therefore does not establish an operator-usable VPP tunnel.
   INFORMATIONAL request through the owner's request window. Its authenticated
   response clears the wait only when its Message ID matches the outstanding
   probe. MOBIKE probes include NAT-detection hashes for the current tuple.
-- **`dataplane.Get()` returns nil until a backend is loaded.** IKE calls `Load("xfrm")`
-  once at `runEngine` start (`engine/register.go`). OSPFv3 calls `GetOrLoad("xfrm")` when
-  it opens an interface, with IPsec or without, which loads one only when none is active
-  (`plugins/ospf/ipsec_install.go`). While it is nil, `createFirstChildSA` then silently skips
-  the kernel install and only logs at Debug (`child.go`), easy to mistake
-  for a working tunnel with zero SAs actually in the kernel.
+- **`dataplane.Get()` returns nil until a backend is loaded.** IKE calls
+  `dataplane.Load(ikeDataplaneNameFor(cfg))` once on first Stage 2 config apply
+  (`engine/register.go`) and switches live on reload through
+  `applyReloadWithBackendSwitch` (`engine/apply.go`). OSPFv3 calls
+  `GetOrLoad("kernel")` when it opens an interface, with IPsec or without, which
+  loads the kernel XFRM backend only when none is active
+  (`plugins/ospf/ipsec_install.go`). While it is nil, `createFirstChildSA` then
+  silently skips the dataplane install and only logs at Debug (`child.go`), easy
+  to mistake for a working tunnel with zero SAs actually installed.
 - **IKE uses state and policy selectors.** `childPairPolicy` projects each
   negotiated protocol and port constraint into `SPParams.UpperProto`,
   `SrcPort` and `DstPort`; protocol 0 still means any protocol. Child policies
