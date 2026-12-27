@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-This is child 4e-1 of `plan/post-release/features/spec-vrf-4-protocols-and-services.md`, called "the parent" below. The parent holds the contracts (K-n), the proposals (P-n), the choices (C-n) and the criteria of the phase. Where this spec cites one of them, it says "parent".
+This is child 4e-1 of `spec-vrf-4-protocols-and-services`, called "the parent" below. The parent holds the contracts (K-n), the proposals (P-n), the choices (C-n) and the criteria of the phase. Where this spec cites one of them, it says "parent".
 
 Today a running plugin is found by its name. After this child it is found by two values: its network instance and its name. So one plugin can run once in the default instance and once in the instance `red`, with the same name, and neither copy sees the peers, the routes, the commands or the reports of the other one.
 
@@ -31,7 +31,7 @@ A **copy** below is one running process of a plugin that serves one network inst
 
 ### Architecture Docs
 
-- [ ] `plan/post-release/features/spec-vrf-4-protocols-and-services.md` - the contracts, the places table and the census
+- [ ] `spec-vrf-4-protocols-and-services` - the contracts, the places table and the census
   → Constraint: it governs. This child refines it. Where the code contradicts it, `### Where the code contradicts the parent` says so
 - [ ] `docs/architecture/api/process-protocol.md` - the five stages, the tiers, the filters, the capabilities, the token
   → Constraint: the Stage 1 answer names the plugin, and an unknown key of Stage 1 is refused
