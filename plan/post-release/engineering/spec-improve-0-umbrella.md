@@ -42,7 +42,7 @@ any external behavior that shapes a design decision against primary sources dire
 | 6 | `spec-improve-6-yang-coverage.md` | YANG coverage report: per-module implemented/owned/constrained node status | - |
 | 7 | `spec-improve-7-yang-handler-gate` (CLOSED 2026-08-29) | Handler-completeness gate: every config-schema root claimed by a delivery surface, blocking test + doctor check (added 2026-07-10 after primary-source re-review). Shipped: `claims.Audit` (`internal/component/config/claims/claims.go`), `./le config claims` in both verify-stage populations, `checkConfigClaims` (`internal/component/doctor/checks_config_claims.go`), `test/ui/doctor-config-claims.ci` | - |
 | 8 | `spec-improve-8-fuzz-decode-context.md` | Fuzz the negotiated-capability decode space: context args on existing targets + targets for uncovered surfaces (added 2026-07-10) | - |
-| 9 | `plan/release/fixes/spec-config-verify-rejects-unknown-keys.md` | Strict unknown-key rejection at config verify, inherited from child 7 on 2026-08-29. Source read on 2026-09-19: `validateContainerEntry` skips data keys absent from `entry.Dir`; the owner must trace the full verify path and preserve cross-module contributions and `ze:allow-unknown-fields` | - (child 7 closed) |
+| 9 | `spec-config-verify-rejects-unknown-keys` (closed 2026-12-27) | Strict unknown-key rejection at config verify, inherited from child 7 on 2026-08-29. Source read on 2026-09-19: `validateContainerEntry` skips data keys absent from `entry.Dir`; the owner must trace the full verify path and preserve cross-module contributions and `ze:allow-unknown-fields` | - (child 7 closed) |
 
 ### Declined Findings
 
@@ -250,5 +250,5 @@ Deferred by spec-improve-7-yang-handler-gate (Known Limitations).
 Strict unknown-key rejection at config verify (reject config keys absent from
 the schema). The 2026-09-19 source reading confirms the permissive branch in
 `validateContainerEntry`. The live owner is
-`plan/release/fixes/spec-config-verify-rejects-unknown-keys.md`; its design must trace
+`spec-config-verify-rejects-unknown-keys` (closed 2026-12-27); its design must trace
 the full verify path and preserve schema exceptions and cross-module contributions.

@@ -88,7 +88,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 | 55 | `spec-exabgp-origin-intake-compatibility` | P1 | closed | 17 ExaBGP 5.0.15 API compatibility cases fail on local-origin announcements and withdrawals (bare `MP_UNREACH_NLRI` withdrawals, multi-NLRI batch splits). |
 | 56 | `spec-exabgp-bridge-refuses-untranslated` | P1 | closed | ExaBGP migration and bridge silently drop untranslated families, flushes, End-of-RIB, or warnings instead of refusing. |
 | 57 | `spec-exabgp-bridge-show-neighbor` | P1 | closed | Migrated ExaBGP scripts cannot inspect BGP neighbors (`show neighbor` / `peer show`) through the compatibility bridge. |
-| 58 | [spec-config-verify-rejects-unknown-keys](../release/fixes/spec-config-verify-rejects-unknown-keys.md) | P1 | skeleton | Config verification fails to reject unknown/misspelled keys cleanly. |
+| 58 | `spec-config-verify-rejects-unknown-keys` | P1 | closed | Config verification fails to reject unknown/misspelled keys cleanly. |
 | 59 | [spec-config-yang-when-unique-choice](../release/fixes/spec-config-yang-when-unique-choice.md) | P1 | skeleton | Config validator does not enforce YANG `when`, `unique`, and mandatory `choice` constraints. |
 | 60 | [spec-config-yang-list-key-leaf-list](../release/fixes/spec-config-yang-list-key-leaf-list.md) | P1 | skeleton | Config lists and leaf-lists do not consistently enforce keys, uniqueness, and defaults. |
 | 61 | [spec-config-yang-accepted-input-correctness](../release/fixes/spec-config-yang-accepted-input-correctness.md) | P1 | skeleton | Accepted YANG reference and action inputs can behave silently wrong. |

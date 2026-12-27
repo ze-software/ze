@@ -15,7 +15,7 @@
 | Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci |
 | Docs | docs/features/configuration.md |
 | Doc review | 2026-12-24: `TxCoordinator.VerifyOnly`, `OnConfigVerifyWithContext`, hub `SessionRoute` resolution, and owning-plugin `"risk"` warning gates now run across SSH, Web, REST, gRPC, and gNMI (`spec-commit-verify-risk-protocol`). Earlier: `validateYangType` checks bits, identityref, instance-identifier and leafref. |
-| Defect review | 2026-10-07: open: plan/release/fixes/spec-config-verify-rejects-unknown-keys.md, spec-config-leaf-consumption-gate.md, and the plan/post-release/features/spec-config-yang-*.md set |
+| Defect review | 2026-10-07: open: spec-config-leaf-consumption-gate.md, and the plan/post-release/features/spec-config-yang-*.md set |
 
 ## Description
 

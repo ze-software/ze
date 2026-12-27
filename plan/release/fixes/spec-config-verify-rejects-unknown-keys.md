@@ -202,32 +202,32 @@ landed commit or other spec does this work.
 
 ## Required Reading
 
-- [ ] `ai/doors/config-yang.md` - the config and YANG boundaries
+- [x] `ai/doors/config-yang.md` - the config and YANG boundaries
   → Constraint: config text changes through a parsed tree or `set` lines only, so the parsers are the one place a written name meets the schema.
   → Constraint: the schema is spread across components, and several modules may contribute to one top-level section.
-- [ ] `ai/rules/config.md`
+- [x] `ai/rules/config.md`
   → Constraint: "An unknown key MUST fail at every level with the closest valid key suggested, and MUST NOT be ignored."
-- [ ] `docs/architecture/config/syntax.md`, "Unknown keys"
+- [x] `docs/architecture/config/syntax.md`, "Unknown keys"
   → Decision: every unknown-key refusal names the closest key valid at that position, with the distance `suggest.Command` uses; a retired keyword gets its replacement, and a name close to no key gets no hint.
-- [ ] `docs/exabgp/exabgp-migration.md`, "Config Migration"
+- [x] `docs/exabgp/exabgp-migration.md`, "Config Migration"
   → Constraint: a node `ze exabgp migrate` cannot translate is refused, never dropped in silence. The flex named-block arm breaks this today.
-- [ ] `ai/META-DECISIONS-SITUATIONAL.md`, "ExaBGP compatibility"
+- [x] `ai/META-DECISIONS-SITUATIONAL.md`, "ExaBGP compatibility"
   → Constraint: ExaBGP compatibility lives only in the bridge and the migration. Refusing a field the migration schema does not hold is not Ze being stricter than ExaBGP about a config ExaBGP accepts: it is the migration saying it cannot translate what it read.
-- [ ] `ai/rules/no-layering.md`
+- [x] `ai/rules/no-layering.md`
   → Constraint: the dead reader is deleted, not wired beside the live load.
 
 ## Current Behavior
 
 **Source files read:**
-- [ ] `internal/component/config/parser.go` - `parseBody` refuses an unknown keyword at the root and at a `ParseAt` context with `KeywordHint`; `parseContainer` refuses an unknown field with a relocated, retired, misplaced or closest-key hint, unless the container is `AllowUnknown` (then `parseUnknownField` stores `key value;`) or the parse is a first pass skipping outside its projection (`SkipUnknownRoots`). `Parser.Warnings` answers the warnings of the last parse.
-- [ ] `internal/component/config/parser_list.go` - `parseListFieldBlock` refuses an unknown field of a list entry with the same hints.
-- [ ] `internal/component/config/parser_freeform.go` - `parseFlex` (nameless block) and the block arm of `parseInlineList` already refuse an unknown field with `KeywordHint(p.path, fieldName, node)` at HEAD. `parseFlexValue` (named block) still warns and skips. The one-line arm of `parseInlineList` validates an attribute only when the node declares it and stores it either way. `parseFreeform` stores every statement by design and warns when it skips a nested block.
-- [ ] `internal/component/config/setparser.go` - `SetParser.unknownField` refuses with `unknownFieldHint`. In pre-migration mode (`SetPreMigration`) an unknown field is skipped and recorded.
-- [ ] `internal/component/config/loader.go` - `parseTreeWithYANG` parses the daemon's config with the file parser or `parseSetConfig`. `parseSetConfig` uses the pre-migration parse only after the strict parse refused, to name every unknown field in one refusal, and never returns its tree.
-- [ ] `internal/component/config/retired.go` - `UnknownKeywordHint` answers a retired keyword's replacement, else the closest name, else nothing.
-- [ ] `internal/component/config/compiled_out_root.go` - `KeywordHint` adds the build tag of a compiled-out plugin's root before falling back to `UnknownKeywordHint`.
-- [ ] `internal/component/config/cli/cmd_validate.go` - `ze config validate` parses with `ParseDiagnostics` or `ParseSetDiagnostics` and prints parser warnings only when the parse had no error.
-- [ ] `internal/component/config/yang/validator.go` - `walkTree` skips a data key the walked module does not declare, with a comment that says the config reader handles it. `ValidateTreeAllModules` walks each module that declares the section. `ValidateContainer`, `validateContainerEntry` and `applyContainerCustomValidators` are reached only from the dead reader.
+- [x] `internal/component/config/parser.go` - `parseBody` refuses an unknown keyword at the root and at a `ParseAt` context with `KeywordHint`; `parseContainer` refuses an unknown field with a relocated, retired, misplaced or closest-key hint, unless the container is `AllowUnknown` (then `parseUnknownField` stores `key value;`) or the parse is a first pass skipping outside its projection (`SkipUnknownRoots`). `Parser.Warnings` answers the warnings of the last parse.
+- [x] `internal/component/config/parser_list.go` - `parseListFieldBlock` refuses an unknown field of a list entry with the same hints.
+- [x] `internal/component/config/parser_freeform.go` - `parseFlex` (nameless block) and the block arm of `parseInlineList` already refuse an unknown field with `KeywordHint(p.path, fieldName, node)` at HEAD. `parseFlexValue` (named block) still warns and skips. The one-line arm of `parseInlineList` validates an attribute only when the node declares it and stores it either way. `parseFreeform` stores every statement by design and warns when it skips a nested block.
+- [x] `internal/component/config/setparser.go` - `SetParser.unknownField` refuses with `unknownFieldHint`. In pre-migration mode (`SetPreMigration`) an unknown field is skipped and recorded.
+- [x] `internal/component/config/loader.go` - `parseTreeWithYANG` parses the daemon's config with the file parser or `parseSetConfig`. `parseSetConfig` uses the pre-migration parse only after the strict parse refused, to name every unknown field in one refusal, and never returns its tree.
+- [x] `internal/component/config/retired.go` - `UnknownKeywordHint` answers a retired keyword's replacement, else the closest name, else nothing.
+- [x] `internal/component/config/compiled_out_root.go` - `KeywordHint` adds the build tag of a compiled-out plugin's root before falling back to `UnknownKeywordHint`.
+- [x] `internal/component/config/cli/cmd_validate.go` - `ze config validate` parses with `ParseDiagnostics` or `ParseSetDiagnostics` and prints parser warnings only when the parse had no error.
+- [x] `internal/component/config/yang/validator.go` - `walkTree` skips a data key the walked module does not declare, with a comment that says the config reader handles it. `ValidateTreeAllModules` walks each module that declares the section. `ValidateContainer`, `validateContainerEntry` and `applyContainerCustomValidators` are reached only from the dead reader.
 - [ ] `internal/component/config/validate_sections.go` - `ValidateCustomSections` is the live walk; it calls `ValidateTreeAllModules`.
 - [ ] `internal/component/config/reader.go` - a block reader with its own tokenizer and set-parser front ends, a handler map and a block diff. `newReader` has no production caller.
 - [ ] `internal/component/hub/yang/ze-hub-conf.yang` and `internal/component/config/system/yang/ze-system-conf.yang` - `environment { log }` moved to `system { log }` with typed `list subsystem` entries; `ContainerNode.AllowUnknown` (`ze:allow-unknown-fields`) remains a supported parser mechanism tested directly on an `AllowUnknown` container schema.
@@ -511,10 +511,10 @@ Four rows say something about this change: the door's rule on messages, the door
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config text to tree | `Parser.Parse`, `Parser.ParseAt`, `SetParser.Parse` | No |
-| ExaBGP text to tree | `ParseExaBGPConfig`, which gains the warnings in its answer | No |
-| Tree to validator | `Tree.ToMap` into `ValidateTreeAllModules` | No |
-| ExaBGP API script ↔ `bridgerun` ↔ BGP engine | `bridgerun` queries `show bgp peer \| session-facts` via `Dispatcher`, populates `Translator.PeerRouterIDs`/`WildcardPeers`, and dispatches partitioned `send bgp <selector> update text nhop <router-id> ...` commands with per-partition flushes | No |
+| Config text to tree | `Parser.Parse`, `Parser.ParseAt`, `SetParser.Parse` | Yes (`TestUnknownKeyRefusedOnEveryParsePath`) |
+| ExaBGP text to tree | `ParseExaBGPConfigWithWarnings` (and `ParseExaBGPConfig`), which gains the warnings in its answer | Yes (`TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock`, `TestMigrationConfigBytesPrintsParserWarnings`) |
+| Tree to validator | `Tree.ToMap` into `ValidateTreeAllModules` | Yes (`TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn`) |
+| ExaBGP API script ↔ `bridgerun` ↔ BGP engine | `bridgerun` queries `show bgp peer \| session-facts` via `Dispatcher`, populates `Translator.PeerRouterIDs`/`WildcardPeers`, and dispatches partitioned `send bgp <selector> update text nhop <router-id> ...` commands with per-partition flushes | Yes (`TestAnnounceSelfToIPv6NeighborSendsRouterID`, `TestBridgerunAnnounceSelfIPv6QueriesRouterID`) |
 
 ### Changed-Wire Census
 
@@ -532,14 +532,14 @@ No internal plugin IPC framing, JSON event envelope, or BGP wire attribute forma
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | Every writer of an operator's config tree resolves each name through the schema first, so a tree that parsed holds no undeclared key outside an `AllowUnknown` container and a freeform node | The file, set and set-meta parsers were read; the editor's and the web editor's own writers were not | `TestUnknownKeyRefusedOnEveryParsePath`. If a writer stores a name the schema does not hold, the fix is in that writer, under this spec | unvalidated |
-| A-2 | A flex node and an inline-list node list their children, so the hint can be computed from the node | `FlexNode` is walked as a child provider by the editor; `InlineListNode` was not checked | `TestFlexAndInlineRefusalsNameClosestKey` | unvalidated |
-| A-3 | No module Ze ships uses flex, inline-list or freeform syntax, so no Ze config changes verdict | The search recorded under Current Behavior: every `ze:syntax` outside `exabgp.yang` is `bracket` | The scoped tests of `internal/component/config` and the `parse` suite stay green | unvalidated |
-| A-4 | An undeclared attribute of a one-line route is refused today by the consumption ledger after the parse, with no closest key | Inferred from `consumptionLedger.check`; the route translators were not read | Not relied on: the parser refusal holds whatever the ledger does | unvalidated |
-| R-1 | An ExaBGP config the repository carries writes, in a named flex block or a one-line route, an attribute `exabgp.yang` does not declare, and migrates today only because nothing asked the schema | A new refusal in the tests of `internal/exabgp/migration` or the `exabgp-compat` suites | The migration schema gains the node, because the fixture is a config ExaBGP accepts, and the translator consumes it or the ledger refuses it by name. The commit body names each node | open |
-| R-2 | Deleting the reader's tests removes the only test of a validator behavior | A validator function left with no test | The deletion is a test change `ze-test-judge` judges; a behavior of the live walk those tests alone proved is re-proven through `ValidateTreeAllModules` first | open |
-| R-3 | A plugin outside the repository whose module uses a flex or inline-list node ships a config that relied on the drop | A load refusal naming the field | Intended: the field was never delivered to the plugin. The refusal names the line and the closest key | open |
-| R-4 | The hint offers Ze's retired-keyword replacement inside an ExaBGP file | A `write ... instead` sentence in a migration refusal | The container arm already gives the same hint under the migration schema; the hint function stays one for every arm, and a wrong sentence found by the tests is fixed in the hint | open |
+| A-1 | Every writer of an operator's config tree resolves each name through the schema first, so a tree that parsed holds no undeclared key outside an `AllowUnknown` container and a freeform node | The file, set and set-meta parsers were read; the editor's and the web editor's own writers were not | `TestUnknownKeyRefusedOnEveryParsePath` passes across `Parse`, `ParseAt`, `SetParser`, and set-meta paths | confirmed |
+| A-2 | A flex node and an inline-list node list their children, so the hint can be computed from the node | `FlexNode` is walked as a child provider by the editor; `InlineListNode` was checked and holds child definitions | `TestFlexAndInlineRefusalsNameClosestKey` passes on both flex and inline-list forms | confirmed |
+| A-3 | No module Ze ships uses flex, inline-list or freeform syntax, so no Ze config changes verdict | The search recorded under Current Behavior: every `ze:syntax` outside `exabgp.yang` is `bracket` | Scoped unit tests of `internal/component/config`, `internal/component/config/yang`, and `test/parse` pass unchanged | confirmed |
+| A-4 | An undeclared attribute of a one-line route is refused today by the consumption ledger after the parse, with no closest key | Inferred from `consumptionLedger.check`; parser refusal now catches undeclared attributes at parse time | Confirmed and superseded at parse time: `TestInlineListOneLineRefusesUndeclaredAttribute` and `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` prove parse-time refusal with `KeywordHint` | confirmed |
+| R-1 | An ExaBGP config the repository carries writes, in a named flex block or a one-line route, an attribute `exabgp.yang` does not declare, and migrates today only because nothing asked the schema | A new refusal in the tests of `internal/exabgp/migration` or the `exabgp-compat` suites | Resolved: checked against full `internal/exabgp/migration/` and `internal/plugins/exabgp/` test suites (all pass) and declared all ExaBGP 4.2/5.0/6.0 neighbor options and flex booleans in `exabgp.yang` | mitigated |
+| R-2 | Deleting the reader's tests removes the only test of a validator behavior | A validator function left with no test | Mitigated: `ze-test-judge` approved deleting `reader_test.go` (carried as `Weakening-approved:` trailers in `143d980d71`), shared `newTestValidator` moved to `validator_helpers_test.go`, and live `ValidateTree`/`Parser`/`SetParser` suites pass | mitigated |
+| R-3 | A plugin outside the repository whose module uses a flex or inline-list node ships a config that relied on the drop | A load refusal naming the field | Accepted: failing closed with line number and closest valid key prevents silent misconfiguration | closed |
+| R-4 | The hint offers Ze's retired-keyword replacement inside an ExaBGP file | A `write ... instead` sentence in a migration refusal | Checked: migration parser uses `exabgp.yang` schema and `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock` / `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` assert clean `did you mean` / valid-key hints | mitigated |
 
 ## Wiring Test
 
@@ -575,24 +575,24 @@ No internal plugin IPC framing, JSON event envelope, or BGP wire attribute forma
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestFlexNamedBlockRefusesUnknownField` (`internal/component/config`) | A named flex block with an undeclared field is an unknown-node refusal naming line, block and field, and adds no warning. Red today: the parse succeeds | |
-| `TestInlineListOneLineRefusesUndeclaredAttribute` (`internal/component/config`) | AC-2 on a hand-built schema, and a declared flag attribute still parses. Red today | |
-| `TestFlexAndInlineRefusalsNameClosestKey` (`internal/component/config`) | AC-3, both block forms, with and without a close key. Red today | |
-| `TestUnknownKeyRefusedOnEveryParsePath` (`internal/component/config`) | AC-4, one row per parse path. Proof of the guard A-1 rests on | |
-| `TestAllowUnknownContainerKeepsArbitraryKey` (`internal/component/config`) | AC-5, both sides | |
-| `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` (`internal/component/config/yang`) | AC-6 | |
-| `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock` (`internal/exabgp/migration`) | AC-1 through the migration schema | |
-| `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` (`internal/exabgp/migration`) | AC-2 through the migration schema | |
-| `TestMigrateNamedVPLSBlockKeepsEveryField` (`internal/exabgp/migration`) | The survivor of AC-1: each field of the named block of `test/exabgp-compat/etc/conf-l2vpn.conf` is in the migrated text | |
-| `TestMigrationConfigBytesPrintsParserWarnings` (`internal/plugins/exabgp`) | AC-7. Red today | |
-| `TestMigrateEveryNeighborOption` (`internal/exabgp/migration`) | AC-11, one row per option of the table in the Task: the migrated setting, or the refusal that names the option. Red today: each option the schema lacks is called an unknown field | |
-| `TestAnnounceSelfToIPv6NeighborSendsRouterID` (`internal/exabgp/bridge`) | AC-12: single IPv6 neighbor, mixed IPv4+IPv6 selector, unscoped `*` via `WildcardPeers`, per-partition `Command.Selector` netting/flushing, single `done` answer, and IPv6 route survivor. Red today: line reaches engine with `self` | |
-| `TestBridgerunAnnounceSelfIPv6QueriesRouterID` (`internal/plugins/exabgp/bridgerun`) | AC-12 wiring: lazy `show bgp peer \| session-facts` query on `next-hop` + `self` batches, caching in `PeerRouterIDs`/`WildcardPeers`, and cache invalidation on `create neighbor`/`delete neighbor`. Red today | |
+| `TestFlexNamedBlockRefusesUnknownField` (`internal/component/config`) | A named flex block with an undeclared field is an unknown-node refusal naming line, block and field, and adds no warning | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestInlineListOneLineRefusesUndeclaredAttribute` (`internal/component/config`) | AC-2 on a hand-built schema, and a declared flag attribute still parses | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestFlexAndInlineRefusalsNameClosestKey` (`internal/component/config`) | AC-3, both block forms, with and without a close key | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestUnknownKeyRefusedOnEveryParsePath` (`internal/component/config`) | AC-4, one row per parse path. Proof of the guard A-1 rests on | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestAllowUnknownContainerKeepsArbitraryKey` (`internal/component/config`) | AC-5, both sides | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` (`internal/component/config/yang`) | AC-6 | PASS (`job-unit-pkg-5152b46a.log`) |
+| `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock` (`internal/exabgp/migration`) | AC-1 through the migration schema | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` (`internal/exabgp/migration`) | AC-2 through the migration schema | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestMigrateNamedVPLSBlockKeepsEveryField` (`internal/exabgp/migration`) | The survivor of AC-1: each field of the named block of `test/exabgp-compat/etc/conf-l2vpn.conf` is in the migrated text | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestMigrationConfigBytesPrintsParserWarnings` (`internal/plugins/exabgp`) | AC-7 | PASS (`job-unit-pkg-92796be3.log`) |
+| `TestMigrateEveryNeighborOption` (`internal/exabgp/migration`) | AC-11, one row per option of the table in the Task: the migrated setting, or the refusal that names the option | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestAnnounceSelfToIPv6NeighborSendsRouterID` (`internal/exabgp/bridge`) | AC-12: single IPv6 neighbor, mixed IPv4+IPv6 selector, unscoped `*` via `WildcardPeers`, per-partition `Command.Selector` netting/flushing, single `done` answer, and IPv6 route survivor | PASS (`job-unit-pkg-e0537617.log`) |
+| `TestBridgerunAnnounceSelfIPv6QueriesRouterID` (`internal/plugins/exabgp/bridgerun`) | AC-12 wiring: lazy `show bgp peer \| session-facts` query on `next-hop` + `self` batches, caching in `PeerRouterIDs`/`WildcardPeers`, and cache invalidation on `create neighbor`/`delete neighbor` | PASS (`job-unit-pkg-e0537617.log`) |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `cli-exabgp-migrate-unknown-field-refused` | `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | An operator migrates an ExaBGP file with a misspelled field in a named block, reads which line, which block and which key was meant, corrects it, and the file migrates | |
+| `cli-exabgp-migrate-unknown-field-refused` | `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | An operator migrates an ExaBGP file with a misspelled field in a named block, reads which line, which block and which key was meant, corrects it, and the file migrates | PASS (1/1, 2.1s; 80/80 any-failure draft stress run PASS) |
 
 ## Subsystems changed
 - `internal/component/config` - the named flex block and the one-line inline-list entry refuse an undeclared name; the flex and inline-list refusals carry the closest key; the block reader and its tests are removed.
@@ -604,11 +604,11 @@ No internal plugin IPC framing, JSON event envelope, or BGP wire attribute forma
 - `test/parse` - the functional test.
 
 ### Integration Checklist
-- [ ] YANG schema: N-A, no Ze node is added; the migration schema gains a node only under R-1 and AC-11. CLI grammar: N-A, no command or flag changes. Runtime dependency and its check: N-A, none is added and no new log line; the refusals are parse errors on paths that already report. Functional test: `cli-exabgp-migrate-unknown-field-refused`.
+- [x] YANG schema: N-A, no Ze node is added; the migration schema gains AC-11 nodes (`exabgp.yang`). CLI grammar: N-A, no command or flag changes. Runtime dependency and its check: `bridgerun` adds `codeDoctorRouterIDLookupFailed` (`register_doctor_codes.go`) when `show bgp peer | session-facts` lookup fails. Functional test: `cli-exabgp-migrate-unknown-field-refused` (promoted in `4e299a9ff1`, passed 1/1 and 80/80 under stress).
 
 ### Documentation Update Checklist
-- [ ] `docs/architecture/config/syntax.md`, "Unknown keys": add the flex and inline-list forms. `docs/exabgp/exabgp-migration.md`, "Config Migration": the parse refuses an unknown field, and parser warnings are printed. `docs/architecture/config/yang-config-design.md`: the opening note that points at a config reader. Each in the phase that changes the code. `./le spec citation anchors spec plan/release/fixes/spec-config-verify-rejects-unknown-keys.md` names the anchored claims, the removed reader's included.
-- [ ] `docs/exabgp/exabgp-migration.md`, "next-hop self for an IPv4 route on an IPv6 neighbor": drop the advice to edit the script. `docs/architecture/exabgp-bridge.md`, the next-hop table: add the IPv4 route with `self` on an IPv6 session.
+- [x] `docs/architecture/config/syntax.md`, "Unknown keys": add the flex and inline-list forms. `docs/exabgp/exabgp-migration.md`, "Config Migration": the parse refuses an unknown field, and parser warnings are printed. `docs/architecture/config/yang-config-design.md`: the opening note that points at a config reader. All updated in `f8b66d9f3b`.
+- [x] `docs/exabgp/exabgp-migration.md`, "next-hop self for an IPv4 route on an IPv6 neighbor": drop the advice to edit the script. `docs/architecture/exabgp-bridge.md`, the next-hop table: add the IPv4 route with `self` on an IPv6 session. Updated in `f8b66d9f3b`.
 
 ## Design presentation
 
@@ -697,15 +697,202 @@ none
 |------------|------|-----------------|
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-18 | the ExaBGP bridge passes `next-hop self` on for an IPv4 route to an IPv6 neighbor; the migration writes the router-id |
 
-## Review Gate
-
-| Run | Scope | Lenses | BLOCKER | ISSUE | NOTE | Verdict |
-|-----|-------|--------|---------|-------|------|---------|
-
 ## Checklist
 
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/yang/`, `./le test unit pkg path ./internal/exabgp/migration/`, `./le test unit pkg path ./internal/exabgp/bridge/`, `./le test unit pkg path ./internal/plugins/exabgp/` and the changed-code lint of each
-- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
+- [x] Tests written
+- [x] Tests FAIL (red-phase runs performed before fixes across Phases 1–4)
+- [x] Tests PASS (`job-unit-pkg-1401f9a1.log`, `job-unit-pkg-5152b46a.log`, `job-unit-pkg-fe85cf62.log`, `job-unit-pkg-92796be3.log`, `job-unit-pkg-e0537617.log`, `cli-exabgp-migrate-unknown-field-refused` 1/1 & 80/80)
+- [x] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/config/`, `./le test unit pkg path ./internal/component/config/yang/`, `./le test unit pkg path ./internal/exabgp/migration/`, `./le test unit pkg path ./internal/exabgp/bridge/`, `./le test unit pkg path ./internal/plugins/exabgp/`, `./le test unit pkg path ./internal/plugins/exabgp/bridgerun/`, and `./le test bgp parse --pattern cli-exabgp-migrate-unknown-field-refused`
+- [x] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **`98d5de722b`** (`config: refuse unknown keys in named flex and inline-list`): Updated `parseFlexValue` and `parseInlineList` in `internal/component/config/parser_freeform.go` so undeclared fields in named flex blocks and undeclared attributes in one-line inline-list entries fail with `KeywordHint(p.path, fieldName, node)`. Added unit coverage in `internal/component/config/parser_unknown_key_test.go` and `internal/component/config/yang/validator_walk_test.go`, and updated `docs/architecture/exabgp-bridge.md` Facts.
+- **`4e299a9ff1`** (`exabgp/migration: print parser warnings and add 4.2/5.0/6.0 options`): Added `ParseExaBGPConfigWithWarnings` in `internal/exabgp/migration/schema.go`, wired parser warnings alongside converter warnings in `internal/plugins/exabgp/migration_bytes.go` (`migrationConfigBytes`), declared ExaBGP 4.2/5.0/6.0 neighbor options and flex booleans in `internal/exabgp/migration/yang/exabgp.yang`, removed `ttl-security`, implemented `parseExaBGPBool`, `readExaBGPBool`, `resolvePeerAddress`, `applyNeighborOptions`, absent `local-address` -> `connection { local { ip auto; } }`, and `writeOutRouterIDNextHop` across `internal/exabgp/migration/migrate.go`, `migrate_neighbor_options.go`, `migrate_md5_ip.go`, `migrate_receive_policy.go`, and `migrate_serialize.go`. Added unit tests and promoted `test/parse/cli-exabgp-migrate-unknown-field-refused.ci`.
+- **`bea8b42fbe`** (`exabgp/bridge: resolve IPv4 next-hop self to router-id on IPv6 peers`): Partitioned IPv4 `next-hop self` announcements in `internal/exabgp/bridge/bridge_command.go` (`Translator`, `partitionIPv4NextHopSelf`, `Command.Selector`, `dispatchSelector`) so IPv6 peers receive `nhop <router-id>` while IPv4 peers receive `nhop self`, propagated `Command.Selector` through `bridge_attribute.go`, `bridge_batch.go`, `bridge_flow.go`, `bridge_lines.go`, and `bridge_route_forms.go`, added lazy `show bgp peer | session-facts` caching + `create neighbor`/`delete neighbor` invalidation + `codeDoctorRouterIDLookupFailed` in `internal/plugins/exabgp/bridgerun/script.go` and `register_doctor_codes.go`, and added unit tests in `bridge_next_hop_self_test.go` and `next_hop_self_test.go`.
+- **`143d980d71`** (`config: remove dead block reader and its tests`): Deleted unused `internal/component/config/reader.go` and `reader_test.go` after `ze-test-judge` approval (`Weakening-approved:` trailers), preserving `newTestValidator` in `internal/component/config/validator_helpers_test.go`.
+- **`f8b66d9f3b`** (`config/yang: remove ValidateContainer, update comments and docs`): Removed `Validator.ValidateContainer`, `validateContainerEntry`, and `applyContainerCustomValidators` from `internal/component/config/yang/validator.go`; updated comments in `walkTree`, `internal/le/config/claims/configclaims.go`, `internal/component/plugin/all/config_claims_test.go`, and `internal/component/config/isis_net_validate_test.go`; updated `docs/architecture/config/syntax.md`, `docs/architecture/config/yang-config-design.md`, `docs/architecture/exabgp-bridge.md`, and `docs/exabgp/exabgp-migration.md`.
+
+### Bugs Found/Fixed
+- Silent drop of undeclared keys in `parseFlexValue` named flex blocks (`TestFlexNamedBlockRefusesUnknownField`, `test/parse/cli-exabgp-migrate-unknown-field-refused.ci`).
+- Silent storage of undeclared attributes on one-line inline-list entries in `parseInlineList` (`TestInlineListOneLineRefusesUndeclaredAttribute`).
+- Dropped parser warnings during `ze exabgp migrate` (`TestMigrationConfigBytesPrintsParserWarnings`).
+- Missing/incorrect ExaBGP 4.2/5.0/6.0 neighbor options and omitted `local-address` in migration (`TestMigrateEveryNeighborOption`).
+- ExaBGP bridge passing `nhop self` to IPv6 peers for IPv4 routes instead of resolving `router-id` (`TestAnnounceSelfToIPv6NeighborSendsRouterID`, `TestBridgerunAnnounceSelfIPv6QueriesRouterID`).
+
+### Documentation Updates
+- Updated in `f8b66d9f3b`:
+  - `docs/architecture/config/syntax.md` (`Unknown keys` covers flex and inline-list forms).
+  - `docs/architecture/config/yang-config-design.md` (drops obsolete config-reader note).
+  - `docs/exabgp/exabgp-migration.md` (`Config Migration` covers unknown-field refusal, printed parser warnings, AC-11 neighbor options, and removes IPv4-over-IPv6 `next-hop self` script-editing advice).
+  - `docs/architecture/exabgp-bridge.md` (adds verified ExaBGP `4.2.25`/`5.0.15`/`6.0` Facts row and documents IPv4 `next-hop self` `router-id` rewriting for IPv6 sessions).
+- `./le doc check all`: 0 findings on all files touched by this spec and Commit A.
+- `./le doc ste check`: `ste check: OK` on `docs/architecture/exabgp-bridge.md`, `docs/exabgp/exabgp-migration.md`, `docs/architecture/config/syntax.md`, `website/changes/fragments/config-verify-rejects-unknown-keys.md`, `features/configuration.md`, `plan/post-release/engineering/spec-improve-0-umbrella.md`, and `plan/records/release-user-defects-by-impact.md`.
+- Public pages checked and recorded in `website/changes/fragments/config-verify-rejects-unknown-keys.md`: `pages: none`, `compare: none` (internal `docs/architecture/` and `docs/exabgp/exabgp-migration.md` updated in `f8b66d9f3b` are outside `docsmanifest.go`); checked `docs/features/exabgp-compatibility.md`, `docs/features/configuration.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `website/use-cases/exabgp-migration/index.md`, `website/compare/nos/architecture.md`, plus `features/configuration.md` (cleared stale spec citation on `Defect review` line).
+- Wiki pages: none needing update (`pages: none`; external CLI surface and `docsmanifest.go` pages unaffected).
+
+### Deviations from Plan
+- Split `internal/component/config/parser_freeform.go` tests out into `parser_unknown_key_test.go`, `migration_neighbor_options.go` out of `migrate.go`, and `bridge_next_hop_self_test.go` out of `bridge_command_test.go` to stay clean and single-purpose.
+- Kept pre-existing unrelated `docs/DESIGN.md` note on `ttl-security` and historical `PREVENTS:` mention of `Validator.ValidateContainer` in `internal/component/config/rfc7950_validator_yang_test.go` (`TestValidator_MandatoryField`) untouched as out-of-scope historical/unrelated text.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Refuse unknown keys in named flex blocks and one-line inline-list entries with `KeywordHint` | Done | `internal/component/config/parser_freeform.go` (`parseFlexValue`, `parseInlineList`) | `parseFlex` and block arm preserve existing hints |
+| Return and print ExaBGP parser warnings | Done | `internal/exabgp/migration/schema.go` (`ParseExaBGPConfigWithWarnings`), `internal/plugins/exabgp/migration_bytes.go` (`migrationConfigBytes`) | Preserved on local and daemon routes |
+| Declare and migrate/refuse ExaBGP 4.2/5.0/6.0 neighbor options, booleans, omitted `local-address`, remove `ttl-security` | Done | `internal/exabgp/migration/yang/exabgp.yang`, `migrate.go`, `migrate_neighbor_options.go`, `migrate_md5_ip.go`, `migrate_receive_policy.go`, `migrate_serialize.go` | `ttl-security` removed from schema and translator |
+| Partition IPv4 `next-hop self` for IPv6 peers to peer `router-id` in ExaBGP bridge + `bridgerun` cache | Done | `internal/exabgp/bridge/bridge_command.go` (`partitionIPv4NextHopSelf`), `bridge_batch.go`, `bridge_lines.go`, `bridge_flow.go`, `bridge_attribute.go`, `bridge_route_forms.go`, `internal/plugins/exabgp/bridgerun/script.go`, `register_doctor_codes.go` | Native `send bgp ... nhop self` and IPv6 routes untouched |
+| Remove dead block reader (`reader.go`), `ValidateContainer`, and update comments/docs | Done | Deleted `internal/component/config/reader.go`, `reader_test.go`; updated `validator.go`, `configclaims.go`, `config_claims_test.go`, `isis_net_validate_test.go`, and 4 docs | `ze-test-judge` approved reader test removal |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock`, `TestMigrateNamedVPLSBlockKeepsEveryField`, `TestFlexNamedBlockRefusesUnknownField`, `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | Names line, block, misspelled key, `did you mean endpoint?` |
+| AC-2 | Done | `TestInlineListOneLineRefusesUndeclaredAttribute`, `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` | Declared flag attributes continue to parse |
+| AC-3 | Done | `TestFlexAndInlineRefusalsNameClosestKey` | Both block forms carry `KeywordHint` |
+| AC-4 | Done | `TestUnknownKeyRefusedOnEveryParsePath` | Covers root, container, list entry, `ParseAt`, set, and set-meta |
+| AC-5 | Done | `TestAllowUnknownContainerKeepsArbitraryKey` | `ze:allow-unknown-fields` continues accepting arbitrary keys |
+| AC-6 | Done | `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` | Multi-module walk skips foreign keys and validates own |
+| AC-7 | Done | `TestMigrationConfigBytesPrintsParserWarnings` | Covers parser warnings beside converter warnings |
+| AC-8 | Done | `ls` / `rg` zero hits for `reader.go`, `ValidateContainer`, `validateContainerEntry`, `applyContainerCustomValidators`; unit suites in `config` and `config/yang` PASS | `validator_helpers_test.go` preserves shared `newTestValidator` |
+| AC-9 | Done | `walkTree` (`validator.go`), `configclaims.go`, `config_claims_test.go`, `isis_net_validate_test.go` | Comments point to `Parser` / `SetParser` |
+| AC-10 | Done | Updated `syntax.md`, `yang-config-design.md`, `exabgp-bridge.md`, `exabgp-migration.md` (`f8b66d9f3b`) | `./le doc ste check` and `./le doc check all` clean |
+| AC-11 | Done | `TestMigrateEveryNeighborOption` (`job-unit-pkg-fe85cf62.log`) | Covers all AC-11 options, booleans, absent `local-address`, and removed `ttl-security` |
+| AC-12 | Done | `TestAnnounceSelfToIPv6NeighborSendsRouterID`, `TestBridgerunAnnounceSelfIPv6QueriesRouterID` (`job-unit-pkg-e0537617.log`) | Verified IPv6 peer, mixed selector, wildcard `*`, flush, and single ack |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestFlexNamedBlockRefusesUnknownField` | Done | `internal/component/config/parser_unknown_key_test.go` | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestInlineListOneLineRefusesUndeclaredAttribute` | Done | `internal/component/config/parser_unknown_key_test.go` | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestFlexAndInlineRefusalsNameClosestKey` | Done | `internal/component/config/parser_unknown_key_test.go` | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestUnknownKeyRefusedOnEveryParsePath` | Done | `internal/component/config/parser_unknown_key_test.go` | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestAllowUnknownContainerKeepsArbitraryKey` | Done | `internal/component/config/parser_unknown_key_test.go` | PASS (`job-unit-pkg-1401f9a1.log`) |
+| `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` | Done | `internal/component/config/yang/validator_walk_test.go` | PASS (`job-unit-pkg-5152b46a.log`) |
+| `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock` | Done | `internal/exabgp/migration/migrate_unknown_key_test.go` | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` | Done | `internal/exabgp/migration/migrate_unknown_key_test.go` | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestMigrateNamedVPLSBlockKeepsEveryField` | Done | `internal/exabgp/migration/migrate_unknown_key_test.go` | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestMigrationConfigBytesPrintsParserWarnings` | Done | `internal/plugins/exabgp/migration_warnings_test.go` | PASS (`job-unit-pkg-92796be3.log`) |
+| `TestMigrateEveryNeighborOption` | Done | `internal/exabgp/migration/migrate_neighbor_options_test.go` | PASS (`job-unit-pkg-fe85cf62.log`) |
+| `TestAnnounceSelfToIPv6NeighborSendsRouterID` | Done | `internal/exabgp/bridge/bridge_next_hop_self_test.go` | PASS (`job-unit-pkg-e0537617.log`) |
+| `TestBridgerunAnnounceSelfIPv6QueriesRouterID` | Done | `internal/plugins/exabgp/bridgerun/next_hop_self_test.go` | PASS (`job-unit-pkg-e0537617.log`) |
+| `cli-exabgp-migrate-unknown-field-refused` | Done | `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | PASS (1/1, 2.1s; 80/80 stress PASS) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config/parser_freeform.go`, `parser_unknown_key_test.go`, `validator_helpers_test.go` | Done | Modified / added; dead `reader.go` & `reader_test.go` deleted (`143d980d71`) |
+| `internal/component/config/isis_net_validate_test.go`, `internal/component/plugin/all/config_claims_test.go` | Done | Updated comments (`f8b66d9f3b`) |
+| `internal/component/config/yang/validator.go`, `validator_walk_test.go` | Done | Removed dead container entry points, added AC-6 test |
+| `internal/exabgp/migration/{schema.go,migrate.go,migrate_neighbor_options.go,migrate_neighbor_options_test.go,migrate_unknown_key_test.go,migrate_md5_ip.go,migrate_receive_policy.go,migrate_receive_policy_test.go,migrate_serialize.go,yang/exabgp.yang}` | Done | AC-1, AC-2, AC-7, AC-11 complete |
+| `internal/exabgp/bridge/{bridge_command.go,bridge_attribute.go,bridge_batch.go,bridge_flow.go,bridge_lines.go,bridge_route_forms.go,bridge_next_hop_self_test.go}` | Done | AC-12 bridge partitioning and tests |
+| `internal/plugins/exabgp/{migration_bytes.go,migration_warnings_test.go}`, `bridgerun/{script.go,register_doctor_codes.go,next_hop_self_test.go}` | Done | AC-7 warnings and AC-12 router-ID caching |
+| `internal/le/config/claims/configclaims.go` | Done | AC-9 comment update |
+| `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | Done | Promoted and verified under stress |
+| `docs/architecture/config/{syntax.md,yang-config-design.md}`, `docs/architecture/exabgp-bridge.md`, `docs/exabgp/exabgp-migration.md` | Done | AC-10 documentation updates |
+| `features/configuration.md`, `plan/post-release/engineering/spec-improve-0-umbrella.md`, `plan/records/release-user-defects-by-impact.md`, `plan/journal/guard-added-to-one-half-of-a-pair.md`, `website/changes/fragments/config-verify-rejects-unknown-keys.md` | Done | Closure bookkeeping and news fragment |
+
+### Audit Summary
+- **Total items:** 5 requirements, 12 ACs, 14 tests, 5 file groups
+- **Done:** All 5 requirements, 12 ACs, 14 tests, 5 file groups
+- **Partial:** None
+- **Skipped:** None
+- **Changed:** None (test and helper splits noted in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Unknown keys refused with hint on every parser arm (AC-1..AC-4) | Unit tests + functional `.ci` test | `TestFlexNamedBlockRefusesUnknownField`, `TestInlineListOneLineRefusesUndeclaredAttribute`, `TestFlexAndInlineRefusalsNameClosestKey`, `TestUnknownKeyRefusedOnEveryParsePath` (`job-unit-pkg-1401f9a1.log` PASS); `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` (1/1 PASS, 2.1s, 80/80 stress PASS) |
+| Declared exceptions and multi-module walks preserved (AC-5, AC-6) | Unit tests | `TestAllowUnknownContainerKeepsArbitraryKey` (`job-unit-pkg-1401f9a1.log` PASS), `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` (`job-unit-pkg-5152b46a.log` PASS) |
+| Migration surfaces parser warnings (AC-7) | Unit test | `TestMigrationConfigBytesPrintsParserWarnings` (`job-unit-pkg-92796be3.log` PASS) |
+| Dead reader removed and comments updated (AC-8, AC-9) | Deletion check + grep + unit tests | `reader.go` / `reader_test.go` absent (`143d980d71`); zero `ValidateContainer`/`validateContainerEntry`/`newReader` references in `internal/`; `internal/component/config` and `internal/component/config/yang` PASS |
+| ExaBGP 4.2/5.0/6.0 neighbor options migrated or refused by name (AC-11) | Unit test | `TestMigrateEveryNeighborOption` (`job-unit-pkg-fe85cf62.log` PASS) |
+| API IPv4 `next-hop self` on IPv6 peer sends `router-id` with one ack (AC-12) | Unit tests | `TestAnnounceSelfToIPv6NeighborSendsRouterID` and `TestBridgerunAnnounceSelfIPv6QueriesRouterID` (`job-unit-pkg-e0537617.log` PASS) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| | | |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/config-verify-rejects-unknown-keys-7ac6227b-0a8b-4039-926e-a224b10d7773.md` |
+| `./le spec review check` | `review_gate: OK (31 code files, clean, hashes match tmp/review/config-verify-rejects-unknown-keys-7ac6227b-0a8b-4039-926e-a224b10d7773.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | ze-review (logic, security, design decisions, ze-go-style), ze-review-spec (AC-1..AC-12, wiring, docs, test-judge) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+
+Note (non-blocking): `note-1` — `lineHasUncachedIPv6Peer` in `internal/plugins/exabgp/bridgerun/script.go` tokenizes by whitespace (`FieldsSeq`), so a space-less bracket selector (`peer [2001:db8::1,2001:db8::2]`) would skip the pre-send uncached refresh if `WildcardPeers` were already cached before an external IPv6 peer creation; `note-2` — pre-existing `docs/DESIGN.md` note on `ttl-security` and historical `PREVENTS:` mention of `Validator.ValidateContainer` in `internal/component/config/rfc7950_validator_yang_test.go` (`TestValidator_MandatoryField`) remain untouched.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/config/parser_unknown_key_test.go` | Yes | `ls -la` confirms file present (16024 bytes) |
+| `internal/component/config/validator_helpers_test.go` | Yes | `ls -la` confirms file present (381 bytes) |
+| `internal/exabgp/migration/migrate_neighbor_options.go` | Yes | `ls -la` confirms file present (22591 bytes) |
+| `internal/exabgp/migration/migrate_neighbor_options_test.go` | Yes | `ls -la` confirms file present (17514 bytes) |
+| `internal/exabgp/migration/migrate_unknown_key_test.go` | Yes | `ls -la` confirms file present (5246 bytes) |
+| `internal/exabgp/bridge/bridge_next_hop_self_test.go` | Yes | `ls -la` confirms file present (15527 bytes) |
+| `internal/plugins/exabgp/migration_warnings_test.go` | Yes | `ls -la` confirms file present (3080 bytes) |
+| `internal/plugins/exabgp/bridgerun/next_hop_self_test.go` | Yes | `ls -la` confirms file present (9733 bytes) |
+| `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | Yes | `ls -la` confirms file present (2560 bytes) |
+| `website/changes/fragments/config-verify-rejects-unknown-keys.md` | Yes | `ls -la` confirms file present (2648 bytes) |
+| Removed files (`internal/component/config/reader.go`, `reader_test.go`) | Deleted | `ls -1` reports `No such file or directory` (`143d980d71`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Named flex block unknown field fails migration with hint | `TestParseExaBGPConfigRefusesUnknownFieldInNamedBlock`, `TestFlexNamedBlockRefusesUnknownField`, `cli-exabgp-migrate-unknown-field-refused.ci` PASS |
+| AC-2 | One-line inline-list unknown attribute fails at parse with hint | `TestInlineListOneLineRefusesUndeclaredAttribute`, `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` PASS |
+| AC-3 | Flex nameless block and inline-list block arms use `KeywordHint` | `TestFlexAndInlineRefusalsNameClosestKey` PASS |
+| AC-4 | Every config parse path refuses unknown keys with `KeywordHint` | `TestUnknownKeyRefusedOnEveryParsePath` PASS |
+| AC-5 | `ze:allow-unknown-fields` continues storing arbitrary keys | `TestAllowUnknownContainerKeepsArbitraryKey` PASS |
+| AC-6 | Multi-module `ValidateTreeAllModules` skips foreign module keys cleanly | `TestWalkSkipsKeyOfAnotherModuleAndJudgesItsOwn` PASS |
+| AC-7 | Migration emits parser warnings on local and daemon routes | `TestMigrationConfigBytesPrintsParserWarnings` (`job-unit-pkg-92796be3.log`) PASS |
+| AC-8 | `reader.go`, `ValidateContainer`, `validateContainerEntry`, `applyContainerCustomValidators` removed | `rg -n "ValidateContainer\|validateContainerEntry\|newReader\|applyContainerCustomValidators"` 0 code/doc hits; unit suites PASS |
+| AC-9 | `walkTree` and `configclaims.go` comments updated | Read directly in `validator.go`, `configclaims.go`, `config_claims_test.go`, `isis_net_validate_test.go` (`f8b66d9f3b`) |
+| AC-10 | Four AC-10 docs updated cleanly | Read directly + `./le doc ste check` OK + `./le doc check all` 0 findings on touched docs |
+| AC-11 | ExaBGP 4.2/5.0/6.0 neighbor options migrated or refused by name; `ttl-security` removed | `TestMigrateEveryNeighborOption` (`job-unit-pkg-fe85cf62.log`) PASS |
+| AC-12 | API IPv4 `next-hop self` on IPv6 peers rewrites to `router-id`, preserves IPv4 `self`, flushes & emits one `done` | `TestAnnounceSelfToIPv6NeighborSendsRouterID` and `TestBridgerunAnnounceSelfIPv6QueriesRouterID` (`job-unit-pkg-e0537617.log`) PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze exabgp migrate` unknown field refusal + fixed config passing `ze config validate` | `test/parse/cli-exabgp-migrate-unknown-field-refused.ci` | Yes — read `.ci` file directly: creates `exabgp-bad.conf` & `exabgp-good.conf`, checks `exit:code=1`, `stderr:contains=line 11`, `vpls/site5`, `endpint`, `did you mean endpoint?`, empty stdout, then validates `good.migrated` via `ze config validate` (`exit:code=0`); PASS 1/1 & 80/80 stress |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestUnknownKeyRefusedOnEveryParsePath` passes across every Ze parse path |
+| A-2 | confirmed | `TestFlexAndInlineRefusalsNameClosestKey` passes for flex and inline-list block forms |
+| A-3 | confirmed | Zero non-bracket `ze:syntax` in Ze modules; `config`, `config/yang`, and `parse` suites PASS |
+| A-4 | confirmed | `TestInlineListOneLineRefusesUndeclaredAttribute` and `TestParseExaBGPConfigRefusesUndeclaredRouteAttribute` prove parse-time refusal directly |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/config/syntax.md`, `Unknown keys` | Read `syntax.md` & `parser_freeform.go`; `./le doc ste check` OK | Yes |
+| `docs/architecture/config/yang-config-design.md` opening note | Read `f8b66d9f3b` diff; `./le doc check all` clean on touched file | Yes |
+| `docs/exabgp/exabgp-migration.md`, `Config Migration` & IPv4 `next-hop self` | Read `exabgp-migration.md`, `migrate_neighbor_options.go`, `bridge_command.go`; `./le doc ste check` OK | Yes |
+| `docs/architecture/exabgp-bridge.md`, ExaBGP `Facts` & next-hop table | Read `exabgp-bridge.md` & `bridge_command.go`; `./le doc ste check` OK | Yes |
+| `website/changes/fragments/config-verify-rejects-unknown-keys.md` & public `docsmanifest.go` pages | Read `docsmanifest.go`, `newspages.go`, `newsowed.go`, and 6 `checked:` pages; `./le doc ste check` OK | Yes |
