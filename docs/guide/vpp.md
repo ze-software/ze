@@ -577,8 +577,12 @@ start a fresh manager while the original native cleanup is unresolved.
 <!-- source: internal/component/vpp/startup_lifecycle.go -- Install, stop -->
 
 The generator targets upstream VPP v26.06 grammar. In particular, it writes
-`buffers { default data-size 2048 ... }`, `linux-nl { nl-rx-buffer-size 67108864 }`,
-and `memory { main-heap-size ... }`. The
+`buffers { default data-size 2048 ... }`, `linux-nl { nl-rx-buffer-size 67108864 }`
+(driven by one constant shared with VPP's automatic `net.core.rmem_max >= 67108864`
+sysctl floor and `vpp-sysctl-floors` commit guard when LCP is enabled), and
+`memory { main-heap-size ... }`. The
+<!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf, nlRxBufferSize -->
+<!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
 [deployment reference](../research/vpp-deployment-reference.md#generated-grammar-and-upstream-consumers)
 maps every emitted directive to its release-pinned consumer. Grammar matching
 and unit tests are not proof of native startup: the installed VPP plugins,
@@ -817,8 +821,8 @@ defaults do not fit the workload.
 | `vpp.memory.hugepage-size` | `2M`, `1G` or `default` | `2M` | `2M` emits `default-hugepage`; `1G` emits `1G`. Explicit `default` emits native base pages for buffers and statistics, without a hugepage reservation. The kernel determines the base-page size. Hugepage failure never changes this choice. <!-- source: internal/component/vpp/startupconf.go -- pageSize --> |
 | `vpp.memory.buffers` | uint32 | `128000` | `buffers-per-numa`, beside fixed `default data-size 2048`. 128k is proven for full DFZ at 10G; packet data needs 250 MiB per NUMA node plus metadata and alignment. |
 | `vpp.dpdk.interface[pci-address].name` | string | (required) | Short interface name used in ze (e.g. `xe0`). Must start with a letter, max 15 chars. |
-| `vpp.dpdk.interface[pci-address].rx-queues` | uint8 | VPP default | Receive queues. Omit unless the NIC needs more. |
-| `vpp.dpdk.interface[pci-address].tx-queues` | uint8 | VPP default | Transmit queues. Omit unless the NIC needs more. |
+| `vpp.dpdk.interface[pci-address].rx-queues` | uint8 | VPP default | Receive queues (0 writes `num-rx-queues 0` and stays valid). While bound to a kernel driver, `ze config validate`/commit refuse counts above `ETHTOOL_GCHANNELS` (`config-host-backend`); at VPP startup, over-maximum counts are skipped with a warning (`doctor-vpp-dpdk-queues-skipped`) so boot still succeeds. <!-- source: internal/component/vpp/queue_check.go -- verifyVPPDPDKQueues --> |
+| `vpp.dpdk.interface[pci-address].tx-queues` | uint8 | VPP default | Transmit queues (same `ETHTOOL_GCHANNELS` validate/commit check and startup warn-and-skip). <!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck --> |
 | `vpp.stats.segment-size` | size string | `512M` | Stats segment shared memory size. Changing it changes `startup.conf` and restarts managed VPP. |
 | `vpp.stats.socket-path` | string | `/run/vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. Changing it changes `startup.conf` and restarts managed VPP. |
 | `vpp.stats.poll-interval` | uint16 seconds, 1..3600 | `30` | How often ze reads the stats segment for Prometheus metrics. Changes hot-reload in place without restarting managed VPP. |
@@ -1148,7 +1152,16 @@ hugepages yourself. On the gokrazy appliance Ze owns the kernel cmdline: set
 `ze appliance build` bakes `default_hugepagesz`/`hugepagesz`/`hugepages` into the
 boot cmdline for you (see the appliance guide). `ze doctor` reports
 `doctor-vpp-hugepages` when VPP is enabled but the reservation is missing,
-insufficient, or clamped.
+insufficient (including per-NUMA-node `buffers-per-numa` demand on multi-socket hosts),
+or clamped. On multi-socket or SMT hosts, `vpp-numa-alignment` (`doctor-vpp-numa-alignment`)
+flags DPDK NICs whose NUMA node has no VPP workers (or active `kernel.numa_balancing=1`),
+and `vpp-smt-siblings` (`doctor-vpp-smt-siblings`) flags workers whose SMT hardware-thread
+sibling is neither another VPP worker nor isolated; single-node non-SMT hosts stay silent.
+While bound to a kernel driver or unbound, `vpp-dpdk-queues` warns under
+`doctor-vpp-dpdk-queues-unreadable` when queue limits cannot be read (`vfio-pci` stays silent).
+<!-- source: internal/component/vpp/doctor_numa_linux.go -- checkVPPNUMAAlignment -->
+<!-- source: internal/component/vpp/doctor_smt_linux.go -- checkVPPSMTSiblings -->
+<!-- source: internal/component/vpp/doctor_queue_linux.go -- checkVPPDPDKQueues -->
 
 The boot-time reservation proof is `./le test qemu vpp-hugepages`. Its invocation
 root covers the native host build, appliance build and boot-time SSH assertions;
@@ -1166,10 +1179,10 @@ Before enabling a DPDK profile with hugepages:
 
 | Requirement | How to provide it |
 |-------------|-------------------|
-| Hugepages (approximately 6 GB for production 10G, 2 GB for lab) | Appliance: `image.hugepages { page-size, count }` in `appliance.json`. Non-appliance host: `echo 3072 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages` or via `/etc/sysctl.d/`. <!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs --> |
+| Hugepages (approximately 6 GB for production 10G, 2 GB for lab) | Appliance: `image.hugepages { page-size, count }` (or `nodes` per NUMA node, which also sets `numa_balancing=disable`) in `appliance.json`. Non-appliance host: `echo 3072 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages` or via `/etc/sysctl.d/`. <!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs --> |
 | IOMMU enabled | BIOS: enable VT-d / AMD-Vi. Kernel cmdline: `intel_iommu=on iommu=pt` |
-| CPU isolation for VPP workers | Appliance: `image.isolated-cpus` in `appliance.json`, which writes `isolcpus`, `nohz_full` and `rcu_nocbs` for those cores. Non-appliance host: the same three kernel cmdline arguments. Ze then draws its worker cores from that set, and `ze doctor` reports `doctor-vpp-cpu-isolation` when it cannot. <!-- source: internal/appliance/kernelargs.go -- isolatedCPUKernelArgs --> |
-| Netlink socket buffer for route injection | `sysctl net.core.rmem_default=67108864` |
+| CPU isolation & NUMA alignment | Appliance: `image.isolated-cpus` in `appliance.json`, which writes `isolcpus`, `nohz_full` and `rcu_nocbs` for those cores. Non-appliance host: the same three kernel cmdline arguments. On multi-socket hosts, Ze also claims `kernel.numa_balancing=0` while managed VPP runs and flags worker/NIC NUMA or SMT sibling mismatches in `ze doctor`. <!-- source: internal/appliance/kernelargs.go -- isolatedCPUKernelArgs --> <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim --> |
+| Netlink socket buffer for route injection | Managed VPP with LCP automatically raises `net.core.rmem_max` to at least `67108864` via sysctl floor precedence (never lowering a higher host value, refusing lower `sysctl setting net.core.rmem_max` values at commit, and restoring on stop/disable); optionally also set `sysctl net.core.rmem_default=67108864`. <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims --> |
 | Minimum hardware | 4 CPU cores, 8 GB RAM, a DPDK-compatible NIC <!-- source: docs/research/vpp-deployment-reference.md -- system prerequisites table --> |
 
 Supported NICs through DPDK include Intel i210/i350, X520/X540, X710/XL710

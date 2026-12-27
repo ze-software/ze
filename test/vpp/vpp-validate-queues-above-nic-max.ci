@@ -1,0 +1,115 @@
+# Test: ze config validate and ze doctor refuse DPDK queues above kernel NIC maximum under config-host-backend
+# Spec: spec-vpp-numa-smt AC-9, AC-10, AC-11, D-1, D-3
+#
+# One question: when `ze.test.vpp.dpdk-queues.force` forces kernel-driver NIC
+# channel maxima (`rx=4, tx=8`) vs `vfio-pci` and `unreadable`, do BOTH
+# `ze config validate` and `ze doctor config` refuse `rx-queues` / `tx-queues`
+# above the NIC maximum with `config-host-backend` and exact `set vpp dpdk
+# interface` fixes, while accepting `<= max`, explicit `0`, `vfio-pci`, and
+# `unreadable`? A unit test checks `verifyVPPConfig` and `ValidateSemantics` in
+# isolation; this proves the real DUT binary wires `InProcessConfigVerifier` ->
+# `HostVerdict` -> `CodeConfigHostBackend` across both CLI commands.
+
+option=env:var=ze.test.vpp.dpdk-queues.force:value=0000:03:00.0=4:8,0000:04:00.0=vfio-pci,0000:05:00.0=unreadable
+option=env:var=ze.test.doctor.hugepages-root:value=nohugepages
+
+stdin=rx_over:terminator=EOF_RX_OVER
+vpp {
+	enabled true;
+	dpdk {
+		interface 0000:03:00.0 {
+			name xe0;
+			rx-queues 32;
+		}
+	}
+}
+EOF_RX_OVER
+
+stdin=tx_over:terminator=EOF_TX_OVER
+vpp {
+	enabled true;
+	dpdk {
+		interface 0000:03:00.0 {
+			name xe0;
+			tx-queues 16;
+		}
+	}
+}
+EOF_TX_OVER
+
+stdin=within_max:terminator=EOF_WITHIN
+vpp {
+	enabled true;
+	dpdk {
+		interface 0000:03:00.0 {
+			name xe0;
+			rx-queues 4;
+			tx-queues 8;
+		}
+	}
+}
+EOF_WITHIN
+
+stdin=explicit_zero:terminator=EOF_ZERO
+vpp {
+	enabled true;
+	dpdk {
+		interface 0000:03:00.0 {
+			name xe0;
+			rx-queues 0;
+			tx-queues 0;
+		}
+	}
+}
+EOF_ZERO
+
+stdin=vfio_and_unreadable:terminator=EOF_VFIO_UNREAD
+vpp {
+	enabled true;
+	dpdk {
+		interface 0000:04:00.0 {
+			name xe1;
+			rx-queues 32;
+		}
+		interface 0000:05:00.0 {
+			name xe2;
+			rx-queues 32;
+		}
+	}
+}
+EOF_VFIO_UNREAD
+
+tmpfs=doctor-over.conf:terminator=EOF_DOC_OVER
+vpp {
+	enabled true;
+	dpdk {
+		interface 0000:03:00.0 {
+			name xe0;
+			rx-queues 32;
+		}
+	}
+}
+EOF_DOC_OVER
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=rx_over:exit=1
+expect=stdout:contains=32
+expect=stdout:contains=0000:03:00.0
+expect=stdout:contains=set vpp dpdk interface 0000:03:00.0 rx-queues 4
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=tx_over:exit=1
+expect=stdout:contains=16
+expect=stdout:contains=set vpp dpdk interface 0000:03:00.0 tx-queues 8
+
+cmd=foreground:seq=3:exec=ze doctor config doctor-over.conf | json:exit=1
+expect=stdout:contains=config-host-backend
+expect=stdout:contains=set vpp dpdk interface 0000:03:00.0 rx-queues 4
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=within_max:exit=0
+expect=stdout:contains=valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=explicit_zero:exit=0
+expect=stdout:contains=valid
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=vfio_and_unreadable:exit=0
+expect=exit:code=0
+expect=stdout:contains=valid

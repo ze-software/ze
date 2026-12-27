@@ -3633,6 +3633,19 @@ variables:
 <!-- source: internal/component/kernelcap/modules_linux.go -- modulesFileEnv, LoadedModules -->
 <!-- source: internal/component/kernelcap/probe_module_linux.go -- ProbeModules -->
 
+VPP host-tuning and DPDK queue functional tests override topology and NIC
+queue bounds hermetically through these registered private keys:
+
+| Variable | Build tag | Overrides |
+|----------|-----------|-----------|
+| `ze.test.vpp.cpu.root` | always registered (private) | `/sys/devices/system/cpu` root read by VPP CPU isolation and worker placement checks |
+| `ze.test.vpp.host.root` | always registered (private) | Filesystem root (`/proc`, `/sys`) read by `vpp-numa-alignment`, `vpp-smt-siblings`, multi-node `vpp-hugepages` fallback, and VPP sysctl floor/NUMA helpers |
+| `ze.test.vpp.dpdk-queues.force` | `zetest` only | Comma-separated `<pci>=<rx>:<tx>|<max>|vfio-pci|unreadable` DPDK NIC channel bound overrides; ignored by shipped builds |
+
+<!-- source: internal/component/vpp/cpuset.go -- cpuRootEnv, hostRootEnv, vppHostRoot, cpuSysfsDir -->
+<!-- source: internal/component/vpp/queue_check_force_zetest.go -- dpdkQueuesForceEnv, forcedDPDKQueueProbe -->
+<!-- source: internal/component/vpp/queue_check_force_prod.go -- forcedDPDKQueueProbe -->
+
 `optionalboot` registers a pair that proves the boot rule for a plugin only an
 optional dependency loads (`docs/architecture/api/process-protocol.md`, "A
 plugin only an optional dependency loads"). `fake-optional-owner` owns the

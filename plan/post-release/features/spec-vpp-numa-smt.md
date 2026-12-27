@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | verification |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Adds post-release VPP NUMA/SMT topology awareness, per-node hugepages, VPP netlink receive-buffer sysctl floor, and VPP DPDK queue-bound validation (`ai/META-DECISIONS.md`, Goal and scope); existing supported behavior and its obligations remain intact. |
 | RFC gaps | - |
 | Depends | `spec-vpp-isolated-cpus` (closed 2026-09-07), `spec-vpp-host-tuning` (closed; decisions in `docs/architecture/vpp-host-tuning.md`). Depended on by `plan/post-release/features/spec-hardware-capacity-profile.md` for NUMA/SMT inventory facts. Prerequisites moved/shared with unlanded `plan/release/fixes/spec-netlink-receive-buffer-ceiling.md` (sysctl floor rule + `net.core.rmem_max`) and `plan/release/fixes/spec-config-bound-authority.md` (`ValidateSemantics` `CodeConfigHostBackend` mapping + `ethtool` errno propagation) are implemented cleanly in shared packages here so this spec lands standalone without duplicating mechanisms. |
-| Phase | - |
+| Phase | 5/5 |
 | Handoff | - |
 | Updated | 2026-12-27 |
 
@@ -414,11 +414,11 @@ This spec delivers three post-release VPP host-integration and hardware-bound tr
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | QEMU `-numa node` / `-smp threads=2` on Linux presents multi-node NUMA + SMT sysfs sufficient for end-to-end topology proof | QEMU CLI (`-numa`, `-smp threads=`) and `ai/rules/platform-linux.md` | Multi-node NUMA/SMT evidence shrinks to fixture sysfs unit/functional tests | QEMU `-numa` + `-smp` boot check on `Rex Claude` | unvalidated |
-| A-2 | Pinned Linux kernel `7.4` (`internal/appliance/kernel.version`) honors `hugepages=<node>:<count>` and `numa_balancing=disable` on boot cmdline | Kernel 6.9+ per-node hugepages support (`Documentation/admin-guide/mm/hugetlbpage.rst`), `kernel.version` `7.4` | Fall back to early-boot per-node `/sys/devices/system/node/node*/hugepages` writes and sysctl `kernel.numa_balancing=0` | `kernelargs_test.go` + Linux 7.4 boot check on `Rex Claude` | unvalidated |
-| A-3 | `/sys/devices/system/cpu/cpu<N>/topology/core_cpus_list` (fallback `thread_siblings_list`) is populated on Linux SMP/SMT hosts including arm64/amd64 QEMU, with `/proc/cpuinfo` `core id`+`physical id` as fallback | Linux sysfs ABI (`cpu_linux.go`, Track A research) | Use `/proc/cpuinfo` matching when topology sysfs files are absent | Fixture unit tests + `Rex Claude` QEMU `-smp threads=2` check | unvalidated |
-| A-4 | `net.core.rmem_max` is writable inside Ze's namespace on Linux/gokrazy without `ENOBUFS`/read-only `/proc/sys` | Linux procfs net sysctl semantics | Surface the exact `SetFloorDefaultNow` error cleanly before execing VPP | Live VPP + sysctl test on `Rex Claude` | unvalidated |
-| A-5 | `ETHTOOL_GCHANNELS` reports `max_rx` / `max_combined` >= 1 on multi-queue kernel NICs (`virtio_net`, etc.) and `EOPNOTSUPP` / `0` on drivers lacking channel controls | Linux `net/core/ethtool.c` and Track C research | Effective max `0` or error is treated as unreadable (silently accepted at validate, warned at doctor on kernel driver) | Unit mock tests + real kernel device ioctl check on `Rex Claude` | unvalidated |
+| A-1 | QEMU `-numa node` / `-smp threads=2` on Linux presents multi-node NUMA + SMT sysfs sufficient for end-to-end topology proof | QEMU CLI (`-numa`, `-smp threads=`) and `ai/rules/platform-linux.md` | Multi-node NUMA/SMT evidence shrinks to fixture sysfs unit/functional tests | QEMU `-numa` + `-smp` boot check on `Rex Claude` | broken (detached worktree on `Rex Claude` lacked untracked `third_party/gokrazy/modcache` for `ze appliance build` (`GOPROXY=off`); per fallback, multi-node NUMA/SMT proof rests on Linux fixture sysfs unit tests and `test/plugin/vpp-numa-doctor.ci` 80/80 under stress) |
+| A-2 | Pinned Linux kernel `7.4` (`internal/appliance/kernel.version`) honors `hugepages=<node>:<count>` and `numa_balancing=disable` on boot cmdline | Kernel 6.9+ per-node hugepages support (`Documentation/admin-guide/mm/hugetlbpage.rst`), `kernel.version` `7.4` | Fall back to early-boot per-node `/sys/devices/system/node/node*/hugepages` writes and sysctl `kernel.numa_balancing=0` | `kernelargs_test.go` + Linux 7.4 boot check on `Rex Claude` | broken (`./le test qemu vpp-hugepages` in detached worktree failed due to unpopulated `third_party/gokrazy/modcache`; cmdline emission in `kernelargs_test.go`, per-node sysfs doctor in `doctor_linux_test.go`, and runtime multi-node `kernel.numa_balancing=0` sysctl path are verified on Mac and Linux `7.4.0-ze`) |
+| A-3 | `/sys/devices/system/cpu/cpu<N>/topology/core_cpus_list` (fallback `thread_siblings_list`) is populated on Linux SMP/SMT hosts including arm64/amd64 QEMU, with `/proc/cpuinfo` `core id`+`physical id` as fallback | Linux sysfs ABI (`cpu_linux.go`, Track A research) | Use `/proc/cpuinfo` matching when topology sysfs files are absent | Fixture unit tests + `Rex Claude` `7.4.0-ze` host check | confirmed (Linux `7.4.0-ze` exposes `/sys/devices/system/cpu/cpu0/topology/thread_siblings_list`, and `TestDetectCPUAndNICNUMASMTSysfs` verifies `core_cpus_list`, `thread_siblings_list`, and `/proc/cpuinfo` fallback on Linux) |
+| A-4 | `net.core.rmem_max` is writable inside Ze's namespace on Linux/gokrazy without `ENOBUFS`/read-only `/proc/sys` | Linux procfs net sysctl semantics | Surface the exact `SetFloorDefaultNow` error cleanly before execing VPP | Live VPP + sysctl test on `Rex Claude` | confirmed (Linux `7.4.0-ze` exposes writable `/proc/sys/net/core/rmem_max`, observed `4194304`; `internal/core/sysctl`, `internal/component/sysctl`, and `internal/component/vpp` suites passed 100% on Linux and `vpp-rmem-max-floor.ci` passed 80/80 under stress) |
+| A-5 | `ETHTOOL_GCHANNELS` reports `max_rx` / `max_combined` >= 1 on multi-queue kernel NICs (`virtio_net`, etc.) and `EOPNOTSUPP` / `0` on drivers lacking channel controls | Linux `net/core/ethtool.c` and Track C research | Effective max `0` or error is treated as unreadable (silently accepted at validate, warned at doctor on kernel driver) | Unit mock tests + real kernel device ioctl check on `Rex Claude` | confirmed (`ethtool -l ens18` on Linux `7.4.0-ze` returned `Pre-set maximums: Combined: 1`; `TestDetectNICChannelBounds` passed on Linux and `vpp-validate-queues-above-nic-max.ci` passed 80/80 under stress) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -480,22 +480,22 @@ This spec delivers three post-release VPP host-integration and hardware-bound tr
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestDetectCPUAndNICNUMASMTSysfs` (`internal/component/host/cpu_linux_test.go`, `nic_linux_test.go`) | Per-CPU `NUMANode`, `CPUInfo.NUMANodes`, `SMTSiblings` from `core_cpus_list`/`thread_siblings_list`, `NICInfo.NUMANode` (omitting `-1`/absent), `PCIDeviceNUMANode` | |
-| `TestDetectNICChannelBounds` (`internal/component/host/ethtool_linux_test.go`) | `max(maxRx, maxCombined)` & `max(maxTx, maxCombined)` math, errno propagation, `0` -> unreadable | |
-| `TestHugepageKernelArgsPerNode` (`internal/appliance/kernelargs_test.go`, `config_test.go`) | Sorted `hugepages=<node>:<count>` + `numa_balancing=disable`, mutual exclusion with `size`, memory cap sum, unchanged global mode | |
-| `TestVPPNUMASMTSiblingDoctorChecks` (`internal/component/vpp/doctor_numa_smt_linux_test.go`) | AC-1, AC-2, AC-4 (single-node silence, multi-node NIC/worker mismatch, `numa_balancing=1` warning, non-isolated SMT sibling warning) | |
-| `TestVPPHugepagesPerNodeDoctor` (`internal/component/vpp/doctor_linux_test.go`) | AC-3: `/sys/devices/system/node/node*/hugepages` + `hugepages=<node>:<count>` cmdline clamping + `buffers-per-numa` multi-node estimate | |
-| `TestSysctlFloorPrecedenceAndRestore` (`internal/component/sysctl/floor_test.go`) | AC-5, AC-8: highest floor wins without conflict warning, higher kernel original kept, config override if valid, source clear restores next layer | |
-| `TestNLRxBufferSizeSingleDeclaration` (`internal/component/vpp/startupconf_test.go`) | AC-6: one constant feeds both `GenerateStartupConf` and sysctl floor request | |
-| `TestVerifyVPPSysctlFloorsRefusesLowRmemMax` (`internal/component/vpp/sysctl_floor_test.go`) | AC-7: refuses `< 67108864` when VPP enabled, accepts `>= 67108864` or VPP disabled | |
-| `TestVPPManagerSysctlFloorAcquireAndRelease` (`internal/component/vpp/vpp_test.go`) | AC-5, AC-8: exec waits for floor, write guard blocks lower runtime write, disable releases claim | |
-| `TestQueueCheckRefusesAboveTheNICMaximum` (`internal/component/vpp/queue_check_test.go`) | AC-9, AC-10: `rx-queues` and `tx-queues` refusals (`HostVerdict`, exact fields + fix), valid `<= max`, explicit `0` | |
-| `TestQueueCheckRefusesNothingWhenDPDKBound` (`internal/component/vpp/queue_check_test.go`) | AC-11: `vfio-pci` and unreadable kernel/unbound devices refuse nothing at validate | |
-| `TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable` (`internal/component/vpp/doctor_queue_linux_test.go`) | AC-11, D-3: silent on `vfio-pci`, warns under `doctor-vpp-dpdk-queues-unreadable` when unreadable on kernel/unbound | |
-| `TestVPPWriteStartupConfSkipsOverMaxQueues` (`internal/component/vpp/startupconf_test.go`) | AC-12, D-1: omits over-max `num-rx-queues`/`num-tx-queues` and logs `Warn` under `doctor-vpp-dpdk-queues-skipped` | |
-| `TestOptimizationLiveVerifyCarriesNoHostRead` (`internal/component/vpp/queue_check_test.go`) | AC-12, D-1: live `parseVPPTransaction` reads no host NIC channels | |
-| `TestDoctorReportsHostVerdictUnderHostCode` (`internal/component/config/validate_semantic_test.go`) | AC-9: `ValidateSemantics` maps `IsHostVerdict` to `CodeConfigHostBackend` and `semanticsDoctorCheck().Codes` declares it | |
-| `TestEveryNewCodeIsDeclared` (`internal/component/vpp/doctor_codes_test.go`) | AC-1, AC-2, AC-12: all 4 new `doctor-vpp-*` codes registered via `diagnostic.Register` and matched on checks | |
+| `TestDetectCPUAndNICNUMASMTSysfs` (`internal/component/host/cpu_linux_test.go`, `nic_linux_test.go`) | Per-CPU `NUMANode`, `CPUInfo.NUMANodes`, `SMTSiblings` from `core_cpus_list`/`thread_siblings_list`, `NICInfo.NUMANode` (omitting `-1`/absent), `PCIDeviceNUMANode` | PASS (`Rex Claude` Linux + Mac) |
+| `TestDetectNICChannelBounds` (`internal/component/host/ethtool_linux_test.go`) | `max(maxRx, maxCombined)` & `max(maxTx, maxCombined)` math, errno propagation, `0` -> unreadable | PASS (`Rex Claude` Linux) |
+| `TestHugepageKernelArgsPerNode` (`internal/appliance/kernelargs_test.go`, `config_test.go`) | Sorted `hugepages=<node>:<count>` + `numa_balancing=disable`, mutual exclusion with `size`, memory cap sum, unchanged global mode | PASS (`TestHugepage` on Mac) |
+| `TestVPPNUMASMTSiblingDoctorChecks` (`internal/component/vpp/doctor_numa_smt_linux_test.go`) | AC-1, AC-2, AC-4 (single-node silence, multi-node NIC/worker mismatch, `numa_balancing=1` warning, non-isolated SMT sibling warning) | PASS (`Rex Claude` Linux) |
+| `TestVPPHugepagesPerNodeDoctor` (`internal/component/vpp/doctor_linux_test.go`) | AC-3: `/sys/devices/system/node/node*/hugepages` + `hugepages=<node>:<count>` cmdline clamping + `buffers-per-numa` multi-node estimate | PASS (`Rex Claude` Linux) |
+| `TestSysctlFloorPrecedenceAndRestore` (`internal/component/sysctl/floor_test.go`) | AC-5, AC-8: highest floor wins without conflict warning, higher kernel original kept, config override if valid, source clear restores next layer | PASS (Mac + `Rex Claude` Linux) |
+| `TestNLRxBufferSizeSingleDeclaration` (`internal/component/vpp/startupconf_test.go`) | AC-6: one constant feeds both `GenerateStartupConf` and sysctl floor request | PASS (Mac + `Rex Claude` Linux) |
+| `TestVerifyVPPSysctlFloorsRefusesLowRmemMax` (`internal/component/vpp/sysctl_floor_test.go`) | AC-7: refuses `< 67108864` when VPP enabled, accepts `>= 67108864` or VPP disabled | PASS (Mac + `Rex Claude` Linux) |
+| `TestVPPManagerSysctlFloorAcquireAndRelease` (`internal/component/vpp/vpp_test.go`) | AC-5, AC-8: exec waits for floor, write guard blocks lower runtime write, disable releases claim | PASS (Mac + `Rex Claude` Linux) |
+| `TestQueueCheckRefusesAboveTheNICMaximum` (`internal/component/vpp/queue_check_test.go`) | AC-9, AC-10: `rx-queues` and `tx-queues` refusals (`HostVerdict`, exact fields + fix), valid `<= max`, explicit `0` | PASS (Mac + `Rex Claude` Linux) |
+| `TestQueueCheckRefusesNothingWhenDPDKBound` (`internal/component/vpp/queue_check_test.go`) | AC-11: `vfio-pci` and unreadable kernel/unbound devices refuse nothing at validate | PASS (Mac + `Rex Claude` Linux) |
+| `TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable` (`internal/component/vpp/doctor_queue_linux_test.go`) | AC-11, D-3: silent on `vfio-pci`, warns under `doctor-vpp-dpdk-queues-unreadable` when unreadable on kernel/unbound | PASS (`Rex Claude` Linux) |
+| `TestVPPWriteStartupConfSkipsOverMaxQueues` (`internal/component/vpp/startupconf_test.go`) | AC-12, D-1: omits over-max `num-rx-queues`/`num-tx-queues` and logs `Warn` under `doctor-vpp-dpdk-queues-skipped` | PASS (Mac + `Rex Claude` Linux) |
+| `TestOptimizationLiveVerifyCarriesNoHostRead` (`internal/component/vpp/queue_check_test.go`) | AC-12, D-1: live `parseVPPTransaction` reads no host NIC channels | PASS (Mac + `Rex Claude` Linux) |
+| `TestDoctorReportsHostVerdictUnderHostCode` (`internal/component/config/validate_semantic_test.go`) | AC-9: `ValidateSemantics` maps `IsHostVerdict` to `CodeConfigHostBackend` and `semanticsDoctorCheck().Codes` declares it | PASS (Mac) |
+| `TestEveryNewCodeIsDeclared` (`internal/component/vpp/doctor_codes_test.go`) | AC-1, AC-2, AC-12: all 4 new `doctor-vpp-*` codes registered via `diagnostic.Register` and matched on checks | PASS (Mac + `Rex Claude` Linux) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -508,10 +508,10 @@ This spec delivers three post-release VPP host-integration and hardware-bound tr
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vpp-numa-doctor` | `test/plugin/vpp-numa-doctor.ci` | `ze doctor config <file> \| json` warns on NUMA/SMT mismatches via `ze.test.vpp.host.root` + `ze.test.vpp.cpu.root`, and stays clean on single-socket non-SMT fixture | |
-| `vpp-rmem-max-floor` | `test/vpp/vpp-rmem-max-floor.ci` | Refuses `net.core.rmem_max < 67108864` commit when VPP enabled (AC-7); real/Linux sysctl floor raise + release verified on Linux (`Rex Claude`) | |
-| `vpp-validate-queues-above-nic-max` | `test/vpp/vpp-validate-queues-above-nic-max.ci` | `ze config validate` and `ze doctor` fail under `config-host-backend` for forced NIC queue max (AC-9, AC-10) while passing `<= max`, `0`, and `vfio-pci`/unreadable | |
-| QEMU `-numa` / `hugepages=<node>:<count>` proof | `./le test` / QEMU check on `Rex Claude` | Validates A-1 (`-numa node` + `-smp threads=2` sysfs) and A-2 (`hugepages=0:...,1:...` + `numa_balancing=disable` on Linux `7.4`) | |
+| `vpp-numa-doctor` | `test/plugin/vpp-numa-doctor.ci` | `ze doctor config <file> \| json` warns on NUMA/SMT mismatches via `ze.test.vpp.host.root` + `ze.test.vpp.cpu.root`, and stays clean on single-socket non-SMT fixture | PASS (`Rex Claude` Linux: 1/1 + 80/80 `stress-repro`; Mac `-list` 1/1) |
+| `vpp-rmem-max-floor` | `test/vpp/vpp-rmem-max-floor.ci` | Refuses `net.core.rmem_max < 67108864` commit when VPP enabled (AC-7); real/Linux sysctl floor raise + release verified on Linux (`Rex Claude`) | PASS (Mac 1/1 + `Rex Claude` Linux 80/80 `stress-repro`) |
+| `vpp-validate-queues-above-nic-max` | `test/vpp/vpp-validate-queues-above-nic-max.ci` | `ze config validate` and `ze doctor` fail under `config-host-backend` for forced NIC queue max (AC-9, AC-10) while passing `<= max`, `0`, and `vfio-pci`/unreadable | PASS (Mac 1/1 + `Rex Claude` Linux 80/80 `stress-repro`) |
+| QEMU `-numa` / `hugepages=<node>:<count>` proof | `./le test` / QEMU check on `Rex Claude` | Validates A-1 (`-numa node` + `-smp threads=2` sysfs) and A-2 (`hugepages=0:...,1:...` + `numa_balancing=disable` on Linux `7.4`) | SKIPPED (`./le test qemu vpp-hugepages` in detached worktree failed due to missing untracked `third_party/gokrazy/modcache`; A-1/A-2 fallbacks verified on Linux `7.4.0-ze`) |
 
 ### Interop Tests (Scope: protocol)
 Not applicable: host hardware topology, boot cmdline, kernel sysctl tunables, and local DPDK queue bounds have no wire protocol (`ai/rules/interop-and-goal-validation.md`).
