@@ -1,14 +1,19 @@
 /*
- * home-visuals.js draws the homepage's two pictures from files the site build
+ * home-visuals.js draws the homepage's pictures from files the site build
  * publishes (docs/architecture/site-facts.md, "Homepage pictures"):
  *
- *   .vis-binary   data/binary-map.json, the compiled code of one Ze binary as a
- *                 map. A click opens an area, down to one source file. The path
+ *   .vis-binary   the file its data-vis-file names, the compiled code of one
+ *                 binary as a map: data/binary-map.json for Ze and
+ *                 data/le-map.json for le. A click opens an area, down to one source file. The path
  *                 above the map, or Escape, goes back up.
  *   .vis-rfc      data/rfc-squares.json, one square per mandatory requirement
  *                 in the colors of the bars above it.
  *
  * Each file is fetched when its picture comes near the screen.
+ *
+ *   .year-ring    is drawn in the page itself, one line per day of the last
+ *                 year. The script only says what the day or the
+ *                 month under the pointer holds.
  */
 (function () {
     "use strict";
@@ -216,7 +221,7 @@
             for (let n = at; n; n = n.up) line.unshift(n);
             for (const n of line) {
                 const step = document.createElement(n === at ? "span" : "button");
-                step.textContent = n === top ? "Ze binary" : n.name;
+                step.textContent = n === top ? top.name + " binary" : n.name;
                 if (n === at) step.setAttribute("aria-current", "true");
                 else { step.type = "button"; step.addEventListener("click", () => go(n)); }
                 path.append(step);
@@ -304,6 +309,19 @@
     }
 
     /* The requirement squares. */
+    // squareGrid answers how many squares stand in one row, the step between two, and the height they take.
+    function squareGrid(box, count) {
+        const width = box.clientWidth, columns = Math.floor(width / (width < 700 ? 7 : 11)), step = width / columns;
+        return { columns, step, height: Math.ceil(count / columns) * step };
+    }
+
+    // reserveSquares gives the picture its height before its file arrives, from the total its own caption
+    // states, so the page below does not move when the squares are drawn.
+    function reserveSquares(box) {
+        const total = Number(box.querySelector("[data-vis-idle] [data-ze-stat]").textContent.replace(/\D/g, ""));
+        box.querySelector("canvas").style.height = squareGrid(box, total).height + "px";
+    }
+
     function drawSquares(box, file, note) {
         const canvas = box.querySelector("canvas"), cx = canvas.getContext("2d"), squares = [];
         const kinds = file.segments, count = (rfc, kind) => rfc.counts[kinds.indexOf(kind)] || 0;
@@ -321,10 +339,11 @@
             return color;
         }
         function draw() {
-            const width = box.clientWidth, colors = kinds.map(colorOf);
-            columns = Math.floor(width / (width < 700 ? 7 : 11));
-            step = width / columns;
-            const height = Math.ceil(squares.length / columns) * step, gap = step > 9 ? 2 : 1;
+            const colors = kinds.map(colorOf), width = box.clientWidth, grid = squareGrid(box, squares.length);
+            const height = grid.height;
+            columns = grid.columns;
+            step = grid.step;
+            const gap = step > 9 ? 2 : 1;
             const density = fitCanvas(canvas, width, height);
             canvas.style.height = height + "px";
             cx.scale(density, density);
@@ -362,13 +381,60 @@
         redrawOn(draw);
     }
 
-    for (const [name, file, draw] of [
-        [".vis-binary", "data/binary-map.json", drawMap],
-        [".vis-rfc", "data/rfc-squares.json", drawSquares]
-    ]) {
-        const box = document.querySelector(name);
-        if (!box) continue;
+    /* The ring of the last year. A day answers from the ring's edge outward, whatever the length of its line,
+       and a month answers from the band inside the ring that holds its name. */
+    function readYear(box) {
+        const ring = box.querySelector(".year-days"), note = noteOf(box);
+        const days = [...ring.querySelectorAll("line")], months = [...ring.querySelectorAll("text")];
+        const first = Date.parse(ring.dataset.first), center = +ring.dataset.center, radius = +ring.dataset.radius;
+        const angleOf = (x, y) => Math.atan2(y - center, x - center);
+        const places = new Map(); // where each day and each month name stands, as an angle
+        days.forEach(line => places.set(line, angleOf(+line.getAttribute("x1"), +line.getAttribute("y1"))));
+        months.forEach(name => places.set(name, angleOf(+name.getAttribute("x"), +name.getAttribute("y"))));
+        const apart = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+        const nearest = (marks, angle) => marks.reduce((best, mark) =>
+            apart(places.get(mark), angle) < apart(places.get(best), angle) ? mark : best);
+        const monthOf = new Map(days.map((line, i) => [line, months[new Date(first + i * 864e5).getUTCMonth()]]));
+        let current = null;
+        function under(event) { // the day or the month under the pointer, or null
+            const r = ring.getBoundingClientRect(), scale = ring.viewBox.baseVal.width / r.width;
+            const x = (event.clientX - r.left) * scale, y = (event.clientY - r.top) * scale;
+            const far = Math.hypot(x - center, y - center) - radius;
+            if (far < -50 || far > 120) return null;
+            return nearest(far < -4 ? months : days, angleOf(x, y));
+        }
+        function dayText(line) {
+            const day = new Date(first + days.indexOf(line) * 864e5), n = +line.dataset.n;
+            return day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) +
+                ": " + (n || "no") + (n === 1 ? " commit" : " commits");
+        }
+        function show(mark) {
+            if (mark === current) return;
+            if (current) current.classList.remove("year-on");
+            current = mark;
+            const month = months.includes(mark);
+            ring.classList.toggle("year-one-month", month);
+            days.forEach(line => line.classList.toggle("year-in", monthOf.get(line) === mark));
+            if (mark) mark.classList.add("year-on");
+            note(!mark ? "" : month ? mark.getAttribute("aria-label") : dayText(mark));
+        }
+        ring.addEventListener("pointermove", event => show(under(event)));
+        ring.addEventListener("pointerdown", event => show(under(event)));
+        ring.addEventListener("pointerleave", () => show(null));
+        months.forEach(month => {
+            month.addEventListener("focus", () => { if (month.matches(":focus-visible")) show(month); });
+            month.addEventListener("blur", () => show(null));
+        });
+    }
+
+    function picture(box, file, draw) {
         const note = noteOf(box);
         whenNear(box, file, note, data => draw(box, data, note));
     }
+    document.querySelectorAll(".year-ring").forEach(readYear);
+    document.querySelectorAll(".vis-binary").forEach(box => picture(box, box.dataset.visFile, drawMap));
+    document.querySelectorAll(".vis-rfc").forEach(box => {
+        reserveSquares(box);
+        picture(box, "data/rfc-squares.json", drawSquares);
+    });
 })();

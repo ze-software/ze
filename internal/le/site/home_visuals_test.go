@@ -40,8 +40,8 @@ func TestHomeRFCSquaresCountEachRequirementOnce(t *testing.T) {
 	}
 }
 
-// VALIDATES: the binary map has its own section directly after the trial
-// choices, states the size it draws and loads the script that draws it.
+// VALIDATES: the maps of the Ze binary and of le have their own section
+// directly after the trial choices, state the sizes they draw and load the script that draws them.
 func TestHomepageShowsTheBinaryMapAfterTheTrialChoices(t *testing.T) {
 	page, _ := renderHomeFixture(t)
 	_, after, found := strings.Cut(page, `id="run-title"`)
@@ -50,7 +50,8 @@ func TestHomepageShowsTheBinaryMapAfterTheTrialChoices(t *testing.T) {
 	}
 	_, next, _ := strings.Cut(after, "<section")
 	section, _, _ := strings.Cut(next, "</section>")
-	for _, want := range []string{`id="inside-ze"`, ">Inside Ze</h2>", `class="vis-map"`, "2 MB of compiled code"} {
+	for _, want := range []string{`id="inside-ze"`, ">Inside Ze</h2>", `class="vis-map"`, "2 MB of compiled code",
+		`data-vis-file="data/binary-map.json"`, `data-vis-file="data/le-map.json"`, "3 MB of compiled code"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the section after the trial choices lacks %s", want)
 		}

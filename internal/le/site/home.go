@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sitebinary "github.com/ze-software/ze/internal/le/site/binary"
 	siteterminaldemo "github.com/ze-software/ze/internal/le/site/terminaldemo"
 )
 
@@ -116,85 +117,12 @@ func renderHome(paths Paths) ([]string, error) {
 			"assets/vendor/xterm/LICENSE",
 			"assets/vendor/xterm/LICENSE-addon-fit",
 			homeBinaryMapFile,
+			homeLeMapFile,
 		}); err != nil {
 			return nil, err
 		}
 	}
-	var audience audienceData
-	if err := readSourceJSON(paths.Source, audienceDataFile, &audience); err != nil {
-		return nil, err
-	}
-	if len(audience.Run) == 0 {
-		return nil, fmt.Errorf("data/%s states no run path, so the homepage would show an empty grid", audienceDataFile)
-	}
-	features, err := loadFeatureData(paths)
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := loadSiteFactSnapshot(paths.Output)
-	if err != nil {
-		return nil, err
-	}
-	vocabulary, err := loadTopicVocabulary(paths.Source)
-	if err != nil {
-		return nil, err
-	}
-	weeks, err := loadChangeWeeks(paths.Source, vocabulary)
-	if err != nil {
-		return nil, err
-	}
-	hero, err := homeHeroSlots(newDemoCatalog(paths))
-	if err != nil {
-		return nil, err
-	}
-	breakdown, err := homeRouterLabDownload(paths.Output)
-	labReady := err == nil
-	summary := routerLabDownloadReading
-	if errors.Is(err, fs.ErrNotExist) {
-		summary = "The router lab is unavailable in this build."
-	} else if err != nil {
-		return nil, fmt.Errorf("measure router lab download: %w", err)
-	}
-	hero = append(hero, "{router_lab_download}", summary, "{router_lab_ready}", strconv.FormatBool(labReady),
-		"{router_lab_sizes}", breakdown,
-		"{router_lab_nightly_base}", html.EscapeString(paths.nightlyBase()), "{router_lab_nightly_host}", nightlyHostName,
-		"{nightly_builds_url}", nightlyBaseURL,
-		"{router_lab_cpus}", strconv.Itoa(routerLabCPUs), "{router_lab_memory_mib}", strconv.Itoa(routerLabMemoryMiB))
-	releaseProgress, err := homeReleaseProgress(paths)
-	if err != nil {
-		return nil, err
-	}
-	hero = append(hero, "{release_progress}", releaseProgress)
-	scenarios, err := homeInteropScenarios(paths, snapshot)
-	if err != nil {
-		return nil, err
-	}
-	hero = append(hero, "{interop_scenarios}", scenarios)
-	testLayerCards, err := homeTestLayers(paths, snapshot)
-	if err != nil {
-		return nil, err
-	}
-	hero = append(hero, "{test_layers}", testLayerCards)
-	rfcGraphAll, rfcGraphBuilt, err := homeRFCShareGraphs(paths.Output)
-	if err != nil {
-		return nil, err
-	}
-	hero = append(hero, "{rfc_graph_all}", rfcGraphAll, "{rfc_graph_built}", rfcGraphBuilt)
-	lookup := factLookup{snapshot: snapshot}
-	reviewNote := `<span` + homeRFCNonzero(&lookup, "rfc.not_walked_display") + `> Unreviewed requirement lists excluded: ` +
-		lookup.marked("rfc.not_walked_display") + ".</span>"
-	hero = append(hero, "{rfc_bar_built}", homeRFCBar(&lookup, true), "{rfc_bar_all}", homeRFCBar(&lookup, false),
-		"{rfc_review_note}", reviewNote)
-	binarySize, err := homeBinarySize(paths.Source)
-	if err != nil {
-		return nil, err
-	}
-	hero = append(hero, "{binary_size}", binarySize)
-	if err := lookup.failure(); err != nil {
-		return nil, err
-	}
-
-	body, err := homeBody(&audience, features, weeks, hero, snapshot)
+	body, err := homePageBody(paths)
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +136,7 @@ func renderHome(paths Paths) ([]string, error) {
 			"interfaces, runnable labs, and an ExaBGP migration path.",
 		Root: homeRoot,
 		Path: homeDest,
-		ExtraHead: demoPlayerHead(homeRoot) +
-			`        <script src="assets/` + homeVisualsScript + "\" defer></script>\n" +
+		ExtraHead: homePageHead(homeRoot) +
 			"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Updates\" href=\"project/changes/feed.xml\" />\n" +
 			"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Blog\" href=\"blog/feed.xml\" />\n",
 	}
@@ -222,6 +149,101 @@ func renderHome(paths Paths) ([]string, error) {
 		return nil, err
 	}
 	return []string{homeRoute}, nil
+}
+
+// homePageHead answers the stylesheet and the scripts the body needs, for a
+// page at the given root.
+func homePageHead(root string) string {
+	return demoPlayerHead(root) + `        <script src="` + root + `assets/` + homeVisualsScript + "\" defer></script>\n"
+}
+
+// homePageBody answers the body of the homepage, with its addresses written
+// for the site root. The page under review (preview_front.go) shows the same
+// body, so the two cannot drift. It publishes the history files the body reads.
+func homePageBody(paths Paths) (string, error) {
+	var audience audienceData
+	if err := readSourceJSON(paths.Source, audienceDataFile, &audience); err != nil {
+		return "", err
+	}
+	if len(audience.Run) == 0 {
+		return "", fmt.Errorf("data/%s states no run path, so the homepage would show an empty grid", audienceDataFile)
+	}
+	features, err := loadFeatureData(paths)
+	if err != nil {
+		return "", err
+	}
+	snapshot, err := loadSiteFactSnapshot(paths.Output)
+	if err != nil {
+		return "", err
+	}
+	vocabulary, err := loadTopicVocabulary(paths.Source)
+	if err != nil {
+		return "", err
+	}
+	weeks, err := loadChangeWeeks(paths.Source, vocabulary)
+	if err != nil {
+		return "", err
+	}
+	hero, err := homeHeroSlots(newDemoCatalog(paths))
+	if err != nil {
+		return "", err
+	}
+	breakdown, err := homeRouterLabDownload(paths.Output)
+	labReady := err == nil
+	summary := routerLabDownloadReading
+	if errors.Is(err, fs.ErrNotExist) {
+		summary = "The router lab is unavailable in this build."
+	} else if err != nil {
+		return "", fmt.Errorf("measure router lab download: %w", err)
+	}
+	hero = append(hero, "{router_lab_download}", summary, "{router_lab_ready}", strconv.FormatBool(labReady),
+		"{router_lab_sizes}", breakdown,
+		"{router_lab_nightly_base}", html.EscapeString(paths.nightlyBase()), "{router_lab_nightly_host}", nightlyHostName,
+		"{nightly_builds_url}", nightlyBaseURL,
+		"{router_lab_cpus}", strconv.Itoa(routerLabCPUs), "{router_lab_memory_mib}", strconv.Itoa(routerLabMemoryMiB))
+	releaseProgress, err := homeReleaseProgress(paths)
+	if err != nil {
+		return "", err
+	}
+	hero = append(hero, "{release_progress}", releaseProgress)
+	scenarios, err := homeInteropScenarios(paths, snapshot)
+	if err != nil {
+		return "", err
+	}
+	hero = append(hero, "{interop_scenarios}", scenarios)
+	testLayerCards, err := homeTestLayers(paths, snapshot)
+	if err != nil {
+		return "", err
+	}
+	hero = append(hero, "{test_layers}", testLayerCards)
+	rfcGraphAll, rfcGraphBuilt, err := homeRFCShareGraphs(paths.Output)
+	if err != nil {
+		return "", err
+	}
+	hero = append(hero, "{rfc_graph_all}", rfcGraphAll, "{rfc_graph_built}", rfcGraphBuilt)
+	lookup := factLookup{snapshot: snapshot}
+	reviewNote := `<span` + homeRFCNonzero(&lookup, "rfc.not_walked_display") + `> Unreviewed requirement lists excluded: ` +
+		lookup.marked("rfc.not_walked_display") + ".</span>"
+	hero = append(hero, "{rfc_bar_built}", homeRFCBar(&lookup, true), "{rfc_bar_all}", homeRFCBar(&lookup, false),
+		"{rfc_review_note}", reviewNote)
+	binarySize, err := homeBinarySize(paths.Source, sitebinary.DataFile)
+	if err != nil {
+		return "", err
+	}
+	leSize, err := homeBinarySize(paths.Source, sitebinary.LeDataFile)
+	if err != nil {
+		return "", err
+	}
+	hero = append(hero, "{binary_size}", binarySize, "{le_size}", leSize)
+	yearRing, err := homeYearRing(paths)
+	if err != nil {
+		return "", err
+	}
+	hero = append(hero, "{year_ring}", yearRing)
+	if err := lookup.failure(); err != nil {
+		return "", err
+	}
+	return homeBody(&audience, features, weeks, hero, snapshot)
 }
 
 const (

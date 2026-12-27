@@ -11,10 +11,7 @@ import (
 	"strings"
 )
 
-// areasPath names the areas of the map.
-const areasPath = "website/data/binary-areas.json"
-
-// Areas is website/data/binary-areas.json: the names a reader sees for the
+// Areas is one file of areas under website/data/: the names a reader sees for the
 // first two levels of the map. Below them the map shows the source tree.
 type Areas struct {
 	Areas     []area    `json:"areas"`
@@ -45,10 +42,11 @@ type libraries struct {
 	Standard string `json:"standard"`
 }
 
-// readAreas reads the areas and refuses a file that would leave a box
+// readAreas reads the areas of one program and refuses a file that would leave a box
 // unnamed, give one path to two parts, or have no place for a new package.
-func readAreas(website string) (*Areas, error) {
-	content, err := os.ReadFile(filepath.Join(website, "data", filepath.Base(areasPath))) //nolint:gosec // the command reads its own checkout
+func readAreas(website string, of program) (*Areas, error) {
+	areasPath := dataDirectory + of.areas
+	content, err := os.ReadFile(filepath.Join(website, "data", of.areas)) //nolint:gosec // the command reads its own checkout
 	if err != nil {
 		return nil, err
 	}

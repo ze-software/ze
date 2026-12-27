@@ -107,6 +107,7 @@ website/
                                               reads it rather than walking the tree)
     binary-areas.json                     -- the areas and parts the homepage binary map names
     binary-map.json                       -- the compiled code of one Ze binary, written by ./le site binary update
+    le-areas.json, le-map.json            -- the same two files for the le binary
     github-releases.json                  -- the published releases the forge states
                                               (`./le site release update` writes it; the build
                                               reads it and never reaches the network for it)
@@ -233,6 +234,30 @@ refusal are in `docs/contributing/gh-pages.md`, "Review a lab build before it
 is published".
 <!-- source: internal/le/site/nightlyreview.go -- keywordNightly, namedReviewNightly, checkNightlyBase -->
 <!-- source: internal/le/site/actions.go -- buildWhy, runProducerBuild -->
+
+### Pages under review
+
+A new page, or a new design of a published one, is reviewed at its own
+address first. The published page stays as it is until Thomas approves the
+new one.
+
+`previewPages` in `internal/le/site/preview.go` lists the pages. Each has its
+markup in `website/preview/<name>.html`, its own `<name>.css` and `<name>.js`,
+and the Go function that computes its figures. The markup names a computed
+part as `{slot}` and the way to the site root as `{root}`. The render refuses
+a slot nothing fills and a value no slot takes.
+
+Render them with `./le --name session site build producer preview` and open
+`tmp/preview/` on the local site. It lists every page and the published page
+each would replace. The artifact's ignore file keeps its `tmp/` directory off
+the published branch. The sitemap, the search index and `./le site check`
+pass it over, and a full build does not write these pages.
+
+To publish an approved page, move its sources beside the page it replaces,
+give it a producer and a Markdown mirror, and remove its row from
+`previewPages`.
+<!-- source: internal/le/site/preview.go -- previewPages, renderPreviews, fillPreview -->
+<!-- source: internal/le/site/producer.go -- Producer.OnRequest -->
 
 ### Website architecture
 
@@ -545,22 +570,74 @@ artifact. The renderer strips front matter, converts the supported Markdown,
 applies the shared evidence and link passes, and writes the HTML destination
 beside its `index.md` mirror.
 
-The BGP, IGP and Network OS tables live in `data/comparisons/{bgp,igp,nos}.json`.
-Edit the matching JSON file to change a finding. Keep the surrounding
-explanation in `compare/<name>.md`. The docs producer expands
-`<!-- comparison:review -->` and one `<!-- comparison:<table-id> -->` per
-table before it renders HTML and Markdown. It writes a CSV next to the
-downloadable JSON. `internal/le/site/comparison.go` defines the input records.
+### Comparison pages
+
+`compare/` is the landing page. Each comparison is an entry page
+(`compare/<name>/`) and, where it is split, one page for each section
+(`compare/<name>/<section>/`). The rows of links near the top lead from any page
+to the other comparisons and to the other sections of this one.
+
+| What | Where |
+|------|-------|
+| The findings | `data/comparisons/{bgp,igp,nos}.json` |
+| The text of the entry page | `compare/<name>.md` |
+| The text of a section page | `compare/<name>/<section>.md` |
+| The pages, their order and their link labels (`Tab`) | the `comparePages` rows of `internal/le/site/docsmanifest.go` |
+| The links, the notice, the picture, the filter, the previous and next page | `internal/le/site/comparisonpages.go` |
+
+The `comparePages` rows are the only list of pages. The first row of a
+`Comparison` is its entry page and the later ones are its sections, in reading
+order. Titles come from the `#` title of each source. What a link says its page
+holds comes from the table markers and headings of that source. Never write a
+second list in a script, a stylesheet or a page, and never write the notice, the
+picture, the filter or the rows of links in a source.
+
+The docs producer expands `<!-- comparison:review -->`, once and on the entry
+page, and one `<!-- comparison:<table-id> -->` for each table. The build refuses
+a table with no page, a table placed twice, and a marker with no table. The
+first table of a section is the one its picture draws, and its size is the line
+under the title. The producer writes a CSV next to the downloadable JSON.
+`internal/le/site/comparison.go` defines the input records.
+
+- **Add a feature:** add a row to a table in the JSON file, with a cell for
+  every product. Nothing else changes.
+- **Add a section:** add the table to the JSON file, write
+  `compare/<name>/<section>.md` with a `#` title and the table's marker, and add
+  a `comparePages` row where the section is read. Add the page to
+  `comparisonSectionPages` in `internal/le/site/comparisonpages_test.go`. A
+  comparison of one page gains its first sections the same way.
+- **Add a product:** add it to `products` in the JSON file, add its key to the
+  `products` of each table that covers it, and give each row of those tables a
+  cell for it. Name its version and sources on the entry page.
+- **Move a heading** to another page of the comparison and its old address still
+  arrives: the script sends an anchor the entry does not hold to the page that
+  does. Heading ids are unique across the pages of one comparison for that
+  reason. Renaming a heading changes its address.
+
+<!-- source: internal/le/site/comparisonpages.go -- draftComparison, placeComparisonTables, comparisonChrome -->
+<!-- source: internal/le/site/docsmanifest.go -- comparePages -->
+
+The records of the JSON file:
 
 - `products` gives each implementation a name, default version and project
   reference. `sources` maps stable keys to HTTPS URLs. Use the same keys for
   Markdown reference links in the prose. An `example` on a feature describes
   one implementation. It cannot substantiate a claim for another column.
+- `with` on a cell names the software that does the work, for a product that
+  configures other software: "FRR", "strongSwan". Write the product's own name
+  where its own code does it. The cell, the picture and the CSV show it.
+- `model` on a product says how it works, for example that it configures other
+  software. Every page of the comparison shows it under the notice. Write one
+  for each product where a Yes does not mean the same thing for all of them.
 - A table lists its product keys in display order. Give each row a `feature`
   and exactly one cell per key. Set `status` to Yes, No, Partial, Unclear,
   Not checked or N/A. Use Detail for a description that needs more than a
   verdict and Evidence for an appendix entry. Put the scope, limitation or
   description in `qualification`. Write a pipe literally in JSON.
+- A row may carry a `group`, for example "OSPF and IS-IS". The picture draws one
+  small named block for each group. Give every row of a table a group or none:
+  the build refuses a table where only some have one. The group is published in
+  the JSON download. The CSV and the tables leave it out.
 - Cite a finding with `source` and date the review in `reviewed` (YYYY-MM-DD).
   Override `version` in the cell if you checked a different revision. Update
   the top-level review date when revising the page. The build rejects missing
@@ -740,6 +817,12 @@ The project figures stay visible in both themes, with each value and unit on
 one line. The 19 December 2026 direction supersedes the release placement
 quoted above. Celebrate a year of development with Zeledon, the commit log,
 activity charts and first-year article. Keep the roadmap separate and undated.
+The mascot stands inside a ring of the last 365 days of commits, drawn by the
+build from Git and `milestones.json`. It needs no script to show; the script
+says what the day or month under the pointer holds. A build from a shallow clone
+is refused, because its missing commits would draw as idle days.
+<!-- source: internal/le/site/home_year.go -- homeYearRing, yearDayAngle, yearMonthText -->
+<!-- source: internal/le/repo/rewrite/activityyear.go -- MeasureLastYear -->
 The introduction names the pre-installed routing and network functions. It
 explains that one YANG-defined configuration can be managed through Ze’s own
 SSH server, CLI, web interface, MCP and APIs. Custom plugins can use any
@@ -929,10 +1012,12 @@ website edit.
 | The front page says Ze is self-contained: "Self-contained" leads the eight key points. Thomas chose the wording on 2026-11-14, after rejecting "Fully integrated" as not the right expression. It means the shipped `ze` binary needs no other routing daemon or runtime library; Linux or VPP still forwards the packets, so it claims nothing about the forwarding plane | Homepage hero | The `hero-start-points` row in `homeTemplate`, `internal/le/site/homebody.go` | `TestHeroSaysZeIsSelfContained` |
 | Keep eight blue-ticked points with the feature catalogue link last. Use four columns on desktop and two on narrow screens. | Homepage opening | `.hero-start-points` | `TestHeroKeyPointsUseApprovedTicks` |
 | Promote unsigned nightlies after the lab. Celebrate one year of development above the visible figures, link to activity and commits, and omit a planned release date. Use labelled icons for these links and the product map. | Homepage | `#nightly`, `#one-year` and `.point-icon` in the homepage and style guide | `TestHomeMilestoneAndNightly`, `TestHomepageOmitsRetiredSafetySection` |
+| "One year in development" draws the last year as a ring of commits around Zeledon, one line per day, chosen from five mockups. It is always a full year: "when we pass one year, make the start the next day so always show a full year". The months stand like the hours of a clock, with January at 12 and December at 11: "can we have january at 12", which replaces his earlier "with December at 12". A month starts on its hour and runs to the next, as an hour hand does, so 1 January is at the top. Pointing at a month shows its commits and its key landmarks from `website/data/milestones.json`: "when we mouse over the month, we can see what were the key things of the month". Thomas, 2026-12-26 | Homepage `#one-year` section | `homeYearRing` in `internal/le/site/home_year.go`, `MeasureLastYear` in `internal/le/repo/rewrite/activityyear.go`, `readYear` in `website/assets/js/home-visuals.js`, `.year-ring` in `website/assets/css/30-components.css` | `TestTheYearRingPlacesMonthsLikeClockHours`, `TestAYearRingMonthSaysWhatLanded`, `TestHomepageDrawsTheYearRingAroundTheMascot`, `TestTheLastYearEndsTodayAndMovesOnEachDay` |
 | The current homepage adopts the Capabilities and current limitations presentation of the index2 preview, since removed: maturity introduction, compact configuration/command/plugin reference cards, then the complete generated feature directory in flat category groups. Counts and destinations remain generated; the documentation explanation stays beneath the reference cards | Homepage capability section | `homeTemplate` in `internal/le/site/homebody.go`, `.home-section-panel-map` reference and capability rules in `website/assets/css/30-components.css`, responsive rules in `website/assets/css/60-responsive.css` | `TestHomepageCapabilitiesRetainGeneratedDestinations` |
 | Keep the eight feature tabs in one row. On narrow screens, show the selected label below the icons. Name BMP and both OSPF versions in Routing. Show eBGP at the edge, iBGP between routers, OSPF or IS-IS in the core and a separate BMP feed to the collector in one static diagram. Show automatic IRR and firewall filtering and programmable filters under Route policy. Show Linux interface and forwarding table management under Interfaces. Keep Failover, Transport, VPNs, Access and Services. | Homepage | The protocol slides in `homeTemplate` | `TestHomepageProtocolCoverage`, `TestHomepageRoutingMap`, `TestHomepageProtocolRow` |
 | Under "Choose how to try Ze.", the compact panel contains only the "Build Ze to fit your needs." paragraph. Keep the routing, network services and route policy summaries out of this panel. The paragraph about one program and one configuration opens "One configuration across the CLI, web UI and APIs." The build point explains how optional subsystems can be excluded from the binary at compile time. The panel precedes the four deployment cards, whose titles highlight Linux, Docker, Linux A/B appliance and Containerlab. | Homepage deployment-choice section | The `build-size` panel in `homeTemplate`, `internal/le/site/homebody.go`, and its rules in `website/assets/css/30-components.css` | `TestHomepageBuildSizePanelStaysWithTrialChoices` |
 | The map of the Ze binary has its own "Inside Ze" section directly after "Choose how to try Ze.". Its tiles are smooth, with no pixel texture, and a click opens one, down to a source file | Homepage "Inside Ze" section | The `inside-ze` section in `homeTemplate`, `internal/le/site/homebody.go`, and `website/assets/js/home-visuals.js` | `TestHomepageShowsTheBinaryMapAfterTheTrialChoices` |
+| A second map in "Inside Ze" shows the size of `le`, the development program: "Just show the size of the testing program. We want to know the size of those binaries." Thomas, 2026-12-26 | Homepage "Inside Ze" section | The `inside-ze` section in `homeTemplate`, `internal/le/site/homebody.go`, and `internal/le/site/binary/` | `TestHomepageShowsTheBinaryMapAfterTheTrialChoices` |
 | The Why Ze reason cards in one desktop row directly below the hero make four arguments, in this order: ExaBGP on steroids (a controller like ExaBGP, with a far richer native API), Made for operators (human friendliness, illustrated by integrated tools and CLI guidance), Run it the way you want (Linux daemon, appliance, Docker, containerlab) and Made for AI assistants (AI friendliness through MCP). Thomas approved them on 2026-11-15, replacing four cards that described the architecture instead of giving a reason to choose Ze, then changed the second and fourth titles to emphasize friendliness to people and AI assistants. Card 1 must keep the controller reassurance before the native API, so a reader who only wants a route injector does not read Ze as unsuitable | Homepage Why Ze cards | The `usp-grid` row in `homeTemplate`, `internal/le/site/homebody.go` | `TestWhyZeCardsCarryApprovedArguments` |
 | Separate homepage cards with the shared section gap. Keep the card borders and omit divider lines. The management walkthrough supplies its own frame and needs no outer padding. | Homepage section boundaries | The direct-child section and `home-section-panel` rules in `website/assets/css/30-components.css` | `TestHomepageSectionSpacing` |
 | The homepage compares verified mandatory RFC requirements for the features Ze ships with all mandatory RFC requirements that apply to Ze. Each heading names its population. Each figure shows a percentage to one decimal place and the verified count over that population. The introduction explains MUST in the RFC itself. The scope note says Ze will test the remaining requirements when it implements those features. | Homepage RFC panel | `homeTemplate` in `internal/le/site/homebody.go` and the RFC section of the site facts | `TestHomeRFCPanelStatesBothSharesAndWhatEachCounts`, `TestTheHomeCardStatesProvenOverWhatZeBuilds` |
@@ -962,6 +1047,11 @@ website edit.
 | Go tests, End-to-end tests and Fuzz targets each show their count over a progress graph of that count on each day since the quarter began, like the scenario boxes, with the change since the quarter began under it. The build derives the days from the committed history and counts each day's tree by the rule of the published counts (`InventoryFileOf` and `GoTestDeclarations`, `internal/le/test/health/inventory.go`, which the test-health inventory uses too), never a second rule. The graphs and the changes are values of the `view` section of `data/test-history.json`, placed through the existing `data-ze-history` markers. A test count has no target, so a card takes no completion color; a graph runs from its lowest day to its highest, and the sentence under the cards says so. Thomas's words, 2026-11-30 (voice-transcribed): "Mandatory RFC requirements proven, Go tests, End-to-end tests and Fuzz target should also have progress graphs" | Homepage test layer cards | The `{test_layers}` slot of `homeTemplate`, filled by `homeTestLayers`, `collectTestHistory`, `testViewOf` and `testLayersMarkup` in `internal/le/site/home_testlayers.go`; `countSparkline` in `internal/le/site/home_interop.go`; `#proof.index4-evidence .index4-test-trend` in `website/assets/css/30-components.css` | `TestEachTestLayerCardGraphsItsCount`, `TestTheTestHistoryCountsEachDayOfTheQuarter`, `TestATestGraphRunsFromItsLowestDayToItsHighest`, `TestTheInventoryCollectorCountsByTheExportedRule` |
 | The evidence cards sit as one set with the countdown and the scenario card: the RFC card, the scenario card and the three test layer cards share one surface (the countdown card's background, one border, one radius), no card holds a boxed card or panel, and the large figures step down in scale with their cards (the countdown's number, the scenario total, the two RFC percentages). Thomas's words, 2026-11-30 (voice-transcribed): "the size space need a review" | Homepage evidence section | The shared surface rule of `#proof.index4-evidence .index4-rfc-panel`, `.index4-scenario-panel` and `.index4-test-grid article`, and the three `.release-big` sizes, in `website/assets/css/30-components.css` | `TestTheEvidenceCardsAreOneSet` |
 | Pages that compare Ze with other implementations say near the top that AI generated the comparison, apologise for inaccuracies, and link to the Ze issue tracker for corrections. The project welcomes reports and corrects confirmed errors. Thomas requested this on 2026-12-03. | Compare landing page and detail pages | `website/compare/` and the technical notes in `docs/comparison.md` | `TestComparisonPagesExplainAIGeneratedClaims` |
+| A comparison speaks of benefits, never of winning or losing | The comparison pages and their pictures | `website/assets/js/comparison-picture.js` and `internal/le/site/comparisonpages.go` | `TestComparisonsNameNoWinner` |
+| Thomas, 2026-12-26 “vyos is only a configuration engine for other unix services so it does not implement the protocol”, unlike freeRtr, “which like ze implement everything”. Say so on every page that compares them. “so bgp is frr ... etc”: name the software behind each VyOS feature | The Network OS comparison | `model` and `with` in `data/comparisons/nos.json`, shown by `models` and `software` in `internal/le/site/comparisonpages.go` | `TestEveryComparedNetworkOSSaysHowItWorks` |
+| The picture of a comparison is drawn from the comparison's JSON file, the one a reader can download. No finding is written a second time in a script or a page | The comparison pages | `comparison-picture.js` reads the JSON link of the page, which `comparisonChrome.review` writes | `TestComparisonSectionsFollowTheirDeclaration`, `TestComparisonTablesHaveOnePage` |
+| A comparison is exhaustive and fair: every product has an answer in every row, with a source or an explanation. When the evidence leaves a doubt, Ze takes the lower answer | `website/data/comparisons/` | `tableRows` and `reviewState` in `internal/le/site/comparison.go` refuse a missing or unexplained answer. The lower answer for Ze is a judgment the reviewer of the data makes | `TestComparisonRefusesAnUnexplainedCell`, `TestComparisonRefusesIncompleteInputs` |
+| A comparison is an entry page and one page for each section, linked sideways. Thomas, 2026-12 (dictated): "we don't have one page but multiple page and break down that single page in sections which are not as big, which is easier for reading. And make sure that they are all linked from each other" | The comparison pages. OSPF and IS-IS is one page until its data is ready | `comparePages` in `internal/le/site/docsmanifest.go` and `internal/le/site/comparisonpages.go` | `TestComparisonSectionsFollowTheirDeclaration`, `TestPublishedComparisonPages`, `TestOldComparisonAnchorsReachTheirPage` |
 | Switching tabs in the homepage router lab guide ("BGP session" and sibling tabs) or management walkthrough must never change panel height or make the page jump | Homepage tabbed panels | Grid-stacked `#hero-lab-explanation [role="tabpanel"]` and visibility-hidden `.product-screen[aria-hidden="true"]` subgrid rules in `website/assets/css/30-components.css` | `TestHomepageRouterLabStartsOnClick` |
 | AI-assisted contributions are welcome, and recent, capable models are recommended. The preference is optional, and every contribution follows the same specification, testing, documentation and independent review requirements. Thomas approved the wording on 2026-11-15. `CONTRIBUTING.md` owns the exact wording and current model examples; website contribution pages link that policy and keep the examples there | Contribution policy and both website contribution pages | `CONTRIBUTING.md`, `website/contribute/contribute.md`, `website/contribute/guide.md` | `TestContributionAIPolicyPreservesOwnerApproval`, `TestContributionPagesPointToCanonicalAIPolicy` |
 | An idle countdown panel explains how to read the figures. Hovering, focusing or selecting a cell shows its details in that reserved space. Include implemented capabilities, known limits, indexed feature/test/interop coverage from `features/*.md`, remaining release spec bucket counts (never spec titles), and links to `/reference/feature-status/` and `#terminology`. On desktop, `.release-stats` is capped so the eyebrow "Specs to the first release · counting down" stays on one line without wrapping at "down". Thomas, 2026-12-17: asked for an overlay showing concrete implemented features so readers can decide if Ze does what they need, and to fix "down" wrapping. | Homepage countdown to the first release | `collectReleaseFeatures` in `internal/le/site/home_release.go`, `releaseViewCells` in `internal/le/site/home_release_view.go`, `initReleaseCellOverlays` in `website/assets/js/site.js`, `.release-cell-popover` and `.release-stats` in `website/assets/css/30-components.css` | `TestReleaseCellsCarryOverlayDataThroughHistoryMarkers`, `TestReleaseEyebrowDoesNotWrapAtDesktopWidth`, `TestReleaseCellOverlayOpensOnInteraction` |
@@ -1639,7 +1729,7 @@ build trims `changes/fragments/` from the artifact it deploys.
    review leaves website work pending.
 3. **Check Compare for drift.** Did the week close a gap or change a
    finding? Update the affected record in `data/comparisons/` and the
-   explanation in `compare/`. Check the technical notes in
+   explanation in `compare/` ("Comparison pages"). Check the technical notes in
    `../docs/comparison.md` and update their `Last updated:` date if they
    change. The landing page in `compare/comparison.md` links the downloads.
 4. **Check Labs for drift.** Did the week add new interop/QEMU evidence

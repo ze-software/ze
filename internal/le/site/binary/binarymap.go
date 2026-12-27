@@ -3,7 +3,7 @@
 // Related: actions.go -- `le site binary update`, the one writer of the file
 //
 // binarymap.go measures how much compiled code each source file put into one
-// Ze binary. Every function's size comes from the binary's own line table
+// binary, Ze or le. Every function's size comes from the binary's own line table
 // (.gopclntab), which also names the file the function was written in, so the
 // measurement needs no symbol table and no source tree.
 package sitebinary
@@ -20,19 +20,61 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 )
 
-// DataFile is the committed file's name under website/data/, and Path its
-// place in the checkout. The homepage's binary map draws it.
+// DataFile and LeDataFile are the committed files' names under website/data/.
+// The homepage draws the first as the map of Ze and the second as the map of le.
 const (
-	DataFile = "binary-map.json"
-	Path     = "website/data/" + DataFile
+	DataFile   = "binary-map.json"
+	LeDataFile = "le-map.json"
 )
 
+const dataDirectory = "website/data/"
+
+// program is one binary the site draws: its name on the page, the committed map
+// and the file that names the map's areas.
+type program struct{ name, data, areas string }
+
+var (
+	zeProgram = program{name: "Ze", data: DataFile, areas: "binary-areas.json"}
+	leProgram = program{name: "le", data: LeDataFile, areas: "le-areas.json"}
+)
+
+// leTag is the build tag that puts le's commands into the program. A le built
+// without leZoneTag also links every tool that inspects compiled Ze, and Ze with
+// them, which is not the le that `./le` runs.
+const (
+	leTag     = "ze_le"
+	leZoneTag = "zone_scoped"
+)
+
+// programOf answers which of the two programs a build record describes. Both are
+// built from cmd/ze, so only the build tags tell them apart. It refuses a le
+// that is not the everyday one.
+func programOf(info *debug.BuildInfo) (program, error) {
+	var tags []string
+	for _, setting := range info.Settings {
+		if setting.Key == "-tags" {
+			tags = strings.Split(setting.Value, ",")
+		}
+	}
+	if !slices.Contains(tags, leTag) {
+		return zeProgram, nil
+	}
+	if !slices.Contains(tags, leZoneTag) {
+		return program{}, fmt.Errorf("the binary is le built without the tag %s, so it holds all of Ze and is not the le that ./le runs; build it with -tags %s,%s and the tags of feature-gates.txt", leZoneTag, leTag, leZoneTag)
+	}
+	if slices.ContainsFunc(tags, func(tag string) bool { return strings.HasPrefix(tag, "zone_") && tag != leZoneTag }) {
+		return program{}, fmt.Errorf("the binary is le built for one named zone, not the le that ./le runs; build it with no zone tag but %s", leZoneTag)
+	}
+	return leProgram, nil
+}
+
 // updateCommand is the command every refusal names.
-const updateCommand = "./le site binary update binary <linux-ze-binary>"
+const updateCommand = "./le site binary update binary <linux-binary>"
 
 // generatedFile stands in the map for code no source file holds: the wrappers,
 // equality functions and method values the compiler writes for a package.
@@ -46,7 +88,7 @@ const runtimePackage = "runtime"
 // its import path.
 const mainPackage = "main"
 
-// File is website/data/binary-map.json: which binary was measured, and its
+// File is one committed map: which binary was measured, and its
 // compiled code as a tree.
 type File struct {
 	Arch string `json:"arch"`
@@ -137,13 +179,18 @@ func (n *Node) order() {
 // module's path.
 var moduleVersion = regexp.MustCompile(`@[^/]*`)
 
-// Measure answers the map of one Linux Ze binary.
-func Measure(binary string, areas *Areas) (File, error) {
+// buildRecord reads what the Go linker recorded in one binary.
+func buildRecord(binary string) (*debug.BuildInfo, error) {
 	info, err := buildinfo.ReadFile(binary)
 	if err != nil {
-		return File{}, fmt.Errorf("read the build record of %s: %w; name a Linux ze binary", binary, err)
+		return nil, fmt.Errorf("read the build record of %s: %w; name a Linux ze or le binary", binary, err)
 	}
-	file := File{Libraries: areas.Libraries.Name, Tree: &Node{Name: "Ze"}}
+	return info, nil
+}
+
+// measure answers the map of one Linux binary, whose build record is info.
+func measure(binary string, info *debug.BuildInfo, of program, areas *Areas) (File, error) {
+	file := File{Libraries: areas.Libraries.Name, Tree: &Node{Name: of.name}}
 	for _, setting := range info.Settings {
 		switch setting.Key {
 		case "GOARCH":
@@ -157,10 +204,10 @@ func Measure(binary string, areas *Areas) (File, error) {
 		}
 	}
 	if file.OS != "linux" {
-		return File{}, fmt.Errorf("%s is built for %q, and the map describes the Linux binary Ze ships; name a Linux ze binary", binary, file.OS)
+		return File{}, fmt.Errorf("%s is built for %q, and the maps describe Linux binaries; name one built for Linux", binary, file.OS)
 	}
 	if file.Revision == "" {
-		return File{}, fmt.Errorf("%s records no commit, so nobody could tell which Ze the map describes; build it from a git checkout", binary)
+		return File{}, fmt.Errorf("%s records no commit, so nobody could tell which commit the map describes; build it from a git checkout", binary)
 	}
 	table, err := lineTable(binary)
 	if err != nil {
@@ -182,7 +229,7 @@ func Measure(binary string, areas *Areas) (File, error) {
 			file.Tree.add(place, octets)
 		}
 	}
-	// The areas and their parts keep the names binary-areas.json gives them.
+	// The areas and their parts keep the names the areas file gives them.
 	for _, area := range file.Tree.Parts {
 		for _, part := range area.Parts {
 			for _, inside := range part.Parts {
@@ -273,35 +320,36 @@ func packageOf(name string, packages map[string]bool) string {
 	return runtimePackage
 }
 
-// Read answers the committed map under one website source directory, and
-// refuses one that would draw nothing.
-func Read(website string) (File, error) {
-	content, err := os.ReadFile(filepath.Join(website, "data", DataFile)) //nolint:gosec // a site build reads the checkout it was pointed at
+// Read answers one committed map, DataFile or LeDataFile, under one website
+// source directory, and refuses one that would draw nothing.
+func Read(website, name string) (File, error) {
+	place := dataDirectory + name
+	content, err := os.ReadFile(filepath.Join(website, "data", name)) //nolint:gosec // a site build reads the checkout it was pointed at
 	if err != nil {
-		return File{}, fmt.Errorf("read %s: %w; run `%s` and commit the file it writes", Path, err, updateCommand)
+		return File{}, fmt.Errorf("read %s: %w; run `%s` and commit the file it writes", place, err, updateCommand)
 	}
 	var file File
 	if err := json.Unmarshal(content, &file); err != nil {
-		return File{}, fmt.Errorf("read %s: %w; run `%s` to rewrite it", Path, err, updateCommand)
+		return File{}, fmt.Errorf("read %s: %w; run `%s` to rewrite it", place, err, updateCommand)
 	}
 	if file.Tree == nil {
-		return File{}, fmt.Errorf("%s holds no map; run `%s` to rewrite it", Path, updateCommand)
+		return File{}, fmt.Errorf("%s holds no map; run `%s` to rewrite it", place, updateCommand)
 	}
 	if file.Tree.Total() == 0 {
-		return File{}, fmt.Errorf("%s holds no compiled code; run `%s` to rewrite it", Path, updateCommand)
+		return File{}, fmt.Errorf("%s holds no compiled code; run `%s` to rewrite it", place, updateCommand)
 	}
 	return file, nil
 }
 
 // write replaces the committed map in one step, so a build that reads it
 // meanwhile sees the old file or the new one, never half of one.
-func write(website string, file *File) error {
+func write(website, name string, file *File) error {
 	content, err := json.Marshal(file)
 	if err != nil {
 		return err
 	}
 	directory := filepath.Join(website, "data")
-	staged, err := os.CreateTemp(directory, "."+DataFile+"-*")
+	staged, err := os.CreateTemp(directory, "."+name+"-*")
 	if err != nil {
 		return err
 	}
@@ -310,5 +358,5 @@ func write(website string, file *File) error {
 	if err := errors.Join(err, staged.Chmod(0o644), staged.Close()); err != nil {
 		return err
 	}
-	return os.Rename(staged.Name(), filepath.Join(directory, DataFile))
+	return os.Rename(staged.Name(), filepath.Join(directory, name))
 }

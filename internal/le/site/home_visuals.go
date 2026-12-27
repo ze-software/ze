@@ -16,8 +16,12 @@ import (
 // homeVisualsScript draws both, and is published with every other script.
 const homeVisualsScript = "home-visuals.js"
 
-// homeBinaryMapFile is the committed binary map, staged unchanged.
-const homeBinaryMapFile = "data/" + sitebinary.DataFile
+// homeBinaryMapFile and homeLeMapFile are the committed maps of the Ze binary
+// and of le, staged unchanged.
+const (
+	homeBinaryMapFile = "data/" + sitebinary.DataFile
+	homeLeMapFile     = "data/" + sitebinary.LeDataFile
+)
 
 // homeRFCSquaresFile holds, in one small file, the counts the squares draw. The
 // page would otherwise fetch data/rfc/ file by file, one request per RFC.
@@ -36,10 +40,10 @@ type homeRFCCounted struct {
 	Counts []int  `json:"counts"`
 }
 
-// homeBinarySize answers the size of the compiled code the binary map draws,
-// in whole decimal megabytes.
-func homeBinarySize(source string) (string, error) {
-	file, err := sitebinary.Read(source)
+// homeBinarySize answers the size of the compiled code one binary map
+// draws, in whole decimal megabytes.
+func homeBinarySize(source, name string) (string, error) {
+	file, err := sitebinary.Read(source, name)
 	if err != nil {
 		return "", err
 	}

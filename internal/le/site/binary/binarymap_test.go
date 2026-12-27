@@ -3,6 +3,7 @@ package sitebinary
 import (
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func websiteWith(t *testing.T, areas string) string {
 // VALIDATES: each source file lands under one named area, the longest path
 // wins whatever the entry order, and test code stays out of the map.
 func TestPlaceNamesTheAreaOfEachFile(t *testing.T) {
-	areas, err := readAreas(websiteWith(t, testAreas))
+	areas, err := readAreas(websiteWith(t, testAreas), zeProgram)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,16 +77,18 @@ func TestReadAreasRefusesAnUnusableFile(t *testing.T) {
 		if !strings.Contains(testAreas, change[0]) {
 			t.Fatalf("%s: the fixture does not hold %s", name, change[0])
 		}
-		if _, err := readAreas(websiteWith(t, strings.Replace(testAreas, change[0], change[1], 1))); err == nil {
+		if _, err := readAreas(websiteWith(t, strings.Replace(testAreas, change[0], change[1], 1)), zeProgram); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 }
 
-// VALIDATES: the committed areas file is one the command accepts.
+// VALIDATES: the committed areas files are ones the command accepts.
 func TestTheCommittedAreasAreUsable(t *testing.T) {
-	if _, err := readAreas(filepath.Join("..", "..", "..", "..", "website")); err != nil {
-		t.Fatal(err)
+	for _, of := range []program{zeProgram, leProgram} {
+		if _, err := readAreas(filepath.Join("..", "..", "..", "..", "website"), of); err != nil {
+			t.Fatalf("%s: %v", of.name, err)
+		}
 	}
 }
 
@@ -124,15 +127,31 @@ func TestTheMapKeepsEverySizeThroughTheFile(t *testing.T) {
 		t.Errorf("the box is %q holding %v", inside.Name, names)
 	}
 	website := websiteWith(t, testAreas)
-	if err := write(website, &File{OS: "linux", Tree: inside}); err != nil {
+	if err := write(website, LeDataFile, &File{OS: "linux", Tree: inside}); err != nil {
 		t.Fatal(err)
 	}
-	file, err := Read(website)
+	file, err := Read(website, LeDataFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if file.Tree.Total() != 45 || file.Tree.Files() != 2 {
 		t.Errorf("the file holds %d octets in %d files, want 45 in 2", file.Tree.Total(), file.Tree.Files())
+	}
+}
+
+// VALIDATES: the build tags alone tell le from Ze, and a le that links all of Ze
+// or one named zone is refused.
+func TestProgramOfReadsTheBuildTags(t *testing.T) {
+	for tags, want := range map[string]program{"ze_core,ze_bgp": zeProgram, "ze_le,zone_scoped,ze_bgp": leProgram, "ze_legacy": zeProgram,
+		"ze_le,ze_bgp": {}, "ze_le,zone_scoped,zone_ze": {}} {
+		info := debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "-tags", Value: tags}}}
+		got, err := programOf(&info)
+		if got != want {
+			t.Errorf("tags %q describe %q, want %q", tags, got.name, want.name)
+		}
+		if refused := err != nil; refused != (want == program{}) {
+			t.Errorf("tags %q answered the error %v", tags, err)
+		}
 	}
 }
 

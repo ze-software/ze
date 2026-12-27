@@ -31,6 +31,13 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 	stageHomeRecordings(t, paths)
 	terminal := stageTerminalAssets(t, paths)
 	renderBrowserProducer(t, paths, "home")
+	// The pictures' files, which only a full build stages. A picture without its
+	// file folds away, which moves the page the layout checks below hold still.
+	for _, name := range []string{"binary-map.json", "le-map.json"} {
+		copyBrowserInput(t, filepath.Join(paths.Source, "data", name), filepath.Join(paths.Output, "data", name))
+	}
+	copyBrowserInput(t, filepath.Join(recordedBrowserSite(paths.Repository), "data", "rfc-squares.json"),
+		filepath.Join(paths.Output, "data", "rfc-squares.json"))
 	nightly := newNightlyOrigin(t)
 	pointHomepageAtNightly(t, paths, nightly.base())
 	// The sizes give the summary the layout checks below hold on one line.
@@ -212,17 +219,21 @@ func TestHomepageRouterLabStartsOnClick(t *testing.T) {
 			if _, err := chromedp.Run(ctx, chromedp.Click(chromedp.CSS(`[data-product-target="`+panelID+`"]`))); err != nil {
 				t.Fatal(err)
 			}
-			stable, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+			moved, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
 				const base = `+showcaseBaseline+`;
 				const showcase = document.querySelector('.why-demo .showcase').getBoundingClientRect();
 				const tabs = document.querySelector('.why-demo .screen-tabs').getBoundingClientRect();
-				return Math.abs(showcase.height - base.showcaseHeight) < 1 &&
-					Math.abs((tabs.top + window.scrollY) - base.tabsTop) < 1 &&
-					Math.abs(document.documentElement.scrollHeight - base.scrollHeight) < 1 &&
-					Math.abs(window.scrollY - base.scrollY) < 1;
+				const now = {
+					showcaseHeight: showcase.height,
+					tabsTop: tabs.top + window.scrollY,
+					scrollHeight: document.documentElement.scrollHeight,
+					scrollY: window.scrollY,
+				};
+				return Object.keys(now).filter(key => !(Math.abs(now[key] - base[key]) < 1))
+					.map(key => key + ' from ' + base[key] + ' to ' + now[key]).join(', ');
 			})()`))
-			if err != nil || !stable {
-				t.Fatalf("showcase tab %s shifted layout at width %d: stable=%v, err=%v", panelID, width, stable, err)
+			if err != nil || moved != "" {
+				t.Fatalf("showcase tab %s shifted layout at width %d: moved %q, err=%v", panelID, width, moved, err)
 			}
 		}
 		for _, recording := range []struct{ panel, introduction, explanation string }{

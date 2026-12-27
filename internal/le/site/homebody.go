@@ -707,26 +707,29 @@ const homeTemplate = `        <div class="site-home">
                                             <a href="blog/a-year-of-building-ze-with-ai/"><svg class="point-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>A year of building Ze with AI</a>
                                         </div>
                                     </div>
-                                    <a class="anniversary-mascot" href="zeledon/" aria-label="Meet Zeledon, the Ze mascot, wearing a birthday hat">
-                                        <img class="hero-mascot" src="assets/zeledon.svg" alt="" width="400" height="358" />
-                                        <svg viewBox="0 0 320 224" fill="none" aria-hidden="true">
-                                            <g stroke="currentColor">
-                                                <circle cx="160" cy="112" r="104" opacity=".28" stroke-dasharray="2 7"/>
-                                                <circle cx="160" cy="112" r="88" opacity=".2"/>
-                                                <path d="M28 72l-8-9m84-36-4-12m121 2 6-11m61 88 16-5M48 172l-14 7m212 12 8 10" stroke-width="6"/>
-                                            </g>
-                                            <g fill="var(--mint)">
-                                                <path d="M61 26q2 23 23 25-21 2-23 25-2-23-24-25 22-2 24-25M267 113q2 28 29 30-27 2-29 30-2-28-30-30 28-2 30-30M99 174q1 14 15 15-14 1-15 15-1-14-15-15 14-1 15-15"/>
-                                                <circle cx="274" cy="44" r="5"/><circle cx="41" cy="126" r="4"/><circle cx="195" cy="211" r="4"/>
-                                            </g>
-                                            <!-- The album-birthday hat follows the bird's 48% width and rotation. -->
-                                            <g transform="rotate(-5 160 112) translate(160 112) scale(.384) translate(-268 -244)" stroke-linejoin="round" stroke="#12233a" stroke-width="6">
-                                                <path d="M246 151 237 18 347 88Q308 124 246 151Z" fill="#ffb342"/>
-                                                <path d="M243 64 274 45 292 56 245 85zm3 43 68-37 17 11-83 47z" fill="#008777" stroke="none"/>
-                                                <circle cx="237" cy="18" r="12" fill="#ff769c" stroke-width="4"/>
-                                            </g>
-                                        </svg>
-                                    </a>
+                                    <div class="year-ring">
+                                        {year_ring}
+                                        <a class="anniversary-mascot" href="zeledon/" aria-label="Meet Zeledon, the Ze mascot, wearing a birthday hat">
+                                            <img class="hero-mascot" src="assets/zeledon.svg" alt="" width="400" height="358" />
+                                            <svg viewBox="0 0 320 224" fill="none" aria-hidden="true">
+                                                <g stroke="currentColor">
+                                                    <circle cx="160" cy="112" r="104" opacity=".28" stroke-dasharray="2 7"/>
+                                                    <circle cx="160" cy="112" r="88" opacity=".2"/>
+                                                    <path d="M28 72l-8-9m84-36-4-12m121 2 6-11m61 88 16-5M48 172l-14 7m212 12 8 10" stroke-width="6"/>
+                                                </g>
+                                                <g fill="var(--mint)">
+                                                    <path d="M61 26q2 23 23 25-21 2-23 25-2-23-24-25 22-2 24-25M267 113q2 28 29 30-27 2-29 30-2-28-30-30 28-2 30-30M99 174q1 14 15 15-14 1-15 15-1-14-15-15 14-1 15-15"/>
+                                                    <circle cx="274" cy="44" r="5"/><circle cx="41" cy="126" r="4"/><circle cx="195" cy="211" r="4"/>
+                                                </g>
+                                                <!-- The album-birthday hat follows the bird's 48% width and rotation. -->
+                                                <g transform="rotate(-5 160 112) translate(160 112) scale(.384) translate(-268 -244)" stroke-linejoin="round" stroke="#12233a" stroke-width="6">
+                                                    <path d="M246 151 237 18 347 88Q308 124 246 151Z" fill="#ffb342"/>
+                                                    <path d="M243 64 274 45 292 56 245 85zm3 43 68-37 17 11-83 47z" fill="#008777" stroke="none"/>
+                                                    <circle cx="237" cy="18" r="12" fill="#ff769c" stroke-width="4"/>
+                                                </g>
+                                            </svg>
+                                        </a>
+                                    </div>
                                 </div>
                                 <h3 id="figures-title">Ze by the numbers.</h3>
                                 <div class="hero-project-metrics" aria-label="Project size and scope">
@@ -907,10 +910,16 @@ Keep the logs if a check fails.</code></pre>
                     <h2 id="inside-ze-title">Inside Ze</h2>
                     <p>Ze is one program. This map shows how much of it each part takes, down to a single source file.</p>
                 </div>
-                <div class="vis-binary">
-                    <nav class="vis-path" aria-label="Position in the binary"></nav>
+                <div class="vis-binary" data-vis-file="data/binary-map.json">
+                    <nav class="vis-path" aria-label="Position in the Ze binary"></nav>
                     <div class="vis-map" role="group" aria-label="Map of the Ze binary, sized by compiled code"><canvas aria-hidden="true"></canvas></div>
                     <p class="vis-note"><span data-vis-idle>{binary_size} of compiled code. <span aria-hidden="true">Click an area to open it.</span></span><span data-vis-live hidden></span></p>
+                </div>
+                <p class="vis-lead">Ze is developed with a second program, <code>le</code>. It runs the checks, the tests and the builds, and shares some of Ze's own code. You never install it.</p>
+                <div class="vis-binary" data-vis-file="data/le-map.json">
+                    <nav class="vis-path" aria-label="Position in the le binary"></nav>
+                    <div class="vis-map" role="group" aria-label="Map of the le binary, sized by compiled code"><canvas aria-hidden="true"></canvas></div>
+                    <p class="vis-note"><span data-vis-idle>{le_size} of compiled code. <span aria-hidden="true">Click an area to open it.</span></span><span data-vis-live hidden></span></p>
                 </div>
             </section>
 

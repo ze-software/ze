@@ -59,12 +59,19 @@ func homeFixture(t *testing.T) Paths {
 	// The countdown to the first release reads its components from the source
 	// and its history from the plan tree git holds.
 	writeHomeReleaseFixture(t, root, source)
+	// The ring draws the last full year, so the history reaches further back. The
+	// commit is empty, and dated so by its author alone: the countdown reads the
+	// plan tree and never sees it.
+	releaseFixtureGit(t, root, "", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
+		"--date=2025-01-02T10:00:00Z", "-m", "Before the last year")
+	writeArtifactFile(t, source, "data/"+milestonesDataFile, `{"intro":"i","milestones":[]}`)
 	// The scenario card names its areas from the checkout's own areas file.
 	copyFixture(t, filepath.Join(repository, "website", "data", interopAreasFile),
 		filepath.Join(source, "data", interopAreasFile))
 	copyFixture(t, filepath.Join(repository, "website", "data", "topics.json"),
 		filepath.Join(source, "data", "topics.json"))
 	writeArtifactFile(t, source, homeBinaryMapFile, `{"tree":{"name":"Ze","parts":[{"name":"a.go","size":1600000}]}}`)
+	writeArtifactFile(t, source, homeLeMapFile, `{"tree":{"name":"le","parts":[{"name":"a.go","size":2700000}]}}`)
 	writeArtifactFile(t, source, blogSourceDirectory+"/reference-from-the-system.md", blogRenderingSource)
 	writeArtifactFile(t, source, blogSourceDirectory+"/older.md",
 		blogPostSource("Older article", "2026-08-04"))
@@ -546,7 +553,8 @@ func TestTheHomepageProofStripCarriesItsStatSpans(t *testing.T) {
 	for range 2 {
 		spans = append(spans, markedFact("interop.scenarios", "399"))
 	}
-	spans = append(spans, markedFact("interop.suite_count", "8"))
+	// The suite count stands alone, and the caption of the requirement squares states the total beside the proof bar.
+	spans = append(spans, markedFact("interop.suite_count", "8"), markedFact("rfc.must_kept_display", "2,966"))
 	strip := sliceBetween(t, page, `<section id="proof"`, `<div class="interop-strip"`)
 	wantCopies := make(map[string]int)
 	for _, span := range spans {

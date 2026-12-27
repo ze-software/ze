@@ -1,8 +1,7 @@
 // Design: docs/architecture/site-facts.md -- the binary map is recorded by a command and committed
 //
 // actions.go is the command surface: `le site binary update` measures one
-// built Ze binary and writes website/data/binary-map.json, the file the
-// homepage's binary map draws.
+// built binary, Ze or le, and writes the map the homepage draws of it.
 //
 // Related: binarymap.go -- the measurement and the file format.
 package sitebinary
@@ -22,12 +21,12 @@ const keywordBinary = "binary"
 
 // actions is the whole command surface.
 var actions = leaction.New(commandName,
-	leaction.Action{Verb: "update", Summary: "write the binary map of the homepage",
-		Why: "measure how much compiled code each source file put into one Linux Ze binary, and write " + Path +
-			", which the homepage draws as a map. The file records the binary's commit and whether its tree was modified, so build the binary from a clean commit before publishing the map",
+	leaction.Action{Verb: "update", Summary: "write a binary map of the homepage",
+		Why: "measure how much compiled code each source file put into one Linux binary, and write the file the homepage draws as a map: " +
+			dataDirectory + DataFile + " for ze, " + dataDirectory + LeDataFile + " for le. The build tag " + leTag + " tells which one it is. The file records the binary's commit and whether its tree was modified, so build the binary from a clean commit before publishing the map",
 		Writes: true,
-		Parameters: []leaction.Parameter{{Keyword: keywordBinary, Kind: leaction.KindPath, Help: "the Linux ze binary to measure",
-			Value: "ze-binary", Requirement: leaction.Required}},
+		Parameters: []leaction.Parameter{{Keyword: keywordBinary, Kind: leaction.KindPath, Help: "the Linux ze or le binary to measure",
+			Value: "linux-binary", Requirement: leaction.Required}},
 		AnswerArgs: runUpdate},
 )
 
@@ -53,7 +52,7 @@ type written struct {
 
 // notUpdated is the error of every update that wrote nothing.
 func notUpdated(cause error) error {
-	return opererr.New("the binary map was not updated, and "+Path+" is unchanged", cause.Error(), updateCommand)
+	return opererr.New("no binary map was updated, and the committed files are unchanged", cause.Error(), updateCommand)
 }
 
 func runUpdate(arguments leaction.Arguments) (any, int) {
@@ -73,17 +72,25 @@ func runUpdate(arguments leaction.Arguments) (any, int) {
 // update is runUpdate with the website source named, which is what a test can
 // call against a fixture. A failure leaves the committed file as it was.
 func update(website, binary string) (written, error) {
-	areas, err := readAreas(website)
+	info, err := buildRecord(binary)
 	if err != nil {
 		return written{}, err
 	}
-	file, err := Measure(binary, areas)
+	of, err := programOf(info)
 	if err != nil {
 		return written{}, err
 	}
-	if err := write(website, &file); err != nil {
+	areas, err := readAreas(website, of)
+	if err != nil {
 		return written{}, err
 	}
-	return written{Arch: file.Arch, File: Path, Files: file.Tree.Files(), Modified: file.Modified,
+	file, err := measure(binary, info, of, areas)
+	if err != nil {
+		return written{}, err
+	}
+	if err := write(website, of.data, &file); err != nil {
+		return written{}, err
+	}
+	return written{Arch: file.Arch, File: dataDirectory + of.data, Files: file.Tree.Files(), Modified: file.Modified,
 		Octets: file.Tree.Total(), Revision: file.Revision}, nil
 }

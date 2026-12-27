@@ -27,6 +27,9 @@ type Producer struct {
 	// OnVersionChange refreshes the assets and indexes tied to public paths
 	// when a producer review first moves documentation to a version directory.
 	OnVersionChange bool
+	// OnRequest keeps this producer out of a full build. It runs only when a
+	// producer run names it, for pages under review (preview.go).
+	OnRequest bool
 	// Render writes this producer's pages under paths.Output and answers the
 	// logical route of every page it wrote. RenderProducer applies versionRoute
 	// to match writePublishedPage. A route has a leading and trailing slash,
@@ -131,6 +134,7 @@ var namedArtifacts = []string{
 	nosCSV,
 	nosJSON,
 	homeBinaryMapFile,
+	homeLeMapFile,
 	blogFeedDest,
 	catalogFile,
 	changesFeedDest,
@@ -262,6 +266,9 @@ func RenderProducer(paths Paths, name string) ([]string, error) {
 // renderInto runs one pass of producers and records the route each one wrote.
 func renderInto(byRoute map[string][]string, producers []Producer, paths Paths) error {
 	for _, producer := range producers {
+		if producer.OnRequest && !paths.producerReview {
+			continue
+		}
 		routes, err := RenderProducer(paths, producer.Name)
 		if err != nil {
 			return fmt.Errorf("site producer %s: %w", producer.Name, err)

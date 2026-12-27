@@ -1960,12 +1960,46 @@ body:has(.home-opening) { isolation: isolate; }
 .anniversary-link span:first-child { color: var(--mint); font-size: 1.4em; }
 .site-home .project-heading {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 28%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
     align-items: center;
-    gap: 1.25rem;
+    gap: 2rem;
     padding-bottom: var(--section-inset);
     border-bottom: 1px solid var(--line);
 }
+/* One line per day of the last year, around the mascot. The teal scale is the activity calendar's. */
+.year-ring {
+    --year-0: var(--line);
+    --year-1: #8fd5c4;
+    --year-2: #45b69e;
+    --year-3: #218872;
+    --year-4: #12614f;
+    --year-5: #083d32;
+    position: relative;
+}
+:root[data-theme="dark"] .year-ring {
+    --year-1: #1b5f52;
+    --year-2: #237e6c;
+    --year-3: #2ca58d;
+    --year-4: #54c9ad;
+    --year-5: #baf5dd;
+}
+.year-days { display: block; width: 100%; height: auto; }
+.year-days line { stroke: var(--year-0); stroke-width: 2.6; stroke-linecap: round; }
+.year-days .year-1 { stroke: var(--year-1); }
+.year-days .year-2 { stroke: var(--year-2); }
+.year-days .year-3 { stroke: var(--year-3); }
+.year-days .year-4 { stroke: var(--year-4); }
+.year-days .year-5 { stroke: var(--year-5); }
+.year-days line.year-on { stroke: var(--text); stroke-width: 4; }
+.year-days.year-one-month line:not(.year-in) { opacity: 0.25; }
+.year-days text { fill: var(--muted); font: 500 13px system-ui, sans-serif; text-anchor: middle; cursor: default; outline: none; }
+.year-days text.year-on { fill: var(--text); font-weight: 700; }
+.year-days text:focus-visible { text-decoration: underline; }
+.year-latest { fill: var(--blue); }
+/* The mascot stands at the ring's center, half the ring's width down. A top margin in percent is a share of the width. */
+.year-ring .anniversary-mascot { position: absolute; top: 0; left: 31%; width: 38%; margin-top: 36.7%; }
+.site-home #one-year .year-note { min-height: 4.5em; max-width: none; margin: 0.6rem 0 0; font-size: 0.95rem; line-height: 1.5; text-align: center; }
+.year-note strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .anniversary-mascot { display: grid; place-items: center; color: var(--blue); }
 .anniversary-mascot svg, .anniversary-mascot .hero-mascot { grid-area: 1 / 1; width: 100%; height: auto; }
 .anniversary-mascot .hero-mascot { width: 48%; transform: rotate(-5deg); }
@@ -1994,7 +2028,7 @@ body:has(.home-opening) { isolation: isolate; }
 .site-home .anniversary-links { gap: 0 1.5rem; }
 @media (max-width: 760px) {
     .site-home .project-heading { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
-    .anniversary-mascot { grid-row: 1; width: min(58%, 13rem); justify-self: center; }
+    .site-home #one-year .year-note { min-height: 7.5em; }
     .site-home #figures-title { text-align: left; }
 }
 .site-home .hero-project-intro { color: var(--muted); font-size: 0.82rem; line-height: 1.65; margin: 0.85rem 0 0; }
@@ -2367,6 +2401,7 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .vis-map button small { flex: none; font-size: 0.75rem; font-weight: 400; opacity: 0.8; }
 .vis-map button:focus-visible, .vis-path button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .site-home .vis-binary .vis-note, #proof.index4-evidence .vis-note { display: block; min-height: 1.5em; margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.site-home .vis-lead { max-width: 68ch; margin: 2.6rem 0 1.4rem; }
 .vis-rfc { margin: 0.4rem 0 1.1rem; }
 .vis-rfc canvas { display: block; width: 100%; cursor: pointer; }
 .vis-missing .vis-map, .vis-missing canvas { display: none; }
