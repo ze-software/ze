@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 )
@@ -96,6 +97,13 @@ func validateLiveTopic(check func() error) (err error) {
 		return errors.Join(err, requireShowcasePID(pid))
 	}
 	return requireShowcasePID(pid)
+}
+
+// namesNothingYet reports whether err is Ze's answer that a filter names
+// something it does not hold yet, such as a component that has logged nothing.
+// says is that exact answer, so any other error stays one.
+func namesNothingYet(err error, says string) bool {
+	return err != nil && strings.Contains(err.Error(), says)
 }
 
 func showcaseCLI(command string) (string, error) {

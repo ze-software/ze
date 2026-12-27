@@ -10,7 +10,8 @@ import (
 )
 
 const (
-	ospfBFDDowns = "show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total"
+	ospfBFDDownMetric = "ze_ospf_bfd_session_down_total"
+	ospfBFDDowns      = "show metrics label interface frr0 | limit name " + ospfBFDDownMetric
 	// ospfDeadInterval is how long OSPF alone trusts a silent neighbor.
 	ospfDeadInterval = 40 * time.Second
 )
@@ -135,7 +136,7 @@ func observeTopicOSPF(stage string) error {
 // answer alone means zero.
 func ospfBFDDownCount() (float64, error) {
 	count, err := networkMetric(ospfBFDDowns)
-	if err != nil && strings.Contains(err.Error(), `show metrics holds no name "ze_ospf_bfd_session_down_total"`) {
+	if err != nil && namesNothingYet(err, `show metrics holds no name "`+ospfBFDDownMetric+`"`) {
 		return 0, nil
 	}
 	return count, err
