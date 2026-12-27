@@ -8,6 +8,7 @@ package vpp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,7 +21,10 @@ import (
 
 	"go.fd.io/govpp/api"
 
+	"github.com/ze-software/ze/internal/component/host"
+	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	sysctlreg "github.com/ze-software/ze/internal/core/sysctl"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -251,6 +255,15 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 			return failure
 		}
 		lg.Info("vpp: DPDK NICs bound", "count", len(m.settings.DPDK.Interfaces))
+
+		claimedNUMA, numaErr := m.ensureNUMABalancingClaim()
+		if numaErr != nil {
+			lg.Warn("vpp: failed to claim kernel.numa_balancing=0 via sysctl",
+				"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", numaErr)
+		}
+		if claimedNUMA {
+			defer m.releaseNUMABalancingClaim()
+		}
 	}
 
 	// Register connector so dependent plugins can access it via GetActiveConnector().
@@ -496,6 +509,97 @@ func (m *VPPManager) writeStartupConf(path string) error {
 	}
 	defer func() { _ = f.Close() }()
 	return GenerateStartupConf(f, m.settings, inv)
+}
+
+const (
+	sysctlKeyNUMABalancing = "kernel.numa_balancing"
+	vppNUMABalancingFix    = "set sysctl setting kernel.numa_balancing value 0"
+)
+
+// ensureNUMABalancingClaim requests kernel.numa_balancing=0 through sysctl when
+// running managed VPP on a multi-node NUMA host whose kernel exposes the
+// procfs knob. Single-node and CONFIG_NUMA_BALANCING=n hosts stay untouched.
+func (m *VPPManager) ensureNUMABalancingClaim() (bool, error) {
+	root := vppHostRoot()
+	cpuInfo, err := (&host.Detector{Root: root}).DetectCPU()
+	if err != nil {
+		if errors.Is(err, host.ErrUnsupported) {
+			// refuse-by-default: guards VPPManager.Run -- non-Linux hosts carry no Linux NUMA topology
+			return false, nil
+		}
+		return false, err
+	}
+	if len(cpuInfo.NUMANodes) <= 1 {
+		return false, nil
+	}
+	procPath := filepath.Join(root, "proc", "sys", "kernel", "numa_balancing")
+	if _, statErr := os.Stat(procPath); statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			// refuse-by-default: guards VPPManager.Run -- CONFIG_NUMA_BALANCING=n kernels omit proc/sys/kernel/numa_balancing
+			return false, nil
+		}
+		return false, statErr
+	}
+
+	err = sysctlreg.SetDefaultNow(sysctlKeyNUMABalancing, "0", componentVPP)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, sysctlreg.ErrDefaultNowNotRegistered) {
+		return emitVPPSysctlDefault(sysctlKeyNUMABalancing, "0")
+	}
+	return false, err
+}
+
+// releaseNUMABalancingClaim withdraws VPP's sysctl default claims when VPP
+// stops or is disabled.
+func (m *VPPManager) releaseNUMABalancingClaim() {
+	err := sysctlreg.ClearSourceDefaultsNow(componentVPP)
+	if err == nil {
+		return
+	}
+	if errors.Is(err, sysctlreg.ErrDefaultNowNotRegistered) {
+		emitVPPSysctlClearSource()
+		return
+	}
+	logger().Warn("vpp: failed to release VPP sysctl defaults",
+		"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", err)
+}
+
+func emitVPPSysctlDefault(key, value string) (bool, error) {
+	eb := getEventBus()
+	if eb == nil {
+		return false, nil
+	}
+	payload, err := json.Marshal(struct {
+		Key    string `json:"key"`
+		Value  string `json:"value"`
+		Source string `json:"source"`
+	}{Key: key, Value: value, Source: componentVPP})
+	if err != nil {
+		return false, err
+	}
+	if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventDefault, string(payload)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func emitVPPSysctlClearSource() {
+	eb := getEventBus()
+	if eb == nil {
+		return
+	}
+	payload, err := json.Marshal(struct {
+		Source string `json:"source"`
+	}{Source: componentVPP})
+	if err != nil {
+		return
+	}
+	if _, err := eb.Emit(sysctlevents.Namespace, sysctlevents.EventClearSourceDefaults, string(payload)); err != nil {
+		logger().Warn("vpp: failed to emit sysctl clear-source-defaults for VPP",
+			"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", err)
+	}
 }
 
 // emitEvent emits a VPP lifecycle event on the EventBus.

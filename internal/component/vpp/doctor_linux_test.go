@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 // TestDoctorVPPHugepages verifies the four boot-reservation conditions (AC-9
@@ -151,4 +152,123 @@ func warnContains(diags []diagnostic.Diagnostic, substr string) bool {
 		}
 	}
 	return false
+}
+
+// TestVPPHugepagesPerNodeDoctor verifies multi-node per-NUMA sysfs hugepage
+// evaluation, per-node cmdline clamping (hugepages=<node>:<count>), and
+// buffers-per-numa demand checking while keeping single-node behavior intact.
+//
+// VALIDATES: AC-3, AC-4 -- multi-node vpp-hugepages doctor checks.
+// PREVENTS: silent hugepage starvation on a second NUMA node when node 0 alone
+// satisfies the global total.
+func TestVPPHugepagesPerNodeDoctor(t *testing.T) {
+	writeNodeNr := func(t *testing.T, root, nodeName, sizeDir, nr string) {
+		t.Helper()
+		dir := filepath.Join(root, "sys", "devices", "system", "node", nodeName, "hugepages", sizeDir)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "nr_hugepages"), []byte(nr), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFixture := func(t *testing.T, root, rel, content string) {
+		t.Helper()
+		full := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rootsFor := func(root string) hugepageDoctorRoots {
+		return hugepageDoctorRoots{
+			sysfs:     filepath.Join(root, "sys", "kernel", "mm", "hugepages"),
+			nodeSysfs: filepath.Join(root, "sys", "devices", "system", "node"),
+			cmdline:   filepath.Join(root, "proc", "cmdline"),
+			meminfo:   filepath.Join(root, "proc", "meminfo"),
+			cpuinfo:   filepath.Join(root, "proc", "cpuinfo"),
+		}
+	}
+
+	t.Run("sufficient per-node reservation via checkVPPHugepages is silent", func(t *testing.T) {
+		root := t.TempDir()
+		writeNodeNr(t, root, "node0", "hugepages-2048kB", "512") // 1 GiB
+		writeNodeNr(t, root, "node1", "hugepages-2048kB", "512") // 1 GiB
+		writeFixture(t, root, "proc/cmdline", "default_hugepagesz=2M hugepagesz=2M hugepages=0:512,1:512 numa_balancing=disable\n")
+
+		t.Cleanup(env.ResetCache)
+		t.Setenv(hostRootEnv, root)
+		env.ResetCache()
+
+		tree := config.NewTree()
+		vpp := tree.GetOrCreateContainer(componentVPP)
+		vpp.Set("enabled", yangTrue)
+
+		diags := checkVPPHugepages(diagnostic.DoctorCheckContext{Tree: tree})
+		if len(diags) != 0 {
+			t.Errorf("expected no diagnostics for sufficient multi-node reservation, got %+v", diags)
+		}
+	})
+
+	t.Run("per-node buffers-per-numa shortfall warns naming the node", func(t *testing.T) {
+		root := t.TempDir()
+		writeNodeNr(t, root, "node0", "hugepages-2048kB", "1024") // 2 GiB
+		writeNodeNr(t, root, "node1", "hugepages-2048kB", "64")   // 128 MiB < 256 MiB buffers-per-numa
+		p := hugepageParams{
+			pageSize: "2M", mainHeap: "1G", buffers: 128000, statseg: "512M",
+			goarch: "amd64", roots: rootsFor(root),
+		}
+		diags := evaluateVPPHugepages(p)
+		if !warnContains(diags, "node 1") {
+			t.Errorf("expected warning naming node 1 shortfall, got %+v", diags)
+		}
+		if !warnContains(diags, "buffers-per-numa") {
+			t.Errorf("expected warning naming buffers-per-numa, got %+v", diags)
+		}
+	})
+
+	t.Run("per-node cmdline clamping warns naming the node", func(t *testing.T) {
+		root := t.TempDir()
+		writeNodeNr(t, root, "node0", "hugepages-2048kB", "512")
+		writeNodeNr(t, root, "node1", "hugepages-2048kB", "256")
+		writeFixture(t, root, "proc/cmdline", "default_hugepagesz=2M hugepagesz=2M hugepages=0:512,1:512 numa_balancing=disable\n")
+		p := hugepageParams{
+			pageSize: "2M", mainHeap: "512M", buffers: 64000, statseg: "256M",
+			goarch: "amd64", roots: rootsFor(root),
+		}
+		diags := evaluateVPPHugepages(p)
+		if !warnContains(diags, "node 1") || !warnContains(diags, "clamped") {
+			t.Errorf("expected node 1 clamp warning, got %+v", diags)
+		}
+	})
+
+	t.Run("zero pages across all nodes errors", func(t *testing.T) {
+		root := t.TempDir()
+		writeNodeNr(t, root, "node0", "hugepages-2048kB", "0")
+		writeNodeNr(t, root, "node1", "hugepages-2048kB", "0")
+		p := hugepageParams{
+			pageSize: "2M", mainHeap: "1G", buffers: 128000, statseg: "512M",
+			goarch: "amd64", roots: rootsFor(root),
+		}
+		diags := evaluateVPPHugepages(p)
+		if !hasSeverity(diags, diagnostic.SeverityError) {
+			t.Errorf("expected error for 0 hugepages across all nodes, got %+v", diags)
+		}
+	})
+
+	t.Run("single-node sysfs keeps exact single-node output", func(t *testing.T) {
+		root := t.TempDir()
+		writeNodeNr(t, root, "node0", "hugepages-2048kB", "10")
+		writeFixture(t, root, "sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages", "10\n")
+		p := hugepageParams{
+			pageSize: "2M", mainHeap: "1G", buffers: 128000, statseg: "512M",
+			goarch: "amd64", roots: rootsFor(root),
+		}
+		diags := evaluateVPPHugepages(p)
+		if !warnContains(diags, "below the estimated VPP need") {
+			t.Errorf("expected exact single-node insufficiency warning, got %+v", diags)
+		}
+	})
 }

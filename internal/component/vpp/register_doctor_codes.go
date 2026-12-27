@@ -20,6 +20,14 @@ const (
 	doctorVPPHugepagesCode = "doctor-vpp-hugepages"
 
 	doctorVPPInterfaceInUseCode = "doctor-vpp-interface-in-use"
+
+	doctorVPPNUMAAlignmentCode = "doctor-vpp-numa-alignment"
+
+	doctorVPPSMTSiblingsCode = "doctor-vpp-smt-siblings"
+
+	doctorVPPDPDKQueuesUnreadableCode = "doctor-vpp-dpdk-queues-unreadable"
+
+	doctorVPPDPDKQueuesSkippedCode = "doctor-vpp-dpdk-queues-skipped"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -65,6 +73,32 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "VPP interface role conflict",
 		Description: "An interface or VLAN sub-interface is configured in incompatible VPP dataplane roles at the same time (for example, a bridge or bond member or SPAN mirror destination paired with a VPP forwarding feature or LCP host pair). Remove one of the conflicting references and re-validate with ze config validate.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPInterfaceInUseCode},
+	},
+	{
+		Code:        doctorVPPNUMAAlignmentCode,
+		Title:       "VPP DPDK NIC and workers span NUMA nodes or NUMA balancing is active",
+		Description: "A configured DPDK PCI device sits on a NUMA node that hosts no VPP worker core, VPP workers span other NUMA nodes than the NIC, or Linux automatic NUMA balancing (kernel.numa_balancing) is enabled on a multi-node VPP host. Cross-NUMA polling adds interconnect latency and automatic NUMA balancing migrates VPP hugepage-backed memory across nodes. Pin VPP workers on the NIC's NUMA node with set vpp cpu worker-cores or set vpp cpu workers alongside isolcpus, and disable automatic NUMA balancing via set sysctl setting kernel.numa_balancing value 0 or numa_balancing=disable on the boot cmdline.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPNUMAAlignmentCode},
+	},
+	{
+		Code:        doctorVPPSMTSiblingsCode,
+		Title:       "VPP worker core shares an SMT physical core with an unisolated sibling",
+		Description: "A VPP worker busy-polls on a logical CPU whose SMT sibling hardware thread is neither another VPP worker nor isolated by the kernel. Linux scheduler tasks on the sibling share execution units and L1/L2 caches with the VPP worker. Isolate the SMT sibling with isolcpus on the boot cmdline (or image.isolated-cpus on an appliance), or assign it as a VPP worker via set vpp cpu worker-cores or set vpp cpu workers.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPSMTSiblingsCode},
+	},
+	{
+		Code:        doctorVPPDPDKQueuesUnreadableCode,
+		Title:       "VPP DPDK NIC channel limits could not be read",
+		Description: "A configured DPDK PCI device has explicit rx-queues or tx-queues while still on its kernel driver (or unbound), and Ze could not read ETHTOOL_GCHANNELS to verify the queue count.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPDPDKQueuesUnreadableCode},
+		HostVerdict: true,
+	},
+	{
+		Code:        doctorVPPDPDKQueuesSkippedCode,
+		Title:       "VPP startup skipped over-maximum DPDK queue directive",
+		Description: "At VPP startup, a configured rx-queues or tx-queues count exceeded the kernel driver's ETHTOOL_GCHANNELS maximum, so Ze omitted that directive from startup.conf instead of blocking boot.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPDPDKQueuesSkippedCode},
+		HostVerdict: true,
 	},
 }
 

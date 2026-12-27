@@ -190,6 +190,18 @@ pure function of the config in `kernelargs.go`, and each answers nil when its
 field is unset, which leaves the cmdline unchanged. `resolveBuildParentDir`
 concatenates them at the one seam and hands the result to `instance.Prepare`.
 
+`image.hugepages` accepts either scalar `size` (emitting `default_hugepagesz`,
+`hugepagesz`, and `hugepages=<N>`) or per-node `nodes` (mutually exclusive
+with `size`). Each `nodes` entry maps a non-negative base-10 node ID to a
+positive page-aligned byte size, with the sum across all nodes bounded safely
+against `min(512 GiB, 50% image.memory)`. When `nodes` is non-empty,
+`hugepageKernelArgs` emits `default_hugepagesz=<sz>`, `hugepagesz=<sz>`,
+numerically sorted `hugepages=<node>:<count>,...`, and
+`numa_balancing=disable`; when `nodes` is empty, the scalar tokens stay
+byte-identical.
+<!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs -->
+<!-- source: internal/appliance/config.go -- Hugepages.nodePageCounts, validateImageMemory -->
+
 `image.crash-dump.reserve` renders two tokens, and both are required:
 `reserve_mem=<N>M:4096:zecrash` carves a named region and
 `ramoops.mem_name=zecrash` binds the kernel's pstore backend to it. The region

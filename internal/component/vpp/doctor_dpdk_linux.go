@@ -36,6 +36,8 @@ var (
 	}
 )
 
+const dependencySysfs = "sysfs"
+
 // vppDPDKDoctorCheck is the registration register_linux.go installs.
 //
 // Order 2220 reproduces the sequence the doctor runner printed before the check
@@ -48,7 +50,7 @@ func vppDPDKDoctorCheck() diagnostic.DoctorCheck {
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        2220,
 		Component:    componentVPP,
-		Dependencies: []string{dependencyKernel, "sysfs"},
+		Dependencies: []string{dependencyKernel, dependencySysfs},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{doctorVPPDPDKCode},
 		Check:        checkVPPDPDK,

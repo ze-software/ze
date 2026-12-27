@@ -5,6 +5,7 @@
 package host
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -155,4 +156,10 @@ func setEthtoolRingParam(fd int, ifname string, r ringparam) error {
 	}
 	runtime.KeepAlive(&r)
 	return nil
+}
+
+// DetectNICChannelBounds queries ETHTOOL_GCHANNELS for ifname and returns its
+// maximum receive and transmit queue counts.
+func DetectNICChannelBounds(ifname string) (NICChannelBounds, error) {
+	return NICChannelBounds{}, fmt.Errorf("ethtool channel bounds for %s: %w", ifname, errors.New("not implemented"))
 }

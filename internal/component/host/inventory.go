@@ -194,25 +194,32 @@ func (t NICTransport) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + t.String() + `"`), nil
 }
 
+// NUMANodeInfo describes one NUMA node and the logical CPU IDs it owns.
+type NUMANodeInfo struct {
+	ID   int   `json:"id"`
+	CPUs []int `json:"cpus,omitempty"`
+}
+
 // CPUInfo describes the CPU package(s) and individual cores.
 type CPUInfo struct {
-	Vendor            CPUVendor     `json:"vendor"`
-	ModelName         string        `json:"model-name,omitempty"`
-	Family            int           `json:"family,omitempty"`
-	Model             int           `json:"model,omitempty"`
-	Stepping          int           `json:"stepping,omitempty"`
-	Microcode         string        `json:"microcode,omitempty"`
-	LogicalCPUs       int           `json:"logical-cpus"`
-	PhysicalCores     int           `json:"physical-cores,omitempty"`
-	ThreadsPerCore    int           `json:"threads-per-core,omitempty"`
-	Hybrid            bool          `json:"hybrid"`
-	ScalingDriver     ScalingDriver `json:"scaling-driver"`
-	HWPAvailable      bool          `json:"hwp-available"`
-	BaseFreqMHz       int           `json:"base-freq-mhz,omitempty"`
-	MaxFreqMHz        int           `json:"max-freq-mhz,omitempty"`
-	CurrentFreqAvgMHz int           `json:"current-freq-mhz-avg,omitempty"`
-	Cores             []CoreInfo    `json:"cores,omitempty"`
-	Flags             []string      `json:"flags,omitempty"`
+	Vendor            CPUVendor      `json:"vendor"`
+	ModelName         string         `json:"model-name,omitempty"`
+	Family            int            `json:"family,omitempty"`
+	Model             int            `json:"model,omitempty"`
+	Stepping          int            `json:"stepping,omitempty"`
+	Microcode         string         `json:"microcode,omitempty"`
+	LogicalCPUs       int            `json:"logical-cpus"`
+	PhysicalCores     int            `json:"physical-cores,omitempty"`
+	ThreadsPerCore    int            `json:"threads-per-core,omitempty"`
+	Hybrid            bool           `json:"hybrid"`
+	ScalingDriver     ScalingDriver  `json:"scaling-driver"`
+	HWPAvailable      bool           `json:"hwp-available"`
+	BaseFreqMHz       int            `json:"base-freq-mhz,omitempty"`
+	MaxFreqMHz        int            `json:"max-freq-mhz,omitempty"`
+	CurrentFreqAvgMHz int            `json:"current-freq-mhz-avg,omitempty"`
+	NUMANodes         []NUMANodeInfo `json:"numa-nodes,omitempty"`
+	Cores             []CoreInfo     `json:"cores,omitempty"`
+	Flags             []string       `json:"flags,omitempty"`
 }
 
 // CoreInfo describes one logical CPU (one entry per `processor` in
@@ -221,11 +228,20 @@ type CoreInfo struct {
 	CPU                  int      `json:"cpu"`
 	CoreID               int      `json:"core-id"`
 	PhysicalPackage      int      `json:"physical-package-id"`
+	NUMANode             *int     `json:"numa-node,omitempty"`
+	SMTSiblings          []int    `json:"smt-siblings,omitempty"`
 	Role                 CoreRole `json:"role"`
 	Capacity             int      `json:"capacity,omitempty"`
 	CurrentFreqMHz       int      `json:"current-freq-mhz,omitempty"`
 	CoreThrottleCount    uint64   `json:"core-throttle-count"`
 	PackageThrottleCount uint64   `json:"package-throttle-count"`
+}
+
+// NICChannelBounds describes the maximum receive and transmit queue counts
+// reported by ETHTOOL_GCHANNELS for a network interface.
+type NICChannelBounds struct {
+	MaxRx int `json:"max-rx,omitempty"`
+	MaxTx int `json:"max-tx,omitempty"`
 }
 
 // NICInfo describes one physical network interface.
@@ -236,6 +252,7 @@ type NICInfo struct {
 	Transport       NICTransport `json:"transport"`
 	PCIVendor       string       `json:"pci-vendor,omitempty"`
 	PCIDevice       string       `json:"pci-device,omitempty"`
+	NUMANode        *int         `json:"numa-node,omitempty"`
 	MAC             string       `json:"mac,omitempty"`
 	LinkSpeedMbps   int          `json:"link-speed-mbps"`
 	Duplex          string       `json:"duplex,omitempty"`

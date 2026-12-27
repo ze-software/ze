@@ -69,6 +69,85 @@ func TestKernelArgsHugepages(t *testing.T) {
 	})
 }
 
+// TestHugepageKernelArgsPerNode verifies per-NUMA-node hugepage reservation
+// emits sorted hugepages=<node>:<count> tokens and numa_balancing=disable.
+//
+// VALIDATES: AC-3 -- multi-node appliance image.hugepages.nodes kernel cmdline.
+// PREVENTS: per-node hugepages silently falling back to global hugepages= or
+// leaving automatic NUMA balancing active across VPP hugepage nodes.
+func TestHugepageKernelArgsPerNode(t *testing.T) {
+	t.Run("2mb pages sorted nodes", func(t *testing.T) {
+		got, err := hugepageKernelArgs(ImageConfig{
+			Hugepages: &Hugepages{
+				PageSize: "2mb",
+				Nodes: map[string]string{
+					"1": "1gb",
+					"0": "1gb",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("hugepageKernelArgs(per-node): %v", err)
+		}
+		want := []string{
+			"default_hugepagesz=2M",
+			"hugepagesz=2M",
+			"hugepages=0:512,1:512",
+			"numa_balancing=disable",
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("arg[%d] = %q, want %q", i, got[i], want[i])
+			}
+		}
+	})
+
+	t.Run("1gb pages numerical sort above 9", func(t *testing.T) {
+		got, err := hugepageKernelArgs(ImageConfig{
+			Hugepages: &Hugepages{
+				PageSize: "1gb",
+				Nodes: map[string]string{
+					"10": "4gb",
+					"2":  "2gb",
+					"0":  "1gb",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("hugepageKernelArgs(per-node 1gb): %v", err)
+		}
+		want := []string{
+			"default_hugepagesz=1G",
+			"hugepagesz=1G",
+			"hugepages=0:1,2:2,10:4",
+			"numa_balancing=disable",
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("arg[%d] = %q, want %q", i, got[i], want[i])
+			}
+		}
+	})
+
+	t.Run("both size and nodes rejected", func(t *testing.T) {
+		if _, err := hugepageKernelArgs(ImageConfig{
+			Hugepages: &Hugepages{
+				Size:     "1gb",
+				PageSize: "2mb",
+				Nodes:    map[string]string{"0": "1gb"},
+			},
+		}); err == nil {
+			t.Error("expected an error when both size and nodes are set")
+		}
+	})
+}
+
 // TestKernelArgsIsolatedCPUs verifies the CPU isolation tokens.
 //
 // VALIDATES: the boot half of spec-vpp-isolated-cpus -- Ze requests the

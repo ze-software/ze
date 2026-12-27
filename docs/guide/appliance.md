@@ -879,10 +879,30 @@ case-insensitive, 1024-based):
 
 `hugepages.size` is the total reservation and `page-size` is `2mb` or `1gb`; the
 page count is `size / page-size` (so `size` must be a whole multiple of
-`page-size`). The reservation is bounded to 512 GiB and, when `memory` is set, to
-50% of it. 1gb pages need CPU `pdpe1gb` support and `CONFIG_HUGETLBFS` in the
-kernel profile (both surfaced by `./bin/ze-host doctor`).
-<!-- source: internal/appliance/config.go -- ImageConfig.Hugepages, validateImageMemory -->
+`page-size`). On multi-socket systems, replace `size` with `nodes` to reserve
+per-NUMA-node hugepage pools (`size` and `nodes` are mutually exclusive):
+
+```json
+"image": {
+    "arch": "amd64",
+    "size-bytes": 2147483648,
+    "memory": "8gb",
+    "hugepages": {
+        "page-size": "2mb",
+        "nodes": { "0": "1gb", "1": "1gb" }
+    }
+}
+```
+
+Each `nodes` key is a non-negative base-10 NUMA node ID and each value is a
+positive whole multiple of `page-size`. The builder emits
+`default_hugepagesz=<sz>`, `hugepagesz=<sz>`, sorted `hugepages=<node>:<count>,...`,
+and `numa_balancing=disable` onto the kernel command line. In both modes the
+total reservation is bounded to 512 GiB and, when `memory` is set, to 50% of it.
+1gb pages need CPU `pdpe1gb` support and `CONFIG_HUGETLBFS` in the kernel profile
+(both surfaced by `./bin/ze-host doctor`).
+<!-- source: internal/appliance/config.go -- ImageConfig.Hugepages, Hugepages.nodePageCounts, validateImageMemory -->
+<!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs -->
 
 Build the full ISO through the structured appliance actions:
 

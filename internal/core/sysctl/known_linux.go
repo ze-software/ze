@@ -93,6 +93,10 @@ func init() {
 		Name: "net.ipv4.conf.all.log_martians", Type: TypeBool,
 		Description: "Log packets with impossible source addresses", Platform: PlatformLinux,
 	})
+	MustRegister(KeyDef{
+		Name: "kernel.numa_balancing", Type: TypeIntRange, Min: 0, Max: 1,
+		Description: "Automatic NUMA memory balancing (0=disabled, 1=enabled)", Platform: PlatformLinux,
+	})
 
 	// Per-interface templates.
 	MustRegister(KeyDef{

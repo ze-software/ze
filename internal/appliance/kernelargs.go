@@ -25,8 +25,9 @@ import (
 // hugepageKernelArgs returns the kernel cmdline tokens that reserve hugepages at
 // boot for the given image config, or nil when no reservation is configured.
 // Order is deterministic: default_hugepagesz, then hugepagesz, then hugepages
-// (the kernel needs the size directives before the count). The page count is
-// derived from Size / PageSize.
+// (the kernel needs the size directives before the count). When Nodes is set,
+// hugepages=<node>:<count>,... is emitted in numeric node order followed by
+// numa_balancing=disable.
 func hugepageKernelArgs(img ImageConfig) ([]string, error) {
 	if img.Hugepages == nil {
 		return nil, nil
@@ -36,6 +37,27 @@ func hugepageKernelArgs(img ImageConfig) ([]string, error) {
 		return nil, err
 	}
 	token, _ := hugepageToken(pageBytes) // guaranteed supported by pageSizeBytes
+	if len(img.Hugepages.Nodes) > 0 {
+		nodeCounts, _, err := img.Hugepages.nodePageCounts()
+		if err != nil {
+			return nil, err
+		}
+		var hp textbuf.Buffer
+		hp.Str("hugepages=")
+		for i, nc := range nodeCounts {
+			if i > 0 {
+				hp.Byte(',')
+			}
+			hp.Int(int64(nc.node)).Byte(':').Int(nc.count)
+		}
+		var tb textbuf.Buffer
+		return []string{
+			tb.Reset().Str("default_hugepagesz=").Str(token).String(),
+			tb.Reset().Str("hugepagesz=").Str(token).String(),
+			hp.String(),
+			"numa_balancing=disable",
+		}, nil
+	}
 	count, err := img.Hugepages.pageCount()
 	if err != nil {
 		return nil, err

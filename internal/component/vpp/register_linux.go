@@ -2,9 +2,11 @@
 
 // Design: docs/architecture/vpp-host-tuning.md -- linux-only VPP registrations.
 // Registers the hugepage readiness doctor check (doctor_linux.go), the CPU
-// isolation check (doctor_cpu_linux.go) and the DPDK bind check
-// (doctor_dpdk_linux.go) with the diagnostic doctor registry. Linux-tagged
-// because all three read procfs/sysfs; on other platforms nothing registers.
+// isolation check (doctor_cpu_linux.go), the NUMA alignment check
+// (doctor_numa_linux.go), the SMT sibling check (doctor_smt_linux.go), the
+// DPDK bind check (doctor_dpdk_linux.go), and the DPDK queue bounds check
+// (doctor_queue_linux.go) with the diagnostic doctor registry. Linux-tagged
+// because all read procfs/sysfs/ethtool; on other platforms nothing registers.
 
 package vpp
 
@@ -18,7 +20,10 @@ func vppLinuxDoctorChecks() []diagnostic.DoctorCheck {
 	return []diagnostic.DoctorCheck{
 		vppHugepagesDoctorCheck(),
 		vppCPUIsolationDoctorCheck(),
+		vppNUMAAlignmentDoctorCheck(),
+		vppSMTSiblingsDoctorCheck(),
 		vppDPDKDoctorCheck(),
+		vppDPDKQueuesDoctorCheck(),
 	}
 }
 

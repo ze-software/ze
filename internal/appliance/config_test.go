@@ -365,6 +365,97 @@ func TestHugepageConfigValidate(t *testing.T) {
 			modify:  func(c *applianceConfig) { c.Image.Memory = "8g" },
 			wantErr: "must end in b, kb, mb, gb, or tb",
 		},
+		{
+			name: "per-node hugepages valid",
+			modify: func(c *applianceConfig) {
+				c.Image.Memory = "8gb"
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"0": "2gb", "1": "2gb"}}
+			},
+		},
+		{
+			name: "per-node hugepages mutually exclusive with size",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{Size: "2gb", PageSize: "2mb", Nodes: map[string]string{"0": "1gb", "1": "1gb"}}
+			},
+			wantErr: "cannot set both size and nodes",
+		},
+		{
+			name: "per-node hugepages invalid page-size rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "4mb", Nodes: map[string]string{"0": "1gb"}}
+			},
+			wantErr: "must be 2mb or 1gb",
+		},
+		{
+			name: "per-node hugepages negative node id rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"-1": "1gb"}}
+			},
+			wantErr: "non-negative base-10 integer",
+		},
+		{
+			name: "per-node hugepages empty node id rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"": "1gb"}}
+			},
+			wantErr: "must not be empty",
+		},
+		{
+			name: "per-node hugepages leading zero node id rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"01": "1gb"}}
+			},
+			wantErr: "leading zeros",
+		},
+		{
+			name: "per-node hugepages zero size rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"0": "0mb"}}
+			},
+			wantErr: "at least one",
+		},
+		{
+			name: "per-node hugepages unaligned size rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"0": "3mb"}}
+			},
+			wantErr: "whole multiple",
+		},
+		{
+			name: "per-node hugepages sum at 512 GiB ceiling valid",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "1gb", Nodes: map[string]string{"0": "256gb", "1": "256gb"}}
+			},
+		},
+		{
+			name: "per-node hugepages sum above 512 GiB ceiling rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "1gb", Nodes: map[string]string{"0": "256gb", "1": "257gb"}}
+			},
+			wantErr: "512 GiB",
+		},
+		{
+			name: "per-node hugepages sum overflow rejected safely",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "1gb", Nodes: map[string]string{"0": "1000tb", "1": "1000tb"}}
+			},
+			wantErr: "512 GiB",
+		},
+		{
+			name: "per-node hugepages sum over 50% of memory rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Memory = "8gb"
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb", Nodes: map[string]string{"0": "2gb", "1": "4gb"}}
+			},
+			wantErr: "50% of image.memory",
+		},
+		{
+			name: "hugepages with neither size nor nodes rejected",
+			modify: func(c *applianceConfig) {
+				c.Image.Hugepages = &Hugepages{PageSize: "2mb"}
+			},
+			wantErr: "must end in b, kb, mb, gb, or tb",
+		},
 	}
 
 	for _, tt := range tests {

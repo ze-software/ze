@@ -59,12 +59,41 @@ and never writes to them.
 
 <!-- source: internal/component/host/memory_linux.go -- meminfo parsing and unit conversion -->
 <!-- source: internal/component/host/thermal_linux.go -- hwmon sensor reads -->
-<!-- source: internal/component/host/cpu_linux.go -- topology and core-role classification -->
-<!-- source: internal/component/host/nic_linux.go -- NIC enumeration and the virtual-interface filter -->
+<!-- source: internal/component/host/cpu_linux.go -- topology, NUMA/SMT detection, and core-role classification -->
+<!-- source: internal/component/host/nic_linux.go -- NIC enumeration, PCI NUMA lookup, and the virtual-interface filter -->
+<!-- source: internal/component/host/nic_other.go -- non-Linux NIC and PCI NUMA stubs -->
 <!-- source: internal/component/host/storage_linux.go -- block device enumeration -->
 <!-- source: internal/component/host/dmi_linux.go -- board identity -->
 <!-- source: internal/component/host/kernel_linux.go -- kernel posture -->
 <!-- source: internal/component/host/fsroot_linux.go -- the injectable filesystem root -->
+
+## NUMA and SMT topology
+
+`DetectCPU` and `DetectNICs` record NUMA topology only on multi-node hosts
+(`len(/sys/devices/system/node/online) > 1`). On single-node hosts or when
+node sysfs is absent, `CPUInfo.NUMANodes`, `CoreInfo.NUMANode`, and
+`NICInfo.NUMANode` stay `nil` (`omitempty`) so single-socket deployments see no
+spurious NUMA fields.
+
+- **NUMA nodes:** `fillNUMATopology` reads `sys/devices/system/node/online` and
+  each `node<N>/cpulist` under `Detector.Root` (supporting range/list syntax
+  such as `0-3,8-11`), sorting `CPUInfo.NUMANodes` by node ID and setting
+  `CoreInfo.NUMANode` per CPU. `detectNICs` reads
+  `sys/class/net/<if>/device/numa_node` into `NICInfo.NUMANode` on multi-node
+  hosts (`nil` when `-1`, absent, or single-node).
+- **PCI NUMA helper:** `PCIDeviceNUMANode(root, pciAddr)` validates `pciAddr`
+  against `0000:bb:dd.f` or `bb:dd.f` before joining
+  `<root>/sys/bus/pci/devices/<pciAddr>/numa_node`, returning `(node, true)`
+  for `node >= 0` and `(-1, false)` otherwise (and `(-1, false)` on `!linux`).
+- **SMT siblings:** `CoreInfo.SMTSiblings` records sorted sibling CPU IDs
+  excluding self (`nil` when 1 thread per core). It reads
+  `topology/core_cpus_list`, falls back to `topology/thread_siblings_list`, and
+  falls back to matching `(physical id, core id)` in `/proc/cpuinfo` only when
+  both sysfs files are absent and `/proc/cpuinfo` explicitly declares both IDs.
+
+<!-- source: internal/component/host/cpu_linux.go -- fillNUMATopology, readSMTSiblingsSysfs, fillSMTSiblingsFromCPUInfo -->
+<!-- source: internal/component/host/nic_linux.go -- detectNICs, PCIDeviceNUMANode -->
+<!-- source: internal/component/host/nic_other.go -- PCIDeviceNUMANode -->
 
 ## Persistent storage
 

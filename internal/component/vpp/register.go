@@ -81,6 +81,9 @@ func init() {
 	if err := config.RegisterCandidateVerifier("vpp-interface-refs", verifyVPPInterfaceRefs); err != nil {
 		panic("BUG: vpp: candidate verifier registration failed: " + err.Error())
 	}
+	if err := config.RegisterCandidateVerifier("vpp-sysctl-floors", verifyVPPSysctlFloors); err != nil {
+		panic("BUG: vpp: candidate verifier registration failed: " + err.Error())
+	}
 	if err := diagnostic.RegisterDoctorCheck(vppInterfaceInUseDoctorCheck()); err != nil {
 		panic("BUG: vpp: doctor check registration failed: " + err.Error())
 	}
@@ -91,7 +94,10 @@ func verifyVPPConfig(sections []sdk.ConfigSection) error {
 	if err != nil {
 		return err
 	}
-	return parsed.Validate()
+	if err := parsed.Validate(); err != nil {
+		return err
+	}
+	return verifyVPPDPDKQueues(parsed)
 }
 
 // runVPPEngine is the plugin RunEngine entry point.

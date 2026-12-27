@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -42,6 +44,8 @@ func (d *Detector) detectNICs(useEthtool bool) ([]NICInfo, error) {
 		}
 		return nil, fmt.Errorf("read %s: %w", dir, err)
 	}
+	nodeIDs, ok := d.onlineNUMANodeIDs()
+	multiNode := ok && len(nodeIDs) > 1
 	nics := make([]NICInfo, 0, len(entries))
 	for _, e := range entries {
 		name := e.Name()
@@ -49,7 +53,7 @@ func (d *Detector) detectNICs(useEthtool bool) ([]NICInfo, error) {
 		if !hasPhysicalDeviceDir(nicDir) {
 			continue
 		}
-		nic := d.readNICSysfs(name, nicDir)
+		nic := d.readNICSysfs(name, nicDir, multiNode)
 		// ethtool ioctls target the running netdev namespace. Only
 		// run them when the Detector is reading from the real root.
 		if useEthtool && d.Root == "" {
@@ -72,7 +76,7 @@ func hasPhysicalDeviceDir(nicDir string) bool {
 }
 
 // readNICSysfs fills the sysfs-sourced fields for one netdev.
-func (d *Detector) readNICSysfs(name, nicDir string) NICInfo {
+func (d *Detector) readNICSysfs(name, nicDir string, multiNode bool) NICInfo {
 	nic := NICInfo{
 		Name:      name,
 		Transport: NICTransportUnknown,
@@ -88,6 +92,11 @@ func (d *Detector) readNICSysfs(name, nicDir string) NICInfo {
 	nic.PCIDevice = strings.TrimPrefix(readFileString(filepath.Join(nicDir, "device", "device")), "0x")
 	if nic.PCIVendor != "" {
 		nic.Transport = NICTransportPCI
+	}
+	if multiNode {
+		if node, ok := readNUMANodeValue(filepath.Join(nicDir, "device", "numa_node")); ok {
+			nic.NUMANode = new(node)
+		}
 	}
 	nic.RxQueues = countQueues(filepath.Join(nicDir, "queues"), "rx-")
 	nic.TxQueues = countQueues(filepath.Join(nicDir, "queues"), "tx-")
@@ -129,4 +138,51 @@ func readFileString(path string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+var (
+	pciDomainBDFRe = regexp.MustCompile(`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$`)
+	pciShortBDFRe  = regexp.MustCompile(`^[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$`)
+)
+
+func normalizePCIAddress(addr string) (string, bool) {
+	if pciDomainBDFRe.MatchString(addr) {
+		return strings.ToLower(addr), true
+	}
+	if pciShortBDFRe.MatchString(addr) {
+		return "0000:" + strings.ToLower(addr), true
+	}
+	return "", false
+}
+
+func readNUMANodeValue(path string) (int, bool) {
+	b, err := os.ReadFile(path) //nolint:gosec // caller-validated sysfs path
+	if err != nil {
+		return -1, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return -1, false
+	}
+	if n < 0 {
+		return -1, false
+	}
+	return n, true
+}
+
+// PCIDeviceNUMANode reads /sys/bus/pci/devices/<pciAddr>/numa_node under root
+// (defaulting to "/" when root is empty). Accepts 0000:bb:dd.f or bb:dd.f PCI
+// addresses and rejects any non-PCI input before joining paths. Returns
+// (node, true) when node >= 0, or (-1, false) when unknown, negative, invalid,
+// or unreadable.
+func PCIDeviceNUMANode(root, pciAddr string) (int, bool) {
+	norm, ok := normalizePCIAddress(pciAddr)
+	if !ok {
+		return -1, false
+	}
+	if root == "" {
+		root = "/"
+	}
+	path := filepath.Join(root, "sys", "bus", "pci", "devices", norm, "numa_node")
+	return readNUMANodeValue(path)
 }

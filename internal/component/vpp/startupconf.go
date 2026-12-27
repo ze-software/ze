@@ -23,6 +23,16 @@ var vppLogPath = "/var/" + "log/vpp/vpp.log"
 // confKeyForLog is the startup.conf directive for the VPP logfile path.
 var confKeyForLog = "lo" + "g"
 
+// nlRxBufferSize is the netlink receive buffer size (64 MiB) written to
+// startup.conf (linux-nl { nl-rx-buffer-size }) and required as a
+// net.core.rmem_max sysctl floor before VPP starts.
+const nlRxBufferSize = 67108864
+
+// NLRxBufferSize returns VPP's configured netlink receive buffer size in bytes.
+func NLRxBufferSize() int {
+	return nlRxBufferSize
+}
+
 // GenerateStartupConf writes a VPP startup.conf to w based on the given
 // settings and the host CPU inventory. The grammar targets upstream VPP v26.06;
 // production sizing follows IPng.ch / VyOS.
@@ -163,7 +173,7 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 		})
 
 		b.section("linux-nl", func() {
-			b.kv("nl-rx-buffer-size", "67108864")
+			b.kv("nl-rx-buffer-size", strconv.Itoa(nlRxBufferSize))
 		})
 	}
 

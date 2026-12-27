@@ -4,6 +4,7 @@ package appliance
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -94,11 +95,13 @@ type ImageConfig struct {
 }
 
 // Hugepages describes a boot-time hugepage reservation as a total size reserved
-// in pages of a given size. Both are byte-size strings (e.g. Size "1gb",
-// PageSize "2mb"); the reserved page count is Size / PageSize.
+// in pages of a given size, or per-NUMA-node sizes in Nodes. Sizes are
+// byte-size strings (e.g. Size "1gb", PageSize "2mb"); the reserved page count
+// is Size / PageSize.
 type Hugepages struct {
-	Size     string `json:"size"`      // total reservation, e.g. "1gb"
-	PageSize string `json:"page-size"` // "2mb" or "1gb"
+	Size     string            `json:"size,omitempty"`  // total reservation, e.g. "1gb"
+	PageSize string            `json:"page-size"`       // "2mb" or "1gb"
+	Nodes    map[string]string `json:"nodes,omitempty"` // per-NUMA-node reservation, e.g. {"0":"1gb","1":"1gb"}
 }
 
 // CrashDump describes a boot-time kernel crash reservation as a total size.
@@ -291,6 +294,74 @@ func (h Hugepages) pageCount() (int64, error) {
 		return 0, fmt.Errorf("image.hugepages.size %q: must be a whole multiple of page-size %q", h.Size, h.PageSize)
 	}
 	return total / ps, nil
+}
+
+type nodeHugepageCount struct {
+	node  int
+	count int64
+}
+
+func parseHugepageNodeID(key string) (int, error) {
+	if key == "" {
+		return 0, errors.New("image.hugepages.nodes: node id must not be empty")
+	}
+	for _, r := range key {
+		if r < '0' {
+			return 0, fmt.Errorf("image.hugepages.nodes %q: node id must be a non-negative base-10 integer", key)
+		}
+		if r > '9' {
+			return 0, fmt.Errorf("image.hugepages.nodes %q: node id must be a non-negative base-10 integer", key)
+		}
+	}
+	if len(key) > 1 && key[0] == '0' {
+		return 0, fmt.Errorf("image.hugepages.nodes %q: node id must not have leading zeros", key)
+	}
+	n, err := strconv.Atoi(key)
+	if err != nil {
+		return 0, fmt.Errorf("image.hugepages.nodes %q: node id %w", key, err)
+	}
+	return n, nil
+}
+
+// nodePageCounts validates per-NUMA-node hugepage settings and returns
+// numerically sorted (node, pageCount) pairs alongside the total page count.
+func (h Hugepages) nodePageCounts() ([]nodeHugepageCount, int64, error) {
+	if strings.TrimSpace(h.Size) != "" {
+		return nil, 0, errors.New("image.hugepages: cannot set both size and nodes")
+	}
+	ps, err := h.pageSizeBytes()
+	if err != nil {
+		return nil, 0, err
+	}
+	maxPages := maxHugepageTotalBytes / ps
+	var totalPages int64
+	out := make([]nodeHugepageCount, 0, len(h.Nodes))
+	for key, val := range h.Nodes {
+		nodeID, err := parseHugepageNodeID(key)
+		if err != nil {
+			return nil, 0, err
+		}
+		nodeBytes, err := parseByteSize(val)
+		if err != nil {
+			return nil, 0, fmt.Errorf("image.hugepages.nodes[%s] %w", key, err)
+		}
+		if nodeBytes < ps {
+			return nil, 0, fmt.Errorf("image.hugepages.nodes[%s] %q: must be at least one %q page", key, val, h.PageSize)
+		}
+		if nodeBytes%ps != 0 {
+			return nil, 0, fmt.Errorf("image.hugepages.nodes[%s] %q: must be a whole multiple of page-size %q", key, val, h.PageSize)
+		}
+		pages := nodeBytes / ps
+		if pages > maxPages-totalPages {
+			return nil, 0, errors.New("image.hugepages.nodes: total exceeds the 512 GiB reservation ceiling")
+		}
+		totalPages += pages
+		out = append(out, nodeHugepageCount{node: nodeID, count: pages})
+	}
+	slices.SortFunc(out, func(a, b nodeHugepageCount) int {
+		return cmp.Compare(a.node, b.node)
+	})
+	return out, totalPages, nil
 }
 
 // memoryBytes parses Memory; ok is false when Memory is unset.
@@ -789,6 +860,17 @@ func (c *applianceConfig) validateImageMemory() error {
 	pageBytes, err := c.Image.Hugepages.pageSizeBytes()
 	if err != nil {
 		return err
+	}
+	if len(c.Image.Hugepages.Nodes) > 0 {
+		_, totalCount, err := c.Image.Hugepages.nodePageCounts()
+		if err != nil {
+			return err
+		}
+		total := totalCount * pageBytes
+		if memSet && total > memBytes/2 {
+			return fmt.Errorf("image.hugepages.nodes: total exceeds 50%% of image.memory %q", c.Image.Memory)
+		}
+		return nil
 	}
 	count, err := c.Image.Hugepages.pageCount()
 	if err != nil {

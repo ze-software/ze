@@ -49,7 +49,7 @@ func (d *Detector) DetectCPU() (*CPUInfo, error) {
 	// is cheap and avoids a future bufio.ErrTooLong abort on detection.
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64*1024), 1<<20)
-	cores, flags, err := parseCPUInfo(scanner, cpu)
+	cores, flags, pres, err := parseCPUInfo(scanner, cpu)
 	if err != nil {
 		return nil, err
 	}
@@ -58,9 +58,12 @@ func (d *Detector) DetectCPU() (*CPUInfo, error) {
 	cpu.HWPAvailable = hasFlag(flags, "hwp")
 
 	// Enrich per-core fields from sysfs.
+	hasSysfsTopo := make([]bool, len(cores))
 	for i := range cores {
-		d.fillCoreSysfs(&cores[i])
+		hasSysfsTopo[i] = d.fillCoreSysfs(&cores[i])
 	}
+	fillSMTSiblingsFromCPUInfo(cores, pres, hasSysfsTopo)
+	d.fillNUMATopology(cpu, cores)
 
 	cpu.Cores = cores
 	cpu.PhysicalCores = countPhysicalCores(cores)
@@ -83,22 +86,35 @@ func (d *Detector) DetectCPU() (*CPUInfo, error) {
 	return cpu, nil
 }
 
+// cpuInfoPresence records whether /proc/cpuinfo explicitly declared
+// physical id and core id on each parsed processor block so the SMT
+// fallback never treats missing fields (such as on ARM64) as core 0/pkg 0.
+type cpuInfoPresence struct {
+	hasCoreID     bool
+	hasPhysicalID bool
+}
+
 // parseCPUInfo walks /proc/cpuinfo blocks. One block per `processor : N`.
-// Returns the per-core slice and the (deduplicated) flags list.
-func parseCPUInfo(scanner *bufio.Scanner, cpu *CPUInfo) ([]CoreInfo, []string, error) {
+// Returns the per-core slice, the (deduplicated) flags list, and per-CPU
+// presence of core/physical IDs for the SMT fallback.
+func parseCPUInfo(scanner *bufio.Scanner, cpu *CPUInfo) ([]CoreInfo, []string, map[int]cpuInfoPresence, error) {
 	var (
 		cores   []CoreInfo
 		flags   []string
 		current *CoreInfo
+		curPres cpuInfoPresence
 	)
+	pres := make(map[int]cpuInfoPresence)
 	lineNum := 0
 	for scanner.Scan() {
 		lineNum++
 		line := scanner.Text()
 		if strings.TrimSpace(line) == "" {
 			if current != nil {
+				pres[current.CPU] = curPres
 				cores = append(cores, *current)
 				current = nil
+				curPres = cpuInfoPresence{}
 			}
 			continue
 		}
@@ -108,26 +124,27 @@ func parseCPUInfo(scanner *bufio.Scanner, cpu *CPUInfo) ([]CoreInfo, []string, e
 			// per-line error reporting via a future audit hook.
 			continue
 		}
-		if err := applyCPUInfoField(cpu, &current, &flags, key, val, lineNum); err != nil {
-			return nil, nil, err
+		if err := applyCPUInfoField(cpu, &current, &curPres, &flags, key, val, lineNum); err != nil {
+			return nil, nil, nil, err
 		}
 	}
 	if current != nil {
+		pres[current.CPU] = curPres
 		cores = append(cores, *current)
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, nil, fmt.Errorf("scan cpuinfo: %w", err)
+		return nil, nil, nil, fmt.Errorf("scan cpuinfo: %w", err)
 	}
 	if len(cores) == 0 {
-		return nil, nil, errors.New("cpuinfo: no processor blocks found")
+		return nil, nil, nil, errors.New("cpuinfo: no processor blocks found")
 	}
-	return cores, flags, nil
+	return cores, flags, pres, nil
 }
 
 // applyCPUInfoField dispatches one parsed key/value to the right place
 // on the accumulator. Extracted from parseCPUInfo so the inner loop
 // doesn't carry a large switch statement.
-func applyCPUInfoField(cpu *CPUInfo, current **CoreInfo, flags *[]string, key, val string, lineNum int) error {
+func applyCPUInfoField(cpu *CPUInfo, current **CoreInfo, pres *cpuInfoPresence, flags *[]string, key, val string, lineNum int) error {
 	switch key {
 	case "processor":
 		if *current != nil {
@@ -142,6 +159,7 @@ func applyCPUInfoField(cpu *CPUInfo, current **CoreInfo, flags *[]string, key, v
 			return fmt.Errorf("cpuinfo line %d: processor %q: %w", lineNum, val, perr)
 		}
 		*current = &CoreInfo{CPU: n}
+		*pres = cpuInfoPresence{}
 	case "vendor_id":
 		if cpu.Vendor == CPUVendorUnknown {
 			cpu.Vendor = parseCPUVendor(val)
@@ -177,11 +195,17 @@ func applyCPUInfoField(cpu *CPUInfo, current **CoreInfo, flags *[]string, key, v
 		}
 	case "core id":
 		if *current != nil {
-			(*current).CoreID, _ = strconv.Atoi(val)
+			if n, err := strconv.Atoi(val); err == nil {
+				(*current).CoreID = n
+				pres.hasCoreID = true
+			}
 		}
 	case "physical id":
 		if *current != nil {
-			(*current).PhysicalPackage, _ = strconv.Atoi(val)
+			if n, err := strconv.Atoi(val); err == nil {
+				(*current).PhysicalPackage = n
+				pres.hasPhysicalID = true
+			}
 		}
 	case "flags":
 		if len(*flags) == 0 {
@@ -253,9 +277,10 @@ func averageCurrentFreqMHz(cores []CoreInfo) int {
 }
 
 // fillCoreSysfs populates the sysfs-sourced fields on one CoreInfo:
-// cpu_capacity, cpufreq/scaling_cur_freq, thermal_throttle counters.
+// cpu_capacity, cpufreq/scaling_cur_freq, thermal_throttle counters, and SMT siblings.
+// Reports whether sysfs topology files were present for this CPU.
 // Missing files are skipped silently per AC-21.
-func (d *Detector) fillCoreSysfs(c *CoreInfo) {
+func (d *Detector) fillCoreSysfs(c *CoreInfo) bool {
 	base := d.sysfsPath("devices/system/cpu", textbuf.StrInt(cpuNamePrefix, int64(c.CPU)))
 	c.Capacity = readFileInt(filepath.Join(base, "cpu_capacity"))
 	c.CurrentFreqMHz = khzToMHz(readFileInt(filepath.Join(base, "cpufreq", "scaling_cur_freq")))
@@ -263,6 +288,9 @@ func (d *Detector) fillCoreSysfs(c *CoreInfo) {
 	c.CoreThrottleCount = uint64(readFileInt(filepath.Join(base, "thermal_throttle", "core_throttle_count")))
 	//nolint:gosec // throttle counts are small non-negative integers
 	c.PackageThrottleCount = uint64(readFileInt(filepath.Join(base, "thermal_throttle", "package_throttle_count")))
+	siblings, hasTopo := d.readSMTSiblingsSysfs(base, c.CPU)
+	c.SMTSiblings = siblings
+	return hasTopo
 }
 
 // readScalingDriver reads /sys/devices/system/cpu/cpu<N>/cpufreq/scaling_driver
@@ -370,4 +398,178 @@ func roleForCapacity(cap, maxCap int) CoreRole {
 		return CoreRolePerformance
 	}
 	return CoreRoleEfficient
+}
+
+const (
+	maxSysfsListIDs = 65536
+	maxSysfsIDValue = 1048575
+)
+
+// parseSysfsIntList parses a Linux sysfs integer list such as "0-3,7" into
+// sorted unique non-negative integers.
+func parseSysfsIntList(s string) ([]int, error) {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return nil, nil
+	}
+	seen := make(map[int]struct{})
+	var out []int
+	for field := range strings.SplitSeq(trimmed, ",") {
+		part := strings.TrimSpace(field)
+		if part == "" {
+			return nil, fmt.Errorf("empty entry in list %q", s)
+		}
+		lo, hi, isRange := strings.Cut(part, "-")
+		start, err := parseSysfsID(lo)
+		if err != nil {
+			return nil, err
+		}
+		end := start
+		if isRange {
+			end, err = parseSysfsID(hi)
+			if err != nil {
+				return nil, err
+			}
+			if end < start {
+				return nil, fmt.Errorf("descending range %q", part)
+			}
+		}
+		if len(out)+(end-start+1) > maxSysfsListIDs {
+			return nil, fmt.Errorf("list exceeds %d entries", maxSysfsListIDs)
+		}
+		for id := start; id <= end; id++ {
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				out = append(out, id)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func parseSysfsID(s string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return 0, fmt.Errorf("invalid sysfs id %q: %w", s, err)
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("invalid negative sysfs id %d", n)
+	}
+	if n > maxSysfsIDValue {
+		return 0, fmt.Errorf("sysfs id %d exceeds maximum %d", n, maxSysfsIDValue)
+	}
+	return n, nil
+}
+
+func readSysfsIntList(path string) ([]int, bool) {
+	data, err := os.ReadFile(path) //nolint:gosec // caller-scoped sysfs path
+	if err != nil {
+		return nil, false
+	}
+	ids, err := parseSysfsIntList(string(data))
+	if err != nil {
+		return nil, false
+	}
+	if len(ids) == 0 {
+		return nil, false
+	}
+	return ids, true
+}
+
+func excludeSelfID(ids []int, self int) []int {
+	var siblings []int
+	for _, id := range ids {
+		if id != self {
+			siblings = append(siblings, id)
+		}
+	}
+	if len(siblings) == 0 {
+		return nil
+	}
+	return siblings
+}
+
+// readSMTSiblingsSysfs reads core_cpus_list (falling back to thread_siblings_list)
+// and returns sorted sibling CPU IDs excluding self. The second result is true
+// when either sysfs topology file parsed, including 1 thread per core (nil siblings).
+func (d *Detector) readSMTSiblingsSysfs(cpuBase string, self int) ([]int, bool) {
+	for _, leaf := range []string{"core_cpus_list", "thread_siblings_list"} {
+		if ids, ok := readSysfsIntList(filepath.Join(cpuBase, "topology", leaf)); ok {
+			return excludeSelfID(ids, self), true
+		}
+	}
+	return nil, false
+}
+
+// fillSMTSiblingsFromCPUInfo populates SMTSiblings from /proc/cpuinfo
+// (physical id + core id) for cores whose sysfs topology files were absent.
+func fillSMTSiblingsFromCPUInfo(cores []CoreInfo, pres map[int]cpuInfoPresence, hasSysfs []bool) {
+	type coreKey struct{ pkg, core int }
+	groups := make(map[coreKey][]int, len(cores))
+	for _, c := range cores {
+		p := pres[c.CPU]
+		if !p.hasCoreID {
+			continue
+		}
+		if !p.hasPhysicalID {
+			continue
+		}
+		k := coreKey{pkg: c.PhysicalPackage, core: c.CoreID}
+		groups[k] = append(groups[k], c.CPU)
+	}
+	for i := range cores {
+		if hasSysfs[i] {
+			continue
+		}
+		p := pres[cores[i].CPU]
+		if !p.hasCoreID {
+			continue
+		}
+		if !p.hasPhysicalID {
+			continue
+		}
+		members := groups[coreKey{pkg: cores[i].PhysicalPackage, core: cores[i].CoreID}]
+		if len(members) <= 1 {
+			continue
+		}
+		siblings := excludeSelfID(members, cores[i].CPU)
+		slices.Sort(siblings)
+		cores[i].SMTSiblings = siblings
+	}
+}
+
+func (d *Detector) onlineNUMANodeIDs() ([]int, bool) {
+	return readSysfsIntList(d.sysfsPath("devices/system/node/online"))
+}
+
+// fillNUMATopology populates CPUInfo.NUMANodes and CoreInfo.NUMANode only on
+// multi-node hosts (len(nodes) > 1), leaving single-node hosts nil per AC-4.
+func (d *Detector) fillNUMATopology(cpu *CPUInfo, cores []CoreInfo) {
+	nodeIDs, ok := d.onlineNUMANodeIDs()
+	if !ok {
+		return
+	}
+	if len(nodeIDs) <= 1 {
+		return
+	}
+	nodes := make([]NUMANodeInfo, 0, len(nodeIDs))
+	cpuToNode := make(map[int]int, len(cores))
+	for _, nodeID := range nodeIDs {
+		cpulistPath := d.sysfsPath("devices/system/node", textbuf.StrInt("node", int64(nodeID)), "cpulist")
+		cpus, _ := readSysfsIntList(cpulistPath)
+		nodes = append(nodes, NUMANodeInfo{ID: nodeID, CPUs: cpus})
+		for _, cpuID := range cpus {
+			cpuToNode[cpuID] = nodeID
+		}
+	}
+	if len(nodes) <= 1 {
+		return
+	}
+	cpu.NUMANodes = nodes
+	for i := range cores {
+		if nodeID, ok := cpuToNode[cores[i].CPU]; ok {
+			cores[i].NUMANode = new(nodeID)
+		}
+	}
 }

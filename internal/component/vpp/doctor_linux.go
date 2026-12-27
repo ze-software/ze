@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,17 +28,19 @@ const doctorHugepagesRootEnv = "ze.test.doctor.hugepages-root"
 // hugepageDoctorRoots are the procfs/sysfs paths the hugepage doctor check reads.
 // Held in a struct so tests can point them at fixture directories.
 type hugepageDoctorRoots struct {
-	sysfs   string // /sys/kernel/mm/hugepages
-	cmdline string // /proc/cmdline
-	meminfo string // /proc/meminfo
-	cpuinfo string // /proc/cpuinfo
+	sysfs     string // /sys/kernel/mm/hugepages
+	nodeSysfs string // /sys/devices/system/node
+	cmdline   string // /proc/cmdline
+	meminfo   string // /proc/meminfo
+	cpuinfo   string // /proc/cpuinfo
 }
 
 var defaultHugepageDoctorRoots = hugepageDoctorRoots{
-	sysfs:   "/sys/kernel/mm/hugepages",
-	cmdline: "/proc/cmdline",
-	meminfo: "/proc/meminfo",
-	cpuinfo: "/proc/cpuinfo",
+	sysfs:     "/sys/kernel/mm/hugepages",
+	nodeSysfs: "/sys/devices/system/node",
+	cmdline:   "/proc/cmdline",
+	meminfo:   "/proc/meminfo",
+	cpuinfo:   "/proc/cpuinfo",
 }
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -90,17 +93,22 @@ func checkVPPHugepages(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 }
 
 // hugepageRootsFromEnv returns the default host roots, or fixture roots under a
-// prefix when doctorHugepagesRootEnv is set (functional-test hermeticity).
+// prefix when doctorHugepagesRootEnv or hostRootEnv is set (functional-test
+// hermeticity).
 func hugepageRootsFromEnv() hugepageDoctorRoots {
 	prefix := strings.TrimSpace(env.Get(doctorHugepagesRootEnv))
+	if prefix == "" {
+		prefix = strings.TrimSpace(env.Get(hostRootEnv))
+	}
 	if prefix == "" {
 		return defaultHugepageDoctorRoots
 	}
 	return hugepageDoctorRoots{
-		sysfs:   filepath.Join(prefix, "sys", "kernel", "mm", "hugepages"),
-		cmdline: filepath.Join(prefix, "proc", "cmdline"),
-		meminfo: filepath.Join(prefix, "proc", "meminfo"),
-		cpuinfo: filepath.Join(prefix, "proc", "cpuinfo"),
+		sysfs:     filepath.Join(prefix, "sys", "kernel", "mm", "hugepages"),
+		nodeSysfs: filepath.Join(prefix, "sys", "devices", "system", "node"),
+		cmdline:   filepath.Join(prefix, "proc", "cmdline"),
+		meminfo:   filepath.Join(prefix, "proc", "meminfo"),
+		cpuinfo:   filepath.Join(prefix, "proc", "cpuinfo"),
 	}
 }
 
@@ -137,7 +145,8 @@ func hugepageParamsFromTree(tree *config.Tree) (hugepageParams, bool) {
 }
 
 // evaluateVPPHugepages performs the host reads and returns diagnostics for
-// AC-9..AC-12. It short-circuits to a single error when no pages are reserved.
+// AC-9..AC-12 and multi-node per-NUMA hugepage reservations. It short-circuits
+// to a single error when no pages are reserved.
 func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 	if p.pageSize == memoryPageModeBase {
 		return nil
@@ -146,6 +155,11 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 	if !ok {
 		return []diagnostic.Diagnostic{{Code: doctorVPPHugepagesCode, Severity: diagnostic.SeverityError, Message: "VPP memory page mode " + strconv.Quote(p.pageSize) + " is unsupported", Fix: "set vpp memory hugepage-size 2M"}}
 	}
+
+	if nodes, multiNode := readPerNodeHugepages(p.roots.nodeSysfs, sizeKB); multiNode {
+		return evaluateMultiNodeHugepages(p, nodes, sizeBytes)
+	}
+
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
 
@@ -185,12 +199,165 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 	}
 
 	// AC-12: 1G pages configured on an amd64 CPU without pdpe1gb.
-	if p.pageSize == "1G" && p.goarch == "amd64" && !cpuinfoHasFlag(p.roots.cpuinfo, "pdpe1gb") {
+	if p.pageSize == "1G" && p.goarch == "amd64" {
+		if hasFlag, err := cpuinfoHasFlag(p.roots.cpuinfo, "pdpe1gb"); err != nil || !hasFlag {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPHugepagesCode,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "VPP hugepages: 1G pages configured but this CPU lacks the pdpe1gb flag; 1G pages will not be reserved",
+			})
+		}
+	}
+
+	return diags
+}
+
+type nodeHugepages struct {
+	id int
+	nr int64
+}
+
+func readPerNodeHugepages(nodeSysfs string, sizeKB int) ([]nodeHugepages, bool) {
+	if nodeSysfs == "" {
+		return nil, false
+	}
+	entries, err := os.ReadDir(nodeSysfs)
+	if err != nil {
+		return nil, false
+	}
+	var nodeIDs []int
+	for _, entry := range entries {
+		suffix, ok := strings.CutPrefix(entry.Name(), "node")
+		if !ok {
+			continue
+		}
+		id, perr := strconv.Atoi(suffix)
+		if perr != nil {
+			continue
+		}
+		if id < 0 {
+			continue
+		}
+		info, serr := os.Stat(filepath.Join(nodeSysfs, entry.Name()))
+		if serr != nil {
+			continue
+		}
+		if !info.IsDir() {
+			continue
+		}
+		nodeIDs = append(nodeIDs, id)
+	}
+	if len(nodeIDs) <= 1 {
+		return nil, false
+	}
+	slices.Sort(nodeIDs)
+
+	nodes := make([]nodeHugepages, 0, len(nodeIDs))
+	anyPresent := false
+	for _, id := range nodeIDs {
+		nodeHugeDir := filepath.Join(nodeSysfs, "node"+strconv.Itoa(id), "hugepages")
+		nr, present := readNrHugepages(nodeHugeDir, sizeKB)
+		if present {
+			anyPresent = true
+		}
+		nodes = append(nodes, nodeHugepages{id: id, nr: nr})
+	}
+	if !anyPresent {
+		return nil, false
+	}
+	return nodes, true
+}
+
+func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeBytes int64) []diagnostic.Diagnostic {
+	var totalPages int64
+	for _, n := range nodes {
+		totalPages += n.nr
+	}
+	var tb textbuf.Buffer
+	if totalPages == 0 {
+		return []diagnostic.Diagnostic{{
+			Code:     doctorVPPHugepagesCode,
+			Severity: diagnostic.SeverityError,
+			Message: tb.Reset().Str("VPP hugepages: no ").Str(p.pageSize).
+				Str(" hugepages reserved on this host; reserve them via image.hugepages.nodes or the boot cmdline").String(),
+			Fix: "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline",
+		}}
+	}
+
+	var diags []diagnostic.Diagnostic
+	scalarReq, perNodeReq := parseCmdlineHugepagesSpec(p.roots.cmdline)
+	if len(perNodeReq) > 0 {
+		for _, n := range nodes {
+			req, ok := perNodeReq[n.id]
+			if !ok {
+				continue
+			}
+			if req > 0 && n.nr < req {
+				diags = append(diags, diagnostic.Diagnostic{
+					Code:     doctorVPPHugepagesCode,
+					Severity: diagnostic.SeverityWarning,
+					Message: tb.Reset().Str("VPP hugepages: node ").Int(int64(n.id)).
+						Str(" boot cmdline requested ").Int(req).
+						Str(" pages but only ").Int(n.nr).Str(" are reserved (kernel clamped)").String(),
+					Fix: "image.hugepages.nodes or hugepages=" + strconv.Itoa(n.id) + ":<count> on boot cmdline",
+				})
+			}
+		}
+	} else if scalarReq > 0 {
+		total, okTotal := parseMeminfoHugePagesTotal(p.roots.meminfo)
+		if !okTotal {
+			total = totalPages
+		}
+		if total < scalarReq {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPHugepagesCode,
+				Severity: diagnostic.SeverityWarning,
+				Message: tb.Reset().Str("VPP hugepages: boot cmdline requested ").Int(scalarReq).
+					Str(" pages but only ").Int(total).Str(" are reserved (kernel clamped)").String(),
+				Fix: "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline",
+			})
+		}
+	}
+
+	perNodeBufferNeed := p.buffers * 2048
+	for _, n := range nodes {
+		nodeBytes := n.nr * sizeBytes
+		if perNodeBufferNeed > 0 && nodeBytes < perNodeBufferNeed {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPHugepagesCode,
+				Severity: diagnostic.SeverityWarning,
+				Message: tb.Reset().Str("VPP hugepages: node ").Int(int64(n.id)).
+					Str(" reserved ").Int(nodeBytes).Str(" bytes (").Int(n.nr).
+					Str(" pages), below per-NUMA buffers-per-numa demand of ").
+					Int(perNodeBufferNeed).Str(" bytes").String(),
+				Fix: "Reserve more hugepages on node " + strconv.Itoa(n.id) + " via image.hugepages.nodes or hugepages=" + strconv.Itoa(n.id) + ":<count>",
+			})
+		}
+	}
+
+	reservedBytes := totalPages * sizeBytes
+	totalNeed := parseSizeBytes(p.mainHeap) + int64(len(nodes))*perNodeBufferNeed + parseSizeBytes(p.statseg)
+	if totalNeed > 0 && reservedBytes < totalNeed {
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     doctorVPPHugepagesCode,
 			Severity: diagnostic.SeverityWarning,
-			Message:  "VPP hugepages: 1G pages configured but this CPU lacks the pdpe1gb flag; 1G pages will not be reserved",
+			Message: tb.Reset().Str("VPP hugepages: total reserved ").Int(reservedBytes).
+				Str(" bytes across ").Int(int64(len(nodes))).
+				Str(" NUMA nodes is below the estimated VPP need of ").Int(totalNeed).
+				Str(" bytes (main-heap + nodes*buffers-per-numa*2048 + statseg)").String(),
+			Fix: "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline",
 		})
+	}
+
+	if p.pageSize == "1G" && p.goarch == "amd64" {
+		if hasFlag, err := cpuinfoHasFlag(p.roots.cpuinfo, "pdpe1gb"); err != nil || !hasFlag {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     doctorVPPHugepagesCode,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "VPP hugepages: 1G pages configured but this CPU lacks the pdpe1gb flag; 1G pages will not be reserved",
+				Fix:      "set vpp memory hugepage-size 2M",
+			})
+		}
 	}
 
 	return diags
@@ -221,22 +388,57 @@ func readNrHugepages(sysfsRoot string, sizeKB int) (int64, bool) {
 	return n, true
 }
 
-// parseCmdlineHugepages returns the last hugepages=N value on the kernel cmdline
-// (last wins, matching kernel semantics), or 0 when absent.
+// parseCmdlineHugepages returns the last scalar hugepages=N value on the
+// kernel cmdline (last wins, matching kernel semantics), or 0 when absent.
 func parseCmdlineHugepages(path string) int64 {
+	scalar, _ := parseCmdlineHugepagesSpec(path)
+	return scalar
+}
+
+// parseCmdlineHugepagesSpec parses both scalar hugepages=<N> and per-node
+// hugepages=<node>:<count>[,<node>:<count>...] tokens from a kernel cmdline.
+func parseCmdlineHugepagesSpec(path string) (scalar int64, perNode map[int]int64) {
 	data, err := os.ReadFile(path) //nolint:gosec // procfs/fixture root
 	if err != nil {
-		return 0
+		return 0, nil
 	}
-	var result int64
 	for tok := range strings.FieldsSeq(string(data)) {
-		if v, ok := strings.CutPrefix(tok, "hugepages="); ok {
+		v, ok := strings.CutPrefix(tok, "hugepages=")
+		if !ok {
+			continue
+		}
+		if !strings.Contains(v, ":") {
 			if n, perr := strconv.ParseInt(v, 10, 64); perr == nil {
-				result = n
+				scalar = n
 			}
+			continue
+		}
+		if perNode == nil {
+			perNode = make(map[int]int64)
+		}
+		for item := range strings.SplitSeq(v, ",") {
+			nodeStr, countStr, hasColon := strings.Cut(item, ":")
+			if !hasColon {
+				continue
+			}
+			nodeID, nerr := strconv.Atoi(nodeStr)
+			if nerr != nil {
+				continue
+			}
+			if nodeID < 0 {
+				continue
+			}
+			count, cerr := strconv.ParseInt(countStr, 10, 64)
+			if cerr != nil {
+				continue
+			}
+			if count < 0 {
+				continue
+			}
+			perNode[nodeID] = count
 		}
 	}
-	return result
+	return scalar, perNode
 }
 
 func parseMeminfoHugePagesTotal(path string) (int64, bool) {
@@ -282,10 +484,10 @@ func parseSizeBytes(s string) int64 {
 	return n * mult
 }
 
-func cpuinfoHasFlag(path, flag string) bool {
+func cpuinfoHasFlag(path, flag string) (bool, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // procfs/fixture root
 	if err != nil {
-		return false
+		return false, err
 	}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		if !strings.HasPrefix(line, "flags") {
@@ -293,9 +495,9 @@ func cpuinfoHasFlag(path, flag string) bool {
 		}
 		for f := range strings.FieldsSeq(line) {
 			if f == flag {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }

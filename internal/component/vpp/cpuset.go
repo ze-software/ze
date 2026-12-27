@@ -33,6 +33,9 @@ const (
 	// runs the CPU checks against fixture files instead of the machine it
 	// executes on.
 	cpuRootEnv = "ze.test.vpp.cpu.root"
+	// hostRootEnv replaces "/" when reading /sys and /proc host topology files
+	// in VPP NUMA/SMT doctor checks (functional tests).
+	hostRootEnv = "ze.test.vpp.host.root"
 	// envTypeString is the env.EnvEntry Type every override key in this package
 	// declares. Named once so the three registrations cannot drift.
 	envTypeString = "string"
@@ -42,6 +45,13 @@ var _ = env.MustRegister(env.EnvEntry{
 	Key:         cpuRootEnv,
 	Type:        envTypeString,
 	Description: "Override the /sys/devices/system/cpu root the VPP CPU checks read (functional tests)",
+	Private:     true,
+})
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         hostRootEnv,
+	Type:        envTypeString,
+	Description: "Override the filesystem root for VPP NUMA/SMT host topology checks (functional tests)",
 	Private:     true,
 })
 
@@ -65,6 +75,25 @@ type CPUInventory struct {
 	IsolationKnown bool
 }
 
+// vppHostRoot returns the filesystem root for VPP host topology reads,
+// honoring ze.test.vpp.host.root when set for fixture tests.
+func vppHostRoot() string {
+	if root := strings.TrimSpace(env.Get(hostRootEnv)); root != "" {
+		return root
+	}
+	return "/"
+}
+
+func cpuSysfsDir() string {
+	if root := strings.TrimSpace(env.Get(cpuRootEnv)); root != "" {
+		return root
+	}
+	if hostRoot := strings.TrimSpace(env.Get(hostRootEnv)); hostRoot != "" {
+		return filepath.Join(hostRoot, "sys", "devices", "system", "cpu")
+	}
+	return cpuSysfsRoot
+}
+
 // hostCPUInventory reads the host's online and isolated CPU sets.
 //
 // An unreadable online file is an error: without it Ze cannot say whether a
@@ -74,10 +103,7 @@ type CPUInventory struct {
 // validity; it leaves IsolationKnown false and the vpp-cpu-isolation doctor
 // check reports it.
 func hostCPUInventory() (CPUInventory, error) {
-	root := strings.TrimSpace(env.Get(cpuRootEnv))
-	if root == "" {
-		root = cpuSysfsRoot
-	}
+	root := cpuSysfsDir()
 
 	online, err := readCoreListFile(filepath.Join(root, "online"))
 	if err != nil {

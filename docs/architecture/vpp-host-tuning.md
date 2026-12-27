@@ -6,9 +6,13 @@ dataplane workers are pinned inside, and idle-worker behavior, each with a
 `ze doctor` readiness check.
 
 <!-- source: internal/component/vpp/register_linux.go -- Linux-only VPP registrations -->
+<!-- source: internal/component/vpp/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/component/vpp/doctor_linux.go -- boot-time hugepage reservation check -->
 <!-- source: internal/component/vpp/cpuset.go -- host CPU inventory and worker core placement -->
 <!-- source: internal/component/vpp/doctor_cpu_linux.go -- CPU isolation check -->
+<!-- source: internal/component/vpp/doctor_numa_linux.go -- NUMA alignment check -->
+<!-- source: internal/component/vpp/doctor_smt_linux.go -- SMT sibling isolation check -->
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.releaseNUMABalancingClaim -->
 <!-- source: internal/core/cpulist/cpulist.go -- the CPU list grammar, declared once -->
 <!-- source: internal/appliance/kernelargs.go -- derived gokrazy instance config and kernel arguments -->
 
@@ -35,7 +39,16 @@ buffers and statistics instead of a hugepage reservation. The doctor recognizes
 that exact mode; an unknown page mode is an error, and explicit `2M` and `1G`
 retain their reservation checks. Neither a missing reservation nor native
 startup failure changes the selected mode.
-<!-- source: internal/component/vpp/doctor_linux.go -- evaluateVPPHugepages -->
+
+On multi-node NUMA hosts (`image.hugepages.nodes`, mutually exclusive with
+`image.hugepages.size`), `hugepageKernelArgs` emits sorted
+`hugepages=<node>:<count>,...` tokens plus `numa_balancing=disable`. When two or
+more node directories under `/sys/devices/system/node/node*/hugepages` expose
+`nr_hugepages`, `evaluateVPPHugepages` checks each node against VPP's
+`buffers-per-numa` demand (`buffers * 2048`), checks per-node cmdline clamping
+(`hugepages=<node>:<count>`), and verifies total multi-node demand; single-node
+hosts keep the global `/sys/kernel/mm/hugepages` evaluation unchanged.
+<!-- source: internal/component/vpp/doctor_linux.go -- evaluateVPPHugepages, readPerNodeHugepages, evaluateMultiNodeHugepages, parseCmdlineHugepagesSpec -->
 
 ## CPU isolation is an image fact too
 
@@ -108,14 +121,44 @@ the scheduler's domains, `nohz_full` stops the periodic tick on them, and
 leaves a tick and a callback in the packet path. CPU 0 is refused: Linux places
 the boot CPU, most timer work and the default IRQ affinity there.
 
+## NUMA alignment, automatic NUMA balancing, and SMT siblings
+
+On multi-socket hosts (`len(cpu.NUMANodes) > 1`), `vpp-numa-alignment` checks
+that every configured DPDK PCI device (`host.PCIDeviceNUMANode`, reading
+`/sys/bus/pci/devices/<pci>/numa_node` so bound `vfio-pci` devices stay visible)
+shares its NUMA node with all resolved VPP worker cores from
+`resolveWorkerCores`, and warns if `/proc/sys/kernel/numa_balancing` is `1`.
+Single-node hosts, external VPP (`vpp.external true`), and devices whose
+PCI `numa_node` is `-1` or absent remain silent.
+<!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck, checkVPPNUMAAlignment -->
+
+When starting managed VPP (`!m.settings.External`), `VPPManager` inspects
+`host.Detector{Root: vppHostRoot()}.DetectCPU()` and requests
+`kernel.numa_balancing = "0"` through sysctl (`sysctl.SetDefaultNow` / EventBus)
+only when `len(cpu.NUMANodes) > 1` and `<root>/proc/sys/kernel/numa_balancing`
+exists, releasing VPP's sysctl claims via `ClearSourceDefaultsNow` when VPP
+stops or is disabled. Single-node and `CONFIG_NUMA_BALANCING=n` hosts never
+touch `kernel.numa_balancing`.
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.releaseNUMABalancingClaim -->
+
+`vpp-smt-siblings` inspects `CoreInfo.SMTSiblings` for every worker core
+returned by `resolveWorkerCores` and warns under `doctor-vpp-smt-siblings` when
+any hardware-thread sibling is neither another VPP worker nor isolated in
+`/sys/devices/system/cpu/isolated`. Single-thread cores (`len(SMTSiblings) == 0`)
+remain silent.
+<!-- source: internal/component/vpp/doctor_smt_linux.go -- vppSMTSiblingsDoctorCheck, checkVPPSMTSiblings -->
+
 ## The doctor check owns its roots
 
 The check is owned by the vpp component and is Linux-tagged. It reads sysfs and
 procfs through overridable roots, and it collapses to one error when nothing is
 reserved rather than reporting per-node noise.
 
-The CPU isolation check reads through the same shape, under
-`ze.test.vpp.cpu.root`.
+The CPU isolation check reads through `ze.test.vpp.cpu.root`, and the NUMA, SMT,
+and VPP host topology checks read through `ze.test.vpp.host.root` (which
+`hostCPUInventory` and `hugepageRootsFromEnv` also honor as a fallback when
+their dedicated root keys are unset).
+<!-- source: internal/component/vpp/cpuset.go -- vppHostRoot, cpuSysfsDir, hostCPUInventory -->
 
 **An override key must be registered.** `env.Get` aborts on an unregistered
 key, so the functional test's `ze.test.doctor.hugepages-root` is registered with
