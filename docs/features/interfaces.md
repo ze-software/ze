@@ -2085,7 +2085,8 @@ caveat.
 | **Link state** | `SetAdminUp` | real | real (SwInterfaceSetFlags) | err |
 | | `SetAdminDown` | real | real (SwInterfaceSetFlags) | err |
 | **Properties** | `SetMTU` | real | real (HwInterfaceSetMtu, then SwInterfaceSetMtu) | err |
-| | `SetMACAddress` | real | real (SwInterfaceSetMacAddress) | err |
+| | `SetMACAddress` | real | real (SwInterfaceSetMacAddress; structured `*opererr.Error` refusals) | err |
+| | `MACChangeVerifier` (optional) | absent | real (`VerifyMACChange` via SwInterfaceDump; refuses zero-`L2Address` interfaces at live commit verify) | absent |
 | | `GetMACAddress` | real | real (via SwInterfaceDump) | err |
 | | `GetStats` | real | real (VPP stats segment) | err |
 | | `ResetCounters` | real [4] | real (SwInterfaceClearStats) | err |
@@ -2104,6 +2105,8 @@ caveat.
 | | `Close` | real | real | no-op |
 | **Network instances** | `InstanceBackend` (optional) | real (VRF devices, rules and routes; needs `CONFIG_NET_VRF`) | absent | absent |
 <!-- source: internal/component/iface/instance_backend.go -- InstanceBackend -->
+<!-- source: internal/component/iface/backend.go -- MACChangeVerifier -->
+<!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal -->
 
 [1] `CreateTunnel` rejects an unknown kind with `unsupported tunnel kind
 <k>`. Valid kinds are gre, gretap, ip6gre, ip6gretap, ipip, sit, ip6tnl,
@@ -2480,6 +2483,23 @@ describes.
 <!-- source: internal/plugins/iface/vpp/mtu.go -- SetMTU, setLinkMTU, setProtocolMTU, linkRefusal, raiseStoppedLink, inheritParentMTU -->
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- CreateVLAN -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
+
+During live commit verification, `verifyMACChanges` queries optional
+`MACChangeVerifier` backends for every configured MAC change across registered
+interface kinds (skipping unchanged MACs, bond members, absent devices, and
+offline validation). On VPP, `VerifyMACChange` reads `SwInterfaceDetails`
+without mutating dataplane state and refuses interfaces with an all-zero
+`L2Address` (no hardware L2 address, such as `local0` or L3 tunnels) with a
+structured `*opererr.Error` and exact `delete <config-path> mac address` fix
+command before apply modifies any interface. Interfaces with a non-zero
+`L2Address` proceed to apply, where any VPP `SwInterfaceSetMacAddress` refusal
+(including driver `UNIMPLEMENTED` or `INVALID_SW_IF_INDEX`) returns a structured
+`*opererr.Error` naming the interface, VPP device class, requested MAC address,
+named VPP API error, and runnable fix command while rolling back earlier steps.
+
+<!-- source: internal/component/iface/backend.go -- MACChangeVerifier -->
+<!-- source: internal/component/iface/mac_verify.go -- verifyMACChanges -->
+<!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal -->
 
 VPP works, but it is not supported in the first release, which supports only
 the kernel backend. Use the VPP backend only to try VPP, and use kernel for

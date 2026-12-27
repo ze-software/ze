@@ -2,6 +2,7 @@
 // Overview: ifacevpp.go -- VPP Backend implementation
 // Related: naming.go -- bidirectional name map fed by populateNameMap
 // Related: monitor.go -- async interface event delivery
+// Related: mac_capability.go -- MAC address parsing and refusal formatting
 
 package ifacevpp
 
@@ -373,29 +374,31 @@ func (b *vppBackendImpl) LinkSpeedDuplex(_ string) (int, string) { return 0, "" 
 // v26.06, sw_interface_set_mac_address returns a non-zero retval for an unknown
 // sw_if_index or an interface/driver that does not support MAC changes, and
 // copies the 6-byte address verbatim on loopbacks without checking unicast or
-// locally-administered bits.
+// locally-administered bits. VPP API refusals return a structured *opererr.Error
+// wrapping the api.VPPApiError, while transport errors propagate intact.
 func (b *vppBackendImpl) SetMACAddress(ifaceName, mac string) error {
-	hw, err := net.ParseMAC(mac)
-	if err != nil {
-		return fmt.Errorf("ifacevpp: parse MAC %q: %w", mac, err)
-	}
-	if len(hw) != 6 {
-		return fmt.Errorf("ifacevpp: MAC %q is not EUI-48", mac)
-	}
-	b.opMu.Lock()
-	defer b.opMu.Unlock()
-	idx, _, err := b.resolveVerifiedLocked(ifaceName)
+	hw, err := parseEUI48MAC(ifaceName, mac, "")
 	if err != nil {
 		return err
 	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, details, err := b.resolveVerifiedLocked(ifaceName)
+	if err != nil {
+		return err
+	}
+	devClass := trimCString(details.InterfaceDevType)
 	req := &interfaces.SwInterfaceSetMacAddress{SwIfIndex: idx}
 	copy(req.MacAddress[:], hw)
 	reply := &interfaces.SwInterfaceSetMacAddressReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		if refusal, ok := errors.AsType[api.VPPApiError](err); ok {
+			return macChangeRefusal(ifaceName, devClass, mac, refusal)
+		}
 		return fmt.Errorf("ifacevpp: SwInterfaceSetMacAddress: %w", err)
 	}
 	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: SwInterfaceSetMacAddress retval=%d", reply.Retval)
+		return macChangeRefusal(ifaceName, devClass, mac, api.VPPApiError(reply.Retval))
 	}
 	return nil
 }

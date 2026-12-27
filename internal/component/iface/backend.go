@@ -51,6 +51,23 @@ type CommitViewBackend interface {
 	OpenCommitView() CommitView
 }
 
+// MACChangeVerifier is optionally implemented by a backend that can inspect
+// live interface capabilities during commit verification to refuse unsupported
+// MAC address changes before apply mutates any interface. A backend without it
+// allows MAC changes to proceed to apply.
+//
+// Implementations MUST be read-only (never mutate dataplane state) and MUST
+// return nil for ErrInterfaceNotFound or ErrBackendNotReady while propagating
+// transport failures (ErrBackendTimeout, ErrBackendNotConnected) so a
+// CommitView fails closed. configPath is the CLI configuration path prefix
+// (such as "interface ethernet xe0" or
+// "interface tunnel gt0 encapsulation gretap") used to build the exact
+// "delete <configPath> mac address" fix command; when empty, implementations
+// fall back to a runnable inspection command.
+type MACChangeVerifier interface {
+	VerifyMACChange(ifaceName, mac, configPath string) error
+}
+
 // CommitView is a backend for one step of a commit: the read of the verify, the
 // planning, one operation, the apply, or a reconcile. It works on the state of
 // the backend it was opened from, and other users of that backend never affect

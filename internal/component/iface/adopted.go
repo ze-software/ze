@@ -5,6 +5,7 @@
 // Related: commit_hold.go -- commitHold, which calls giveBackHeld once every undo has run
 // Related: config_apply.go -- rememberPreviousManaged, the scope of the deletions of an apply
 // Related: config_bond_apply.go -- the release of the ports that leave a bridge or a bond
+// Related: mac_verify.go -- verifyMACChanges, called from readHeldFrom
 
 package iface
 
@@ -221,7 +222,10 @@ func (cfg *ifaceConfig) readHeldFrom(running *ifaceConfig, b Backend) error {
 	if err := cfg.held.readRoutes(routed, b); err != nil {
 		return err
 	}
-	return cfg.refuseTakeOver(running, infos, b)
+	if err := cfg.refuseTakeOver(running, infos, b); err != nil {
+		return err
+	}
+	return cfg.verifyMACChanges(infos, b)
 }
 
 // disturbedDevices answers the devices that can lose a route in the commit of cfg: one that
