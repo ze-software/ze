@@ -670,6 +670,11 @@ type Reactor struct {
 	// SetInstanceTreeReloadFunc (instance_reconcile.go).
 	instanceTreeReloadFunc InstanceTreeReloadFunc
 
+	// instanceFileReloadFunc builds the peers, global defaults, and dynamic
+	// groups of a named network instance from a candidate config file on disk.
+	// Set via SetInstanceFileReloadFunc (instance_reconcile.go).
+	instanceFileReloadFunc InstanceFileReloadFunc
+
 	// staticPeersFromTreeFunc resolves concrete static peers from an applied
 	// config tree, skipping incomplete peers and excluding dynamic templates,
 	// for read-only inspection (AppliedStaticPeers). Set via

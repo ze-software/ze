@@ -307,8 +307,12 @@ func (a *reactorAPIAdapter) swapPeerSettingsJournaled(swaps []peerSettingsSwap, 
 	r := a.r
 
 	for _, swap := range swaps {
+		inst := ""
+		if swap.next != nil {
+			inst = canonicalInstance(swap.next.NetworkInstance)
+		}
 		r.mu.RLock()
-		peer := r.peers[swap.key]
+		peer := r.peerMapLocked(inst)[swap.key]
 		r.mu.RUnlock()
 		if peer == nil {
 			continue

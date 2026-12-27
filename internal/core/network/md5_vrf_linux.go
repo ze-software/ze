@@ -6,43 +6,19 @@
 
 package network
 
-import (
-	"fmt"
-	"net"
+import "net"
 
-	"golang.org/x/sys/unix"
-)
-
-// setTCPMD5SigInDevice installs a TCP-MD5 signature key scoped to a Linux VRF
-// device (TCP_MD5SIG_EXT with TCP_MD5SIG_FLAG_IFINDEX and the VRF master's
-// ifindex). On Linux 5.6+ VRF sockets bound via SO_BINDTODEVICE, legacy
-// TCP_MD5SIG installs keys under l3index 0 (the default table) and never
-// matches VRF traffic; TCP_MD5SIG_EXT binds the key to the VRF master device so
-// identical peer IPs in different VRFs carry distinct keys.
-func setTCPMD5SigInDevice(fd int, addr net.IP, key, device string) error {
-	if device == "" {
-		return setTCPMD5Sig(fd, addr, key)
-	}
-	if len(key) > TCPMD5KeyMaxOctets {
-		return fmt.Errorf("md5 key too long: %d bytes, max %d", len(key), TCPMD5KeyMaxOctets)
-	}
-
-	iface, err := net.InterfaceByName(device)
-	if err != nil {
-		return fmt.Errorf("md5 vrf device %q: %w", device, err)
-	}
-	sa, err := ipToSockaddrStorage(addr)
-	if err != nil {
-		return fmt.Errorf("md5 sockaddr: %w", err)
-	}
-
-	sig := unix.TCPMD5Sig{
-		Addr:    sa,
-		Flags:   unix.TCP_MD5SIG_FLAG_IFINDEX,
-		Keylen:  uint16(len(key)),
-		Ifindex: int32(iface.Index), //nolint:gosec // Linux kernel ifindex fits positive int32
-	}
-	copy(sig.Key[:], key)
-
-	return unix.SetsockoptTCPMD5Sig(fd, unix.IPPROTO_TCP, unix.TCP_MD5SIG_EXT, &sig)
+// setTCPMD5SigInDevice installs a TCP-MD5 signature key on a socket bound to a
+// Linux VRF device via SO_BINDTODEVICE.
+//
+// Because Ze opens a dedicated SO_BINDTODEVICE-bound socket per VRF (never an
+// unbound l3mdev_accept socket shared across VRFs), each VRF already owns its
+// own kernel sk_md5sig_info table, so identical peer IPs in different VRFs carry
+// independent keys without collision. Installing the key with TCP_MD5SIG
+// (l3index = 0) matches both external peers arriving over enslaved VRF links
+// (inet_sdif == vrf.ifindex, via Linux's l3index == 0 wildcard) and IPv4
+// local-to-local loopback traffic inside the VRF (where inet_sdif == 0, which
+// TCP_MD5SIG_EXT with TCP_MD5SIG_FLAG_IFINDEX rejects).
+func setTCPMD5SigInDevice(fd int, addr net.IP, key, _ string) error {
+	return setTCPMD5Sig(fd, addr, key)
 }

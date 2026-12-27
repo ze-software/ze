@@ -438,3 +438,85 @@ func TestInstanceAddressReadersIsolateVRFs(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine A-2 -- two Linux VRFs (red and blue)
+// with the exact same local/peer IP and port hold distinct TCP-MD5 keys on
+// their SO_BINDTODEVICE sockets: each VRF accepts its own key and rejects the
+// sibling VRF's key on both IPv4 and IPv6.
+// PREVENTS: TCP-MD5 keys colliding across VRFs with overlapping peer IPs or
+// failing on VRF-bound IPv4/IPv6 sockets.
+func TestDialAndListenDistinctMD5KeysAcrossVRFs(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	red := vrftest.AddDevice(t, "red", 1001, vrfnet.OwnedAliasPrefix+"red")
+	vrftest.AddDummy(t, "redmem", red, "192.0.2.1/24", "2001:db8::1/64")
+	blue := vrftest.AddDevice(t, "blue", 1002, vrfnet.OwnedAliasPrefix+"blue")
+	vrftest.AddDummy(t, "bluemem", blue, "192.0.2.1/24", "2001:db8::1/64")
+	for _, family := range []int{unix.AF_INET, unix.AF_INET6} {
+		if err := (iprule.Local{Family: family, WithInstance: true}).Add(); err != nil {
+			t.Fatal(err)
+		}
+		if err := (iprule.Local{Family: family}).Delete(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, host := range []string{"192.0.2.1", "2001:db8::1"} {
+		t.Run(host, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			ip := net.ParseIP(host)
+			anyPort := net.JoinHostPort(host, "0")
+
+			const redKey = "red-vrf-md5-key"
+			const blueKey = "blue-vrf-md5-key"
+
+			redL, err := RealListenerFactory{Device: "red", MD5Peers: []MD5Peer{{Addr: ip, Key: redKey}}}.Listen(ctx, "tcp", anyPort)
+			if err != nil {
+				t.Fatalf("listen in red: %v", err)
+			}
+			defer closeOrLog(t, redL)
+			address := redL.Addr().String()
+
+			blueL, err := RealListenerFactory{Device: "blue", MD5Peers: []MD5Peer{{Addr: ip, Key: blueKey}}}.Listen(ctx, "tcp", address)
+			if err != nil {
+				t.Fatalf("listen in blue on same %s: %v", address, err)
+			}
+			defer closeOrLog(t, blueL)
+
+			for _, tc := range []struct {
+				name     string
+				listener net.Listener
+				goodKey  string
+				wrongKey string
+			}{
+				{"red", redL, redKey, blueKey},
+				{"blue", blueL, blueKey, redKey},
+			} {
+				conn, err := (&RealDialer{Device: tc.name, PeerAddr: ip, MD5Key: tc.goodKey, Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+				if err != nil {
+					t.Fatalf("dial in %s with own key: %v", tc.name, err)
+				}
+				accepted, err := tc.listener.Accept()
+				if err != nil {
+					closeOrLog(t, conn)
+					t.Fatalf("accept in %s: %v", tc.name, err)
+				}
+				if _, err := io.WriteString(accepted, tc.name); err != nil {
+					t.Errorf("write in %s: %v", tc.name, err)
+				}
+				closeOrLog(t, accepted)
+				if got, err := io.ReadAll(conn); err != nil || string(got) != tc.name {
+					t.Errorf("read %q in %s, err %v", got, tc.name, err)
+				}
+				closeOrLog(t, conn)
+
+				badConn, err := (&RealDialer{Device: tc.name, PeerAddr: ip, MD5Key: tc.wrongKey, Timeout: time.Second}).DialContext(ctx, "tcp", address)
+				if err == nil {
+					closeOrLog(t, badConn)
+					t.Errorf("dial in %s with sibling key %q unexpectedly connected", tc.name, tc.wrongKey)
+				}
+			}
+		})
+	}
+}

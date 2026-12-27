@@ -415,6 +415,67 @@ func chaosRateFromEnv() float64 {
 	return v
 }
 
+// createInstanceFileReloadFunc creates an InstanceFileReloadFunc that parses
+// candidate config files for a single named network instance using the same
+// pipeline as startup and tree reload.
+func createInstanceFileReloadFunc(store storage.Storage, cliPlugins []string) reactor.InstanceFileReloadFunc {
+	return func(instance, configPath string) ([]*reactor.PeerSettings, reactor.Globals, reactor.UpdateDelay, []*reactor.DynamicGroupConfig, error) {
+		data, err := storage.ReadReloadConfig(store, configPath)
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("read config %s: %w", configPath, err)
+		}
+		loaded, err := config.LoadConfig(string(data), configPath, cliPlugins)
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("parse config: %w", err)
+		}
+		schema, err := config.YANGSchema()
+		if err != nil {
+			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("YANG schema: %w", err)
+		}
+		config.PruneInactive(loaded.Tree, schema)
+		for _, block := range config.BGPBlocks(loaded.Tree) {
+			if block.Instance != instance {
+				continue
+			}
+			if block.Tree == nil {
+				continue
+			}
+			scoped := scopedTreeForBlock(loaded.Tree, block)
+			resolved, err := ResolveBGPTree(scoped)
+			if err != nil {
+				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("resolve network instance %s bgp config: %w", instance, err)
+			}
+			globals, err := reactor.GlobalsFromTree(resolved)
+			if err != nil {
+				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+			}
+			if err := refuseIncompletePeers(schema, resolved); err != nil {
+				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+			}
+			updateDelay, err := ParseUpdateDelay(scoped)
+			if err != nil {
+				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+			}
+			peers, dynGroups, _, err := buildPeerPopulationsCollectedInInstance(scoped, instance, nil)
+			if err != nil {
+				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
+			}
+			for _, ps := range peers {
+				if ps != nil {
+					ps.NetworkInstance = instance
+				}
+			}
+			for _, dg := range dynGroups {
+				if dg != nil && dg.Settings != nil {
+					dg.Settings.NetworkInstance = instance
+				}
+			}
+			return peers, globals, updateDelay, dynGroups, nil
+		}
+		return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, nil
+	}
+}
+
 // createReloadFunc creates a ReloadFunc that parses config files.
 // It returns full PeerSettings to ensure reloaded peers are identical to initial load.
 // Uses PeersFromConfigTree which resolves templates and extracts routes directly.

@@ -1,0 +1,93 @@
+// Design: docs/architecture/config/apply-ordering.md -- per-VRF BGP config operations
+// Related: operation.go -- VerifyConfigOperation, ApplyConfigOperation
+// Related: instance_reconcile.go -- ReconcileInstanceWithJournal, SetInstanceFileReloadFunc
+
+package reactor
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/configop"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
+)
+
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-32 -- VerifyConfigOperation and
+// ApplyConfigOperation (RemovePeer, AddPeer, ModifyPeer, ReconcilePeers) act on
+// the named network instance's peer map while leaving an identically named and
+// identically addressed peer in default untouched, and journal rollback restores
+// the named instance's prior peer.
+// PREVENTS: named-instance peer operations failing with "is not running" or
+// accidentally removing/modifying default-instance peers that share the same
+// peer name or IP address.
+func TestConfigOperationsScopedToNamedInstance(t *testing.T) {
+	r := New(&Config{ConfigPath: "ze.conf", LocalAS: 65000, RouterID: 0x0a000001})
+
+	defPeer := NewPeerSettings(mustParseAddr("192.0.2.2"), 65000, 65001, 0)
+	defPeer.Name = "edge"
+	defPeer.LocalAddress = mustParseAddr("192.0.2.1")
+	require.NoError(t, r.AddPeer(defPeer))
+
+	require.NoError(t, r.ConfigureInstance("red", 1001, "red", []string{"eth1"}, &Config{LocalAS: 65100, RouterID: 0xc0000201}))
+	redPeer := NewPeerSettings(mustParseAddr("192.0.2.2"), 65100, 65010, 0)
+	redPeer.Name = "edge"
+	redPeer.NetworkInstance = "red"
+	redPeer.LocalAddress = mustParseAddr("192.0.2.1")
+	require.NoError(t, r.AddPeerInInstance("red", redPeer))
+
+	rebound := *redPeer
+	rebound.LocalAddress = mustParseAddr("192.0.2.11")
+	r.SetInstanceFileReloadFunc(func(instance, _ string) ([]*PeerSettings, Globals, UpdateDelay, []*DynamicGroupConfig, error) {
+		if instance != "red" {
+			return nil, Globals{}, UpdateDelay{}, nil, nil
+		}
+		return []*PeerSettings{&rebound}, Globals{LocalAS: 65100, RouterID: 0xc0000201}, UpdateDelay{}, nil, nil
+	})
+
+	removeOp := &rpc.ConfigOperation{
+		ID:              "red:bgp-remove-peer-edge",
+		Root:            "network/instance/red/bgp",
+		Owner:           "bgp",
+		Type:            configop.RemovePeer,
+		NetworkInstance: "red",
+		Target:          rpc.ResourceRef{Kind: rpc.ResourcePeer, Peer: "edge", NetworkInstance: "red"},
+		Params:          rpc.ConfigOperationParams{Peer: "edge"},
+	}
+	addOp := &rpc.ConfigOperation{
+		ID:              "red:bgp-add-peer-edge",
+		Root:            "network/instance/red/bgp",
+		Owner:           "bgp",
+		Type:            configop.AddPeer,
+		NetworkInstance: "red",
+		Target:          rpc.ResourceRef{Kind: rpc.ResourcePeer, Peer: "edge", NetworkInstance: "red"},
+		Params:          rpc.ConfigOperationParams{Peer: "edge"},
+	}
+
+	require.NoError(t, r.VerifyConfigOperation("tx-rebind", removeOp))
+	require.NoError(t, r.VerifyConfigOperation("tx-rebind", addOp))
+
+	j := sdk.NewJournal()
+	_, err := r.ApplyConfigOperation(removeOp, j)
+	require.NoError(t, err)
+	assert.Empty(t, r.PeersInInstance("red"), "red peer removed")
+	require.Len(t, r.Peers(), 1, "default peer must remain untouched")
+	assert.Equal(t, mustParseAddr("192.0.2.1"), r.Peers()[0].Settings().LocalAddress)
+
+	_, err = r.ApplyConfigOperation(addOp, j)
+	require.NoError(t, err)
+	redPeers := r.PeersInInstance("red")
+	require.Len(t, redPeers, 1)
+	assert.Equal(t, mustParseAddr("192.0.2.11"), redPeers[0].Settings().LocalAddress)
+	assert.Equal(t, "red", redPeers[0].Settings().NetworkInstance)
+	assert.Equal(t, mustParseAddr("192.0.2.1"), r.Peers()[0].Settings().LocalAddress, "default peer still untouched")
+
+	// Rollback restores red's original local address without disturbing default.
+	require.Empty(t, j.Rollback())
+	redPeers = r.PeersInInstance("red")
+	require.Len(t, redPeers, 1)
+	assert.Equal(t, mustParseAddr("192.0.2.1"), redPeers[0].Settings().LocalAddress)
+	assert.Equal(t, mustParseAddr("192.0.2.1"), r.Peers()[0].Settings().LocalAddress)
+}

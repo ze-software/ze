@@ -72,6 +72,20 @@ func (a *reactorAPIAdapter) verifyConfigOperation(txID string, op *rpc.ConfigOpe
 		if err != nil {
 			return err
 		}
+		if inst := operationInstance(op); inst != "" {
+			loadedInst, err := a.r.loadInstanceConfig(inst, tree)
+			if err != nil {
+				return err
+			}
+			if err := a.r.validateCandidateOpenSizes(loadedInst.peers); err != nil {
+				return err
+			}
+			if err := a.r.resolveDisseminationSettings(loadedInst.peers, loadedInst.groups); err != nil {
+				return err
+			}
+			// RFC 8212 Section 3
+			return a.verifyImportRelaxations(loadedConfig{peers: loadedInst.peers, globals: loadedInst.globals, groups: loadedInst.groups})
+		}
 		loaded, err := a.loadOperationPeers(txID, tree)
 		if err != nil {
 			return err
@@ -175,6 +189,29 @@ func (a *reactorAPIAdapter) applyConfigOperation(op *rpc.ConfigOperation, j conf
 		if err != nil {
 			return nil, err
 		}
+		if inst := operationInstance(op); inst != "" {
+			a.r.mu.RLock()
+			ic := a.r.instances[inst]
+			var tableID uint32
+			var vrfDevice string
+			var members []string
+			if ic != nil {
+				tableID = ic.TableID
+				vrfDevice = ic.VRFDevice
+				members = slices.Clone(ic.MemberIfaces)
+			}
+			a.r.mu.RUnlock()
+			if tableID == 0 {
+				if len(tree) == 0 {
+					return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+				}
+				return nil, fmt.Errorf("bgp operation %s: network instance %q is not configured", op.Type, inst)
+			}
+			if err := a.r.reconcileInstanceWithJournal(inst, tableID, vrfDevice, members, tree, false, j); err != nil {
+				return nil, err
+			}
+			return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
+		}
 		loaded, err := a.loadOperationPeers(txID, tree)
 		if err != nil {
 			return nil, fmt.Errorf("bgp operation %s load peers: %w", op.Type, err)
@@ -265,10 +302,11 @@ func (a *reactorAPIAdapter) runningPeerSettings(op *rpc.ConfigOperation) (*PeerS
 	if peerName == "" {
 		return nil, fmt.Errorf("bgp operation %s requires peer name", op.Type)
 	}
+	inst := operationInstance(op)
 
 	a.r.mu.RLock()
 	var found *Peer
-	for _, peer := range a.r.peers {
+	for _, peer := range a.r.peerMapLocked(inst) {
 		settings := peer.Settings()
 		if settings.Name != peerName {
 			continue
@@ -288,16 +326,18 @@ func (a *reactorAPIAdapter) runningPeerSettings(op *rpc.ConfigOperation) (*PeerS
 	if found != nil {
 		return found.settingsSnapshot(), nil
 	}
-	tree, err := config.TreeFromPluginMap(a.GetConfigTree())
-	if err != nil {
-		return nil, err
-	}
-	summary, err := infra.SummarizeBGPPeers(tree)
-	if err != nil {
-		return nil, err
-	}
-	if slices.ContainsFunc(summary.Incomplete, func(peer infra.BGPIncompletePeer) bool { return peer.Name == peerName }) {
-		return nil, nil //nolint:nilnil // Boot skipped this configured peer. Its first successful repair has no running settings to restore.
+	if inst == "" {
+		tree, err := config.TreeFromPluginMap(a.GetConfigTree())
+		if err != nil {
+			return nil, err
+		}
+		summary, err := infra.SummarizeBGPPeers(tree)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(summary.Incomplete, func(peer infra.BGPIncompletePeer) bool { return peer.Name == peerName }) {
+			return nil, nil //nolint:nilnil // Boot skipped this configured peer. Its first successful repair has no running settings to restore.
+		}
 	}
 	return nil, fmt.Errorf("bgp operation %s peer %q is not running", op.Type, peerName)
 }
@@ -343,23 +383,41 @@ func (a *reactorAPIAdapter) reloadCandidatePeer(txID string, op *rpc.ConfigOpera
 	}
 	a.r.mu.RLock()
 	reloadFn := a.r.reloadFunc
+	instTreeFn := a.r.instanceTreeReloadFunc
+	instFileFn := a.r.instanceFileReloadFunc
 	configPath := a.r.config.ConfigPath
 	a.r.mu.RUnlock()
 	peerName := firstOperationString(op.Params.Peer, op.Target.Peer, op.Params.Name, op.Target.Name)
 	if peerName == "" {
 		return nil, fmt.Errorf("bgp operation %s requires peer name", op.Type)
 	}
+	inst := operationInstance(op)
 	var loaded loadedConfig
 	var held bool
 	var err error
-	if txID != "" {
-		loaded, held, err = a.r.operationCandidate.fromTree(txID)
-	}
-	if !held {
-		if reloadFn == nil || configPath == "" {
-			return nil, errPeerNotInReloadConfig
+	if inst == "" {
+		if txID != "" {
+			loaded, held, err = a.r.operationCandidate.fromTree(txID)
 		}
-		loaded, err = a.r.operationCandidate.load(txID, configPath, reloadFn)
+		if !held {
+			if reloadFn == nil || configPath == "" {
+				return nil, errPeerNotInReloadConfig
+			}
+			loaded, err = a.r.operationCandidate.load(txID, configPath, reloadFn)
+		}
+	} else {
+		if txID != "" {
+			loaded, held, err = a.r.operationCandidate.fromTreeInstance(txID, inst, instTreeFn)
+		}
+		if !held {
+			if instFileFn == nil {
+				return nil, errPeerNotInReloadConfig
+			}
+			if configPath == "" {
+				return nil, errPeerNotInReloadConfig
+			}
+			loaded, err = a.r.operationCandidate.loadInstance(txID, configPath, inst, instFileFn)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation %s load candidate peer config: %w", op.Type, err)
@@ -373,6 +431,9 @@ func (a *reactorAPIAdapter) reloadCandidatePeer(txID string, op *rpc.ConfigOpera
 		// The coordinator supplied the complete tree. A name it omits
 		// cannot be reconstructed from a partial operation body.
 		return nil, fmt.Errorf("bgp operation %s: transaction %s candidate has no peer %q", op.Type, txID, peerName)
+	}
+	if peer != nil {
+		peer.NetworkInstance = inst
 	}
 	return peer, err
 }
@@ -426,6 +487,7 @@ func (a *reactorAPIAdapter) peerSettingsFromOperationConfig(op *rpc.ConfigOperat
 		return nil, err
 	}
 	settings.Name = peerName
+	settings.NetworkInstance = operationInstance(op)
 	if a == nil {
 		return settings, nil
 	}
@@ -449,9 +511,11 @@ func (a *reactorAPIAdapter) peerSettingsFromOperationConfig(op *rpc.ConfigOperat
 // resolveDisseminationSettings evaluates the candidate beside the surviving
 // peers when no full reload config was read.
 func (a *reactorAPIAdapter) operationConfigDisseminationPeers(peerName string, candidate *PeerSettings) []*PeerSettings {
+	inst := canonicalInstance(candidate.NetworkInstance)
 	a.r.mu.RLock()
-	running := make([]*Peer, 0, len(a.r.peers))
-	for _, peer := range a.r.peers {
+	peerMap := a.r.peerMapLocked(inst)
+	running := make([]*Peer, 0, len(peerMap))
+	for _, peer := range peerMap {
 		running = append(running, peer)
 	}
 	a.r.mu.RUnlock()
@@ -513,13 +577,14 @@ func (a *reactorAPIAdapter) addPeerForOperation(settings *PeerSettings, j config
 // the other direction, so after a failed add the mark stays until the rollback
 // has put the old peer back.
 func (a *reactorAPIAdapter) replacePeerForOperation(old, next *PeerSettings, j configJournal) (*rpc.ConfigOperationApplyOutput, error) {
+	inst := canonicalInstance(next.NetworkInstance)
 	key := next.PeerKey()
 	begin := func() error {
-		a.r.beginPeerReplacement(key)
+		a.r.beginPeerReplacementInInstance(inst, key)
 		return nil
 	}
 	end := func() error {
-		a.r.endPeerReplacement(key)
+		a.r.endPeerReplacementInInstance(inst, key)
 		return nil
 	}
 	if err := j.Record(begin, end); err != nil {
@@ -544,14 +609,15 @@ func (a *reactorAPIAdapter) replacePeerForOperation(old, next *PeerSettings, j c
 // removePeerForOperation removes the connection named by the operation, even
 // when another peer uses the same remote address on a different port.
 func (a *reactorAPIAdapter) removePeerForOperation(settings *PeerSettings, subcode uint8) error {
+	inst := canonicalInstance(settings.NetworkInstance)
 	key := settings.PeerKey()
 	r := a.r
 	r.mu.Lock()
-	peer := r.peers[key]
+	peer := r.peerMapLocked(inst)[key]
 	if peer != nil {
 		current := peer.Settings()
 		if current.Name == settings.Name && !current.IsDynamic {
-			removal := r.removePeerLocked(key, peer, subcode)
+			removal := r.removePeerInInstanceLocked(inst, key, peer, subcode)
 			r.mu.Unlock()
 			r.completeRemovals(removal)
 			return nil
@@ -580,10 +646,11 @@ func (a *reactorAPIAdapter) swapPeerForOperation(next *PeerSettings, policyResol
 	if next == nil {
 		return false, nil
 	}
+	inst := canonicalInstance(next.NetworkInstance)
 	key := next.PeerKey()
 
 	a.r.mu.RLock()
-	peer := a.r.peers[key]
+	peer := a.r.peerMapLocked(inst)[key]
 	a.r.mu.RUnlock()
 	if peer == nil {
 		return false, nil
@@ -660,4 +727,14 @@ func firstOperationString(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func operationInstance(op *rpc.ConfigOperation) string {
+	if op == nil {
+		return ""
+	}
+	if op.NetworkInstance != "" {
+		return canonicalInstance(op.NetworkInstance)
+	}
+	return canonicalInstance(op.Target.NetworkInstance)
 }

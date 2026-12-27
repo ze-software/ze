@@ -57,6 +57,7 @@ func CreateReactor(cfg *config.LoadConfigResult, configPath string, store storag
 	if configPath != "" && configPath != "-" {
 		r.SetConfigPath(configPath)
 		r.SetReloadFunc(createReloadFunc(store, cfg.CLIPlugins))
+		r.SetInstanceFileReloadFunc(createInstanceFileReloadFunc(store, cfg.CLIPlugins))
 	}
 
 	return r, nil

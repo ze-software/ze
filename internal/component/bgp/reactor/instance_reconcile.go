@@ -23,12 +23,27 @@ import (
 // ReconcileInstanceWithJournal applies under its transaction journal.
 type InstanceTreeReloadFunc func(instance string, bgpTree, fullTree map[string]any) ([]*PeerSettings, Globals, UpdateDelay, []*DynamicGroupConfig, error)
 
+// InstanceFileReloadFunc resolves the peers, global defaults, update-delay, and
+// dynamic groups of one named network instance from a candidate config file.
+//
+// It MUST apply nothing: it returns the resolved configuration that operation
+// handlers verify and apply under their transaction journal.
+type InstanceFileReloadFunc func(instance, configPath string) ([]*PeerSettings, Globals, UpdateDelay, []*DynamicGroupConfig, error)
+
 // SetInstanceTreeReloadFunc installs the named-instance BGP configuration
 // loader used by ReconcileInstanceWithJournal and RebuildRunningPeers.
 func (r *Reactor) SetInstanceTreeReloadFunc(fn InstanceTreeReloadFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.instanceTreeReloadFunc = fn
+}
+
+// SetInstanceFileReloadFunc installs the file-backed named-instance BGP
+// configuration loader used by config operations on file-backed reactors.
+func (r *Reactor) SetInstanceFileReloadFunc(fn InstanceFileReloadFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.instanceFileReloadFunc = fn
 }
 
 type loadedInstanceConfig struct {
@@ -40,8 +55,14 @@ type loadedInstanceConfig struct {
 
 func (r *Reactor) loadInstanceConfig(inst string, bgpTree map[string]any) (loadedInstanceConfig, error) {
 	r.mu.RLock()
-	fn := r.instanceTreeReloadFunc
 	fullTree := r.configTree
+	r.mu.RUnlock()
+	return r.loadInstanceConfigWithFullTree(inst, bgpTree, fullTree)
+}
+
+func (r *Reactor) loadInstanceConfigWithFullTree(inst string, bgpTree, fullTree map[string]any) (loadedInstanceConfig, error) {
+	r.mu.RLock()
+	fn := r.instanceTreeReloadFunc
 	r.mu.RUnlock()
 
 	if fn != nil {

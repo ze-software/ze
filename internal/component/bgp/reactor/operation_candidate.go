@@ -30,11 +30,13 @@ type operationCandidate struct {
 type operationCandidateSlot struct {
 	// ownership holds the fileless binding stable from a named callback's
 	// admission through its last side effect. mu separately serializes loads.
-	ownership sync.RWMutex
-	mu        sync.Mutex
-	current   *operationCandidate
-	treeTxID  string
-	treeLoad  ReloadFunc
+	ownership       sync.RWMutex
+	mu              sync.Mutex
+	current         *operationCandidate
+	instanceCurrent map[string]*operationCandidate
+	treeTxID        string
+	treeLoad        ReloadFunc
+	treeMap         map[string]any
 }
 
 // BindConfigTransaction lends a fileless reactor the coordinator's complete
@@ -60,6 +62,7 @@ func (a *reactorAPIAdapter) BindConfigTransaction(txID string, tree map[string]a
 	defer s.ownership.Unlock()
 	s.mu.Lock()
 	s.treeTxID = txID
+	s.treeMap = tree
 	s.treeLoad = func(string) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
 		return treeLoad(tree)
 	}
@@ -140,10 +143,76 @@ func (s *operationCandidateSlot) drop(txID string) {
 		// Keep the identity after releasing the tree: a late named callback
 		// still belongs to a coordinator and cannot fall back to bare leaves.
 		s.treeLoad = nil
+		s.treeMap = nil
 	}
 	if s.current != nil && s.current.txID == txID {
 		s.current = nil
 	}
+	for inst, held := range s.instanceCurrent {
+		if held != nil && held.txID == txID {
+			delete(s.instanceCurrent, inst)
+		}
+	}
+}
+
+func (s *operationCandidateSlot) fromTreeInstance(txID, inst string, load InstanceTreeReloadFunc) (loadedConfig, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if txID != "" && s.treeTxID != "" && (txID != s.treeTxID || s.treeLoad == nil) {
+		return loadedConfig{}, true, fmt.Errorf("bgp operation: transaction %s has no active fileless candidate", txID)
+	}
+	if s.treeLoad == nil {
+		return loadedConfig{}, false, nil
+	}
+	if load == nil {
+		return loadedConfig{}, false, nil
+	}
+	if held := s.instanceCurrent[inst]; held != nil && held.txID == s.treeTxID && held.path == "" {
+		return held.loaded, true, nil
+	}
+	instBGPMaps := extractRunningInstanceBGPMaps(s.treeMap)
+	bgpTree := instBGPMaps[inst]
+	if len(bgpTree) == 0 {
+		return loadedConfig{}, true, nil
+	}
+	peers, globals, _, groups, err := load(inst, bgpTree, s.treeMap)
+	if err != nil {
+		return loadedConfig{}, true, err
+	}
+	stampInstanceSettings(inst, peers, groups)
+	loaded := loadedConfig{peers: peers, globals: globals, groups: dynamicGroupsReadAs(groups)}
+	if s.instanceCurrent == nil {
+		s.instanceCurrent = make(map[string]*operationCandidate)
+	}
+	s.instanceCurrent[inst] = &operationCandidate{txID: s.treeTxID, path: "", loaded: loaded}
+	return loaded, true, nil
+}
+
+func (s *operationCandidateSlot) loadInstance(txID, path, inst string, load InstanceFileReloadFunc) (loadedConfig, error) {
+	if txID == "" {
+		peers, globals, _, groups, err := load(inst, path)
+		if err != nil {
+			return loadedConfig{}, err
+		}
+		stampInstanceSettings(inst, peers, groups)
+		return loadedConfig{peers: peers, globals: globals, groups: dynamicGroupsReadAs(groups)}, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if held := s.instanceCurrent[inst]; held != nil && held.txID == txID && held.path == path {
+		return held.loaded, nil
+	}
+	peers, globals, _, groups, err := load(inst, path)
+	if err != nil {
+		return loadedConfig{}, err
+	}
+	stampInstanceSettings(inst, peers, groups)
+	loaded := loadedConfig{peers: peers, globals: globals, groups: dynamicGroupsReadAs(groups)}
+	if s.instanceCurrent == nil {
+		s.instanceCurrent = make(map[string]*operationCandidate)
+	}
+	s.instanceCurrent[inst] = &operationCandidate{txID: txID, path: path, loaded: loaded}
+	return loaded, nil
 }
 
 // copyOperationCandidate isolates the structs ownership resolution writes.
