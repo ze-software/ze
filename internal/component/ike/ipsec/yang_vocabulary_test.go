@@ -49,6 +49,16 @@ func TestVocabularyMatchesModel(t *testing.T) {
 			table: sorted(mapValues(hashNames)),
 		},
 		{
+			what:  "the ESP proposal ESN modes",
+			path:  []string{"vpn", "ipsec", "esp-group", "proposal", "esn"},
+			table: sorted(mapValues(esnModeNames)),
+		},
+		{
+			what:  "the IKE proposal ESN modes",
+			path:  []string{"vpn", "ipsec", "ike-group", "proposal", "esn"},
+			table: sorted(mapValues(esnModeNames)),
+		},
+		{
 			what:  "the peer authentication modes",
 			path:  []string{"vpn", "ipsec", "site-to-site", "peer", "authentication", "mode"},
 			table: sorted(mapValues(authModeNames)),

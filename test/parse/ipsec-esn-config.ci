@@ -1,0 +1,158 @@
+# Test: ze config validate accepts esn (disabled, optional, required) on both
+# esp-group/proposal and ike-group/proposal, and refuses values outside the
+# esn-mode YANG enumeration on either proposal list.
+#
+# Spec: spec-ipsec-12-esn (AC-1, AC-2).
+# VALIDATES: operator config syntax for `vpn ipsec esp-group <g> proposal <n> esn`
+#   and `vpn ipsec ike-group <g> proposal <n> esn` through the real `ze config validate`
+#   entry point:
+#   seq=1 accepts disabled, optional, and required on both ESP and IKE proposals;
+#   seq=2 refuses an invalid enum value (`yes`) on esp-group/proposal with the three
+#         accepted values named;
+#   seq=3 refuses an invalid enum value (`enable`) on ike-group/proposal with the three
+#         accepted values named.
+# PREVENTS: YANG schema missing the esn leaf on either proposal list, or accepting
+#   non-enum spellings such as yes/enable at config validation time.
+#
+# RED PROOF:
+#   seq=1 remove `leaf esn` from esp-group/proposal or ike-group/proposal in
+#         ze-ipsec-conf.yang (and regenerate YANG glue): exit 1, red.
+#   seq=2/3 widen `typedef esn-mode` to `type string`: exit 0, red.
+
+stdin=valid:terminator=EOF_VALID
+vpn {
+	ipsec {
+		unmatched discard
+		ike-group IKE-ESN {
+			proposal 1 {
+				encryption aes256gcm
+				hash sha256
+				dh-group 14
+				esn disabled
+			}
+			proposal 2 {
+				encryption aes256gcm
+				hash sha384
+				dh-group 19
+				esn optional
+			}
+			proposal 3 {
+				encryption aes256
+				hash sha256
+				dh-group 14
+				esn required
+			}
+		}
+		esp-group ESP-ESN {
+			proposal 1 {
+				encryption aes256gcm
+				esn disabled
+			}
+			proposal 2 {
+				encryption aes128gcm
+				esn optional
+			}
+			proposal 3 {
+				encryption aes256
+				hash sha256
+				esn required
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-ESN
+				esp-group ESP-ESN
+				local-address 192.0.2.1
+				remote-address 198.51.100.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-1234
+				}
+			}
+		}
+	}
+}
+EOF_VALID
+
+stdin=bad-esp:refused=config-yang-enum:terminator=EOF_BAD_ESP
+vpn {
+	ipsec {
+		unmatched discard
+		ike-group IKE-ESN {
+			proposal 1 {
+				encryption aes256gcm
+				hash sha256
+				dh-group 14
+			}
+		}
+		esp-group ESP-ESN {
+			proposal 1 {
+				encryption aes256gcm
+				esn yes
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-ESN
+				esp-group ESP-ESN
+				local-address 192.0.2.1
+				remote-address 198.51.100.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-1234
+				}
+			}
+		}
+	}
+}
+EOF_BAD_ESP
+
+stdin=bad-ike:refused=config-yang-enum:terminator=EOF_BAD_IKE
+vpn {
+	ipsec {
+		unmatched discard
+		ike-group IKE-ESN {
+			proposal 1 {
+				encryption aes256gcm
+				hash sha256
+				dh-group 14
+				esn enable
+			}
+		}
+		esp-group ESP-ESN {
+			proposal 1 {
+				encryption aes256gcm
+			}
+		}
+		site-to-site {
+			peer branch-1 {
+				ike-group IKE-ESN
+				esp-group ESP-ESN
+				local-address 192.0.2.1
+				remote-address 198.51.100.1
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-1234
+				}
+			}
+		}
+	}
+}
+EOF_BAD_IKE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bad-esp:exit=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=esn
+expect=stdout:contains=disabled
+expect=stdout:contains=optional
+expect=stdout:contains=required
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=bad-ike:exit=1
+expect=stdout:contains=configuration invalid
+expect=stdout:contains=esn
+expect=stdout:contains=disabled
+expect=stdout:contains=optional
+expect=stdout:contains=required

@@ -210,6 +210,44 @@ func parsePFSMode(s string) (PFSMode, bool) {
 	return a, ok
 }
 
+// ESNMode controls Extended Sequence Number (ESN) negotiation for ESP Child SAs.
+// RFC 7296 Section 3.3.2: Transform Type 5 (Extended Sequence Numbers).
+type ESNMode uint8
+
+const (
+	// ESNDisabled offers only No-ESN (Transform ID 0), the zero value and YANG default.
+	ESNDisabled ESNMode = iota
+	// ESNOptional offers both No-ESN (0) and ESN (1), preferring ESN when both sides permit it.
+	ESNOptional
+	// ESNRequired offers only ESN (Transform ID 1) and rejects peers that do not select ESN.
+	ESNRequired
+)
+
+// enumeration: gated by TestVocabularyMatchesModel
+var esnModeNames = map[ESNMode]string{
+	ESNDisabled: "disabled",
+	ESNOptional: "optional",
+	ESNRequired: "required",
+}
+
+// String returns the YANG enum name for m, or "unknown" for an unrecognized value.
+func (m ESNMode) String() string {
+	if name, ok := esnModeNames[m]; ok {
+		return name
+	}
+	return unknownEnum
+}
+
+// ParseESNMode returns the ESNMode for a YANG enum value.
+func ParseESNMode(s string) (ESNMode, bool) {
+	for mode, name := range esnModeNames {
+		if name == s {
+			return mode, true
+		}
+	}
+	return ESNDisabled, false
+}
+
 // AuthMode discriminates between PSK and X.509 authentication.
 //
 // AuthEAPMD5 is the one mode that runs an EAP method establishing no shared
@@ -419,6 +457,7 @@ type ESPProposal struct {
 	Number     uint16
 	Encryption EncryptionAlgo
 	Hash       HashAlgo // zero when encryption is AEAD
+	ESN        ESNMode
 }
 
 // ESPGroup is a named set of ESP proposals with shared lifetime and PFS settings.
@@ -437,6 +476,7 @@ type IKEProposal struct {
 	Encryption EncryptionAlgo
 	Hash       HashAlgo
 	DHGroup    DHGroup
+	ESN        ESNMode // stored for config symmetry; inert on the wire (RFC 7296 Section 3.3.2)
 }
 
 // Equal reports whether two ESP groups are the same, including their proposals. A peer's
@@ -1057,11 +1097,14 @@ func (o ApplicationOverride) String() string {
 }
 
 // Changed returns the peer names whose configuration differs between
-// the old config and c. Includes added, removed, and modified peers.
+// the old config and c. Includes added, removed, and modified peers,
+// including peers whose referenced ESPGroup or IKEGroup changed (such as
+// a proposal's ESN mode, cipher, or lifetime).
 // The special name "remote-access" is included if the remote-access
-// config changed. The special name "backend" is included if the dataplane
-// backend changed, and every surviving peer is included because switching
-// backends restarts every tunnel.
+// config or its referenced ESPGroup/IKEGroup changed. The special name
+// "backend" is included if the dataplane backend changed, and every
+// surviving peer is included because switching backends restarts every
+// tunnel.
 func (c *IPsecConfig) Changed(old *IPsecConfig) []string {
 	if old == nil && c == nil {
 		return nil
@@ -1106,17 +1149,38 @@ func (c *IPsecConfig) Changed(old *IPsecConfig) []string {
 			changed = append(changed, name)
 			continue
 		}
-		if !oldPeer.Equal(newPeers[name]) {
+		newPeer := newPeers[name]
+		if !oldPeer.Equal(newPeer) {
+			changed = append(changed, name)
+			continue
+		}
+		if espGroupChanged(old, c, newPeer.ESPGroup) {
+			changed = append(changed, name)
+			continue
+		}
+		if ikeGroupChanged(old, c, newPeer.IKEGroup) {
 			changed = append(changed, name)
 		}
 	}
 
-	raChanged := !remoteAccessEqual(oldRA(old), oldRA(c))
+	oldRemote := oldRA(old)
+	newRemote := oldRA(c)
+	raChanged := !remoteAccessEqual(oldRemote, newRemote)
+	if !raChanged {
+		if newRemote != nil {
+			if espGroupChanged(old, c, newRemote.ESPGroup) {
+				raChanged = true
+			}
+			if ikeGroupChanged(old, c, newRemote.IKEGroup) {
+				raChanged = true
+			}
+		}
+	}
 	if backendChanged {
-		if oldRA(old) != nil {
+		if oldRemote != nil {
 			raChanged = true
 		}
-		if oldRA(c) != nil {
+		if newRemote != nil {
 			raChanged = true
 		}
 	}
@@ -1125,6 +1189,52 @@ func (c *IPsecConfig) Changed(old *IPsecConfig) []string {
 	}
 
 	return changed
+}
+
+func espGroupChanged(old, cur *IPsecConfig, name string) bool {
+	if name == "" {
+		return false
+	}
+	oldG, oldOK := lookupESPGroup(old, name)
+	newG, newOK := lookupESPGroup(cur, name)
+	if oldOK != newOK {
+		return true
+	}
+	if !oldOK {
+		return false
+	}
+	return !oldG.Equal(newG)
+}
+
+func ikeGroupChanged(old, cur *IPsecConfig, name string) bool {
+	if name == "" {
+		return false
+	}
+	oldG, oldOK := lookupIKEGroup(old, name)
+	newG, newOK := lookupIKEGroup(cur, name)
+	if oldOK != newOK {
+		return true
+	}
+	if !oldOK {
+		return false
+	}
+	return !oldG.Equal(newG)
+}
+
+func lookupESPGroup(cfg *IPsecConfig, name string) (ESPGroup, bool) {
+	if cfg == nil {
+		return ESPGroup{}, false
+	}
+	g, ok := cfg.ESPGroups[name]
+	return g, ok
+}
+
+func lookupIKEGroup(cfg *IPsecConfig, name string) (IKEGroup, bool) {
+	if cfg == nil {
+		return IKEGroup{}, false
+	}
+	g, ok := cfg.IKEGroups[name]
+	return g, ok
 }
 
 func oldRA(cfg *IPsecConfig) *RemoteAccessConfig {

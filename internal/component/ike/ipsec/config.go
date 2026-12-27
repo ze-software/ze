@@ -405,6 +405,15 @@ func parseESPProposal(groupName, numStr string, t *config.Tree) (ESPProposal, er
 			groupName, num, encStr)
 	}
 
+	if v, ok := t.Get("esn"); ok {
+		esn, valid := ParseESNMode(v)
+		if !valid {
+			return p, fmt.Errorf("ipsec esp-group %q proposal %d: unsupported esn mode %q (valid: disabled, optional, required)",
+				groupName, num, v)
+		}
+		p.ESN = esn
+	}
+
 	return p, nil
 }
 
@@ -587,6 +596,18 @@ func parseIKEProposal(groupName, numStr string, t *config.Tree) (IKEProposal, er
 			groupName, num, dh, joinDHGroupIDs(SupportedDHGroupIDs()))
 	}
 	p.DHGroup = g
+
+	// Accepted for configuration symmetry with ESP proposals and stored on IKEProposal;
+	// inert on the wire because RFC 7296 Section 3.3.2 restricts Transform Type 5 (ESN)
+	// to AH and ESP proposals.
+	if v, ok := t.Get("esn"); ok {
+		esn, valid := ParseESNMode(v)
+		if !valid {
+			return p, fmt.Errorf("ipsec ike-group %q proposal %d: unsupported esn mode %q (valid: disabled, optional, required)",
+				groupName, num, v)
+		}
+		p.ESN = esn
+	}
 
 	return p, nil
 }

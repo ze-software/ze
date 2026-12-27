@@ -1718,3 +1718,172 @@ func TestParseIPsecConfigBackend(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: spec-ipsec-12-esn AC-1 -- parseESPProposal parses esn into
+// ESPProposal.ESN (required, optional, disabled), defaults absent esn to
+// ESNDisabled (matching explicit disabled), and refuses invalid values in both
+// YANG validation and the Go parser.
+// PREVENTS: silent fallback on invalid ESN values or drift between YANG
+// enumeration validation and parseESPProposal.
+func TestParseESPProposalESN(t *testing.T) {
+	makeTree := func(esn string) *config.Tree {
+		tree := config.NewTree()
+		ipsecNode := tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec")
+		espEntry := config.NewTree()
+		prop := config.NewTree()
+		prop.Set("encryption", "aes256gcm")
+		if esn != "" {
+			prop.Set("esn", esn)
+		}
+		espEntry.AddListEntry("proposal", "1", prop)
+		ipsecNode.AddListEntry("esp-group", "ESP-ESN", espEntry)
+		return tree
+	}
+
+	validCases := []struct {
+		name string
+		raw  string
+		want ESNMode
+	}{
+		{"absent defaults to disabled", "", ESNDisabled},
+		{"explicit disabled", "disabled", ESNDisabled},
+		{"optional", "optional", ESNOptional},
+		{"required", "required", ESNRequired},
+	}
+	var absentGroup ESPGroup
+	for _, tc := range validCases {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			tree := makeTree(tc.raw)
+			if refusals := referenceRefusals(t, tree); refusals != "" {
+				t.Fatalf("YANG refused valid esn=%q: %s", tc.raw, refusals)
+			}
+			cfg, err := ParseIPsecConfig(tree)
+			if err != nil {
+				t.Fatalf("ParseIPsecConfig(esn=%q): %v", tc.raw, err)
+			}
+			g := cfg.ESPGroups["ESP-ESN"]
+			if len(g.Proposals) != 1 {
+				t.Fatalf("proposals count = %d, want 1", len(g.Proposals))
+			}
+			if g.Proposals[0].ESN != tc.want {
+				t.Errorf("ESPProposal.ESN = %s, want %s", g.Proposals[0].ESN, tc.want)
+			}
+			if tc.raw == "" {
+				absentGroup = g
+			}
+			if tc.raw == "disabled" && !absentGroup.Equal(g) {
+				t.Errorf("absent esn and explicit disabled produced unequal ESPGroups")
+			}
+		})
+	}
+
+	for _, bad := range []string{"yes", "enable", "true"} {
+		t.Run("invalid/"+bad, func(t *testing.T) {
+			tree := makeTree(bad)
+			if refusals := referenceRefusals(t, tree); refusals == "" {
+				t.Errorf("YANG accepted invalid esp-group esn=%q", bad)
+			}
+			_, err := ParseIPsecConfig(tree)
+			if err == nil {
+				t.Fatalf("ParseIPsecConfig accepted invalid esp-group esn=%q", bad)
+			}
+			for _, want := range []string{`"ESP-ESN"`, "esn", bad} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
+			}
+		})
+	}
+
+	t.Run("invalid/empty leaf value", func(t *testing.T) {
+		tree := makeTree("")
+		tree.GetContainer("vpn").GetContainer("ipsec").
+			GetListOrdered("esp-group")[0].Value.
+			GetListOrdered("proposal")[0].Value.Set("esn", "")
+		if _, err := ParseIPsecConfig(tree); err == nil {
+			t.Fatal("ParseIPsecConfig accepted empty esp-group esn leaf")
+		}
+	})
+}
+
+// VALIDATES: spec-ipsec-12-esn AC-2 -- parseIKEProposal parses esn into
+// IKEProposal.ESN for config symmetry (disabled/optional/required, absent
+// defaults to ESNDisabled) and refuses invalid values in both YANG validation
+// and the Go parser.
+// PREVENTS: ike-group proposals rejecting valid ESN values or silently
+// accepting invalid enum values.
+func TestParseIKEProposalESN(t *testing.T) {
+	makeTree := func(esn string) *config.Tree {
+		tree := config.NewTree()
+		ipsecNode := tree.GetOrCreateContainer("vpn").GetOrCreateContainer("ipsec")
+		ikeEntry := config.NewTree()
+		prop := config.NewTree()
+		prop.Set("encryption", "aes256gcm")
+		prop.Set("hash", "sha256")
+		prop.Set("dh-group", "14")
+		if esn != "" {
+			prop.Set("esn", esn)
+		}
+		ikeEntry.AddListEntry("proposal", "1", prop)
+		ipsecNode.AddListEntry("ike-group", "IKE-ESN", ikeEntry)
+		return tree
+	}
+
+	validCases := []struct {
+		name string
+		raw  string
+		want ESNMode
+	}{
+		{"absent defaults to disabled", "", ESNDisabled},
+		{"explicit disabled", "disabled", ESNDisabled},
+		{"optional", "optional", ESNOptional},
+		{"required", "required", ESNRequired},
+	}
+	for _, tc := range validCases {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			tree := makeTree(tc.raw)
+			if refusals := referenceRefusals(t, tree); refusals != "" {
+				t.Fatalf("YANG refused valid ike-group esn=%q: %s", tc.raw, refusals)
+			}
+			cfg, err := ParseIPsecConfig(tree)
+			if err != nil {
+				t.Fatalf("ParseIPsecConfig(ike esn=%q): %v", tc.raw, err)
+			}
+			g := cfg.IKEGroups["IKE-ESN"]
+			if len(g.Proposals) != 1 {
+				t.Fatalf("proposals count = %d, want 1", len(g.Proposals))
+			}
+			if g.Proposals[0].ESN != tc.want {
+				t.Errorf("IKEProposal.ESN = %s, want %s", g.Proposals[0].ESN, tc.want)
+			}
+		})
+	}
+
+	for _, bad := range []string{"yes", "enable", "true"} {
+		t.Run("invalid/"+bad, func(t *testing.T) {
+			tree := makeTree(bad)
+			if refusals := referenceRefusals(t, tree); refusals == "" {
+				t.Errorf("YANG accepted invalid ike-group esn=%q", bad)
+			}
+			_, err := ParseIPsecConfig(tree)
+			if err == nil {
+				t.Fatalf("ParseIPsecConfig accepted invalid ike-group esn=%q", bad)
+			}
+			for _, want := range []string{`"IKE-ESN"`, "esn", bad} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
+			}
+		})
+	}
+
+	t.Run("invalid/empty leaf value", func(t *testing.T) {
+		tree := makeTree("")
+		tree.GetContainer("vpn").GetContainer("ipsec").
+			GetListOrdered("ike-group")[0].Value.
+			GetListOrdered("proposal")[0].Value.Set("esn", "")
+		if _, err := ParseIPsecConfig(tree); err == nil {
+			t.Fatal("ParseIPsecConfig accepted empty ike-group esn leaf")
+		}
+	})
+}

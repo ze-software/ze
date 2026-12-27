@@ -169,6 +169,21 @@ module ze-ipsec-conf {
         }
     }
 
+    typedef esn-mode {
+        type enumeration {
+            enum disabled {
+                ze:help "Use 32-bit ESP sequence numbers only (RFC 7296 Transform Type 5 value 0).";
+            }
+            enum optional {
+                ze:help "Offer both 32-bit and 64-bit ESN, preferring 64-bit ESN when the peer supports it.";
+            }
+            enum required {
+                ze:help "Require 64-bit Extended Sequence Numbers (RFC 7296 Transform Type 5 value 1).";
+            }
+        }
+        description "Extended Sequence Number (ESN) negotiation mode for ESP Child SAs (RFC 7296 Section 3.3.2, RFC 4303 Section 2.2.1).";
+    }
+
     container vpn {
         description "Ze declares one subsystem under it today, which is ipsec. That subsystem holds the ESP
             groups, the IKE groups and the site-to-site peers.";
@@ -673,6 +688,17 @@ module ze-ipsec-conf {
                             It is supported for ESP integrity only, not for IKE.";
                         ze:help "Integrity algorithm.";
                     }
+
+                    leaf esn {
+                        type esn-mode;
+                        default "disabled";
+                        description "Extended Sequence Numbers (RFC 7296 Section 3.3.2 Transform Type 5, RFC 4303
+                            Section 3.3.3) extend the ESP anti-replay counter from 32 to 64 bits. disabled
+                            offers only No-ESN (value 0). required offers only ESN (value 1) and rejects
+                            peers that do not select ESN. optional offers both values (0 and 1) and prefers
+                            ESN when both sides permit it.";
+                        ze:help "Extended Sequence Numbers mode for ESP Child SAs: disabled, optional, or required.";
+                    }
                 }
             }
 
@@ -848,6 +874,16 @@ module ze-ipsec-conf {
                             build carries no transform for. The refusal lists the numbers the build does
                             carry, which stops the reserved Transform ID 0 reaching the wire.";
                         ze:help "Diffie-Hellman group number (RFC 7296 Section 3.3.2).";
+                    }
+
+                    leaf esn {
+                        type esn-mode;
+                        default "disabled";
+                        description "Accepted on IKE proposals for configuration symmetry with ESP proposals and
+                            stored in the model, but inert on the wire. RFC 7296 Section 3.3.2 defines
+                            Transform Type 5 (ESN) for AH and ESP proposals only, so Ze never emits an
+                            ESN transform in an IKE SA proposal regardless of this setting.";
+                        ze:help "Accepted for symmetry with ESP proposals; inert on IKE SA proposals (RFC 7296).";
                     }
                 }
             }
