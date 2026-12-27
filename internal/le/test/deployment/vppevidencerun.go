@@ -238,7 +238,7 @@ func outboundSPDFault(entries []vppSPDEntry) string {
 }
 
 func (v *VPP) runIPsec(container, work string) (report VPPScenarioReport, failure error) {
-	checks := make([]VPPCheck, 0, 9+1+len(vppCleartextProbeFrames)+len(vppAC10ProbeFrames))
+	checks := make([]VPPCheck, 0, 9+1+len(vppCleartextProbeFrames)+len(vppDualFormProbeFrames)+len(vppAC10ProbeFrames))
 	altIface, cleanupIfaces, err := v.prepareIPsecInterfaces(container)
 	if err != nil {
 		return VPPScenarioReport{}, err
@@ -312,7 +312,7 @@ func (v *VPP) runIPsec(container, work string) (report VPPScenarioReport, failur
 				Str(" it installed, so a restart leaves no orphan").String()),
 	)
 
-	summary, err := v.query(container, "show ipsec sa")
+	summary, err := v.query(container, vppShowIPsecSACmd)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
@@ -371,7 +371,7 @@ func (v *VPP) runIPsec(container, work string) (report VPPScenarioReport, failur
 			tb.Reset().Str("no runtime index for spi ").Uint(VPPIPsecSPI).String(), summary, nil))
 		return finishVPPScenario(VPPScenarioIPsec, checks), nil
 	}
-	detail, err := v.query(container, vppCommand("show ipsec sa", saIndex))
+	detail, err := v.query(container, vppCommand(vppShowIPsecSACmd, saIndex))
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}

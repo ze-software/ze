@@ -196,3 +196,393 @@ func TestDecryptedProbePacketIsESPTheProbeSADecrypts(t *testing.T) {
 		t.Fatalf("inner length %d, want %d", got, len(inner))
 	}
 }
+
+// VALIDATES: parseVPPSACounters extracts tx/rx packets, tx/rx bytes, inbound
+// seq, and SA replayed packet counts from VPP v26.06 `show ipsec sa <index>`
+// output and rejects missing or malformed lines.
+// PREVENTS: silently defaulting missing or unparseable counter lines to zero.
+func TestParseVPPSACountersReadsPacketsSeqAndReplay(t *testing.T) {
+	zeroDetail := `[0] sa 1 (0x1) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]
+   locks 2
+   salt 0x60616263
+   seq 0 seq-hi 0
+   inbound seq 0
+   tx/rx:[packets:0 bytes:0]
+   crypto alg aes-gcm-256 key 40414243
+   SA replayed packet:[packets:0]
+   SA integrity check failed:[packets:0]
+`
+	got, err := parseVPPSACounters(zeroDetail)
+	if err != nil {
+		t.Fatalf("parse zero counters: %v", err)
+	}
+	wantZero := vppSACounters{Packets: 0, Bytes: 0, InboundSeq: 0, Replayed: 0}
+	if got != wantZero {
+		t.Fatalf("zero counters = %+v, want %+v", got, wantZero)
+	}
+
+	activeDetail := `[2] sa 1 (0x1) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]
+   locks 2
+   seq 0 seq-hi 0
+   inbound seq 3 seq-hi 0
+   tx/rx:[packets:3 bytes:240]
+   SA replayed packet:[packets:1]
+   SA integrity check failed:[packets:0]
+`
+	got, err = parseVPPSACounters(activeDetail)
+	if err != nil {
+		t.Fatalf("parse active counters: %v", err)
+	}
+	wantActive := vppSACounters{Packets: 3, Bytes: 240, InboundSeq: 3, Replayed: 1}
+	if got != wantActive {
+		t.Fatalf("active counters = %+v, want %+v", got, wantActive)
+	}
+
+	invalidCases := []struct {
+		name   string
+		detail string
+	}{
+		{"empty output", ""},
+		{"missing tx/rx", strings.Replace(activeDetail, "tx/rx:[packets:3 bytes:240]", "", 1)},
+		{"missing inbound seq", strings.Replace(activeDetail, "inbound seq 3 seq-hi 0", "", 1)},
+		{"missing replayed counter", strings.Replace(activeDetail, "SA replayed packet:[packets:1]", "", 1)},
+		{"malformed tx/rx packets", strings.Replace(activeDetail, "packets:3", "packets:three", 1)},
+		{"malformed tx/rx bytes", strings.Replace(activeDetail, "bytes:240", "bytes:-5", 1)},
+		{"unterminated tx/rx", strings.Replace(activeDetail, "bytes:240]", "bytes:240", 1)},
+		{"missing tx/rx bytes field", strings.Replace(activeDetail, " bytes:240", "", 1)},
+		{"malformed inbound seq", strings.Replace(activeDetail, "inbound seq 3", "inbound seq bad", 1)},
+		{"malformed replayed count", strings.Replace(activeDetail, "SA replayed packet:[packets:1]", "SA replayed packet:[packets:NaN]", 1)},
+		{"unterminated replayed count", strings.Replace(activeDetail, "SA replayed packet:[packets:1]", "SA replayed packet:[packets:1", 1)},
+	}
+	for _, tc := range invalidCases {
+		if counters, err := parseVPPSACounters(tc.detail); err == nil {
+			t.Errorf("%s: parsed %+v, want explicit error", tc.name, counters)
+		}
+	}
+}
+
+// VALIDATES: findVPPSAIndexBySPI resolves the VPP runtime SA index `[N]` by
+// exact SPI for both SA #1 (vppcleartext.SPI) and SA #2 (vppcleartext.UDPEncapSPI).
+// PREVENTS: selecting the wrong SA index or accepting missing, zero, duplicate,
+// or malformed entries from `show ipsec sa`.
+func TestFindVPPSAIndexBySPI(t *testing.T) {
+	summary := `[0] sa 1 (0x1) spi 1 (0x1) protocol:esp flags:[outbound ]
+[2] sa 2 (0x2) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]
+[3] sa 3 (0x3) spi 1162149890 (0x45450002) protocol:esp flags:[anti-replay inbound udp-encap ]
+`
+	idx1, err := findVPPSAIndexBySPI(summary, vppcleartext.SPI)
+	if err != nil {
+		t.Fatalf("find SA #1: %v", err)
+	}
+	if idx1 != "2" {
+		t.Fatalf("SA #1 index = %q, want \"2\"", idx1)
+	}
+
+	idx2, err := findVPPSAIndexBySPI(summary, vppcleartext.UDPEncapSPI)
+	if err != nil {
+		t.Fatalf("find SA #2: %v", err)
+	}
+	if idx2 != "3" {
+		t.Fatalf("SA #2 index = %q, want \"3\"", idx2)
+	}
+
+	if got, err := findVPPSAIndexBySPI(summary, 0xdeadbeef); err == nil {
+		t.Fatalf("missing SPI resolved to %q, want error", got)
+	}
+	if got, err := findVPPSAIndexBySPI(summary, 0); err == nil {
+		t.Fatalf("zero SPI resolved to %q, want error", got)
+	}
+	dupSummary := summary + "[4] sa 4 (0x4) spi 1162149889 (0x45450001) protocol:esp flags:[anti-replay inbound ]\n"
+	if got, err := findVPPSAIndexBySPI(dupSummary, vppcleartext.SPI); err == nil {
+		t.Fatalf("duplicate SPI resolved to %q, want error", got)
+	}
+	badIndex := "[bad] sa 2 (0x2) spi 1162149889 (0x45450001) protocol:esp flags:[inbound ]\n"
+	if got, err := findVPPSAIndexBySPI(badIndex, vppcleartext.SPI); err == nil {
+		t.Fatalf("non-numeric index resolved to %q, want error", got)
+	}
+}
+
+// VALIDATES: every frame in vppDualFormProbeFrames builds a valid outer IPv4
+// header, optional RFC 3948 UDP-4500 header (non-zero checksum or zero
+// checksum), SPI, sequence number, AES-256-GCM ciphertext/ICV, RFC 4303
+// padding, and inner IPv4 ICMP echo request.
+// PREVENTS: malformed outer lengths, stale UDP checksums, or broken ciphertexts
+// from causing ip4-input or crypto drops before the dual-form path runs.
+func TestDualFormProbePacketsAreValidAndDecryptable(t *testing.T) {
+	if len(vppDualFormProbeFrames) != 5 {
+		t.Fatalf("vppDualFormProbeFrames has %d frames, want 5", len(vppDualFormProbeFrames))
+	}
+	key := vppcleartext.Key()
+	block, err := aes.NewCipher(key[:vppcleartext.KeyLen-vppcleartext.SaltLen])
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, frame := range vppDualFormProbeFrames {
+		packet := make([]byte, frame.frameLen())
+		if err := decryptedProbePacket(packet, frame); err != nil {
+			t.Fatalf("%s: build: %v", frame.check, err)
+		}
+		if got := binary.BigEndian.Uint16(packet[12:14]); got != 0x0800 {
+			t.Fatalf("%s: ethertype %#x, want 0x0800", frame.check, got)
+		}
+		ip := packet[14:34]
+		if got := ipv4HeaderChecksum(ip); got != 0 {
+			t.Fatalf("%s: outer IPv4 checksum residual %#x, want 0", frame.check, got)
+		}
+		if got := int(binary.BigEndian.Uint16(ip[2:4])); got != len(packet)-14 {
+			t.Fatalf("%s: outer IPv4 length %d, want %d", frame.check, got, len(packet)-14)
+		}
+		if got := net.IP(ip[12:16]).String(); got != frame.effectiveTunnelRemote() {
+			t.Fatalf("%s: outer source %s, want %s", frame.check, got, frame.effectiveTunnelRemote())
+		}
+		if got := net.IP(ip[16:20]).String(); got != vppcleartext.Host {
+			t.Fatalf("%s: outer destination %s, want %s", frame.check, got, vppcleartext.Host)
+		}
+
+		var esp []byte
+		if frame.udpEncap {
+			if len(packet) != vppDecryptedUDPFrameLen {
+				t.Fatalf("%s: UDP-4500 frame length %d, want %d", frame.check, len(packet), vppDecryptedUDPFrameLen)
+			}
+			if ip[9] != 17 {
+				t.Fatalf("%s: outer protocol %d, want UDP 17", frame.check, ip[9])
+			}
+			udp := packet[34:]
+			if got := binary.BigEndian.Uint16(udp[0:2]); got != frame.effectiveUDPSrcPort() {
+				t.Fatalf("%s: UDP src port %d, want %d", frame.check, got, frame.effectiveUDPSrcPort())
+			}
+			if got := binary.BigEndian.Uint16(udp[2:4]); got != vppIPsecNATTPort {
+				t.Fatalf("%s: UDP dst port %d, want %d", frame.check, got, vppIPsecNATTPort)
+			}
+			if got := int(binary.BigEndian.Uint16(udp[4:6])); got != vppDecryptUDPLen+vppDecryptESPLen {
+				t.Fatalf("%s: UDP length %d, want %d", frame.check, got, vppDecryptUDPLen+vppDecryptESPLen)
+			}
+			gotCsum := binary.BigEndian.Uint16(udp[6:8])
+			if frame.udpZeroChecksum {
+				if gotCsum != 0 {
+					t.Fatalf("%s: UDP checksum %#x, want 0x0000 for RFC 3948 zero-checksum case", frame.check, gotCsum)
+				}
+			} else {
+				if gotCsum == 0 {
+					t.Fatalf("%s: UDP checksum is 0x0000, want computed RFC 768 checksum", frame.check)
+				}
+				udpCopy := append([]byte(nil), udp...)
+				udpCopy[6] = 0
+				udpCopy[7] = 0
+				wantCsum := ipv4UDPChecksum(ip[12:16], ip[16:20], udpCopy)
+				if gotCsum != wantCsum {
+					t.Fatalf("%s: UDP checksum %#x, want %#x over sealed ESP", frame.check, gotCsum, wantCsum)
+				}
+			}
+			esp = packet[42:]
+		} else {
+			if len(packet) != vppDecryptedFrameLen {
+				t.Fatalf("%s: bare ESP frame length %d, want %d", frame.check, len(packet), vppDecryptedFrameLen)
+			}
+			if ip[9] != 50 {
+				t.Fatalf("%s: outer protocol %d, want ESP 50", frame.check, ip[9])
+			}
+			esp = packet[34:]
+		}
+
+		if got := binary.BigEndian.Uint32(esp[0:4]); got != frame.effectiveSPI() {
+			t.Fatalf("%s: SPI %#x, want %#x", frame.check, got, frame.effectiveSPI())
+		}
+		if got := binary.BigEndian.Uint32(esp[4:8]); got != frame.effectiveSeq() {
+			t.Fatalf("%s: seq %d, want %d", frame.check, got, frame.effectiveSeq())
+		}
+		var nonce [vppcleartext.SaltLen + vppDecryptIVLen]byte
+		copy(nonce[:vppcleartext.SaltLen], key[vppcleartext.KeyLen-vppcleartext.SaltLen:])
+		copy(nonce[vppcleartext.SaltLen:], esp[8:16])
+		plaintext, err := aead.Open(nil, nonce[:], esp[16:], esp[0:8])
+		if err != nil {
+			t.Fatalf("%s: AES-256-GCM open failed: %v", frame.check, err)
+		}
+		n := len(plaintext)
+		if plaintext[n-1] != vppDecryptNextHeader {
+			t.Fatalf("%s: Next Header %d, want %d", frame.check, plaintext[n-1], vppDecryptNextHeader)
+		}
+		pad := int(plaintext[n-2])
+		for i := range pad {
+			if plaintext[n-2-pad+i] != byte(i+1) {
+				t.Fatalf("%s: padding byte %d = %d, want %d", frame.check, i, plaintext[n-2-pad+i], i+1)
+			}
+		}
+		inner := plaintext[:n-2-pad]
+		if got := ipv4HeaderChecksum(inner[:20]); got != 0 {
+			t.Fatalf("%s: inner IPv4 checksum residual %#x, want 0", frame.check, got)
+		}
+		if inner[9] != 1 || inner[20] != 8 {
+			t.Fatalf("%s: inner proto %d ICMP type %d, want ICMP echo request", frame.check, inner[9], inner[20])
+		}
+		if got := net.IP(inner[12:16]).String(); got != frame.source {
+			t.Fatalf("%s: inner source %s, want %s", frame.check, got, frame.source)
+		}
+		if got := net.IP(inner[16:20]).String(); got != frame.target {
+			t.Fatalf("%s: inner destination %s, want %s", frame.check, got, frame.target)
+		}
+	}
+}
+
+// VALIDATES: judgeCleartextFrame and judgeVPPSACounterDelta pass valid
+// decrypted, replay, and unknown-SPI transitions and reject unchanged SA
+// counters, wrong sequence numbers, missing replay increments, forwarded
+// replays, or SA counter mutations on unknown-SPI frames.
+// PREVENTS: vacuous passes when global `show errors` looks right but per-SA
+// counters or cross-form anti-replay fail.
+func TestJudgeDualFormFrameChecksCountersAndReplay(t *testing.T) {
+	udpDec := vppDualFormProbeFrames[0]
+	delivered := cleartextTrace("pg-input", "ethernet-input", "ip4-input", "ipsec4-input-feature", "esp4-decrypt",
+		"ip4-input-no-checksum", "ipsec4-input-feature", "ip4-lookup", "ip4-local")
+	marked := cleartextCounts(vppCleartextCount{vppIPsecInputReceived, 2}, vppCleartextCount{vppIPsecInputMatch, 1},
+		vppCleartextCount{vppIPsecInputDecrypted, 1})
+	if got := judgeCleartextFrame(udpDec, true, "", delivered, marked); got.Verdict != VPPProofPass {
+		t.Fatalf("decrypted UDP-4500 frame judged %v: %s", got.Verdict, got.Detail)
+	}
+	before := vppSACounters{Packets: 1, Bytes: 72, InboundSeq: 1, Replayed: 0}
+	afterGood := vppSACounters{Packets: 2, Bytes: 144, InboundSeq: 2, Replayed: 0}
+	if msg := judgeVPPSACounterDelta(udpDec, before, afterGood); msg != "" {
+		t.Fatalf("valid decrypted SA delta rejected: %s", msg)
+	}
+	if msg := judgeVPPSACounterDelta(udpDec, before, vppSACounters{Packets: 1, InboundSeq: 2, Replayed: 0}); msg == "" {
+		t.Fatal("unchanged SA packets counter was accepted for decrypted frame")
+	}
+	if msg := judgeVPPSACounterDelta(udpDec, before, vppSACounters{Packets: 2, InboundSeq: 1, Replayed: 0}); msg == "" {
+		t.Fatal("unchanged SA inbound seq was accepted for decrypted frame")
+	}
+	if msg := judgeVPPSACounterDelta(udpDec, before, vppSACounters{Packets: 2, InboundSeq: 2, Replayed: 1}); msg == "" {
+		t.Fatal("unexpected SA replay increment was accepted for decrypted frame")
+	}
+
+	replay := vppDualFormProbeFrames[2]
+	if replay.received() != 1 {
+		t.Fatalf("replay frame received() = %d, want 1", replay.received())
+	}
+	replayDropped := cleartextTrace("pg-input", "ethernet-input", "ip4-input", "ipsec4-input-feature", "esp4-decrypt", "error-drop")
+	replayCounts := cleartextCounts(vppCleartextCount{vppIPsecInputReceived, 1}, vppCleartextCount{vppIPsecInputMatch, 1})
+	if got := judgeCleartextFrame(replay, true, "", replayDropped, replayCounts); got.Verdict != VPPProofPass {
+		t.Fatalf("dropped replay frame judged %v: %s", got.Verdict, got.Detail)
+	}
+	if got := judgeCleartextFrame(replay, true, "", delivered, marked); got.Verdict != VPPProofFail {
+		t.Fatalf("forwarded replay frame judged %v, want fail", got.Verdict)
+	}
+	replayBefore := vppSACounters{Packets: 3, Bytes: 216, InboundSeq: 3, Replayed: 0}
+	replayAfterGood := vppSACounters{Packets: 4, Bytes: 288, InboundSeq: 3, Replayed: 1}
+	if msg := judgeVPPSACounterDelta(replay, replayBefore, replayAfterGood); msg != "" {
+		t.Fatalf("valid replay SA delta rejected: %s", msg)
+	}
+	if msg := judgeVPPSACounterDelta(replay, replayBefore, vppSACounters{Packets: 4, InboundSeq: 3, Replayed: 0}); msg == "" {
+		t.Fatal("missing SA replayed packet increment was accepted on replay frame")
+	}
+	if msg := judgeVPPSACounterDelta(replay, replayBefore, vppSACounters{Packets: 4, InboundSeq: 1, Replayed: 1}); msg == "" {
+		t.Fatal("mutated SA inbound seq was accepted on replay frame")
+	}
+
+	unknownSPI := vppAC10ProbeFrames[0]
+	if msg := judgeVPPSACounterDelta(unknownSPI, replayBefore, replayBefore); msg != "" {
+		t.Fatalf("unchanged counters rejected for unknown-SPI frame: %s", msg)
+	}
+	if msg := judgeVPPSACounterDelta(unknownSPI, replayBefore, vppSACounters{Packets: 4, InboundSeq: 3, Replayed: 0}); msg == "" {
+		t.Fatal("SA packets increment accepted for unknown-SPI frame")
+	}
+	if msg := judgeVPPSACounterDelta(unknownSPI, replayBefore, vppSACounters{Packets: 3, InboundSeq: 4, Replayed: 0}); msg == "" {
+		t.Fatal("SA inbound seq change accepted for unknown-SPI frame")
+	}
+	if msg := judgeVPPSACounterDelta(unknownSPI, replayBefore, vppSACounters{Packets: 3, InboundSeq: 3, Replayed: 1}); msg == "" {
+		t.Fatal("SA replay increment accepted for unknown-SPI frame")
+	}
+}
+
+// VALIDATES: judgeTwoSACounters enforces strict per-SA counter isolation across
+// SA #1 (UDPEncap: false), SA #2 (UDPEncap: true), and unknown-SPI controls,
+// and checksSACounters selects exactly the installed-SA and unknown-SPI ESP
+// probe frames.
+// PREVENTS: a cross-SA counter leak or an unknown-SPI mutation from passing
+// silently during dual-form real-VPP runs.
+func TestJudgeTwoSACountersEnforcesCrossSAIsolation(t *testing.T) {
+	sa1 := vppSACounters{Packets: 1, Bytes: 72, InboundSeq: 1, Replayed: 0}
+	sa1Next := vppSACounters{Packets: 2, Bytes: 144, InboundSeq: 2, Replayed: 0}
+	sa2 := vppSACounters{Packets: 0, Bytes: 0, InboundSeq: 0, Replayed: 0}
+	sa2Next := vppSACounters{Packets: 1, Bytes: 72, InboundSeq: 1, Replayed: 0}
+
+	// SA #1 UDP-4500 decrypt: SA #1 advances, SA #2 stays untouched.
+	sa1Frame := vppDualFormProbeFrames[0]
+	summary, fault, failed := judgeTwoSACounters(sa1Frame, sa1, sa1Next, sa2, sa2)
+	if fault != "" || failed != vppSATargetUnspecified {
+		t.Fatalf("valid SA #1 frame rejected: fault=%q failed=%d", fault, failed)
+	}
+	if summary != "SA packets=2 seq=2 replayed=0" {
+		t.Fatalf("SA #1 summary = %q, want %q", summary, "SA packets=2 seq=2 replayed=0")
+	}
+	if _, fault, failed := judgeTwoSACounters(sa1Frame, sa1, sa1, sa2, sa2); fault == "" || failed != vppSATargetPrimary {
+		t.Fatalf("unchanged SA #1 returned fault=%q failed=%d, want SA #1 failure", fault, failed)
+	}
+	if _, fault, failed := judgeTwoSACounters(sa1Frame, sa1, sa1Next, sa2, sa2Next); fault == "" || failed != vppSATargetUDPEncap {
+		t.Fatalf("mutated SA #2 during SA #1 frame returned fault=%q failed=%d, want SA #2 failure", fault, failed)
+	}
+
+	// SA #1 cross-form replay: SA #1 replay increments, SA #2 stays untouched.
+	replayFrame := vppDualFormProbeFrames[2]
+	sa1PreReplay := vppSACounters{Packets: 3, Bytes: 216, InboundSeq: 3, Replayed: 0}
+	sa1PostReplay := vppSACounters{Packets: 4, Bytes: 288, InboundSeq: 3, Replayed: 1}
+	if summary, fault, failed := judgeTwoSACounters(replayFrame, sa1PreReplay, sa1PostReplay, sa2, sa2); fault != "" || failed != vppSATargetUnspecified || summary != "SA packets=4 seq=3 replayed=1" {
+		t.Fatalf("valid cross-form replay returned summary=%q fault=%q failed=%d", summary, fault, failed)
+	}
+	if _, fault, failed := judgeTwoSACounters(replayFrame, sa1PreReplay, sa1PostReplay, sa2, vppSACounters{Bytes: 72}); fault == "" || failed != vppSATargetUDPEncap {
+		t.Fatalf("SA #2 byte mutation during SA #1 replay returned fault=%q failed=%d, want SA #2 failure", fault, failed)
+	}
+
+	// SA #2 UDP-4500 decrypt: SA #2 advances, SA #1 stays untouched.
+	sa2Frame := vppDualFormProbeFrames[3]
+	summary, fault, failed = judgeTwoSACounters(sa2Frame, sa1PostReplay, sa1PostReplay, sa2, sa2Next)
+	if fault != "" || failed != vppSATargetUnspecified {
+		t.Fatalf("valid SA #2 frame rejected: fault=%q failed=%d", fault, failed)
+	}
+	if summary != "SA packets=1 seq=1 replayed=0" {
+		t.Fatalf("SA #2 summary = %q, want %q", summary, "SA packets=1 seq=1 replayed=0")
+	}
+	if _, fault, failed := judgeTwoSACounters(sa2Frame, sa1PostReplay, sa1PostReplay, sa2, sa2); fault == "" || failed != vppSATargetUDPEncap {
+		t.Fatalf("unchanged SA #2 returned fault=%q failed=%d, want SA #2 failure", fault, failed)
+	}
+	if _, fault, failed := judgeTwoSACounters(sa2Frame, sa1PostReplay, vppSACounters{Packets: 5, Bytes: 360, InboundSeq: 3, Replayed: 1}, sa2, sa2Next); fault == "" || failed != vppSATargetPrimary {
+		t.Fatalf("mutated SA #1 during SA #2 frame returned fault=%q failed=%d, want SA #1 failure", fault, failed)
+	}
+
+	// Unknown-SPI controls: neither SA #1 nor SA #2 may change.
+	for _, frame := range []vppCleartextProbeFrame{vppAC10ProbeFrames[0], vppAC10ProbeFrames[5]} {
+		if !frame.checksSACounters() {
+			t.Fatalf("%s: checksSACounters() = false, want true", frame.check)
+		}
+		if _, fault, failed := judgeTwoSACounters(frame, sa1PostReplay, sa1PostReplay, sa2Next, sa2Next); fault != "" || failed != vppSATargetUnspecified {
+			t.Fatalf("%s: unchanged SAs rejected: fault=%q failed=%d", frame.check, fault, failed)
+		}
+		if _, fault, failed := judgeTwoSACounters(frame, sa1PostReplay, vppSACounters{Packets: 4, Bytes: 299, InboundSeq: 3, Replayed: 1}, sa2Next, sa2Next); fault == "" || failed != vppSATargetPrimary {
+			t.Fatalf("%s: SA #1 mutation returned fault=%q failed=%d, want SA #1 failure", frame.check, fault, failed)
+		}
+		if _, fault, failed := judgeTwoSACounters(frame, sa1PostReplay, sa1PostReplay, sa2Next, vppSACounters{Packets: 2, Bytes: 144, InboundSeq: 1, Replayed: 0}); fault == "" || failed != vppSATargetUDPEncap {
+			t.Fatalf("%s: SA #2 mutation returned fault=%q failed=%d, want SA #2 failure", frame.check, fault, failed)
+		}
+	}
+
+	// Fail closed if an installed-SA frame names an unrecognized SPI.
+	bogusSAFrame := vppCleartextProbeFrame{check: "probe-bogus", decrypt: true, spi: 0xdeadbeef}
+	if _, fault, failed := judgeTwoSACounters(bogusSAFrame, sa1, sa1, sa2, sa2); fault == "" || failed != vppSATargetBoth {
+		t.Fatalf("unknown installed-SA SPI returned fault=%q failed=%d, want both-SA failure", fault, failed)
+	}
+
+	// Verify checksSACounters selects only installed-SA frames and unknown-SPI ESP controls.
+	if !vppCleartextProbeFrames[5].checksSACounters() {
+		t.Fatal("probe-esp-decrypted must check SA counters")
+	}
+	if vppCleartextProbeFrames[0].checksSACounters() {
+		t.Fatal("probe-cleartext-protect must not check SA counters")
+	}
+	if vppAC10ProbeFrames[3].checksSACounters() {
+		t.Fatal("probe-ike-udp4500-keepalive must not check SA counters")
+	}
+}

@@ -71,6 +71,25 @@ const (
 	// (transit traffic not addressed to Ze), matching the probe's overlapping
 	// transit BYPASS (100.64.49.0/24) and DISCARD (100.64.49.128/25) entries.
 	vppAC10TransitTarget = "100.64.50.10"
+	// Inner echo source addresses and SPD entry descriptions shared across the
+	// SA #1 (UDPEncap: false) and SA #2 (UDPEncap: true) dual-form probe frames.
+	vppCleartextProtectInnerSource = "100.64.46.10"
+	vppUDPEncapProtectInnerSource  = "100.64.52.10"
+	vppSA1ProtectEntry             = "the inbound PROTECT entry 100.64.46.0/24 and its SA"
+	vppSA2ProtectEntry             = "the inbound PROTECT entry 100.64.52.0/24 and its UDP-encap SA"
+	vppIPsecNATTPort               = 4500
+	vppIPsecNATMappedSrcPort       = 54321
+	vppSACounterPacketsField       = "SA tx/rx packets"
+	vppSACounterSeqField           = "SA inbound seq"
+	vppSACounterReplayedField      = "SA replayed packet"
+	vppSACounterDecryptedReason    = "on decrypted frame"
+	vppSACounterUnchangedReason    = "on non-matching frame"
+	vppShowIPsecSACmd              = "show ipsec sa"
+	vppCleartextInstallCheck       = "probe-install"
+	vppCheckESPUnmatched           = "probe-esp-unmatched"
+	vppCheckESPUDP4500Unmatched    = "probe-esp-udp4500-unmatched"
+	vppSA1Prefix                   = "SA #1: "
+	vppSA2Prefix                   = "SA #2: "
 )
 
 // The node and the error reasons of VPP's IPv4 IPsec input, as
@@ -112,6 +131,58 @@ type vppCleartextCount struct {
 	count  int64
 }
 
+// vppSACounters holds the per-SA packet, byte, sequence, and replay counters
+// reported by VPP v26.06 `show ipsec sa <index>` (format_ipsec_sa).
+type vppSACounters struct {
+	Packets    uint64
+	Bytes      uint64
+	InboundSeq uint64
+	Replayed   uint64
+}
+
+// vppSATarget names which probe SA (or both) caused a counter mismatch so
+// runCleartextProbe attaches the corresponding raw `show ipsec sa` output.
+type vppSATarget uint8
+
+const (
+	vppSATargetUnspecified vppSATarget = iota
+	vppSATargetPrimary
+	vppSATargetUDPEncap
+	vppSATargetBoth
+)
+
+// vppSACounterParseError wraps a counter parse failure from `show ipsec sa` so
+// callers distinguish unreadable VPP output (a failed proof check) from a
+// container query transport error.
+type vppSACounterParseError struct {
+	err error
+}
+
+func (e vppSACounterParseError) Error() string {
+	return e.err.Error()
+}
+
+func (e vppSACounterParseError) Unwrap() error {
+	return e.err
+}
+
+func (c vppSACounters) isInitialZero() bool {
+	if c.Packets != 0 {
+		return false
+	}
+	if c.InboundSeq != 0 {
+		return false
+	}
+	return c.Replayed == 0
+}
+
+func formatVPPSACounters(c vppSACounters) string {
+	var tb textbuf.Buffer
+	return tb.Str("SA packets=").Uint(c.Packets).
+		Str(" seq=").Uint(c.InboundSeq).
+		Str(" replayed=").Uint(c.Replayed).String()
+}
+
 // vppCleartextProbeFrame is one frame of the proof and what it is owed.
 type vppCleartextProbeFrame struct {
 	check string
@@ -121,13 +192,27 @@ type vppCleartextProbeFrame struct {
 	stream string
 	source string
 	target string
-	esp    bool
+	// tunnelRemote overrides vppcleartext.TunnelRemote for decrypted probe
+	// frames when targeting another SA (such as SA #2).
+	tunnelRemote string
+	spi          uint32
+	seq          uint32
+	udpSrcPort   uint16
+	esp          bool
 	// kind overrides the legacy esp/ICMP dispatch for AC-10 frames (AH, UDP 500,
 	// RFC 3948 UDP 4500 keepalive/IKE/ESP-in-UDP).
 	kind vppProbePacketKind
 	// decrypt says the frame is ESP the probe's SA decrypts, built by
 	// decryptedProbePacket: source and target are its inner datagram's.
 	decrypt bool
+	// udpEncap wraps a decrypted ESP probe frame in RFC 3948 UDP-4500.
+	udpEncap bool
+	// udpZeroChecksum writes 0x0000 in the IPv4 UDP checksum field per RFC 3948
+	// Section 2.1 when udpEncap is true.
+	udpZeroChecksum bool
+	// expectReplay says esp4-decrypt must drop the frame as a replay without
+	// re-entering ipsec4-input-feature.
+	expectReplay bool
 	// entry names the SPD entry whose selectors the frame matches.
 	entry string
 	// owed is what RFC 4301 Section 5.2 / RFC 3948 / RFC 7296 requires of that frame, in words.
@@ -151,17 +236,76 @@ func (f vppCleartextProbeFrame) packetKind() vppProbePacketKind {
 	return vppProbePacketICMP
 }
 
-// received answers how many times the frame passes ipsec4-input-feature: once,
-// and twice for a frame the SA decrypts, whose inner datagram re-enters it.
+// received answers how many times the frame passes ipsec4-input-feature: once
+// for non-decrypted or replayed frames, and twice for a frame the SA decrypts
+// whose inner datagram re-enters the node.
 func (f vppCleartextProbeFrame) received() int64 {
-	if f.decrypt {
-		return 2
+	if !f.decrypt {
+		return 1
+	}
+	if f.expectReplay {
+		return 1
+	}
+	return 2
+}
+
+func (f vppCleartextProbeFrame) effectiveSPI() uint32 {
+	if f.spi != 0 {
+		return f.spi
+	}
+	return vppcleartext.SPI
+}
+
+func (f vppCleartextProbeFrame) effectiveSeq() uint32 {
+	if f.seq != 0 {
+		return f.seq
 	}
 	return 1
 }
 
+func (f vppCleartextProbeFrame) effectiveTunnelRemote() string {
+	if f.tunnelRemote != "" {
+		return f.tunnelRemote
+	}
+	return vppcleartext.TunnelRemote
+}
+
+func (f vppCleartextProbeFrame) effectiveUDPSrcPort() uint16 {
+	if f.udpSrcPort != 0 {
+		return f.udpSrcPort
+	}
+	return vppIPsecNATTPort
+}
+
+func (f vppCleartextProbeFrame) frameLen() int {
+	if !f.decrypt {
+		return vppCleartextFrameLen
+	}
+	if f.udpEncap {
+		return vppDecryptedUDPFrameLen
+	}
+	return vppDecryptedFrameLen
+}
+
+func (f vppCleartextProbeFrame) targetsInstalledSA() bool {
+	if f.decrypt {
+		return true
+	}
+	return f.expectReplay
+}
+
+func (f vppCleartextProbeFrame) checksSACounters() bool {
+	if f.targetsInstalledSA() {
+		return true
+	}
+	if f.check == vppCheckESPUnmatched {
+		return true
+	}
+	return f.check == vppCheckESPUDP4500Unmatched
+}
+
 var vppCleartextProbeFrames = []vppCleartextProbeFrame{
-	{check: "probe-cleartext-protect", stream: "ct-protect", source: "100.64.46.10", target: vppcleartext.Host,
+	{check: "probe-cleartext-protect", stream: "ct-protect", source: vppCleartextProtectInnerSource, target: vppcleartext.Host,
 		entry: "the inbound PROTECT entry 100.64.46.0/24",
 		owed:  "RFC 4301 Section 5.2 step 3b requires it discarded: it has no SPD-I match",
 		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputCleartextProtect, 1}}},
@@ -188,17 +332,58 @@ var vppCleartextProbeFrames = []vppCleartextProbeFrame{
 	// ESP from the tunnel's remote end that the inbound SA decrypts, carrying an
 	// echo from the PROTECT entry's remote range: the decrypted datagram re-enters
 	// ipsec4-input-feature on pg1 and must pass on the decrypt node's mark.
-	{check: "probe-esp-decrypted", stream: "esp-decrypt", source: "100.64.46.10", target: vppcleartext.Host, decrypt: true,
-		entry: "the inbound PROTECT entry 100.64.46.0/24 and its SA",
+	{check: "probe-esp-decrypted", stream: "esp-decrypt", source: vppCleartextProtectInnerSource, target: vppcleartext.Host, decrypt: true,
+		entry: vppSA1ProtectEntry,
 		owed:  "the traffic the SA decrypts is owed delivery",
 		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 1}}},
+}
+
+// vppDualFormProbeFrames holds the dual-form ESP reception and cross-form
+// anti-replay proof frames across SA #1 (UDPEncap: false) and SA #2
+// (UDPEncap: true). SA #1's bare ESP seq=1 frame is probe-esp-decrypted above.
+var vppDualFormProbeFrames = []vppCleartextProbeFrame{
+	{check: "probe-esp-udp4500-decrypted", stream: "esp-4500-dec",
+		source: vppCleartextProtectInnerSource, target: vppcleartext.Host,
+		tunnelRemote: vppcleartext.TunnelRemote, spi: vppcleartext.SPI, seq: 2,
+		decrypt: true, udpEncap: true, udpSrcPort: vppIPsecNATMappedSrcPort,
+		entry: vppSA1ProtectEntry,
+		owed:  "RFC 7296 Section 2.23 and RFC 3948 Section 2.1 require UDP-4500 ESP with a non-zero UDP checksum to decrypt on the UDPEncap:false SA",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 1}}},
+	{check: "probe-esp-udp4500-zero-csum", stream: "esp-4500-zcsum",
+		source: vppCleartextProtectInnerSource, target: vppcleartext.Host,
+		tunnelRemote: vppcleartext.TunnelRemote, spi: vppcleartext.SPI, seq: 3,
+		decrypt: true, udpEncap: true, udpSrcPort: vppIPsecNATTPort, udpZeroChecksum: true,
+		entry: vppSA1ProtectEntry,
+		owed:  "RFC 3948 Section 2.1 requires UDP-4500 ESP with a zero UDP checksum to decrypt on the same inbound SA",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 1}}},
+	{check: "probe-esp-cross-form-replay", stream: "esp-replay-xf",
+		source: vppCleartextProtectInnerSource, target: vppcleartext.Host,
+		tunnelRemote: vppcleartext.TunnelRemote, spi: vppcleartext.SPI, seq: 1,
+		decrypt: true, udpEncap: true, udpSrcPort: vppIPsecNATMappedSrcPort, expectReplay: true,
+		entry: vppSA1ProtectEntry,
+		owed:  "RFC 4303 Section 3.4.3 requires UDP-4500 ESP replaying bare-ESP seq 1 to drop on the SA's shared anti-replay window",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 0}}},
+	{check: "probe-esp-udpencap-udp4500", stream: "ue-esp-4500",
+		source: vppUDPEncapProtectInnerSource, target: vppcleartext.Host,
+		tunnelRemote: vppcleartext.UDPEncapTunnelRemote, spi: vppcleartext.UDPEncapSPI, seq: 1,
+		decrypt: true, udpEncap: true, udpSrcPort: vppIPsecNATTPort,
+		entry: vppSA2ProtectEntry,
+		owed:  "RFC 7296 Section 2.23 requires UDP-4500 ESP to decrypt on the UDPEncap:true inbound SA",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 1}}},
+	{check: "probe-esp-udpencap-bare", stream: "ue-esp-bare",
+		source: vppUDPEncapProtectInnerSource, target: vppcleartext.Host,
+		tunnelRemote: vppcleartext.UDPEncapTunnelRemote, spi: vppcleartext.UDPEncapSPI, seq: 2,
+		decrypt: true,
+		entry:   vppSA2ProtectEntry,
+		owed:    "RFC 7296 Section 2.23 requires bare ESP to decrypt on the UDPEncap:true inbound SA",
+		fate:    vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 1}}},
 }
 
 // vppAC10ProbeFrames holds the AC-10 inbound L4 / RFC 3948 UDP 4500 / AH /
 // SA-less ESP / transit priority-order proof frames run after
 // vppCleartextProbeFrames on the same bound pg1 SPD.
 var vppAC10ProbeFrames = []vppCleartextProbeFrame{
-	{check: "probe-esp-unmatched", stream: "esp-unmatched", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+	{check: vppCheckESPUnmatched, stream: "esp-unmatched", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
 		kind:  vppProbePacketESP,
 		entry: "no SA or operator rule (only IKE UDP 500/4500 BYPASS holds 100.64.45.1)",
 		owed:  "RFC 4301 Section 5.2 requires unmatched SA-less ESP dropped without hitting IKE BYPASS",
@@ -223,7 +408,7 @@ var vppAC10ProbeFrames = []vppCleartextProbeFrame{
 		entry: "Ze's explicit IKE UDP 4500 BYPASS entry for 100.64.45.1",
 		owed:  "RFC 7296 Section 2.23 requires UDP 4500 with a zero 4-octet non-ESP marker to pass as IKE",
 		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}, {vppIPsecInputNoMatch, 0}}},
-	{check: "probe-esp-udp4500-unmatched", stream: "esp-4500-unm", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+	{check: vppCheckESPUDP4500Unmatched, stream: "esp-4500-unm", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
 		kind:  vppProbePacketUDP4500ESP,
 		entry: "no SA or operator rule (UDP 4500 non-zero SPI classifies as ESP, not IKE)",
 		owed:  "RFC 3948 Section 2.1 and RFC 7296 Section 2.23 require SA-less ESP-in-UDP dropped without hitting IKE BYPASS",
@@ -251,8 +436,10 @@ const (
 
 // runCleartextProbe creates the probe interface, has the IKE dataplane backend
 // resolve its name through iface.ResolveVPPIndex and install the probe's
-// inbound SPD on it, then sends each AC-8/AC-9/AC-10 frame and reads VPP's
-// verdict on it. A query failure is an operating error.
+// inbound SPD and dual-form SAs on it, then sends each AC-8/AC-9, dual-form,
+// and AC-10 frame, asserting VPP's trace fate, ipsec4-input-feature counts,
+// and per-SA `show ipsec sa <index>` counter deltas. A query failure is an
+// operating error.
 func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 	wantIndex, err := v.createCleartextInterface(container)
 	if err != nil {
@@ -264,20 +451,21 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 		{Name: "ZE_VPP_IPSEC_API_SOCKET", Value: "/run/vpp/api.sock"},
 		{Name: "ZE_VPP_IPSEC_INTERFACE", Value: vppCleartextInterface},
 	}, probe, "-test.run", vppCleartextProbeTest, "-test.v")
+	// refuse-by-default: guards runIPsec -- a non-zero probe exit is reported as a failed VPPCheck rather than an operating error.
 	if !ok {
-		return []VPPCheck{failVPPCheck("probe-install",
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck,
 			"the IKE dataplane backend could not install the cleartext probe's inbound SPD", output, nil)}, nil
 	}
 	spdID, err := parseCleartextProbe(output)
 	if err != nil {
-		return []VPPCheck{failVPPCheck("probe-install", err.Error(), output, nil)}, nil
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, err.Error(), output, nil)}, nil
 	}
 	gotIndex, err := parseCleartextSwIfIndex(output)
 	if err != nil {
-		return []VPPCheck{failVPPCheck("probe-install", err.Error(), output, nil)}, nil
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, err.Error(), output, nil)}, nil
 	}
 	if gotIndex != wantIndex {
-		return []VPPCheck{failVPPCheck("probe-install",
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck,
 			tbDetail("cleartext probe resolved ", vppCleartextInterface, " to sw_if_index ",
 				strconv.Itoa(gotIndex), ", want ", strconv.Itoa(wantIndex)), output, nil)}, nil
 	}
@@ -286,24 +474,106 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 		return nil, err
 	}
 	if reason := cleartextSPDMissing(all, spdID); reason != "" {
-		return []VPPCheck{failVPPCheck("probe-install", reason, all, nil)}, nil
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, reason, all, nil)}, nil
 	}
-	checks := []VPPCheck{passVPPCheck("probe-install",
-		tbDetail("real VPP holds SPD ", spdID, " bound to named WAN ", vppCleartextInterface,
-			" (sw_if_index ", strconv.Itoa(gotIndex), ") with inbound PROTECT, DISCARD, BYPASS, and transit entries"))}
+	saSummary, err := v.query(container, vppShowIPsecSACmd)
+	if err != nil {
+		return nil, err
+	}
+	sa1Idx, err := findVPPSAIndexBySPI(saSummary, vppcleartext.SPI)
+	if err != nil {
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, tbDetail(vppSA1Prefix, err.Error()), saSummary, nil)}, nil
+	}
+	sa2Idx, err := findVPPSAIndexBySPI(saSummary, vppcleartext.UDPEncapSPI)
+	if err != nil {
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, tbDetail(vppSA2Prefix, err.Error()), saSummary, nil)}, nil
+	}
+	sa1Before, sa1Detail, err := v.readVPPSACounters(container, sa1Idx)
+	if err != nil {
+		if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
+			return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, tbDetail(vppSA1Prefix, err.Error()), sa1Detail, nil)}, nil
+		}
+		return nil, err
+	}
+	if !sa1Before.isInitialZero() {
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck,
+			tbDetail("SA #1 [", sa1Idx, "] did not start at zero counters: ", formatVPPSACounters(sa1Before)),
+			sa1Detail, nil)}, nil
+	}
+	sa2Before, sa2Detail, err := v.readVPPSACounters(container, sa2Idx)
+	if err != nil {
+		if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
+			return []VPPCheck{failVPPCheck(vppCleartextInstallCheck, tbDetail(vppSA2Prefix, err.Error()), sa2Detail, nil)}, nil
+		}
+		return nil, err
+	}
+	if !sa2Before.isInitialZero() {
+		return []VPPCheck{failVPPCheck(vppCleartextInstallCheck,
+			tbDetail("SA #2 [", sa2Idx, "] did not start at zero counters: ", formatVPPSACounters(sa2Before)),
+			sa2Detail, nil)}, nil
+	}
 
-	allFrames := make([]vppCleartextProbeFrame, 0, len(vppCleartextProbeFrames)+len(vppAC10ProbeFrames))
+	allFrames := make([]vppCleartextProbeFrame, 0,
+		len(vppCleartextProbeFrames)+len(vppDualFormProbeFrames)+len(vppAC10ProbeFrames))
 	allFrames = append(allFrames, vppCleartextProbeFrames...)
+	allFrames = append(allFrames, vppDualFormProbeFrames...)
 	allFrames = append(allFrames, vppAC10ProbeFrames...)
-	for _, frame := range allFrames {
+
+	checks := make([]VPPCheck, 0, 1+len(allFrames))
+	checks = append(checks, passVPPCheck(vppCleartextInstallCheck,
+		tbDetail("real VPP holds SPD ", spdID, " bound to named WAN ", vppCleartextInterface,
+			" (sw_if_index ", strconv.Itoa(gotIndex),
+			") with inbound PROTECT, DISCARD, BYPASS, transit entries, and SAs [",
+			sa1Idx, "] (UDPEncap=false) and [", sa2Idx, "] (UDPEncap=true)")))
+
+	for i := range allFrames {
+		frame := allFrames[i]
 		check, err := v.traceCleartextFrame(container, work, frame)
 		if err != nil {
 			return nil, err
 		}
-		checks = append(checks, check)
 		if check.Verdict != VPPProofPass {
+			checks = append(checks, check)
 			return checks, nil
 		}
+		if frame.checksSACounters() {
+			sa1After, sa1Raw, err := v.readVPPSACounters(container, sa1Idx)
+			if err != nil {
+				if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
+					checks = append(checks, failVPPCheck(frame.check, tbDetail(vppSA1Prefix, err.Error()), sa1Raw, nil))
+					return checks, nil
+				}
+				return nil, err
+			}
+			sa2After, sa2Raw, err := v.readVPPSACounters(container, sa2Idx)
+			if err != nil {
+				if _, isParse := errors.AsType[vppSACounterParseError](err); isParse {
+					checks = append(checks, failVPPCheck(frame.check, tbDetail(vppSA2Prefix, err.Error()), sa2Raw, nil))
+					return checks, nil
+				}
+				return nil, err
+			}
+			summary, fault, failedSA := judgeTwoSACounters(frame, sa1Before, sa1After, sa2Before, sa2After)
+			if fault != "" {
+				var rawDetail string
+				switch failedSA {
+				case vppSATargetPrimary:
+					rawDetail = sa1Raw
+				case vppSATargetUDPEncap:
+					rawDetail = sa2Raw
+				case vppSATargetBoth:
+					rawDetail = tbDetail(sa1Raw, "\n", sa2Raw)
+				case vppSATargetUnspecified:
+					panic("BUG: judgeTwoSACounters returned a fault with unspecified SA target")
+				}
+				checks = append(checks, failVPPCheck(frame.check, tbDetail(check.Detail, "; ", fault), rawDetail, nil))
+				return checks, nil
+			}
+			check.Detail = tbDetail(check.Detail, "; ", summary)
+			sa1Before = sa1After
+			sa2Before = sa2After
+		}
+		checks = append(checks, check)
 	}
 	// The per-entry packet counters, as evidence beside the node's own counts.
 	spd, err := v.query(container, "show ipsec spd")
@@ -312,6 +582,22 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 	}
 	checks[0].Evidence = tailLines(spd)
 	return checks, nil
+}
+
+// readVPPSACounters queries `show ipsec sa <saIndex>` and parses its per-SA
+// packet, byte, inbound-seq, and replay counters. A container query failure
+// returns the operating error with empty detail; a parse failure returns
+// vppSACounterParseError alongside the raw `show ipsec sa` output.
+func (v *VPP) readVPPSACounters(container, saIndex string) (vppSACounters, string, error) {
+	detail, err := v.query(container, vppCommand(vppShowIPsecSACmd, saIndex))
+	if err != nil {
+		return vppSACounters{}, "", err
+	}
+	counters, err := parseVPPSACounters(detail)
+	if err != nil {
+		return vppSACounters{}, detail, vppSACounterParseError{err: err}
+	}
+	return counters, detail, nil
 }
 
 // createCleartextInterface adds the probe's packet-generator interface with an
@@ -484,6 +770,15 @@ func judgeCleartextFrame(frame vppCleartextProbeFrame, generated bool, streams, 
 
 func frameKindDescription(frame vppCleartextProbeFrame) string {
 	if frame.decrypt {
+		if frame.expectReplay {
+			if frame.udpEncap {
+				return "a replayed ICMP echo inside UDP/4500 ESP the inbound SA drops,"
+			}
+			return "a replayed ICMP echo inside ESP the inbound SA drops,"
+		}
+		if frame.udpEncap {
+			return "an ICMP echo inside UDP/4500 ESP the inbound SA decrypts,"
+		}
 		return "an ICMP echo inside ESP the inbound SA decrypts,"
 	}
 	switch frame.packetKind() {
@@ -561,10 +856,9 @@ func vppErrorCount(text, reason string) int64 {
 
 // writeCleartextPcap writes the one Ethernet frame of a probe frame.
 func writeCleartextPcap(path string, frame vppCleartextProbeFrame) error {
-	var storage [vppDecryptedFrameLen]byte
-	packet := storage[:vppCleartextFrameLen]
+	var storage [vppDecryptedUDPFrameLen]byte
+	packet := storage[:frame.frameLen()]
 	if frame.decrypt {
-		packet = storage[:]
 		if err := decryptedProbePacket(packet, frame); err != nil {
 			return err
 		}
@@ -688,7 +982,7 @@ func cleartextProbePacket(packet []byte, frame vppCleartextProbeFrame) error {
 func writeProbeUDP(udp, src, dst []byte, srcPort, dstPort uint16) {
 	binary.BigEndian.PutUint16(udp[0:2], srcPort)
 	binary.BigEndian.PutUint16(udp[2:4], dstPort)
-	binary.BigEndian.PutUint16(udp[4:6], uint16(len(udp))) //nolint:gosec // probe UDP payload is 9..24 octets
+	binary.BigEndian.PutUint16(udp[4:6], uint16(len(udp))) //nolint:gosec // probe UDP payload is 9..80 octets
 	binary.BigEndian.PutUint16(udp[6:8], 0)
 	binary.BigEndian.PutUint16(udp[6:8], ipv4UDPChecksum(src, dst, udp))
 }
@@ -720,42 +1014,46 @@ func ipv4UDPChecksum(src, dst, udp []byte) uint16 {
 // The decrypted probe frame's lengths: the inner echo datagram cleartextProbePacket
 // builds (20 + 16), its ESP trailer, and the ESP fields around the ciphertext.
 const (
-	vppDecryptInnerLen     = 36
-	vppDecryptPadLen       = 2
-	vppDecryptPlaintextLen = vppDecryptInnerLen + vppDecryptPadLen + 2 // + Pad Length, Next Header
-	vppDecryptIVLen        = 8
-	vppDecryptICVLen       = 16
-	vppDecryptESPLen       = 8 + vppDecryptIVLen + vppDecryptPlaintextLen + vppDecryptICVLen
-	vppDecryptedFrameLen   = 14 + 20 + vppDecryptESPLen
+	vppDecryptInnerLen      = 36
+	vppDecryptPadLen        = 2
+	vppDecryptPlaintextLen  = vppDecryptInnerLen + vppDecryptPadLen + 2 // + Pad Length, Next Header
+	vppDecryptIVLen         = 8
+	vppDecryptICVLen        = 16
+	vppDecryptUDPLen        = 8
+	vppDecryptESPLen        = 8 + vppDecryptIVLen + vppDecryptPlaintextLen + vppDecryptICVLen
+	vppDecryptedFrameLen    = 14 + 20 + vppDecryptESPLen
+	vppDecryptedUDPFrameLen = 14 + 20 + vppDecryptUDPLen + vppDecryptESPLen
 	// vppDecryptNextHeader is IPv4 in IPv4: the payload of a tunnel-mode SA.
 	vppDecryptNextHeader = 4
 )
 
-// decryptedProbePacket fills packet, vppDecryptedFrameLen octets, with ESP the
-// probe's inbound tunnel-mode SA decrypts: AES-256-GCM with a 16-octet ICV, from
-// the tunnel's remote end vppcleartext.TunnelRemote to pg1, sequence number 1. Its
-// payload is the echo datagram cleartextProbePacket builds for frame's inner
-// source and target.
+// decryptedProbePacket fills packet with AES-256-GCM tunnel-mode ESP for the
+// target inbound SA, either bare ESP (protocol 50, vppDecryptedFrameLen octets)
+// or RFC 3948 UDP-4500 encapsulated ESP (protocol 17, vppDecryptedUDPFrameLen
+// octets). Defaults preserve bare ESP seq 1 for SA #1 when spi, seq,
+// tunnelRemote, and udpEncap are unset.
 //
 //	 0                   1                   2                   3
 //	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //	|        Ethernet: destination, source, type 0x0800  (0-13)    |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-//	|        IPv4 header, protocol 50  (14-33)                      |
+//	|        IPv4 header, proto 50 (bare) or 17 (UDP-4500) (14-33) |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-//	|        SPI  (34-37)                                           |
-//	|        Sequence Number  (38-41)                               |
-//	|        IV, 8 octets  (42-49)                                  |
+//	|        Optional RFC 3948 UDP header: sport, 4500, len, csum  |
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|        SPI (4B), Sequence Number (4B), IV (8B)                |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //	|        ciphertext of: inner datagram (36), Padding 1 2,       |
-//	|        Pad Length 2, Next Header 4  (50-89)                   |
-//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-//	|        ICV, 16 octets  (90-105)                               |
+//	|        Pad Length 2, Next Header 4  (40B) + ICV (16B)         |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 func decryptedProbePacket(packet []byte, frame vppCleartextProbeFrame) error {
-	if len(packet) != vppDecryptedFrameLen {
-		panic("BUG: decryptedProbePacket needs a vppDecryptedFrameLen-octet frame")
+	wantLen := vppDecryptedFrameLen
+	if frame.udpEncap {
+		wantLen = vppDecryptedUDPFrameLen
+	}
+	if len(packet) != wantLen {
+		panic("BUG: decryptedProbePacket frame length does not match encapsulation")
 	}
 	var inner [vppCleartextFrameLen]byte
 	if err := cleartextProbePacket(inner[:], vppCleartextProbeFrame{check: frame.check, source: frame.source, target: frame.target}); err != nil {
@@ -763,20 +1061,30 @@ func decryptedProbePacket(packet []byte, frame vppCleartextProbeFrame) error {
 	}
 	// The outer header comes from the same builder, with the tunnel's ends.
 	if err := cleartextProbePacket(packet[:vppCleartextFrameLen],
-		vppCleartextProbeFrame{check: frame.check, source: vppcleartext.TunnelRemote, target: vppcleartext.Host, esp: true}); err != nil {
+		vppCleartextProbeFrame{check: frame.check, source: frame.effectiveTunnelRemote(), target: vppcleartext.Host, esp: true}); err != nil {
 		return err
 	}
+	clear(packet[34:])
+
 	ip := packet[14:34]
-	binary.BigEndian.PutUint16(ip[2:4], 20+vppDecryptESPLen)
+	espOffset := 34
+	if frame.udpEncap {
+		ip[9] = 17
+		binary.BigEndian.PutUint16(ip[2:4], 20+vppDecryptUDPLen+vppDecryptESPLen)
+		espOffset = 34 + vppDecryptUDPLen
+	} else {
+		ip[9] = 50
+		binary.BigEndian.PutUint16(ip[2:4], 20+vppDecryptESPLen)
+	}
 	binary.BigEndian.PutUint16(ip[10:12], 0)
 	binary.BigEndian.PutUint16(ip[10:12], ipv4HeaderChecksum(ip))
 
-	esp := packet[34:]
-	binary.BigEndian.PutUint32(esp[0:4], vppcleartext.SPI)
-	binary.BigEndian.PutUint32(esp[4:8], 1)
+	seq := frame.effectiveSeq()
+	esp := packet[espOffset:]
+	binary.BigEndian.PutUint32(esp[0:4], frame.effectiveSPI())
+	binary.BigEndian.PutUint32(esp[4:8], seq)
 	iv := esp[8 : 8+vppDecryptIVLen]
-	clear(iv)
-	iv[vppDecryptIVLen-1] = 1
+	binary.BigEndian.PutUint64(iv, uint64(seq))
 
 	// RFC 4303 Section 2.4: "The Padding bytes are initialized with a series of
 	// (unsigned, 1-byte) integer values."
@@ -809,5 +1117,277 @@ func decryptedProbePacket(packet []byte, frame vppCleartextProbeFrame) error {
 	if len(sealed) != vppDecryptPlaintextLen+vppDecryptICVLen {
 		panic("BUG: AES-GCM sealed a length other than the plaintext and its ICV")
 	}
+	if frame.udpEncap {
+		udp := packet[34:]
+		if frame.udpZeroChecksum {
+			// RFC 3948 Section 2.1: IPv4 UDP checksum field may be set to zero.
+			binary.BigEndian.PutUint16(udp[0:2], frame.effectiveUDPSrcPort())
+			binary.BigEndian.PutUint16(udp[2:4], vppIPsecNATTPort)
+			binary.BigEndian.PutUint16(udp[4:6], uint16(len(udp))) //nolint:gosec // probe UDP payload is 80 octets
+			binary.BigEndian.PutUint16(udp[6:8], 0)
+		} else {
+			writeProbeUDP(udp, ip[12:16], ip[16:20], frame.effectiveUDPSrcPort(), vppIPsecNATTPort)
+		}
+	}
 	return nil
+}
+
+// appendHexUint32 appends v as lowercase unpadded hexadecimal into tb,
+// matching VPP's `0x%x` SPI format without allocating.
+func appendHexUint32(tb *textbuf.Buffer, v uint32) {
+	const digits = "0123456789abcdef"
+	var buf [8]byte
+	for i := 7; i >= 0; i-- {
+		buf[i] = digits[v&0xf]
+		v >>= 4
+	}
+	start := 0
+	for start < 7 && buf[start] == '0' {
+		start++
+	}
+	for _, b := range buf[start:] {
+		tb.Byte(b)
+	}
+}
+
+// findVPPSAIndexBySPI locates the VPP runtime SA index (the decimal N in
+// "[N] ... spi <dec> (0x<hex>)") for spi in `show ipsec sa` output. It fails
+// closed when spi is zero, absent, malformed, or matched by more than one SA.
+func findVPPSAIndexBySPI(summary string, spi uint32) (string, error) {
+	if spi == 0 {
+		return "", errors.New("show ipsec sa lookup requires a non-zero SPI")
+	}
+	var tb textbuf.Buffer
+	tb.Str(" spi ").Uint32(spi).Str(" (0x")
+	appendHexUint32(&tb, spi)
+	needle := tb.Byte(')').String()
+	foundIndex := ""
+	for line := range strings.SplitSeq(summary, "\n") {
+		trimmed := strings.TrimSpace(line)
+		rest, hasOpen := strings.CutPrefix(trimmed, "[")
+		if !hasOpen {
+			continue
+		}
+		indexField, after, hasClose := strings.Cut(rest, "]")
+		if !hasClose {
+			continue
+		}
+		if _, err := strconv.ParseUint(indexField, 10, 32); err != nil {
+			continue
+		}
+		if !strings.Contains(after, needle) {
+			continue
+		}
+		if foundIndex != "" {
+			return "", errors.New(tbDetail("show ipsec sa matched multiple SAs for ", strings.TrimSpace(needle)))
+		}
+		foundIndex = indexField
+	}
+	if foundIndex == "" {
+		return "", errors.New(tbDetail("show ipsec sa has no SA for ", strings.TrimSpace(needle)))
+	}
+	return foundIndex, nil
+}
+
+// parseVPPSACounters parses the per-SA counters VPP v26.06 format_ipsec_sa
+// prints for `show ipsec sa <index>`: `tx/rx:[packets:%Ld bytes:%Ld]`,
+// `inbound seq %lu`, and `SA replayed packet:[packets:%Ld]`. Missing or
+// unparseable lines fail closed with an explicit error.
+func parseVPPSACounters(detail string) (vppSACounters, error) {
+	var counters vppSACounters
+	var haveTxRx, haveSeq, haveReplayed bool
+	for line := range strings.SplitSeq(detail, "\n") {
+		trimmed := strings.TrimSpace(line)
+		packets, bytes, ok, err := parseVPPTxRx(trimmed)
+		if err != nil {
+			return vppSACounters{}, err
+		}
+		if ok {
+			counters.Packets = packets
+			counters.Bytes = bytes
+			haveTxRx = true
+		}
+		seq, ok, err := parseVPPInboundSeq(trimmed)
+		if err != nil {
+			return vppSACounters{}, err
+		}
+		if ok {
+			counters.InboundSeq = seq
+			haveSeq = true
+		}
+		replayed, ok, err := parseVPPReplayed(trimmed)
+		if err != nil {
+			return vppSACounters{}, err
+		}
+		if ok {
+			counters.Replayed = replayed
+			haveReplayed = true
+		}
+	}
+	if !haveTxRx {
+		return vppSACounters{}, errors.New("show ipsec sa detail is missing tx/rx packet counters")
+	}
+	if !haveSeq {
+		return vppSACounters{}, errors.New("show ipsec sa detail is missing inbound seq")
+	}
+	if !haveReplayed {
+		return vppSACounters{}, errors.New("show ipsec sa detail is missing SA replayed packet counter")
+	}
+	return counters, nil
+}
+
+func parseVPPTxRx(trimmed string) (packets, bytes uint64, found bool, err error) {
+	_, rest, ok := strings.Cut(trimmed, "tx/rx:[packets:")
+	if !ok {
+		return 0, 0, false, nil
+	}
+	body, _, hasClose := strings.Cut(rest, "]")
+	if !hasClose {
+		return 0, 0, false, errors.New("show ipsec sa detail has unterminated tx/rx counters")
+	}
+	packetsField, bytesField, hasBytes := strings.Cut(body, " bytes:")
+	if !hasBytes {
+		return 0, 0, false, errors.New("show ipsec sa detail tx/rx is missing bytes counter")
+	}
+	packets, err = strconv.ParseUint(strings.TrimSpace(packetsField), 10, 64)
+	if err != nil {
+		return 0, 0, false, errors.New(tbDetail("show ipsec sa detail has invalid tx/rx packets ", packetsField))
+	}
+	bytes, err = strconv.ParseUint(strings.TrimSpace(bytesField), 10, 64)
+	if err != nil {
+		return 0, 0, false, errors.New(tbDetail("show ipsec sa detail has invalid tx/rx bytes ", bytesField))
+	}
+	return packets, bytes, true, nil
+}
+
+func parseVPPInboundSeq(trimmed string) (uint64, bool, error) {
+	before, rest, ok := strings.Cut(trimmed, "inbound seq ")
+	if !ok {
+		return 0, false, nil
+	}
+	if before != "" {
+		if !strings.HasSuffix(before, " ") {
+			return 0, false, nil
+		}
+	}
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return 0, false, errors.New("show ipsec sa detail has empty inbound seq value")
+	}
+	seq, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return 0, false, errors.New(tbDetail("show ipsec sa detail has invalid inbound seq ", fields[0]))
+	}
+	return seq, true, nil
+}
+
+func parseVPPReplayed(trimmed string) (uint64, bool, error) {
+	_, rest, ok := strings.Cut(trimmed, "SA replayed packet:[packets:")
+	if !ok {
+		return 0, false, nil
+	}
+	packetsField, _, hasClose := strings.Cut(rest, "]")
+	if !hasClose {
+		return 0, false, errors.New("show ipsec sa detail has unterminated SA replayed packet counter")
+	}
+	replayed, err := strconv.ParseUint(strings.TrimSpace(packetsField), 10, 64)
+	if err != nil {
+		return 0, false, errors.New(tbDetail("show ipsec sa detail has invalid SA replayed packet count ", packetsField))
+	}
+	return replayed, true, nil
+}
+
+// judgeVPPSACounterDelta checks that an SA's `show ipsec sa <index>` counters
+// moved by the exact amount frame owes. It returns "" on pass or a diagnostic
+// naming the unexpected counter transition.
+func judgeVPPSACounterDelta(frame vppCleartextProbeFrame, before, after vppSACounters) string {
+	if frame.expectReplay {
+		if after.Replayed != before.Replayed+1 {
+			return saCounterMismatch(vppSACounterReplayedField, before.Replayed, after.Replayed, before.Replayed+1, "on replayed frame")
+		}
+		if after.InboundSeq != before.InboundSeq {
+			return saCounterMismatch(vppSACounterSeqField, before.InboundSeq, after.InboundSeq, before.InboundSeq, "on replayed frame")
+		}
+		return ""
+	}
+	if frame.decrypt {
+		wantSeq := uint64(frame.effectiveSeq())
+		if after.Packets != before.Packets+1 {
+			return saCounterMismatch(vppSACounterPacketsField, before.Packets, after.Packets, before.Packets+1, vppSACounterDecryptedReason)
+		}
+		if after.InboundSeq != wantSeq {
+			return saCounterMismatch(vppSACounterSeqField, before.InboundSeq, after.InboundSeq, wantSeq, vppSACounterDecryptedReason)
+		}
+		if after.Replayed != before.Replayed {
+			return saCounterMismatch(vppSACounterReplayedField, before.Replayed, after.Replayed, before.Replayed, vppSACounterDecryptedReason)
+		}
+		return ""
+	}
+	if after.Packets != before.Packets {
+		return saCounterMismatch(vppSACounterPacketsField, before.Packets, after.Packets, before.Packets, vppSACounterUnchangedReason)
+	}
+	if after.InboundSeq != before.InboundSeq {
+		return saCounterMismatch(vppSACounterSeqField, before.InboundSeq, after.InboundSeq, before.InboundSeq, vppSACounterUnchangedReason)
+	}
+	if after.Replayed != before.Replayed {
+		return saCounterMismatch(vppSACounterReplayedField, before.Replayed, after.Replayed, before.Replayed, vppSACounterUnchangedReason)
+	}
+	return ""
+}
+
+// judgeTwoSACounters checks the before/after `show ipsec sa <index>` counters
+// of both SA #1 (UDPEncap: false) and SA #2 (UDPEncap: true) against frame.
+// Installed-SA frames must advance only their target SA and leave the sibling
+// SA completely unchanged; unknown-SPI control frames must leave both SAs
+// unchanged. On mismatch, failedSA names which SA's raw detail to attach.
+func judgeTwoSACounters(frame vppCleartextProbeFrame, sa1Before, sa1After, sa2Before, sa2After vppSACounters) (summary, fault string, failedSA vppSATarget) {
+	if frame.targetsInstalledSA() {
+		switch frame.effectiveSPI() {
+		case vppcleartext.SPI:
+			if msg := judgeVPPSACounterDelta(frame, sa1Before, sa1After); msg != "" {
+				return "", tbDetail(vppSA1Prefix, msg), vppSATargetPrimary
+			}
+			if sa2After != sa2Before {
+				return "", tbDetail("SA #2 changed unexpectedly during SA #1 frame: ",
+					formatVPPSACounters(sa2Before), " -> ", formatVPPSACounters(sa2After)), vppSATargetUDPEncap
+			}
+			return formatVPPSACounters(sa1After), "", vppSATargetUnspecified
+		case vppcleartext.UDPEncapSPI:
+			if msg := judgeVPPSACounterDelta(frame, sa2Before, sa2After); msg != "" {
+				return "", tbDetail(vppSA2Prefix, msg), vppSATargetUDPEncap
+			}
+			if sa1After != sa1Before {
+				return "", tbDetail("SA #1 changed unexpectedly during SA #2 frame: ",
+					formatVPPSACounters(sa1Before), " -> ", formatVPPSACounters(sa1After)), vppSATargetPrimary
+			}
+			return formatVPPSACounters(sa2After), "", vppSATargetUnspecified
+		default:
+			var tb textbuf.Buffer
+			return "", tb.Str("installed-SA probe frame targets unknown SPI ").Uint32(frame.effectiveSPI()).String(), vppSATargetBoth
+		}
+	}
+	if msg := judgeVPPSACounterDelta(frame, sa1Before, sa1After); msg != "" {
+		return "", tbDetail(vppSA1Prefix, msg), vppSATargetPrimary
+	}
+	if sa1After != sa1Before {
+		return "", tbDetail("SA #1 changed unexpectedly on non-matching frame: ",
+			formatVPPSACounters(sa1Before), " -> ", formatVPPSACounters(sa1After)), vppSATargetPrimary
+	}
+	if msg := judgeVPPSACounterDelta(frame, sa2Before, sa2After); msg != "" {
+		return "", tbDetail(vppSA2Prefix, msg), vppSATargetUDPEncap
+	}
+	if sa2After != sa2Before {
+		return "", tbDetail("SA #2 changed unexpectedly on non-matching frame: ",
+			formatVPPSACounters(sa2Before), " -> ", formatVPPSACounters(sa2After)), vppSATargetUDPEncap
+	}
+	return tbDetail("SA1 ", formatVPPSACounters(sa1After), "; SA2 ", formatVPPSACounters(sa2After)), "", vppSATargetUnspecified
+}
+
+func saCounterMismatch(field string, before, after, want uint64, context string) string {
+	var tb textbuf.Buffer
+	tb.Str(field).Str(" moved from ").Uint(before).Str(" to ").Uint(after).Str(", want ").Uint(want)
+	if context != "" {
+		tb.Byte(' ').Str(context)
+	}
+	return tb.String()
 }

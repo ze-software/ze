@@ -1,14 +1,17 @@
-// MEASURES: what a REAL VPP does with cleartext, ESP, AH, IKE UDP 500/4500,
-// and transit ESP packets arriving on an interface whose SPD holds inbound
-// PROTECT, DISCARD, and BYPASS entries plus the backend's IKE UDP 500/4500
-// BYPASS entries, and with ESP the inbound SA decrypts. This test resolves the
-// named WAN interface via the real "vpp" iface backend (iface.ResolveVPPIndex),
-// binds Ze's SPD through SetPolicyInterface, installs all policies with
-// IfIndex: 0 (IKE-shaped), verifies the binding through IpsecSpdInterfaceDump,
-// and leaves the state installed for
+// MEASURES: what a REAL VPP does with cleartext, bare ESP, RFC 3948 UDP-4500
+// encapsulated ESP, AH, IKE UDP 500/4500, and transit ESP packets arriving on
+// an interface whose SPD holds inbound PROTECT, DISCARD, and BYPASS entries
+// plus the backend's IKE UDP 500/4500 BYPASS entries, and with dual-form ESP
+// reception across both inbound tunnel-mode SA configurations Ze's IKE engine
+// installs (UDPEncap: false and UDPEncap: true, both with AcceptBothESPForms:
+// true). This test resolves the named WAN interface via the real "vpp" iface
+// backend (iface.ResolveVPPIndex), binds Ze's SPD through SetPolicyInterface,
+// installs all policies with IfIndex: 0 (IKE-shaped), verifies the binding
+// through IpsecSpdInterfaceDump, and leaves the state installed for
 // internal/le/test/deployment/vppevidencecleartext.go (`./le test deployment vpp`).
 // PREVENTS: RFC 4301 Section 5.2 and RFC 3948 / RFC 7296 Section 2.23 claims
-// about VPP inbound processing that rest on a reading of VPP's source alone.
+// about VPP inbound and dual-form ESP processing that rest on a reading of
+// VPP's source alone.
 
 //go:build ze_vpp && integration
 
@@ -36,11 +39,14 @@ const (
 
 // TestVPPRealCleartextProbe resolves the named VPP interface ZE_VPP_IPSEC_INTERFACE
 // through the live "vpp" iface backend, binds Ze's SPD through
-// SetPolicyInterface, and installs (with IfIndex: 0) one inbound tunnel-mode SA,
-// the three AC-8/AC-9 inbound entries (PROTECT 100.64.46.0/24, DISCARD
-// 100.64.47.0/24, BYPASS 100.64.48.0/24 toward 100.64.45.0/24), and the two
-// AC-10 overlapping transit entries (BYPASS 100.64.49.0/24 and equal-priority
-// DISCARD 100.64.49.128/25 toward 100.64.50.0/24).
+// SetPolicyInterface, and installs (with IfIndex: 0) two inbound tunnel-mode
+// SAs with AcceptBothESPForms: true for dual-form ESP reception (SA #1 with
+// UDPEncap: false for 100.64.46.0/24 and SA #2 with UDPEncap: true on port
+// 4500 for 100.64.52.0/24), their inbound PROTECT policies, the AC-8/AC-9
+// inbound DISCARD (100.64.47.0/24) and BYPASS (100.64.48.0/24) entries toward
+// 100.64.45.0/24, and the two AC-10 overlapping transit entries (BYPASS
+// 100.64.49.0/24 and equal-priority DISCARD 100.64.49.128/25 toward
+// 100.64.50.0/24).
 //
 // SetPolicyInterface and the PROTECT entry install Ze's four IKE UDP 500/4500
 // BYPASS entries for vppcleartext.Host (100.64.45.1). Under patch 0109,
@@ -80,19 +86,41 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 	encKey := vppcleartext.Key()
 	tunnelRemote, tunnelLocal := net.ParseIP(vppcleartext.TunnelRemote), net.ParseIP(vppcleartext.Host)
 	sa := SAParams{
-		SPI:       vppcleartext.SPI,
-		Src:       tunnelRemote,
-		Dst:       tunnelLocal,
-		Dir:       SADirIn,
-		Proto:     ProtoESP,
-		Mode:      ModeTunnel,
-		ReplayWin: 32,
-		EncAlgo:   algoAES256GCM,
-		EncKey:    encKey[:],
-		IsAEAD:    true,
+		SPI:                vppcleartext.SPI,
+		Src:                tunnelRemote,
+		Dst:                tunnelLocal,
+		Dir:                SADirIn,
+		Proto:              ProtoESP,
+		Mode:               ModeTunnel,
+		ReplayWin:          32,
+		EncAlgo:            algoAES256GCM,
+		EncKey:             encKey[:],
+		IsAEAD:             true,
+		AcceptBothESPForms: true,
 	}
 	if err := b.InstallSA(sa); err != nil {
 		t.Fatalf("InstallSA inbound against a real VPP: %v", err)
+	}
+
+	udpEncapRemote := net.ParseIP(vppcleartext.UDPEncapTunnelRemote)
+	saUDPEncap := SAParams{
+		SPI:                vppcleartext.UDPEncapSPI,
+		Src:                udpEncapRemote,
+		Dst:                tunnelLocal,
+		Dir:                SADirIn,
+		Proto:              ProtoESP,
+		Mode:               ModeTunnel,
+		ReplayWin:          32,
+		EncAlgo:            algoAES256GCM,
+		EncKey:             encKey[:],
+		IsAEAD:             true,
+		UDPEncap:           true,
+		UDPEncapSPort:      4500,
+		UDPEncapDPort:      4500,
+		AcceptBothESPForms: true,
+	}
+	if err := b.InstallSA(saUDPEncap); err != nil {
+		t.Fatalf("InstallSA inbound udp-encap against a real VPP: %v", err)
 	}
 
 	local := realVPPCleartextNet(t, vppcleartext.Local)
@@ -111,6 +139,22 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 	}
 	if err := b.InstallPolicy(protect); err != nil {
 		t.Fatalf("InstallPolicy inbound protect against a real VPP: %v", err)
+	}
+	protectUDPEncap := SPParams{
+		Src:       realVPPCleartextNet(t, vppcleartext.UDPEncapProtect),
+		Dst:       local,
+		Dir:       SADirIn,
+		Proto:     ProtoESP,
+		Mode:      ModeTunnel,
+		IfIndex:   0,
+		Action:    SPActionProtect,
+		Priority:  PriorityChildSA,
+		TunnelSrc: udpEncapRemote,
+		TunnelDst: tunnelLocal,
+		SAID:      vppcleartext.UDPEncapSPI,
+	}
+	if err := b.InstallPolicy(protectUDPEncap); err != nil {
+		t.Fatalf("InstallPolicy inbound udp-encap protect against a real VPP: %v", err)
 	}
 	discard := SPParams{
 		Src:      realVPPCleartextNet(t, vppcleartext.Discard),
