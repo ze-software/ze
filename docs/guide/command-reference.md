@@ -6164,7 +6164,7 @@ unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
 | `request bgp rib source mark-stale owner <id> connection <id> restart-time <seconds> [stale-level <level>] [family <afi/safi>]` | internal write | Mark only the original retained received and sent provenance |
 | `request bgp rib source purge-stale owner <id> connection <id> [family <afi/safi>]` | internal write | Purge original stale routes and join their captured output |
 | `request bgp rib source release-routes owner <id> connection <id>` | internal write | Release the original retained physical connection and join its existing leases |
-| `request bgp rib source attach-community owner <id> connection <id> family <afi/safi> community <hex>` | internal write | Decorate the original stale routes; the community is exactly eight hexadecimal digits |
+| `request bgp rib source attach-community owner <id> connection <id> family <afi/safi> community <hex>` | internal write | Decorate the original stale routes; the community is exactly eight hexadecimal digits. Only LLGR_STALE (`ffff0006`) also raises them to stale level 2, least preferred; any other community leaves their stale level as it was |
 | `request bgp rib source delete-with-community owner <id> connection <id> family <afi/safi> community <hex>` | internal write | Delete matching original stale routes and join their captured output |
 | `request bgp rib inject <peer> <family> <prefix> [attrs...]` | write | Insert a synthetic forwarding candidate; the supplied address grants no learned-source authority |
 | `request bgp rib withdraw peer <peer> <family> <prefix>` | write | Remove the matching synthetic candidate while preserving independently owned learned routes |

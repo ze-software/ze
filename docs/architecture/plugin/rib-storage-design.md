@@ -838,7 +838,10 @@ the route, so it goes on both views: the sent view takes a new blob
 input takes its own new blob (`replaceInputHandle`), and an `Empty` input
 becomes a `Distinct` one holding the COMMUNITIES attribute alone. Both blobs
 are interned before either view moves, so a refused attachment leaves the
-entry as it was. Both attach-community commands still decorate every other
+entry as it was. Only LLGR_STALE raises the stale level of the route and its
+sent copy ("Stale Route Tracking (Graceful Restart)" below); any other
+community goes on both and leaves the level alone.
+Both attach-community commands still decorate every other
 copy, then answer an operator error that counts the received routes and sent
 copies left without the community, for the source and family. Its fix is the
 purge of that source and family, because a second attachment refuses the same
@@ -3593,6 +3596,18 @@ arms the next timer before waiting for withdrawals to complete. A per-family
 `purge-stale` also removes that family from `familyExpiry`, recomputes
 `ExpiresAt`, and re-arms the cycle timer. A family still in conventional GR
 keeps its own Restart Time plus five seconds.
+
+`request bgp rib attach-community` and `request bgp rib source attach-community`
+attach a community to stale routes and to their sent copies, and skip fresh
+ones. LLGR_STALE (`ffff0006`) also raises both to `DepreferenceThreshold`,
+because RFC 9494 Section 4.3 makes a route least preferred "upon attaching the
+LLGR_STALE community itself". Any other community leaves the stale level as it
+was, so a level 1 route tagged with `65000:100` still competes normally in best
+path.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- attachCommunityCommand, isLLGRStaleCommunity -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- attachPhysicalSourceCommunityCommand -->
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- attachSentSourceCommunityLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go TestAttachCommunityDepreferencesOnlyLLGRStale -->
 
 When the GR plugin stops during the handoff, DOWN removes fresh routes of
 the lost connection that the plugin never marked. A level 1 mark with zero

@@ -229,14 +229,17 @@ operation's arguments. `retain-routes` takes `on-down families <afi/safi>...`;
 `mark-stale` takes `restart-time <seconds> [stale-level <level>] [family <afi/safi>]`;
 `purge-stale` takes an optional `family`; and `release-routes` takes nothing
 further. `attach-community` and `delete-with-community` take both `family` and
-`community <eight-hex-digits>`. These commands match received source references
-and sent provenance, so an old connection's cleanup cannot touch a new physical
-connection or a different configured Peer at the same address. When a stale
+`community <eight-hex-digits>`. Attaching LLGR_STALE (`ffff0006`) also raises
+the stale routes to stale level 2, which makes them least preferred. Attaching
+any other community leaves their stale level as it was. These commands match
+received source references and sent provenance, so an old connection's cleanup
+cannot touch a new physical connection or a different configured Peer at the same address. When a stale
 route or one of its sent copies cannot take the community, `attach-community`
 still decorates the others, then answers an error that counts the routes left
 without it and names `request bgp rib source purge-stale` for that connection
 and family as the fix. The GR plugin reports that error under
 `doctor-bgp-gr-rib-command-failed`.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- isLLGRStaleCommunity -->
 
 Retention uses the existing active GR state and original source leases. Family
 cleanup can empty that cycle before LLGR's next operation; its active state

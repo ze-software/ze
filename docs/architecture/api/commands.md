@@ -3114,6 +3114,14 @@ request bgp rib attach-community <peer> <family> <hex>  # Attach community to st
 request bgp rib delete-with-community <peer> <family> <hex>  # Delete routes carrying community in family
 ```
 
+`attach-community` puts the community on the stale routes and on their sent
+copies. Only LLGR_STALE (`ffff0006`) also raises them to stale level 2, where
+best path treats them as least preferred (RFC 9494 Section 4.3). Any other
+community leaves the stale level as it was.
+`request bgp rib source attach-community` follows the same rule.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- attachCommunityCommand, isLLGRStaleCommunity -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- attachPhysicalSourceCommunityCommand -->
+
 To mark one connection for Long-Lived Graceful Restart, `bgp-gr` sends
 `request bgp rib source mark-stale owner <owner> connection <connection> restart-time 0 stale-level 2 long-lived-remaining <nanoseconds> family <family>`.
 The value is the remaining monotonic duration of that family's LLST timer in

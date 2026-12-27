@@ -4,6 +4,7 @@
 package rib
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -55,10 +57,12 @@ func registerCommunityCommands() {
 }
 
 // attachCommunityCommand handles "request bgp rib attach-community <peer> <family> <community-hex>".
-// Attaches a 4-byte community to all stale routes for the specified peer and family.
-// Also raises StaleLevel to DepreferenceThreshold for attached routes. A route
-// or sent copy that cannot take the community is counted, the rest are still
-// decorated, and the answer is then communityAttachIncomplete, never done.
+// Attaches a 4-byte community to all stale routes for the specified peer and
+// family, and to the sent copies of those routes. LLGR_STALE also raises their
+// StaleLevel to DepreferenceThreshold (isLLGRStaleCommunity); any other
+// community leaves the level as mark-stale wrote it. A route or sent copy that
+// cannot take the community is counted, the rest are still decorated, and the
+// answer is then communityAttachIncomplete, never done.
 // Args: [0]=peer, [1]=family, [2]=community as 8-char hex (e.g., "ffff0006").
 func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) {
 	if len(args) < 3 {
@@ -81,6 +85,8 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 	if err != nil || len(commBytes) != 4 {
 		return statusError, "", fmt.Errorf("invalid community hex %q (must be 8 hex chars = 4 bytes)", commHex)
 	}
+
+	leastPreferred := isLLGRStaleCommunity(commBytes)
 
 	r.peerMu.Lock()
 
@@ -107,7 +113,9 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 				missed.received++
 				return
 			}
-			entry.StaleLevel = storage.DepreferenceThreshold
+			if leastPreferred {
+				entry.StaleLevel = storage.DepreferenceThreshold
+			}
 			attached++
 			cp := make([]byte, len(nlriBytes))
 			copy(cp, nlriBytes)
@@ -257,6 +265,23 @@ func (r *RIBManager) deleteWithCommunityCommand(args []string) (string, any, err
 	return statusDone, map[string]any{"deleted": deleted}, nil
 }
 
+// isLLGRStaleCommunity reports whether comm, one community in wire form, is
+// LLGR_STALE: the only community whose attachment makes a route least
+// preferred. A route in its conventional GR period (stale level 1) that takes
+// any other community keeps competing normally.
+//
+// RFC 9494 Section 4.3: "A BGP speaker that has advertised the Long-Lived
+// Graceful Restart Capability to a neighbor MUST perform the following upon
+// receiving a route from that neighbor with the LLGR_STALE community or upon
+// attaching the LLGR_STALE community itself per Section 4.2:
+// * Treat the route as the least preferred in route selection (see below)."
+func isLLGRStaleCommunity(comm []byte) bool {
+	if len(comm) != 4 {
+		return false
+	}
+	return attribute.Community(binary.BigEndian.Uint32(comm)) == attribute.CommunityLLGRStale
+}
+
 // containsCommunity checks if a community wire blob contains a specific 4-byte community.
 func containsCommunity(data, community []byte) bool {
 	if len(data)%4 != 0 || len(community) != 4 {
@@ -303,6 +328,7 @@ func (r *RIBManager) attachCommunity(entry *storage.RouteEntry, comm []byte) boo
 	// AddRef the old bundle's 12 handles (we need fresh refs for Bundles.Intern).
 	// Communities gets AddRef'd here too, but we immediately release it since
 	// newCommHandle already carries a fresh ref from the Intern above.
+	// refuse-by-default: guards attachCommunityCommand -- false is a route it counts into the operator error it answers
 	if err := b.AddRefInnerHandles(); err != nil {
 		_ = pool.Communities.Release(newCommHandle)
 		return false

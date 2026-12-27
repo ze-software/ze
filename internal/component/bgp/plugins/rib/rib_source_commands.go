@@ -371,6 +371,10 @@ func (r *RIBManager) purgePhysicalSourceCommand(_ string, args []string) (string
 	return physicalSourceAnswer(source, "purged", count)
 }
 
+// attachPhysicalSourceCommunityCommand attaches a community to the stale routes
+// of one original connection and family, and to their stale sent copies.
+// LLGR_STALE also raises the level of both to DepreferenceThreshold
+// (isLLGRStaleCommunity); any other community leaves each level as it was.
 func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []string) (string, any, error) {
 	source, rest, err := parseRIBPhysicalSource(args)
 	if err != nil {
@@ -380,6 +384,7 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 	if err != nil {
 		return statusError, nil, err
 	}
+	leastPreferred := isLLGRStaleCommunity(community[:])
 	r.peerMu.Lock()
 	if !r.physicalSourceKnownLocked(source) {
 		r.peerMu.Unlock()
@@ -403,7 +408,9 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 				missed.received++
 				return
 			}
-			entry.StaleLevel = storage.DepreferenceThreshold
+			if leastPreferred {
+				entry.StaleLevel = storage.DepreferenceThreshold
+			}
 			attached++
 		})
 	}
@@ -419,7 +426,9 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 			missed.sent++
 			return false, false
 		}
-		entry.StaleLevel = storage.DepreferenceThreshold
+		if leastPreferred {
+			entry.StaleLevel = storage.DepreferenceThreshold
+		}
 		return true, false
 	})
 	subject := r.physicalSourceSubjectLocked(source)

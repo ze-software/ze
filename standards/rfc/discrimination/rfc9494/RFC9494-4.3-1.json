@@ -45,6 +45,28 @@
   },
   {
     "rid": "RFC9494-4.3-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale",
+    "unit-sha": "560a15c0926264c5",
+    "claim-sha": "568551874a9c2987",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
+    "producer-sha": "3018df54ac240c87",
+    "break": "line 116: \"leastPreferred\" -\u003e \"leastPreferred || true\""
+  },
+  {
+    "rid": "RFC9494-4.3-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale",
+    "unit-sha": "560a15c0926264c5",
+    "claim-sha": "9ae84152ec2643ce",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
+    "producer-sha": "3018df54ac240c87",
+    "break": "line 116: \"leastPreferred\" -\u003e \"leastPreferred \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC9494-4.3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_least_preferred_test.go::TestRFC9494LLGRStaleLosesEveryLaterTieBreak",
     "unit-sha": "e505899e6e7dd3ff",

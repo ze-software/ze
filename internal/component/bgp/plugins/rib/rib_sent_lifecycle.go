@@ -151,11 +151,14 @@ func (r *RIBManager) sentRemoval(destination uint64, fam family.Family, key ribO
 
 // attachSentSourceCommunityLocked decorates the sent copies of matching stale
 // received paths, and answers how many of them attachSentCommunity refused.
-// A refused copy keeps its attributes and its level while the loop decorates
-// the rest, so the caller MUST report a nonzero answer: that copy is still
-// advertised without the community. The command deletes no received entry, so
-// it MUST NOT infer withdrawals from an asynchronous sent projection. Caller
-// MUST hold peerMu.
+// A decorated copy takes the level of its received path, which the caller has
+// already raised for LLGR_STALE and left alone for any other community, so the
+// copy of a path in its conventional GR period is decorated at level 1. The
+// copy of a fresh path is not decorated. A refused copy keeps its attributes
+// and its level while the loop decorates the rest, so the caller MUST report a
+// nonzero answer: that copy is still advertised without the community. The
+// command deletes no received entry, so it MUST NOT infer withdrawals from an
+// asynchronous sent projection. Caller MUST hold peerMu.
 func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.Family, community []byte) (refused int) {
 	received := r.bgpPeers[source]
 	// refuse-by-default: guards attachCommunityCommand -- a source with no received routes has no stale path a sent copy can match, so no copy was missed
@@ -183,7 +186,7 @@ func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.F
 		if !present {
 			return false, false
 		}
-		if level < storage.DepreferenceThreshold {
+		if level == storage.StaleLevelFresh {
 			return false, false
 		}
 		if !attachSentCommunity(entry, community) {
