@@ -30,26 +30,71 @@ import (
 )
 
 const (
-	selectorCallbackVerify   = "ze-plugin-callback:config-verify"
-	selectorCallbackApply    = "ze-plugin-callback:config-apply"
-	selectorCallbackRollback = "ze-plugin-callback:config-rollback"
-	selectorWantFixKernel    = "set vpn ipsec backend kernel"
-	selectorWantFixVPP       = "set vpn ipsec backend vpp"
-	selectorTestPluginIKE    = "ike"
-	selectorTestConfPath     = "test.conf"
-	selectorTestPolicyA      = "pol-a"
-	selectorTestPolicyB      = "pol-b"
-	selectorTestPrefixA      = "192.0.2.0/24"
-	selectorTestPrefixB      = "203.0.113.0/24"
+	selectorCallbackVerify      = "ze-plugin-callback:config-verify"
+	selectorCallbackApply       = "ze-plugin-callback:config-apply"
+	selectorCallbackRollback    = "ze-plugin-callback:config-rollback"
+	selectorCallbackPostStartup = "ze-plugin-callback:post-startup"
+	selectorWantFixKernel       = "set vpn ipsec backend kernel"
+	selectorWantFixVPP          = "set vpn ipsec backend vpp"
+	selectorTestPluginIKE       = "ike"
+	selectorTestConfPath        = "test.conf"
+	selectorTestPolicyA         = "pol-a"
+	selectorTestPolicyB         = "pol-b"
+	selectorTestPrefixA         = "192.0.2.0/24"
+	selectorTestPrefixB         = "203.0.113.0/24"
 )
 
 var selectorBackendSeq atomic.Uint64
 
-// selectorSwitchDP wraps policyIfaceDP with Close counting so backend-switch
-// tests can observe exact close and policy-release ordering.
+// selectorSwitchDP wraps policyIfaceDP with Close counting and mutex-guarded
+// policy/interface tracking so backend-switch and reload tests observe exact
+// close, policy-release, and SetPolicyInterface ordering safely under -race.
 type selectorSwitchDP struct {
 	*policyIfaceDP
+	mu         sync.Mutex
 	closeCount atomic.Int32
+}
+
+func (d *selectorSwitchDP) SetPolicyInterface(name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.policyIfaceDP.SetPolicyInterface(name)
+}
+
+func (d *selectorSwitchDP) InstallPolicy(p dataplane.SPParams) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.policyIfaceDP.InstallPolicy(p)
+}
+
+func (d *selectorSwitchDP) RemovePolicyParams(p dataplane.SPParams) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.policyIfaceDP.RemovePolicyParams(p)
+}
+
+func (d *selectorSwitchDP) boundInterface() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.bound
+}
+
+func (d *selectorSwitchDP) boundInterfaceCalls() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.boundNames)
+}
+
+func (d *selectorSwitchDP) installedCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.installed)
+}
+
+func (d *selectorSwitchDP) removedCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.removed)
 }
 
 func (d *selectorSwitchDP) Close() error {
@@ -494,6 +539,9 @@ func startIKEEngineHarness(t *testing.T, initialSections []rpc.ConfigSection) *i
 	if _, err := bridge.SendCallback(ctx, rpc.MethodRuntimeReady, nil); err != nil {
 		t.Fatalf("runtime-ready: %v", err)
 	}
+	if _, err := bridge.SendCallback(ctx, selectorCallbackPostStartup, nil); err != nil {
+		t.Fatalf("post-startup: %v", err)
+	}
 	return h
 }
 
@@ -924,4 +972,124 @@ func TestIKEEngineReloadBackendSwitchRollback(t *testing.T) {
 		}
 		h.shutdown(t)
 	})
+}
+
+// VALIDATES: spec-ipsec-dataplane-selector AC-2 (code-1 regression) -- deleting
+// `vpn ipsec` via live reload (ipsec.EmptyConfig, Backend == "") while running
+// on a non-kernel backend keeps the active backend loaded in place instead of
+// closing it or switching to "kernel", stops all peers, removes installed SPD
+// policies, and calls SetPolicyInterface("") to release the WAN SPD binding.
+// PREVENTS: reload deletion of `vpn ipsec` on a VPP deployment attempting to
+// load Linux XFRM ("kernel") and failing/rolling back or writing unwanted XFRM
+// policies.
+func TestIKEEngineReloadDeleteIPsecKeepsActiveBackend(t *testing.T) {
+	var listener net.ListenConfig
+	probe, err := listener.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve UDP port: %v", err)
+	}
+	bound, ok := probe.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatalf("UDP probe local addr = %T, want *net.UDPAddr", probe.LocalAddr())
+	}
+	port := bound.Port
+	if err := probe.Close(); err != nil {
+		t.Fatalf("release UDP port: %v", err)
+	}
+
+	origOverride := ikeDataplaneFn
+	origResolve := resolveInterfaceAddrFn
+	origPort := ikeTestPortFn
+	ikeDataplaneFn = func() string { return "" }
+	resolveInterfaceAddrFn = func(string) (string, error) { return "127.0.0.1", nil }
+	ikeTestPortFn = func() string { return strconv.Itoa(port) }
+	t.Cleanup(func() {
+		ikeDataplaneFn = origOverride
+		resolveInterfaceAddrFn = origResolve
+		ikeTestPortFn = origPort
+	})
+
+	var loadsVPP atomic.Int32
+	dpVPP := &selectorSwitchDP{
+		policyIfaceDP: &policyIfaceDP{requireIface: true},
+	}
+	nameVPP := "test-ike-delete-vpp-" + strconv.FormatUint(selectorBackendSeq.Add(1), 10)
+	if err := dataplane.Register(nameVPP, func() (dataplane.Dataplane, error) {
+		loadsVPP.Add(1)
+		return dpVPP, nil
+	}); err != nil {
+		t.Fatalf("register %q: %v", nameVPP, err)
+	}
+
+	const wanIface = "wan0"
+	initialSections := []rpc.ConfigSection{{
+		Root: configRootVPN,
+		Data: `{"vpn":{"ipsec":{` +
+			`"backend":"` + nameVPP + `",` +
+			`"interface":"` + wanIface + `",` +
+			`"unmatched":"bypass",` +
+			`"application-override":"allow",` +
+			`"policy":{"` + selectorTestPolicyA + `":{"action":"bypass","order":100,"direction":"out",` +
+			`"local":{"prefix":"` + selectorTestPrefixA + `"},"remote":{"prefix":"198.51.100.0/24"}}},` +
+			`"ike-group":{"ike1":{"proposal":{"1":{"encryption":"aes256gcm","hash":"sha256","dh-group":"14"}}}},` +
+			`"esp-group":{"esp1":{"proposal":{"1":{"encryption":"aes256gcm"}}}},` +
+			`"site-to-site":{"peer":{"p1":{` +
+			`"ike-group":"ike1","esp-group":"esp1","connection-type":"respond",` +
+			`"local-address":"127.0.0.1","remote-address":"203.0.113.2","icmp-error-check":"false",` +
+			`"authentication":{"mode":"pre-shared-secret","pre-shared-secret":"test-delete-secret"}` +
+			`}}}` +
+			`}}}`,
+	}}
+
+	h := startIKEEngineHarness(t, initialSections)
+	if got := loadsVPP.Load(); got != 1 {
+		t.Fatalf("initial backend load count = %d, want 1", got)
+	}
+	if dpVPP.installedCount() == 0 {
+		t.Fatal("initial backend has 0 installed policies, want pol-a installed")
+	}
+	if got := dpVPP.boundInterface(); got != wanIface {
+		t.Fatalf("initial bound policy interface = %q, want %q", got, wanIface)
+	}
+	if peers := ActivePeers(); len(peers) != 1 || peers["p1"] == nil {
+		t.Fatalf("initial ActivePeers() = %v, want peer p1 running", peers)
+	}
+
+	// Deleting `vpn ipsec` delivers an empty `vpn` root (`{}` -> ipsec.EmptyConfig).
+	emptyVPNSection := []rpc.ConfigSection{{Root: configRootVPN, Data: `{}`}}
+	if out := h.verify(t, emptyVPNSection); out.Status != rpc.StatusOK {
+		t.Fatalf("config-verify deleting vpn ipsec failed: %+v", out)
+	}
+	if out := h.apply(t); out.Status != rpc.StatusOK {
+		t.Fatalf("config-apply deleting vpn ipsec failed: %+v", out)
+	}
+
+	if got := dpVPP.closeCount.Load(); got != 0 {
+		t.Errorf("active backend close count after deleting vpn ipsec = %d, want 0", got)
+	}
+	if got := loadsVPP.Load(); got != 1 {
+		t.Errorf("active backend load count after deleting vpn ipsec = %d, want 1", got)
+	}
+	gotDP, gotName := dataplane.GetNamed()
+	if gotDP != dpVPP || gotName != nameVPP {
+		t.Errorf("dataplane.GetNamed() = (%v, %q), want (%p, %q) (must not switch to kernel)", gotDP, gotName, dpVPP, nameVPP)
+	}
+	if peers := ActivePeers(); len(peers) != 0 {
+		t.Errorf("ActivePeers() after deleting vpn ipsec = %v, want empty", peers)
+	}
+	if dpVPP.removedCount() == 0 {
+		t.Error("active backend removed 0 SPD policies after deleting vpn ipsec, want pol-a removed")
+	}
+	if got := dpVPP.boundInterface(); got != "" {
+		t.Errorf("bound policy interface after deleting vpn ipsec = %q, want empty", got)
+	}
+	calls := dpVPP.boundInterfaceCalls()
+	if len(calls) < 2 || calls[0] != wanIface || calls[len(calls)-1] != "" {
+		t.Errorf("SetPolicyInterface calls = %q, want initial %q and final \"\"", calls, wanIface)
+	}
+
+	h.shutdown(t)
+	if got := dpVPP.closeCount.Load(); got != 1 {
+		t.Errorf("active backend close count after shutdown = %d, want 1", got)
+	}
 }

@@ -1033,9 +1033,10 @@ reads as `sel.ifindex` and `childStateScope` copies into the SA state scope. The
 same day Thomas chose to build this interface model rather than refuse operator
 entries on VPP until it exists. Implemented under `spec-ipsec-vpp-policy-interface`
 (`SetPolicyInterface`, `vppPolicyInterface`, `verifyPolicyInterface`,
-`applyPolicyInterface`, `reconcileSPDPolicies`, "SPD dispositions" below); VPP
-IPsec stays reachable only through `ze.test.ike.dataplane` until
-`plan/post-release/features/spec-ipsec-dataplane-selector.md` lands.
+`applyPolicyInterface`, `reconcileSPDPolicies`, "SPD dispositions" below);
+operator selection via `vpn ipsec backend vpp` (post-release under `ze_vpp`,
+with `ze.test.ike.dataplane` retained as a private test override) landed in
+`spec-ipsec-dataplane-selector`.
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- SetPolicyInterface, vppPolicyInterface -->
 <!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyPolicyInterface -->
 <!-- source: internal/component/ike/engine/apply.go -- applyPolicyInterface -->
@@ -1068,11 +1069,12 @@ proof and the operator dataplane selector into the first release, and he reverse
 that the same day: "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be
 done after the release". `spec-ipsec-vpp-policy-interface` (closed), the ESP dual-form proof
 (`spec-ipsec-vpp-dual-form-proof`, closed) and the selector
-(`plan/post-release/features/spec-ipsec-dataplane-selector.md`), which both depend
-on it, stayed post-release work. VPP IPsec is not a first-release feature: no operator
-can select the VPP backend before the selector lands, so the release ships XFRM
-only. The design rulings on this page stand; `spec-ipsec-vpp-policy-interface`
-implemented the outcome via VPP patches `0106` and `0109` below.
+(`spec-ipsec-dataplane-selector`, landed as post-release under `ze_vpp`), which
+both depend on it, stayed post-release work. VPP IPsec is not a first-release
+feature: the first release ships Linux kernel XFRM only, while VPP remains
+post-release (`ai/META-DECISIONS.md`). The design rulings on this page stand;
+`spec-ipsec-vpp-policy-interface` implemented the outcome via VPP patches `0106`
+and `0109` below.
 
 **On VPP, the inbound cleartext verdict comes from a patch to VPP that Ze
 carries: decryption marks the packet, and IPsec input judges unmarked cleartext
@@ -1685,8 +1687,8 @@ RFC4301-5.2-1 and RFC4301-5.2-9. On upstream VPP no inbound entry judges clearte
 at all, catch-all or not, because VPP's SPD never examines it. Ze provides that
 verdict through VPP patches `0106` and `0109` (Decisions, option B; built and
 proven on real VPP, `third_party/vpp-patches-v26.06/README.md`, implemented
-under `spec-ipsec-vpp-policy-interface`; VPP stays behind `ze.test.ike.dataplane`
-until `plan/post-release/features/spec-ipsec-dataplane-selector.md` lands).
+under `spec-ipsec-vpp-policy-interface`; operator selection via
+`vpn ipsec backend vpp` under `ze_vpp` landed in `spec-ipsec-dataplane-selector`).
 
 The catch-all sits at if_id 0, and a `vti bind` peer's Child SA policies sit at
 its XFRM interface's if_id (`resolveIfID`). Linux keeps one database per if_id

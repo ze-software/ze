@@ -114,6 +114,25 @@ func ikeDataplaneNameFor(cfg *ipsec.IPsecConfig) string {
 	return defaultIKEDataplane
 }
 
+// reloadTargetBackend picks the dataplane backend for a reload candidate cfg
+// given the engine's currently loaded backend name. The private test override
+// `ze.test.ike.dataplane` always wins when set. Deleting `vpn ipsec` completely
+// (isEmptyIPsecConfig) keeps the currently loaded backend so teardown stops
+// peers, removes SPD entries, and releases the policy interface in place without
+// switching backends or loading "kernel". Otherwise ikeDataplaneNameFor(cfg)
+// resolves the target backend.
+func reloadTargetBackend(cfg *ipsec.IPsecConfig, loaded string) string {
+	if v := ikeDataplaneFn(); v != "" {
+		return v
+	}
+	if loaded != "" {
+		if isEmptyIPsecConfig(cfg) {
+			return loaded
+		}
+	}
+	return ikeDataplaneNameFor(cfg)
+}
+
 // ikeDataplaneName picks the default dataplane backend without a parsed config:
 // `ze.test.ike.dataplane` when set, otherwise "kernel".
 func ikeDataplaneName() string {

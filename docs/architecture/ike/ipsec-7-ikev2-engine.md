@@ -185,7 +185,13 @@ preserving Stage 1 abort inertness. `OnConfigure` parses `sections` into `cfg`
 first, computes `wantName := ikeDataplaneNameFor(cfg)`, and then calls
 `ensureInitialized(wantName)` to load it and record `state.loadedBackend`.
 
-On a config reload (`OnConfigApply` via `ikeConfigStaging`),
+On a config reload (`verifyIPsecCommit` and `OnConfigApply` via
+`ikeConfigStaging`), `reloadTargetBackend(cfg, loaded)` resolves `wantName`.
+`ze.test.ike.dataplane` still wins when set. Deleting `vpn ipsec` completely
+(`isEmptyIPsecConfig`) keeps `loaded`. That stops peers, removes SPD entries, and
+unbinds the policy interface on the active backend instead of a switch to
+`"kernel"`. All other candidates fall through to `ikeDataplaneNameFor(cfg)`.
+
 `applyReloadWithBackendSwitch` handles any change where `wantName` differs from
 `state.loadedBackend`. It calls `teardownForBackendSwitchLocked` to clear
 `reCtx` and `startupCfg`, stop all peers, close listeners, release the outgoing
@@ -201,7 +207,7 @@ Linux-only checks follow the resolved backend. `checkIPsecNoPMTUDisc`
 `false` for any non-`"kernel"` backend, so VPP deployments are never probed for
 Linux XFRM symbols.
 
-<!-- source: internal/component/ike/engine/testport.go -- ikeDataplaneNameFor, defaultIKEDataplane -->
+<!-- source: internal/component/ike/engine/testport.go -- ikeDataplaneNameFor, reloadTargetBackend, defaultIKEDataplane -->
 <!-- source: internal/component/ike/engine/register.go -- runEngine, ensureInitialized, OnConfigure, OnConfigApply, OnConfigRollback -->
 <!-- source: internal/component/ike/engine/apply.go -- applyReloadWithBackendSwitch, teardownForBackendSwitchLocked, restoreBackendLocked -->
 <!-- source: internal/component/ike/engine/doctor_pmtu_disc.go -- checkIPsecNoPMTUDisc -->

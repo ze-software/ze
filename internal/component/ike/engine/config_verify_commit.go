@@ -33,8 +33,8 @@ func verifyIPsecCommit(state *ikeEngineState, staging *ikeConfigStaging, section
 	if err != nil {
 		return fmt.Errorf("ike config: %w", err)
 	}
-	wantName := ikeDataplaneNameFor(cfg)
 	loaded := state.loadedBackendName()
+	wantName := reloadTargetBackend(cfg, loaded)
 	switchingBackend := loaded != "" && wantName != loaded
 	if switchingBackend {
 		// On a cross-backend reload switch the live dataplane still belongs to

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | ipsec |
@@ -752,3 +752,198 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **YANG schema & data model (`84fe239224`):** Added `leaf backend` (`type string; default "kernel";`) under `vpn ipsec` in `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`, added `IPsecConfig.Backend` in `internal/component/ike/ipsec/types.go`, parsed `backend` (defaulting to `"kernel"` when `vpn ipsec` is present, empty on `EmptyConfig`) in `internal/component/ike/ipsec/config.go` (`ParseIPsecConfigWithGroups`), and updated `IPsecConfig.Changed` to report `"backend"` plus all peers and `remote-access` when `Backend` changes.
+- **Production dataplane registry & static capabilities (`84fe239224`):** Renamed `"xfrm"` registration to `"kernel"` via `RegisterProduction` in `internal/component/ike/dataplane/register.go` (no alias or fallback), registered `"vpp"` via `RegisterProduction` and static capabilities (`PolicyInterfaceRequired`, `CatchAllUnavailable`, `SACountersUnavailable`, `SAOptionsCheck: vppValidateSAOptions`) in `internal/component/ike/dataplane/register_vpp.go` (`//go:build ze_vpp`), exposed `RegisteredBackends` returning sorted production backends only (excluding `"noop"`, `zetest` `"recording*"`, and test fakes), and extracted pure `vppValidateSAOptions` in `internal/component/ike/dataplane/vpp.go`.
+- **IKE selector registration, startup load, reload switch, verify, doctor, kernelcap, OSPF (`84fe239224`):** Replaced `ike`'s fixed-plane `DataPlaneFeatures` with `OptionalDependencies: ["vpp"]`, `ConfigNeeds` (`["vpn", "ipsec", "backend"] == "vpp"` -> `["vpp"]`), and `DataPlaneSelector` (`LeafPath: "/vpn/ipsec/backend"`, `Roots: ["vpn"]`, `RegisteredBackends: dataplane.RegisteredBackends`) in `internal/component/ike/engine/register.go` (`init`); added `ikeDataplaneNameFor` in `testport.go`; parsed `cfg` before calling `ensureInitialized` in `OnConfigure` (preserving Stage 1 abort inertness); added `applyReloadWithBackendSwitch`, `teardownForBackendSwitchLocked`, and `restoreBackendLocked` in `apply.go`; wired `verifyStaticBackendCapabilities` (`config_verify_commit.go`) and `verifyPeerSAOptionsStatic` (`sa_options.go`) into `validateIPsecSections` (`config.go`) and `verifyIPsecCommit`; updated `checkIPsecNoPMTUDisc` (`doctor_pmtu_disc.go`) to skip non-`"kernel"` backends; updated `kernelcap.IPsecInUse` (`internal/component/kernelcap/predicate.go`) to return `false` for non-`"kernel"` backends; updated `ospf.defaultDataplaneSource` (`internal/plugins/ospf/ipsec_install.go`) to call `dataplane.GetOrLoad("kernel")` while preserving netlink `link.Type == "xfrm"` in `ipsecXFRMDevice`.
+- **Test maintenance & functional `.ci` suites (`5c9980333f`, `b12507a4a2`):** Updated all 18 Linux integration test files (`15` in `internal/component/ike/engine/`, `2` in `internal/plugins/ospf/`, `1` in `internal/plugins/policyroute/`) from retired `"xfrm"` to `"kernel"`, updated `test/parse/dataplane-vpp-refuses-ipsec.ci` and `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` with 6 blinded `ze-test-judge` approvals (`Weakening-approved:` trailers), and promoted `test/ipsec/ipsec-dataplane-selector.ci` and `test/ipsec/ipsec-dataplane-selector-novpp.ci`.
+- **Documentation & matrix regeneration (`32099d4b6c` + closure Step 4):** Regenerated `docs/guide/dataplane-features.md` (`./le doc yang-contract update`), updated `features/ikev2-engine.md` (including renewed `2026-12-27` `Doc review`), `docs/guide/ipsec.md`, `docs/guide/vpp.md`, `docs/architecture/ike/ipsec-3-data-model.md`, `docs/architecture/ike/ipsec-7-ikev2-engine.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md`, `standards/rfc/short/rfc4301.md`, `ai/digests/ipsec-ike.md`, cleared all dangling path citations in `ipsec-8-ikev2-child-xfrm.md` and `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`, and prepared `website/changes/fragments/ipsec-dataplane-selector.md`.
+
+### Bugs Found/Fixed
+- **Review Gate Run 1 `code-1` (BLOCKER, fixed and verified in Run 2):** Deleting `vpn ipsec` (`ipsec.EmptyConfig`, `Backend == ""`) via reload while `state.loadedBackend == "vpp"` caused `ikeDataplaneNameFor` to return `"kernel"`, making `applyReloadWithBackendSwitch` tear down VPP, load Linux XFRM (`"kernel"`), and call `installUnmatched(xfrmBackend, SPActionBypass)`. Fixed by introducing `reloadTargetBackend(cfg, loaded)` (`internal/component/ike/engine/testport.go`) used by both `verifyIPsecCommit` (`config_verify_commit.go`) and `staging.apply` (`register.go`), keeping `loaded` on `isEmptyIPsecConfig(cfg)` so teardown stops peers, removes SPD entries, and calls `SetPolicyInterface("")` without switching to `"kernel"`. Covered by `TestReloadTargetBackend` (`testport_test.go`) and `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` (`backend_selector_test.go`), plus updated `docs/architecture/ike/ipsec-7-ikev2-engine.md` (`reloadTargetBackend` anchor).
+- **Review Gate Run 1 `code-2` (ISSUE, fixed and verified in Run 2):** Updated stale `leaf icmp-error-check` `description` in `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` to name `vpn ipsec backend vpp` (with `ze.test.ike.dataplane` as private test override).
+- **Closure Step 4 `doc-1` / `doc-2` (fixed and verified in Run 2):** Renewed `Doc review` in `features/ikev2-engine.md` to `2026-12-27` (required because `32099d4b6c` edited `Docs: docs/guide/ipsec.md`), cleared all 4 dangling path citations to `spec-ipsec-dataplane-selector` in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` and `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`, and added `website/compare/nos/security.md` to `checked:` in `website/changes/fragments/ipsec-dataplane-selector.md` after reading it against `./le doc pages list spec ipsec-dataplane-selector`.
+
+### Documentation Updates
+- `docs/guide/dataplane-features.md` (`32099d4b6c`): regenerated via `./le doc yang-contract update` (`E_GEN=0`); moved `ike` from Fixed-Plane Features to Data-Plane Selectors (`vpn ipsec backend`).
+- `features/ikev2-engine.md` (`32099d4b6c` + closure): documented `vpn ipsec backend` (`kernel` default, `vpp` post-release under `ze_vpp`) with source anchors on `engine/register.go`, `dataplane/register.go`, `dataplane/register_vpp.go`; renewed `Doc review` to `2026-12-27`.
+- `docs/guide/ipsec.md` (`32099d4b6c`): replaced fixed-plane kernel-only prose with `vpn ipsec backend` (`kernel`/`vpp`), VPP example and static capability limits, and source anchors (`ze-ipsec-conf.yang`, `engine/register.go`, `dataplane/register_vpp.go`, `engine/config_verify_commit.go`, `config/dataplane_verdict.go`).
+- `docs/guide/vpp.md` (`32099d4b6c`): documented `vpn ipsec backend vpp` beside `interface`, `firewall`, and `traffic control` selectors.
+- `docs/architecture/ike/ipsec-3-data-model.md`, `ipsec-7-ikev2-engine.md` (including `reloadTargetBackend`), `ipsec-8-ikev2-child-xfrm.md`, `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md`, `standards/rfc/short/rfc4301.md`, `ai/digests/ipsec-ike.md` (`32099d4b6c` + closure): updated for `IPsecConfig.Backend`, `"kernel"` backend registration, `DataPlaneSelector` + `ConfigNeeds`, live reload backend switching and empty-config teardown, and cleared dangling path citations.
+- `./le doc check all`, `./le doc ste check` (`0` habit growth across all changed docs), and `./le doc yang-contract help-shape` (`6070/6070` config nodes PASS): verified green.
+- Public pages: `features/ikev2-engine.md` (`32099d4b6c` + closure), `docs/guide/dataplane-features.md` / `docs/guide/ipsec.md` / `docs/guide/vpp.md` (`32099d4b6c`), `website/changes/fragments/ipsec-dataplane-selector.md` (`checked: website/use-cases/site-to-site-vpn/index.md, website/compare/nos/security.md` — both read and verified accurate); `compare: none` verified by `./le doc pages list spec ipsec-dataplane-selector` and `rg -n 'vpn ipsec|ipsec.*backend' docs/comparison.md website/compare/`.
+- Wiki pages left behind until next wiki sync (`/ze-doc-update`): wiki pages synced from `docs/guide/ipsec.md`, `docs/guide/vpp.md`, and `docs/guide/dataplane-features.md` (reported from `./le doc pages list spec ipsec-dataplane-selector` / `wiki=` line of `./le commit create`).
+
+### Deviations from Plan
+- Test file names: `TestVPPBackendCapabilitiesStatic` lives in `internal/component/ike/dataplane/vpp_capabilities_test.go` (plan wrote `register_vpp_test.go`), and the engine selector tests live in `internal/component/ike/engine/backend_selector_test.go` and `backend_selector_vpp_test.go` (plan wrote `dataplane_selector_test.go`). All planned test functions exist under their exact planned names, plus additional tests (`TestIKEVPPSelectorVerdict`, `TestValidateIPsecSectionsEnforcesStaticCapabilities`, `TestReloadTargetBackend`, `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend`).
+- `internal/plugins/policyroute/mark_integration_linux_test.go` (`5c9980333f`) also called `dataplane.Load("xfrm")` and was updated to `"kernel"` alongside the 17 IKE/OSPF Linux integration tests.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 4 updated `docs/guide/ipsec.md` and `ipsec-8-ikev2-child-xfrm.md` without renewing `features/ikev2-engine.md`'s `Doc review` row, clearing 3 path citations in `ipsec-8-ikev2-child-xfrm.md`, or updating the stale `ze.test.ike.dataplane` wording in `ze-ipsec-conf.yang` (`leaf icmp-error-check`). | Edited `Docs` pages require a renewed `Doc review` row, closed specs must have zero tracked path citations, and edited YANG files must not retain stale descriptions. | Closure Step 4 & Review Gate Run 1 (`git grep` + manual read of `features/ikev2-engine.md` and `ze-ipsec-conf.yang`). | Fixed `features/ikev2-engine.md`, `ipsec-8-ikev2-child-xfrm.md`, `spec-ipsec-spd-final-discard-vpp-ospf.md`, and `ze-ipsec-conf.yang`; verified in Run 2. |
+| approach | `staging.apply` (`engine/register.go`) and `verifyIPsecCommit` (`engine/config_verify_commit.go`) called `ikeDataplaneNameFor` unconditionally during reload, including when `cfg` is `ipsec.EmptyConfig` (`Backend == ""`). | On a running `"vpp"` daemon, deleting `vpn ipsec` produces `EmptyConfig` (`Backend == ""`), which `ikeDataplaneNameFor` mapped to `"kernel"`, triggering a switch to Linux XFRM and `installUnmatched` failure on VPP-only hosts. | Review Gate Run 1 adversarial trace of `applyReloadWithBackendSwitch` and `EmptyConfig`. | Fixed via `reloadTargetBackend(cfg, loaded)` (`engine/testport.go`) + `TestReloadTargetBackend` and `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend`; independently verified CLEAN in Run 2. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Add `vpn ipsec backend` YANG leaf (`kernel` default, `vpp` under `ze_vpp`) | Done | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` (`leaf backend`, `leaf icmp-error-check`), `internal/component/ike/ipsec/config.go` (`ParseIPsecConfigWithGroups`), `internal/component/ike/ipsec/types.go` (`IPsecConfig.Backend`, `IPsecConfig.Changed`) | `ze-ipsec-conf.yang` stale description fixed (`code-2`) and help-shape verified (`6070/6070`). |
+| Rename `"xfrm"` backend registration to `"kernel"` with no alias and exclude test-only backends from `RegisteredBackends` | Done | `internal/component/ike/dataplane/dataplane.go` (`RegisterProduction`, `RegisteredBackends`, `RegisterCapabilities`, `BackendCapabilitiesFor`), `register.go` (`init`), `register_vpp.go` (`init`), `internal/plugins/ospf/ipsec_install.go` (`defaultDataplaneSource`) | Zero remaining `"xfrm"` registration or production callers (`git grep` clean). |
+| Wire `ike` onto `OptionalDependencies`, `ConfigNeeds`, and `DataPlaneSelector` | Done | `internal/component/ike/engine/register.go` (`init`) | Replaces fixed-plane `DataPlaneFeatures`; zero edits in `internal/component/config/`. |
+| Parse-before-load startup, live reload backend switching with rollback, and backend-aware verify/doctor/kernelcap | Done | `internal/component/ike/engine/register.go` (`runEngine`), `testport.go` (`ikeDataplaneNameFor`, `reloadTargetBackend`), `apply.go` (`applyReloadWithBackendSwitch`, `teardownForBackendSwitchLocked`, `restoreBackendLocked`), `config.go` (`validateIPsecSections`), `config_verify_commit.go` (`verifyIPsecCommit`, `verifyStaticBackendCapabilities`), `sa_options.go` (`verifyPeerSAOptionsStatic`), `doctor_pmtu_disc.go` (`checkIPsecNoPMTUDisc`), `internal/component/kernelcap/predicate.go` (`IPsecInUse`) | Empty-config delete on VPP (`code-1`) fixed via `reloadTargetBackend` and verified in Run 2. |
+| Update `.ci` mismatch tests, Linux integration tests, new `.ci` suites, and docs | Done | `5c9980333f`, `32099d4b6c`, `b12507a4a2`, plus Commit A doc/citation updates | 6 `Weakening-approved:` trailers recorded in `5c9980333f`. |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestParseIPsecConfigBackend`, `TestRegisteredBackendsExcludesTestBackends`, `test/ipsec/ipsec-dataplane-selector.ci` | `ze-ipsec-conf.yang` (`leaf backend`), `ipsec/config.go` (`ParseIPsecConfigWithGroups`), `dataplane/register.go` (`init`), `dataplane/register_vpp.go` (`init`). |
+| AC-2 | Done | `TestIKEDataplaneNameForPrecedence`, `TestReloadTargetBackend`, `TestIKEEngineLoadsConfiguredBackend`, `TestIKEEngineReloadSwitchesBackend`, `TestIKEEngineReloadBackendSwitchRollback`, `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` | Startup load, Stage 1 inertness, live backend switch, rollback, and empty-config delete on VPP all PASS (`-race`). |
+| AC-3 | Done | `TestIKESelectorRegistrationAndVerdict`, `TestIKEConfigNeedRefusesVPPWithoutProvider`, `TestIKEVPPSelectorVerdict`, `test/ipsec/ipsec-dataplane-selector.ci`, `test/ipsec/ipsec-dataplane-selector-novpp.ci`, `test/parse/dataplane-vpp-refuses-ipsec.ci`, `test/plugin/dataplane-vpp-ipsec-refuses-start.ci`, real `!ze_vpp` binary exit 1 | Verified on both `ze_vpp` and `!ze_vpp` builds. |
+| AC-4 | Done | `TestVPPBackendCapabilitiesStatic`, `TestValidateIPsecSectionsEnforcesVPPBackendCapabilities`, `TestNoPMTUDiscDoctorSkipsNonKernelBackend`, `TestIPsecInUseFalseForVPPBackend`, `TestOSPFv3DefaultDataplaneLoadsKernel`, `test/ipsec/ipsec-dataplane-selector.ci` | All 3 VPP prerequisites closed (`e24a067fea`, `19c98bc703`, `e5f4203c4b`). |
+| AC-5 | Done | `test/ipsec/ipsec-dataplane-selector.ci` (80/80 stress-repro PASS on Linux), `test/ipsec/ipsec-dataplane-selector-novpp.ci`, `test/parse/dataplane-vpp-refuses-ipsec.ci` (PASS), `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` (PASS) | Promoted in `b12507a4a2`. |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseIPsecConfigBackend` | Done | `internal/component/ike/ipsec/config_test.go` | PASS (`-race`, `1.726s`). |
+| `TestRegisteredBackendsExcludesTestBackends` | Done | `internal/component/ike/dataplane/dataplane_test.go` | PASS (`-race`, `ze_vpp` and `!ze_vpp`). |
+| `TestVPPBackendCapabilitiesStatic` | Done | `internal/component/ike/dataplane/vpp_capabilities_test.go` | File renamed from `register_vpp_test.go`; PASS. |
+| `TestIKEDataplaneNameForPrecedence` | Done | `internal/component/ike/engine/testport_test.go` | Plus `TestReloadTargetBackend`; PASS (`-race`). |
+| `TestIKESelectorRegistrationAndVerdict` | Done | `internal/component/ike/engine/backend_selector_test.go` | File named `backend_selector_test.go`; PASS. |
+| `TestIKEConfigNeedRefusesVPPWithoutProvider` | Done | `internal/component/ike/engine/backend_selector_test.go` | PASS (`ze_vpp` and `!ze_vpp`). |
+| `TestValidateIPsecSectionsEnforcesVPPBackendCapabilities` | Done | `internal/component/ike/engine/backend_selector_vpp_test.go` | Plus `TestValidateIPsecSectionsEnforcesStaticCapabilities` (`backend_selector_test.go`) and `TestIKEVPPSelectorVerdict` (`backend_selector_vpp_test.go`); PASS. |
+| `TestIKEEngineLoadsConfiguredBackend` | Done | `internal/component/ike/engine/backend_selector_test.go` | PASS (`-race`). |
+| `TestIKEEngineReloadSwitchesBackend` | Done | `internal/component/ike/engine/backend_selector_test.go` | PASS (`-race`). |
+| `TestIKEEngineReloadBackendSwitchRollback` | Done | `internal/component/ike/engine/backend_selector_test.go` | Plus `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend`; PASS (`-race`, `3.075s`). |
+| `TestNoPMTUDiscDoctorSkipsNonKernelBackend` | Done | `internal/component/ike/engine/doctor_pmtu_disc_test.go` | PASS (`-race`). |
+| `TestIPsecInUseFalseForVPPBackend` | Done | `internal/component/kernelcap/predicate_test.go` | PASS (`-race`). |
+| `TestOSPFv3DefaultDataplaneLoadsKernel` | Done | `internal/plugins/ospf/ipsec_install_test.go` | PASS (`-race`). |
+| `test/ipsec/ipsec-dataplane-selector.ci` | Done | `test/ipsec/ipsec-dataplane-selector.ci` | PASS (`2.1s`) + 80/80 stress-repro PASS on Linux. |
+| `test/ipsec/ipsec-dataplane-selector-novpp.ci` | Done | `test/ipsec/ipsec-dataplane-selector-novpp.ci` | SKIP on `ze_vpp`; real `!ze_vpp` binary verified exit 1. |
+| `test/parse/dataplane-vpp-refuses-ipsec.ci` | Done | `test/parse/dataplane-vpp-refuses-ipsec.ci` | PASS (`206ms`); `Weakening-approved:` recorded in `5c9980333f`. |
+| `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` | Done | `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` | PASS (`752ms`); `Weakening-approved:` recorded in `5c9980333f`. |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` | Done | Added `leaf backend` (`84fe239224`) + updated `leaf icmp-error-check` description (Commit A). |
+| `internal/component/ike/ipsec/{types,config,config_test}.go` | Done | Landed in `84fe239224`. |
+| `internal/component/ike/dataplane/{dataplane,noop,register,register_vpp,vpp,dataplane_test,vpp_capabilities_test}.go` | Done | Landed in `84fe239224`. |
+| `internal/component/ike/engine/{register,apply,config,config_verify_commit,sa_options,testport,doctor_pmtu_disc}.go` + tests | Done | Landed in `84fe239224`, 15 Linux integration tests in `5c9980333f`, and `reloadTargetBackend` fix + tests in Commit A. |
+| `internal/component/kernelcap/{predicate,predicate_test}.go` | Done | Landed in `84fe239224`. |
+| `internal/plugins/ospf/{ipsec_install,ipsec_install_test}.go` + 2 Linux tests | Done | Landed in `84fe239224` & `5c9980333f`. |
+| `internal/plugins/policyroute/mark_integration_linux_test.go` | Done | Extra Linux integration test updated from `"xfrm"` to `"kernel"` in `5c9980333f`. |
+| `test/ipsec/ipsec-dataplane-selector{,-novpp}.ci`, `test/parse/dataplane-vpp-refuses-ipsec.ci`, `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` | Done | Landed in `5c9980333f` & `b12507a4a2`. |
+| `docs/guide/{dataplane-features,ipsec,vpp}.md`, `features/ikev2-engine.md`, `docs/architecture/{ike,ospf}/*.md`, `standards/rfc/short/rfc4301.md`, `ai/digests/ipsec-ike.md`, `website/changes/fragments/ipsec-dataplane-selector.md` | Done | Landed in `32099d4b6c` + Commit A doc/citation updates. |
+
+### Audit Summary
+- **Total items:** 29 (5 task requirements, 5 ACs, 17 tests, 2 doc/citation groups)
+- **Done:** 29
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (test file names `vpp_capabilities_test.go` and `backend_selector*_test.go`, plus `policyroute/mark_integration_linux_test.go` caller update; recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Operator can select `vpn ipsec backend` (`kernel` default, `vpp` under `ze_vpp`) and retired `"xfrm"` / test-only `"noop"` / unknown names fail closed | Functional `.ci` + unit test | `test/ipsec/ipsec-dataplane-selector.ci` PASS (`2.1s`, 80/80 stress-repro PASS under 64 burners on Linux x86_64); `TestRegisteredBackendsExcludesTestBackends` & `TestParseIPsecConfigBackend` PASS (`-race`). |
+| `!ze_vpp` builds refuse `vpn ipsec backend vpp` naming `plugin vpp` and build tag `ze_vpp` | Real `!ze_vpp` binary + `.ci` + unit test | Linux `bin/ze-novpp config validate -` exited 1 naming `"vpn ipsec backend vpp"`, `plugin vpp`, and `ze_vpp`; `TestIKEConfigNeedRefusesVPPWithoutProvider` PASS under both `ze_vpp` and `!ze_vpp`; `test/ipsec/ipsec-dataplane-selector-novpp.ci` promoted in `b12507a4a2`. |
+| Cross-plane mismatch between `interface backend` and `vpn ipsec backend` refused at validate/commit/reload and excluded at `ze start` under `doctor-dataplane-mismatch` | Functional `.ci` + unit test | `test/parse/dataplane-vpp-refuses-ipsec.ci` PASS (`206ms`), `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` PASS (`752ms`), `TestIKESelectorRegistrationAndVerdict` & `TestIKEVPPSelectorVerdict` PASS (`-race`). |
+| VPP static capability limits (`interface`, `unmatched bypass`, `icmp-error-check false`, no `df-bit set`, no volume lifetimes) enforced offline and on cross-backend switch; kernel-only probes skip non-kernel backends | Functional `.ci` + unit test | `test/ipsec/ipsec-dataplane-selector.ci` seqs 6-9 PASS; `TestVPPBackendCapabilitiesStatic`, `TestValidateIPsecSectionsEnforcesVPPBackendCapabilities`, `TestNoPMTUDiscDoctorSkipsNonKernelBackend`, `TestIPsecInUseFalseForVPPBackend`, `TestOSPFv3DefaultDataplaneLoadsKernel` PASS (`-race`). |
+| Live reload switches IPsec backend cleanly with rollback on failure and deletes `vpn ipsec` in place while preserving Stage 1 inertness and `ze.test.ike.dataplane` override | Unit test (full SDK harness) | `TestIKEEngineLoadsConfiguredBackend`, `TestIKEEngineReloadSwitchesBackend`, `TestIKEEngineReloadBackendSwitchRollback`, `TestReloadTargetBackend`, and `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` PASS (`-race`, `3.075s`). |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items and Review Gate Run 1 findings (`code-1`, `code-2`, `doc-1`, `doc-2`) are implemented, tested, and verified CLEAN in Run 2. | N-A |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-dataplane-selector-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | clean |
+| Rounds | 2 (Run 1 found `code-1` BLOCKER and `code-2` ISSUE + `doc-1`/`doc-2`; independent Run 2 `ze-read` reviewer `f50b15cd` verified all resolved and returned CLEAN) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+style+spec-completeness (`/ze-review` + `/ze-review-spec`) |
+
+### Run 1 Findings (2026-12-27)
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
+| `code-1` | BLOCKER | Deleting `vpn ipsec` via reload while `state.loadedBackend == "vpp"` produces `ipsec.EmptyConfig` (`Backend == ""`); `ikeDataplaneNameFor` maps that to `"kernel"`, so `applyReloadWithBackendSwitch` closes VPP, loads Linux XFRM (`"kernel"`), and calls `installUnmatched(xfrmBackend, SPActionBypass)` — failing/rolling back on VPP-only hosts without XFRM (making `vpn ipsec` undeletable) and writing unwanted kernel XFRM bypass policies on Linux hosts with XFRM. | `internal/component/ike/engine/register.go` (`runEngine`, `staging.apply`), `internal/component/ike/engine/config_verify_commit.go` (`verifyIPsecCommit`), `internal/component/ike/engine/apply.go` (`applyReloadWithBackendSwitch`) | resolved in Run 2 |
+| `code-2` | ISSUE | Stale YANG description on `leaf icmp-error-check` still states `"The VPP dataplane, reached only through the test override ze.test.ike.dataplane, performs neither..."`, contradicting the new `vpn ipsec backend vpp` leaf in the same edited file (`ai/rules/stale-comments.md`). | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` (`leaf icmp-error-check`) | resolved in Run 2 |
+| `doc-1` | ISSUE | `features/ikev2-engine.md` `Doc review` row was dated `2026-12-17` after `32099d4b6c` edited `Docs: docs/guide/ipsec.md`. | `features/ikev2-engine.md` (`Doc review`) | resolved in Run 2 |
+| `doc-2` | ISSUE | Four tracked path citations to `spec-ipsec-dataplane-selector` (plus stale "stays reachable only through `ze.test.ike.dataplane`" prose) would go dangling on Commit B. | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md` | resolved in Run 2 |
+| `note-1` | NOTE | `MarkPolicyInterfaceRequired` and `BackendRequiresPolicyInterface` in `internal/component/ike/dataplane/dataplane.go` have no remaining non-test callers after `RegisterCapabilities`/`BackendCapabilitiesFor`, as explicitly specified in Implementation Step 1. | `internal/component/ike/dataplane/dataplane.go` (`MarkPolicyInterfaceRequired`, `BackendRequiresPolicyInterface`) | noted (no fix required) |
+
+### Run 2 (2026-12-27, independent `ze-read` reviewer `f50b15cd`) — CLEAN
+- **Verdict:** CLEAN — 0 BLOCKER, 0 ISSUE, 0 new findings.
+- **`code-1`:** resolved — verified `reloadTargetBackend(cfg, loaded)` (`internal/component/ike/engine/testport.go`) wired into both `verifyIPsecCommit` (`config_verify_commit.go`) and `staging.apply` (`register.go`), keeping `loaded` on `isEmptyIPsecConfig(cfg)`, with `TestReloadTargetBackend` (`testport_test.go`), `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` (`backend_selector_test.go`), and `docs/architecture/ike/ipsec-7-ikev2-engine.md` updated and passing (`-race`).
+- **`code-2`:** resolved — verified `leaf icmp-error-check` description in `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` names `vpn ipsec backend vpp` (with `ze.test.ike.dataplane` as private test override) and `./le doc yang-contract help-shape` passed (`6070/6070`).
+- **`doc-1` / `doc-2`:** resolved — verified `features/ikev2-engine.md` renewed `Doc review` (`2026-12-27`), zero dangling path citations outside the spec, `website/compare/nos/security.md` checked and listed in `website/changes/fragments/ipsec-dataplane-selector.md`, and `docs/contributing/ze-go-style.md` style pass clean (`./le go style check`: `OK`).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| `code-1` | BLOCKER | Reload deleting `vpn ipsec` while on VPP switched to `"kernel"` | `internal/component/ike/engine/testport.go` (`reloadTargetBackend`), `config_verify_commit.go` (`verifyIPsecCommit`), `register.go` (`runEngine`) | Added `reloadTargetBackend(cfg, loaded)` preserving `loaded` on `isEmptyIPsecConfig(cfg)` + `TestReloadTargetBackend` & `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` + `ipsec-7-ikev2-engine.md` update |
+| `code-2` | ISSUE | Stale `ze.test.ike.dataplane`-only description on `leaf icmp-error-check` | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` (`leaf icmp-error-check`) | Updated YANG description to name `vpn ipsec backend vpp` (with `ze.test.ike.dataplane` as private test override) |
+| `doc-1` | ISSUE | Stale `Doc review` date after `docs/guide/ipsec.md` edit | `features/ikev2-engine.md` (`Doc review`) | Renewed `Doc review` to `2026-12-27` after verifying `docs/guide/ipsec.md` against producing code |
+| `doc-2` | ISSUE | Dangling spec path citations and pre-selector prose | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md` | Replaced with bare stem `spec-ipsec-dataplane-selector` and updated prose |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/ike/dataplane/vpp_capabilities_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3344 27 Dec 05:37 internal/component/ike/dataplane/vpp_capabilities_test.go` |
+| `internal/component/ike/engine/backend_selector_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 35295 27 Dec 06:03 internal/component/ike/engine/backend_selector_test.go` (grown with `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` in Run 2 fix) |
+| `internal/component/ike/engine/backend_selector_vpp_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7974 27 Dec 05:58 internal/component/ike/engine/backend_selector_vpp_test.go` |
+| `test/ipsec/ipsec-dataplane-selector.ci` | Yes | `-rw-r--r--@ 1 thomas staff 8032 27 Dec 06:27 test/ipsec/ipsec-dataplane-selector.ci` |
+| `test/ipsec/ipsec-dataplane-selector-novpp.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1177 27 Dec 06:27 test/ipsec/ipsec-dataplane-selector-novpp.ci` |
+| `test/parse/dataplane-vpp-refuses-ipsec.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1596 27 Dec 06:25 test/parse/dataplane-vpp-refuses-ipsec.ci` |
+| `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2984 27 Dec 06:25 test/plugin/dataplane-vpp-ipsec-refuses-start.ci` |
+| `website/changes/fragments/ipsec-dataplane-selector.md` | Yes | `-rw-r--r--@ 1 thomas staff 1728 27 Dec 08:25 website/changes/fragments/ipsec-dataplane-selector.md` (updated with `website/compare/nos/security.md` under `checked:`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `leaf backend` in YANG, `IPsecConfig.Backend`, `"kernel"`/`"vpp"` `RegisterProduction`, zero `"xfrm"` registrations | Read `ze-ipsec-conf.yang` (`leaf backend`), `ipsec/config.go` (`ParseIPsecConfigWithGroups`), `dataplane/register.go` (`init`), `dataplane/register_vpp.go` (`init`); `git grep -n -E '(Register|Load|GetOrLoad)\("xfrm"' internal/` returns only negative test `TestRegisteredBackendsExcludesTestBackends` in `dataplane_test.go`; `./le test unit pkg path ./internal/component/ike/ipsec/` PASS (`1.726s`, `-race`). |
+| AC-2 | `ikeDataplaneNameFor` & `reloadTargetBackend` precedence, Stage 1 inertness, live reload switch, rollback, and in-place delete on VPP | Read `engine/testport.go` (`ikeDataplaneNameFor`, `reloadTargetBackend`), `engine/register.go` (`runEngine`), `engine/config_verify_commit.go` (`verifyIPsecCommit`), `engine/apply.go` (`applyReloadWithBackendSwitch`); `./le test unit pkg path ./internal/component/ike/engine/ run 'TestIKEDataplaneNameForPrecedence|TestReloadTargetBackend|TestIKESelector|TestIKEConfigNeed|TestValidateIPsecSectionsEnforcesStaticCapabilities|TestIKEEngineLoadsConfiguredBackend|TestIKEEngineReload'` PASS (`3.075s`, `-race`). |
+| AC-3 | `OptionalDependencies`, `ConfigNeeds`, `DataPlaneSelector`, `!ze_vpp` refusal, start-time `doctor-dataplane-mismatch` | Read `engine/register.go` (`init`); `TestIKESelectorRegistrationAndVerdict` & `TestIKEConfigNeedRefusesVPPWithoutProvider` PASS (`ze_vpp` & `!ze_vpp`); Linux `bin/ze-novpp config validate -` exit 1; `dataplane-vpp-refuses-ipsec.ci` & `dataplane-vpp-ipsec-refuses-start.ci` PASS. |
+| AC-4 | VPP prerequisites closed; VPP static capabilities enforced; kernel-only doctor & kernelcap skip non-kernel; OSPF loads `"kernel"` | Read `dataplane/register_vpp.go` (`RegisterCapabilities`), `engine/config_verify_commit.go` (`verifyStaticBackendCapabilities`), `engine/doctor_pmtu_disc.go` (`checkIPsecNoPMTUDisc`), `kernelcap/predicate.go` (`IPsecInUse`), `ospf/ipsec_install.go` (`defaultDataplaneSource`); all 5 unit tests PASS (`-race`); `ipsec-dataplane-selector.ci` seqs 6-9 PASS. |
+| AC-5 | `.ci` suites exercise valid/refused selector paths and `!ze_vpp` refusal | Read `test/ipsec/ipsec-dataplane-selector.ci` (10 validate sequences) & `ipsec-dataplane-selector-novpp.ci`; Linux `./le test ipsec --draft -a` PASS (`2.1s`), 80/80 stress-repro PASS, parse (`206ms`) & plugin (`752ms`) PASS. |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `vpn ipsec backend kernel`/`vpp`/`xfrm`/`noop`/`bogus` + VPP static limits in `ze config validate` | `test/ipsec/ipsec-dataplane-selector.ci` | Read file (10 validate sequences); Linux PASS (`2.1s`) + 80/80 stress-repro PASS. |
+| `vpn ipsec backend vpp` on `!ze_vpp` binary | `test/ipsec/ipsec-dataplane-selector-novpp.ci` | Read file (gated `needs-build-tag:value=ze_vpp:state=absent`); verified against real `!ze_vpp` binary (`bin/ze-novpp config validate -` exit 1 naming `plugin vpp` and `ze_vpp`). |
+| `interface backend vpp` + `vpn ipsec` default `kernel` at `ze config validate` | `test/parse/dataplane-vpp-refuses-ipsec.ci` | Read file (`vpn ipsec backend "kernel"`, `set vpn ipsec backend vpp`); Linux PASS (`206ms`). |
+| `interface backend vpp` + `vpn ipsec` default `kernel` at `ze start` | `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` | Read file (`doctor-dataplane-mismatch`, `vpn ipsec backend "kernel"`, `set vpn ipsec backend vpp`, disk immutability); Linux PASS (`752ms`). |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Prerequisite commits `e24a067fea`, `19c98bc703`, and `e5f4203c4b` are landed on `main` and recorded in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` `## Facts`. |
+| A-2 | confirmed | `engine/register.go` (`init`) sets `DataPlaneSelector.Roots` to `[]string{configRootVPN}`; `TestIKESelectorRegistrationAndVerdict` and `test/plugin/dataplane-vpp-ipsec-refuses-start.ci` (PASS `752ms`) confirm `vpn` is cleanly pruned at `ze start` under `doctor-dataplane-mismatch`. |
+| A-3 | confirmed | `register_vpp.go` (`init`) registers `BackendCapabilities` for `"vpp"` only; `TestValidateIPsecSectionsEnforcesVPPBackendCapabilities` and `test/ipsec/ipsec-dataplane-selector.ci` seqs 6-9 PASS while kernel offline DSCP behavior stays intact. |
+| A-4 | confirmed | `reloadTargetBackend` (`testport.go`), `applyReloadWithBackendSwitch`, and `restoreBackendLocked` (`apply.go`) pass `TestReloadTargetBackend`, `TestIKEEngineReloadSwitchesBackend`, `TestIKEEngineReloadBackendSwitchRollback`, and `TestIKEEngineReloadDeleteIPsecKeepsActiveBackend` (`-race`, `3.075s`). |
+| A-5 | confirmed | `git grep -n -E '(Register|Load|GetOrLoad)\("xfrm"' internal/` returns only negative test `TestRegisteredBackendsExcludesTestBackends` in `dataplane_test.go`; all 18 Linux integration tests compile on Linux x86_64 and unit/functional suites pass. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration (`features/ikev2-engine.md`) | Read `features/ikev2-engine.md`; source anchors match `engine/register.go`, `dataplane/register.go`, `dataplane/register_vpp.go`; `Doc review` renewed `2026-12-27`. | Yes |
+| User guides & generated matrix (`docs/guide/dataplane-features.md`, `docs/guide/ipsec.md`, `docs/guide/vpp.md`) | Regenerated via `./le doc yang-contract update` (`E_GEN=0`); `./le doc yang-contract help-shape` PASS (`6070/6070`); `./le doc ste check` 0 habit growth. | Yes |
+| Architecture & RFC overview docs (`ipsec-3`, `ipsec-7`, `ipsec-8`, `ospf-ext-16`, `rfc4301.md`, `ai/digests/ipsec-ike.md`) | Read edited sections against `84fe239224` & Run 2 fix (`reloadTargetBackend`); cleared all 4 dangling path citations (`git grep` returns 0 external hits). | Yes |
+| Website & comparison pages (`website/changes/fragments/ipsec-dataplane-selector.md`, `website/use-cases/site-to-site-vpn/index.md`, `website/compare/nos/security.md`, `docs/comparison.md`, `website/compare/`) | Verified via `./le doc pages list spec ipsec-dataplane-selector`; both `checked:` pages read and confirmed accurate; `rg` confirmed no other affected page. | Yes |
+| Non-applicable categories (CLI commands, API/RPC, wire format, SDK, metrics) | Confirmed via `git show --stat 84fe239224` and Run 2 diff: zero edits to CLI command handlers, RPC definitions, wire codecs, `pkg/`, or Prometheus metric registrations. | Yes |

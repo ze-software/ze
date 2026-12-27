@@ -105,6 +105,38 @@ func TestIKEDataplaneNameForPrecedence(t *testing.T) {
 	}
 }
 
+// VALIDATES: spec-ipsec-dataplane-selector AC-2 -- reloadTargetBackend keeps
+// the currently loaded backend when a reload deletes `vpn ipsec`
+// (ipsec.EmptyConfig), honors `ze.test.ike.dataplane` above all else, and
+// delegates non-empty reloads to ikeDataplaneNameFor.
+// PREVENTS: reload deletion on a non-kernel backend switching to "kernel".
+func TestReloadTargetBackend(t *testing.T) {
+	orig := ikeDataplaneFn
+	t.Cleanup(func() { ikeDataplaneFn = orig })
+
+	ikeDataplaneFn = func() string { return "" }
+	if got := reloadTargetBackend(ipsec.EmptyConfig(), backendVPP); got != backendVPP {
+		t.Errorf("reloadTargetBackend(empty, vpp) = %q, want %q", got, backendVPP)
+	}
+	if got := reloadTargetBackend(nil, backendVPP); got != backendVPP {
+		t.Errorf("reloadTargetBackend(nil, vpp) = %q, want %q", got, backendVPP)
+	}
+	if got := reloadTargetBackend(ipsec.EmptyConfig(), ""); got != defaultIKEDataplane {
+		t.Errorf("reloadTargetBackend(empty, \"\") = %q, want %q", got, defaultIKEDataplane)
+	}
+	if got := reloadTargetBackend(&ipsec.IPsecConfig{Backend: defaultIKEDataplane}, backendVPP); got != defaultIKEDataplane {
+		t.Errorf("reloadTargetBackend(kernel, vpp) = %q, want %q", got, defaultIKEDataplane)
+	}
+	if got := reloadTargetBackend(&ipsec.IPsecConfig{Backend: backendVPP}, defaultIKEDataplane); got != backendVPP {
+		t.Errorf("reloadTargetBackend(vpp, kernel) = %q, want %q", got, backendVPP)
+	}
+
+	ikeDataplaneFn = func() string { return "noop" }
+	if got := reloadTargetBackend(ipsec.EmptyConfig(), backendVPP); got != "noop" {
+		t.Errorf("reloadTargetBackend(empty, vpp with noop override) = %q, want noop", got)
+	}
+}
+
 // TestNATTAddrKeepsWellKnownPortInProduction pins the half of nattAddr that is
 // not negotiable: RFC 3948 Section 2.1 puts UDP-encapsulated ESP on port 4500,
 // and no configuration moves it.

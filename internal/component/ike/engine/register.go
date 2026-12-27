@@ -709,7 +709,7 @@ func runEngine(conn net.Conn) int {
 	}
 
 	staging := &ikeConfigStaging{apply: func(cfg *ipsec.IPsecConfig) error {
-		wantName := ikeDataplaneNameFor(cfg)
+		wantName := reloadTargetBackend(cfg, state.loadedBackendName())
 		ensureInitialized(wantName)
 		return state.applyReloadWithBackendSwitch(cfg, wantName)
 	}}

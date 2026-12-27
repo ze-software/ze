@@ -1348,9 +1348,10 @@ module ze-ipsec-conf {
                                      instead. A peer with vti bind is exempt from these refusals:
                                      its Child SA policies carry the xfrm interface's if_id, which
                                      neither kernel path compares with an operator entry. The VPP
-                                     dataplane, reached only through the test override
-                                     ze.test.ike.dataplane, performs neither, so commit refuses this
-                                     leaf true there and names icmp-error-check false as the fix.";
+                                     dataplane, selected with `vpn ipsec backend vpp` (or the
+                                     private test override `ze.test.ike.dataplane`), performs
+                                     neither. Commit refuses this leaf true on VPP and names
+                                     icmp-error-check false as the fix.";
                         ze:help
                             "Check the payload of an ICMP error a Child SA carries.";
                     }
