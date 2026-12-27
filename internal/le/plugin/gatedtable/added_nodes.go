@@ -30,9 +30,9 @@ type AddedNode struct {
 	Tags [][]string `json:"tags"`
 }
 
-// DeriveAddedNodes answers every config data node contributed by a gated
+// deriveAddedNodes answers every config data node contributed by a gated
 // module's augment from one committed Linux source snapshot.
-func DeriveAddedNodes(root string) ([]AddedNode, error) {
+func deriveAddedNodes(root string) ([]AddedNode, error) {
 	snapshot, err := repoinventory.ReadCommitted(context.Background(), root)
 	if err != nil {
 		return nil, err

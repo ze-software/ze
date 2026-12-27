@@ -357,7 +357,7 @@ func parseNextHop(addrStr string, entry map[string]any) (nextHop, error) {
 // hop. Presence enables BFD (`enabled` defaults to true; explicit `enabled false`
 // suspends it); an optional `profile` leaf names a top-level BFD profile, and
 // omitting it selects the BFD plugin defaults.
-func parseNextHopBFD(v any, addrStr string) (enabled bool, profile string, err error) {
+func parseNextHopBFD(v any, hopAddress string) (enabled bool, profile string, err error) {
 	if v == nil {
 		return false, "", nil
 	}
@@ -366,20 +366,20 @@ func parseNextHopBFD(v any, addrStr string) (enabled bool, profile string, err e
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return false, "", fmt.Errorf("next-hop %s: bfd must be an object, got %T", addrStr, v)
+		return false, "", fmt.Errorf("next-hop %s: bfd must be an object, got %T", hopAddress, v)
 	}
 	enabled = true
 	if raw, exists := m["enabled"]; exists {
 		val, valid := configvalue.Bool(raw)
 		if !valid {
-			return false, "", fmt.Errorf("next-hop %s: bfd enabled must be a boolean, got %v", addrStr, raw)
+			return false, "", fmt.Errorf("next-hop %s: bfd enabled must be a boolean, got %v", hopAddress, raw)
 		}
 		enabled = val
 	}
 	if raw, exists := m["profile"]; exists {
 		s, valid := raw.(string)
 		if !valid {
-			return false, "", fmt.Errorf("next-hop %s: bfd profile must be a string, got %T", addrStr, raw)
+			return false, "", fmt.Errorf("next-hop %s: bfd profile must be a string, got %T", hopAddress, raw)
 		}
 		profile = s
 	}

@@ -31,6 +31,9 @@ Owns Ze's gated (`ze_bfd`) Bidirectional Forwarding Detection protocol component
 | `.` | BFD plugin entry point, YANG configuration parser, transaction handler, session identity helpers, and Prometheus metrics |
 | `api` | In-process client-facing `Service` interface, registry (`GetService`), state-change events, snapshots, profile reference checks, and raw capture seam |
 | `auth` | RFC 5880 Simple Password, Keyed/Meticulous Keyed MD5, and Keyed/Meticulous Keyed SHA1 signers, verifiers, and sequence persistence |
+| `client/bgp/yang` | Embedded compiled YANG schema (`ze-bfd-bgp-conf.yang`) augmenting BGP peer and group `connection` containers with `bfd` under `ze_bfd && ze_bgp` |
+| `client/ospf/yang` | Embedded compiled YANG schema (`ze-bfd-ospf-conf.yang`) augmenting OSPFv2 and OSPFv3 interface lists with `bfd` under `ze_bfd && ze_ospf` |
+| `client/static/yang` | Embedded compiled YANG schema (`ze-bfd-static-conf.yang`) augmenting static route gateway next hops with `bfd` under `ze_bfd` |
 | `cmd` | Engine-side RPC handlers formatting `show bfd` observability output |
 | `engine` | BFD session registry, shared-session multiplexing, authentication join rules, event loop, echo loop, panic guard, and problem reporting |
 | `packet` | Zero-copy 24-byte Control packet codec, authentication section parser, diagnostic codes, echo helpers, and buffer pool |

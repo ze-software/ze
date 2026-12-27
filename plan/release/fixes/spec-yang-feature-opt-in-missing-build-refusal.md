@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | A build without BFD or LDP still carries the settings their clients use to ask for them: OSPF `ldp-sync` is accepted and holds the link at maximum cost for ever, and the BFD opt-ins are refused only by a commit check, in three client grammars that differ. The grammar change is made before the first release, while no saved config has to be converted. |
@@ -362,11 +362,11 @@ Observed at HEAD `0bc7b283b8`.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| YANG module to YANG module | `import` plus `augment`; the generated registration links the target's package | No |
-| Build tags | one manifest row per client package, compound constraint from path nesting | No |
-| Generator to binary | the generated table, compiled into every build | No |
-| Config to client plugin | the JSON map of the client's root, same paths | No |
-| Client to BFD | `bfd/api` seam: `CheckOptIns`, `CheckProfile`, the session request | No |
+| YANG module to YANG module | `import` plus `augment`; the generated registration links the target's package | Yes (`internal/component/bfd/client/{bgp,ospf,static}/yang/ze-bfd-*-conf.yang`, `internal/plugins/ldp/client/ospf/yang/ze-ldp-ospf-conf.yang`, verified by `TestClientSettingsDeclaredByTheirOwner` and `TestYANGImportsFollowGoImports`) |
+| Build tags | one manifest row per client package, compound constraint from path nesting | Yes (`feature-gates.txt`, generated `all_ze_bgp_ze_bfd.go`, `all_ze_ospf_ze_bfd.go`, `all_ze_ospf_ze_ldp.go`, `all_ze_bfd.go`, verified by `./le plugin imports check` and `TestFeatureGatedModulesEnumerated`) |
+| Generator to binary | the generated table, compiled into every build | Yes (`internal/le/plugin/gatedtable/added_nodes.go`, `internal/component/plugin/registry/gated_plugins_gen.go`, verified by `./le plugin gated-table check` and `TestGatedTableDerivesAddedNodes`) |
+| Config to client plugin | the JSON map of the client's root, same paths | Yes (BGP and OSPF `ldp-sync` readers unchanged; OSPF `parseInterfaceBFD` and static `parseNextHop` read the unified `bfd` container) |
+| Client to BFD | `bfd/api` seam: `CheckOptIns`, `CheckProfile`, the session request | Yes (`internal/plugins/ospf/bfd_client.go`, `internal/plugins/static/register.go`, `internal/component/bgp/reactor/peer_bfd.go`) |
 
 ### Changed-Wire Census
 
@@ -409,12 +409,12 @@ Observed at HEAD `0bc7b283b8`.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The schema build resolves an augment whose target sits inside a `uses` of a grouping, at each path the grouping is used, and the client plugin receives the added container inside its own root | `ze-graceful-restart.yang` augments all six `peer-fields` paths today (three under `/bgp:bgp` and three under `/network-instance:network/network-instance:instance/bgp:bgp`) | The owner module needs another attachment shape | Phase 1: a full-tag schema test asserts every path | unvalidated |
-| A-2 | `./le plugin imports update` emits the compound constraint for a schema-only package nested under BFD or LDP and listed under the client's tag, and the plain BFD tag for the static client package | `feature-gates.md`, "Dependent gates and dependent files" | The manifest needs another row form | Phase 1: run the generator and read the group files | unvalidated |
-| A-3 | The table generator can read each `augment` target and the names of the nodes it adds from the committed modules | `internal/le/plugin/imports` already reads schema sources through `internal/le/yang/glue` | The added nodes are declared on the owner's registration and checked against the schema by a full-tag test | Phase 1: read `yangglue` | unvalidated |
-| A-4 | The tests built without `ze_bfd` or `ze_ldp` are run by an existing reduced-tag job | `build_tag_bfd_absent_test.go` exists and carries `!ze_bfd` | The owed command names the tag list by hand | Phase 1: find the job that runs them | unvalidated |
-| A-5 | `./le config claims` and `./le config unread-leaves` accept a leaf declared by one package and read by another | not read | The check learns that the reader of an added node is the plugin that owns the target root | Phase 1: run both after the first move | unvalidated |
-| A-6 | No config in the repository relies on the OSPF BFD default of 50 ms without writing a timer | not read | That scenario's detection time grows to the profile default; it names a profile | Phase 3: read each OSPF BFD carrier | unvalidated |
+| A-1 | The schema build resolves an augment whose target sits inside a `uses` of a grouping, at each path the grouping is used, and the client plugin receives the added container inside its own root | `ze-graceful-restart.yang` augments all six `peer-fields` paths today (three under `/bgp:bgp` and three under `/network-instance:network/network-instance:instance/bgp:bgp`) | The owner module needs another attachment shape | `TestClientSettingsDeclaredByTheirOwner` asserts all 6 BGP, 12 OSPF `bfd`, 12 OSPF `ldp-sync`, and 3 static `bfd` paths in full build (PASS) | confirmed |
+| A-2 | `./le plugin imports update` emits the compound constraint for a schema-only package nested under BFD or LDP and listed under the client's tag, and the plain BFD tag for the static client package | `feature-gates.md`, "Dependent gates and dependent files" | The manifest needs another row form | Generated `all_ze_bgp_ze_bfd.go` (`ze_bfd && ze_bgp`), `all_ze_ospf_ze_bfd.go` (`ze_bfd && ze_ospf`), `all_ze_ospf_ze_ldp.go` (`ze_ldp && ze_ospf`), and `all_ze_bfd.go` (`ze_bfd`); `./le plugin imports check` OK | confirmed |
+| A-3 | The table generator can read each `augment` target and the names of the nodes it adds from the committed modules | `internal/le/plugin/imports` already reads schema sources through `internal/le/yang/glue` | The added nodes are declared on the owner's registration and checked against the schema by a full-tag test | `internal/le/plugin/gatedtable/added_nodes.go` (`deriveAddedNodes`) derives every added node from committed `.yang` blobs; `TestGatedTableDerivesAddedNodes` and `./le plugin gated-table check` PASS | confirmed |
+| A-4 | The tests built without `ze_bfd` or `ze_ldp` are run by an existing reduced-tag job | `build_tag_bfd_absent_test.go` exists and carries `!ze_bfd` | The owed command names the tag list by hand | `internal/le/verify/deps/verifydeps.go` runs bare `-tags ze_core` only (both BGP and OSPF absent); mixed client-present/owner-absent tests ran via explicit `./le job run` tag lists (`"ze_core ze_bgp ze_ospf"`, `"ze_core ze_ospf"`, `"ze_core ze_bfd"`); recorded in Mistake Log and Deviations | broken |
+| A-5 | `./le config claims` and `./le config unread-leaves` accept a leaf declared by one package and read by another | not read | The check learns that the reader of an added node is the plugin that owns the target root | `internal/component/config/claims/schema.go` (`SchemaTree`) builds one merged tree across `ConfModuleNames()`, so augmented nodes are claimed by target roots; `TestRepositoryConfigsValidate` and `TestFeatureGatedModulesEnumerated` PASS | confirmed |
+| A-6 | No config in the repository relies on the OSPF BFD default of 50 ms without writing a timer | not read | That scenario's detection time grows to the profile default; it names a profile | Every OSPF BFD carrier in the census (`test/ospf/ospf-bfd-config.ci`, `test/ospfv3/ospfv3-bfd-config.ci`, `test/interop/scenarios/ospf*-bfd-frr/ze.conf`, `deploy/netlab/`, `demos/terminal/topics/ospf/3-bfd.conf`) converted to an explicit named profile; all OSPF and FRR interop suites PASS | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -555,33 +555,33 @@ The carriers the census converts (tests, fixtures, scenarios, templates, pages) 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/bfd-liveness-detection.md`, `features/configuration-reload.md`: the static and OSPF examples |
-| 2 | Config syntax changed? | Yes | `docs/guide/configuration.md` where it shows either setting; `docs/architecture/config/syntax.md` only if an example names `bfd-profile` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | Updated `features/bfd-liveness-detection.md` (`ze_bfd` scope and `Doc review`), `features/ospf.md` (`Doc review`), `features/static-routes.md` (`Doc review`); verified `features/configuration-reload.md` carries no `bfd-profile` or inline OSPF timers |
+| 2 | Config syntax changed? | Yes | Updated `docs/architecture/config/syntax.md`; verified `docs/guide/configuration.md` has 0 hits for `bfd-profile` or OSPF inline BFD timers |
 | 3 | CLI command added/changed? | No | none |
 | 4 | API/RPC added/changed? | No | none |
-| 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md` if it says which module declares a BFD opt-in |
-| 6 | Has a user guide page? | Yes | `docs/guide/bfd.md` (the three clients, one grammar, what a build without BFD answers), `docs/guide/static-routes.md`, `docs/guide/ospf.md` |
+| 5 | Plugin added/changed? | Yes | Verified `docs/guide/plugins.md` does not name BFD client YANG module ownership; updated `internal/component/bfd/README.md` and `internal/plugins/ldp/README.md` |
+| 6 | Has a user guide page? | Yes | Updated `docs/guide/bfd.md`, `docs/guide/static-routes.md`, `docs/guide/ospf.md`; verified `docs/guide/network-instances.md` clean |
 | 7 | Wire format changed? | No | none |
 | 8 | Plugin SDK/protocol changed? | No | none |
 | 9 | RFC behavior implemented, changed, or newly proven? | No | none |
 | 10 | Test infrastructure changed? | No | the reduced-tag test shape exists |
-| 11 | Affects daemon comparison? | No | `docs/comparison.md` names the features, not their syntax; checked at implementation |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/plugin/feature-gates.md` (AC-21), `docs/architecture/bfd.md`, `docs/architecture/ospf/bfd-client.md`, `docs/architecture/ospf/ospf-ext-11-ldp-igp-sync.md`, `docs/architecture/static-routes.md`; the `ze_bfd` comment of `feature-gates.txt` |
+| 11 | Affects daemon comparison? | Yes | Updated `docs/comparison.md` (`0945190fb2`) and `website/compare/bgp/core.md` (`leaf strict` anchor repointed to `ze-bfd-bgp-conf.yang`) |
+| 12 | Internal architecture changed? | Yes | Updated `docs/architecture/plugin/feature-gates.md` (AC-21), `docs/architecture/bfd.md`, `docs/architecture/ldp/mpls-ldp.md`, `docs/architecture/ospf/bfd-client.md`, `docs/architecture/ospf/ospf-ext-11-ldp-igp-sync.md`, `docs/architecture/static-routes.md`, `docs/architecture/config/transaction-protocol.md`, and `feature-gates.txt` |
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | the YANG module count of `./le repo inventory`, and `docs/plugin-overview.md` if it counts modules |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at Phase 1 with `./le spec citation anchors spec plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md` |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | every page of the census; each example is checked against the new schema |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Updated `internal/le/repo/inventory/source.go` and verified `docs/plugin-overview.md` holds no hard-coded YANG module count |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked with `./le doc check all` (0 findings in any touched doc); repointed `website/compare/bgp/core.md` `leaf strict` anchor to `ze-bfd-bgp-conf.yang` |
+| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Converted every page of the census; `./le doc check all` clean across all touched files |
 
 ### Public Pages (BLOCKING when an operator sees the change)
 
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `features/bfd-liveness-detection.md`, `features/configuration-reload.md`, `features/ospf.md` | Examples and references to static `bfd-profile` or OSPF inline BFD timers must use `bfd { profile <name>; }` | Phase 3 / Phase 6 |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/bfd.md`, `docs/guide/static-routes.md`, `docs/guide/ospf.md`, `docs/guide/network-instances.md`, `docs/guide/configuration.md`, `docs/guide/plugins.md`, `docs/plugin-overview.md` | Static `bfd-profile` and OSPF inline `min-tx`/`min-rx`/`multiplier` grammar replaced by `bfd { profile <name>; }`; document stripped-build refusal without prescribing rebuild tags for standard builds; update YANG module counts | Phase 3 / Phase 6 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/use-cases/igp-edge/index.md` (found by `grep -rlE "bfd-profile\|min-tx\|min-rx\|ldp-sync\|connection bfd\|bfd \{" website/use-cases/ website/faq/ website/labs/ website/guides/ website/compare/`) | Shows OSPF interface `bfd { min-tx 300; min-rx 300; }` and notes millisecond inline timers; convert to named BFD profile (the census also tracks `website/blog/posts/one-engine-any-plugin.md` and its two figures) | Phase 3 / Phase 6 |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: grep -nE "bfd\|ldp-sync" docs/comparison.md website/compare/bgp.md website/compare/nos.md` | Pages name capabilities only, not client config grammar | - |
-| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `../wiki` is outside the sandbox here; wiki sync follows `docs/guide/bfd.md`, `docs/guide/static-routes.md`, `docs/guide/ospf.md`, `docs/guide/network-instances.md`, `docs/guide/configuration.md`, `docs/guide/plugins.md` | Synced from `docs/` by `/ze-doc-update` | wiki sync |
+| Feature declaration (`features/`) | `features/bfd-liveness-detection.md`, `features/ospf.md`, `features/static-routes.md` | Updated `ze_bfd` client-augment description (`0945190fb2`) and renewed `Doc review` dates to `2026-12-27` (Commit A); `features/configuration-reload.md` checked (no stale syntax) | Done (`0945190fb2` + Commit A) |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/bfd.md`, `docs/guide/static-routes.md`, `docs/guide/ospf.md` (`docs/guide/network-instances.md`, `docs/guide/configuration.md`, `docs/guide/plugins.md`, `docs/plugin-overview.md` verified clean) | Converted static `bfd-profile` and OSPF inline timers to `bfd { profile <name>; }`; documented stripped-build refusal without prescribing rebuild tags for standard builds | Done (`0945190fb2`) |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/use-cases/igp-edge/index.md` (`website/use-cases/site-to-site-vpn/index.md` checked and accurate) | Converted OSPF+BFD example and note from inline timers to named `profile ospf-fast` with `ze-bfd-ospf-conf.yang` anchor | Done (`0945190fb2`) |
+| Comparison (`docs/comparison.md`, `website/compare/`) | `docs/comparison.md`, `website/compare/bgp/core.md` (`website/compare/bgp/policy.md`, `website/compare/bgp/security.md`, `website/compare/igp.md`, `website/compare/igp/ospf.md`, `website/compare/nos/routing.md` checked and accurate) | Updated `docs/comparison.md` (`0945190fb2`) and repointed `website/compare/bgp/core.md` `leaf strict` source anchor to `ze-bfd-bgp-conf.yang` (Commit A) | Done (`0945190fb2` + Commit A) |
+| Wiki (`./le doc pages list spec yang-feature-opt-in-missing-build-refusal`) | `bfd.md`, `comparison.md`, `ospf.md`, `static-routes.md` | Four wiki pages sit behind until the next `/ze-doc-update` sync | Deferred to `/ze-doc-update` |
 
 ## Design presentation
 
@@ -740,23 +740,12 @@ none
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
-## Review Gate
-
-| Run | Scope | Lenses | Findings | Outcome |
-|-----|-------|--------|----------|---------|
-
 ## Implementation Ownership
 
 | Scope | Current owner |
 |---|---|
 | V-5..V-8 placement; AC-8,9,11,12,13 and AC-1/10 for those nodes; durable ownership rule. | `plan/post-release/engineering/spec-yang-feature-opt-ins-owned-by-feature.md` |
 | V-1..V-4; AC-2..7 and AC-1/10 for BFD/LDP nodes; repair-specific ownership documentation. | `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md` |
-
-## Work Not Done
-
-| Scope | Current owner |
-|---|---|
-| V-5..V-8 placement; AC-8,9,11,12,13 and AC-1/10 for those nodes; durable ownership rule. | `plan/post-release/engineering/spec-yang-feature-opt-ins-owned-by-feature.md` |
 
 ## Provenance and retained evidence
 
@@ -776,3 +765,237 @@ Split from `plan/post-release/engineering/spec-yang-feature-opt-ins-owned-by-fea
 | Starts from existing mechanisms? | Yes, see Existing Mechanisms |
 
 The goal holds as the owner set it: the settings belong to BFD and LDP and do not exist without them. No acceptance criterion is delivered at HEAD. Two statements of the skeleton were stale and are corrected here. The Release reason said the BFD opt-ins are silently lost; they are refused at commit, and the silent case that remains is `ldp-sync`. The file list named planned directories; it is replaced by Subsystems changed. Whether the spec stays a release fix is put to Thomas as C-1, because the evidence that placed it there has changed.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Owner-owned client YANG modules under compound gates (`0945190fb2`):**
+  - Added `internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang` (6 `augment` paths across `/bgp:bgp` and `/network-instance:network/network-instance:instance/bgp:bgp`, preserving every leaf, range, default, and help text) under `ze_bfd && ze_bgp` (`all_ze_bgp_ze_bfd.go`).
+  - Added `internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang` (12 `augment` paths across OSPFv2 and the five OSPFv3 families under default and named instances, sharing `grouping bfd-client-leaves` from `ze-bfd-conf.yang`) under `ze_bfd && ze_ospf` (`all_ze_ospf_ze_bfd.go`).
+  - Added `internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang` (3 `augment` paths across `static/table`, `routing/table/*/static`, and `network/instance/*/static`, sharing `grouping bfd-client-leaves`) under `ze_bfd` (`all_ze_bfd.go`).
+  - Added `internal/plugins/ldp/client/ospf/yang/ze-ldp-ospf-conf.yang` (12 `augment` paths across default and named OSPF instances, preserving `enabled` and `holddown` ranges and help text) under `ze_ldp && ze_ospf` (`all_ze_ospf_ze_ldp.go`).
+  - Removed the moved nodes from `ze-bgp-conf.yang`, `ze-ospf-conf.yang`, and `ze-static-conf.yang`, and updated `feature-gates.txt` plus generated `all*.go` group files.
+- **Unified BFD client grammar in OSPF and static (`0945190fb2`, `4e203c25e8`):**
+  - Updated `internal/plugins/ospf/config.go` (`parseInterfaceBFD`), `bfd_client.go`, `iface/iface.go`, `instance.go`, `neighbor/neighbor.go`, and `register.go` to read presence container `bfd { enabled; profile; }`, pass `Profile` on single-hop v2/v3 session requests (default and VRF), drop inline `min-tx`/`min-rx`/`multiplier` defaults, and validate profiles via `bfd/api.CheckProfile` (refusing undefined and passive profiles).
+  - Updated `internal/plugins/static/config.go` (`parseNextHop`, `parseNextHopBFD`, `parseInterfaceNextHop`), `model.go`, `inject.go`, `instance.go` (`refuseInstanceBFD`), and `register.go` (`checkBFDProfiles`) to read presence container `bfd { enabled; profile; }` with a dedicated `BFDEnabled` boolean so `bfd { }` opts in with BFD defaults.
+- **Compiled-out added-node refusal naming build tags (`0945190fb2`, `4e203c25e8`):**
+  - Added `internal/le/plugin/gatedtable/added_nodes.go` (`deriveAddedNodes`) to derive cross-module `augment` added nodes and their missing build tags (`Requirement(augmentPkg) \ Requirement(targetPkg)`) from committed `.yang` blobs, updating `internal/le/repo/inventory/source.go` and `internal/le/arch/enumeration/generated.go`.
+  - Populated `gatedAddedNodes` in `internal/component/plugin/registry/gated_plugins_gen.go` and added exact-path lookup `GatedAddedNodeRequirements` in `internal/component/plugin/registry/gated_plugins.go`.
+  - Extended `internal/component/config/compiled_out_root.go` (`KeywordHint`), `parser.go`, `setparser.go`, and `schema.go` to report the 3-line compiled-out plugin refusal naming `ze_bfd` or `ze_ldp` for exact added-node paths while preserving closest-key / valid-keys hints for typos and keeping root lookup unchanged.
+- **Repository census conversion and promoted tests (`0945190fb2`, `7601b4c187`):**
+  - Converted all census `.ci`, `.et`, Go tests, interop configs (`ospf-bfd-frr`, `ospfv3-bfd-frr`), `deploy/netlab/ze/ze.j2` + golden configs, `demos/terminal/topics/ospf/3-bfd.conf`, guides, architecture docs, and `website/use-cases/igp-edge/index.md`.
+  - Promoted `test/parse/ospf-bfd-profile-undefined.ci`, `test/parse/ospf-bfd-retired-timer.ci`, and `test/parse/static-bfd-retired-leaf.ci` (`7601b4c187`).
+
+### Bugs Found/Fixed
+- **Empty `gatedAddedNodes` on first commit (`4e203c25e8`):** `DeriveAddedNodes` initially skipped committed `.yang` blobs when the snapshot was read before the new `.yang` files were committed; fixed in `internal/le/plugin/gatedtable/added_nodes.go` and regenerated `internal/component/plugin/registry/gated_plugins_gen.go` (covered by `TestGatedTableDerivesAddedNodes`, `TestGatedPluginTableMatchesManifest`, `TestBuildTag_BFD_AbsentRefusesClientOptIns`, and `TestBuildTag_LDP_AbsentRefusesOSPFLDPSync`).
+- **Unwired exported helper `DeriveAddedNodes` (`code-1`, Commit A):** `./le repo check` flagged `DeriveAddedNodes` in `internal/le/plugin/gatedtable/added_nodes.go` as exported with no cross-package non-test caller; unexported to `deriveAddedNodes` (verified by `./le repo check` returning 0 hits in touched files).
+- **Style naming & stale opt-in comment (`code-2`, Commit A):** Renamed `pathStr` -> `schemaPath` in `internal/component/config/compiled_out_root.go` (`KeywordHint`), `addrStr` -> `hopAddress` in `internal/plugins/static/config.go` (`parseNextHopBFD`), and updated the package comment in `internal/component/bfd/api/opt_in_check.go` from `bfd-profile` / `bfd { enabled true }` to `next hop <addr> bfd` / `bfd { ... }` (verified by `./le go style check`).
+- **Stale `leaf strict` comparison anchor and missing package index rows (`doc-1`, Commit A):** Repointed `website/compare/bgp/core.md` from `ze-bgp-conf.yang` to `internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang`, added `client/{bgp,ospf,static}/yang` rows to `internal/component/bfd/README.md`, included the `docs/architecture/config/transaction-protocol.md` edit, and renewed `Doc review` dates in `features/{bfd-liveness-detection,ospf,static-routes}.md`.
+
+### Documentation Updates
+- **Architecture & operator guides updated (`0945190fb2` + Commit A):**
+  - `docs/architecture/plugin/feature-gates.md` (AC-21: added-node refusal table + `bfd/client/{bgp,ospf,static}/yang` and `ldp/client/ospf/yang` rows under dependent gates; source anchors `internal/component/config/compiled_out_root.go`, `internal/component/plugin/registry/gated_plugins.go`, `internal/le/plugin/gatedtable/added_nodes.go`).
+  - `docs/architecture/bfd.md`, `docs/architecture/ldp/mpls-ldp.md`, `docs/architecture/ospf/bfd-client.md`, `docs/architecture/ospf/ospf-ext-11-ldp-igp-sync.md`, `docs/architecture/static-routes.md`, `docs/architecture/config/syntax.md`, `docs/architecture/config/transaction-protocol.md`, `internal/component/bfd/README.md`, `internal/plugins/ldp/README.md`, `feature-gates.txt`.
+  - `docs/guide/bfd.md`, `docs/guide/ospf.md`, `docs/guide/static-routes.md`, `docs/comparison.md`, `features/bfd-liveness-detection.md`, `features/ospf.md`, `features/static-routes.md`, `website/use-cases/igp-edge/index.md`, `website/compare/bgp/core.md`, and news fragment `website/changes/fragments/yang-feature-opt-in-missing-build-refusal.md`.
+- **`./le doc check all` result:** 0 findings in any file touched by this spec (only sandbox-blocked external `../wiki`/`../gh-pages`, unrelated concurrent-session `docs/guide/configuration.md` `listen_override.go`, and pre-existing `plan/journal/` rows).
+- **Public pages checked (`website/changes/fragments/yang-feature-opt-in-missing-build-refusal.md`):**
+  - Updated (`pages` + `compare`): `docs/guide/bfd.md`, `docs/guide/ospf.md`, `docs/guide/static-routes.md`, `website/use-cases/igp-edge/index.md` (`0945190fb2`), `website/compare/bgp/core.md` (Commit A).
+  - Checked and accurate (`checked`): `website/compare/bgp/policy.md`, `website/compare/bgp/security.md`, `website/compare/igp.md`, `website/compare/igp/ospf.md`, `website/compare/nos/routing.md`, `website/use-cases/site-to-site-vpn/index.md`.
+- **Wiki pages behind (`./le doc pages list spec yang-feature-opt-in-missing-build-refusal`):** `bfd.md`, `comparison.md`, `ospf.md`, `static-routes.md` (4 pages awaiting next `/ze-doc-update`).
+
+### Deviations from Plan
+- **AC-19 `bfd-profile` hint wording:** The spec expected `(did you mean bfd?)` for `bfd-profile`, whereas `internal/core/suggest/suggest.go` (`Command`) caps edit distance at `len(input)/2 + 1 = 6` and `levenshtein("bfd-profile", "bfd") = 8`. `UnknownKeywordHint` therefore prints `(valid keys: address, bfd, interface, weight)`, which still names `bfd` without weakening `suggest.Command` or adding a plugin row to `retiredKeywords` (honoring C-2).
+- **`netlab` CLI rendering check:** `netlab` is not installed on either development host; `deploy/netlab/ze/ze.j2` and regenerated `deploy/netlab/golden/{r1,r2}.conf` were checked by inspection and validated end-to-end by `TestRepositoryConfigsValidate`.
+- **A-4 reduced-tag test lane:** `internal/le/verify/deps/verifydeps.go` runs bare `-tags ze_core` only (where BGP and OSPF are both absent); the mixed client-present/owner-absent tests ran via explicit `./le job run` invocations with explicit `-tags` (`"ze_core ze_bgp ze_ospf"`, `"ze_core ze_ospf"`, `"ze_core ze_bfd"`).
+- **Additional `le` helper files:** Populating `gatedAddedNodes` from committed `.yang` blobs also required small updates in `internal/le/repo/inventory/source.go` and `internal/le/arch/enumeration/generated.go` (`TestGeneratedPluginProofExemptsGatedAddedNodes`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-4 assumed an existing reduced-tag verify job would execute tests built with `!ze_bfd && ze_bgp && ze_ospf` or `!ze_ldp && ze_ospf` | `internal/le/verify/deps/verifydeps.go` compiles only bare `-tags ze_core`, which excludes both BGP and OSPF | Reading `verifydeps.go` during Phase 1 | Ran the three reduced-tag build tests with explicit `-tags` lists via `./le job run` and recorded the deviation |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| V-1: Move BGP `connection bfd` (6 paths) from BGP module to BFD-owned compound-gated module (`ze_bfd && ze_bgp`) | Done | `internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang`, `internal/component/bgp/yang/ze-bgp-conf.yang`, `internal/component/plugin/all/all_ze_bgp_ze_bfd.go` | Keeps all leaves (`enabled`, `mode`, `profile`, `min-ttl`, `interface`, `strict`, `hold-down`, `hold-time`), ranges, defaults, and help texts |
+| V-2: Move OSPF interface `bfd` (12 paths) from OSPF module to BFD-owned compound-gated module (`ze_bfd && ze_ospf`) and standardize on `bfd { enabled; profile; }` | Done | `internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang`, `internal/plugins/ospf/yang/ze-ospf-conf.yang`, `internal/plugins/ospf/config.go`, `internal/plugins/ospf/bfd_client.go`, `internal/component/plugin/all/all_ze_ospf_ze_bfd.go` | Drops inline timers (`min-tx`, `min-rx`, `multiplier`), adds `CheckProfile`, shares `grouping bfd-client-leaves` |
+| V-3: Move static `bfd-profile` (3 paths) from static module to BFD-owned gated module (`ze_bfd`) and standardize on `bfd { enabled; profile; }` | Done | `internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang`, `internal/plugins/static/yang/ze-static-conf.yang`, `internal/plugins/static/config.go`, `internal/plugins/static/instance.go`, `internal/plugins/static/register.go`, `internal/component/plugin/all/all_ze_bfd.go` | Dedicated `BFDEnabled` opt-in boolean; preserves `refuseInstanceBFD` for named instances |
+| V-4: Move OSPF `ldp-sync` (12 paths) from OSPF module to LDP-owned compound-gated module (`ze_ldp && ze_ospf`) | Done | `internal/plugins/ldp/client/ospf/yang/ze-ldp-ospf-conf.yang`, `internal/plugins/ospf/yang/ze-ospf-conf.yang`, `internal/component/plugin/all/all_ze_ospf_ze_ldp.go` | Keeps all 12 paths, leaves, ranges, defaults, help texts, and `refuseInstanceInterfaceFeatures` |
+| Parse-time refusal naming missing build tag for absent owner | Done | `internal/le/plugin/gatedtable/added_nodes.go`, `internal/component/plugin/registry/gated_plugins.go`, `internal/component/plugin/registry/gated_plugins_gen.go`, `internal/component/config/compiled_out_root.go`, `internal/component/config/parser.go`, `internal/component/config/setparser.go` | Exact-path lookup in `gatedAddedNodes`; 3-line refusal naming `ze_bfd` or `ze_ldp` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/reload/*bfd*.ci` (13/13 PASS), `test/ospf/ospf-ldp-sync-config.ci` (PASS), `ospf-ldp-sync-frr` (PASS) | BGP BFD and OSPF `ldp-sync` parse, validate, and run unchanged |
+| AC-2 | Done | `TestClientSettingsDeclaredByTheirOwner` (`internal/component/plugin/all/client_opt_in_ownership_test.go`, PASS) | Verifies all 6 BGP, 12 OSPF `bfd`, 12 OSPF `ldp-sync`, and 3 static `bfd` paths and clean client `.yang` sources |
+| AC-3 | Done | `TestBuildTag_BFD_AbsentRefusesClientOptIns` (`-tags "ze_core ze_bgp ze_ospf"`, PASS) and `TestKeywordHintNamesTagOfAddedNode` (PASS) | Refuses BGP `connection bfd` with 3-line error naming `ze_bfd`; peer without `bfd` parses |
+| AC-4 | Done | `TestBuildTag_BFD_AbsentRefusesClientOptIns` (`-tags "ze_core ze_bgp ze_ospf"`, PASS) | Refuses OSPF interface `bfd` and static next-hop `bfd` naming `ze_bfd`; without `bfd` parses |
+| AC-5 | Done | `TestBuildTag_BFD_WithoutBGPLinksNoBGPSchema` (`-tags "ze_core ze_bfd"`, PASS) | Loads schema, parses top-level `bfd { }`, links no `internal/component/bgp/yang` |
+| AC-6 | Done | `TestBuildTag_LDP_AbsentRefusesOSPFLDPSync` (`-tags "ze_core ze_ospf"`, PASS) | Refuses OSPF `ldp-sync` with 3-line error naming `ze_ldp`; interface without `ldp-sync` parses |
+| AC-10 | Done | `TestMovedNodesKeepHelp` (`internal/component/plugin/all/client_opt_in_ownership_test.go`, PASS) and `./le doc yang-contract help-shape` (OK) | Preserves every `ze:help` and `description` on BGP `connection bfd` and OSPF `ldp-sync` |
+| AC-14 | Done | `TestParseInterfaceBFD*`, `TestOSPFBFDRequestNamesProfile`, `test/ospf/ospf-bfd-config.ci`, `test/ospfv3/ospfv3-bfd-config.ci`, `ospf-bfd-frr`, `ospfv3-bfd-frr` (all PASS) | Presence container, `enabled` default true, profile passed on v2/v3 requests |
+| AC-15 | Done | `TestParseNextHopBFDContainer`, `internal/plugins/static` unit tests, 5/5 Linux QEMU `static-bfd-*` tests (all PASS) | `bfd { profile p; }` and `bfd { }` both opt in via `BFDEnabled` |
+| AC-16 | Done | `TestOSPFBFDProfileCommitCheck`, `test/parse/ospf-bfd-profile-undefined.ci`, `test/parse/static-bfd-profile-undefined.ci`, `test/parse/reference-static-bfd-profile-missing.ci`, `test/editor/completion/value-static-bfd-profile.et` (all PASS) | Undefined and passive profiles refused on both OSPF and static; editor completes profile names |
+| AC-17 | Done | `TestBFDClientLeavesAgree` (`internal/component/plugin/all/client_opt_in_ownership_test.go`, PASS) | Identical `enabled` (default true) and `profile` (`ze:reference "bfd-profile"`) across all three clients |
+| AC-18 | Done | `TestGatedAddedNodeAnswersOnlyItsOwnPath` (`internal/component/plugin/registry/gated_plugins_test.go`, PASS) and `TestKeywordHintNamesTagOfAddedNode` (PASS) | Exact path only; typos get closest-key/valid-keys hint without tag; `bgp` root lookup unchanged |
+| AC-19 | Changed | `test/parse/ospf-bfd-retired-timer.ci` (PASS) and `test/parse/static-bfd-retired-leaf.ci` (PASS) | Retired timers and `bfd-profile` refused as unknown fields; `bfd-profile` prints `(valid keys: address, bfd, interface, weight)` per Deviations |
+| AC-20 | Done | `TestRepositoryConfigsValidate` (0 BFD/OSPF/static/LDP failures across 5,557 configs), `test/parse/*bfd*.ci` (15/15 PASS), `test/ospf/`, `test/ospfv3/`, 5/5 Linux QEMU `static-bfd-*`, 3/3 FRR interop | All census configs, fixtures, templates, and docs converted |
+| AC-21 | Done | `docs/architecture/plugin/feature-gates.md` (`0945190fb2`) | Documents added-node exact-path refusal with BFD example and dependent client packages |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestBuildTag_BFD_AbsentRefusesClientOptIns` | Done | `cmd/ze/hub/build_tag_bfd_client_absent_test.go` | PASS (`-tags "ze_core ze_bgp ze_ospf"`, 32.0s) |
+| `TestBuildTag_LDP_AbsentRefusesOSPFLDPSync` | Done | `cmd/ze/hub/build_tag_ldp_client_absent_test.go` | PASS (`-tags "ze_core ze_ospf"`, 4.2s) |
+| `TestBuildTag_BFD_WithoutBGPLinksNoBGPSchema` | Done | `cmd/ze/hub/build_tag_bfd_no_bgp_test.go` | PASS (`-tags "ze_core ze_bfd"`, 8.1s) |
+| `TestClientSettingsDeclaredByTheirOwner` | Done | `internal/component/plugin/all/client_opt_in_ownership_test.go` | PASS |
+| `TestBFDClientLeavesAgree` | Done | `internal/component/plugin/all/client_opt_in_ownership_test.go` | PASS |
+| `TestMovedNodesKeepHelp` | Done | `internal/component/plugin/all/client_opt_in_ownership_test.go` | PASS |
+| `TestGatedAddedNodeAnswersOnlyItsOwnPath` | Done | `internal/component/plugin/registry/gated_plugins_test.go` | PASS |
+| `TestKeywordHintNamesTagOfAddedNode` | Done | `internal/component/config/parser_test.go` | PASS |
+| `TestGatedTableDerivesAddedNodes` | Done | `internal/le/plugin/gatedtable/added_nodes_test.go` | PASS |
+| `TestParseInterfaceBFDProfile` | Done | `internal/plugins/ospf/config_bfd_profile_test.go` | PASS |
+| `TestOSPFBFDRequestNamesProfile` | Done | `internal/plugins/ospf/config_bfd_profile_test.go` | PASS |
+| `TestOSPFBFDProfileCommitCheck` | Done | `internal/plugins/ospf/config_bfd_profile_test.go` | PASS |
+| `TestParseNextHopBFDContainer` | Done | `internal/plugins/static/config_test.go` | PASS |
+| `ospf-bfd-profile-undefined`, `ospf-bfd-retired-timer`, `static-bfd-retired-leaf` | Done | `test/parse/` (`7601b4c187`) | 3/3 PASS (`-c 3` stress PASS) |
+| `ospf-bfd-config`, `ospfv3-bfd-config`, `ospf-ldp-sync-config` | Done | `test/ospf/`, `test/ospfv3/` | 3/3 PASS |
+| `ospf-bfd-frr`, `ospfv3-bfd-frr`, `ospf-ldp-sync-frr` | Done | `test/interop/scenarios/` | 3/3 PASS against FRR on Rex Claude |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bfd/client/{bgp,ospf,static}/yang/ze-bfd-*-conf.yang` | Done | Added in `0945190fb2` |
+| `internal/plugins/ldp/client/ospf/yang/ze-ldp-ospf-conf.yang` | Done | Added in `0945190fb2` |
+| `internal/component/bgp/yang/ze-bgp-conf.yang`, `internal/plugins/ospf/yang/ze-ospf-conf.yang`, `internal/plugins/static/yang/ze-static-conf.yang`, `internal/component/bfd/yang/ze-bfd-conf.yang` | Done | Updated in `0945190fb2` |
+| `internal/plugins/ospf/*`, `internal/plugins/static/*` | Done | Readers, commit checks, and unit tests updated in `0945190fb2`, `4e203c25e8`, Commit A |
+| `internal/component/config/*`, `internal/component/plugin/registry/*`, `internal/le/plugin/gatedtable/*`, `internal/component/plugin/all/*`, `feature-gates.txt` | Done | Compound gates, added-node table, and parser hints updated in `0945190fb2`, `4e203c25e8`, Commit A |
+| `internal/le/repo/inventory/source.go`, `internal/le/arch/enumeration/generated.go` | Changed | Added support for committed `.yang` blobs and gated added-node enumeration proof (recorded in Deviations) |
+| Census tests, interop configs, netlab template/goldens, demo, docs, website pages, news fragment | Done | Converted in `0945190fb2`, `7601b4c187`, Commit A |
+
+### Audit Summary
+- **Total items:** 43
+- **Done:** 41
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (AC-19 `valid keys` wording for `bfd-profile`; extra `le` helper files for `gatedtable` enumeration — both recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| V-1..V-4 settings declared exclusively by BFD and LDP under compound build gates | unit + arch gate | `TestClientSettingsDeclaredByTheirOwner` PASS, `TestBFDClientLeavesAgree` PASS, `TestMovedNodesKeepHelp` PASS, `TestYANGImportsFollowGoImports` PASS, `TestBuildTag_BFD_WithoutBGPLinksNoBGPSchema` (`-tags "ze_core ze_bfd"`, 8.1s) PASS, `./le plugin imports check` OK, `./le arch tier check` OK |
+| Builds lacking `ze_bfd` or `ze_ldp` refuse client opt-ins at parse naming the missing build tag | reduced-tag unit + parser unit | `TestBuildTag_BFD_AbsentRefusesClientOptIns` (`-tags "ze_core ze_bgp ze_ospf"`, 32.0s) PASS, `TestBuildTag_LDP_AbsentRefusesOSPFLDPSync` (`-tags "ze_core ze_ospf"`, 4.2s) PASS, `TestGatedAddedNodeAnswersOnlyItsOwnPath` PASS, `TestKeywordHintNamesTagOfAddedNode` PASS, `./le plugin gated-table check` OK |
+| All three BFD clients accept unified `bfd { enabled; profile; }` grammar and reject retired syntax | functional + QEMU + interop | `test/parse/*bfd*.ci` 15/15 PASS (including `ospf-bfd-profile-undefined.ci`, `ospf-bfd-retired-timer.ci`, `static-bfd-retired-leaf.ci` at `-c 3`), `test/reload/*bfd*.ci` 13/13 PASS, `test/ospf/ospf-bfd-config.ci` PASS, `test/ospfv3/ospfv3-bfd-config.ci` PASS, `test/editor/completion/value-static-bfd-profile.et` PASS, 5/5 Linux QEMU `static-bfd-*` PASS, `ospf-bfd-frr` (3m5s) PASS, `ospfv3-bfd-frr` (2m15s) PASS, `TestRepositoryConfigsValidate` 0 BFD/OSPF/static/LDP failures across 5,557 configs |
+| OSPF `ldp-sync` behavior preserved in builds with `ze_ldp` | functional + interop | `test/ospf/ospf-ldp-sync-config.ci` (964ms) PASS, `ospf-ldp-sync-frr` (1m46s) PASS, `TestRFC5443*` and `TestRFC6138*` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| V-5..V-8 placement; AC-8, AC-9, AC-11..AC-13 and AC-1/AC-10 for those nodes; durable ownership rule | Explicitly split out as post-release engineering work before implementation | `plan/post-release/engineering/spec-yang-feature-opt-ins-owned-by-feature.md` |
+| Enabling static BFD in named network instances (lifting `refuseInstanceBFD` and wiring instance into `setupBFDLocked`) | Preserved per spec so named-instance BFD support lands cleanly in VRF Phase 5 | `plan/post-release/features/spec-vrf-4d-bfd.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/yang-feature-opt-in-missing-build-refusal-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | CLEAN across all 17 Commit A files |
+| Rounds | 2 |
+| Reviewer lenses used | Run 1: `/ze-review` + `/ze-review-spec` + design-documents lens + 7-Q `ze-go-style.md` + security + docs + `./le repo check` + `./le doc check all` + `./le test weakened check`; Run 2: independent fresh `ze-read` review (`2b44bdb3-1422-4075-a83c-69dd02890647`) over all 17 Commit A files |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | Exported symbol `DeriveAddedNodes` had no cross-package non-test caller (`./le repo check`) | `internal/le/plugin/gatedtable/added_nodes.go` | Unexported to `deriveAddedNodes` and updated callers in `added_nodes_test.go` and `gatedtable_test.go` (Commit A) |
+| code-2 | ISSUE | Go type-suffix variable names `pathStr` and `addrStr` (`ze-go-style.md` Q3) plus stale `bfd-profile` package comment | `internal/component/config/compiled_out_root.go`, `internal/plugins/static/config.go`, `internal/component/bfd/api/opt_in_check.go` | Renamed to `schemaPath` / `hopAddress` and updated package comment to `next hop <addr> bfd` / `bfd { ... }` (Commit A) |
+| doc-1 | ISSUE | Stale `leaf strict` anchor in `website/compare/bgp/core.md`, missing `client/{bgp,ospf,static}/yang` rows in `internal/component/bfd/README.md`, uncommitted `docs/architecture/config/transaction-protocol.md`, and unrenewed `Doc review` dates | `website/compare/bgp/core.md`, `internal/component/bfd/README.md`, `docs/architecture/config/transaction-protocol.md`, `features/{bfd-liveness-detection,ospf,static-routes}.md` | Repointed anchor to `ze-bfd-bgp-conf.yang`, added README rows, included transaction-protocol update, renewed `Doc review` to `2026-12-27` (Commit A) |
+
+### Run 2
+Independent `ze-read` review (`2b44bdb3-1422-4075-a83c-69dd02890647`) returned **CLEAN** (0 BLOCKER, 0 ISSUE, 1 NOTE):
+- `code-1` resolved: `internal/le/plugin/gatedtable/added_nodes.go` unexports `deriveAddedNodes`; callers updated in `added_nodes_test.go` and `gatedtable_test.go`.
+- `code-2` resolved: `internal/component/config/compiled_out_root.go` (`KeywordHint`) uses `schemaPath`; `internal/plugins/static/config.go` (`parseNextHopBFD`) uses `hopAddress`; `internal/component/bfd/api/opt_in_check.go` package comment updated. All 6 Go files pass the 7 `ze-go-style.md` checks.
+- `doc-1` resolved: `website/compare/bgp/core.md` repoints `leaf strict` anchor to `ze-bfd-bgp-conf.yang`; `internal/component/bfd/README.md` adds `client/{bgp,ospf,static}/yang` rows; `docs/architecture/config/transaction-protocol.md` matches `OnConfigure` checks; `Doc review` renewed to `2026-12-27` in `features/{bfd-liveness-detection,ospf,static-routes}.md`.
+- News fragment (`website/changes/fragments/yang-feature-opt-in-missing-build-refusal.md`) conforms to `README.md` with all 6 `checked` pages verified accurate; all live citers use bare stem `spec-yang-feature-opt-in-missing-build-refusal`.
+- NOTE (`spec-1`): `Audit Summary` totals updated from `44` / `Done: 42` to `43` / `Done: 41` (`5 + 15 + 16 + 7 = 43`, `Changed: 2`).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `cmd/ze/hub/build_tag_bfd_client_absent_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3364 27 Dec 01:56` |
+| `cmd/ze/hub/build_tag_bfd_no_bgp_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 2780 27 Dec 01:56` |
+| `cmd/ze/hub/build_tag_ldp_client_absent_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 1979 27 Dec 01:56` |
+| `internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang` | Yes | `-rw-r--r--@ 1 thomas staff 7144 27 Dec 02:08` |
+| `internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang` | Yes | `-rw-r--r--@ 1 thomas staff 4443 27 Dec 02:18` |
+| `internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang` | Yes | `-rw-r--r--@ 1 thomas staff 3354 27 Dec 02:18` |
+| `internal/plugins/ldp/client/ospf/yang/ze-ldp-ospf-conf.yang` | Yes | `-rw-r--r--@ 1 thomas staff 4123 27 Dec 02:33` |
+| `internal/component/plugin/all/all_ze_bgp_ze_bfd.go` | Yes | `-rw-r--r--@ 1 thomas staff 402 27 Dec 01:59` |
+| `internal/component/plugin/all/all_ze_ospf_ze_bfd.go` | Yes | `-rw-r--r--@ 1 thomas staff 406 27 Dec 02:34` |
+| `internal/component/plugin/all/all_ze_ospf_ze_ldp.go` | Yes | `-rw-r--r--@ 1 thomas staff 404 27 Dec 02:34` |
+| `internal/component/plugin/all/client_opt_in_ownership_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 15085 27 Dec 02:36` |
+| `internal/le/plugin/gatedtable/added_nodes.go` | Yes | `-rw-r--r--@ 1 thomas staff 8482 27 Dec 09:34` |
+| `internal/le/plugin/gatedtable/added_nodes_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7477 27 Dec 09:35` |
+| `internal/plugins/ospf/config_bfd_profile_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3294 27 Dec 02:22` |
+| `test/parse/ospf-bfd-profile-undefined.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1995 27 Dec 02:38` |
+| `test/parse/ospf-bfd-retired-timer.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1705 27 Dec 02:38` |
+| `test/parse/static-bfd-retired-leaf.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1207 27 Dec 02:38` |
+| `test/parse/reference-bgp-bfd-profile-missing.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1737 30 Oct 14:59` |
+| `test/parse/static-bfd-profile-defined.ci` | Yes | `-rw-r--r--@ 1 thomas staff 999 27 Dec 02:32` |
+| `test/ospf/ospf-ldp-sync-config.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2374 22 Dec 01:42` |
+| `website/changes/fragments/yang-feature-opt-in-missing-build-refusal.md` | Yes | `-rw-r--r--@ 1 thomas staff 2688 27 Dec 09:37` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | BGP `connection bfd` and OSPF `ldp-sync` unchanged in full build | `test/reload/*bfd*.ci` 13/13 PASS (82.0s), `test/ospf/ospf-ldp-sync-config.ci` PASS (964ms), `ospf-ldp-sync-frr` PASS (1m46s) |
+| AC-2 | Full schema has all 6 BGP, 12 OSPF `bfd`, 12 OSPF `ldp-sync`, 3 static `bfd` paths; client `.yang` sources declare none | `TestClientSettingsDeclaredByTheirOwner` PASS; `TestYANGImportsFollowGoImports` PASS |
+| AC-3 | Build with `ze_bgp` without `ze_bfd` refuses BGP `connection bfd` naming `ze_bfd` | `TestBuildTag_BFD_AbsentRefusesClientOptIns` (`-tags "ze_core ze_bgp ze_ospf"`, 32.0s) PASS; `TestKeywordHintNamesTagOfAddedNode` PASS |
+| AC-4 | Build without `ze_bfd` refuses OSPF and static `bfd` naming `ze_bfd` | `TestBuildTag_BFD_AbsentRefusesClientOptIns` (`-tags "ze_core ze_bgp ze_ospf"`, 32.0s) PASS |
+| AC-5 | Build with `ze_bfd` without `ze_bgp` loads schema, parses `bfd { }`, links no BGP schema | `TestBuildTag_BFD_WithoutBGPLinksNoBGPSchema` (`-tags "ze_core ze_bfd"`, 8.1s) PASS |
+| AC-6 | Build with `ze_ospf` without `ze_ldp` refuses OSPF `ldp-sync` naming `ze_ldp` | `TestBuildTag_LDP_AbsentRefusesOSPFLDPSync` (`-tags "ze_core ze_ospf"`, 4.2s) PASS |
+| AC-10 | BGP `connection bfd` and OSPF `ldp-sync` keep `ze:help` and `description` | `TestMovedNodesKeepHelp` PASS; `./le doc yang-contract help-shape` OK |
+| AC-14 | OSPF v2/v3 `bfd { profile fast; }` commits and passes profile on session request | `TestParseInterfaceBFD*`, `TestOSPFBFDRequestNamesProfile`, `test/ospf/ospf-bfd-config.ci`, `test/ospfv3/ospfv3-bfd-config.ci`, `ospf-bfd-frr` (3m5s), `ospfv3-bfd-frr` (2m15s) PASS |
+| AC-15 | Static `next hop A bfd { profile p; }` and `bfd { }` both opt in via dedicated flag | `TestParseNextHopBFDContainer` PASS; 5/5 Linux QEMU `static-bfd-*` tests PASS on Rex Claude |
+| AC-16 | Undefined and passive profiles refused on OSPF and static; editor completes profile names | `TestOSPFBFDProfileCommitCheck` PASS, `test/parse/ospf-bfd-profile-undefined.ci` PASS, `test/parse/static-bfd-profile-undefined.ci` PASS, `test/editor/completion/value-static-bfd-profile.et` PASS |
+| AC-17 | Three clients share identical `enabled` (default true) and `profile` (`bfd-profile` ref) leaves | `TestBFDClientLeavesAgree` PASS |
+| AC-18 | Added-node lookup answers exact path only; typos get closest-key/valid-keys hint; `bgp` root unchanged | `TestGatedAddedNodeAnswersOnlyItsOwnPath` PASS; `TestKeywordHintNamesTagOfAddedNode` PASS |
+| AC-19 | Retired OSPF timers and static `bfd-profile` refused as unknown fields (`bfd-profile` names `bfd` in valid keys) | `test/parse/ospf-bfd-retired-timer.ci` PASS (`-c 3`), `test/parse/static-bfd-retired-leaf.ci` PASS (`-c 3`); deviation recorded |
+| AC-20 | Every census config, test, fixture, template, and doc uses new grammar and passes | `TestRepositoryConfigsValidate` (0 BFD/OSPF/static/LDP failures across 5,557 configs); 15/15 `test/parse/*bfd*.ci` PASS; 5/5 QEMU `static-bfd-*` PASS; 3/3 FRR interop PASS |
+| AC-21 | `docs/architecture/plugin/feature-gates.md` documents added-node refusal and client packages | Verified in `docs/architecture/plugin/feature-gates.md` (`0945190fb2`); `./le doc check all` 0 findings |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| BGP `connection bfd { profile p; }`, full build | `test/parse/reference-bgp-bfd-profile-missing.ci` | Yes: exercises BGP `connection { bfd { profile ghost } }` schema parse and profile reference check |
+| OSPF interface `bfd { profile p; }`, full build | `test/parse/ospf-bfd-profile-undefined.ci` | Yes: exercises OSPFv2/OSPFv3 `bfd { profile ... }` parse, undefined-profile refusal naming valid profiles, passive refusal, and active acceptance |
+| Static `next hop A bfd { profile p; }`, full build | `test/parse/static-bfd-profile-defined.ci` | Yes: exercises static `next hop 10.0.0.1 { bfd { profile fast } }` schema parse and commit check |
+| OSPF interface `ldp-sync { enabled true; }`, full build | `test/ospf/ospf-ldp-sync-config.ci` | Yes: exercises LDP-owned `ldp-sync` schema on OSPF interface end-to-end |
+| BFD client containers in build without `ze_bfd` | `cmd/ze/hub/build_tag_bfd_client_absent_test.go` (`TestBuildTag_BFD_AbsentRefusesClientOptIns`) | Yes: compiled with `-tags "ze_core ze_bgp ze_ospf"` and asserts 3-line refusal naming `ze_bfd` for BGP, OSPF, and static |
+| OSPF `ldp-sync` in build with `ze_ospf` without `ze_ldp` | `cmd/ze/hub/build_tag_ldp_client_absent_test.go` (`TestBuildTag_LDP_AbsentRefusesOSPFLDPSync`) | Yes: compiled with `-tags "ze_core ze_ospf"` and asserts 3-line refusal naming `ze_ldp` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestClientSettingsDeclaredByTheirOwner` PASS across all 6 BGP, 12 OSPF `bfd`, 12 OSPF `ldp-sync`, and 3 static `bfd` paths |
+| A-2 | confirmed | Generated `all_ze_bgp_ze_bfd.go`, `all_ze_ospf_ze_bfd.go`, `all_ze_ospf_ze_ldp.go`, `all_ze_bfd.go`; `./le plugin imports check` OK |
+| A-3 | confirmed | `deriveAddedNodes` in `internal/le/plugin/gatedtable/added_nodes.go` derives all added nodes from committed `.yang` blobs; `TestGatedTableDerivesAddedNodes` and `./le plugin gated-table check` PASS |
+| A-4 | broken | `internal/le/verify/deps/verifydeps.go` compiles only bare `-tags ze_core`; mixed reduced-tag tests ran via explicit `./le job run` tag lists; recorded in Mistake Log and Deviations |
+| A-5 | confirmed | `claims.SchemaTree` merges `ConfModuleNames()` so augmented nodes are claimed under target roots; `TestFeatureGatedModulesEnumerated` and `TestRepositoryConfigsValidate` PASS |
+| A-6 | confirmed | All OSPF BFD census configs and interop scenarios converted to explicit named profiles; `ospf-bfd-config.ci`, `ospfv3-bfd-config.ci`, `ospf-bfd-frr`, `ospfv3-bfd-frr` all PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture docs (`feature-gates.md`, `bfd.md`, `mpls-ldp.md`, `ospf/bfd-client.md`, `ospf-ext-11-ldp-igp-sync.md`, `static-routes.md`, `syntax.md`, `transaction-protocol.md`) | Verified against `ze-bfd-*-conf.yang`, `ze-ldp-ospf-conf.yang`, `added_nodes.go`, `compiled_out_root.go`, `ospf/bfd_client.go`, `static/config.go`; `./le doc check all` 0 findings | Yes |
+| Operator guides & feature declarations (`docs/guide/{bfd,ospf,static-routes}.md`, `features/{bfd-liveness-detection,ospf,static-routes}.md`, `docs/comparison.md`, `website/use-cases/igp-edge/index.md`, `website/compare/bgp/core.md`) | Verified against new YANG schema and `ze-bfd-bgp-conf.yang` `leaf strict`; `rg "bfd-profile\|min-tx\|min-rx" docs/guide/network-instances.md` returned 0 hits; `Doc review` renewed to `2026-12-27` | Yes |
+| Release news fragment (`website/changes/fragments/yang-feature-opt-in-missing-build-refusal.md`) | Names all updated `pages`, `compare`, and all 6 `checked` pages from `./le doc pages list spec yang-feature-opt-in-missing-build-refusal` | Yes |
+| Citers cleared across tracked tree | `rg -n "spec-yang-feature-opt-in-missing-build-refusal\.md"` returns only this spec and the 3 historical `plan/records/ruling-*.md` records; `spec-yang-feature-opt-ins-owned-by-feature.md`, `spec-vrf-4d-bfd.md`, and `plan/records/release-user-defects-by-impact.md` updated to bare stem | Yes |
+| No-update categories (CLI commands, API/RPC, wire format, plugin SDK, RFC behavior, route metadata, Prometheus metrics) | No CLI verb, RPC, wire codec, SDK message, RFC rule, route metadata key, or Prometheus metric changed (`git show --stat 0945190fb2 4e203c25e8 7601b4c187`) | Yes |

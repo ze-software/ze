@@ -119,8 +119,8 @@ peer binds moves. A plugin's apply
 must therefore accept a delivery whose only changed root is one it reads.
 
 Because a read root gates a commit to the reader's own roots, the startup
-config gets the same check. Static and BGP run their bfd-profile check in
-`OnConfigure`, so a route or a peer naming a profile the `bfd` section does not
+config gets the same check. Static, OSPF, and BGP run their BFD profile check in
+`OnConfigure`, so a route, an interface, or a peer naming a profile the `bfd` section does not
 define stops the daemon at boot. Without it the config would boot, and every
 later commit that reached the plugin, a `bfd`-only edit or an unrelated
 interface edit included, would be refused for a profile it never touched.

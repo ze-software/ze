@@ -35,13 +35,13 @@ AC-1 and AC-10 apply here to V-5..V-8 only: preserve full-build config parity an
 | Scope | Current owner |
 |---|---|
 | V-5..V-8 placement; AC-8,9,11,12,13 and AC-1/10 for those nodes; durable ownership rule. | `plan/post-release/engineering/spec-yang-feature-opt-ins-owned-by-feature.md` |
-| V-1..V-4; AC-2..7 and AC-1/10 for BFD/LDP nodes; repair-specific ownership documentation. | `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md` |
+| V-1..V-4; AC-2..7 and AC-1/10 for BFD/LDP nodes; repair-specific ownership documentation. | `spec-yang-feature-opt-in-missing-build-refusal` (closed 2026-12-27) |
 
 ## Work Not Done
 
 | Scope | Current owner |
 |---|---|
-| V-1..V-4; AC-2..7 and AC-1/10 for BFD/LDP nodes; repair-specific ownership documentation. | `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md` |
+| V-1..V-4; AC-2..7 and AC-1/10 for BFD/LDP nodes; repair-specific ownership documentation. | `spec-yang-feature-opt-in-missing-build-refusal` (closed 2026-12-27) |
 
 ## Existing Mechanisms (MANDATORY)
 

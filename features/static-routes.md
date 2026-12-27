@@ -13,7 +13,7 @@
 | Components | internal/plugins/static |
 | Real-path tests | test/static/routing-table-local-and-rule.ci, test/static/static-boot-apply.ci, test/static/static-distance-beats-ebgp.ci, test/static/static-distance-loses-to-ebgp.ci, test/static/static-interface-nexthop-no-backend.ci, test/static/static-interface-nexthop-pppoe-absent.ci, test/static/static-interface-nexthop-pppoe-follows-device.ci, test/static/static-interface-nexthop-pppoe-same-commit.ci, test/static/static-no-fib-block-loads-the-fib-plugin.ci, test/static/static-per-route-isolation.ci, test/static/static-reload-add.ci, test/static/static-reload-empty-section-withdraws.ci, test/static/static-reload-remove.ci, test/static/static-show.ci, test/static/static-table-interface.ci |
 | Docs | docs/guide/static-routes.md |
-| Doc review | 2026-11-28: Compared the mixed weighted gateway/interface example and named tables in the guide with applyProgrammed in internal/plugins/static/locrib.go. Main-table paths enter the Loc-RIB and named tables go to the selected backend. |
+| Doc review | 2026-12-27: verified `docs/guide/static-routes.md` against BFD-owned `ze-bfd-static-conf.yang` (`bfd { profile <name>; }`), `parseNextHopBFD`, `checkBFDProfiles`, `refuseInstanceBFD` (`internal/plugins/static/`), and main-table Loc-RIB vs named-table backend paths. |
 | Defect review | 2026-10-07: spec-fixit-redistribution-chain-drops-silently closed 2026-10-31; spec-static-route-tag-reaches-no-consumer and spec-connected-static-reach-the-locrib closed 2026-10-08 |
 | Extra criteria | supported: BFD-tracked failover removes and restores an ECMP next-hop through the daemon = test/static/static-bfd-failover.ci |
 

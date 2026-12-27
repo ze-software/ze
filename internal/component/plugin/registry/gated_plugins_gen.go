@@ -119,7 +119,7 @@ var gatedConfigRoots = map[string][]string{
 	"l2tp":                                  {"l2tp-auth-local", "l2tp-auth-radius", "l2tp-pool", "l2tp-shaper"},
 	"ldp":                                   {"ldp"},
 	"mrt":                                   {"mrt"},
-	"network/instance/*/bgp":                {"bgp-filter-community", "bgp-filter-irr", "bgp-gr", "bgp-hostname", "bgp-llnh", "bgp-rib", "bgp-role", "bgp-route-refresh", "bgp-rpki", "bgp-rs", "bgp-softver"},
+	"network/instance/*/bgp":                {"bgp", "bgp-filter-community", "bgp-filter-irr", "bgp-gr", "bgp-hostname", "bgp-llnh", "bgp-rib", "bgp-role", "bgp-route-refresh", "bgp-rpki", "bgp-rs", "bgp-softver"},
 	"network/instance/*/bgp/pre-policy-rib": {"bgp-adj-rib-in"},
 	"network/instance/*/isis":               {"isis"},
 	"network/instance/*/ospf":               {"ospf"},

@@ -201,7 +201,7 @@ func TestGatedTableDerivesAddedNodes(t *testing.T) {
 	// Verify derivation against the real committed checkout too: a known
 	// cross-gate augment (vrrp on always-on interface) is derived, while a
 	// same-tag BGP augment (graceful-restart) is not.
-	committed, err := DeriveAddedNodes(repositoryRoot(t))
+	committed, err := deriveAddedNodes(repositoryRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -164,7 +164,7 @@ func TestNewGateWithoutRegenerationIsStale(t *testing.T) {
 		t.Errorf("%s tags = %v, want ze_testgate among them", ungated.Name, rows[got].Tags)
 	}
 
-	added, err := DeriveAddedNodes(root)
+	added, err := deriveAddedNodes(root)
 	if err != nil {
 		t.Fatal(err)
 	}

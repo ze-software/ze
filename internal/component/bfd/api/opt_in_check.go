@@ -2,7 +2,7 @@
 // Related: profile_check.go -- the same commit seam shape, for a named profile
 //
 // Commit-time opt-in check. A BGP peer (`connection bfd`), a static next-hop
-// (`bfd-profile`) and an OSPF interface (`bfd { enabled true }`) opt into BFD.
+// (`next hop <addr> bfd`) and an OSPF interface (`bfd { ... }`) opt into BFD.
 // A candidate config that holds such an opt-in while the bfd section is absent
 // or sets `enabled false` cannot give that client a session, so it is refused
 // at commit, naming every client still opting in. BFD therefore cannot be

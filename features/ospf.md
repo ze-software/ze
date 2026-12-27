@@ -16,7 +16,7 @@
 | Interop | bgp/ospf-p2p-frr, bgp/ospf-broadcast-frr, bgp/ospf-stub-nssa-frr, bgp/ospf-gr-frr, bgp/ospf-sr-frr, bgp/ospf-virtual-link-frr, bgp/ospfv3-frr, bgp/ospfv3-stub-frr, bgp/ni-ospf-frr |
 | RFCs | rfc2328, rfc5340, rfc3101, rfc3630, rfc5187, rfc5250, rfc5709, rfc5838, rfc7684, rfc7770 |
 | Docs | docs/guide/ospf.md |
-| Doc review | 2026-12-25: compared docs/guide/ospf.md against `ospfRuntime` (`internal/plugins/ospf/vrf_runtime.go`), `parseInstanceOSPFSection` / `refuseInstanceDefaultOnlyFeatures` (`internal/plugins/ospf/instance_config.go`), `applyNSSADefaults`, and `v6OriginateNSSADefault`. `ni-ospf.ci`, `ni-bfd-clients.ci`, and `ni-ospf-frr` prove dual-stack named-instance OSPF and BFD client isolation on a Linux kernel. |
+| Doc review | 2026-12-27: verified `docs/guide/ospf.md` against BFD-owned `ze-bfd-ospf-conf.yang` (`bfd { profile <name>; }`), LDP-owned `ze-ldp-ospf-conf.yang` (`ldp-sync`), `parseInterfaceBFD` / `checkBFDOptInsWithPath` (`internal/plugins/ospf/`), and `ospfRuntime` named-instance isolation. |
 | Defect review | 2026-10-07: spec-ospf-rfc3101-nssa-defaults (closed 2026-10-08) and spec-ospf-accept-lifetime-receive-window (closed 2026-10-08); journal declared-format-contradicts-payload row taken as open |
 
 ## Description

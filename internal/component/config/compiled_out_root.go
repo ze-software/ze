@@ -33,16 +33,16 @@ func KeywordHint(parent []string, name string, block ChildProvider) string {
 	if hint := RetiredKeywordHint(name); hint != "" {
 		return hint
 	}
-	var path strings.Builder
+	var pathBuf strings.Builder
 	for _, keyword := range parent {
-		path.WriteString(keyword)
-		path.WriteByte('/')
+		pathBuf.WriteString(keyword)
+		pathBuf.WriteByte('/')
 	}
-	path.WriteString(name)
-	pathStr := path.String()
-	requirements, gated := registry.GatedConfigRootRequirements(pathStr)
+	pathBuf.WriteString(name)
+	schemaPath := pathBuf.String()
+	requirements, gated := registry.GatedConfigRootRequirements(schemaPath)
 	if !gated {
-		requirements, gated = registry.GatedAddedNodeRequirements(pathStr)
+		requirements, gated = registry.GatedAddedNodeRequirements(schemaPath)
 	}
 	if !gated {
 		return UnknownKeywordHint(name, block)

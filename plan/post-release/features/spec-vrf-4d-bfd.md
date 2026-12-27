@@ -8,7 +8,7 @@
 | Subsystem | bfd-vrrp |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`). This is child 4d of Phase 4: BGP (4e-2) and OSPF (4f) in an instance need the BFD sessions that it builds. |
 | RFC gaps | RFC5880-6.8.1-13 |
-| Depends | spec-vrf-4a-instance-base-and-static, spec-yang-feature-opt-in-missing-build-refusal.md |
+| Depends | spec-vrf-4a-instance-base-and-static, `spec-yang-feature-opt-in-missing-build-refusal` (closed 2026-12-27) |
 | Phase | 4d |
 | Handoff | - |
 | Updated | 2026-12-24 |
@@ -27,7 +27,7 @@ A network instance is a VRF. Today BFD can run a session in an instance only whe
 
 A session that lives through such a gap needs two things that Ze does not have. It must forget the last sequence number of a silent peer (RFC5880-6.8.1-13, a known gap), or an authenticated session stays Down for ever. And BFD must learn that a device was deleted, not only that one was made. Both are part of this child.
 
-**Order of the work.** `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md` gives static routes the form `bfd { profile <name>; }` in place of `bfd-profile <name>`, by the decision of 2026-11-24. It owns that conversion in some 25 files, and it is release work, so it lands before this post-release child. This spec shows the new form. Only Phase 5 waits for it.
+**Order of the work.** `spec-yang-feature-opt-in-missing-build-refusal` (closed 2026-12-27) gives static routes the form `bfd { profile <name>; }` in place of `bfd-profile <name>`, by the decision of 2026-11-24. It owned that conversion across the repository as release work and has now landed ahead of this post-release child. This spec shows the new form.
 
 ## Required Reading
 
@@ -122,7 +122,7 @@ All of these files are equal to HEAD: `git status` shows no edit of another sess
 | The replay window | `internal/component/bfd/auth/meticulous.go`, `SeqState`; `internal/component/bfd/session/timers.go`, `CheckDetection` | The window opens above the last number of the peer, and never closes again | Extends: the tick that already watches the silence of a peer also ends the window |
 | Sharing of a session | `internal/component/bfd/engine/shared_session.go`, `sharesSession` | One session for one remote system, in one loop | Does not change. The key holds the instance |
 | The commit check of a profile | `internal/component/bfd/api`, `CheckProfile`, `CheckOptIns`; `internal/plugins/static/register.go`, `checkBFDProfiles` | Refuses a client whose profile does not exist, or whose BFD is disabled. The message names the prefix and the next hop, and not the instance | Extends: the message names the instance of the route |
-| The block `bfd` on a next hop | `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md`, its Phase for OSPF and static | Declares `bfd { profile <name>; }` on the static next hop, from a module of BFD | Extends: the declaration also covers the route list of an instance, which is another path of the tree |
+| The block `bfd` on a next hop | `internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang` (`grouping static-bfd-config`, landed by `spec-yang-feature-opt-in-missing-build-refusal`) | Declares `bfd { profile <name>; }` on all three static next-hop paths (`static/table`, `routing/table/*/static`, `network/instance/*/static`), from a module of BFD | Extends: the declaration already covers the route list of an instance; Phase 5 lifts `refuseInstanceBFD` and threads the instance into `setupBFDLocked` |
 | The check of an interface outside its instance | `internal/component/bfd/register_interface_use.go`; `internal/plugins/static/register_interface_use.go` | Refuses a session, or a next hop, on an interface of another instance | Does not change, except for the word |
 | The refusal of an unknown word | the configuration parser | Names the word and lists the ones the block accepts | Used as it is for the old word |
 | The report under `doctor-bfd-instance-loop` | `internal/component/bfd/problems.go` | One warning for each instance and hop mode | Extends: it also counts sessions of clients, because they wait in the same way |
@@ -417,7 +417,7 @@ No BFD packet changes. Three formats that Ze writes or reads change their word: 
 |----------|--------|
 | What breaks if this is wrong? | A BFD session that stays Down takes routes away. A session that is wrongly Up keeps a dead route. The configuration of an operator who uses `vrf` today is refused, on purpose |
 | How is it reverted? | One commit for each phase can be reverted. After Phase 2 a configuration with the new word needs the old word back |
-| Who else touches this path? | 4e-2 and 4f use the mechanism. `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md` converts the BFD setting of static routes before Phase 5. `plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` owns the reload that wants another interface or another address family for a running loop. Another session edits the OSPF client of BFD now |
+| Who else touches this path? | 4e-2 and 4f use the mechanism. `spec-yang-feature-opt-in-missing-build-refusal` (closed 2026-12-27) converted the BFD setting of static routes ahead of Phase 5. `plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` owns the reload that wants another interface or another address family for a running loop. Another session edits the OSPF client of BFD now |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -741,7 +741,7 @@ Each phase is one commit, and Ze works after each of them.
 4. **Phase: the loop keeps its sessions** -- the look at a deletion, the transport with replaceable sockets, the loop with no socket, the end of the kept requests, the end of an empty loop, one allocator of discriminators (AC-7 to AC-10, AC-12, AC-15, AC-18, AC-20, AC-21)
    - Tests: `TestFollowerLearnsOfADeletedDevice`, `TestOnlyARegisteredLinkStartsALook`, `TestInstanceLoopKeepsItsClients`, `TestAuthenticatedSessionOutlivesItsDevice`, `TestClientGetsSessionWithoutDevice`, `TestLoopWithoutSocketIsQuiet`, `TestSocketReplacementWhileSending`, `TestFailedReplacementIsTriedAgain`, `TestLastSessionEndsInstanceLoop`, `TestDiscriminatorsAreUniqueOverLoops`, `TestOwnProcessFollowsTheDevice`, `ni-bfd-session`, `ni-bfd-auth-device`, `bfd-network-instance-auth-bird`
    - Verify: the interop scenarios of BFD that exist are green. `ze-test-judge` judged each changed expectation
-5. **Phase: the static next hop** -- the block `bfd` in the route list of an instance, the instance in the request, the end of D-1, the rename, the messages, the new code, the public pages (AC-6, AC-11, AC-13, AC-14, AC-16, AC-17). It waits for `plan/release/fixes/spec-yang-feature-opt-in-missing-build-refusal.md`
+5. **Phase: the static next hop** -- the block `bfd` in the route list of an instance, the instance in the request, the end of D-1, the rename, the messages, the new code, the public pages (AC-6, AC-11, AC-13, AC-14, AC-16, AC-17). Its prerequisite `spec-yang-feature-opt-in-missing-build-refusal` closed 2026-12-27
    - Tests: the red tests of Phase 1, `TestInstanceRenameMovesBFDSession`, `TestInstanceProfileRefusalNamesInstance`, `TestRefusedBFDSessionIsReported`, `ni-static-refused`, `ni-bfd-rename`, `bfd-network-instance-frr`
    - Verify: `ni-bfd-clients` is green on Linux
 6. **Phase: an interface of the default instance that is made again** -- only with C-2 (a) (AC-19)

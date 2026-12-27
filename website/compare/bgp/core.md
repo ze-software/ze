@@ -27,7 +27,7 @@ Ze accepts asplain, asdot and asdot+ input. `bgp as-notation` chooses the output
 [Ze waits][ze-bfd] for BFD Up or AdminDown before proceeding. If a peer omits
 the capability, BGP can establish normally. [FRR 10.7.1][frr-bfd] documents
 a local strict setting. We did not establish negotiation of the draft capability in FRR.
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf strict -->
+<!-- source: internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang -- leaf strict -->
 <!-- source: https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/fsm.go#L1279-L1299 -- OPEN capabilities -->
 <!-- source: internal/core/bgp/asn/asn.go -- Parse, Text, the three RFC 5396 notations -->
 <!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- bfdStrictHolds, applyBFDStrictNegotiation -->
