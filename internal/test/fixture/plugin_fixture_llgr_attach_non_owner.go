@@ -21,8 +21,8 @@ const llgrAttachNonOwnerField = "attach-no-export"
 
 // llgrAttachNonOwner registers an export filter that sets a treatment another
 // plugin owns, and keeps the daemon up until the filter has answered for the
-// route and the control peer was sent it. The .ci file asserts what the daemon
-// logs and what each peer receives.
+// route and the peer that names it was sent the route. The .ci file asserts
+// what the daemon logs and what that peer receives.
 func llgrAttachNonOwner(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("llgr-attach-no-export-non-owner takes no arguments")
@@ -32,7 +32,7 @@ func llgrAttachNonOwner(ctx context.Context, args []string) error {
 		Direction: sdk.FilterExport,
 		Reads:     []string{columnPrefix},
 		Sets:      []string{llgrAttachNonOwnerField},
-		OnError:   sdk.OnErrorReject,
+		OnError:   sdk.OnErrorAccept,
 	}}}
 	var answered atomic.Bool
 	setup := func(plugin *sdk.Plugin) error {
@@ -48,7 +48,7 @@ func llgrAttachNonOwner(ctx context.Context, args []string) error {
 		if !Poll(ctx, 60, 250*time.Millisecond, answered.Load) {
 			return fmt.Errorf("the export filter was never asked about the route")
 		}
-		return llgrStalePreservedWait(ctx, p, "dest-control", 1)
+		return llgrStalePreservedWait(ctx, p, "dest-refused", 1)
 	}
 	return observeConfigured(ctx, "attach-probe", &registration, setup, scenario)
 }

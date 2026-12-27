@@ -6,9 +6,10 @@
 # PREVENTS: a third-party export filter forcing NO_EXPORT past a neighbor's
 #   `community { send }` setting.
 #
-# dest-refused names the filter attach-probe:set-attach, which sets attach-no-export.
-# The set is refused, and the filter's on-error reject drops the route there.
-# dest-control names no filter and is sent the same route.
+# dest-refused is internal, has `community { send none; }` and names the filter
+# attach-probe:set-attach, which sets attach-no-export. The set is refused and the
+# filter's on-error accept passes the route on, so it arrives with no COMMUNITIES.
+# Accepted, the set would put NO_EXPORT on it.
 
 # Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
 option=needs-linux
@@ -24,27 +25,19 @@ action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F020000001440010
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_SOURCE
 
-# dest-refused (AS 65002): End-of-RIB, never the route.
+# dest-refused (AS 65000): the route with LOCAL_PREF 100 and no COMMUNITIES.
+# Attributes 27 = 0x1B, total 54 = 0x36.
 stdin=dest-refused:terminator=EOF_DEST_REFUSED
 option=tcp_connections:value=1
 option=timeout:value=30s
 option=linger:value=true
 option=open:value=router-id:id=192.0.2.2
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
-reject=bgp:conn=1:pattern=180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040101010140050400000064180A0000
+reject=bgp:conn=1:pattern=FFFFFF01
 EOF_DEST_REFUSED
 
-# dest-control (AS 65003): the route, NEXT_HOP Ze's own address, 127.0.0.13.
-stdin=dest-control:terminator=EOF_DEST_CONTROL
-option=tcp_connections:value=1
-option=timeout:value=30s
-option=linger:value=true
-option=open:value=router-id:id=192.0.2.3
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F00000D180A0000
-EOF_DEST_CONTROL
-
 # Native fixture: plugin/llgr-attach-no-export-non-owner. It serves the filter,
-# waits until it was asked and dest-control was sent the route, then stops the daemon.
+# waits until it was asked and dest-refused was sent the route, then stops the daemon.
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
@@ -93,21 +86,13 @@ bgp {
 	peer dest-refused {
 		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.12; accept false; } }
 		session {
-			asn { local 65000; remote 65002; }
+			asn { local 65000; remote 65000; }
 			router-id 1.2.3.4
+			community { send none; }
 			family { ipv4/unicast { prefix { maximum 10000; } } }
 		}
 		filter {
 			export { filters [ attach-probe:set-attach ]; final accept; }
-		}
-	}
-
-	peer dest-control {
-		connection { remote { ip 127.0.0.3; } local { ip 127.0.0.13; accept false; } }
-		session {
-			asn { local 65000; remote 65003; }
-			router-id 1.2.3.4
-			family { ipv4/unicast { prefix { maximum 10000; } } }
 		}
 	}
 }
@@ -115,8 +100,7 @@ EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
 cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=dest-refused
-cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=dest-control
-cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=30s
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=30s
 expect=exit:code=0
 expect=stderr:contains=sets attach-no-export, which only a filter of bgp-gr may set at this attachment
 reject=stderr:pattern=panic recovered
