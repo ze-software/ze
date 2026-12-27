@@ -465,8 +465,8 @@ func realVPPCloseRemovesWhatItInstalled(t *testing.T, reader api.Channel, ifaceN
 	if realVPPHoldsSPD(t, reader, spdID) {
 		t.Errorf("VPP still holds SPD %d after Close, bound to interface %q and enforcing entries that name a deleted SA", spdID, ifaceName)
 	}
-	if bindings := realVPPSPDIfaceBindings(t, reader, spdID); len(bindings) != 0 {
-		t.Errorf("VPP still binds SPD %d to sw_if_indexes %v after Close", spdID, bindings)
+	if bindings := realVPPSPDIfaceBindings(t, reader); len(bindings) != 0 {
+		t.Errorf("VPP still binds SPD interfaces %+v after Close", bindings)
 	}
 	fmt.Printf("%s close-removed-spi=%#x\n", realVPPReportPrefix, realVPPClosedSPI)
 	fmt.Printf("%s close-removed-spd-id=%d\n", realVPPReportPrefix, spdID)
@@ -567,10 +567,14 @@ func realVPPHoldsSPD(t *testing.T, ch api.Channel, spdID uint32) bool {
 	}
 }
 
-func realVPPSPDIfaceBindings(t *testing.T, ch api.Channel, spdID uint32) []uint32 {
+// realVPPSPDIfaceBindings reads VPP's ipsec_spd_interface_dump. Note that VPP
+// v26.06 returns each binding's 0-based pool index (spd_index), not its
+// user-assigned spd_id, so callers check realVPPHoldsSPD alongside the bound
+// sw_if_index set.
+func realVPPSPDIfaceBindings(t *testing.T, ch api.Channel) []ipsec.IpsecSpdInterfaceDetails {
 	t.Helper()
 	req := ch.SendMultiRequest(&ipsec.IpsecSpdInterfaceDump{})
-	var bound []uint32
+	var bound []ipsec.IpsecSpdInterfaceDetails
 	for {
 		details := &ipsec.IpsecSpdInterfaceDetails{}
 		stop, err := req.ReceiveReply(details)
@@ -578,21 +582,26 @@ func realVPPSPDIfaceBindings(t *testing.T, ch api.Channel, spdID uint32) []uint3
 			t.Fatalf("ipsec spd interface dump: %v", err)
 		}
 		if stop {
-			slices.Sort(bound)
 			return bound
 		}
-		if details.SpdIndex == spdID {
-			bound = append(bound, uint32(details.SwIfIndex))
-		}
+		bound = append(bound, *details)
 	}
 }
 
 func realVPPAssertSPDBoundOnly(t *testing.T, ch api.Channel, spdID, wantSwIfIndex uint32) {
 	t.Helper()
-	got := realVPPSPDIfaceBindings(t, ch, spdID)
+	if !realVPPHoldsSPD(t, ch, spdID) {
+		t.Fatalf("VPP IpsecSpdsDump does not hold SPD %d", spdID)
+	}
+	bindings := realVPPSPDIfaceBindings(t, ch)
+	got := make([]uint32, 0, len(bindings))
+	for _, b := range bindings {
+		got = append(got, uint32(b.SwIfIndex))
+	}
+	slices.Sort(got)
 	want := []uint32{wantSwIfIndex}
 	if !slices.Equal(got, want) {
-		t.Fatalf("VPP IpsecSpdInterfaceDump for SPD %d = %v, want %v", spdID, got, want)
+		t.Fatalf("VPP IpsecSpdInterfaceDump bound sw_if_indexes for SPD %d = %v (details=%+v), want %v", spdID, got, bindings, want)
 	}
 }
 

@@ -677,24 +677,30 @@ func TestVPPInstallSASameSPIDifferentPeers(t *testing.T) {
 	}
 	bindTestWAN(t, b, ch)
 
-	// Each peer's policy names ITS OWN SA.
+	// Each peer's policy names ITS OWN SA (distinct inner destinations so outbound
+	// C-3 (a) upsert does not supersede the first peer's selector).
 	for _, tt := range []struct {
-		name string
-		dst  net.IP
-		want uint32
+		name     string
+		dst      net.IP
+		innerDst *net.IPNet
+		want     uint32
 	}{
-		{"first peer", first.Dst, firstID},
-		{"second peer", second.Dst, secondID},
+		{"first peer", first.Dst, &net.IPNet{IP: net.IPv4(198, 51, 100, 0).To4(), Mask: net.CIDRMask(24, 32)}, firstID},
+		{"second peer", second.Dst, &net.IPNet{IP: net.IPv4(203, 0, 113, 0).To4(), Mask: net.CIDRMask(24, 32)}, secondID},
 	} {
 		ch.sent = nil
 		p := testSPParams()
 		p.TunnelDst = tt.dst
+		p.Dst = tt.innerDst
 		if err := b.InstallPolicy(p); err != nil {
 			t.Fatalf("%s: InstallPolicy: %v", tt.name, err)
 		}
 		if got := sentSPD(t, ch).Entry.SaID; got != tt.want {
 			t.Errorf("%s: SaID = %d, want %d", tt.name, got, tt.want)
 		}
+	}
+	if len(b.spdEntries) != 2 {
+		t.Errorf("recorded entries = %d, want 2 (both peers' policies coexist)", len(b.spdEntries))
 	}
 }
 
