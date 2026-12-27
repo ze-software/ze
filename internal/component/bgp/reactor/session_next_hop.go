@@ -65,10 +65,10 @@ type nextHopLog struct {
 
 func newReceiveNextHopScope(addresses []netip.Prefix, conn net.Conn, settings *PeerSettings) *receiveNextHopScope {
 	local, remote := settings.LocalAddress, settings.Address
-	if addr, ok := conn.LocalAddr().(*net.TCPAddr); ok {
+	if addr, ok := unwrapTCPAddr(conn.LocalAddr()); ok {
 		local = addr.AddrPort().Addr().Unmap()
 	}
-	if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+	if addr, ok := unwrapTCPAddr(conn.RemoteAddr()); ok {
 		remote = addr.AddrPort().Addr().Unmap()
 	}
 	// RFC 4271 Section 6.3 applies the common-subnet condition only "where the

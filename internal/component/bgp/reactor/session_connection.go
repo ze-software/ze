@@ -168,7 +168,7 @@ func (s *Session) tuneTCPConnection(tcp *net.TCPConn) error {
 func tuneTCPConnectionForSettings(tcp *net.TCPConn, settings *PeerSettings) error {
 	_ = tcp.SetNoDelay(true)
 
-	addr, ok := tcp.RemoteAddr().(*net.TCPAddr)
+	addr, ok := unwrapTCPAddr(tcp.RemoteAddr())
 	if !ok {
 		return nil
 	}
@@ -248,7 +248,7 @@ func (s *Session) installConnection(conn net.Conn, dial bool) error {
 	//   expiry risk under network congestion.
 	// - IP_MINTTL/IPV6_MINHOPCOUNT: RFC 5082 GTSM receive-side filtering
 	//   drops packets below the configured minimum TTL or Hop Limit.
-	if tcp, ok := conn.(*net.TCPConn); ok {
+	if tcp, ok := unwrapTCPConn(conn); ok {
 		if err := s.tuneTCPConnection(tcp); err != nil {
 			return err
 		}
@@ -305,6 +305,11 @@ func (s *Session) installConnection(conn net.Conn, dial bool) error {
 		s.mu.Unlock()
 		s.writeMu.Unlock()
 		return ErrSessionTearingDown
+	}
+	if s.conn != nil {
+		s.mu.Unlock()
+		s.writeMu.Unlock()
+		return ErrAlreadyConnected
 	}
 	s.conn = conn
 	s.transport.Store(connectedTransport(conn))
@@ -960,7 +965,7 @@ func (s *Session) closeFlushed(conn net.Conn) {
 	// sends RST when unread data is in the receive buffer, which can cause the
 	// remote kernel to discard our outbound data before the application reads
 	// it.
-	if tcp, ok := conn.(*net.TCPConn); ok {
+	if tcp, ok := unwrapTCPConn(conn); ok {
 		if cwErr := tcp.CloseWrite(); cwErr == nil {
 			// FIN sent. Drain unread data so Close sends FIN instead of RST.
 			// A refused read deadline ends the drain at once.
@@ -1226,13 +1231,13 @@ func connectedLocalAddress(session *Session) netip.Addr {
 
 func connectedTransport(conn net.Conn) *sessionTransport {
 	endpoints := &sessionTransport{}
-	if addr, ok := conn.LocalAddr().(*net.TCPAddr); ok {
+	if addr, ok := unwrapTCPAddr(conn.LocalAddr()); ok {
 		local := addr.AddrPort()
 		endpoints.local = local.Addr().Unmap()
 		endpoints.localString = endpoints.local.String()
 		endpoints.localPort = local.Port()
 	}
-	if addr, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+	if addr, ok := unwrapTCPAddr(conn.RemoteAddr()); ok {
 		endpoints.remotePort = addr.AddrPort().Port()
 	}
 	return endpoints

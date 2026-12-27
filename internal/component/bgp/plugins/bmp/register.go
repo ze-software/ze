@@ -55,6 +55,7 @@ const bmpPluginName = "bgp-bmp"
 
 func init() {
 	command.RegisterProtocolProvider(bmpRIBProvider())
+	command.RegisterInstanceCommand(cmdBMPRIBProviderQuery)
 	registerBMPProviderAnswer()
 
 	if err := config.RegisterServiceBlock(configPathReceiver, "bmp-collector"); err != nil {

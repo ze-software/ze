@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -683,7 +682,7 @@ func (r *Reactor) dynamicPeerAcceptsPort(settings *PeerSettings, port uint16) bo
 	if r.listener == nil {
 		return r.peerListenPort(settings) == int(port)
 	}
-	bound, ok := r.listener.Addr().(*net.TCPAddr)
+	bound, ok := unwrapTCPAddr(r.listener.Addr())
 	if !ok {
 		return false
 	}

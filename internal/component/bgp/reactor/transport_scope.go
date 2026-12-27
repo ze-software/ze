@@ -352,7 +352,7 @@ func newListenerBinding(addr netip.Addr, port int, listener *Listener) listenerB
 	if listener == nil {
 		return binding
 	}
-	bound, ok := listener.Addr().(*net.TCPAddr)
+	bound, ok := unwrapTCPAddr(listener.Addr())
 	if !ok {
 		return binding
 	}

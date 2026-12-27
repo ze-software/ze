@@ -38,6 +38,22 @@ func (b *barrierReactor) SignalPeerUpBarrier(peerAddr string) {
 	b.record("ack:" + peerAddr)
 }
 
+func (b *barrierReactor) SetPeerUpBarrierInInstance(instance, peerAddr string, expected int) {
+	if instance == "" {
+		b.SetPeerUpBarrier(peerAddr, expected)
+		return
+	}
+	b.record("arm-inst:" + instance + ":" + peerAddr + ":" + itoa(expected))
+}
+
+func (b *barrierReactor) SignalPeerUpBarrierInInstance(instance, peerAddr string) {
+	if instance == "" {
+		b.SignalPeerUpBarrier(peerAddr)
+		return
+	}
+	b.record("ack-inst:" + instance + ":" + peerAddr)
+}
+
 func (b *barrierReactor) record(step string) {
 	b.mu.Lock()
 	b.steps = append(b.steps, step)
@@ -370,4 +386,33 @@ func TestPeerUpBarrierUsesCompiledRegistrationIdentity(t *testing.T) {
 		"only the aliased compiled bgp-rs must acknowledge the barrier")
 	require.Less(t, indexOf(steps, "deliver:"+rsAlias), indexOf(steps, "ack:10.0.0.1"),
 		"the barrier acknowledgement must follow delivery to the aliased compiled bgp-rs")
+}
+
+// VALIDATES: peer-up barrier registration and acknowledgement for a named-VRF
+// peer route through SetPeerUpBarrierInInstance and SignalPeerUpBarrierInInstance
+// with the peer's NetworkInstance rather than defaulting to the main instance.
+// PREVENTS: doctor-bgp-readiness-uncredited warnings and missed End-of-RIB
+// barriers on named-VRF BGP peers.
+func TestPeerUpBarrierRoutesNamedInstanceToInstanceReactor(t *testing.T) {
+	srv, rec := newBarrierTestServer(t)
+
+	proc, conn := newConfiguredProcWithConn(t, plugin.PluginConfig{
+		Name:           "bgp-rs",
+		CompiledPlugin: "bgp-rs",
+		Internal:       true,
+	})
+	subscribeState(srv, proc)
+	go recordingResponder(t.Context(), conn, rec, "bgp-rs")
+
+	peer := testPeerInfo()
+	peer.NetworkInstance = "red"
+	attachForDelivery(t, srv, peer, "bgp-rs")
+
+	onPeerStateChange(srv, peer, pluginrpc.SessionStateUp, "")
+
+	steps := rec.recorded()
+	require.Contains(t, steps, "arm-inst:red:10.0.0.1:1")
+	require.Contains(t, steps, "ack-inst:red:10.0.0.1")
+	require.NotContains(t, steps, "arm:10.0.0.1:1")
+	require.NotContains(t, steps, "ack:10.0.0.1")
 }

@@ -2,12 +2,15 @@ package vrfnet
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // VALIDATES: spec-vrf-3-linux-instances AC-16 -- with no device, Listen and Dial open
@@ -102,5 +105,29 @@ func TestDialRefusesHostName(t *testing.T) {
 		if !strings.Contains(err.Error(), "network.LookupHost") {
 			t.Errorf("Dial(%q, %q) error %q does not direct caller to network.LookupHost", tc.network, tc.address, err)
 		}
+	}
+}
+
+// VALIDATES: TagAddrInstance preserves the underlying net.Addr via Unwrap so
+// transport consumers inspecting *net.TCPAddr recover the exact endpoint
+// (including IPv6 zone) on wrapped VRF connections.
+// PREVENTS: BGP next-hop self failing with ErrNextHopSelfNoLocal on accepted
+// VRF connections whose LocalAddr is tagged by vrffollow.
+func TestTagAddrInstanceUnwrapsToUnderlyingAddr(t *testing.T) {
+	scope, err := networkinstance.NamedScope("red")
+	if err != nil {
+		t.Fatalf("NamedScope: %v", err)
+	}
+	raw := &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 179}
+	tagged := TagAddrInstance(raw, scope)
+	if got := AddrNetworkInstance(tagged); got != "red" {
+		t.Fatalf("AddrNetworkInstance = %q, want red", got)
+	}
+	unwrapper, ok := tagged.(interface{ Unwrap() net.Addr })
+	if !ok {
+		t.Fatalf("tagged addr %T does not implement Unwrap() net.Addr", tagged)
+	}
+	if unwrapper.Unwrap() != raw {
+		t.Fatalf("Unwrap() = %v, want %v", unwrapper.Unwrap(), raw)
 	}
 }

@@ -35,6 +35,7 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -887,4 +888,84 @@ func TestReactorAPIAdapterInstanceIsolation(t *testing.T) {
 	assert.Empty(t, introspector.PeersInInstance("red"))
 	assert.Len(t, introspector.PeersInInstance(""), 1)
 	assert.Len(t, introspector.PeersInInstance("blue"), 1)
+}
+
+// VALIDATES: accepted VRF connections wrapped by vrfnet.WrapConnInstance expose
+// their underlying *net.TCPAddr and *net.TCPConn to connectedTransport,
+// inboundSource, and TCP socket tuning so next-hop self and GTSM work on
+// passive VRF peers.
+// PREVENTS: ErrNextHopSelfNoLocal and skipped TCP/GTSM tuning on accepted
+// named-VRF connections returned by vrffollow.Listener.
+func TestWrappedVRFConnResolvesTransportAndTCPConn(t *testing.T) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+
+	acceptedCh := make(chan net.Conn, 1)
+	go func() {
+		c, acceptErr := ln.Accept()
+		if acceptErr == nil {
+			acceptedCh <- c
+		}
+	}()
+
+	var dialer net.Dialer
+	client, err := dialer.DialContext(t.Context(), "tcp4", ln.Addr().String())
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	rawServer := <-acceptedCh
+	defer func() { _ = rawServer.Close() }()
+
+	scope, err := networkinstance.NamedScope("red")
+	require.NoError(t, err)
+	wrapped := vrfnet.WrapConnInstance(rawServer, scope)
+
+	tcp, ok := unwrapTCPConn(wrapped)
+	require.True(t, ok, "unwrapTCPConn must recover *net.TCPConn from vrfnet-wrapped conn")
+	assert.Equal(t, rawServer, tcp)
+
+	transport := connectedTransport(wrapped)
+	assert.Equal(t, netip.MustParseAddr("127.0.0.1"), transport.local)
+	assert.NotZero(t, transport.localPort)
+	assert.NotZero(t, transport.remotePort)
+	assert.Equal(t, netip.MustParseAddr("127.0.0.1"), inboundSource(wrapped))
+}
+
+// VALIDATES: installConnection refuses to overwrite an already-installed
+// Session.conn with ErrAlreadyConnected when an outbound Connect races with an
+// inbound Accept on the same Session.
+// PREVENTS: simultaneous-open races overwriting s.conn, leaking the accepted
+// socket open, and leaving the peer stuck in OpenSent until hold-time expiry.
+func TestInstallConnectionRefusesOverwriteWhenAlreadyConnected(t *testing.T) {
+	settings := &PeerSettings{
+		Address:  netip.MustParseAddr("192.0.2.2"),
+		Port:     DefaultBGPPort,
+		PeerAS:   65001,
+		LocalAS:  65000,
+		RouterID: 0x0a000001,
+	}
+	s := NewSession(settings)
+	require.NoError(t, s.Start())
+
+	firstA, firstB := net.Pipe()
+	defer func() { _ = firstA.Close(); _ = firstB.Close() }()
+	secondA, secondB := net.Pipe()
+	defer func() { _ = secondA.Close(); _ = secondB.Close() }()
+
+	// Drain the OPEN written by Accept so installConnection completes cleanly.
+	drainDone := make(chan struct{})
+	go func() {
+		defer close(drainDone)
+		buf := make([]byte, 512)
+		_, _ = firstB.Read(buf)
+	}()
+
+	require.NoError(t, s.Accept(firstA))
+	<-drainDone
+
+	err := s.installConnection(secondA, true)
+	assert.ErrorIs(t, err, ErrAlreadyConnected)
+	assert.Equal(t, firstA, s.Conn(), "existing winning connection must not be overwritten")
 }

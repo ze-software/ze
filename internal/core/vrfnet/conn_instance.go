@@ -26,6 +26,10 @@ type scopedAddr struct {
 
 func (a scopedAddr) NetworkInstance() string { return a.instance }
 
+// Unwrap returns the underlying net.Addr for callers that inspect concrete
+// transport address types such as *net.TCPAddr.
+func (a scopedAddr) Unwrap() net.Addr { return a.Addr }
+
 type scopedConn struct {
 	net.Conn
 	localAddr net.Addr

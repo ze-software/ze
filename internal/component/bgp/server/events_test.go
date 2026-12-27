@@ -128,11 +128,18 @@ func attachForDelivery(t *testing.T, srv *pluginserver.Server, peer *plugin.Peer
 	if peer.Name == "" {
 		peerPath = "/bgp/ip/" + peer.AddrStr()
 	}
+	secondary := "/bgp/ip/" + peer.AddrStr()
+	if peer.NetworkInstance != "" {
+		prefix := "/network/instance/" + peer.NetworkInstance
+		peerPath = prefix + peerPath
+		secondary = prefix + secondary
+	}
 	if err := srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []busgraph.DeliveryPeer{{
-		Addr:           peer.AddrStr(),
-		Name:           peer.Name,
-		Path:           peerPath,
-		SecondaryPaths: []string{"/bgp/ip/" + peer.AddrStr()},
+		NetworkInstance: peer.NetworkInstance,
+		Addr:            peer.AddrStr(),
+		Name:            peer.Name,
+		Path:            peerPath,
+		SecondaryPaths:  []string{secondary},
 	}}, endpoints); err != nil {
 		t.Fatalf("update delivery graph: %v", err)
 	}

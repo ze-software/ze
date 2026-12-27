@@ -16,7 +16,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net"
 	"net/netip"
 	"slices"
 	"sync"
@@ -1196,12 +1195,12 @@ func (p *Peer) tCPPorts() (localPort, remotePort uint16) {
 		return 0, 0
 	}
 	if addr := conn.LocalAddr(); addr != nil {
-		if la, ok := addr.(*net.TCPAddr); ok {
+		if la, ok := unwrapTCPAddr(addr); ok {
 			localPort = uint16(la.Port)
 		}
 	}
 	if addr := conn.RemoteAddr(); addr != nil {
-		if ra, ok := addr.(*net.TCPAddr); ok {
+		if ra, ok := unwrapTCPAddr(addr); ok {
 			remotePort = uint16(ra.Port)
 		}
 	}

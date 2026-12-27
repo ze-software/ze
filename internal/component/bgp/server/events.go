@@ -1238,7 +1238,7 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 				}
 			}
 		}
-		reactor.SetPeerUpBarrier(peerAddr, barrier)
+		setPeerUpBarrierInInstance(reactor, peer.NetworkInstance, peerAddr, barrier)
 	}
 
 	// Pre-format once per distinct encoding (text consumers only).
@@ -1341,7 +1341,7 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			if peer.PeerUpReceipt != nil {
 				peer.PeerUpReceipt.AcknowledgePeerUp(proc.Name())
 			}
-			reactor.SignalPeerUpBarrier(peerAddr)
+			signalPeerUpBarrierInInstance(reactor, peer.NetworkInstance, peerAddr)
 			acknowledged++
 		}
 	}
@@ -1357,8 +1357,24 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 		}
 		logger().Warn("end-of-rib will not imply every plugin registered this peer", "code", CodeDoctorBGPPluginsNotReady, "fix", PluginEventsUndeliveredFix,
 			"peer", peerAddr, "acknowledged", acknowledged, "expected", barrier)
-		reactor.SetPeerUpBarrier(peerAddr, acknowledged)
+		setPeerUpBarrierInInstance(reactor, peer.NetworkInstance, peerAddr, acknowledged)
 	}
+}
+
+func setPeerUpBarrierInInstance(reactor plugin.ReactorLifecycle, instance, peerAddr string, expected int) {
+	if ir, ok := reactor.(plugin.ReactorInstanceStartupCoordinator); ok {
+		ir.SetPeerUpBarrierInInstance(instance, peerAddr, expected)
+		return
+	}
+	reactor.SetPeerUpBarrier(peerAddr, expected)
+}
+
+func signalPeerUpBarrierInInstance(reactor plugin.ReactorLifecycle, instance, peerAddr string) {
+	if ir, ok := reactor.(plugin.ReactorInstanceStartupCoordinator); ok {
+		ir.SignalPeerUpBarrierInInstance(instance, peerAddr)
+		return
+	}
+	reactor.SignalPeerUpBarrier(peerAddr)
 }
 
 // endFailedStateRecipient stops a plugin generation whose peer-state delivery

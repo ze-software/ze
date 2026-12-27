@@ -58,7 +58,7 @@ func (r *Reactor) handleConnectionWithContext(conn net.Conn, listenerAddr netip.
 // inboundSource returns the address the neighbor connected from, or the zero
 // Addr for a connection that is not TCP. No peer matches the zero Addr.
 func inboundSource(conn net.Conn) netip.Addr {
-	remote, ok := conn.RemoteAddr().(*net.TCPAddr)
+	remote, ok := unwrapTCPAddr(conn.RemoteAddr())
 	// refuse-by-default: guards peerForConnection -- no peer and no dynamic range holds the zero Addr, so a connection with no TCP address is refused
 	if !ok {
 		return netip.Addr{}
@@ -171,7 +171,7 @@ func (r *Reactor) peerForListenerInInstance(instance string, conn net.Conn, sour
 	if r.sameTransportAddress(settings.LocalAddress, listenerAddr) == transportAddressSame {
 		return peer, cb, inboundKept
 	}
-	local, ok := conn.LocalAddr().(*net.TCPAddr)
+	local, ok := unwrapTCPAddr(conn.LocalAddr())
 	if !ok {
 		return peer, cb, inboundRefusedLocalAddress
 	}
@@ -217,7 +217,7 @@ func (r *Reactor) peerForConnectionInInstance(instance string, conn net.Conn, ad
 		}
 	}
 
-	local, ok := conn.LocalAddr().(*net.TCPAddr)
+	local, ok := unwrapTCPAddr(conn.LocalAddr())
 	if !ok {
 		return nil, nil
 	}
@@ -533,7 +533,7 @@ func closeConnQuietly(conn net.Conn) {
 // neighbor with GTSM drops a message that carries the default TTL. A setting
 // that the kernel refuses is reported, and the message is still worth sending.
 func tuneRefusedConnection(conn net.Conn, settings *PeerSettings) {
-	tcp, ok := conn.(*net.TCPConn)
+	tcp, ok := unwrapTCPConn(conn)
 	if !ok {
 		return
 	}

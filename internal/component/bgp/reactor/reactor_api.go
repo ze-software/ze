@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"net"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -83,7 +82,7 @@ func connectedLocalEndpoint(peer *Peer, local netip.Addr, localString string) (n
 	peer.mu.RUnlock()
 	if session != nil {
 		if conn := session.Conn(); conn != nil {
-			if endpoint, ok := conn.LocalAddr().(*net.TCPAddr); ok {
+			if endpoint, ok := unwrapTCPAddr(conn.LocalAddr()); ok {
 				actual := endpoint.AddrPort().Addr().Unmap()
 				if actual.IsValid() && actual != local {
 					return actual, actual.String()

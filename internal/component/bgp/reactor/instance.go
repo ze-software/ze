@@ -34,6 +34,51 @@ import (
 // instance that is not configured in the reactor.
 var ErrInstanceNotFound = errors.New("network instance not configured in BGP reactor")
 
+// unwrapTCPConn extracts the underlying *net.TCPConn from conn, unwrapping
+// transport wrappers such as vrfnet's scopedConn (via NetConn).
+func unwrapTCPConn(conn net.Conn) (*net.TCPConn, bool) {
+	for conn != nil {
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			return tcp, true
+		}
+		unwrapper, ok := conn.(interface{ NetConn() net.Conn })
+		if !ok {
+			return nil, false
+		}
+		next := unwrapper.NetConn()
+		if next == conn {
+			return nil, false
+		}
+		conn = next
+	}
+	return nil, false
+}
+
+// unwrapTCPAddr extracts the underlying *net.TCPAddr from addr, unwrapping
+// vrfnet's InstanceAddr wrappers while preserving IPv6 zone information.
+func unwrapTCPAddr(addr net.Addr) (*net.TCPAddr, bool) {
+	for addr != nil {
+		if tcp, ok := addr.(*net.TCPAddr); ok {
+			return tcp, true
+		}
+		if unwrapper, ok := addr.(interface{ Unwrap() net.Addr }); ok {
+			next := unwrapper.Unwrap()
+			if next == addr {
+				return nil, false
+			}
+			addr = next
+			continue
+		}
+		if tagged, ok := addr.(vrfnet.InstanceAddr); ok {
+			if ap, err := netip.ParseAddrPort(tagged.String()); err == nil {
+				return net.TCPAddrFromAddrPort(ap), true
+			}
+		}
+		return nil, false
+	}
+	return nil, false
+}
+
 // canonicalInstance normalizes the default instance spelling ("default" or "")
 // to the canonical empty string "". Named VRF instances keep their name.
 func canonicalInstance(instance string) string {
