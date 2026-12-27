@@ -229,6 +229,9 @@ func (l *bgpLab) linuxMasterHolds(master, device string, want bool) bgpState {
 	return func() string {
 		output, err := l.output(l.vpp, nil, "ip", "-o", "link", "show", "master", master)
 		if err != nil {
+			if !want && strings.Contains(err.Error(), "Device does not exist") {
+				return ""
+			}
 			return err.Error()
 		}
 		has := linuxMasterHasDevice(output, device)
