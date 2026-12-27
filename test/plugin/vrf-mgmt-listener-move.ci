@@ -1,0 +1,320 @@
+# Test: a commit moves an SSH listener between network instances, and never to a place
+# where nobody can reach it
+#
+# QUESTION: a reload changes only the instance of `0.0.0.0:<port>`. Does SSH answer on the
+# new side alone, both ways? When the VRF device is gone, is the same reload refused with SSH
+# still in the main router, and does a reload that also changes `network` make the device
+# first and then open SSH there?
+# WHY NOT A UNIT TEST: TestListenerMigrateNetworkInstanceChange and
+# TestListenerOpenNowRefusesAbsentDevice use sockets of the test. Here the interface component
+# makes the device in the same reload in which the hub opens the socket on it, and the kernel
+# decides which side gets an answer.
+#
+# VALIDATES: spec-vrf-management-listeners AC-5b, AC-5c and AC-6, for SSH.
+# PREVENTS:  a reload that reports success and leaves SSH where it was, one that takes SSH
+#            away from the main router and opens it nowhere, and an SSH listener on a device
+#            that Ze did not make.
+#
+# CONTROL: seq 22 is the same reload as seq 40, with the device there. It is applied.
+# MUTATION:
+#   cmd/ze/hub/listener_migrate.go, listenerDiff: compare Address() in place of the endpoint.
+#   No listener moves, and seq 24 goes red.
+#   cmd/ze/hub/listener_follow.go, listenContext: return vrffollow.WithWait(ctx) always. The
+#   reload of seq 40 is applied, and SSH answers nowhere.
+#
+# The reads of the router and each reload go over 127.0.0.1:$PORT2, which never moves.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-mgmt-listener-move.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+# The clients have no known_hosts file. The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server moves {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+# The config of the start, to go back to.
+tmpfs=main.conf:terminator=EOF_MAIN
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server moves {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_MAIN
+
+# One line more: `moves` names mgmt.
+tmpfs=mgmt.conf:terminator=EOF_MGMT
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server moves {
+			ip 0.0.0.0;
+			port $PORT;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_MGMT
+
+# The same move, and a second instance, which is a change under `network`.
+tmpfs=both.conf:terminator=EOF_BOTH
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server moves {
+			ip 0.0.0.0;
+			port $PORT;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+	instance spare {
+		table 1002;
+	}
+}
+EOF_BOTH
+
+# The operator of `mgmt`, on eth0, and the one of the main router, on eth1.
+cmd=foreground:seq=1:exec=ip netns add zevmc$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zevmc$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevmc$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevmc$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=5:exec=ip netns add zevmd$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host1 netns zevmd$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zevmd$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zevmd$PORT address add 198.51.100.2/24 dev host1:exit=0
+
+cmd=foreground:seq=9:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=10:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+# The refusal of seq 40 says where SSH could not open.
+expect=stderr:pattern=SSH cannot listen on 0\.0\.0\.0:[0-9]+ in network instance mgmt
+
+# SSH is in the main router.
+cmd=foreground:seq=20:exec=ip netns exec zevmd$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+cmd=foreground:seq=21:exec=ip netns exec zevmc$PORT le test fixture iface/packet-send tcp 192.0.2.1 $PORT no-listener:exit=0
+
+# AC-6: to mgmt, with the same address and port.
+cmd=foreground:seq=22:exec=le test fixture plugin/bus-sighup-reload mgmt.conf ze-bgp.conf to-mgmt.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload mgmt.conf applied
+cmd=foreground:seq=23:exec=ip netns exec zevmc$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+cmd=foreground:seq=24:exec=ip netns exec zevmd$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT no-listener:exit=0
+
+# AC-6: and back.
+cmd=foreground:seq=30:exec=le test fixture plugin/bus-sighup-reload main.conf ze-bgp.conf to-main.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload main.conf applied
+cmd=foreground:seq=31:exec=ip netns exec zevmd$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+cmd=foreground:seq=32:exec=ip netns exec zevmc$PORT le test fixture iface/packet-send tcp 192.0.2.1 $PORT no-listener:exit=0
+
+# AC-5b: the device is gone, and the reload changes nothing under `network`.
+cmd=foreground:seq=39:exec=ip link del dev mgmt:exit=0
+cmd=foreground:seq=40:exec=le test fixture plugin/bus-sighup-reload-refused mgmt.conf ze-bgp.conf absent.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload mgmt.conf failed
+cmd=foreground:seq=41:exec=ip netns exec zevmd$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+# Nothing made the device in the meantime, so recreating it lets the same reload succeed (AC-5b).
+cmd=foreground:seq=42:exec=ip link show dev mgmt:exit=1
+cmd=foreground:seq=43:exec=ip link add mgmt type vrf table 1000:exit=0
+cmd=foreground:seq=44:exec=ip link set dev mgmt up:exit=0
+cmd=foreground:seq=45:exec=ip link set dev eth0 master mgmt:exit=0
+cmd=foreground:seq=46:exec=le test fixture plugin/bus-sighup-reload mgmt.conf ze-bgp.conf recreated.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload mgmt.conf applied
+cmd=foreground:seq=47:exec=ip netns exec zevmc$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+cmd=foreground:seq=48:exec=le test fixture plugin/bus-sighup-reload main.conf ze-bgp.conf back-before-5c.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload main.conf applied
+cmd=foreground:seq=49:exec=ip link del dev mgmt:exit=0
+
+# AC-5c: the reload that also changes `network` makes the device, and SSH opens on it.
+cmd=foreground:seq=50:exec=le test fixture plugin/bus-sighup-reload both.conf ze-bgp.conf both.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload both.conf applied
+cmd=foreground:seq=51:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master mgmt
+cmd=foreground:seq=52:exec=ip netns exec zevmc$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"spare"
+cmd=foreground:seq=53:exec=ip netns exec zevmd$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT no-listener:exit=0
+
+# AC-5c, the other half: a device of another type has the name.
+cmd=foreground:seq=60:exec=le test fixture plugin/bus-sighup-reload main.conf ze-bgp.conf again.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload main.conf applied
+cmd=foreground:seq=61:exec=ip link del dev mgmt:exit=0
+cmd=foreground:seq=62:exec=ip link add mgmt type dummy:exit=0
+cmd=foreground:seq=63:exec=le test fixture plugin/bus-sighup-reload-refused both.conf ze-bgp.conf foreign.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload both.conf failed
+cmd=foreground:seq=64:exec=ip netns exec zevmd$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+reject=stdout:contains="name":"spare"
+
+cmd=stop:seq=70:name=daemon:signal=term
+cmd=foreground:seq=71:exec=ip netns delete zevmc$PORT:exit=0
+cmd=foreground:seq=72:exec=ip netns delete zevmd$PORT:exit=0

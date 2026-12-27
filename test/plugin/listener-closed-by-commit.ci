@@ -1,0 +1,182 @@
+# Test: Does a commit that disables a management service (`enabled false`) or
+#       deletes a `server` entry close the removed socket live, and does a
+#       later commit re-enabling it reopen the socket?
+#
+# QUESTION:
+#   Phase A -- SSH ($PORT), web ($PORT2), and MCP ($PORT3) on loopback:
+#     1. Before the commit, web and MCP answer on $PORT2 and $PORT3.
+#     2. After an SSH commit sets `environment web enabled false` and
+#        `environment mcp enabled false`, both closed ports give "connection
+#        refused" and the daemon reports closing both listeners.
+#     3. After a second SSH commit sets `enabled true` on both, web and MCP
+#        answer on $PORT2 and $PORT3 again without restarting the daemon.
+#   Phase B -- SSH ($PORT), gNMI ($PORT2), and Prometheus ($PORT3) on loopback:
+#     4. Before the commit, gNMI and Prometheus answer on $PORT2 and $PORT3.
+#     5. After an SSH commit sets `environment gnmi enabled false` and
+#        `telemetry prometheus enabled false`, both closed ports give
+#        "connection refused" and the daemon reports closing both listeners.
+#     6. After a second SSH commit sets `enabled true` on both, gNMI and
+#        Prometheus answer on $PORT2 and $PORT3 again without restarting.
+# WHY NOT A UNIT TEST: proves the live daemon commit, listenerMigrator, and
+# real OS TCP sockets close removed listeners and reopen them on re-enable.
+#
+# VALIDATES: spec-vrf-management-listeners AC-24.
+# PREVENTS: disabled or deleted management listeners staying open on stale
+#           sockets until daemon restart, or failing to reopen on re-enable.
+
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=close-listeners.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	web {
+		enabled true;
+		insecure true;
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+	mcp {
+		enabled true;
+		auth-mode secret;
+		secret test-mcp-secret;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+EOF_CONF
+
+tmpfs=disable.script:terminator=EOF_DISABLE
+send set environment web enabled false
+send set environment mcp enabled false
+send commit now
+wait committed
+kill
+EOF_DISABLE
+
+tmpfs=reenable.script:terminator=EOF_REENABLE
+send set environment web enabled true
+send set environment mcp enabled true
+send commit now
+wait committed
+kill
+EOF_REENABLE
+
+tmpfs=close-telemetry.conf:terminator=EOF_TEL_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	gnmi {
+		enabled true;
+		auth-mode secret;
+		secret test-gnmi-secret;
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+EOF_TEL_CONF
+
+tmpfs=disable-tel.script:terminator=EOF_DISABLE_TEL
+send set environment gnmi enabled false
+send set telemetry prometheus enabled false
+send commit now
+wait committed
+kill
+EOF_DISABLE_TEL
+
+tmpfs=reenable-tel.script:terminator=EOF_REENABLE_TEL
+send set environment gnmi enabled true
+send set telemetry prometheus enabled true
+send commit now
+wait committed
+kill
+EOF_REENABLE_TEL
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start close-listeners.conf:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:pattern=closed web listener 127\.0\.0\.1:[0-9]+
+expect=stderr:pattern=closed mcp listener 127\.0\.0\.1:[0-9]+
+
+# 1. Both web and MCP answer before the commit.
+cmd=foreground:seq=3:exec=le test fixture client/vrf-https-get https://127.0.0.1:$PORT2/login html:exit=0
+cmd=foreground:seq=4:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT3 http-get / HTTP/1.:exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
+
+# 2. Disable both via SSH commit.
+cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT close-listeners.conf disable.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# Both closed sockets must refuse new connections.
+cmd=foreground:seq=6:exec=le test fixture iface/packet-send tcp 127.0.0.1 $PORT2 no-listener:exit=0
+cmd=foreground:seq=7:exec=le test fixture iface/packet-send tcp 127.0.0.1 $PORT3 no-listener:exit=0
+
+# 3. Re-enable both via SSH commit; sockets reopen on the same daemon.
+cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT close-listeners.conf reenable.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=9:exec=le test fixture client/vrf-https-get https://127.0.0.1:$PORT2/login html:exit=0
+cmd=foreground:seq=10:exec=le test fixture client/source-admitted tcp 127.0.0.1 127.0.0.1:$PORT3 http-get / HTTP/1.:exit=0
+expect=stdout:contains=OK: 127.0.0.1 admitted
+
+cmd=stop:seq=11:name=daemon:signal=term
+
+# Phase B: gNMI ($PORT2) and Prometheus ($PORT3) live disable and re-enable.
+cmd=foreground:seq=12:exec=mkdir tel:exit=0
+cmd=foreground:seq=13:exec=env ZE_CONFIG_DIR=tel XDG_DATA_HOME=tel ze init:stdin=init-answers:exit=0
+cmd=background:seq=14:name=daemon2:exec=env ZE_CONFIG_DIR=tel XDG_DATA_HOME=tel ze start close-telemetry.conf:ready=Ze running.
+expect=stderr:pattern=closed gnmi listener 127\.0\.0\.1:[0-9]+
+expect=stderr:pattern=closed prometheus listener 127\.0\.0\.1:[0-9]+
+
+# 4. Both gNMI and Prometheus answer before the commit.
+cmd=foreground:seq=15:exec=le test fixture client/vrf-gnmi-cap 127.0.0.1:$PORT2 test-gnmi-secret insecure:exit=0
+cmd=foreground:seq=16:exec=le test fixture client/vrf-http-get http://127.0.0.1:$PORT3/metrics ze_:exit=0
+
+# 5. Disable both via SSH commit.
+cmd=foreground:seq=17:exec=le test fixture plugin/session-editor $PORT close-telemetry.conf disable-tel.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# Both closed sockets must refuse new connections.
+cmd=foreground:seq=18:exec=le test fixture iface/packet-send tcp 127.0.0.1 $PORT2 no-listener:exit=0
+cmd=foreground:seq=19:exec=le test fixture iface/packet-send tcp 127.0.0.1 $PORT3 no-listener:exit=0
+
+# 6. Re-enable both via SSH commit; sockets reopen on the same daemon.
+cmd=foreground:seq=20:exec=le test fixture plugin/session-editor $PORT close-telemetry.conf reenable-tel.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=21:exec=le test fixture client/vrf-gnmi-cap 127.0.0.1:$PORT2 test-gnmi-secret insecure:exit=0
+cmd=foreground:seq=22:exec=le test fixture client/vrf-http-get http://127.0.0.1:$PORT3/metrics ze_:exit=0
+
+cmd=stop:seq=23:name=daemon2:signal=term

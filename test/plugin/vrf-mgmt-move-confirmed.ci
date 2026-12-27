@@ -1,0 +1,193 @@
+# Test: moving the session's interface into a VRF requires `commit confirmed` even when
+# SSH in that VRF is added in the same commit, and confirmed-commit rollback succeeds
+# even if the VRF device disappeared during the confirm window
+#
+# QUESTION:
+#   1. (AC-14) An SSH session through eth0 commits moving eth0 into `mgmt` -- first
+#      without SSH in `mgmt`, then with SSH in `mgmt` in the same commit. Are both
+#      plain commits refused with the updated lockout text, and does `commit confirmed`
+#      of the second allow a new SSH session through eth0 (now in `mgmt`) to connect
+#      and run `commit accept` before the deadline?
+#   2. (AC-16) With SSH in `default` and `mgmt`, a `commit confirmed` removes the
+#      default listener for a short window, nobody accepts, and `ip link del dev mgmt`
+#      deletes VRF device `mgmt` during the confirm window. At the deadline, does
+#      rollback succeed without failing, does the old default listener answer again,
+#      and does the missing-device `mgmt` listener wait with
+#      `doctor-listener-instance-device`?
+# WHY NOT A UNIT TEST: real SSH sockets over kernel veth interfaces determine session
+# cutover across Linux VRF enslavement, and a real VRF device deletion during a live
+# confirmed-commit rollback timer tests the "now or later" rollback listener path.
+#
+# VALIDATES: spec-vrf-management-listeners AC-14 (parent AC-15) and AC-16.
+# PREVENTS:  a plain commit cutting its own SSH session across a VRF move, stale
+#            lockout text claiming management services run in default only, or a
+#            missing VRF device blocking confirmed-commit rollback.
+#
+# eth0 (192.0.2.1/24) connects to host0 in zevma$PORT (192.0.2.2/24).
+# eth1 (198.51.100.1/24) connects to host1 in zevmb$PORT (198.51.100.2/24).
+# Default SSH on 127.0.0.1:$PORT2 answers local observation queries throughout.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-mgmt-move-confirmed.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=storage:value=disk
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+# The operator's hosts have no known_hosts file. The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=move-confirmed.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server main {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+# AC-14 part 1: plain commits moving eth0 into mgmt are refused both without and with SSH in mgmt.
+tmpfs=plain-both.script:terminator=EOF_PLAIN
+send set network instance mgmt table 1000
+send set network instance mgmt interface eth0
+send commit now
+wait this commit would move interface "eth0"
+wait moving the interface to another network instance ends this session
+wait commit confirmed <seconds>
+
+send set environment ssh server oob ip 0.0.0.0
+send set environment ssh server oob port $PORT
+send set environment ssh server oob network-instance mgmt
+send commit now
+wait this commit would move interface "eth0"
+wait moving the interface to another network instance ends this session
+wait commit confirmed <seconds>
+send discard all
+kill
+EOF_PLAIN
+
+# AC-14 part 2: confirmed commit moves eth0 into mgmt and adds SSH in mgmt together.
+tmpfs=confirmed-move.script:terminator=EOF_CONFIRMED
+send set network instance mgmt table 1000
+send set network instance mgmt interface eth0
+send set environment ssh server oob ip 0.0.0.0
+send set environment ssh server oob port $PORT
+send set environment ssh server oob network-instance mgmt
+send commit confirmed 45
+wait Confirm within
+kill
+EOF_CONFIRMED
+
+# AC-14 part 3: new SSH session through eth0 (now in mgmt) accepts the confirmed commit.
+tmpfs=accept.script:terminator=EOF_ACCEPT
+send commit accept
+wait accepted
+cli show network instance mgmt | json compact
+has "interfaces":["eth0"]
+kill
+EOF_ACCEPT
+
+# AC-16: confirmed commit removes default `main` listener for a short window; nobody accepts.
+tmpfs=confirmed-ac16.script:terminator=EOF_AC16
+send delete environment ssh server main
+send commit confirmed 8
+wait Confirm within
+kill
+EOF_AC16
+
+# Operator host on eth0.
+cmd=foreground:seq=1:exec=ip netns add zevma$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zevma$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevma$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevma$PORT address add 192.0.2.2/24 dev host0:exit=0
+
+# Operator host on eth1 (stays in default instance).
+cmd=foreground:seq=5:exec=ip netns add zevmb$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host1 netns zevmb$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zevmb$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zevmb$PORT address add 198.51.100.2/24 dev host1:exit=0
+
+cmd=foreground:seq=9:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=10:exec=ze start move-confirmed.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# AC-14: plain commits through eth0 are refused with updated text (never saying default-only).
+cmd=foreground:seq=15:exec=ip netns exec zevma$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT move-confirmed.conf plain-both.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+reject=stderr:contains=the management services answer in the default
+
+# AC-14: commit confirmed moves eth0 and opens SSH in mgmt.
+cmd=background:seq=20:exec=ip netns exec zevma$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT move-confirmed.conf confirmed-move.script:name=mover
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer '"interfaces":["eth0"]' "show network instance mgmt | json compact":exit=0
+cmd=stop:seq=22:name=mover:signal=kill
+
+# AC-14: new SSH session through eth0 in mgmt connects before deadline and accepts.
+cmd=foreground:seq=25:exec=ip netns exec zevma$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT move-confirmed.conf accept.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=26:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master mgmt
+
+# AC-16: commit confirmed removes `main` listener for 8s; delete VRF device `mgmt` mid-window.
+cmd=foreground:seq=30:exec=ip netns exec zevmb$PORT le test fixture plugin/session-editor 198.51.100.1:$PORT move-confirmed.conf confirmed-ac16.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+cmd=foreground:seq=31:exec=le test fixture daemon/await-absent '"main"' "show config running | json compact":exit=0
+cmd=foreground:seq=32:exec=ip netns exec zevmb$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT no-listener:exit=0
+cmd=foreground:seq=33:exec=ip link del dev mgmt:exit=0
+
+# AC-16: at deadline, rollback succeeds cleanly even though VRF device `mgmt` is gone;
+# old default listener answers again, and missing-device `oob` waits with doctor finding.
+cmd=foreground:seq=34:exec=le test fixture daemon/await-answer '"main"' "show config running | json compact":exit=0
+cmd=foreground:seq=35:exec=ip netns exec zevmb$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+cmd=foreground:seq=36:exec=le test fixture daemon/await-answer-all "show doctor | json compact" doctor-listener-instance-device "ssh 0.0.0.0:$PORT in network instance mgmt" "does not exist":exit=0
+
+cmd=stop:seq=40:name=daemon:signal=term
+cmd=foreground:seq=41:exec=ip netns delete zevma$PORT:exit=0
+cmd=foreground:seq=42:exec=ip netns delete zevmb$PORT:exit=0

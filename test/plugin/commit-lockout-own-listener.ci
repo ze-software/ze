@@ -1,0 +1,84 @@
+# Test: Does an SSH plain commit that closes or moves away its own listener get
+#       refused, while a port-only change and `commit confirmed` succeed?
+#
+# QUESTION: From a live SSH editing session connected to 127.0.0.1:$PORT:
+#   1. Does a plain `commit now` setting `environment ssh enabled false` fail
+#      naming listener 127.0.0.1:$PORT, "has no listener", and `commit confirmed`?
+#   2. Does a plain `commit now` moving `server main ip` away from 127.0.0.1
+#      fail naming 127.0.0.1:$PORT, the new address, and `commit confirmed`?
+#   3. Does `commit confirmed 60` succeed and `commit abort` roll back cleanly?
+#   4. Does a plain `commit now` changing only the port to $PORT2 succeed?
+# WHY NOT A UNIT TEST: proves the live SSH socket's local address and accepting
+# listener instance flow through the session editor into CheckCommitLockout,
+# the registered hub-session-listener check, and confirmed-commit rollback.
+#
+# VALIDATES: spec-vrf-management-listeners AC-15.
+# PREVENTS: an operator locking themselves out over SSH by disabling or moving
+#           the listener their session came in through with a plain commit.
+
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=lockout-own.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+tmpfs=lockout-own.script:terminator=EOF_SCRIPT
+# 1. Plain commit disabling SSH is refused.
+send set environment ssh enabled false
+send commit now
+wait this commit closes the SSH listener 127.0.0.1:$PORT that your session uses
+wait after it, SSH has no listener, so you could not connect again
+wait commit confirmed <seconds>
+
+# 2. Confirmed commit applies and commit abort rolls back cleanly.
+send commit confirmed 60
+wait Confirm within
+send commit abort
+wait rolled back
+
+# 3. Plain commit moving the listener to another address is refused.
+send set environment ssh server main ip 192.0.2.1
+send commit now
+wait this commit closes the SSH listener 127.0.0.1:$PORT that your session uses
+wait after it, SSH answers at 192.0.2.1:$PORT only, so you could not connect again
+wait commit confirmed <seconds>
+send discard all
+
+# 4. Plain commit changing only the port is allowed.
+send set environment ssh server main port $PORT2
+send commit now
+wait committed
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start lockout-own.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT lockout-own.conf lockout-own.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=4:name=daemon:signal=term

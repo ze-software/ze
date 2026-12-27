@@ -1,0 +1,621 @@
+# Test: `ze config validate` and `ze doctor` enforce network-instance and
+# empty-list listener rules (Phases 1–3 of spec-vrf-management-listeners)
+#
+# QUESTION: through the real `ze config validate` and `ze doctor config`
+# commands, does Ze refuse unknown instances (AC-4), unsupported services
+# (AC-11), in-instance conflicts (AC-2), empty-list default listener conflicts
+# (AC-25), VPP named-instance listeners (AC-9), cross-instance listen addresses
+# in both directions (AC-12), and loopback addresses in a named instance (AC-13),
+# while accepting same-port listeners across instances (AC-2), VPP
+# default-instance listeners (AC-10), and SSH only in a named instance with the
+# AC-20 doctor warning?
+# WHY NOT A UNIT TEST: unit tests exercise each validator in isolation; only
+# the CLI commands prove validator ordering, code assignment, operator-facing
+# problem/why/fix text, and acceptance/warning behavior end to end across the
+# compiled schema and all registered services.
+#
+# VALIDATES: spec-vrf-management-listeners AC-2, AC-4, AC-9, AC-10, AC-11, AC-12, AC-13, AC-20, AC-25.
+# PREVENTS: a missing or unsupported VRF listener silently opening in the
+#           default instance, a mistyped VRF reported as a port conflict, an
+#           empty-list default listener conflict passing validation, or an
+#           SSH-only-in-VRF router accepted without warning local shell users.
+
+option=needs-linux
+option=env:var=ze.test.kernelcap.force:value=iface-vrf=present
+
+# AC-4: unknown instance `mgnt` when only `mgmt` is configured (no false conflict).
+stdin=unknown-instance:refused=config-network-instance:terminator=EOF_UNKNOWN
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port 2222;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance mgnt;
+		}
+	}
+}
+EOF_UNKNOWN
+
+# AC-11: unsupported services refuse `network-instance mgmt`.
+stdin=unsupported-dns:refused=config-network-instance:terminator=EOF_UNSUP_DNS
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+service {
+	dns-resolver {
+		enabled true;
+		allow-from [ 192.0.2.0/24 ];
+		listener lan {
+			ip 192.0.2.1;
+			port 53;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_UNSUP_DNS
+
+stdin=unsupported-rest:refused=config-network-instance:terminator=EOF_UNSUP_REST
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	api-server {
+		rest {
+			enabled true;
+			server main {
+				ip 127.0.0.1;
+				port 8081;
+				network-instance mgmt;
+			}
+		}
+	}
+}
+EOF_UNSUP_REST
+
+stdin=unsupported-hub:refused=config-network-instance:terminator=EOF_UNSUP_HUB
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+bus {
+	hub {
+		server main {
+			ip 0.0.0.0;
+			port 7000;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_UNSUP_HUB
+
+stdin=unsupported-l2tp:refused=config-network-instance:terminator=EOF_UNSUP_L2TP
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	l2tp {
+		server main {
+			ip 0.0.0.0;
+			port 1701;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_UNSUP_L2TP
+
+stdin=unsupported-as112:refused=config-network-instance:terminator=EOF_UNSUP_AS112
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+service {
+	as112 {
+		enabled true;
+		ipv4-anycast-listener main {
+			network-instance mgmt;
+		}
+	}
+}
+EOF_UNSUP_AS112
+
+stdin=unsupported-geodns:refused=config-network-instance:terminator=EOF_UNSUP_GEODNS
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+service {
+	geodns {
+		enabled true;
+		listener main {
+			ip 192.0.2.1;
+			port 5300;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_UNSUP_GEODNS
+
+stdin=unsupported-bmp:refused=config-network-instance:terminator=EOF_UNSUP_BMP
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	bmp {
+		server main {
+			ip 0.0.0.0;
+			port 11019;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_UNSUP_BMP
+
+# AC-2: same IP+port in default and mgmt accepted; duplicate inside mgmt refused.
+stdin=same-port-two-instances:terminator=EOF_AC2_OK
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port 2222;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC2_OK
+
+stdin=dup-in-mgmt:refused=config-listener-conflict:terminator=EOF_AC2_DUP
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server oob1 {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance mgmt;
+		}
+		server oob2 {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC2_DUP
+
+# AC-9: VPP refuses `network-instance mgmt`.
+stdin=vpp-named:refused=config-network-instance:terminator=EOF_VPP_NAMED
+interface {
+	backend vpp;
+}
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server oob {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_VPP_NAMED
+
+# AC-10: VPP accepts `network-instance default`.
+stdin=vpp-default:terminator=EOF_VPP_DEFAULT
+interface {
+	backend vpp;
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance default;
+		}
+	}
+}
+EOF_VPP_DEFAULT
+
+# AC-12: address owned by another instance refused in both directions.
+stdin=addr-in-default:refused=config-network-instance:terminator=EOF_AC12_IN_DEFAULT
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server oob {
+			ip 192.0.2.1;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC12_IN_DEFAULT
+
+stdin=addr-in-mgmt:refused=config-network-instance:terminator=EOF_AC12_IN_MGMT
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 198.51.100.1;
+			port 2222;
+		}
+	}
+}
+EOF_AC12_IN_MGMT
+
+# AC-13: loopback 127.0.0.1 and ::1 refused in mgmt.
+stdin=loopback-v4:refused=config-network-instance:terminator=EOF_LO_V4
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server oob {
+			ip 127.0.0.1;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_LO_V4
+
+stdin=loopback-v6:refused=config-network-instance:terminator=EOF_LO_V6
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server oob {
+			ip ::1;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_LO_V6
+
+# AC-20: SSH only in mgmt is accepted by validate and warns in doctor.
+tmpfs=ssh-only-mgmt.conf:terminator=EOF_AC20
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server oob {
+			ip 0.0.0.0;
+			port 2222;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC20
+
+# AC-4
+cmd=foreground:seq=1:exec=ze config validate -:stdin=unknown-instance
+expect=exit:code=1
+expect=stdout:contains=environment ssh server oob: no network instance is named "mgnt"
+expect=stdout:contains=the network instances of this config are default, mgmt
+
+# AC-11 (seven unsupported services)
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unsupported-dns
+expect=exit:code=1
+expect=stdout:contains=service dns-resolver listener lan: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete service dns-resolver listener lan network-instance
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=unsupported-rest
+expect=exit:code=1
+expect=stdout:contains=environment api-server rest server main: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete environment api-server rest server main network-instance
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=unsupported-hub
+expect=exit:code=1
+expect=stdout:contains=bus hub server main: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete bus hub server main network-instance
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=unsupported-l2tp
+expect=exit:code=1
+expect=stdout:contains=environment l2tp server main: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete environment l2tp server main network-instance
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=unsupported-as112
+expect=exit:code=1
+expect=stdout:contains=service as112 ipv4-anycast-listener main: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete service as112 ipv4-anycast-listener main network-instance
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=unsupported-geodns
+expect=exit:code=1
+expect=stdout:contains=service geodns listener main: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete service geodns listener main network-instance
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=unsupported-bmp
+expect=exit:code=1
+expect=stdout:contains=environment bmp server main: this service cannot listen in network instance mgmt
+expect=stdout:contains=fix: delete environment bmp server main network-instance
+
+# AC-2
+cmd=foreground:seq=9:exec=ze config validate -:stdin=same-port-two-instances
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=dup-in-mgmt
+expect=exit:code=1
+expect=stdout:contains=listener conflict
+expect=stdout:contains=in network instance mgmt
+
+# AC-9 & AC-10
+cmd=foreground:seq=11:exec=ze config validate -:stdin=vpp-named
+expect=exit:code=1
+expect=stdout:contains=environment ssh server oob: a listener cannot be in network instance mgmt with interface backend vpp
+expect=stdout:contains=fix: delete environment ssh server oob network-instance
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=vpp-default
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+# AC-12 (both directions)
+cmd=foreground:seq=13:exec=ze config validate -:stdin=addr-in-default
+expect=exit:code=1
+expect=stdout:contains=environment ssh server oob ip: address 192.0.2.1 is only on interface "eth1", which belongs to network instance default
+expect=stdout:contains=fix: delete environment ssh server oob network-instance
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=addr-in-mgmt
+expect=exit:code=1
+expect=stdout:contains=environment ssh server main ip: address 198.51.100.1 is only on interface "eth0", which belongs to network instance mgmt
+expect=stdout:contains=fix: set environment ssh server main network-instance mgmt
+
+# AC-13 (IPv4 and IPv6 loopback)
+cmd=foreground:seq=15:exec=ze config validate -:stdin=loopback-v4
+expect=exit:code=1
+expect=stdout:contains=environment ssh server oob ip: 127.0.0.1 is a loopback address, and network instance mgmt has none
+expect=stdout:contains=fix: set environment ssh server oob ip 0.0.0.0, or delete environment ssh server oob network-instance
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=loopback-v6
+expect=exit:code=1
+expect=stdout:contains=environment ssh server oob ip: ::1 is a loopback address, and network instance mgmt has none
+expect=stdout:contains=fix: set environment ssh server oob ip ::, or delete environment ssh server oob network-instance
+
+# AC-20 (validate accepts; doctor warns with doctor-ssh-no-default-listener)
+cmd=foreground:seq=17:exec=ze config validate ssh-only-mgmt.conf
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+# AC-25: empty server list default listener conflicts with another service's entry.
+stdin=empty-list-ssh-web-conflict:refused=config-listener-conflict:terminator=EOF_AC25_SSH_WEB
+environment {
+	ssh {
+		enabled true;
+	}
+	web {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port 2222;
+		}
+	}
+}
+EOF_AC25_SSH_WEB
+
+stdin=empty-list-mcp-web-conflict:refused=config-listener-conflict:terminator=EOF_AC25_MCP_WEB
+environment {
+	mcp {
+		enabled true;
+		auth-mode secret;
+		secret test-secret;
+	}
+	web {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port 8080;
+		}
+	}
+}
+EOF_AC25_MCP_WEB
+
+cmd=foreground:seq=18:exec=ze doctor config ssh-only-mgmt.conf | json
+expect=stdout:contains=doctor-ssh-no-default-listener
+expect=stdout:contains=set environment ssh server local ip 127.0.0.1
+
+# AC-25
+cmd=foreground:seq=19:exec=ze config validate -:stdin=empty-list-ssh-web-conflict
+expect=exit:code=1
+expect=stdout:contains=listener conflict
+expect=stdout:contains=from an empty server list
+
+cmd=foreground:seq=20:exec=ze config validate -:stdin=empty-list-mcp-web-conflict
+expect=exit:code=1
+expect=stdout:contains=listener conflict
+expect=stdout:contains=from an empty server list
+
+# AC-13 (effective loopback): MCP without `bind-remote true` and web with
+# `insecure true` serve 127.0.0.1 only, so placing them in a named instance is
+# refused, while lifting the clamp (`bind-remote true`, or web without `insecure`)
+# is accepted.
+stdin=mcp-without-bind-remote-mgmt:refused=config-network-instance:terminator=EOF_AC13_MCP_REFUSE
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	mcp {
+		enabled true;
+		auth-mode secret;
+		secret test-secret;
+		server oob {
+			ip 0.0.0.0;
+			port 8080;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC13_MCP_REFUSE
+
+stdin=mcp-with-bind-remote-mgmt:terminator=EOF_AC13_MCP_OK
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	mcp {
+		enabled true;
+		bind-remote true;
+		auth-mode secret;
+		secret test-secret;
+		tls {
+			cert "/tmp/mcp.pem";
+			key "/tmp/mcp.key";
+		}
+		server oob {
+			ip 0.0.0.0;
+			port 8080;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC13_MCP_OK
+
+stdin=web-insecure-mgmt:refused=config-network-instance:terminator=EOF_AC13_WEB_REFUSE
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	web {
+		enabled true;
+		insecure true;
+		server oob {
+			ip 0.0.0.0;
+			port 3443;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC13_WEB_REFUSE
+
+stdin=web-secure-mgmt:terminator=EOF_AC13_WEB_OK
+network {
+	instance mgmt {
+		table 1000;
+	}
+}
+environment {
+	web {
+		enabled true;
+		server oob {
+			ip 0.0.0.0;
+			port 3443;
+			network-instance mgmt;
+		}
+	}
+}
+EOF_AC13_WEB_OK
+
+cmd=foreground:seq=21:exec=ze config validate -:stdin=mcp-without-bind-remote-mgmt
+expect=exit:code=1
+expect=stdout:contains=environment mcp server oob
+expect=stdout:contains=bind-remote true
+expect=stdout:contains=delete environment mcp server oob network-instance
+
+cmd=foreground:seq=22:exec=ze config validate -:stdin=mcp-with-bind-remote-mgmt
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=23:exec=ze config validate -:stdin=web-insecure-mgmt
+expect=exit:code=1
+expect=stdout:contains=environment web server oob
+expect=stdout:contains=insecure
+expect=stdout:contains=delete environment web server oob network-instance
+
+cmd=foreground:seq=24:exec=ze config validate -:stdin=web-secure-mgmt
+expect=exit:code=0
+expect=stdout:contains=configuration valid

@@ -1,0 +1,232 @@
+# Test: listen variables preserve a single named network instance, refuse loopback
+# in a named instance, warn and ignore across multiple instances, and honor AC-19
+# list-entry overrides and derived CLI `--web-listen` precedence
+#
+# QUESTION:
+#   1. (AC-17 routable) With web configured only in `mgmt` and `ze.web.listen=0.0.0.0:$PORT3`,
+#      does web answer on `$PORT3` in `mgmt`, refuse in the main router, and log the
+#      replaced entry and `mgmt`?
+#   2. (AC-17 loopback) With web configured only in `mgmt` and `ze.web.listen=127.0.0.1:$PORT3`,
+#      does web stay down in both instances with a doctor finding naming `ze.web.listen`
+#      and its fix?
+#   3. (AC-18) With web configured in both `default` and `mgmt` on `$PORT2` and
+#      `ze.web.listen=0.0.0.0:$PORT3`, do both configured entries answer on `$PORT2`,
+#      does `$PORT3` refuse connections, and does `ze show doctor` report
+#      `doctor-listen-variable-ignored` naming `ze.web.listen` and the entries?
+#   4. (AC-19 list-entry override) With `environment web server mgmt` in `mgmt` and
+#      `ze.environment.web.server="mgmt ip 0.0.0.0 port $PORT3 network-instance default"`,
+#      does web move out of `mgmt` to answer on `$PORT3` in the main router?
+#   5. (AC-19 CLI precedence) With web configured only in `mgmt`, `ze.web.listen=0.0.0.0:$PORT2`
+#      in the environment, and `--web-listen 0.0.0.0:$PORT3` on the command line,
+#      does `--web-listen` win over `ze.web.listen` while still keeping `mgmt`?
+# WHY NOT A UNIT TEST: proves real `ze start` process environment and CLI flag parsing,
+# ApplyConfigPathOverrides, real Linux VRF socket binding/isolation, and live `ze show doctor`.
+#
+# VALIDATES: spec-vrf-management-listeners AC-17, AC-18, AC-19.
+# PREVENTS:  listen variables silently opening VRF services in the main router, loopback
+#            overrides falling back to default, multi-instance overrides silently winning,
+#            or AC-19 list-entry / `--web-listen` overrides failing to apply at `ze start`.
+#
+# eth0 (in `mgmt`, table 1000) holds 198.51.100.1/24; host0 in zevla$PORT holds 198.51.100.7/24.
+# eth1 (in `default`) holds 198.51.100.1/24; host1 in zevlb$PORT holds 198.51.100.7/24.
+# SSH on 127.0.0.1:$PORT answers local `ze cli` / `show doctor` queries.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-listen-variable.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+# Single-instance config: web entry only in `mgmt` on $PORT2.
+tmpfs=web-mgmt-only.conf:terminator=EOF_SINGLE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	web {
+		enabled true;
+		server mgmt {
+			ip 0.0.0.0;
+			port $PORT2;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_SINGLE
+
+# Multi-instance config: web entries in both `default` and `mgmt` on $PORT2.
+tmpfs=web-both-instances.conf:terminator=EOF_MULTI
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	web {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port $PORT2;
+		}
+		server mgmt {
+			ip 0.0.0.0;
+			port $PORT2;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_MULTI
+
+# Client in `mgmt` (eth0).
+cmd=foreground:seq=1:exec=ip netns add zevla$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zevla$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevla$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevla$PORT address add 198.51.100.7/24 dev host0:exit=0
+
+# Client in main router (eth1).
+cmd=foreground:seq=5:exec=ip netns add zevlb$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host1 netns zevlb$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zevlb$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zevlb$PORT address add 198.51.100.7/24 dev host1:exit=0
+
+cmd=foreground:seq=9:exec=ze init:stdin=init-answers:exit=0
+
+# --- Case 1 (AC-17 routable): ze.web.listen replaces port and keeps `mgmt` ---
+cmd=background:seq=10:exec=env ze.web.listen=0.0.0.0:$PORT3 ze start web-mgmt-only.conf:name=d1:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=listen variable replaced configured addresses
+expect=stderr:pattern=replaced="\[0\.0\.0\.0:[0-9]+ in network instance mgmt\]"
+expect=stderr:pattern=effective="\[0\.0\.0\.0:[0-9]+ in network instance mgmt\]"
+
+cmd=foreground:seq=11:exec=ip netns exec zevla$PORT le test fixture client/vrf-https-get https://198.51.100.1:$PORT3/login login:exit=0
+cmd=foreground:seq=12:exec=ip netns exec zevlb$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=13:exec=ip netns exec zevla$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT2 no-listener:exit=0
+cmd=stop:seq=14:name=d1:signal=term
+
+# --- Case 2 (AC-17 loopback): ze.web.listen=127.0.0.1:$PORT3 stays down with doctor finding ---
+cmd=background:seq=20:exec=env ze.web.listen=127.0.0.1:$PORT3 ze start web-mgmt-only.conf:name=d2:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=ze.web.listen
+expect=stderr:contains=use a non-loopback address in ze.web.listen, or unset ze.web.listen
+
+cmd=foreground:seq=21:exec=ip netns exec zevla$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=22:exec=ip netns exec zevlb$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show doctor | json compact" ze.web.listen "use a non-loopback address in ze.web.listen, or unset ze.web.listen":exit=0
+cmd=stop:seq=24:name=d2:signal=term
+
+# --- Case 3 (AC-18 multi-instance): ze.web.listen ignored with doctor-listen-variable-ignored ---
+cmd=background:seq=30:exec=env ze.web.listen=0.0.0.0:$PORT3 ze start web-both-instances.conf:name=d3:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=doctor-listen-variable-ignored
+expect=stderr:contains=ze.web.listen
+
+cmd=foreground:seq=31:exec=ip netns exec zevla$PORT le test fixture client/vrf-https-get https://198.51.100.1:$PORT2/login login:exit=0
+cmd=foreground:seq=32:exec=ip netns exec zevlb$PORT le test fixture client/vrf-https-get https://198.51.100.1:$PORT2/login login:exit=0
+cmd=foreground:seq=33:exec=ip netns exec zevla$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=34:exec=ip netns exec zevlb$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=35:exec=le test fixture daemon/await-answer-all "show doctor | json compact" doctor-listen-variable-ignored ze.web.listen "0.0.0.0:$PORT2":exit=0
+cmd=stop:seq=36:name=d3:signal=term
+
+# --- Case 4 (AC-19 list-entry env override): moves web out of `mgmt` to `default` ---
+cmd=background:seq=40:exec=env "ze.environment.web.server=mgmt ip 0.0.0.0 port $PORT3 network-instance default" ze start web-mgmt-only.conf:name=d4:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=41:exec=ip netns exec zevlb$PORT le test fixture client/vrf-https-get https://198.51.100.1:$PORT3/login login:exit=0
+cmd=foreground:seq=42:exec=ip netns exec zevla$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=foreground:seq=43:exec=ip netns exec zevla$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT2 no-listener:exit=0
+cmd=stop:seq=44:name=d4:signal=term
+
+# --- Case 5 (AC-19 CLI option): --web-listen beats ze.web.listen and keeps `mgmt` ---
+cmd=background:seq=50:exec=env ze.web.listen=0.0.0.0:$PORT2 ze --web-listen 0.0.0.0:$PORT3 start web-mgmt-only.conf:name=d5:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=51:exec=ip netns exec zevla$PORT le test fixture client/vrf-https-get https://198.51.100.1:$PORT3/login login:exit=0
+cmd=foreground:seq=52:exec=ip netns exec zevla$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT2 no-listener:exit=0
+cmd=foreground:seq=53:exec=ip netns exec zevlb$PORT le test fixture iface/packet-send tcp 198.51.100.1 $PORT3 no-listener:exit=0
+cmd=stop:seq=54:name=d5:signal=term
+
+cmd=foreground:seq=60:exec=ip netns delete zevla$PORT:exit=0
+cmd=foreground:seq=61:exec=ip netns delete zevlb$PORT:exit=0

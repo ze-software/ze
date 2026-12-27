@@ -1,0 +1,247 @@
+# Test: gNMI and Prometheus answer in the network instance their listener entry
+# names, and a live commit adds, changes, and deletes their listeners without restart
+#
+# QUESTION: a router configures gNMI and Prometheus each on a shared address+port
+# in both the main router and `mgmt`, plus a `mgmt`-only port, with `deny-from
+# [ 192.0.2.0/24 ]`.
+#   1. Do gNMI and Prometheus answer in `mgmt` and in the main router on the
+#      shared ports, and refuse the `mgmt`-only ports in the main router?
+#   2. Does `show gnmi | json` list every listener with its network instance?
+#   3. After an SSH commit adds an entry, changes an entry's port, and deletes an
+#      entry on both gNMI and Prometheus, do the new ports answer in `mgmt` and
+#      the deleted/moved ports refuse connections without restarting the daemon?
+# WHY NOT A UNIT TEST: unit tests inject fake socket openers in place of kernel
+# VRF sockets. Which side of the router a listener answers, and live VRF socket
+# migration through the SSH commit path, require real Linux VRF sockets.
+#
+# VALIDATES: spec-vrf-management-listeners AC-1, AC-2, AC-7 (`show gnmi` and start
+#            output), AC-22 (live reload of gNMI and Prometheus listeners), and
+#            AC-23 (`deny-from` in both instances) for gNMI and Prometheus.
+# PREVENTS:  gNMI opening only its first server entry, gNMI or Prometheus
+#            answering in the wrong VRF, or a commit leaving stale gNMI/Prometheus
+#            sockets open until daemon restart.
+#
+# CONTROL: seq 20..26 connect on the same two cables from 198.51.100.7 (not denied).
+# So the refusals of seq 30..35 are no fault of a cable.
+#
+# eth0 (in `mgmt`) holds 192.0.2.1/24 and 198.51.100.1/24.
+# eth1 (in `default`) holds 192.0.2.1/24 and 198.51.100.1/24.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-mgmt-telemetry.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=120s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.password:value=testpass
+# The clients have no known_hosts file. The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT;
+			network-instance mgmt;
+		}
+	}
+	gnmi {
+		enabled true;
+		auth-mode secret;
+		secret "test-gnmi-secret";
+		tls {
+			cert "mgmt-srv.pem";
+			key "mgmt-srv.key";
+		}
+		deny-from [ 192.0.2.0/24 ];
+		server only {
+			ip 0.0.0.0;
+			port 9340;
+			network-instance mgmt;
+		}
+		server main {
+			ip 0.0.0.0;
+			port 9339;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port 9339;
+			network-instance mgmt;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		deny-from [ 192.0.2.0/24 ];
+		server only {
+			ip 0.0.0.0;
+			port 9091;
+			network-instance mgmt;
+		}
+		server main {
+			ip 0.0.0.0;
+			port 9090;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port 9090;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 198.51.100.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 198.51.100.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+tmpfs=live-migrate.script:terminator=EOF_MIGRATE
+send set environment gnmi server added ip 0.0.0.0
+send set environment gnmi server added port 9341
+send set environment gnmi server added network-instance mgmt
+send set environment gnmi server oob port 9342
+send delete environment gnmi server only
+send set telemetry prometheus server added ip 0.0.0.0
+send set telemetry prometheus server added port 9092
+send set telemetry prometheus server added network-instance mgmt
+send set telemetry prometheus server oob port 9093
+send delete telemetry prometheus server only
+send commit now
+wait committed
+kill
+EOF_MIGRATE
+
+# The operator of `mgmt`, on eth0.
+cmd=foreground:seq=1:exec=ip netns add zevta$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zevta$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevta$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevta$PORT address add 192.0.2.7/24 dev host0:exit=0
+cmd=foreground:seq=5:exec=ip -n zevta$PORT address add 198.51.100.7/24 dev host0:exit=0
+
+# The operator of the main router, on eth1.
+cmd=foreground:seq=6:exec=ip netns add zevtb$PORT:exit=0
+cmd=foreground:seq=7:exec=ip link set dev host1 netns zevtb$PORT:exit=0
+cmd=foreground:seq=8:exec=ip -n zevtb$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=9:exec=ip -n zevtb$PORT address add 192.0.2.7/24 dev host1:exit=0
+cmd=foreground:seq=10:exec=ip -n zevtb$PORT address add 198.51.100.7/24 dev host1:exit=0
+
+cmd=foreground:seq=11:exec=le test fixture client/vrf-gen-cert mgmt-srv.pem mgmt-srv.key 198.51.100.1:exit=0
+cmd=foreground:seq=12:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=13:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+# AC-7: start output names the network instance beside the address for gNMI and Prometheus.
+expect=stderr:contains=0.0.0.0:9339 in network instance mgmt
+expect=stderr:contains=0.0.0.0:9340 in network instance mgmt
+expect=stderr:contains=0.0.0.0:9090 in network instance mgmt
+expect=stderr:contains=0.0.0.0:9091 in network instance mgmt
+# AC-24: commit below closes the removed mgmt-only listeners and reports them.
+expect=stderr:contains=closed gnmi listener 0.0.0.0:9340 in network instance mgmt
+expect=stderr:contains=closed prometheus listener 0.0.0.0:9091 in network instance mgmt
+
+cmd=foreground:seq=14:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master mgmt
+
+# AC-7: show gnmi lists every listener with its network instance.
+cmd=foreground:seq=15:exec=ip netns exec zevta$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show gnmi | json compact":exit=0
+expect=stdout:contains="listeners"
+expect=stdout:contains="network-instance":"mgmt"
+expect=stdout:contains="network-instance":"default"
+expect=stdout:contains="address":"0.0.0.0:9339"
+expect=stdout:contains="address":"0.0.0.0:9340"
+
+# AC-2 (same address+port in both instances) & AC-1 (mgmt-only port answers in mgmt).
+# gNMI (TLS + bearer secret):
+cmd=foreground:seq=20:exec=ip netns exec zevta$PORT le test fixture client/vrf-gnmi-cap 198.51.100.1:9339 test-gnmi-secret:exit=0
+cmd=foreground:seq=21:exec=ip netns exec zevtb$PORT le test fixture client/vrf-gnmi-cap 198.51.100.1:9339 test-gnmi-secret:exit=0
+cmd=foreground:seq=22:exec=ip netns exec zevta$PORT le test fixture client/vrf-gnmi-cap 198.51.100.1:9340 test-gnmi-secret:exit=0
+
+# Prometheus (/metrics):
+cmd=foreground:seq=23:exec=ip netns exec zevta$PORT le test fixture client/vrf-http-get http://198.51.100.1:9090/metrics ze_:exit=0
+cmd=foreground:seq=24:exec=ip netns exec zevtb$PORT le test fixture client/vrf-http-get http://198.51.100.1:9090/metrics ze_:exit=0
+cmd=foreground:seq=25:exec=ip netns exec zevta$PORT le test fixture client/vrf-http-get http://198.51.100.1:9091/metrics ze_:exit=0
+
+# AC-1: every `mgmt`-only port is refused in the main router (default instance).
+cmd=foreground:seq=30:exec=ip netns exec zevtb$PORT le test fixture iface/packet-send tcp 198.51.100.1 9340 no-listener:exit=0
+cmd=foreground:seq=31:exec=ip netns exec zevtb$PORT le test fixture iface/packet-send tcp 198.51.100.1 9091 no-listener:exit=0
+
+# AC-23: 192.0.2.7 is refused by `deny-from` on gNMI in both instances.
+cmd=foreground:seq=34:exec=ip netns exec zevta$PORT le test fixture client/vrf-tls-denied 192.0.2.1:9339:exit=0
+cmd=foreground:seq=35:exec=ip netns exec zevtb$PORT le test fixture client/vrf-tls-denied 192.0.2.1:9339:exit=0
+
+# AC-22: live commit adds, changes, and deletes gNMI and Prometheus entries without restart.
+cmd=foreground:seq=40:exec=le test fixture plugin/session-editor $PORT ze-bgp.conf live-migrate.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# New & moved mgmt entries answer in mgmt; default entries still answer in default.
+cmd=foreground:seq=41:exec=ip netns exec zevta$PORT le test fixture client/vrf-gnmi-cap 198.51.100.1:9341 test-gnmi-secret:exit=0
+cmd=foreground:seq=42:exec=ip netns exec zevta$PORT le test fixture client/vrf-gnmi-cap 198.51.100.1:9342 test-gnmi-secret:exit=0
+cmd=foreground:seq=43:exec=ip netns exec zevtb$PORT le test fixture client/vrf-gnmi-cap 198.51.100.1:9339 test-gnmi-secret:exit=0
+cmd=foreground:seq=44:exec=ip netns exec zevta$PORT le test fixture client/vrf-http-get http://198.51.100.1:9092/metrics ze_:exit=0
+cmd=foreground:seq=45:exec=ip netns exec zevta$PORT le test fixture client/vrf-http-get http://198.51.100.1:9093/metrics ze_:exit=0
+cmd=foreground:seq=46:exec=ip netns exec zevtb$PORT le test fixture client/vrf-http-get http://198.51.100.1:9090/metrics ze_:exit=0
+
+# Deleted and moved-away ports refuse connections in mgmt, and mgmt-only ports refuse in default.
+cmd=foreground:seq=50:exec=ip netns exec zevta$PORT le test fixture iface/packet-send tcp 198.51.100.1 9340 no-listener:exit=0
+cmd=foreground:seq=51:exec=ip netns exec zevta$PORT le test fixture iface/packet-send tcp 198.51.100.1 9339 no-listener:exit=0
+cmd=foreground:seq=52:exec=ip netns exec zevtb$PORT le test fixture iface/packet-send tcp 198.51.100.1 9341 no-listener:exit=0
+cmd=foreground:seq=53:exec=ip netns exec zevtb$PORT le test fixture iface/packet-send tcp 198.51.100.1 9342 no-listener:exit=0
+cmd=foreground:seq=54:exec=ip netns exec zevta$PORT le test fixture iface/packet-send tcp 198.51.100.1 9091 no-listener:exit=0
+cmd=foreground:seq=55:exec=ip netns exec zevta$PORT le test fixture iface/packet-send tcp 198.51.100.1 9090 no-listener:exit=0
+cmd=foreground:seq=56:exec=ip netns exec zevtb$PORT le test fixture iface/packet-send tcp 198.51.100.1 9092 no-listener:exit=0
+cmd=foreground:seq=57:exec=ip netns exec zevtb$PORT le test fixture iface/packet-send tcp 198.51.100.1 9093 no-listener:exit=0
+
+# AC-7: show gnmi reflects the live migrated listener set.
+cmd=foreground:seq=58:exec=ip netns exec zevta$PORT env ze.ssh.host=198.51.100.1 ze.ssh.port=$PORT ze cli --user admin -c "show gnmi | json compact":exit=0
+expect=stdout:contains="address":"0.0.0.0:9341"
+expect=stdout:contains="address":"0.0.0.0:9342"
+
+cmd=stop:seq=60:name=daemon:signal=term
+cmd=foreground:seq=61:exec=ip netns delete zevta$PORT:exit=0
+cmd=foreground:seq=62:exec=ip netns delete zevtb$PORT:exit=0

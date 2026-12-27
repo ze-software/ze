@@ -1,0 +1,121 @@
+# Test: a listener in a named network instance waits when its VRF device disappears
+# and answers again with no commit when the VRF device returns
+#
+# QUESTION: Ze starts with SSH on 0.0.0.0:$PORT in `mgmt` and on 127.0.0.1:$PORT2
+# in the main router. Something outside Ze deletes VRF device `mgmt` (`ip link del`).
+# Does `ze show doctor` report `doctor-listener-instance-device` naming the entry,
+# the device, and the fix while default SSH keeps answering? When `mgmt` is recreated
+# externally (`ip link add mgmt type vrf table 1000`, `ip link set dev mgmt up`,
+# `ip link set dev eth0 master mgmt`) with NO commit, does SSH answer again in `mgmt`
+# and does `doctor-listener-instance-device` disappear?
+# WHY NOT A UNIT TEST: TestListenerSurvivesDevice drives a fake device notifier in
+# process. Real Linux netlink device deletion/recreation events, VRF ifindex change,
+# and kernel SO_BINDTODEVICE socket recovery can only be proven on a Linux kernel.
+#
+# VALIDATES: spec-vrf-management-listeners AC-5a (parent AC-10).
+# PREVENTS:  a VRF listener staying dead after VRF device recreation until a commit
+#            or daemon restart, or a missing-device listener silently falling back
+#            to the default instance or leaving no doctor finding.
+#
+# eth0 (in `mgmt`, table 1000) holds 192.0.2.1/24; host0 in zevmd$PORT holds 192.0.2.2/24.
+# Default SSH on 127.0.0.1:$PORT2 answers local `ze cli` / `show doctor` throughout.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-mgmt-listener-device.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.log:value=info
+option=env:var=ze.ssh.password:value=testpass
+# The client has no known_hosts file. The host key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server local {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT;
+			network-instance mgmt;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance mgmt {
+		table 1000;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF
+
+# The operator host on eth0 (in mgmt).
+cmd=foreground:seq=1:exec=ip netns add zevmd$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zevmd$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zevmd$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zevmd$PORT address add 192.0.2.2/24 dev host0:exit=0
+
+cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=6:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=7:exec=ip link show dev eth0:exit=0
+expect=stdout:contains=master mgmt
+
+# Control: SSH answers in mgmt before device deletion.
+cmd=foreground:seq=10:exec=ip netns exec zevmd$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+
+# Delete VRF device mgmt outside Ze.
+cmd=foreground:seq=20:exec=ip link del dev mgmt:exit=0
+
+# AC-5a: default SSH keeps answering, and show doctor reports doctor-listener-instance-device
+# naming the listener endpoint, device, and fix.
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show doctor | json compact" doctor-listener-instance-device "ssh 0.0.0.0:$PORT in network instance mgmt" "does not exist" "ze request restart":exit=0
+
+# Recreate VRF device mgmt outside Ze with NO commit.
+cmd=foreground:seq=30:exec=ip link add mgmt type vrf table 1000:exit=0
+cmd=foreground:seq=31:exec=ip link set dev mgmt up:exit=0
+cmd=foreground:seq=32:exec=ip link set dev eth0 master mgmt:exit=0
+
+# AC-5a: follower reopens the listener on the new VRF ifindex, clears the finding,
+# and SSH answers again in mgmt with no commit.
+cmd=foreground:seq=33:exec=le test fixture daemon/await-absent doctor-listener-instance-device "show doctor | json compact":exit=0
+cmd=foreground:seq=34:exec=ip netns exec zevmd$PORT env ze.ssh.host=192.0.2.1 ze.ssh.port=$PORT ze cli --user admin -c "show network instance | json compact":exit=0
+expect=stdout:contains="name":"mgmt"
+
+cmd=stop:seq=40:name=daemon:signal=term
+cmd=foreground:seq=41:exec=ip netns delete zevmd$PORT:exit=0
