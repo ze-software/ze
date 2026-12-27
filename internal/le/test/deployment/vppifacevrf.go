@@ -7,35 +7,32 @@ package testdeployment
 
 import (
 	"errors"
-	"net"
 	"strings"
-
-	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
 const (
-	vrfRedName        = "red"
-	vrfBlueName       = "blue"
-	vrfRedTable       = uint32(1001)
-	vrfBlueTable      = uint32(1002)
-	vrfUnderlayTable  = uint32(7)
-	vrfPriorityNet    = "198.18.91.0/24"
-	vrfPipeName       = "xc0"
-	vrfPipePortA      = "xc-a"
-	vrfPipePortB      = "xc-b"
-	vrfPipeIPv4A      = "10.254.0.1/30"
-	vrfPipeIPv4B      = "10.254.0.2/30"
-	vrfPipeNextHopA   = "10.254.0.1"
-	vrfPipeNextHopB   = "10.254.0.2"
-	vrfSSHMainPort    = "2224"
-	vrfSSHOOBBluePort = "2223"
-	fibSourceVPP      = "ze-fib-vpp"
-	vrfRebindErrCode  = "-114"
-	vrfRebindErrName  = "ADDRESS_FOUND_FOR_INTERFACE"
+	vrfRedName         = "red"
+	vrfBlueName        = "blue"
+	vrfRedTable        = uint32(1001)
+	vrfBlueTable       = uint32(1002)
+	vrfUnderlayTable   = uint32(7)
+	vrfPriorityNet     = "198.18.91.0/24"
+	vrfPipeName        = "xc0"
+	vrfPipePortA       = "xc-a"
+	vrfPipePortB       = "xc-b"
+	vrfPipeIPv4A       = "10.254.0.1/30"
+	vrfPipeIPv4B       = "10.254.0.2/30"
+	vrfPipeNextHopA    = "10.254.0.1"
+	vrfPipeNextHopB    = "10.254.0.2"
+	vrfSSHMainPort     = "2224"
+	vrfSSHOOBBluePort  = "2223"
+	fibSourceVPP       = "ze-fib-vpp"
+	vrfRebindErrCode   = "-114"
+	vrfRebindErrName   = "ADDRESS_FOUND_FOR_INTERFACE"
+	vrfSSHInsecureTrue = "true"
 )
 
 func vrfSSHConfig(oobIP, oobPort, oobInstance string) string {
@@ -262,24 +259,12 @@ func (l *bgpLab) vppPipeUp(names ...string) bgpState {
 
 func (l *bgpLab) vrfSSHFromHostOK(hostIP, port, wantSub string) bgpState {
 	return func() string {
-		privPEM, err := l.output(l.ze, nil, "cat", "/run/ze/bgp.conf/ssh_host_ecdsa_key")
-		if err != nil {
-			return err.Error()
-		}
-		signer, err := ssh.ParsePrivateKey([]byte(privPEM))
-		if err != nil {
-			return err.Error()
-		}
-		line := knownhosts.Line([]string{net.JoinHostPort(hostIP, port)}, signer.PublicKey()) + "\n"
-		if err := l.writeInput("vrf-known-hosts", line); err != nil {
-			return err.Error()
-		}
 		env := []interoplab.EnvironmentVariable{
 			{Name: fwWaitEnvSSHHost, Value: hostIP},
 			{Name: fwWaitEnvSSHPort, Value: port},
 			{Name: fwWaitEnvSSHUser, Value: vppShowUser},
 			{Name: fwWaitEnvSSHPass, Value: vppShowCredential},
-			{Name: "ZE_SSH_KNOWN_HOSTS", Value: "/lab/vrf-known-hosts"},
+			{Name: "ZE_SSH_INSECURE", Value: vrfSSHInsecureTrue},
 			{Name: zeConfigDirVariable, Value: "/tmp/ze-vrf-cli"},
 			{Name: "XDG_DATA_HOME", Value: "/tmp/ze-vrf-cli"},
 		}
