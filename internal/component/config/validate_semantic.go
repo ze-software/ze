@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ValidateSemantics runs side-effect-free semantic validators on a parsed tree.
@@ -54,11 +55,27 @@ func ValidateSemantics(tree *Tree) []diagnostic.Diagnostic {
 		if extractErr, isExtraction := errors.AsType[*PluginExtractionError](err); isExtraction && extractErr.Section == string(ConfigTypeBGP) {
 			continue
 		}
-		diags = append(diags, diagnostic.Diagnostic{
-			Code:     diagnostic.CodeConfigPluginVerify,
+		code := diagnostic.CodeConfigPluginVerify
+		isHost := diagnostic.IsHostVerdict(err)
+		if isHost {
+			code = diagnostic.CodeConfigHostBackend
+		}
+		diag := diagnostic.Diagnostic{
+			Code:     code,
 			Severity: diagnostic.SeverityError,
 			Message:  err.Error(),
-		})
+			Fix:      "ze config validate",
+		}
+		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+			if isHost {
+				diag.Message = opErr.Problem()
+			}
+			diag.Help = opErr.Why()
+			if fix := opErr.Fix(); fix != "" {
+				diag.Fix = fix
+			}
+		}
+		diags = append(diags, diag)
 	}
 
 	if tree.GetContainer("bus") != nil {

@@ -417,6 +417,31 @@ belongs to one check.
 <!-- source: internal/plugins/iface/vpp/register_startup.go -- init -->
 <!-- test: internal/test/cli/vpp_plugin_doctor_linux_test.go TestDoctorReportsMissingVPPPlugin -->
 
+The VPP component (`internal/component/vpp`) also registers its Linux-only
+host-tuning and DPDK readiness checks in `post-config`, and its
+`diagnostic.Register` codes so `ze show diagnostic` explains each finding:
+
+| Check | Reports | Codes |
+|-------|---------|-------|
+| `vpp-hugepages` | missing, clamped, or insufficient boot-time hugepage reservations (per-node on multi-socket systems, global on single-node systems) | `doctor-vpp-hugepages` |
+| `vpp-cpu-isolation` | VPP workers pinned to unisolated CPUs, unknown isolation, or zero CPUs left for Linux | `doctor-vpp-cpu-isolation` |
+| `vpp-numa-alignment` | DPDK PCI NICs and VPP workers spanning different NUMA nodes, or active `kernel.numa_balancing` on multi-node hosts | `doctor-vpp-numa-alignment` |
+| `vpp-smt-siblings` | VPP worker cores sharing an SMT physical core with an unisolated, non-worker sibling | `doctor-vpp-smt-siblings` |
+| `vpp-dpdk` | missing VFIO kernel modules, absent PCI devices, or unreadable original driver/override state | `doctor-vpp-dpdk` |
+| `vpp-dpdk-queues` | configured non-zero DPDK `rx-queues`/`tx-queues` whose `ETHTOOL_GCHANNELS` bounds are unreadable on a kernel-bound or unbound NIC (silent on `vfio-pci` and readable over-max NICs, which `config-semantics` reports once under `config-host-backend`) | `doctor-vpp-dpdk-queues-unreadable` |
+
+The VPP component also registers `doctor-vpp-dpdk-queues-skipped` for startup
+warnings emitted when `writeStartupConf` omits an over-maximum queue directive
+instead of blocking boot, and `config-semantics` maps `diagnostic.IsHostVerdict`
+verifier refusals to `config-host-backend` so `ze doctor` agrees with
+`ze config validate`.
+<!-- source: internal/component/vpp/register_linux.go -- vppLinuxDoctorChecks -->
+<!-- source: internal/component/vpp/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck -->
+<!-- source: internal/component/vpp/doctor_smt_linux.go -- vppSMTSiblingsDoctorCheck -->
+<!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck -->
+<!-- test: internal/component/vpp/doctor_codes_test.go TestEveryNewCodeIsDeclared -->
+
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in
 `docs/architecture/mpls/mpls-kernel.md`, "Doctor checks". The stale IP route

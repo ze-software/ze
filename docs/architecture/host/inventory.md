@@ -62,6 +62,8 @@ and never writes to them.
 <!-- source: internal/component/host/cpu_linux.go -- topology, NUMA/SMT detection, and core-role classification -->
 <!-- source: internal/component/host/nic_linux.go -- NIC enumeration, PCI NUMA lookup, and the virtual-interface filter -->
 <!-- source: internal/component/host/nic_other.go -- non-Linux NIC and PCI NUMA stubs -->
+<!-- source: internal/component/host/ethtool_linux.go -- SIOCETHTOOL wrapper and ETHTOOL_GCHANNELS bounds -->
+<!-- source: internal/component/host/ethtool_other.go -- non-Linux ETHTOOL_GCHANNELS stub -->
 <!-- source: internal/component/host/storage_linux.go -- block device enumeration -->
 <!-- source: internal/component/host/dmi_linux.go -- board identity -->
 <!-- source: internal/component/host/kernel_linux.go -- kernel posture -->
@@ -94,6 +96,28 @@ spurious NUMA fields.
 <!-- source: internal/component/host/cpu_linux.go -- fillNUMATopology, readSMTSiblingsSysfs, fillSMTSiblingsFromCPUInfo -->
 <!-- source: internal/component/host/nic_linux.go -- detectNICs, PCIDeviceNUMANode -->
 <!-- source: internal/component/host/nic_other.go -- PCIDeviceNUMANode -->
+
+## NIC channel bounds (`ETHTOOL_GCHANNELS`)
+
+`DetectNICChannelBounds(ifname)` queries the kernel `ETHTOOL_GCHANNELS` ioctl
+(`0x3c`) for a kernel-bound network interface and returns `NICChannelBounds`
+(`MaxRx`, `MaxTx`):
+
+- **Name bounds and errno propagation:** `ethtoolIoctlErrno` rejects empty names
+  (`EINVAL`) and names at or above `unix.IFNAMSIZ` (`ENAMETOOLONG`) before
+  issuing `SIOCETHTOOL`, and returns the raw `syscall.Errno` on failure so
+  callers keep `EOPNOTSUPP`, `ENODEV`, and `EPERM`.
+- **Per-direction maxima:** `channelBoundsFromRaw` computes
+  `MaxRx = max(maxRx, maxCombined)` and `MaxTx = max(maxTx, maxCombined)`.
+  It never sums `maxRx + maxCombined`, because multi-queue drivers populate
+  either `max_combined` alone (`virtio_net`, `ixgbe`, `i40e`, `mlx5_core`) or
+  both fields (`ice`). When both computed maxima are zero, `DetectNICChannelBounds`
+  treats the interface as unreadable and returns an error.
+- **Non-Linux stub:** On `!linux`, `DetectNICChannelBounds` returns `ErrUnsupported`.
+
+<!-- source: internal/component/host/ethtool_linux.go -- DetectNICChannelBounds, channelBoundsFromRaw, ethtoolIoctlErrno -->
+<!-- source: internal/component/host/ethtool_other.go -- DetectNICChannelBounds -->
+<!-- test: internal/component/host/ethtool_linux_test.go TestDetectNICChannelBounds -->
 
 ## Persistent storage
 

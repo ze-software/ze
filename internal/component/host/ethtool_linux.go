@@ -7,6 +7,7 @@ package host
 import (
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 	"unsafe"
@@ -51,7 +52,24 @@ const (
 	ethtoolGDrvinfo   = 0x00000003
 	ethtoolGRingparam = 0x00000010
 	ethtoolSRingparam = 0x00000011
+	ethtoolGChannels  = 0x0000003c
 )
+
+// ethtoolChannels mirrors `struct ethtool_channels` from <linux/ethtool.h>.
+// Cmd = ETHTOOL_GCHANNELS (0x3c) on request; the kernel fills the rest.
+type ethtoolChannels struct {
+	cmd           uint32
+	maxRx         uint32
+	maxTx         uint32
+	maxOther      uint32
+	maxCombined   uint32
+	rxCount       uint32
+	txCount       uint32
+	otherCount    uint32
+	combinedCount uint32
+}
+
+var errChannelBoundsUnreadable = errors.New("driver reports zero receive and transmit channels")
 
 // enrichNICEthtool populates FirmwareVersion, RingRx, RingTx via the
 // ETHTOOL ioctl. Best-effort: missing driver support or permission
@@ -97,18 +115,35 @@ func ethtoolRingparam(fd int, ifname string) (rx, tx int, ok bool) {
 
 // ethtoolIoctl is the lowest-level wrapper: build an ifreq with the
 // ETHTOOL data pointer and fire SIOCETHTOOL via unix.Syscall. Returns
-// false on any errno.
+// false on any error or errno.
+func ethtoolIoctl(fd int, ifname string, data unsafe.Pointer) bool {
+	return ethtoolIoctlErrno(fd, ifname, data) == nil
+}
+
+// ethtoolIoctlErrno validates ifname against IFNAMSIZ, builds an ifreq with the
+// ETHTOOL data pointer, and fires SIOCETHTOOL via unix.Syscall, returning the
+// raw kernel errno (or an interface-name validation error) so callers preserve
+// EOPNOTSUPP, ENODEV, and EPERM.
 //
 // Because ifr.data stores a uintptr invisible to the Go GC, both data and &ifr
 // are kept alive explicitly via runtime.KeepAlive until unix.Syscall returns.
-func ethtoolIoctl(fd int, ifname string, data unsafe.Pointer) bool {
+func ethtoolIoctlErrno(fd int, ifname string, data unsafe.Pointer) error {
+	if ifname == "" {
+		return fmt.Errorf("empty interface name: %w", unix.EINVAL)
+	}
+	if len(ifname) >= unix.IFNAMSIZ {
+		return fmt.Errorf("interface name %q exceeds %d bytes: %w", ifname, unix.IFNAMSIZ-1, unix.ENAMETOOLONG)
+	}
 	var ifr ifreqEthtool
 	copy(ifr.name[:], ifname)
 	ifr.data = uintptr(data)
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(unix.SIOCETHTOOL), uintptr(unsafe.Pointer(&ifr))) //nolint:gosec // SIOCETHTOOL requires raw ifreq pointer
 	runtime.KeepAlive(data)
 	runtime.KeepAlive(&ifr)
-	return errno == 0
+	if errno != 0 {
+		return errno
+	}
+	return nil
 }
 
 // trimCString returns the Go string up to the first NUL byte in the
@@ -158,8 +193,56 @@ func setEthtoolRingParam(fd int, ifname string, r ringparam) error {
 	return nil
 }
 
+// channelBoundsFromRaw computes effective per-direction channel maxima from a
+// kernel ethtool_channels reply. Drivers such as virtio_net, ixgbe, i40e, and
+// mlx5_core populate max_combined with max_rx=0 and max_tx=0, while drivers
+// such as ice populate both; each direction's ceiling is max(dir, combined),
+// never the sum. A zero result on both directions means unreadable.
+func channelBoundsFromRaw(raw ethtoolChannels) (NICChannelBounds, bool) {
+	rxRaw := max(raw.maxRx, raw.maxCombined)
+	txRaw := max(raw.maxTx, raw.maxCombined)
+	if uint64(rxRaw) > math.MaxInt {
+		return NICChannelBounds{}, false
+	}
+	if uint64(txRaw) > math.MaxInt {
+		return NICChannelBounds{}, false
+	}
+	bounds := NICChannelBounds{
+		MaxRx: int(rxRaw),
+		MaxTx: int(txRaw),
+	}
+	if bounds.MaxRx == 0 {
+		if bounds.MaxTx == 0 {
+			return NICChannelBounds{}, false
+		}
+	}
+	return bounds, true
+}
+
 // DetectNICChannelBounds queries ETHTOOL_GCHANNELS for ifname and returns its
-// maximum receive and transmit queue counts.
+// maximum receive and transmit queue counts. Kernel errnos such as EOPNOTSUPP,
+// ENODEV, and EPERM are preserved in the returned error chain.
 func DetectNICChannelBounds(ifname string) (NICChannelBounds, error) {
-	return NICChannelBounds{}, fmt.Errorf("ethtool channel bounds for %s: %w", ifname, errors.New("not implemented"))
+	if ifname == "" {
+		return NICChannelBounds{}, fmt.Errorf("ETHTOOL_GCHANNELS: empty interface name: %w", unix.EINVAL)
+	}
+	if len(ifname) >= unix.IFNAMSIZ {
+		return NICChannelBounds{}, fmt.Errorf("ETHTOOL_GCHANNELS for %q: interface name exceeds %d bytes: %w", ifname, unix.IFNAMSIZ-1, unix.ENAMETOOLONG)
+	}
+	fd, err := openEthtoolSocket()
+	if err != nil {
+		return NICChannelBounds{}, err
+	}
+	defer closeEthtoolSocket(fd)
+
+	var ch ethtoolChannels
+	ch.cmd = ethtoolGChannels
+	if err := ethtoolIoctlErrno(fd, ifname, unsafe.Pointer(&ch)); err != nil { //nolint:gosec // ETHTOOL ioctl requires raw struct pointer
+		return NICChannelBounds{}, fmt.Errorf("ETHTOOL_GCHANNELS for %s: %w", ifname, err)
+	}
+	bounds, ok := channelBoundsFromRaw(ch)
+	if !ok {
+		return NICChannelBounds{}, fmt.Errorf("ETHTOOL_GCHANNELS for %s: %w", ifname, errChannelBoundsUnreadable)
+	}
+	return bounds, nil
 }

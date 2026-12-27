@@ -33,6 +33,7 @@ func semanticsDoctorCheck() diagnostic.DoctorCheck {
 			diagnostic.CodeConfigAPICredential,
 			diagnostic.CodeConfigGNMIInvalid,
 			diagnostic.CodeConfigPluginVerify,
+			diagnostic.CodeConfigHostBackend,
 			diagnostic.CodeConfigHubInvalid,
 		},
 		Check: checkSemantics,

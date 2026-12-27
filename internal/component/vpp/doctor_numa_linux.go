@@ -78,7 +78,7 @@ func checkVPPNUMAAlignment(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 			Code:     doctorVPPNUMAAlignmentCode,
 			Severity: diagnostic.SeverityError,
 			Message:  "VPP NUMA alignment: cannot read VPP configuration: " + err.Error(),
-			Fix:      "ze config validate",
+			Fix:      validateCmd,
 		}}
 	}
 	// refuse-by-default: guards vppNUMAAlignmentDoctorCheck -- absent, disabled, or external VPP needs no NUMA alignment check

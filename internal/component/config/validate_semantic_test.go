@@ -1,6 +1,13 @@
 package config
 
-import "testing"
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
+)
 
 // gnmiTree builds an enabled environment.gnmi block with one server endpoint on
 // the default gNMI port. An empty secret writes "none", the removed mode an old
@@ -114,4 +121,82 @@ func TestValidateSemanticsFlagsGNMI(t *testing.T) {
 			t.Fatal("expected config-gnmi-invalid for the synthesized 0.0.0.0:9339 default")
 		}
 	})
+}
+
+// TestDoctorReportsHostVerdictUnderHostCode verifies ValidateSemantics maps a
+// diagnostic.HostVerdict error (both plain errors and *opererr.Error) to
+// CodeConfigHostBackend and semanticsDoctorCheck declares that code on its
+// registration.
+//
+// VALIDATES: AC-9 -- ze doctor reports host-verdict refusals under
+// config-host-backend, matching ze config validate, and preserves opererr
+// Message, Help, and Fix fields.
+// PREVENTS: a host-capability refusal reporting as a config defect under
+// config-plugin-verify in ze doctor.
+func TestDoctorReportsHostVerdictUnderHostCode(t *testing.T) {
+	t.Run("plain error", func(t *testing.T) {
+		t.Cleanup(snapshotCandidateVerifiers())
+		if err := RegisterCandidateVerifier("test-host-verdict", func(_, _ map[string]any) error {
+			return diagnostic.HostVerdict(errors.New("host limit exceeded"))
+		}); err != nil {
+			t.Fatalf("RegisterCandidateVerifier: %v", err)
+		}
+
+		diags := ValidateSemantics(NewTree())
+		var found *diagnostic.Diagnostic
+		for i := range diags {
+			if diags[i].Code == diagnostic.CodeConfigHostBackend {
+				found = &diags[i]
+				break
+			}
+		}
+		if found == nil {
+			t.Fatalf("ValidateSemantics diagnostics = %+v, want code %q", diags, diagnostic.CodeConfigHostBackend)
+		}
+		if found.Message != "host limit exceeded" {
+			t.Errorf("Message = %q, want %q", found.Message, "host limit exceeded")
+		}
+		if found.Fix == "" {
+			t.Error("Fix is empty, want non-empty default fix")
+		}
+	})
+
+	t.Run("opererr", func(t *testing.T) {
+		t.Cleanup(snapshotCandidateVerifiers())
+		opErr := opererr.New(
+			"rx-queues 32 exceeds NIC max 4 on 0000:03:00.0 (eth0)",
+			"Measured on host router1 by local process.",
+			"set vpp dpdk interface 0000:03:00.0 rx-queues 4",
+		)
+		if err := RegisterCandidateVerifier("test-host-verdict-opererr", func(_, _ map[string]any) error {
+			return diagnostic.HostVerdict(opErr)
+		}); err != nil {
+			t.Fatalf("RegisterCandidateVerifier: %v", err)
+		}
+
+		diags := ValidateSemantics(NewTree())
+		var found *diagnostic.Diagnostic
+		for i := range diags {
+			if diags[i].Code == diagnostic.CodeConfigHostBackend {
+				found = &diags[i]
+				break
+			}
+		}
+		if found == nil {
+			t.Fatalf("ValidateSemantics diagnostics = %+v, want code %q", diags, diagnostic.CodeConfigHostBackend)
+		}
+		if found.Message != opErr.Problem() {
+			t.Errorf("Message = %q, want %q", found.Message, opErr.Problem())
+		}
+		if found.Help != opErr.Why() {
+			t.Errorf("Help = %q, want %q", found.Help, opErr.Why())
+		}
+		if found.Fix != opErr.Fix() {
+			t.Errorf("Fix = %q, want %q", found.Fix, opErr.Fix())
+		}
+	})
+
+	if !slices.Contains(semanticsDoctorCheck().Codes, diagnostic.CodeConfigHostBackend) {
+		t.Errorf("semanticsDoctorCheck().Codes = %v, want it to contain %q", semanticsDoctorCheck().Codes, diagnostic.CodeConfigHostBackend)
+	}
 }

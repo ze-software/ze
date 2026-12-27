@@ -233,8 +233,10 @@ module ze-vpp-conf {
                     description
                         "Ze writes this count into the dev entry of the dpdk section as num-rx-queues. An explicit 0 is
                         written out, so it is not the same as an absent leaf. Omit the leaf and the line is absent,
-                        which leaves VPP on its own default. Ze does not compare the count against the queues the NIC
-                        holds.";
+                        which leaves VPP on its own default. When the PCI device is still bound to a kernel driver,
+                        validate and commit check configured non-zero counts against ETHTOOL_GCHANNELS limits and
+                        refuse values above the NIC maximum; at VPP startup, an over-maximum directive is skipped
+                        with a warning instead of blocking boot.";
                     ze:help "Number of receive queues.
                              Omit for VPP default.";
                 }
@@ -244,8 +246,10 @@ module ze-vpp-conf {
                     description
                         "Ze writes this count into the dev entry of the dpdk section as num-tx-queues. An explicit 0 is
                         written out, so it is not the same as an absent leaf. Omit the leaf and the line is absent,
-                        which leaves VPP on its own default. Ze does not compare the count against the queues the NIC
-                        holds.";
+                        which leaves VPP on its own default. When the PCI device is still bound to a kernel driver,
+                        validate and commit check configured non-zero counts against ETHTOOL_GCHANNELS limits and
+                        refuse values above the NIC maximum; at VPP startup, an over-maximum directive is skipped
+                        with a warning instead of blocking boot.";
                     ze:help "Number of transmit queues.
                              Omit for VPP default.";
                 }

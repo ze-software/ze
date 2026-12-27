@@ -12,10 +12,16 @@ dataplane workers are pinned inside, and idle-worker behavior, each with a
 <!-- source: internal/component/vpp/doctor_cpu_linux.go -- CPU isolation check -->
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- NUMA alignment check -->
 <!-- source: internal/component/vpp/doctor_smt_linux.go -- SMT sibling isolation check -->
+<!-- source: internal/component/vpp/queue_check.go -- verifyVPPDPDKQueues, measuringProcessLabel -->
+<!-- source: internal/component/vpp/queue_check_linux.go -- nativeProbeDPDKQueueBounds -->
+<!-- source: internal/component/vpp/queue_check_other.go -- non-Linux DPDK queue probe stub -->
+<!-- source: internal/component/vpp/queue_check_force_zetest.go -- zetest-only ze.test.vpp.dpdk-queues.force -->
+<!-- source: internal/component/vpp/queue_check_force_prod.go -- shipped builds trust no forced queue maxima -->
+<!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck, checkVPPDPDKQueues -->
 <!-- source: internal/component/vpp/startupconf.go -- nlRxBufferSize, NLRxBufferSize -->
 <!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
 <!-- source: internal/component/vpp/register.go -- vppSends, init -->
-<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims, VPPManager.releaseVPPSysctlDefaults -->
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims, VPPManager.releaseVPPSysctlDefaults, clampDPDKQueuesForStartup -->
 <!-- source: internal/core/cpulist/cpulist.go -- the CPU list grammar, declared once -->
 <!-- source: internal/appliance/kernelargs.go -- derived gokrazy instance config and kernel arguments -->
 
@@ -188,6 +194,41 @@ VPP stops, is removed from config, or disables VPP or LCP,
 kernel value.
 <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims, VPPManager.releaseVPPSysctlDefaults -->
 <!-- test: internal/component/vpp/sysctl_floor_test.go TestVPPManagerSysctlFloorAcquireAndRelease -->
+
+## DPDK queue bounds (rx-queues and tx-queues)
+
+When `vpp dpdk interface <pci>` configures a non-zero `rx-queues` or
+`tx-queues` count while the PCI device is still bound to its kernel driver,
+`verifyVPPDPDKQueues` (called solely from `verifyVPPConfig`, never from
+`VPPSettings.Validate` or live `parseVPPTransaction`) reads
+`host.DetectNICChannelBounds` (`ETHTOOL_GCHANNELS`) and refuses counts above
+the NIC's receive or transmit maximum under `diagnostic.HostVerdict`
+(`config-host-backend`). Each refusal names the requested count, NIC maximum,
+PCI address, kernel netdev (or driver), hostname, measuring process (`daemon`
+when `registry.GetPluginServer()` or `getEventBus()` is active, otherwise
+`local process`), and the exact `set vpp dpdk interface <pci> <leaf> <max>`
+fix. Explicit `0`, `vfio-pci`-bound devices, and devices whose channel limits
+cannot be read refuse nothing at validate or commit.
+<!-- source: internal/component/vpp/queue_check.go -- verifyVPPDPDKQueues, queueLimitExceededError, measuringProcessLabel -->
+<!-- test: internal/component/vpp/queue_check_test.go TestQueueCheckRefusesAboveTheNICMaximum, TestQueueCheckRefusesNothingWhenDPDKBound, TestOptimizationLiveVerifyCarriesNoHostRead -->
+
+In `ze doctor`, `vpp-dpdk-queues` stays silent for `vfio-pci`-bound devices and
+readable kernel devices (where `config-semantics` already reports over-maximum
+counts once under `config-host-backend`), and emits a warning under
+`doctor-vpp-dpdk-queues-unreadable` when channel bounds are unreadable for a
+configured non-zero direction on a kernel-bound or unbound device. At VPP
+startup, before `DPDKBinder.BindAll` moves devices to `vfio-pci`,
+`VPPManager.writeStartupConf` calls `clampDPDKQueuesForStartup` to clear any
+over-maximum `RxQueues` or `TxQueues` on a copy while logging `Warn` under
+`doctor-vpp-dpdk-queues-skipped` and keeping valid queue counts intact.
+Functional tests override queue probe results through the `zetest`-only
+`ze.test.vpp.dpdk-queues.force` environment key; shipped builds ignore it.
+<!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck, checkVPPDPDKQueues -->
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.writeStartupConf, clampDPDKQueuesForStartup -->
+<!-- source: internal/component/vpp/queue_check_force_zetest.go -- forcedDPDKQueueProbe -->
+<!-- test: internal/component/vpp/startupconf_test.go TestVPPWriteStartupConfSkipsOverMaxQueues -->
+<!-- test: internal/component/vpp/doctor_queue_linux_test.go TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable -->
+<!-- test: internal/component/vpp/doctor_codes_test.go TestEveryNewCodeIsDeclared -->
 
 ## The doctor check owns its roots
 

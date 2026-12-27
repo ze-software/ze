@@ -37,7 +37,7 @@ func checkVPPSMTSiblings(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 			Code:     doctorVPPSMTSiblingsCode,
 			Severity: diagnostic.SeverityError,
 			Message:  "VPP SMT siblings: cannot read VPP configuration: " + err.Error(),
-			Fix:      "ze config validate",
+			Fix:      validateCmd,
 		}}
 	}
 	// refuse-by-default: guards vppSMTSiblingsDoctorCheck -- absent, disabled, or external VPP needs no SMT sibling check

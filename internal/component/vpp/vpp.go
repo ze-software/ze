@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -507,7 +508,8 @@ func waitVPPConnectionWithStop(ctx context.Context, cmd *exec.Cmd, loss <-chan e
 
 // writeStartupConf generates and writes the VPP startup.conf file. The host CPU
 // inventory is read here, so the worker core list names the CPUs this machine
-// isolated rather than the ones a config author guessed at.
+// isolated rather than the ones a config author guessed at. Over-maximum DPDK
+// queue directives are skipped on a copy with a warning before BindAll runs.
 func (m *VPPManager) writeStartupConf(path string) error {
 	inv, err := hostCPUInventory()
 	if err != nil {
@@ -521,7 +523,68 @@ func (m *VPPManager) writeStartupConf(path string) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	return GenerateStartupConf(f, m.settings, inv)
+	effective := clampDPDKQueuesForStartup(m.settings, logger())
+	return GenerateStartupConf(f, effective, inv)
+}
+
+// clampDPDKQueuesForStartup returns a shallow copy of settings whose
+// over-maximum DPDK queue directives (relative to readable kernel NIC channel
+// bounds) are cleared before startup.conf generation and DPDKBinder.BindAll,
+// logging a warning without mutating settings in place.
+func clampDPDKQueuesForStartup(settings *VPPSettings, lg *slog.Logger) *VPPSettings {
+	if settings == nil {
+		return nil
+	}
+	if len(settings.DPDK.Interfaces) == 0 {
+		return settings
+	}
+	cloned := *settings
+	cloned.DPDK.Interfaces = slices.Clone(settings.DPDK.Interfaces)
+
+	for i := range cloned.DPDK.Interfaces {
+		iface := &cloned.DPDK.Interfaces[i]
+		hasRx := iface.RxQueues != nil && *iface.RxQueues > 0
+		hasTx := iface.TxQueues != nil && *iface.TxQueues > 0
+		if !hasRx && !hasTx {
+			continue
+		}
+
+		probe := probeDPDKQueueBounds(iface.PCIAddress)
+		if probe.state == dpdkBoundVFIO {
+			continue
+		}
+		if probe.probeErr != nil {
+			continue
+		}
+
+		if hasRx && probe.bounds.MaxRx > 0 && int(*iface.RxQueues) > probe.bounds.MaxRx {
+			if lg != nil {
+				lg.Warn("vpp: skipping over-maximum DPDK rx-queues directive in startup.conf",
+					"code", doctorVPPDPDKQueuesSkippedCode,
+					"pci", iface.PCIAddress,
+					"netdev", probe.netdev,
+					"requested", *iface.RxQueues,
+					"max", probe.bounds.MaxRx,
+					"fix", "set vpp dpdk interface "+iface.PCIAddress+" rx-queues "+strconv.Itoa(probe.bounds.MaxRx),
+				)
+			}
+			iface.RxQueues = nil
+		}
+		if hasTx && probe.bounds.MaxTx > 0 && int(*iface.TxQueues) > probe.bounds.MaxTx {
+			if lg != nil {
+				lg.Warn("vpp: skipping over-maximum DPDK tx-queues directive in startup.conf",
+					"code", doctorVPPDPDKQueuesSkippedCode,
+					"pci", iface.PCIAddress,
+					"netdev", probe.netdev,
+					"requested", *iface.TxQueues,
+					"max", probe.bounds.MaxTx,
+					"fix", "set vpp dpdk interface "+iface.PCIAddress+" tx-queues "+strconv.Itoa(probe.bounds.MaxTx),
+				)
+			}
+			iface.TxQueues = nil
+		}
+	}
+	return &cloned
 }
 
 const (

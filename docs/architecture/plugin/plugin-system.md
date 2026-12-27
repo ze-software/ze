@@ -218,11 +218,12 @@ importing its package:
 | `InProcessNLRIDecoder` | `func(family, hex string, addPath, withdraw bool) (any, error)` | NLRI decode without RPC. `addPath` carries negotiated four-octet Path Identifier framing, including identifier zero. `withdraw` selects MP_UNREACH withdrawal semantics; false means announcement |
 | `InProcessNLRIEncoder` | `func(family string, args []string) (string, error)` | NLRI encode without RPC |
 | `InProcessRouteEncoder` | `func(routeCmd, family string, localAS uint32, isIBGP, asn4, addPath bool) ([]byte, []byte, error)` | Builds a full UPDATE for `ze bgp encode` |
-| `InProcessConfigVerifier` | `func([]rpc.ConfigSection) error` | Side-effect-free equivalent of `OnConfigVerify`, used by static, API and CLI validation |
+| `InProcessConfigVerifier` | `func([]rpc.ConfigSection) error` | Side-effect-free equivalent of `OnConfigVerify`, used by static, API and CLI validation. Optimization host-bound checks (such as VPP DPDK `rx-queues`/`tx-queues` against kernel `ETHTOOL_GCHANNELS`) run only here (`InProcessConfigVerifier`) and are omitted from live `OnConfigVerify`/`parseVPPTransaction` so lowered NIC limits warn and skip at boot/reload instead of failing daemon startup |
 | `InProcessConfigNLRIBuilder` | `func(matchCriteria map[string][]string, isIPv6, forVPN bool) []byte` | Builds NLRI bytes from config-format match criteria |
 | `InProcessConfigRouteParser` | `func(req ConfigRouteRequest) (PluginRoute, error)` | Parses an update block's NLRI tokens, next hop and extended communities into the route's NLRI and family-specific attributes. The config dispatcher encodes every other attribute of the block itself |
 
 <!-- source: internal/component/plugin/registry/registry.go -- Registration -->
+<!-- test: internal/component/vpp/queue_check_test.go TestOptimizationLiveVerifyCarriesNoHostRead -->
 
 Runtime Stage 1 registration additionally distinguishes retained-source ownership
 (`source-policy-owner`) from lifecycle support (`source-policy`).

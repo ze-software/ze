@@ -6,13 +6,17 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/cpulist"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 // TestGenerateStartupConfEmptyNetnsOmitsDirective verifies an empty vpp.lcp.netns
@@ -715,4 +719,109 @@ func isNLRxBufferSizeValueSpec(stack []ast.Node) bool {
 		return false
 	}
 	return false
+}
+
+// TestVPPWriteStartupConfSkipsOverMaxQueues verifies VPPManager.writeStartupConf
+// omits over-maximum num-rx-queues/num-tx-queues directives while preserving
+// valid queue directives, leaving m.settings unmutated, and logging Warn under
+// doctor-vpp-dpdk-queues-skipped.
+//
+// VALIDATES: AC-12, D-1 -- daemon startup skips over-max DPDK queues with Warn
+// instead of failing boot.
+// PREVENTS: lowered NIC queue limits breaking VPP startup.conf or boot.
+func TestVPPWriteStartupConfSkipsOverMaxQueues(t *testing.T) {
+	cpuRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cpuRoot, "online"), []byte("0-3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cpuRoot, "isolated"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(cpuRootEnv, cpuRoot)
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	origProbe := probeDPDKQueueBounds
+	probeDPDKQueueBounds = func(pci string) dpdkNICQueueProbe {
+		switch pci {
+		case "0000:03:00.0":
+			return dpdkNICQueueProbe{
+				state:  dpdkKernelDriver,
+				driver: "ixgbe",
+				netdev: "eth0",
+				bounds: host.NICChannelBounds{MaxRx: 4, MaxTx: 4},
+			}
+		case "0000:04:00.0":
+			return dpdkNICQueueProbe{
+				state:  dpdkKernelDriver,
+				driver: "ixgbe",
+				netdev: "eth1",
+				bounds: host.NICChannelBounds{MaxRx: 4, MaxTx: 2},
+			}
+		default:
+			return dpdkNICQueueProbe{}
+		}
+	}
+	t.Cleanup(func() { probeDPDKQueueBounds = origProbe })
+
+	var logBuf bytes.Buffer
+	origLogger := logger()
+	setVPPLogger(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { setVPPLogger(origLogger) })
+
+	confDir := t.TempDir()
+	confPath := filepath.Join(confDir, "startup.conf")
+	s := &VPPSettings{
+		Enabled:   true,
+		APISocket: "/run/vpp/api.sock",
+		Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
+		Stats:     StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
+		DPDK: DPDKSettings{
+			Interfaces: []DPDKInterface{
+				{PCIAddress: "0000:03:00.0", Name: "xe0", RxQueues: new(uint8(8)), TxQueues: new(uint8(2))},
+				{PCIAddress: "0000:04:00.0", Name: "xe1", RxQueues: new(uint8(2)), TxQueues: new(uint8(6))},
+			},
+		},
+	}
+	mgr := NewVPPManager(s, confDir, "/usr/bin/vpp")
+	if err := mgr.writeStartupConf(confPath); err != nil {
+		t.Fatalf("writeStartupConf: %v", err)
+	}
+
+	if s.DPDK.Interfaces[0].RxQueues == nil || *s.DPDK.Interfaces[0].RxQueues != 8 {
+		t.Fatalf("writeStartupConf mutated original RxQueues in place: %v", s.DPDK.Interfaces[0].RxQueues)
+	}
+	if s.DPDK.Interfaces[1].TxQueues == nil || *s.DPDK.Interfaces[1].TxQueues != 6 {
+		t.Fatalf("writeStartupConf mutated original TxQueues in place: %v", s.DPDK.Interfaces[1].TxQueues)
+	}
+
+	raw, err := os.ReadFile(confPath)
+	if err != nil {
+		t.Fatalf("read startup.conf: %v", err)
+	}
+	out := string(raw)
+	if strings.Contains(out, "num-rx-queues 8") {
+		t.Errorf("startup.conf emitted over-max num-rx-queues 8:\n%s", out)
+	}
+	if !strings.Contains(out, "num-tx-queues 2") {
+		t.Errorf("startup.conf missing valid num-tx-queues 2:\n%s", out)
+	}
+	if strings.Contains(out, "num-tx-queues 6") {
+		t.Errorf("startup.conf emitted over-max num-tx-queues 6:\n%s", out)
+	}
+	if !strings.Contains(out, "num-rx-queues 2") {
+		t.Errorf("startup.conf missing valid num-rx-queues 2:\n%s", out)
+	}
+	warnText := logBuf.String()
+	for _, want := range []string{
+		doctorVPPDPDKQueuesSkippedCode,
+		"0000:03:00.0",
+		"set vpp dpdk interface 0000:03:00.0 rx-queues 4",
+		"0000:04:00.0",
+		"set vpp dpdk interface 0000:04:00.0 tx-queues 2",
+	} {
+		if !strings.Contains(warnText, want) {
+			t.Errorf("warn log %q missing %q", warnText, want)
+		}
+	}
 }
