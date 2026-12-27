@@ -37,6 +37,8 @@ import (
 	"go.fd.io/govpp/binapi/wireguard"
 	"go.fd.io/govpp/core"
 
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
+
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
@@ -943,6 +945,7 @@ func (b *recordingBus) at(i int) capturedEvent {
 type monitorChannel struct {
 	mu        sync.Mutex
 	notif     chan api.Message
+	dadNotif  chan api.Message
 	sendErr   error
 	want      interfaces.WantInterfaceEvents
 	wantOffs  []bool // history of enable values observed
@@ -982,10 +985,14 @@ type emptyMultiCtx struct{}
 
 func (e *emptyMultiCtx) ReceiveReply(_ api.Message) (bool, error) { return true, nil }
 
-func (c *monitorChannel) SubscribeNotification(notifChan chan api.Message, _ api.Message) (api.SubscriptionCtx, error) {
+func (c *monitorChannel) SubscribeNotification(notifChan chan api.Message, event api.Message) (api.SubscriptionCtx, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.notif = notifChan
+	if _, isDAD := event.(*ip6_dad.IP6DadEvent); isDAD {
+		c.dadNotif = notifChan
+	} else {
+		c.notif = notifChan
+	}
 	return &monitorSub{ch: c}, nil
 }
 

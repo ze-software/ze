@@ -29,5 +29,6 @@ Owns the concrete dataplane backends and link-local protocol companion plugins f
 - `dhcp` -- `iface-dhcp` plugin: Linux DHCPv4 DORA and DHCPv6 SARR client workers, lease lifecycle, resolver DNS publication, and doctor checks.
 - `internal/plugins/iface/netlink` -- `"kernel"` `iface.Backend` implementation over Linux netlink: link/bridge/macvlan/tunnel/wireguard/xfrm/PPP/access management, address/neighbor/link monitors, counters, mirrors, RPF firewall tables, SLAAC, MPLS input, `show` handlers, and doctor/kernelcap checks.
 - `ra` -- `iface-ra` plugin: IPv6 Router Advertisement sender, timers, Router Solicitation responder, metrics, and doctor checks.
-- `vpp` -- `"vpp"` `iface.Backend` implementation (`ze_vpp`-gated, post-release): GoVPP interface/LCP/mirror/MTU/neighbor/RPF/tunnel/VXLAN/WireGuard/MPLS management, WireGuard config validator, `show`, health, and doctor checks.
+- `vpp` -- `"vpp"` `iface.Backend` implementation (`ze_vpp`-gated, post-release): GoVPP interface/LCP/mirror/MTU/neighbor/RPF/tunnel/VXLAN/WireGuard/MPLS/IPv6-DAD management, WireGuard config validator, `show`, health, and doctor checks.
+- `vpp/binapi/ip6_dad` -- GoVPP `binapi-generator v0.13.0` generated bindings for VPP v26.06 core `ip6_dad.api` v1.0.0 (`source: core/ip6_dad.api.json`, Apache-2.0 matching `go.fd.io/govpp`).
 - `vpp/yang` -- Embedded compiled YANG command schema (`ze-vpp-cmd.yang`) for VPP operational commands.

@@ -11,6 +11,8 @@ import (
 
 	"go.fd.io/govpp/api"
 	interfaces "go.fd.io/govpp/binapi/interface"
+
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
 )
 
 type closingMonitorChannel struct {
@@ -19,12 +21,27 @@ type closingMonitorChannel struct {
 	unsubscribes   int
 }
 
-func (c *closingMonitorChannel) SubscribeNotification(notif chan api.Message, _ api.Message) (api.SubscriptionCtx, error) {
+func (c *closingMonitorChannel) SubscribeNotification(notif chan api.Message, event api.Message) (api.SubscriptionCtx, error) {
+	if _, isDAD := event.(*ip6_dad.IP6DadEvent); isDAD {
+		c.mu.Lock()
+		c.dadNotif = notif
+		c.mu.Unlock()
+		return &closingDADSubscription{notif: notif}, nil
+	}
 	c.notif = notif
 	// Queue before StartMonitor launches dispatch, so stop must preserve both.
 	notif <- &interfaces.SwInterfaceEvent{SwIfIndex: 7}
 	notif <- &interfaces.SwInterfaceEvent{SwIfIndex: 8}
 	return &closingMonitorSubscription{channel: c, notif: notif}, nil
+}
+
+type closingDADSubscription struct {
+	notif chan api.Message
+}
+
+func (s *closingDADSubscription) Unsubscribe() error {
+	close(s.notif)
+	return nil
 }
 
 type closingMonitorSubscription struct {

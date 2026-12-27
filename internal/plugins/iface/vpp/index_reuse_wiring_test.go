@@ -35,6 +35,8 @@ import (
 	"go.fd.io/govpp/binapi/vxlan"
 	"go.fd.io/govpp/binapi/wireguard"
 
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
+
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
@@ -145,9 +147,11 @@ func (v *reuseVPP) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	}
 }
 
-func (v *reuseVPP) SubscribeNotification(notif chan api.Message, _ api.Message) (api.SubscriptionCtx, error) {
+func (v *reuseVPP) SubscribeNotification(notif chan api.Message, event api.Message) (api.SubscriptionCtx, error) {
 	v.mu.Lock()
-	v.notif = notif
+	if _, isDAD := event.(*ip6_dad.IP6DadEvent); !isDAD {
+		v.notif = notif
+	}
 	v.mu.Unlock()
 	return &reuseSub{v: v, notif: notif}, nil
 }

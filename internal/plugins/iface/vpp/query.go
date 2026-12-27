@@ -2,6 +2,7 @@
 // Overview: ifacevpp.go -- VPP Backend implementation
 // Related: naming.go -- bidirectional name map fed by populateNameMap
 // Related: monitor.go -- async interface event delivery
+// Related: dad.go -- dadTracker state merged into fillAddresses
 // Related: mac_capability.go -- MAC address parsing and refusal formatting
 
 package ifacevpp
@@ -308,10 +309,12 @@ func (b *vppBackendImpl) detailsByNameLocked(name string) (*interfaces.SwInterfa
 
 // fillAddresses reads the addresses VPP holds on the interface at index into
 // info and marks them read. SwInterfaceDetails carries no address, so each
-// family is one IPAddressDump. VPP's address dump carries no Duplicate
-// Address Detection outcome, so DADReported stays false: an address here
-// with neither Tentative nor DADFailed says nothing about DAD.
+// family is one IPAddressDump. When VPP IPv6 DAD monitoring is active, each
+// IPv6 address's Tentative and DADFailed flags are populated from dadTracker
+// and DADReported is set to true; otherwise DADReported stays false so callers
+// never treat an unverified address as unique.
 func (b *vppBackendImpl) fillAddresses(info *iface.InterfaceInfo, index interface_types.InterfaceIndex) error {
+	dadActive := b.dad.active()
 	for _, isIPv6 := range [2]bool{false, true} {
 		ctx := b.ch.SendMultiRequest(&ip.IPAddressDump{SwIfIndex: index, IsIPv6: isIPv6})
 		// Bounded by VPP: the dump ends with its last-reply marker.
@@ -328,10 +331,17 @@ func (b *vppBackendImpl) fillAddresses(info *iface.InterfaceInfo, index interfac
 			if err != nil {
 				return fmt.Errorf("IPAddressDump(sw_if_index %d): %w", index, err)
 			}
+			if dadActive && details.Prefix.Address.Af == ip_types.ADDRESS_IP6 {
+				ip6 := netip.AddrFrom16(details.Prefix.Address.Un.GetIP6())
+				st := b.dad.state(index, ip6)
+				addr.Tentative = st == dadStateTentative
+				addr.DADFailed = st == dadStateDuplicate
+			}
 			info.Addresses = append(info.Addresses, addr)
 		}
 	}
 	info.AddressesRead = true
+	info.DADReported = dadActive
 	return nil
 }
 

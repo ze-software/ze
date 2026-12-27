@@ -86,8 +86,10 @@ func (b *vppBackendImpl) deleteAtIndexLocked(name string, idx interface_types.In
 	b.untrackWireguard(idx)
 	b.forgetDeleted(idx, subs)
 	for _, sub := range subs {
+		b.dad.clearIndex(sub)
 		b.clearMonitorAddresses(sub)
 	}
+	b.dad.clearIndex(idx)
 	b.clearMonitorAddresses(idx)
 	return nil
 }

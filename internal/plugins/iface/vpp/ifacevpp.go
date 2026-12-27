@@ -9,6 +9,7 @@
 // Detail: mtu.go -- SetMTU through the hardware link and protocol MTUs
 // Detail: delete.go -- DeleteInterface and the per-index state it releases
 // Detail: qos_vlan.go -- UpdateVLANQoSMap, the QoS record, map and mark of a VLAN
+// Detail: dad.go -- VPP IPv6 Duplicate Address Detection state and duplicate removal
 //
 // ifacevpp implements iface.Backend for VPP via GoVPP binary API.
 // Registered via iface.RegisterBackend("vpp", factory) in init().
@@ -20,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"sync"
 	"sync/atomic"
 
@@ -99,9 +101,13 @@ type backendState struct {
 	// Strict lock order (outermost to innermost):
 	//   opMu -> ensureChannel (chMu, namesMu) -> {addressMu, inputMu, qosMu} ->
 	//   {hostSides.mu, bondMu, mirMu, delMu, wgRoutes.mu} -> monMu ->
-	//   publicationMu -> names.mu.
-	// opMu MUST NOT be acquired inside monitor.handleEvent, StartMonitor,
-	// StopMonitor, nameMap.mu, or hostSideState.mu.
+	//   publicationMu -> names.mu -> dad.mu.
+	// monLifecycleMu serializes StartMonitor and StopMonitor outside addressMu
+	// and MUST NEVER be taken under opMu; StopMonitor releases addressMu before
+	// joining monitor workers so duplicate removal can acquire opMu -> addressMu.
+	// opMu MUST NOT be acquired inside monitor.handleEvent,
+	// monitor.handleDADEvent, StartMonitor, StopMonitor, nameMap.mu,
+	// hostSideState.mu, or dadTracker.mu.
 	opMu sync.Mutex
 
 	// chMu guards the channel of the shared handle, chReady, closed and
@@ -153,6 +159,9 @@ type backendState struct {
 	denyACLTunnels map[uint32]bool    // sw_if_index -> tunnel requiring deny ACL while waiting
 	vlanParents    map[uint32]uint32  // sub-interface sw_if_index -> parent sw_if_index
 
+	// monLifecycleMu serializes StartMonitor and StopMonitor outside addressMu.
+	monLifecycleMu sync.Mutex
+
 	// monMu guards mon and waitedBeforeMonitor; both are only mutated under
 	// the lock.
 	monMu               sync.Mutex
@@ -161,6 +170,10 @@ type backendState struct {
 	// addressMu serializes monitor seeding with complete address API changes,
 	// including publication. It MUST be acquired before monMu.
 	addressMu sync.Mutex
+
+	// dad tracks per-(sw_if_index, addr) VPP IPv6 DAD state while ip6_dad
+	// monitoring is active. Its mutex is strictly a leaf lock.
+	dad dadTracker
 
 	// mirMu guards mirrors. VPP's sw_interface_span_enable_disable delete
 	// path is keyed on the (from, to, is_l2) triple, but RemoveMirror only
@@ -498,6 +511,7 @@ func (b *vppBackendImpl) evictMissingLocked(zeName string, idx interface_types.I
 	delete(b.vlanParents, rawIdx)
 	b.delMu.Unlock()
 	b.hostSides.forget(idx)
+	b.dad.clearIndex(idx)
 	b.forgetWaitedBeforeMonitor(rawIdx)
 	b.clearMonitorSeenUp(rawIdx)
 	b.linkHold().OnDeleted(rawIdx)
@@ -816,10 +830,22 @@ func (b *vppBackendImpl) AddAddress(ifaceName, cidr string) error {
 	}
 	b.addressMu.Lock()
 	defer b.addressMu.Unlock()
+	addr := prefix.Addr().Unmap()
+	preMarked := false
+	if b.dad.active() && shouldTrackDAD(addr) {
+		b.dad.markTentative(idx, addr)
+		preMarked = true
+	}
 	if err := b.sendAddress("AddAddress", idx, prefix, true); err != nil {
+		if preMarked {
+			b.dad.clearAddr(idx, addr)
+		}
 		return b.settleAfter(ifaceName, idx, err)
 	}
 	if err := b.settleWireguardRoutes(ifaceName, idx); err != nil {
+		if preMarked {
+			b.dad.clearAddr(idx, addr)
+		}
 		return b.undoAddress(ifaceName, idx, prefix, true, err)
 	}
 	b.emitAddress(ifaceevents.EventAddrAdded, ifaceName, idx, prefix)
@@ -843,8 +869,13 @@ func (b *vppBackendImpl) RemoveAddress(ifaceName, cidr string) error {
 		return b.settleAfter(ifaceName, idx, err)
 	}
 	if err := b.sendAddress("RemoveAddress", idx, prefix, false); err != nil {
+		if errors.Is(err, api.ADDRESS_NOT_FOUND_FOR_INTERFACE) {
+			b.dad.clearAddr(idx, prefix.Addr())
+			return b.settleAfter(ifaceName, idx, fmt.Errorf("%w: %w", err, os.ErrNotExist))
+		}
 		return b.settleAfter(ifaceName, idx, err)
 	}
+	b.dad.clearAddr(idx, prefix.Addr())
 	if err := b.settleWireguardRoutes(ifaceName, idx); err != nil {
 		return b.undoAddress(ifaceName, idx, prefix, false, err)
 	}
@@ -864,15 +895,59 @@ func (b *vppBackendImpl) sendAddress(op string, idx interface_types.InterfaceInd
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		return fmt.Errorf("ifacevpp: %s: %w", op, err)
 	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: %s retval=%d", op, reply.Retval)
+	if vppErr := api.RetvalToVPPApiError(reply.Retval); vppErr != nil {
+		return fmt.Errorf("ifacevpp: %s: %w", op, vppErr)
 	}
 	return nil
 }
 
+// ReplaceAddressWithLifetime installs cidr on ifaceName, treating an exact
+// already-present prefix on the same interface (DUPLICATE_IF_ADDRESS) as an
+// idempotent refresh without re-marking it tentative. VPP does not store
+// address lifetimes.
 func (b *vppBackendImpl) ReplaceAddressWithLifetime(ifaceName, cidr string, _, _ int) error {
-	// VPP does not support address lifetimes. Just add the address.
-	return b.AddAddress(ifaceName, cidr)
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return fmt.Errorf("ifacevpp: invalid CIDR %q: %w", cidr, err)
+	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, _, err := b.resolveVerifiedLocked(ifaceName)
+	if err != nil {
+		return err
+	}
+	b.addressMu.Lock()
+	defer b.addressMu.Unlock()
+	addr := prefix.Addr().Unmap()
+	wasTracked := b.dad.state(idx, addr)
+	preMarked := false
+	if b.dad.active() && shouldTrackDAD(addr) && wasTracked == dadStateNone {
+		b.dad.markTentative(idx, addr)
+		preMarked = true
+	}
+	if err := b.sendAddress("ReplaceAddressWithLifetime", idx, prefix, true); err != nil {
+		if errors.Is(err, api.DUPLICATE_IF_ADDRESS) {
+			present, dumpErr := b.hasExactPrefixLocked(idx, prefix)
+			if dumpErr == nil && present {
+				if preMarked {
+					b.dad.clearAddr(idx, addr)
+				}
+				return nil
+			}
+		}
+		if preMarked {
+			b.dad.clearAddr(idx, addr)
+		}
+		return b.settleAfter(ifaceName, idx, err)
+	}
+	if err := b.settleWireguardRoutes(ifaceName, idx); err != nil {
+		if preMarked {
+			b.dad.clearAddr(idx, addr)
+		}
+		return b.undoAddress(ifaceName, idx, prefix, true, err)
+	}
+	b.emitAddress(ifaceevents.EventAddrAdded, ifaceName, idx, prefix)
+	return nil
 }
 
 // AddAddressP2P is not yet implemented on the VPP backend: PPP NCPs
@@ -1065,6 +1140,7 @@ func (b *vppBackendImpl) BridgeSetSTP(_ string, _ bool) error {
 func (b *vppBackendImpl) Close() error {
 	liveBackend.CompareAndSwap(b, nil)
 	b.StopMonitor()
+	b.dad.reset()
 	b.chMu.Lock()
 	ch := b.ch
 	b.ch = nil

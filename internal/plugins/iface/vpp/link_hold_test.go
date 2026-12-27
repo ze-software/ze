@@ -24,6 +24,8 @@ import (
 	"go.fd.io/govpp/binapi/wireguard"
 	"go.fd.io/govpp/core"
 
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
+
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
@@ -103,9 +105,11 @@ func (c *linkHoldTestChannel) SendMultiRequest(msg api.Message) api.MultiRequest
 	return &emptyMultiCtx{}
 }
 
-func (c *linkHoldTestChannel) SubscribeNotification(notif chan api.Message, _ api.Message) (api.SubscriptionCtx, error) {
+func (c *linkHoldTestChannel) SubscribeNotification(notif chan api.Message, event api.Message) (api.SubscriptionCtx, error) {
 	c.mu.Lock()
-	c.notif = notif
+	if _, isDAD := event.(*ip6_dad.IP6DadEvent); !isDAD {
+		c.notif = notif
+	}
 	c.mu.Unlock()
 	return &linkHoldTestSub{ch: c, notif: notif}, nil
 }

@@ -1,6 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP interface event delivery
 // Overview: ifacevpp.go -- VPP Backend implementation
 // Related: query.go -- SwInterfaceDump used for initial name-map seed
+// Related: dad.go -- ip6_dad event subscription, state tracking, and duplicate removal
 
 package ifacevpp
 
@@ -19,6 +20,8 @@ import (
 	"go.fd.io/govpp/api"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
+
+	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
@@ -44,6 +47,10 @@ type monitor struct {
 	eventBus          ze.EventBus
 	sub               api.SubscriptionCtx
 	notif             chan api.Message
+	dadSub            api.SubscriptionCtx
+	dadNotif          chan api.Message
+	dupCh             chan dadKey
+	dupDone           chan struct{}
 	stopped           chan struct{}
 	done              chan struct{}
 	stopOnce          sync.Once
@@ -247,6 +254,8 @@ func (b *vppBackendImpl) StartMonitor(eb ze.EventBus) error {
 
 // startMonitor is StartMonitor on the shared handle, whose channel is ready.
 func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
+	b.monLifecycleMu.Lock()
+	defer b.monLifecycleMu.Unlock()
 	b.addressMu.Lock()
 	b.monMu.Lock()
 	// Idempotent: a second StartMonitor after a first success is a no-op.
@@ -308,6 +317,7 @@ func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 	pendingUps := m.collectMissedUpsLocked(details)
 	m.unsubscribeReplay = ifaceevents.AddressReplayRequest.Subscribe(eb, m.requestReplay)
 	m.unsubscribeDown = b.linkHold().RegisterTerminalDownListener(m.handleTerminalDown)
+	m.startDAD()
 	b.mon = m
 
 	go m.run()
@@ -323,8 +333,9 @@ func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 // StopMonitor halts the monitor goroutine and unsubscribes. Safe to call
 // when no monitor is running.
 func (b *vppBackendImpl) StopMonitor() {
+	b.monLifecycleMu.Lock()
+	defer b.monLifecycleMu.Unlock()
 	b.addressMu.Lock()
-	defer b.addressMu.Unlock()
 	b.monMu.Lock()
 	m := b.mon
 	if m != nil {
@@ -332,6 +343,7 @@ func (b *vppBackendImpl) StopMonitor() {
 	}
 	b.mon = nil
 	b.monMu.Unlock()
+	b.addressMu.Unlock()
 	if m == nil {
 		return
 	}
@@ -339,11 +351,13 @@ func (b *vppBackendImpl) StopMonitor() {
 }
 
 // stop disables event delivery on the VPP side, unsubscribes from the
-// GoVPP channel, and waits for the dispatch goroutine to drain. It MUST close
-// only stopped: GoVPP owns closing notif during Unsubscribe. run MUST join
-// even when an unsuccessful unsubscribe leaves notif open.
+// GoVPP channel, and waits for the dispatch and duplicate-removal goroutines
+// to drain. It MUST close only stopped: GoVPP owns closing notif and dadNotif
+// during Unsubscribe. run MUST join even when an unsuccessful unsubscribe
+// leaves notif open.
 func (m *monitor) stop() {
 	m.stopOnce.Do(func() {
+		m.b.dad.reset()
 		m.publicationMu.Lock()
 		close(m.stopped)
 		m.publicationMu.Unlock()
@@ -362,13 +376,25 @@ func (m *monitor) stop() {
 		if m.sub != nil {
 			_ = m.sub.Unsubscribe() //nolint:errcheck // best-effort on stop
 		}
+		if m.dadSub != nil {
+			dadReq := &ip6_dad.WantIP6DadEvents{EnableDisable: false}
+			dadReply := &ip6_dad.WantIP6DadEventsReply{}
+			_ = m.b.ch.SendRequest(dadReq).ReceiveReply(dadReply) //nolint:errcheck // best-effort on stop
+			_ = m.dadSub.Unsubscribe()                            //nolint:errcheck // best-effort on stop
+		}
 	})
 	<-m.done
+	if m.dupDone != nil {
+		<-m.dupDone
+	}
+	m.b.dad.reset()
 }
 
-// run dispatches incoming SwInterfaceEvent notifications. It MUST drain the
-// queued notifications and join when stop closes stopped, even if GoVPP did
-// not close notif. A closed producer channel also ends dispatch.
+// run dispatches incoming SwInterfaceEvent and IP6DadEvent notifications. It
+// MUST drain the queued notifications and join when stop closes stopped, even
+// if GoVPP did not close notif. A closed link producer channel also ends
+// dispatch; a closed dadNotif disables only the DAD branch so link monitoring
+// continues.
 func (m *monitor) run() {
 	defer close(m.done)
 	defer func() {
@@ -379,18 +405,19 @@ func (m *monitor) run() {
 			m.unsubscribeDown()
 		}
 	}()
+	dadNotif := m.dadNotif
 	for {
 		// Prefer the stop signal even if a failed unsubscribe left a
 		// producer continuously ready to send.
 		select {
 		case <-m.stopped:
-			m.drainQueued()
+			m.drainQueued(dadNotif)
 			return
 		default:
 		}
 		select {
 		case <-m.stopped:
-			m.drainQueued()
+			m.drainQueued(dadNotif)
 			return
 		case <-m.replay:
 			m.replayAddresses()
@@ -401,21 +428,42 @@ func (m *monitor) run() {
 			if ev, ok := msg.(*interfaces.SwInterfaceEvent); ok {
 				m.safeHandleEvent(ev)
 			}
+		case msg, ok := <-dadNotif:
+			if !ok {
+				dadNotif = nil
+				continue
+			}
+			if ev, ok := msg.(*ip6_dad.IP6DadEvent); ok {
+				m.safeHandleDADEvent(ev)
+			}
 		}
 	}
 }
 
 // drainQueued preserves events queued before successful unsubscribe. Its
-// snapshot is bounded by notif's capacity (64), so a producer still sending
-// after an unsuccessful unsubscribe cannot keep shutdown alive indefinitely.
-func (m *monitor) drainQueued() {
+// snapshot is bounded by each channel's capacity (64), so a producer still
+// sending after an unsuccessful unsubscribe cannot keep shutdown alive
+// indefinitely.
+func (m *monitor) drainQueued(dadNotif chan api.Message) {
 	for queued := len(m.notif); queued > 0; queued-- {
 		msg, ok := <-m.notif
 		if !ok {
-			return
+			break
 		}
 		if ev, ok := msg.(*interfaces.SwInterfaceEvent); ok {
 			m.safeHandleEvent(ev)
+		}
+	}
+	if dadNotif == nil {
+		return
+	}
+	for queued := len(dadNotif); queued > 0; queued-- {
+		msg, ok := <-dadNotif
+		if !ok {
+			return
+		}
+		if ev, ok := msg.(*ip6_dad.IP6DadEvent); ok {
+			m.safeHandleDADEvent(ev)
 		}
 	}
 }
@@ -461,6 +509,7 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 			return
 		}
 		m.clearSeenUp(idx)
+		m.b.dad.clearIndex(ev.SwIfIndex)
 		m.b.linkHold().OnDeleted(idx)
 		m.publicationMu.Lock()
 		defer m.publicationMu.Unlock()
