@@ -733,7 +733,9 @@ serves that client. `<hash>` is the copy's device hash the operator saw in
 lock the `config-held` arm takes to write a copy, the hub:
 
 1. refuses a client no server block declares, with the refusal every hub
-   writer of an unserved client configuration answers
+   writer of an unserved client configuration answers. A client the caller may
+   not read gets the same refusal ("Device-scope visibility projection and
+   query commands")
 2. reads the record, and refuses when there is none or when its hash is not
    `<hash>`: the client sent another copy after the operator looked
 3. publishes the copy's bytes as a new active version of
@@ -767,7 +769,8 @@ discards the configuration it holds and takes the one the hub serves it.
 `version` is the copy's device hash D and `hub-version` the hash V of the
 configuration the hub serves the client, both as the operator saw them in
 the show. Under the same writer lock, the hub refuses as adopt does (an
-undeclared client, no record, a record of another hash), reads the
+undeclared client or one the caller may not read, no record, a record of
+another hash), reads the
 configuration it serves the client and refuses unless it still hashes to V,
 and writes the record back carrying the decision: D, V, the user and the
 time (`HeldRecord.WithRevert`). V is always the operator's hash, never the
@@ -1251,6 +1254,20 @@ per-device rows through the same local scope.
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveLocalAuthorizer, liveAAABundleAuthorizer -->
 <!-- test: test/managed/fleet-history-reconnect.ci -->
 <!-- test: test/managed/fleet-history-cap.ci -->
+
+The four divergence commands act through the same scope in the daemon. The list
+leaves out a client the caller may not read. The show refuses it as a client
+the hub keeps no copy for, and names only the clients the caller may read.
+Adopt and revert refuse it as a client no server block declares, before the
+copy is read, so a refused decision writes nothing, tells no client and
+records no audit entry. The list and the show are builtins for this reason: a
+local-data handler is given no caller. `ze show` on the hub's host that reads
+the store itself has no Ze account, so the permissions of the store's files
+decide there.
+<!-- source: internal/component/managed/cmd_divergence.go -- DivergenceTarget.servesVisible -->
+<!-- source: internal/component/managed/cmd_divergence_show.go -- handleDivergenceList, handleDivergenceShow, noHeldCopyRefusal, everyDevice -->
+<!-- test: internal/component/managed/cmd_divergence_test.go TestDivergenceCommandsHideOtherDevices -->
+<!-- test: test/managed/fleet-divergence-scope.ci -->
 
 ### Version Hash
 

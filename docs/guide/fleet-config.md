@@ -650,6 +650,40 @@ and their count. It never shows either configuration's text. When the client's
 configuration holds a section of an external plugin the hub did not start, the
 hub cannot compare the two: the show says so and names the plugins, and adopt
 and revert still work.
+
+#### Which Devices an Account Sees
+
+In a running hub, the list, the show, adopt and revert act only on the devices
+your account may read: the ones for which its profile allows
+`show fleet device | limit name <device>`. This profile lets its users see and
+resolve the devices whose name starts with `edge-`, and no other:
+
+```
+system {
+    authorization {
+        profile edge-operator {
+            run {
+                default-action deny;
+                entry 10 { action allow; match "show fleet divergence"; }
+                entry 20 { action allow; regex true; match "^show fleet device [|] limit name edge-"; }
+            }
+            edit {
+                default-action deny;
+                entry 10 { action allow; regex true; match "^(update|request) fleet divergence name edge-"; }
+            }
+        }
+    }
+}
+```
+
+The list leaves out every other device. The show, adopt and revert of another
+device are refused as if the device did not exist, and nothing changes. An
+account whose profile allows every command sees every device, and so does every
+account when no authorization is configured. When `ze show` reads the store
+itself on the hub's host, the permissions of the store's files decide instead.
+<!-- source: internal/component/managed/cmd_divergence.go -- DivergenceTarget.servesVisible -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- ResolveFleetDeviceScope, FleetDeviceScope.AllowsDevice -->
+<!-- test: test/managed/fleet-divergence-scope.ci -->
 <!-- source: internal/component/managed/doctor.go -- checkManagedDiverged, managedDivergedFix, checkHubClientsDiverged -->
 <!-- source: internal/component/managed/cmd_divergence_show.go -- readDivergenceList, readDivergenceDetail, divergenceParseRefusal -->
 <!-- source: internal/component/managed/cmd_fleet.go -- readFleetStatus, reportOf, hubAnswerOf -->
@@ -683,6 +717,8 @@ Adopt is refused, and writes nothing, when:
   `show fleet divergence list`
 - no server block declares the client. Add the client entry with
   `ze config edit`
+- your account may not read the device. The refusal is the one of a client no
+  server block declares ("Which Devices an Account Sees")
 - a change to `client-edge-01.conf` is staged. Commit or discard it with
   `ze config edit client-edge-01.conf`
 

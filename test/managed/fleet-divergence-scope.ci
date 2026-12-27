@@ -1,0 +1,31 @@
+# Test: the divergence commands of a hub hide the devices an account may not read
+#
+# QUESTION: over the hub's SSH, do `show fleet divergence list`, the show of
+#           one client, adopt and revert answer an account for the devices it
+#           may read and for no other? (spec-fleet-ui-6, AC-11;
+#           docs/guide/fleet-config.md, "Which Devices an Account Sees".)
+# WHY NOT A UNIT TEST: the check rests on who the SSH login is and on the
+#           authorization the hub built from its own configuration. The unit
+#           test hands the dispatcher a caller and a policy, so it cannot see a
+#           command whose real caller never reaches the check.
+#
+# VALIDATES: a device holds and the hub keeps its copy. An account that may
+#            read core-* alone gets an empty list, and its show, adopt and
+#            revert of edge-01 are refused in the words of a device that does
+#            not exist, naming no hidden device. The hub keeps the copy, stores
+#            no revert and audits no decision. An account that may read edge-*
+#            is listed and shown the copy, and its adopt ends the hold.
+# PREVENTS: an account limited to some devices reading, adopting or reverting
+#           the configuration of another one, or learning its name.
+#
+# Both ends are `ze start`. $PORT is the hub's SSH, $PORT2 its plugin
+# transport and $PORT3 its managed listener.
+#
+# The assertions are compiled because the verdicts are the hub's answers to
+# three logins: internal/test/fixture/misc_fixture_managed_fleet_divergence_scope.go.
+
+option=timeout:value=300s
+
+cmd=foreground:seq=1:exec=le test fixture managed/fleet-divergence-scope $PORT $PORT2 $PORT3:timeout=300s
+expect=exit:code=0
+expect=stderr:contains=OK: the divergence commands of a hub hid a device from an account that may not read it

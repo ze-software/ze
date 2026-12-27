@@ -85,7 +85,7 @@ func TestAdoptServesHeldBytes(t *testing.T) {
 	t.Cleanup(func() { InstallDivergenceTarget(nil) })
 	device := fleet.VersionHash([]byte(adoptHeldConfig))
 
-	resp, err := handleDivergenceAdopt(nil, adoptArgsOf(t, device))
+	resp, err := handleDivergenceAdopt(&plugindispatch.CommandContext{}, adoptArgsOf(t, device))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, "refused: %s", resp.Error)
 	adopted, isAdopted := resp.Data.(divergenceAdopted)

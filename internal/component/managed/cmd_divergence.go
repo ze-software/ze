@@ -8,9 +8,10 @@
 // uploads the configuration it runs, and the hub keeps it as that client's held
 // copy under meta/config/client-<name>.conf/held. `show fleet divergence list`
 // and `show fleet divergence | limit name <client>` read those copies from the store,
-// so any `ze` process answers them, and the daemon serves the same handlers
-// under the same paths, asked first by the local route because only the
-// daemon knows which clients its server serves. `update fleet divergence name <client> adopt version
+// so any `ze` process answers them, and the daemon serves the same paths,
+// asked first by the local route because only the daemon knows which clients
+// its server serves. In the daemon each of the four commands acts only on the
+// devices its caller may read. `update fleet divergence name <client> adopt version
 // <hash>` and `request fleet divergence name <client> revert version <hash>
 // hub-version <hash>` change what the hub serves or offers the client, so the
 // daemon answers them through the DivergenceTarget the hub installs, and the
@@ -100,6 +101,21 @@ func InstallDivergenceTarget(target *DivergenceTarget) {
 	divergenceTarget.Store(target)
 }
 
+// servesVisible is ServesClient over the devices the caller of cmdCtx may read.
+// Adopt and revert judge the client by it, so a device hidden from the caller
+// is refused in the words of a client no server block declares, before its
+// copy is read, and the refusal tells nobody that it exists. A nil cmdCtx
+// carries no caller, so it serves no client.
+func (t *DivergenceTarget) servesVisible(cmdCtx *plugindispatch.CommandContext) func(string) bool {
+	scope := managedhub.ResolveFleetDeviceScope(cmdCtx)
+	return func(name string) bool {
+		if !scope.AllowsDevice(name) {
+			return false
+		}
+		return t.ServesClient(name)
+	}
+}
+
 // divergenceReverted is the answer of revert: the client, the device hash D
 // of the held copy the client is to discard, and the hash V of the
 // configuration the hub serves it, the one the client takes.
@@ -132,7 +148,7 @@ func handleDivergenceRevert(cmdCtx *plugindispatch.CommandContext, validated com
 	if cmdCtx != nil {
 		user = cmdCtx.Username
 	}
-	reverted, refusal := revertHeld(target.Store, target.ServesClient, client, version, hubVersion, user, time.Now())
+	reverted, refusal := revertHeld(target.Store, target.servesVisible(cmdCtx), client, version, hubVersion, user, time.Now())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
@@ -426,7 +442,7 @@ func handleDivergenceAdopt(cmdCtx *plugindispatch.CommandContext, validated comm
 				"so it serves no client a copy could be adopted for",
 			"ze doctor")), nil
 	}
-	adopted, refusal := adoptHeld(target.Store, target.ServesClient, client, version)
+	adopted, refusal := adoptHeld(target.Store, target.servesVisible(cmdCtx), client, version)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}

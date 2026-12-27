@@ -12,11 +12,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
+	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -87,6 +90,16 @@ func divergenceArgs(t *testing.T) command.ValidatedArgs {
 	return validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{leafDivergenceName, divergenceClient}}})
 }
 
+// showDivergenceToEveryone answers the show of divergenceClient on the daemon
+// route, for a caller no authorization limits.
+func showDivergenceToEveryone(t *testing.T) command.LocalAnswer {
+	t.Helper()
+	scope := managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{})
+	return command.AnswerRemote(func(args command.ValidatedArgs) command.LocalAnswer {
+		return answerDivergenceShowWith(args, noDivergenceDaemon, scope)
+	}, divergenceArgs(t))
+}
+
 // installServing installs a divergence target whose server serves the named
 // clients, and withdraws it when the test ends.
 func installServing(t *testing.T, clients ...string) {
@@ -128,7 +141,7 @@ func TestShowDivergenceMasksSecrets(t *testing.T) {
 		map[string]string{managedhub.ClientConfigKey(divergenceClient): served})
 	installServing(t, divergenceClient)
 
-	got := command.AnswerRemote(answerDivergenceShow, divergenceArgs(t))
+	got := showDivergenceToEveryone(t)
 	require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
 	detail, isDetail := got.Payload.(divergenceDetail)
 	require.True(t, isDetail, "payload is %T, want a divergence detail", got.Payload)
@@ -179,7 +192,7 @@ func TestShowDivergenceListMarksOrphan(t *testing.T) {
 	validated, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
 	got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
-		return answerDivergenceListWith(args, noDivergenceDaemon)
+		return answerDivergenceListWith(args, noDivergenceDaemon, managedhub.FleetDeviceScope{})
 	}, validated)
 	require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
 	list, isList := got.Payload.(divergenceList)
@@ -224,7 +237,7 @@ func TestShowDivergenceListAnswersUnreadableRow(t *testing.T) {
 	validated, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
 	got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
-		return answerDivergenceListWith(args, noDivergenceDaemon)
+		return answerDivergenceListWith(args, noDivergenceDaemon, managedhub.FleetDeviceScope{})
 	}, validated)
 	require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
 	list, isList := got.Payload.(divergenceList)
@@ -293,7 +306,7 @@ func TestShowDivergenceUncheckedPluginDegrades(t *testing.T) {
 		map[string]string{managedhub.ClientConfigKey(divergenceClient): served})
 	installServing(t, divergenceClient)
 
-	got := command.AnswerRemote(answerDivergenceShow, divergenceArgs(t))
+	got := showDivergenceToEveryone(t)
 	require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
 	detail, isDetail := got.Payload.(divergenceDetail)
 	require.True(t, isDetail, "payload is %T, want a divergence detail", got.Payload)
@@ -317,7 +330,7 @@ func TestShowDivergenceRefusesWithoutRecord(t *testing.T) {
 	fleetStatusStore(t, nil, nil)
 	installServing(t, divergenceClient)
 
-	got := command.AnswerRemote(answerDivergenceShow, divergenceArgs(t))
+	got := showDivergenceToEveryone(t)
 	assert.Equal(t, 1, got.Code)
 	assert.Contains(t, got.Diagnostic, "keeps no held configuration for client "+divergenceClient)
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(got.Diagnostic), pathDivergenceList), "diagnostic: %s", got.Diagnostic)
@@ -342,7 +355,7 @@ func TestDivergenceLocalRouteDrawsDaemonAnswer(t *testing.T) {
 	validated, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
 	got := command.AnswerLocal(func(args command.ValidatedArgs) command.LocalAnswer {
-		return answerDivergenceListWith(args, ask)
+		return answerDivergenceListWith(args, ask, managedhub.FleetDeviceScope{})
 	}, validated)
 	require.Equal(t, 0, got.Code, "diagnostic: %s", got.Diagnostic)
 	list, isList := got.Payload.(divergenceList)
@@ -515,4 +528,140 @@ func TestDivergenceReadRefusalKeepsAFixAndNamesOne(t *testing.T) {
 	assert.ErrorIs(t, got, cause)
 	assert.Equal(t, pathDivergenceList+": the held configurations were not read", got.Problem())
 	assert.Equal(t, "ze doctor", got.Fix())
+}
+
+// divergenceScopeStore lets edge-op run every divergence command, and read the
+// devices named edge-* alone: what a command then hides is the work of its
+// device check, never of the command authorization in front of it.
+func divergenceScopeStore() *authz.Store {
+	store := authz.NewStore()
+	store.AddProfile(authz.Profile{
+		Name: "edge-divergence",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet divergence.*$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{Default: authz.Allow},
+	})
+	store.AssignProfiles("edge-op", []string{"edge-divergence"})
+	return store
+}
+
+// TestDivergenceCommandsHideOtherDevices proves that the four divergence
+// commands answer for the devices their caller may read and for no other: the
+// list leaves a hidden device out, the show, the adopt and the revert refuse
+// it in the words an absent device gets, and a refused decision changes
+// nothing, tells no client and is not audited. The caller's own device, and
+// every device of a hub with no authorization, are answered as before.
+//
+// Method: the real dispatcher over a hub that keeps a copy for edge-01 and one
+// for core-01, both declared, and an account that may run the four commands
+// and read edge-* alone.
+// VALIDATES: spec-fleet-ui-6 AC-11 for the divergence commands.
+// PREVENTS: an account limited to some devices listing, reading or changing
+// the configuration of another one, or learning its name from a refusal.
+// MUTATION: drop the caller's scope from any one of the four handlers.
+func TestDivergenceCommandsHideOtherDevices(t *testing.T) {
+	// The caller may read absent: hidden must be refused as a device that does
+	// not exist, not as another one the caller may not read.
+	const hidden, absent = deniedFleetDevice, "edge-99"
+	held := divergenceHeldRecord(t, adoptHeldConfig)
+	fleetStatusStore(t,
+		map[string]string{divergenceHeldKey(divergenceClient): held, divergenceHeldKey(hidden): held},
+		map[string]string{
+			managedhub.ClientConfigKey(divergenceClient): adoptServed,
+			managedhub.ClientConfigKey(hidden):           adoptServed,
+		})
+	store := adoptHub(t)
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(hidden), []byte(adoptServed), 0o600))
+	require.NoError(t, store.WriteKey(divergenceHeldKey(hidden), []byte(held)))
+	var notified, audited []string
+	InstallDivergenceTarget(&DivergenceTarget{
+		Store:               store,
+		ServesClient:        func(name string) bool { return name == divergenceClient || name == hidden },
+		NotifyConfigChanged: func(name string) { notified = append(notified, name) },
+		RecordAudit: func(entry managedhub.FleetAuditEntry) bool {
+			audited = append(audited, entry.Type+" "+entry.Device)
+			return true
+		},
+	})
+	t.Cleanup(func() { InstallDivergenceTarget(nil) })
+
+	server := registryDispatcher(t)
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: divergenceScopeStore()})
+	edge := &plugindispatch.CommandContext{Server: server, Username: "edge-op"}
+	open := registryDispatcher(t)
+	everyone := &plugindispatch.CommandContext{Server: open, Username: "operator"}
+
+	type listAnswer struct {
+		Clients []divergenceRow `json:"clients"`
+	}
+	names := func(answer listAnswer) []string {
+		listed := make([]string, 0, len(answer.Clients))
+		for _, row := range answer.Clients {
+			listed = append(listed, row.Client)
+		}
+		return listed
+	}
+	assert.Equal(t, []string{divergenceClient}, names(decodePipeData[listAnswer](t, server, edge, pathDivergenceList)))
+	assert.Equal(t, []string{hidden, divergenceClient}, names(decodePipeData[listAnswer](t, open, everyone, pathDivergenceList)))
+
+	adopt := func(name string) string {
+		return "update fleet divergence name " + name + " adopt version " + revertDevice()
+	}
+	revert := func(name string) string {
+		return "request fleet divergence name " + name + " revert version " + revertDevice() + " hub-version " + revertHub()
+	}
+	for _, line := range []func(string) string{divergenceShowCommand, adopt, revert} {
+		refused := func(name string) string {
+			resp, _ := server.Dispatcher().Dispatch(edge, line(name)) //nolint:errcheck // the show answers its refusal as an error too; the response is what is judged
+			if assert.NotNil(t, resp, line(name)) {
+				assert.Equal(t, plugin.StatusError, resp.Status, "%s was answered", line(name))
+				return resp.Error
+			}
+			return ""
+		}
+		hiddenRefusal, absentRefusal := refused(hidden), refused(absent)
+		assert.NotContains(t, absentRefusal, hidden, "a refusal named a device the caller may not see")
+		assert.Equal(t,
+			strings.ReplaceAll(absentRefusal, absent, "<device>"),
+			strings.ReplaceAll(hiddenRefusal, hidden, "<device>"),
+			"a hidden device and an absent one must be refused in the same words")
+	}
+	served, err := store.ReadFile(managedhub.ClientConfigKey(hidden))
+	require.NoError(t, err)
+	assert.Equal(t, adoptServed, string(served), "a refused adopt changed the configuration of a hidden device")
+	record, kept, err := managedhub.ReadHeldRecord(store, hidden)
+	require.NoError(t, err)
+	if assert.True(t, kept, "a refused adopt removed the copy of a hidden device") {
+		_, decided := record.Revert()
+		assert.False(t, decided, "a refused revert stored a decision for a hidden device")
+	}
+	assert.Empty(t, notified, "a refused decision told a client")
+	assert.Empty(t, audited, "a refused decision was audited")
+	audited = nil
+
+	// The caller's own device is shown, reverted and adopted as before.
+	for _, line := range []string{divergenceShowCommand(divergenceClient), revert(divergenceClient), adopt(divergenceClient)} {
+		resp, err := server.Dispatcher().Dispatch(edge, line)
+		require.NoError(t, err, line)
+		require.Equal(t, plugin.StatusDone, resp.Status, "%s: %s", line, resp.Error)
+	}
+	assert.Equal(t, []string{
+		managedhub.FleetAuditDivergenceRevert + " " + divergenceClient,
+		managedhub.FleetAuditDivergenceAdopt + " " + divergenceClient,
+	}, audited)
+
+	// A command that carries no caller sees no device.
+	resp, _ := handleDivergenceShow(nil, divergenceArgs(t)) //nolint:errcheck // the refusal is judged in the response
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusError, resp.Status, "a show with no caller was answered")
+
+	// A hub with no authorization lets every account decide for every device.
+	resp, err = open.Dispatcher().Dispatch(everyone, adopt(hidden))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusDone, resp.Status, "%s", resp.Error)
 }

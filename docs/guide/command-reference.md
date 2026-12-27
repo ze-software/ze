@@ -1871,7 +1871,11 @@ serves, so `ze show fleet divergence list` asks a running hub first and shows
 its answer. With no hub running, `declared` is read from the server blocks of
 the hub's stored configuration: the clients the next `ze start` serves.
 
-<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, readDivergenceList, divergenceRowOf, storedServedClients, daemonServedClients, daemonDivergenceList -->
+A running hub lists only the devices your account may read: those for which
+its profile allows `show fleet device | limit name <device>`
+([Which Devices an Account Sees](fleet-config.md#which-devices-an-account-sees)).
+
+<!-- source: internal/component/managed/cmd_divergence_show.go -- handleDivergenceList, answerDivergenceListWith, readDivergenceList, divergenceRowOf, storedServedClients, daemonServedClients, daemonDivergenceList -->
 <!-- source: internal/component/managed/register.go -- show fleet divergence list registration -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container list -->
 
@@ -1901,7 +1905,8 @@ client's secrets. The diff compares the whole configuration, as
 holds a section of an external plugin the hub did not start, the answer still
 carries the hashes and the times, `diff-available` is `false`, and
 `diff-unavailable` names the plugins. A client with no copy is refused, and
-the refusal names `show fleet divergence list`. A word after the client name is
+the refusal names `show fleet divergence list`. A running hub refuses a device
+your account may not read in the same words. A word after the client name is
 refused, beside a running hub and with the hub stopped alike, and the refusal
 names the word; `update ... adopt` and `request ... revert` refuse a word they
 do not declare the same way.
@@ -1936,8 +1941,8 @@ hash as its baseline. The check of the hash, the write and the removal run
 under one lock, so a newer copy from the client cannot slip between them.
 Nothing is written when the hash is not the copy's (the refusal names the
 copy's hash, then `show fleet divergence | limit name <client>`), when the hub keeps
-no copy for the client, when no server block declares it, or when a change
-to `client-<name>.conf` is staged (the fix is
+no copy for the client, when no server block declares it or your account may
+not read it (one refusal for both), or when a change to `client-<name>.conf` is staged (the fix is
 `ze config edit client-<name>.conf`). Beside a running hub, `ze update`
 sends the line to it. With the hub stopped it is refused, fix `ze start`:
 only the running hub records the audit action `fleet-divergence-adopt`, so an
@@ -1976,8 +1981,8 @@ for the client on the hub makes it `void` in the show. Nothing is stored when
 `version` is not the copy's hash, or `hub-version` is not the hash of what
 the hub serves the client now (each refusal names the current hash, then
 `show fleet divergence | limit name <client>`), when the hub keeps no copy for the
-client, when no server block declares it, or when the hub holds no
-configuration for it. Beside a running hub, `ze request` sends the line to
+client, when no server block declares it or your account may not read it (one
+refusal for both), or when the hub holds no configuration for it. Beside a running hub, `ze request` sends the line to
 it; with the hub stopped it is refused with `ze start` as the fix, because
 only the running hub records the decision in its audit log and offers it.
 `request` needs the edit permission, and the hub records the audit action

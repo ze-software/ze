@@ -185,8 +185,8 @@ func init() {
 	})
 
 	// The hub's two divergence views read the held copies from the store, so
-	// they answer in the caller's own process and the daemon serves the same
-	// handlers under the same paths, as `show fleet` does. The paths are
+	// they answer in the caller's own process, and the daemon answers the same
+	// paths through the two builtins below. The paths are
 	// string literals at the call: the local-data functional coverage test
 	// (TestEveryLocalDataRegistrationHasAFunctionalCase) reads the registered
 	// path from the call itself and refuses a constant.
@@ -212,9 +212,11 @@ func init() {
 	// `show fleet divergence edge-01` runs as `| limit name edge-01`; the
 	// child `list` wins its word.
 	command.RegisterDefaultSelector([]string{pathDivergenceShow}, command.SelectByKey(leafDivergenceName))
-	// The daemon serves the show of one client as a builtin over the same
-	// handler, as `show doctor` serves `ze doctor`.
+	// The daemon serves both views as builtins over the same readers, as
+	// `show doctor` serves `ze doctor`: a local-data handler is given no
+	// caller, and each view answers only for the devices its caller may read.
 	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-list", Handler: handleDivergenceList},
 		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-show", Handler: handleDivergenceShow},
 	)
 

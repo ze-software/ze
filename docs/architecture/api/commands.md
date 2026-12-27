@@ -902,13 +902,14 @@ the server blocks of the hub's stored configuration (`servedClientNames`, the
 rule the hub's `doctor-managed-client-diverged` check uses). The show of one
 client answers the whole-tree diff of `infra.DiffConfigs`, secret-masked, and
 no configuration text; a configuration the hub cannot parse leaves the diff
-unavailable with the reason, and the rest of the answer holds. The list is a
-plain local-data command and registers no RPC. The show is also registered as
-the builtin `ze-managed:fleet-divergence-show` over the same handler
-(`pluginserver.AnswerLocalData`), as `show doctor` is, with the declared `limit`
-pipe operation (`Keys: []string{"name"}`); that RPC holds a
-`wire-methods.snapshot` row.
-<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, handleDivergenceShow -->
+unavailable with the reason, and the rest of the answer holds. Both are also
+registered as builtins, `ze-managed:fleet-divergence-list` and
+`ze-managed:fleet-divergence-show`, over the same readers
+(`pluginserver.AnswerLocalData`), as `show doctor` is, and each holds a
+`wire-methods.snapshot` row. The builtin is what knows the caller, so the
+daemon answers for the devices `ResolveFleetDeviceScope` allows it. The show
+declares the `limit` pipe operation (`Keys: []string{"name"}`).
+<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, handleDivergenceList, handleDivergenceShow -->
 <!-- source: internal/component/managed/register.go -- show fleet divergence list and show fleet divergence registration -->
 
 `update fleet divergence name <client> adopt version <hash>` changes what the
@@ -922,6 +923,8 @@ checked to name the client; with the store free it refuses with `ze start` as
 the fix, because the audit action is recorded only by the running hub's
 dispatcher. The daemon runs one producer, `adoptHeld`, which holds the writer lock of `client-<name>.conf` across the
 hash check, `storage.CommitConfigWithGuard` and the removal of the record.
+Adopt and revert judge the client through `DivergenceTarget.servesVisible`, so
+a device the caller may not read is refused as an undeclared client.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceAdopt, adoptLocal, adoptThroughDaemon, adoptDaemonRefusal, adoptHeld -->
 <!-- source: internal/component/managed/register.go -- ze-managed:fleet-divergence-adopt registration -->
 

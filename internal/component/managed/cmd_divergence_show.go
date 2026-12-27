@@ -12,6 +12,12 @@
 // does, and with no daemon answers from the store, reading the server blocks
 // of the hub's stored configuration: the clients a start would serve.
 //
+// The daemon answers for the devices its caller may read
+// (managedhub.ResolveFleetDeviceScope): the list leaves the others out, and
+// the show refuses one as it refuses a client the hub keeps no copy for. The
+// operator's own process has no Ze account and reads the store's files itself,
+// so the permissions of those files decide there and nothing is left out.
+//
 // No answer carries configuration text: both texts carry the client's
 // secrets. The show of one client answers the diff of the hub's configuration
 // to the client's from infra.DiffConfigs, which masks every secret leaf.
@@ -144,47 +150,62 @@ func askDivergenceOverSSH(line string) (string, error) {
 	return sshclient.ExecCommandRaw(reached.Credentials, line)
 }
 
-// answerDivergenceList answers `show fleet divergence list` on both routes.
+// everyDevice is the visibility of the operator's own process, which reads the
+// store's files itself: whoever may read them may read every copy.
+func everyDevice(string) bool { return true }
+
+// answerDivergenceList answers `show fleet divergence list` in the operator's
+// own process. The daemon answers it through handleDivergenceList, which knows
+// the caller; this handler knows none, so on the daemon route its zero scope
+// shows no device.
 func answerDivergenceList(validated command.ValidatedArgs) command.LocalAnswer {
-	return answerDivergenceListWith(validated, askDivergenceOverSSH)
+	return answerDivergenceListWith(validated, askDivergenceOverSSH, managedhub.FleetDeviceScope{})
 }
 
 // answerDivergenceListWith is the list handler over one ask. In the daemon it
-// answers from the store and the running server's clients; in the operator's
-// own process it draws the daemon's answer when one gives it.
-func answerDivergenceListWith(validated command.ValidatedArgs, ask divergenceAsk) command.LocalAnswer {
+// answers from the store and the running server's clients, for the devices of
+// scope; in the operator's own process it draws the daemon's answer when one
+// gives it.
+func answerDivergenceListWith(validated command.ValidatedArgs, ask divergenceAsk, scope managedhub.FleetDeviceScope) command.LocalAnswer {
+	read := func(visible func(string) bool) divergenceRead {
+		return func(store storage.Storage, serves func(string) bool) (any, error) {
+			return readDivergenceList(store, serves, visible)
+		}
+	}
 	if !validated.Route().CallerLocal() {
-		return storeDivergence(pathDivergenceList, daemonServedClients(), readDivergenceList)
+		return storeDivergence(pathDivergenceList, daemonServedClients(), read(scope.AllowsDevice))
 	}
 	if list, answered := daemonDivergenceList(ask); answered {
 		return command.LocalAnswer{Payload: list}
 	}
-	return storeDivergence(pathDivergenceList, nil, readDivergenceList)
+	return storeDivergence(pathDivergenceList, nil, read(everyDevice))
 }
 
-// answerDivergenceShow answers `show fleet divergence | limit name <client>` on
-// both routes.
+// answerDivergenceShow answers `show fleet divergence | limit name <client>`
+// in the operator's own process, as answerDivergenceList answers the list.
 func answerDivergenceShow(validated command.ValidatedArgs) command.LocalAnswer {
-	return answerDivergenceShowWith(validated, askDivergenceOverSSH)
+	return answerDivergenceShowWith(validated, askDivergenceOverSSH, managedhub.FleetDeviceScope{})
 }
 
-// answerDivergenceShowWith is the show handler over one ask, routed as
-// answerDivergenceListWith routes the list.
-func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk) command.LocalAnswer {
+// answerDivergenceShowWith is the show handler over one ask, routed and scoped
+// as answerDivergenceListWith does the list.
+func answerDivergenceShowWith(validated command.ValidatedArgs, ask divergenceAsk, scope managedhub.FleetDeviceScope) command.LocalAnswer {
 	name, refusal := divergenceShowLimitName(validated)
 	if refusal != nil {
 		return command.LocalRefusal(1, refusal)
 	}
-	read := func(store storage.Storage, serves func(string) bool) (any, error) {
-		return readDivergenceDetail(store, name, serves)
+	read := func(visible func(string) bool) divergenceRead {
+		return func(store storage.Storage, serves func(string) bool) (any, error) {
+			return readDivergenceDetail(store, name, serves, visible)
+		}
 	}
 	if !validated.Route().CallerLocal() {
-		return storeDivergence(divergenceShowCommand(name), daemonServedClients(), read)
+		return storeDivergence(divergenceShowCommand(name), daemonServedClients(), read(scope.AllowsDevice))
 	}
 	if detail, answered := daemonDivergenceDetail(ask, name); answered {
 		return command.LocalAnswer{Payload: detail}
 	}
-	return storeDivergence(divergenceShowCommand(name), nil, read)
+	return storeDivergence(divergenceShowCommand(name), nil, read(everyDevice))
 }
 
 // divergenceShowLimitName extracts the single required client name from
@@ -259,17 +280,32 @@ func divergenceClientArg(path string, validated command.ValidatedArgs) (client s
 		divergenceShowCommand(client))
 }
 
-// handleDivergenceShow is the builtin RPC ze-managed:fleet-divergence-show: the
-// daemon form of the show. It runs the same handler on the daemon route, as
-// the local-data bridge would.
-func handleDivergenceShow(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return plugindispatch.AnswerLocalData(pathDivergenceShow, answerDivergenceShow, validated)
+// handleDivergenceList is the builtin RPC ze-managed:fleet-divergence-list: the
+// daemon form of the list, over the devices its caller may read.
+func handleDivergenceList(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	scope := managedhub.ResolveFleetDeviceScope(cmdCtx)
+	return plugindispatch.AnswerLocalData(pathDivergenceList, func(args command.ValidatedArgs) command.LocalAnswer {
+		return answerDivergenceListWith(args, askDivergenceOverSSH, scope)
+	}, validated)
 }
+
+// handleDivergenceShow is the builtin RPC ze-managed:fleet-divergence-show: the
+// daemon form of the show, over the devices its caller may read.
+func handleDivergenceShow(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	scope := managedhub.ResolveFleetDeviceScope(cmdCtx)
+	return plugindispatch.AnswerLocalData(pathDivergenceShow, func(args command.ValidatedArgs) command.LocalAnswer {
+		return answerDivergenceShowWith(args, askDivergenceOverSSH, scope)
+	}, validated)
+}
+
+// divergenceRead reads the answer of one show from store. serves is the
+// served-client predicate.
+type divergenceRead func(store storage.Storage, serves func(string) bool) (any, error)
 
 // storeDivergence opens this host's store read-only and answers read over it.
 // serves is the running server's clients in the daemon; nil in the operator's
 // own process, where the store's own configuration answers them.
-func storeDivergence(path string, serves func(string) bool, read func(storage.Storage, func(string) bool) (any, error)) command.LocalAnswer {
+func storeDivergence(path string, serves func(string) bool, read divergenceRead) command.LocalAnswer {
 	folder := resolve.StoreDir("")
 	store, err := storage.OpenReadOnly(folder, folder)
 	if err != nil {
@@ -348,11 +384,12 @@ func storedServedClients(store storage.Storage) (func(string) bool, *opererr.Err
 	return func(name string) bool { return served[name] }, nil
 }
 
-// readDivergenceList reads every held copy in store. A copy, or a served
-// configuration, that cannot be read is answered as an unreadable row saying
-// why, so one damaged key hides no other client that holds.
-func readDivergenceList(store storage.Storage, serves func(string) bool) (any, error) {
-	names, err := heldClientNames(store)
+// readDivergenceList reads every held copy in store of a client visible allows.
+// A copy, or a served configuration, that cannot be read is answered as an
+// unreadable row saying why, so one damaged key hides no other client that
+// holds.
+func readDivergenceList(store storage.Storage, serves, visible func(string) bool) (any, error) {
+	names, err := heldClientNames(store, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -411,23 +448,19 @@ func unreadableReason(refusal error) string {
 // readDivergenceDetail reads the held copy of client name and compares it with
 // the configuration the hub serves the client. A configuration the hub cannot
 // parse leaves the diff unavailable, saying why: the rest of the answer holds.
-func readDivergenceDetail(store storage.Storage, name string, serves func(string) bool) (divergenceDetail, error) {
+// A client visible does not allow is refused as one the hub keeps no copy for,
+// before its copy is read, so the refusal tells nobody that a hidden client
+// exists.
+func readDivergenceDetail(store storage.Storage, name string, serves, visible func(string) bool) (divergenceDetail, error) {
+	if !visible(name) {
+		return divergenceDetail{}, noHeldCopyRefusal(store, name, visible)
+	}
 	record, held, err := readHeld(store, name)
 	if err != nil {
 		return divergenceDetail{}, err
 	}
 	if !held {
-		holding, listErr := heldClientNames(store)
-		if listErr != nil {
-			return divergenceDetail{}, listErr
-		}
-		holding = slices.Clone(holding)
-		slices.Sort(holding)
-		return divergenceDetail{}, opererr.New(
-			divergenceShowCommand(name)+": the hub keeps no held configuration for client "+name,
-			"a managed client sends the configuration it holds when it connects; this one sent none, or its hold ended; "+
-				listedNames("the clients it keeps one for are ", "it keeps one for no client", holding),
-			pathDivergenceList)
+		return divergenceDetail{}, noHeldCopyRefusal(store, name, visible)
 	}
 	hubConfig, served, err := readServedConfig(store, name)
 	if err != nil {
@@ -460,6 +493,21 @@ func readDivergenceDetail(store storage.Storage, name string, serves func(string
 	detail.ChangeCount = &count
 	detail.Changes = divergenceChanges(diff)
 	return detail, nil
+}
+
+// noHeldCopyRefusal refuses the show of client name, for which the hub keeps no
+// copy the caller may see. It names the clients the hub keeps one for, of those
+// visible allows.
+func noHeldCopyRefusal(store storage.Storage, name string, visible func(string) bool) error {
+	holding, err := heldClientNames(store, visible)
+	if err != nil {
+		return err
+	}
+	return opererr.New(
+		divergenceShowCommand(name)+": the hub keeps no held configuration for client "+name,
+		"a managed client sends the configuration it holds when it connects; this one sent none, or its hold ended; "+
+			listedNames("the clients it keeps one for are ", "it keeps one for no client you may see", holding),
+		pathDivergenceList)
 }
 
 // readHeld reads the held copy of client name, refusing as an operator error.
@@ -541,15 +589,21 @@ func revertVoidReason(name, deviceVersion string, decision managedhub.RevertDeci
 		fix.String())
 }
 
-// heldClientNames answers the clients store keeps a held copy for, sorted, as
-// an operator error when the store cannot list them.
-func heldClientNames(store storage.Storage) ([]string, error) {
-	names, err := managedhub.HeldClients(store)
+// heldClientNames answers the clients store keeps a held copy for and visible
+// allows, sorted, or an operator error when the store cannot list them.
+func heldClientNames(store storage.Storage, visible func(string) bool) ([]string, error) {
+	held, err := managedhub.HeldClients(store)
 	if err != nil {
 		return nil, opererr.Wrap(err,
 			"the held configurations could not be listed from the store",
 			"each is the copy the hub keeps of the configuration a managed client holds",
 			fixCheckStore)
+	}
+	names := make([]string, 0, len(held))
+	for _, name := range held {
+		if visible(name) {
+			names = append(names, name)
+		}
 	}
 	slices.Sort(names)
 	return names, nil

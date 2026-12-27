@@ -288,7 +288,7 @@ func TestShowDivergenceReportsPendingDecision(t *testing.T) {
 	_, refusal := revertHeld(store, servesDivergenceClient, divergenceClient, revertDevice(), revertHub(), "operator", revertDecidedAt)
 	require.Nil(t, refusal)
 
-	detail, err := readDivergenceDetail(store, divergenceClient, servesDivergenceClient)
+	detail, err := readDivergenceDetail(store, divergenceClient, servesDivergenceClient, everyDevice)
 	require.NoError(t, err)
 	assert.Equal(t, divergenceRevertPending, detail.Revert)
 	assert.Empty(t, detail.RevertVoid)
@@ -313,7 +313,7 @@ func TestShowDivergenceReportsVoidDecision(t *testing.T) {
 	written := divergenceClientConfig("10.0.0.3", divergenceServedSecret)
 	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(written), 0o600))
 
-	detail, err := readDivergenceDetail(store, divergenceClient, servesDivergenceClient)
+	detail, err := readDivergenceDetail(store, divergenceClient, servesDivergenceClient, everyDevice)
 	require.NoError(t, err)
 	assert.Equal(t, divergenceRevertVoid, detail.Revert)
 	assert.Contains(t, detail.RevertVoid, fleet.VersionHash([]byte(adoptServed)), "the void reason names the V the decision was taken on")

@@ -358,6 +358,7 @@ ze-managed:fleet-device-inventory
 ze-managed:fleet-devices
 ze-managed:fleet-disable
 ze-managed:fleet-divergence-adopt
+ze-managed:fleet-divergence-list
 ze-managed:fleet-divergence-revert
 ze-managed:fleet-divergence-show
 ze-managed:fleet-enable
