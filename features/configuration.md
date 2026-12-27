@@ -21,6 +21,12 @@
 
 YANG-modeled config with prefix limits, update groups, session resilience, duplicate list-key rejection, side-effect-free in-process plugin verifiers for static/API/CLI validation, live non-mutating `commit verify` with `VerifyOrigin` / `SessionRoute` and plugin `"risk"` warning gates, and transactional commits using active/candidate/rollback pointers.
 
+In file mode, the editor's `insert` moves a list entry before or after another
+entry of its list. An editing session refuses the move, because it does not
+record one yet.
+<!-- source: internal/component/cli/model_commands_insert.go -- Model.cmdInsertEntry -->
+<!-- source: internal/component/cli/editor_commands.go -- Editor.InsertListEntry -->
+
 Read-only commands under `show config supplied` inspect bounded caller-held
 bytes through the same dump, validation, formatting, graph and comparison
 producers as file inputs. They do not stage or publish configuration.

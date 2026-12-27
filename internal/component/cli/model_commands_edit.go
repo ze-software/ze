@@ -17,8 +17,7 @@ const errReadOnlyPathFormat = "path %s is read-only (config false)"
 var (
 	errUsageSetPathValue                      = errors.New("usage: set <path> <value>")
 	errUsageDeletePath                        = errors.New("usage: delete <path>")
-	errUsageInsertPathValueFirstlastbeforeRef = errors.New("usage: insert <path> <value> first|last|before <ref>|after <ref>")
-	errInsertFailedTargetIsNotA               = errors.New("insert failed: target is not a leaf-list")
+	errUsageInsertPathValueFirstlastbeforeRef = errors.New("usage: insert <leaf-list path> <value> first|last|before <ref>|after <ref>, or insert <list path> <entry> before|after <entry>")
 	errUsageRenamePathOldNameTo               = errors.New("usage: rename <path> <old-name> to <new-name>")
 	errUsageCopyPathSourceToDestination       = errors.New("usage: copy <path> <source> to <destination>")
 )
@@ -324,38 +323,31 @@ func (m *Model) resolveLeafListValue(fullPath []string) (parentPath []string, le
 	return m.editor.ResolveLeafListValue(fullPath)
 }
 
-// cmdInsert inserts a value into a leaf-list at a specified position.
-// Syntax: insert <path> <value> first|last|before <ref>|after <ref>.
-// Limitation: values named "first", "last", "before", or "after" are
-// ambiguous with position keywords. Quote them if needed.
+// cmdInsert places a leaf-list value, or moves a list entry. The schema picks
+// the form: a path that names an entry of a list is a move (cmdInsertEntry),
+// and every other path takes the leaf-list form.
+//
+//	insert <leaf-list path> <value> first|last|before <ref>|after <ref>
+//	insert <list path> <entry> before|after <entry>
+//
+// Limitation of the leaf-list form: its position is read from the end of the
+// line, so a reference spelled `first` or `last` reads as the position.
 func (m *Model) cmdInsert(args []string) (commandResult, error) {
-	if len(args) < 3 {
-		return commandResult{}, errUsageInsertPathValueFirstlastbeforeRef
+	typedPath := slices.Concat(m.contextPath, args)
+	entry, isEntry, walkErr := config.WalkListEntryPath(m.editor.schema, typedPath)
+	if isEntry {
+		return m.cmdInsertEntry(args, typedPath, entry)
 	}
 
-	// Parse position from the end of args.
-	var position, ref string
-	var pathAndValue []string
-
-	lastArg := args[len(args)-1]
-	if lastArg == config.InsertFirst || lastArg == config.InsertLast {
-		position = lastArg
-		pathAndValue = args[:len(args)-1]
-	} else if len(args) >= 4 {
-		secondLast := args[len(args)-2]
-		if secondLast == config.InsertBefore || secondLast == config.InsertAfter {
-			position = secondLast
-			ref = lastArg
-			pathAndValue = args[:len(args)-2]
-		}
-	}
-
-	if position == "" {
-		return commandResult{}, errUsageInsertPathValueFirstlastbeforeRef
-	}
-
+	pathAndValue, position, ref := splitMemberInsert(args)
 	if len(pathAndValue) < 2 {
-		return commandResult{}, errUsageInsertPathValueFirstlastbeforeRef
+		// No position stands where the leaf-list form reads one. A line that
+		// reaches a leaf-list lacks its value or its position; in any other, a
+		// word of the path or an entry address is at fault.
+		if _, node := m.knownInsertWords(typedPath); walkErr == nil && isLeafListNode(node) {
+			return commandResult{}, errUsageInsertPathValueFirstlastbeforeRef
+		}
+		return commandResult{}, m.insertPathRefusal(args, typedPath, walkErr)
 	}
 
 	value := pathAndValue[len(pathAndValue)-1]
@@ -373,7 +365,7 @@ func (m *Model) cmdInsert(args []string) (commandResult, error) {
 	probePath[len(fullPath)] = "__probe__"
 	containerPath, leafListName, isLeafList := m.resolveLeafListValue(probePath)
 	if !isLeafList {
-		return commandResult{}, errInsertFailedTargetIsNotA
+		return commandResult{}, m.insertPathRefusal(args, typedPath, walkErr)
 	}
 
 	// Validate value against the leaf-list's YANG type before applying,

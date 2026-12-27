@@ -1,0 +1,91 @@
+# Test: insert moves a list entry before or after another entry of its list
+# VALIDATES: spec-config-list-entry-insert AC-1, AC-2: the hierarchical and the
+#            set form show the new order; AC-3: a moved firewall term shows in
+#            `show | compare`; AC-5: a refused move names what it refused
+# PREVENTS: reordering a list only by deleting and entering its entries again
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+  peer zulu { connection { remote { ip 192.0.2.1; } } session { asn { remote 65001; } } }
+  peer alpha { connection { remote { ip 192.0.2.2; } } session { asn { remote 65002; } } }
+  peer mike { connection { remote { ip 192.0.2.3; } } session { asn { remote 65003; } } }
+}
+firewall {
+  table wan {
+    family inet
+    chain input {
+      type filter
+      hook input
+      priority 0
+      policy accept
+      term a { then { jump done; } }
+      term b { then { jump done; } }
+      term c { then { jump done; } }
+    }
+    chain done {
+      term finish { then { accept; } }
+    }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+input=type:text=option changes disable
+input=enter
+expect=error:none
+
+# AC-1
+input=type:text=insert bgp peer mike before zulu
+input=enter
+expect=error:none
+expect=status:contains=Moved peer mike before zulu
+expect=dirty:true
+input=type:text=show bgp
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)peer mike \{.*peer zulu \{.*peer alpha \{
+input=type:text=show bgp | format config
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)peer mike connection.*peer zulu connection.*peer alpha connection
+
+# AC-2, on the order AC-1 left: mike, zulu, alpha
+input=type:text=insert bgp peer mike after alpha
+input=enter
+expect=error:none
+input=type:text=show bgp
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)peer zulu \{.*peer alpha \{.*peer mike \{
+
+# AC-5: refused, and the order stays
+input=type:text=insert bgp peer mike first
+input=enter
+expect=error:contains=first does not place an entry of peer
+input=type:text=insert bgp peer oscar before zulu
+input=enter
+expect=error:contains=peer oscar is not in the configuration
+input=type:text=insert bgp pier mike before zulu
+input=enter
+expect=error:contains=insert bgp peer mike before zulu
+input=type:text=insert bgp peer mike filtr import filters x first
+input=enter
+expect=error:contains=insert bgp peer mike filter import filters x first
+input=type:text=show bgp
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)peer zulu \{.*peer alpha \{.*peer mike \{
+
+# AC-3: the order of firewall terms is a change
+input=type:text=insert firewall table wan chain input term c before a
+input=enter
+expect=error:none
+expect=status:contains=Moved term c before a
+input=type:text=show | compare
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)^\+[ \t]+term c \{.*^[ \t]+term a \{.*^[ \t]+term b \{.*^-[ \t]+term c \{

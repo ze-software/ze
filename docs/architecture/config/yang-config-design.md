@@ -2068,6 +2068,12 @@ name (`getSortedChildren`), where a printed block follows definition order: a me
 be typed, scanned for a name.
 <!-- test: internal/component/cli/completer_order_test.go TestCompletionOrderUnchanged -->
 
+After `insert`, a plain leaf is left out, because `insert` places a leaf-list
+member or moves a list entry: the menu holds the containers, lists and
+leaf-lists of the place, and the key leaves that go on with an entry address.
+<!-- source: internal/component/cli/completer_insert.go -- completeInsertPath, insertPathWords -->
+<!-- test: internal/component/cli/model_commands_insert_test.go TestInsertCompletionOffersOnlyTargets -->
+
 ### Value Completion
 
 When the cursor is at a leaf value position, three sources are checked in priority order:

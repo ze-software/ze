@@ -688,6 +688,37 @@ the candidate unchanged.
 <!-- source: internal/component/cli/editor_leaflist.go -- Editor.writeThroughMemberOp -->
 <!-- source: internal/component/cli/editor_commands.go -- Editor.InsertLeafListValue -->
 
+### Moving a list entry
+
+In file mode (`ze config edit -f <file>`), `insert` also moves a list entry
+before or after another entry of the same list:
+
+```
+insert bgp peer mike before zulu
+insert firewall table wan chain input term c after a
+```
+
+The entry keeps its content, and the other entries keep their order. An entry
+of a list whose key has several leaves is named by its whole key, on both sides
+of the position. `first` and `last` place leaf-list members only. An entry of a
+list without a key, such as `update` under a peer, or of a list under one,
+cannot be moved. A refusal names the word at fault, changes nothing, and ends
+with a `fix:` line. Where that line holds a word in angle brackets, such as
+`<name>` or `<before|after>`, replace it with a value.
+
+After a move in an `ordered-by user` list, such as the terms of a firewall
+chain, `show | compare` shows the change. In any other list the order has no
+meaning: `show` prints the new order and `show | compare` stays empty.
+
+The SSH editor, the web terminal and `ze config edit` on a stored
+configuration edit in a session, and a session does not record a move yet.
+`insert` refuses the move there, and the `fix:` line of that refusal shows the
+list in the order it keeps.
+<!-- source: internal/component/cli/model_commands_insert.go -- Model.cmdInsertEntry -->
+<!-- source: internal/component/cli/model_commands_insert_path.go -- Model.insertPathRefusal -->
+<!-- source: internal/component/cli/editor_commands.go -- Editor.InsertListEntry -->
+<!-- source: internal/component/config/tree.go -- Tree.InsertListEntry -->
+
 ### Secrets are masked on every display path
 
 One predicate answers whether a leaf holds a secret, and every display path reads

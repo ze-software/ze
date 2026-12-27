@@ -97,7 +97,11 @@ var editorCommands = []editorCommand{
 	{name: cmdCopy, help: "Copy a list entry", forms: []editorHelpForm{
 		{"copy <p> <src> to <dst>", "Copy a list entry"},
 	}},
-	{name: cmdInsert, help: "Insert into a leaf-list at position"},
+	{name: cmdInsert, help: "Place a leaf-list value, or move a list entry", forms: []editorHelpForm{
+		{"insert <p> <value> first|last", "Place a leaf-list value first or last"},
+		{"insert <p> <value> before|after <value>", "Place a leaf-list value beside another"},
+		{"insert <p> <entry> before|after <entry>", "Move a list entry beside another"},
+	}},
 }
 
 // commitHelpForms lists every commit subcommand the parser accepts, and its

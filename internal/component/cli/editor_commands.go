@@ -1197,6 +1197,48 @@ func (e *Editor) CopyListEntry(parentPath []string, listName, srcKey string, dst
 	return nil
 }
 
+// InsertListEntry moves the entry stored under key directly before or after
+// the entry stored under ref, in the list listName under parentPath: position
+// is config.InsertBefore or config.InsertAfter. Only the order of the list
+// changes.
+//
+// A session and a delta editor rebuild the configuration from what they
+// recorded, and neither records a move, so both refuse it before anything
+// changes: a move held in the tree alone would be lost at the commit.
+func (e *Editor) InsertListEntry(parentPath []string, listName, key, position, ref string) error {
+	if e.session != nil {
+		return insertNotRecorded("an editing session", parentPath, listName)
+	}
+	if e.deltaTracking {
+		return insertNotRecorded("this editor", parentPath, listName)
+	}
+	target := e.tree
+	if len(parentPath) > 0 {
+		target = e.WalkPath(parentPath)
+	}
+	if target == nil {
+		return errPathNotFound
+	}
+	if err := target.InsertListEntry(listName, key, position, ref); err != nil {
+		return err
+	}
+	e.dirty.Store(true)
+	return nil
+}
+
+// insertNotRecorded refuses a list entry move where, the kind of editor that
+// commits what it recorded, cannot record it. No line does the move there, so
+// the fix changes nothing: it shows the order the list keeps. It is written
+// behind `top` because the editor does not know the operator's position.
+func insertNotRecorded(where string, parentPath []string, listName string) error {
+	fix := FixCommand{Verb: cmdShow, Args: slices.Concat(parentPath, []string{listName})}
+	return opererr.New(
+		"insert refused: "+where+" cannot move an entry of "+listName+" yet.",
+		"It commits the changes it recorded, and it does not record a move, so the new order would be lost. "+
+			"The list keeps its order, which the line below shows.",
+		cmdTop+" "+FrameFix(fix, nil))
+}
+
 // listEntryDestination returns the key a rename or copy of the entry under
 // oldKey moves it to, by the codec's first-value-only rule. A list the
 // schema does not resolve takes a one-token destination as the key.

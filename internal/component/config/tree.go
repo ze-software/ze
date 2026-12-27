@@ -1630,6 +1630,52 @@ func (t *Tree) CopyListEntry(listName, srcKey, dstKey string) error {
 	return nil
 }
 
+// InsertListEntry moves the existing entry key of list listName directly before
+// or after the existing entry ref: position is InsertBefore or InsertAfter, and
+// both keys are storage keys. Only the recorded order changes: entry payloads,
+// written keys, every other list and the relative order of the entries it does
+// not name stay as they were. A refusal changes nothing.
+func (t *Tree) InsertListEntry(listName, key, position, ref string) error {
+	if position != InsertBefore && position != InsertAfter {
+		return fmt.Errorf("invalid position %q for an entry of %s (use before, after)", position, listName)
+	}
+	if key == ref {
+		return fmt.Errorf("%s cannot be placed beside itself in %s", key, listName)
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	list := t.lists[listName]
+	if list == nil {
+		return fmt.Errorf("list %s not found", listName)
+	}
+	if _, exists := list[key]; !exists {
+		return fmt.Errorf("%s not found in %s", key, listName)
+	}
+	if _, exists := list[ref]; !exists {
+		return fmt.Errorf("%s not found in %s", ref, listName)
+	}
+
+	order := t.listOrder[listName]
+	reordered := make([]string, 0, len(order))
+	for _, k := range order {
+		switch k {
+		case key:
+		case ref:
+			if position == InsertBefore {
+				reordered = append(reordered, key, ref)
+			} else {
+				reordered = append(reordered, ref, key)
+			}
+		default:
+			reordered = append(reordered, k)
+		}
+	}
+	t.listOrder[listName] = reordered
+	return nil
+}
+
 // RepositionListEntries restores selected keys' positions from source without
 // changing entry payloads or the relative order of any unselected keys.
 // Selected keys follow their nearest surviving unselected predecessor in source;
@@ -1698,7 +1744,8 @@ func (t *Tree) RepositionListEntries(name string, keys []string, source *Tree) {
 	t.listOrder[name] = reordered
 }
 
-// Insert position constants for InsertMultiValue.
+// Insert position constants for InsertMultiValue. InsertListEntry takes the
+// before and after ones.
 const (
 	InsertFirst  = "first"
 	InsertLast   = "last"

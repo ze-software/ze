@@ -37,6 +37,10 @@ const (
 // specific. It is a word for the operator to read, not a completion kind.
 const typeHintAny = "value"
 
+// valuePlaceholder holds the place of a value the operator types, in a
+// completion hint and in a fix line.
+const valuePlaceholder = "<value>"
+
 // leafBackend is the YANG leaf that names the active backend of a component.
 const leafBackend = "backend"
 
@@ -270,8 +274,10 @@ func (c *completion) complete(input string, contextPath []string) []Completion {
 
 	// Dispatch based on command
 	switch cmd {
-	case cmdSet, cmdDelete, cmdDeactivate, cmdActivate, cmdInsert:
+	case cmdSet, cmdDelete, cmdDeactivate, cmdActivate:
 		return c.completeSetPath(tokens[1:], contextPath, endsWithSpace)
+	case cmdInsert:
+		return c.completeInsertPath(tokens[1:], contextPath, endsWithSpace)
 	case cmdRename, cmdCopy:
 		return c.completeRenamePath(tokens[1:], contextPath, endsWithSpace)
 	case cmdEdit:
@@ -922,7 +928,7 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 		// placeholder hint (display-only, not applicable).
 		var tb textbuf.Buffer
 		completions = append(completions, Completion{
-			Text:      "<value>",
+			Text:      valuePlaceholder,
 			ShortHelp: tb.Str("New ").Str(listName).Str(" key").String(),
 			Type:      completionHint,
 		})
