@@ -644,7 +644,9 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 		pingProgram, "-c", ipsecTunnelPingCountStr, "-W", ipsecTunnelPingWaitSeconds, ipsecTunnelPeerDstIP)
 	// refuse-by-default: guards runIPsecVPPTunnel -- a non-zero ping exit is reported as a failed VPPCheck (VPPProofFail) rather than an operating error
 	if !pingOK {
-		evidence := tbDetail(pingOut, "\n--- ze-peer log tail ---\n", strings.Join(peerSeen.tailLines(), "\n"))
+		diag := v.ipsecTunnelTrafficDiagnostics(container)
+		evidence := tbDetail(pingOut, "\n--- diagnostics ---\n", diag,
+			"\n--- ze-peer log tail ---\n", strings.Join(peerSeen.tailLines(), "\n"))
 		return failVPPCheck(ipsecTunnelCheckTraffic,
 			tbDetail("encrypted ping from ", ipsecTunnelLanHostIP, " to ", ipsecTunnelPeerDstIP, " failed"),
 			evidence, gwSeen), nil
@@ -725,6 +727,27 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 		Str(" bytes=").Uint(inCounters.Bytes).
 		Str(") and ipsec-peer Linux XFRM states")
 	return passVPPCheck(ipsecTunnelCheckTraffic, detail.String(), tailLines(peerXFRMOut)...), nil
+}
+
+// ipsecTunnelTrafficDiagnostics captures VPP SA/SPD/error counters and
+// ipsec-peer Linux XFRM counters when encrypted traffic fails so the failure
+// evidence pinpoints the exact drop hop.
+func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
+	var b textbuf.Buffer
+	for _, query := range []string{vppShowIPsecSACmd, ipsecTunnelShowIPsecAllCmd, "show errors", "show interface addr", "show ip fib"} {
+		out, _ := v.vppctl(container, query)
+		b.Str("== vppctl ").Str(query).Str(" ==\n").Str(out).Byte('\n')
+	}
+	for _, cmd := range [][]string{
+		{"ip", "-n", ipsecTunnelNSPeer, "-s", ipsecTunnelXFRMWord, ipsecTunnelStateWord},
+		{"ip", "-n", ipsecTunnelNSPeer, "-s", ipsecTunnelXFRMWord, ipsecTunnelPolicyWord},
+		{"ip", "-n", ipsecTunnelNSPeer, fwWaitIPRoute},
+		{"ip", "-n", ipsecTunnelNSLan, fwWaitIPRoute},
+	} {
+		out, _ := v.containerText(container, cmd...)
+		b.Str("== ").Str(strings.Join(cmd, " ")).Str(" ==\n").Str(out).Byte('\n')
+	}
+	return b.String()
 }
 
 func (v *VPP) verifyIPsecTunnelReadback(
