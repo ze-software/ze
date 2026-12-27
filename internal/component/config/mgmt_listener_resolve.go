@@ -272,20 +272,22 @@ func ManagementServiceSpecs() []ManagementServiceSpec {
 	return out
 }
 
-// IsManagementListenerSchemaService reports whether schemaServiceName (as
-// returned by DiscoverListenerServices) is resolved by the shared management
-// listener resolver.
+// IsManagementListenerSchemaService reports whether schemaServiceName (a
+// ListenerService.Name from DiscoverListenerServices or a ListenerEndpoint.Service
+// formatted by CollectListenersWithDefaults as "<service>" or "<service> <entry>")
+// is resolved by the shared management listener resolver.
 // Safe for concurrent use.
 func IsManagementListenerSchemaService(schemaServiceName string) bool {
+	base, _, _ := strings.Cut(schemaServiceName, " ")
 	for i := range builtinManagementServices {
-		if builtinManagementServices[i].SchemaServiceName == schemaServiceName {
+		if builtinManagementServices[i].SchemaServiceName == base {
 			return true
 		}
 	}
 	extraManagementServicesMu.RLock()
 	defer extraManagementServicesMu.RUnlock()
 	for i := range extraManagementServices {
-		if extraManagementServices[i].SchemaServiceName != "" && extraManagementServices[i].SchemaServiceName == schemaServiceName {
+		if extraManagementServices[i].SchemaServiceName != "" && extraManagementServices[i].SchemaServiceName == base {
 			return true
 		}
 	}

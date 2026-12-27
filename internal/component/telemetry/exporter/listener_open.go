@@ -70,7 +70,7 @@ func (s *server) openListener(ctx context.Context, ep vrfnet.Endpoint) (net.List
 		opener = vrfnet.Listen
 	}
 	if ep.Scope().IsDefault() {
-		raw, err := opener(ctx, "", "tcp", ep.Address())
+		raw, err := opener(ctx, "", ep.TCPNetwork(), ep.Address())
 		if err != nil {
 			return nil, fmt.Errorf("metrics server listen %s: %w", ep, err)
 		}
@@ -82,7 +82,7 @@ func (s *server) openListener(ctx context.Context, ep vrfnet.Endpoint) (net.List
 	ln, err := vrffollow.Listen(ctx, vrffollow.ListenerInputs{
 		Follower: s.follower,
 		Endpoint: ep,
-		Network:  "tcp",
+		Network:  ep.TCPNetwork(),
 		Open:     opener,
 		Waiting:  func(cause error) { s.noteWaiting(ep, cause) },
 	})

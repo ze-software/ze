@@ -56,7 +56,7 @@ func (s *GRPCServer) openListener(ctx context.Context, endpoint vrfnet.Endpoint)
 		return nil, fmt.Errorf("listen gRPC API: %w", err)
 	}
 	if endpoint.Scope().IsDefault() {
-		raw, err := s.openSocket(ctx, "", "tcp", endpoint.Address())
+		raw, err := s.openSocket(ctx, "", endpoint.TCPNetwork(), endpoint.Address())
 		if err != nil {
 			return nil, fmt.Errorf("listen %s: %w", endpoint, err)
 		}
@@ -68,7 +68,7 @@ func (s *GRPCServer) openListener(ctx context.Context, endpoint vrfnet.Endpoint)
 	ln, err := vrffollow.Listen(ctx, vrffollow.ListenerInputs{
 		Follower: s.follower,
 		Endpoint: endpoint,
-		Network:  "tcp",
+		Network:  endpoint.TCPNetwork(),
 		Open:     s.openSocket,
 		Waiting:  func(cause error) { s.noteWaiting(endpoint, cause) },
 	})

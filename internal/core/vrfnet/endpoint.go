@@ -6,6 +6,8 @@ package vrfnet
 
 import (
 	"errors"
+	"net/netip"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -53,6 +55,28 @@ func (e Endpoint) Scope() networkinstance.Scope { return e.scope }
 
 // Address is the host and the port, with no instance in it.
 func (e Endpoint) Address() string { return e.address }
+
+// TCPNetwork answers "tcp4" for an IPv4 address, "tcp6" for an IPv6 address,
+// and "tcp" otherwise. Using the address family prevents Linux from opening
+// 0.0.0.0 as a dual-stack [::] socket whose bound Addr no longer matches
+// 0.0.0.0 on reload.
+func (e Endpoint) TCPNetwork() string {
+	const (
+		tcp4 = "tcp4"
+		tcp6 = "tcp6"
+		tcp  = "tcp"
+	)
+	if ap, err := netip.ParseAddrPort(e.address); err == nil {
+		if ap.Addr().Is6() {
+			return tcp6
+		}
+		return tcp4
+	}
+	if strings.Contains(e.address, "[") {
+		return tcp6
+	}
+	return tcp
+}
 
 // Device is the VRF device that the socket is bound to, which has the name of the instance.
 // It is empty for the default instance, and Listen then binds the socket to no device. A

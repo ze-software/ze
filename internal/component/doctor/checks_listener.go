@@ -161,7 +161,7 @@ func collectSchemaListenersWithFindings(tree *config.Tree, daemonConfig bool) ([
 			diags = append(diags, managementResolveFinding(spec.DisplayName, resolveErr))
 			continue
 		}
-		if res.Ignored != nil {
+		if res.Ignored != nil && !daemonConfig {
 			diags = append(diags, res.Ignored.Diagnostic())
 		}
 		for _, ep := range res.Endpoints {

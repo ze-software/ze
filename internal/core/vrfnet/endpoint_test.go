@@ -81,3 +81,29 @@ func TestEndpointIsAKey(t *testing.T) {
 		t.Error("the zero endpoint is accepted")
 	}
 }
+
+// VALIDATES: Endpoint.TCPNetwork picks the exact address family ("tcp4" for
+// IPv4, "tcp6" for IPv6, "tcp" fallback) so Linux binds 0.0.0.0 as an IPv4
+// socket instead of a dual-stack [::] socket whose bound Addr breaks reload
+// diffs.
+// PREVENTS: a reload diff seeing "[::]:port" != "0.0.0.0:port" on Linux and
+// failing to rebind with EADDRINUSE.
+func TestEndpointTCPNetwork(t *testing.T) {
+	for _, tc := range []struct {
+		address string
+		want    string
+	}{
+		{"0.0.0.0:9339", "tcp4"},
+		{"127.0.0.1:22", "tcp4"},
+		{"192.0.2.1:3443", "tcp4"},
+		{"[::]:9339", "tcp6"},
+		{"[::1]:22", "tcp6"},
+		{"[2001:db8::1]:443", "tcp6"},
+		{"localhost:22", "tcp"},
+	} {
+		ep := endpointIn(t, "mgmt", tc.address)
+		if got := ep.TCPNetwork(); got != tc.want {
+			t.Errorf("TCPNetwork(%q) = %q, want %q", tc.address, got, tc.want)
+		}
+	}
+}

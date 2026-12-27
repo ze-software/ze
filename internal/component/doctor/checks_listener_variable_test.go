@@ -200,6 +200,12 @@ func TestDoctorListenersAC18MultiInstanceEmitsIgnoredWarningAndProbesConfigured(
 	assert.Contains(t, diags[0].Message, "192.0.2.1:3443")
 	assert.Contains(t, diags[0].Message, "198.51.100.10:3443 in network instance mgmt")
 	assert.Contains(t, diags[0].Fix, "unset ze.web.listen")
+
+	// Live daemon mode (daemonConfig=true) defers doctor-listen-variable-ignored
+	// to checkServicesNotStarted so live `show doctor` reports it once even when
+	// the running config differs from the zefs store tree.
+	liveDiags := checkListeners(tree, true)
+	assert.Empty(t, liveDiags, "live daemon checkListeners must not duplicate doctor-listen-variable-ignored")
 }
 
 // VALIDATES: spec-vrf-management-listeners AC-19 in ze doctor -- setting

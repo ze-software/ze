@@ -152,16 +152,13 @@ func announceServiceNotStarted(log *slog.Logger, console io.Writer, down service
 	}
 }
 
-// checkServicesNotStarted returns one finding for each exclusion and, when no
-// config tree was judged by post-config doctor checks, each ignored listen
-// variable. When ctx.Tree is non-nil, the post-config listeners check already
-// emits doctor-listen-variable-ignored from the same shared resolver.
-func checkServicesNotStarted(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+// checkServicesNotStarted returns one finding for each exclusion and each
+// ignored listen variable recorded by the running daemon's start/reload.
+// The post-config listeners check skips res.Ignored when DaemonConfig is true,
+// so offline `ze doctor` and live `show doctor` each report it once.
+func checkServicesNotStarted(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	down := servicesNotStartedSnapshot()
-	var ignored []diagnostic.Diagnostic
-	if ctx.Tree == nil {
-		ignored = listenVariableIgnoredDiagnostics()
-	}
+	ignored := listenVariableIgnoredDiagnostics()
 	if len(down) == 0 && len(ignored) == 0 {
 		return nil
 	}

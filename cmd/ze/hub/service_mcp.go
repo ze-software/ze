@@ -477,7 +477,7 @@ func (h *mcpServerHandle) openListener(ctx context.Context, endpoint vrfnet.Endp
 		opener = vrfnet.Listen
 	}
 	if endpoint.Scope().IsDefault() {
-		raw, err := opener(ctx, "", "tcp", endpoint.Address())
+		raw, err := opener(ctx, "", endpoint.TCPNetwork(), endpoint.Address())
 		if err != nil {
 			return nil, fmt.Errorf("MCP bind %s: %w", endpoint, err)
 		}
@@ -489,7 +489,7 @@ func (h *mcpServerHandle) openListener(ctx context.Context, endpoint vrfnet.Endp
 	ln, err := vrffollow.Listen(ctx, vrffollow.ListenerInputs{
 		Follower: h.follower,
 		Endpoint: endpoint,
-		Network:  "tcp",
+		Network:  endpoint.TCPNetwork(),
 		Open:     opener,
 		Waiting:  func(cause error) { h.noteWaiting(endpoint, cause) },
 	})

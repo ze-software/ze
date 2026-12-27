@@ -20,9 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
-// listenNetwork is what every listener of the server opens.
-const listenNetwork = "tcp"
-
 // errNoFollower refuses a named instance in a process that has no Follower, where a listener
 // would never learn that its device was made again.
 var errNoFollower = errors.New("this SSH server follows no VRF device, so it can listen in the default network instance only")
@@ -128,7 +125,7 @@ func (s *Server) openListener(ctx context.Context, endpoint vrfnet.Endpoint) (ne
 		return nil, fmt.Errorf("bind SSH server: %w", err)
 	}
 	if endpoint.Scope().IsDefault() {
-		listener, err := s.openSocket(ctx, endpoint.Device(), listenNetwork, endpoint.Address())
+		listener, err := s.openSocket(ctx, endpoint.Device(), endpoint.TCPNetwork(), endpoint.Address())
 		if err != nil {
 			return nil, fmt.Errorf("bind SSH server on %s: %w", endpoint, err)
 		}
@@ -140,7 +137,7 @@ func (s *Server) openListener(ctx context.Context, endpoint vrfnet.Endpoint) (ne
 	listener, err := vrffollow.Listen(ctx, vrffollow.ListenerInputs{
 		Follower: s.config.Follower,
 		Endpoint: endpoint,
-		Network:  listenNetwork,
+		Network:  endpoint.TCPNetwork(),
 		Open:     s.openSocket,
 		Waiting:  func(cause error) { s.noteWaiting(endpoint, cause) },
 	})

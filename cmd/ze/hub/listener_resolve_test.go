@@ -360,7 +360,7 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 			assert.Contains(t, logBuf.String(), "192.0.2.1:9000")
 			assert.Contains(t, logBuf.String(), "198.51.100.10:9000")
 
-			diags := checkServicesNotStarted(diagnostic.DoctorCheckContext{})
+			diags := checkServicesNotStarted(diagnostic.DoctorCheckContext{Tree: zeconfig.NewTree()})
 			require.Len(t, diags, 1)
 			assert.Equal(t, codeDoctorListenVariableIgnored, diags[0].Code)
 			assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
