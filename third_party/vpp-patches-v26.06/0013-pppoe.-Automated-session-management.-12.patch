@@ -896,8 +896,6 @@ index 82891d5b6..1a4b89960 100644
 +  .short_help = "show pppoe control-plane binding",
 +  .function = pppoe_show_cp_command_fn,
  };
-  * fd.io coding-style-patch-verification: ON
-  *
 diff --git a/src/plugins/pppoe/pppoe_cp_node.c b/src/plugins/pppoe/pppoe_cp_node.c
 index efafc448f..c7e4a5f6f 100644
 --- a/src/plugins/pppoe/pppoe_cp_node.c
