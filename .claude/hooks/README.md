@@ -250,18 +250,19 @@ judges, except the edit below.
 
 ### Edit that keeps an approved design (`internal/le/hookruntime/specdesignkept.go`)
 
-`designKept` judges once per hook call whether a write leaves the `Status`, the
-design digest and the declared paths of an approved or judged spec as they
-were. `docs/contributing/spec-workflow.md`, "Spec status vocabulary", holds the
+`designKept` judges once per hook call whether a write leaves the design digest
+of an approved or judged spec as it was, declares no new path, and moves the
+`Status` to neither `ready` nor `in-progress`.
+`docs/contributing/spec-workflow.md`, "Spec status vocabulary", holds the
 conditions.
 
 | Gate | On such an edit |
 |---|---|
 | `writeSpecDoorsRead`, `writeDocsRead` (`checkPlanDocsRead`) | Stand aside. |
-| `writeDesignEvidence` | Asks for the producers the changed blocks name, and for no other. |
+| `writeDesignEvidence` | Asks for the source files a changed or dropped block names, and for no other. |
 | Every other check | Judges the write as before. |
 
-<!-- source: internal/le/hookruntime/specdesignkept.go -- designKept, writeDesignKept, changedBlocks -->
+<!-- source: internal/le/hookruntime/specdesignkept.go -- designKept, writeDesignKept, changedSubjects -->
 
 
 ### Spec door gate (`internal/le/hookruntime/specdoors.go`)

@@ -229,7 +229,7 @@ func writePointLanguage(ctx context) *verdict {
 // the main session's move to ready of a design Thomas approved
 // (ctx.approvedReady): his approval covers the design it leaves unchanged.
 // An edit that keeps an approved design (ctx.designKept) owes only the
-// producers its changed blocks name (designEvidenceProblem).
+// producers its changed blocks name (changedSubjects).
 func writeDesignEvidence(ctx context) *verdict {
 	checkout, relative, inside := gatedCheckout(ctx, absolutePath(ctx))
 	if !inside {

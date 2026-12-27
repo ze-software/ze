@@ -177,19 +177,13 @@ func (r sourceRead) validRange() bool {
 // can exist, so it is judged as written by the same rules
 // (checkoutRelativeBelowFile).
 //
-// An edit that keeps an approved design (kept) owes a read only of the
-// producers its changed blocks name, wherever in the spec the block stands
-// (changedBlocks). Every citation is still resolved, so a wrong one is refused
-// as in any edit.
-func designSubjects(ctx context, repository *os.Root, current, proposed string, kept bool) ([]string, error) {
+// An edit that keeps an approved design takes only this function's refusals of
+// a wrong citation; what it owes a read of is changedSubjects.
+func designSubjects(ctx context, repository *os.Root, current, proposed string) ([]string, error) {
 	created := createdPaths(ctx, proposed)
 	added, removed := changedLines(current, proposed)
 	addedNames := specRepoPaths(ctx.root, added)
 	removedNames := specRepoPaths(ctx.root, removed)
-	var changedNames []string
-	if kept {
-		changedNames = specRepoPaths(ctx.root, changedBlocks(current, proposed))
-	}
 	var ambiguousBefore []string
 	var subjects []string
 	for _, source := range []struct {
@@ -269,9 +263,6 @@ func designSubjects(ctx context, repository *os.Root, current, proposed string, 
 				}
 				if !info.Mode().IsRegular() {
 					return nil, fmt.Errorf("%s: producer is not a regular file", named)
-				}
-				if kept && !slices.Contains(changedNames, named) {
-					continue
 				}
 				if !slices.Contains(subjects, path) {
 					subjects = append(subjects, path)
@@ -517,7 +508,10 @@ func designEvidenceProblem(ctx context, checkout documentCheckout) *verdict {
 	}
 	defer repository.Close() //nolint:errcheck // read-only checkout capability
 	kept := ctx.designKept()
-	subjects, err := designSubjects(inCheckout(ctx, checkout), repository, string(current), proposed, kept)
+	subjects, err := designSubjects(inCheckout(ctx, checkout), repository, string(current), proposed)
+	if err == nil && kept {
+		subjects, err = changedSubjects(inCheckout(ctx, checkout), repository, string(current), proposed)
+	}
 	if err != nil {
 		return &verdict{2, "❌ BLOCKED: cannot establish design source subjects: " + err.Error() +
 			"\n  Make each existing producer readable inside this checkout, then read it in this context and retry. The producers are the source files Current Behavior names, and, in an older spec, those its Files to Modify and Files to Create name; a directory under Subsystems changed names no producer. Only genuinely new Files to Create paths, Current Behavior or Files to Modify paths whose last commit deleted them, and paths the edit stops citing, may be absent. A package-relative name (reactor/x.go) is matched against tracked files and must name one; write the full path when it matches several. An edit that replaces one ambiguous citation with its full path is accepted while the others stay on lines it does not change.\n  ai/rules/evidence.md"}

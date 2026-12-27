@@ -1,7 +1,7 @@
-// VALIDATES: an edit of a spec that leaves its approved design, its Status and
-// the paths it declares as they were owes only the producers its changed
-// blocks name: writeSpecDoorsRead and writeDocsRead stand aside, and
-// writeDesignEvidence asks for those producers alone. Every other edit is
+// VALIDATES: an edit of a spec that leaves its approved design as it was owes
+// the producers its changed blocks name, before or after the edit, and nothing
+// else: writeSpecDoorsRead and writeDocsRead stand aside. Every other edit, one
+// that declares a new path or moves to ready or in-progress included, is
 // judged as before.
 // PREVENTS: a one-line note in a large approved spec refused until every file
 // and page the spec names was read, and a claim about the code, a changed
@@ -62,7 +62,9 @@ func TestEditThatKeepsTheApprovedDesignOwesNoRead(t *testing.T) {
 		},
 	}
 	edits := map[string]string{
-		"a step added": designKeptNote(t),
+		"a step added":          designKeptNote(t),
+		"a hand-off for review": designKeptEdit(t, "| in-progress |", "| verification |"),
+		"a move to blocked":     designKeptEdit(t, "| in-progress |", "| blocked |"),
 		"a claim naming no producer": designKeptEdit(t, "- The widget is absent.\n",
 			"- The widget is absent today.\n"),
 	}
@@ -95,6 +97,11 @@ func TestEditThatKeepsTheDesignOwesTheProducersItNames(t *testing.T) {
 		"the naming line":  designKeptEdit(t, "runs one session", "runs two sessions"),
 		"the wrapped line": designKeptEdit(t, "closes it on a timer", "never closes it"),
 		"the dropped line": designKeptEdit(t, "  and closes it on a timer.\n", ""),
+		"the dropped claim": designKeptEdit(t,
+			"- `internal/component/bgp/reactor/peer.go`: runs one session\n  and closes it on a timer.\n\n", ""),
+		"the replaced claim": designKeptEdit(t,
+			"- `internal/component/bgp/reactor/peer.go`: runs one session\n  and closes it on a timer.\n",
+			"- The session never closes.\n"),
 		"a new step": designKeptEdit(t, "1. Render.\n",
 			"1. Render.\n2. `internal/component/bgp/reactor/peer.go` closes twice.\n"),
 	}
@@ -115,7 +122,7 @@ func TestEditThatKeepsTheDesignOwesTheProducersItNames(t *testing.T) {
 
 // TestEditThatChangesTheDesignIsGated is each condition of the exemption.
 // Method: every read gate alone over a Write that adds the step and also
-// changes the Task, moves the Status, or declares one more file, and over the
+// changes the Task, moves to ready, or declares one more file, and over the
 // step alone in a spec with no approval, with an approval of another text, and
 // with a judge's refusal; each draws the refusal the gate gives any edit.
 func TestEditThatChangesTheDesignIsGated(t *testing.T) {
@@ -129,7 +136,7 @@ func TestEditThatChangesTheDesignIsGated(t *testing.T) {
 		after string
 	}{
 		{"a changed Task", owner, strings.Replace(note, "Widget.\n", "Widget, revised.\n", 1)},
-		{"a moved Status", owner, strings.Replace(note, "| in-progress |", "| verification |", 1)},
+		{"a move to ready", owner, strings.Replace(note, "| in-progress |", "| ready |", 1)},
 		{"one more declared file", owner, strings.Replace(note, "## Implementation Steps",
 			"- `internal/component/bgp/reactor/other.go`\n\n## Implementation Steps", 1)},
 		{"no approval", func(string) error { return nil }, note},
