@@ -196,7 +196,7 @@ func transportFragmentSetup(t *testing.T, lab *espPolLab) (*net.IPConn, *espPolS
 	if optionErr != nil {
 		t.Fatalf("permit IPv6 fragmentation of outer ESP: %v", optionErr)
 	}
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

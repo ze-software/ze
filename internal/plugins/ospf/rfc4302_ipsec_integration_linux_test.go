@@ -27,7 +27,7 @@ func requireXFRM(t *testing.T) dataplane.Dataplane {
 	if _, err := netlink.XfrmPolicyList(netlink.FAMILY_ALL); err != nil {
 		t.Fatalf("list XFRM policies inside the user namespace (CAP_NET_ADMIN): %v", err)
 	}
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Skipf("xfrm backend load: %v", err)
 	}
 	dp := dataplane.Get()

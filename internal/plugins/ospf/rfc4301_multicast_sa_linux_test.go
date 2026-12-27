@@ -88,7 +88,7 @@ func mcastSAInstall(t *testing.T) {
 	if err := netlink.LinkSetUp(lo); err != nil {
 		t.Fatalf("lo up: %v", err)
 	}
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Skipf("xfrm backend load: %v", err)
 	}
 	inst := newIPsecInstaller(nil, nil)

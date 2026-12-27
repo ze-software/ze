@@ -131,7 +131,7 @@ func TestChildTunnelForwardsProtectedHostTraffic(t *testing.T) {
 
 func forwardKernelChild(t *testing.T) *ChildSA {
 	t.Helper()
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

@@ -42,7 +42,7 @@ func TestRouteChosenSourceUnderCatchAllDiscard(t *testing.T) {
 	mobikeRouteNetns(t)
 	peerIP := net.ParseIP(mobikeRoutePeer)
 
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load the xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

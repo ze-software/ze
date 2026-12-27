@@ -1,11 +1,12 @@
-# Test: interface backend vpp refuses vpn ipsec.
-# Question: does `ze config validate` refuse `vpn ipsec` under `interface
-#           backend vpp`, naming `vpn ipsec`, explaining it programs kernel
-#           XFRM only, and giving `set interface backend kernel`?
-#           A unit test cannot prove the IKE engine's real registration reaches
-#           `ze config validate` through the composition root.
-# VALIDATES: spec-dataplane-compatibility-guard AC-5 (IPsec) -- kernel-only
-#            IPsec is refused under VPP at validate, commit, reload and start.
+# Test: interface backend vpp refuses vpn ipsec at default kernel backend.
+# Question: does `ze config validate` refuse `vpn ipsec` (defaulting to
+#           `vpn ipsec backend "kernel"`) under `interface backend vpp`, naming
+#           `vpn ipsec backend "kernel"` and giving `set vpn ipsec backend vpp`?
+#           A unit test cannot prove the IKE engine's real DataPlaneSelector
+#           registration reaches `ze config validate` through the composition root.
+# VALIDATES: spec-dataplane-compatibility-guard AC-3 / AC-4 and
+#            spec-ipsec-dataplane-selector AC-3 / AC-5 -- a `vpn ipsec` block at
+#            its default `kernel` backend is refused under `interface backend vpp`.
 # PREVENTS: IPsec tunnels programming kernel XFRM while VPP forwards traffic
 #           around them in clear text.
 stdin=config:terminator=EOF_CONF
@@ -46,5 +47,5 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=1
 expect=stdout:contains=vpn ipsec
-expect=stdout:contains=XFRM
-expect=stdout:contains=set interface backend kernel
+expect=stdout:contains=vpn ipsec backend "kernel"
+expect=stdout:contains=set vpn ipsec backend vpp

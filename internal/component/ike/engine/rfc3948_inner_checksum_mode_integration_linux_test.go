@@ -49,7 +49,7 @@ import (
 func innerChecksumInboundState(t *testing.T, transportMode bool) *netlink.XfrmState {
 	t.Helper()
 	delNetns(t)
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load the xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

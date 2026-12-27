@@ -81,7 +81,7 @@ func TestMOBIKERouteSourceUnderTheCatchAllDiscard(t *testing.T) {
 		t.Fatalf("route source with no SPD = %s, want %s", source, mobikeRouteMoved)
 	}
 
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

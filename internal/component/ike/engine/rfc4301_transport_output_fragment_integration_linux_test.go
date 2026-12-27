@@ -59,7 +59,7 @@ func TestRFC4301TransportOutputRejectsIPv6PlaintextFragments(t *testing.T) {
 
 func transportOutputExercise(t *testing.T, lab *espPolLab, source, target *net.IPNet) {
 	t.Helper()
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

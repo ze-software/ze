@@ -46,7 +46,7 @@ const transportChildFragmentID = 0x4306
 func TestRFC4301TransportChildSANeverAppliesESPToAnIPv4Fragment(t *testing.T) {
 	lab := newEspPolLab(t)
 	lab.enter(t, lab.ze)
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

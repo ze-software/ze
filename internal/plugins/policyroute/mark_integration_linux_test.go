@@ -577,7 +577,7 @@ func checkMarkOnSRv6(t *testing.T) {
 
 func checkMarkOnIPsec(t *testing.T) {
 	r := newOuterRouter(t)
-	backend, err := dataplane.GetOrLoad("xfrm")
+	backend, err := dataplane.GetOrLoad("kernel")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -73,7 +73,7 @@ func inStepNetns(t *testing.T) {
 // the catch-all with the given disposition.
 func inStepSPDI(t *testing.T, unmatched dataplane.SPAction) {
 	t.Helper()
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

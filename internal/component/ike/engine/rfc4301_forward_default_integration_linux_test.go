@@ -67,7 +67,7 @@ func forwardDefaultSeed(t *testing.T, values [3]byte) {
 //ze:guest-root
 func TestRFC4301ForwardDefaultFollowsAndReleasesUnmatched(t *testing.T) {
 	_ = newEspPolLab(t)
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load XFRM for the private namespace: %v", err)
 	}
 	t.Cleanup(func() {

@@ -297,7 +297,7 @@ func espPolAddr(t *testing.T, name, cidr string) {
 // removes the catch-all before the backend closes.
 func espPolSPD(t *testing.T) {
 	t.Helper()
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

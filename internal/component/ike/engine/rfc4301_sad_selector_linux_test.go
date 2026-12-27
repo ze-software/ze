@@ -202,7 +202,7 @@ func sadSelChildWithDataplane(t *testing.T, transportMode bool, tsLocal, tsRemot
 	wrap func(dataplane.Dataplane) dataplane.Dataplane,
 ) *ChildSA {
 	t.Helper()
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

@@ -28,7 +28,7 @@ import (
 // 10.2.0.0/16, tunnel mode, one IKE SA.
 func parallelChildPair(t *testing.T) (first, second *ChildSA) {
 	t.Helper()
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatalf("load xfrm backend: %v", err)
 	}
 	t.Cleanup(func() {

@@ -43,7 +43,7 @@ func TestRFC4301IPv6RawOutputFragmentsRespectPortPolicies(t *testing.T) {
 	adjacent := transportFragmentListen(t, fragmentDiscardPort+1)
 	lab.enter(t, lab.ze)
 	sender := ipv6FragmentPolicySender(t)
-	if err := dataplane.Load("xfrm"); err != nil {
+	if err := dataplane.Load("kernel"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
