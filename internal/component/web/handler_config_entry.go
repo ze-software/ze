@@ -113,7 +113,15 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 		// Validate all fields BEFORE creating the entry.
 		entryKey := target.Address.Key
 		listPath := path[:len(target.ParentPath)+1]
-		tree := mgr.snapshotTree(username)
+		// The draft is opened here when none is: snapshotTree answers nil before
+		// the first request and after a discard, and the checks below would then
+		// let a taken key and a taken unique value pass.
+		tree, openErr := mgr.viewTree(username)
+		if openErr != nil {
+			var tb textbuf.Buffer
+			returnAddError(w, r, renderer, schema, mgr, username, listPath, tb.Str("create entry: ").Str(refusalMessage(openErr)).String())
+			return
+		}
 		listNode, walkErr := walkSchema(schema, listPath)
 		if walkErr != nil {
 			http.Error(w, "invalid list path", http.StatusBadRequest)
@@ -121,7 +129,7 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 		}
 
 		// Check duplicate key.
-		if tree != nil && slices.Contains(collectListKeys(tree, schema, listPath), entryKey) {
+		if slices.Contains(collectListKeys(tree, schema, listPath), entryKey) {
 			returnAddError(w, r, renderer, schema, mgr, username, listPath, fmt.Sprintf("entry %q already exists", entryKey))
 			return
 		}
@@ -464,7 +472,15 @@ func HandleConfigAddForm(mgr *EditorManager, schema *config.Schema, renderer *Re
 		}
 
 		// Resolve inherited defaults from parent context in the config tree.
-		tree := mgr.snapshotTree(username)
+		tree, err := mgr.viewTree(username)
+		if err != nil {
+			if cli.IsCorruptChangeFile(err) {
+				writeConfigRecoveryError(w, r, renderer, mgr)
+				return
+			}
+			http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
+			return
+		}
 		parentTree := resolveParentDefaults(tree, schema, listPath)
 
 		// Track fields already added to avoid duplicates (required/suggest may overlap unique).
