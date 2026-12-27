@@ -54,9 +54,9 @@ const (
 	vppVRRPPrimaryV4 = "192.0.2.2"
 	vppVRRPVIPv4     = "192.0.2.1"
 	vppVRRPPrimaryLL = "fe80::2"
-	vppVRRPPrimaryV6 = "2001:db8:vrrp::2"
+	vppVRRPPrimaryV6 = "2001:db8:42::2"
 	vppVRRPVIPv6LL   = "fe80::42"
-	vppVRRPVIPv6Glob = "2001:db8:vrrp::1"
+	vppVRRPVIPv6Glob = "2001:db8:42::1"
 
 	vppVRRPVRID          uint8  = 42
 	vppVRRPInitPrioV4    uint8  = 150
