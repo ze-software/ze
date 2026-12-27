@@ -224,10 +224,37 @@ func (l *bgpLab) startLab() error {
 	if err := l.openSocketLate(); err != nil {
 		return err
 	}
-	if err := l.startVPP(l.vpp, l.work); err != nil {
+	if err := l.startVPPWithLog(); err != nil {
 		return err
 	}
 	return l.connect()
+}
+
+func (l *bgpLab) startVPPWithLog() error {
+	cmd := []string{"sh", "-c", "exec vpp -c /run/vpp/startup.conf > /run/vpp/vpp.stderr 2>&1"}
+	if err := l.Docker.ExecDetached(l.ctx, l.vpp, cmd, nil); err != nil {
+		return errors.New("failed to start VPP inside the evidence container: " + err.Error())
+	}
+	if !waitForPath(filepath.Join(l.work, "api.sock"), l.SocketWait) {
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("the VPP API socket did not appear: ").
+			Str(strings.TrimSpace(l.containerLog(l.vpp))).String())
+	}
+	if !waitForPath(filepath.Join(l.work, "cli.sock"), l.SocketWait) {
+		return errors.New("the VPP CLI socket did not appear")
+	}
+	return nil
+}
+
+func (l *bgpLab) appendVPPFailureLogs(msg string) string {
+	var tb textbuf.Buffer
+	tb.Str(msg)
+	for _, p := range []string{"/run/vpp/vpp.stderr", "/run/vpp/vpp.log"} {
+		if out, ok := l.containerText(l.vpp, "tail", "-n", "80", p); ok && strings.TrimSpace(out) != "" {
+			tb.Str("\n--- ").Str(p).Str(" ---\n").Str(strings.TrimSpace(out))
+		}
+	}
+	return tb.String()
 }
 
 // openSocketLate gives the API socket of the VPP that starts next its usual name
@@ -359,7 +386,7 @@ func (l *bgpLab) startZe(config string) error {
 	daemon, seen, err := l.startEvidenceDaemonWithEnv(l.ze, bgpZeDirectory, 0,
 		[]interoplab.EnvironmentVariable{{Name: vppSSHEphemeralEnv, Value: l.zeAddressFile()}})
 	if err != nil {
-		return &bgpUnmet{step: "Ze starts", pending: err.Error()}
+		return &bgpUnmet{step: "Ze starts", pending: l.appendVPPFailureLogs(err.Error())}
 	}
 	l.daemon, l.seen = daemon, seen
 	l.pass("Ze starts")
