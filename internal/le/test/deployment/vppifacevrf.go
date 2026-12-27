@@ -258,11 +258,23 @@ func (l *bgpLab) vppPipeUp(names ...string) bgpState {
 
 func (l *bgpLab) vrfSSHFromHostOK(hostIP, port, wantSub string) bgpState {
 	return func() string {
+		pubKey, err := l.output(l.ze, nil, "cat", "/run/ze/bgp.conf/ssh_host_ecdsa_key.pub")
+		if err != nil {
+			return err.Error()
+		}
+		trimmedKey := strings.TrimSpace(pubKey)
+		if trimmedKey == "" {
+			return "SSH host public key /run/ze/bgp.conf/ssh_host_ecdsa_key.pub is empty"
+		}
+		if err := l.writeInput("vrf-known-hosts", joined("[", hostIP, "]:", port, " ", trimmedKey, "\n")); err != nil {
+			return err.Error()
+		}
 		env := []interoplab.EnvironmentVariable{
 			{Name: fwWaitEnvSSHHost, Value: hostIP},
 			{Name: fwWaitEnvSSHPort, Value: port},
 			{Name: fwWaitEnvSSHUser, Value: vppShowUser},
 			{Name: fwWaitEnvSSHPass, Value: vppShowCredential},
+			{Name: "ZE_SSH_KNOWN_HOSTS", Value: "/lab/vrf-known-hosts"},
 			{Name: zeConfigDirVariable, Value: "/tmp/ze-vrf-cli"},
 			{Name: "XDG_DATA_HOME", Value: "/tmp/ze-vrf-cli"},
 		}
