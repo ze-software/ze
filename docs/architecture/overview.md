@@ -230,7 +230,7 @@ Plugin command → Parse → Build WireUpdate → Pack for peer caps → TCP sen
 Ze uses a block-based config format:
 
 ```
-environment {
+system {
     log {
         level info;
     }

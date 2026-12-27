@@ -464,7 +464,7 @@ determines how it is parsed.
 <!-- source: internal/component/config/yang_schema.go -- schemaFromResolved lowers the linked schema for config parsing -->
 
 ```
-environment {
+system {
     log {
         level info;
     }

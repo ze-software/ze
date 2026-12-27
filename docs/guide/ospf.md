@@ -684,13 +684,16 @@ MPLS forwarding is programmed through the shared `mpls-fib` bus with two SR sour
 
 Ze computes a loop-free backup next-hop for each primary next-hop and shows it, but does not use it for forwarding. The backup is not programmed into the FIB, so after a link or node failure traffic recovers only when OSPF converges again. Use this feature to see which prefixes a backup could protect, not to shorten an outage. It changes no OSPF packet on the wire (the only wire signal is the Adj-SID Backup flag advertised by Segment Routing), and it is off by default.
 
-Two tiers run. Base **LFA** (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get `D_opt(N,*)`, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality `D_opt(N,D) < D_opt(N,S) + D_opt(S,D)` (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against `D_opt(S,D)` (Errata 2323). **TI-LFA** (`mode ti-lfa`) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed) for the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).
+Two tiers run. Base **LFA** (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get `D_opt(N,*)`, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality `D_opt(N,D) < D_opt(N,S) + D_opt(S,D)` (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against `D_opt(S,D)` (Errata 2323). **TI-LFA** (`mode ti-lfa`) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed) for the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) with an `srgb` range and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).
 
 ```ze
 ospf {
     router-id 10.0.0.1;
     opaque true;
-    segment-routing { enabled true; }
+    segment-routing {
+        enabled true;
+        srgb { lower-bound 16000; upper-bound 23999; }
+    }
     fast-reroute {
         enabled true
         mode ti-lfa          # lfa (default) or ti-lfa

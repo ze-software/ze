@@ -250,20 +250,35 @@ With `firewall backend vpp`, a chain on `forward` also filters the packets for t
 router itself, because VPP has [one chain for everything that
 arrives](firewall.md#chains-on-vpp). If the chain drops by default, it blocks BGP and
 SSH to the router until it accepts them. VPP keeps no connection state, so the chain
-also needs a term for the answers to the BGP sessions the router opens:
+also needs a term for the answers to the BGP sessions the router opens. This chain
+accepts BGP and SSH only, so add terms for the traffic the router forwards:
 
 ```ze
-term bgp-in {
-  when { source-address 192.0.2.2/32; protocol tcp; destination-port 179; }
-  then { accept; }
-}
-term bgp-answers {
-  when { source-address 192.0.2.2/32; protocol tcp; source-port 179; }
-  then { accept; }
-}
-term ssh-in {
-  when { source-address 198.51.100.0/24; protocol tcp; destination-port 22; }
-  then { accept; }
+vpp { enabled true; }
+interface { backend vpp; }
+firewall {
+  backend vpp;
+  table wan {
+    family inet;
+    chain forward {
+      type filter;
+      hook forward;
+      priority 0;
+      policy drop;
+      term bgp-in {
+        when { source-address 192.0.2.2/32; protocol tcp; destination-port 179; }
+        then { accept; }
+      }
+      term bgp-answers {
+        when { source-address 192.0.2.2/32; protocol tcp; source-port 179; }
+        then { accept; }
+      }
+      term ssh-in {
+        when { source-address 198.51.100.0/24; protocol tcp; destination-port 22; }
+        then { accept; }
+      }
+    }
+  }
 }
 ```
 <!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
@@ -340,9 +355,12 @@ Linux sends the packets of BGP. It reaches a neighbor on the subnet of a port
 through the address on the Linux device. A neighbor further away, such as the
 loopback address of an iBGP peer, needs a route in Linux, and by default Ze gives
 its routes to VPP only. Linux then uses its default route, such as the one of the
-management port, and the session does not come up. Write both blocks:
+management port, and the session does not come up. Write both `fib` blocks. The
+`fib vpp` block needs `interface backend vpp`:
 
 ```ze
+vpp { enabled true; }
+interface { backend vpp; }
 fib {
   kernel { }
   vpp { }
@@ -957,9 +975,13 @@ Service SIDs or install remote endpoint behaviors.
 Configure at least one local SRv6 locator prefix (canonical IPv6 `/16`..`/126`,
 disjoint and outside `::/96`, `::ffff:0:0/96`, `fe80::/10`, and `ff00::/8`).
 `fib-vpp` reads `segment-routing/srv6` via `ConfigReads`, so writing
-`segment-routing` on a Linux kernel router does not auto-load `fib-vpp`:
+`segment-routing` on a Linux kernel router does not auto-load `fib-vpp`. The
+`fib vpp` block needs `interface backend vpp`:
 
 ```ze
+vpp { enabled true; }
+interface { backend vpp; }
+
 segment-routing {
   srv6 {
     locator local {

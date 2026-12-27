@@ -74,11 +74,14 @@ it does not reach a peer in this one.
 
 No additional configuration is needed for IBGP sessions or Linux FIB
 programming. A resolvable best-path Service SID selects ingress encapsulation.
-VPP requires a local SRv6 locator prefix under top-level
+VPP requires `interface backend vpp` and a local SRv6 locator prefix under top-level
 `segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }`, plus
 an IPv6 underlay route, encapsulation source, and the relevant tables:
 
 ```ze
+vpp { enabled true; }
+interface { backend vpp; }
+
 segment-routing {
     srv6 {
         locator local {

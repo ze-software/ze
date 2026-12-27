@@ -1396,7 +1396,6 @@ See [environment-block.md](environment-block.md) for full documentation.
 
 ```
 environment {
-    log { level DEBUG; }
     tcp { attempts 3; }
 }
 ```

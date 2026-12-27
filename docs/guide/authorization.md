@@ -572,7 +572,7 @@ See `tacacs.md` for full TACACS+ configuration.
 
 ### Login-service sets
 
-Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`, `gnmi`, `looking-glass`) that an account can authenticate through.
+Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`, `gnmi`, `looking-glass`) that an account can authenticate through. The RADIUS server in this example needs a `source-address`, the address Ze sends from; `auto` lets the operating system choose it.
 
 ```ze-security-login
 system {
@@ -605,6 +605,7 @@ system {
             server 10.0.0.1 {
                 port 1812
                 key "$9$encrypted-key"
+                source-address auto
             }
             default-profile [ read-only ]
             login-service ops-ssh-web

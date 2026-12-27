@@ -81,7 +81,7 @@ Under `vpn ipsec backend vpp`, `ze config validate`, commit, and reload enforce 
 - Every peer must set `icmp-error-check false` (VPP does not perform RFC 4301 Section 6.2 ICMP error checks) and must not set `df-bit set`.
 - Every `esp-group` must omit volume lifetimes (`life-bytes` and `life-packets`).
 
-```ze
+```ze-security-psk
 vpp {
     enabled true;
 }

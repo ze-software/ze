@@ -271,6 +271,7 @@ environment {
             authorization-server https://auth.example/;
             audience             https://mcp.example/mcp;
             required-scopes      [ mcp.admin ];
+            source-address       auto;
         }
         tls {
             cert /etc/ze/mcp.pem;
@@ -292,6 +293,8 @@ use HTTPS, have a host and contain no userinfo or fragment; the issuer cannot
 have a query. The audience may have a query, which also appears in the
 protected-resource metadata URL.
 
+The required `source-address` is the address Ze contacts the authorization
+server from, and `auto` lets the operating system choose it.
 Discovery and JWKS fetches require trusted HTTPS, including every redirect.
 Loopback HTTP for the MCP listener behind a tunnel does not relax those
 outbound requirements. See [Checking OAuth over HTTP](overview.md#checking-oauth-over-http)

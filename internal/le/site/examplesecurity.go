@@ -80,8 +80,16 @@ firewall { backend kernel; table wan { family inet; chain input {
 ` + body + "\n} } } }", nil
 	case "ze-security-groups":
 		// These are the five sourced groups from step 1 of Operator Workflow.
-		return `policy {
-    address-group drop-list { url https://lists.example.net/drop.txt; }
+		// Their country groups need all five registries, as that step says.
+		return `system { rir {
+    delegation-source afrinic { url https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest; source-address auto; }
+    delegation-source apnic { url https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest; source-address auto; }
+    delegation-source arin { url https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest; source-address auto; }
+    delegation-source lacnic { url https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest; source-address auto; }
+    delegation-source ripencc { url https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest; source-address auto; }
+} }
+policy {
+    address-group drop-list { url https://lists.example.net/drop.txt; source-address auto; }
     address-group cdn { dns [ api.example.com cdn.example.com ]; }
     address-group home { country [ NL BE ]; }
     address-group abroad { country [ US ]; }

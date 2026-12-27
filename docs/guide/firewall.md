@@ -1500,9 +1500,22 @@ without asking the IRR server again.
 
 1. Fetch prefix data: `update irr asn 13335`
 2. Inspect what is stored: `show irr`, and what the firewall enforces: `show firewall irr`
-3. Commit a term whose when-block names the ASN:
+3. Commit a term whose when-block names the ASN. A bare ASN needs both
+   `system irr` and `system peeringdb`, because Ze has no built-in server for
+   either. Commit that `system` block before step 1, so the fetch has servers to
+   ask:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net;
+        source-address auto;
+    }
+    peeringdb {
+        url https://www.peeringdb.com;
+        source-address auto;
+    }
+}
 firewall {
     backend kernel;
     table wan {
@@ -1686,9 +1699,16 @@ Use them when an AS-SET is deregistered upstream.
 
 Bind an AS-SET to a customer-facing interface. Packets arriving on that
 interface with source addresses not in the AS-SET's IRR-resolved prefixes
-are dropped (ingress source validation, BCP 38).
+are dropped (ingress source validation, BCP 38). The lists come from the server
+under `system irr`, which needs `server` and `source-address`:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net;
+        source-address auto;
+    }
+}
 firewall {
     irr {
         interface eth1 {
@@ -1781,9 +1801,10 @@ empty or unavailable source never produces a universal match.
 ### Operator Workflow
 
 1. Define the sourced groups under `policy` and commit them (or let the initial
-   fetch complete). For `country` groups, add `system rir delegation-source`
-   only when you override a registry's default published HTTPS URL with a mirror
-   or a local air-gapped file:
+   fetch complete). A `country` group needs a source for all five registries
+   under `system rir delegation-source`. Each one is a `url` with its
+   `source-address`, or a local `file`. This example reads the RIPE NCC file
+   from a mirror and the ARIN file from local storage:
 
 ```ze
 system {
@@ -1795,11 +1816,24 @@ system {
     rir {
         delegation-source ripencc {
             url "https://mirror.example.net/delegated-ripencc-extended-latest";
+            source-address auto;
             verify-md5 true;
         }
         delegation-source arin {
             file "delegated-arin-extended-latest";
             verify-md5 false;
+        }
+        delegation-source afrinic {
+            url https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest;
+            source-address auto;
+        }
+        delegation-source apnic {
+            url https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest;
+            source-address auto;
+        }
+        delegation-source lacnic {
+            url https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest;
+            source-address auto;
         }
     }
 }
@@ -2461,6 +2495,12 @@ interface. The same `wan-nat` table below translates on both `kernel` and `vpp`
 backends (paired with matching `interface backend`):
 
 ```ze
+interface {
+    backend vpp;
+    ethernet wan0 {
+        unit default { ipv4 { address [ 203.0.113.10/24 ]; } }
+    }
+}
 firewall {
     backend vpp;
     table wan-nat {

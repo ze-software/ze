@@ -153,13 +153,15 @@ bus {
             address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
+            source-address auto;
         }
     }
 }
 ```
 
 The `client` block must be there. The name and the secret are the ones in the
-hub's `client edge-01` entry. A client that applies a configuration with no
+hub's `client edge-01` entry. The required `source-address` is the address the
+client connects from, and `auto` lets the operating system choose it. A client that applies a configuration with no
 `client` block stops following its hub.
 <!-- source: internal/component/managed/client.go -- adoptEndpoint -->
 

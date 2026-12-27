@@ -339,7 +339,8 @@ your own session in an instance, that session ends, because Linux moves the inte
 of the instance your connection came in on. You can log in through that card again if the
 management service you use has a listener in the target instance:
 
-```text
+```ze
+set network instance red table 1001
 set environment ssh server mgmt ip 0.0.0.0
 set environment ssh server mgmt port 22
 set environment ssh server mgmt network-instance red
@@ -361,9 +362,13 @@ on REST, gRPC, gNMI, or MCP have no confirmed commit and are told to apply the c
 SSH, the web interface, another listener first, or the local console). Ze then goes back
 to the old configuration by itself if you do not accept the new one in time:
 
-```text
+```ze
+set interface ethernet eth0
 set network instance red table 1001
 set network instance red interface eth0
+```
+
+```text
 commit confirmed 120
 ```
 

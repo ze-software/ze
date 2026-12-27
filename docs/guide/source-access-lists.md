@@ -66,7 +66,9 @@ service {
         listener lan { ip 192.0.2.1; }
         allow-from [ @lan ];
         deny-from [ 192.0.2.9 ];
-        forward { server 198.51.100.53; }
+        forward {
+            server 198.51.100.53 { source-address auto; }
+        }
     }
 }
 ```
@@ -74,7 +76,8 @@ service {
 
 A query from `192.0.2.8` resolves normally. A query from `192.0.2.9` or
 `198.51.100.9` receives `RCODE REFUSED` before cache lookup or upstream
-forwarding.
+forwarding. The required `source-address` of the upstream server is the address
+Ze sends its own queries from, and `auto` lets the operating system choose it.
 
 ### Restrict WireGuard Handshakes Without Writing a Firewall Table
 

@@ -200,3 +200,17 @@ func TestSiteSecurityRefusal(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: The sourced groups name every registry and the address each request leaves from.
+// PREVENTS: Ze refusing the excerpt for a source the page itself configures.
+func TestSiteSecurityGroupsNameEveryRegistry(t *testing.T) {
+	got := preparedGuideInput(t, "ze-security-groups", "firewall { }")
+	for _, registry := range []string{"afrinic", "apnic", "arin", "lacnic", "ripencc"} {
+		if !strings.Contains(got, "delegation-source "+registry+" { url https://") {
+			t.Errorf("the groups name no source for %s", registry)
+		}
+	}
+	if count := strings.Count(got, "source-address auto;"); count != 6 {
+		t.Errorf("five registries and one list state a source address, got %d", count)
+	}
+}

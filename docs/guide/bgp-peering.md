@@ -338,13 +338,6 @@ bgp {
         asn {
             local 64500
         }
-        family {
-            ipv4/unicast {
-                prefix {
-                    maximum 200000
-                }
-            }
-        }
     }
     filter {
         import {
@@ -366,6 +359,15 @@ bgp {
                 accept true
             }
         }
+        session {
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 200000
+                    }
+                }
+            }
+        }
     }
     peer customer {
         connection {
@@ -379,6 +381,13 @@ bgp {
         session {
             asn {
                 remote 65010
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 200000
+                    }
+                }
             }
         }
     }

@@ -255,9 +255,6 @@ modeled in `ze-hub-conf.yang` like every other top-level block.
 
 ```ze
 environment {
-    log {
-        level debug
-    }
     daemon {
         pid /var/run/ze.pid
     }

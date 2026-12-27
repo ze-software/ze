@@ -287,7 +287,8 @@ in it. You cannot invert an empty group or a group that holds `none`.
 An address group can instead populate its members from a live HTTP/HTTPS list
 (`url`), from DNS names (`dns`), or from Regional Internet Registry (RIR)
 registration-country files (`country`), owned by the `address-group` plugin,
-with system-wide refresh and retry defaults under `system address-group`:
+with system-wide refresh and retry defaults under `system address-group`. A
+`country` group also needs a source for all five registries under `system rir`:
 
 ```ze
 system {
@@ -295,6 +296,28 @@ system {
         refresh-interval 3600;
         country-refresh-interval 86400;
         retry-interval 60;
+    }
+    rir {
+        delegation-source afrinic {
+            url https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest;
+            source-address auto;
+        }
+        delegation-source apnic {
+            url https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest;
+            source-address auto;
+        }
+        delegation-source arin {
+            url https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest;
+            source-address auto;
+        }
+        delegation-source lacnic {
+            url https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest;
+            source-address auto;
+        }
+        delegation-source ripencc {
+            url https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest;
+            source-address auto;
+        }
     }
 }
 policy {
@@ -748,7 +771,7 @@ pre-computes a loop-free backup next-hop per primary. The backup is not yet
 programmed into the kernel FIB, so it is not used when the primary link fails
 (see the fast reroute section of the OSPF guide). `enabled` (default `false`) turns it on; `mode` selects
 `lfa` (default, base loop-free alternates only) or `ti-lfa` (adds a Segment-Routing
-repair-list fallback, which requires `segment-routing` and carries repair labels on
+repair-list fallback, which requires `segment-routing` with an `srgb` range and carries repair labels on
 IPv4 only); `node-protection` (default `true`) prefers node-protecting alternates.
 It is a router-wide policy that also drives the OSPFv3 family (base-LFA selection).
 
@@ -756,7 +779,10 @@ It is a router-wide policy that also drives the OSPFv3 family (base-LFA selectio
 ospf {
     router-id 10.0.0.1;
     opaque true;
-    segment-routing { enabled true; }
+    segment-routing {
+        enabled true;
+        srgb { lower-bound 16000; upper-bound 23999; }
+    }
     fast-reroute {
         enabled true
         mode ti-lfa
@@ -4731,6 +4757,15 @@ A network instance, also called a VRF, is a set of interfaces with a routing tab
 own. It needs Linux with VRF support and the `kernel` backend:
 
 ```ze
+interface {
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
 network {
     instance red {
         table 1001
@@ -5277,10 +5312,6 @@ environment {
         load-kernel-modules true;  # load missing kernel modules on vendor kernels
     }
     hide-version true;     # keep X-Ze-Version off every HTTP response
-    log {
-        level warn;        # default log level
-        bgp.routes debug;  # per-subsystem override
-    }
     cli {
         format {
             default text;  # default output format: text, table, json, yaml, ndjson
@@ -5292,6 +5323,9 @@ environment {
     }
 }
 ```
+
+Log levels and destinations are under `system { log { ... } }`. See
+[Logging](logging.md).
 
 The `daemon { load-kernel-modules }` leaf controls whether Ze runs `modprobe` at
 startup on a standard distribution kernel to load missing kernel modules

@@ -83,6 +83,15 @@ Write the routes of a [network instance](network-instances.md) in a `static` blo
 inside the instance. There is no `table` around them, because the instance has one:
 
 ```ze
+interface {
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
 network {
     instance red {
         table 1001

@@ -286,7 +286,9 @@ OAuth `required-scopes` apply only in OAuth mode.
 
 Use the URL that clients call as the audience. Replace the issuer,
 audience and TLS paths below. Give the Ze account read access to the
-private key and remove all group and other permissions on it.
+private key and remove all group and other permissions on it. The required
+`source-address` is the address Ze contacts the authorization server from,
+and `auto` lets the operating system choose it.
 
 ```ze
 environment {
@@ -298,6 +300,7 @@ environment {
             authorization-server https://auth.example/
             audience             https://mcp.example/mcp
             required-scopes      [ mcp.admin ]
+            source-address       auto
         }
         tls {
             cert /etc/ze/mcp.pem

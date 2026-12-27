@@ -32,6 +32,22 @@ Configure IS-IS inside a named network instance by placing an `isis` block under
 `network { instance <name> }`:
 
 ```ze
+interface {
+  ethernet eth1 {
+    unit 0 {
+      ipv4 { address [ 192.0.2.1/30 ] }
+      ipv6 { address [ 2001:db8:1::1/64 ] }
+    }
+  }
+}
+policy {
+  statement customer-export {
+    rule block-private {
+      when { prefix 10.0.0.0/8 { le 32; } }
+      action deny;
+    }
+  }
+}
 network {
   instance red {
     table 1001

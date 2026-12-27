@@ -1171,11 +1171,26 @@ Under `backend vpp`, a WireGuard interface needs `source-address`, the address o
 this router that the encapsulated packets are sent from:
 
 ```ze-wireguard
+vpp {
+    plugins {
+        wireguard true
+    }
+}
 interface {
     backend vpp
     wireguard wg0 {
         listen-port 51820
         source-address 192.0.2.1
+        private-key "$9$..."
+        peer site2 {
+            public-key "<base64-32-byte-pubkey>"
+            preshared-key "$9$..."
+            endpoint {
+                ip 198.51.100.2
+                port 51820
+            }
+            allowed-ips [ 10.0.0.2/32 ]
+        }
     }
 }
 ```
@@ -1203,11 +1218,7 @@ routing uses, and one from 1509949440 to 1510014975 (`0x5a000000` to
 `0x5a00ffff`), which the MPLS bypass uses. The kernel would look such a packet up
 in the table of a policy or a bypass, and the tunnel could lose its peer. The
 refusal holds on every router, whether or not it has a policy. Correct it with
-another mark:
-
-```
-set interface wireguard wg0 fwmark 16
-```
+another mark, for example `set interface wireguard wg0 fwmark 16`.
 
 <!-- source: internal/component/iface/wireguard_mark.go -- checkWireguardMark -->
 <!-- source: internal/core/iprule/marks.go -- PolicyRouteMarks, MPLSContextMarks -->

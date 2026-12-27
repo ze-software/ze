@@ -238,7 +238,7 @@ without the option is not changed.
 | `service dns forwarding listen-address <a>` | `service dns-resolver enabled true` and `service dns-resolver listener <name> { ip <a>; port 53; }` (one named listener per address) | Ze refuses wildcard addresses (`0.0.0.0` or `::`) on `dns-resolver listener` so the LAN resolver cannot become an open WAN resolver; bind each LAN or loopback address explicitly | not read |
 | `service dns forwarding allow-from <p>` | `service dns-resolver allow-from [ <p> ... ]` (and optional `deny-from [ ... ]`) | `allow-from` and `deny-from` sit directly under `service dns-resolver`, not under `listener`; they accept hosts, canonical prefixes (no host bits), `@name` references to `policy address-group`, or lone `none`, and an enabled resolver requires at least one allowed address | not read |
 | `service ssh` / `service https` / `interfaces wireguard <n>` client source restrictions | `allow-from [ ... ]` and `deny-from [ ... ]` directly under `environment ssh`, `environment web`, `environment api-server rest`/`grpc`, `environment gnmi`, `environment mcp`, `environment looking-glass`, `telemetry prometheus`, `bus hub`, `environment bmp`, `service image-server`, `service tftp-server`, `service as112`, `service geodns`, `environment l2tp`, `l2tp auth radius`, and `interface wireguard <n>` | Shared `policy:source-access` grouping across all 18 client-facing services; longest-prefix wins with deny resolving ties; named `policy address-group` entries (`@name`) are shared across services without duplicating firewall rules. See [Service source access lists](source-access-lists.md) | not read |
-| `service dns forwarding name-server <a>` (`port <p>`) | `service dns-resolver forward server <a>` (`port <p>`) | the resolver's built-in `dns-source` list asks a set `forward server` first | equivalent |
+| `service dns forwarding name-server <a>` (`port <p>`) | `service dns-resolver forward server <a>` (`port <p>`), `source-address <ip \| auto>` | the resolver's built-in `dns-source` list asks a set `forward server` first | equivalent |
 | `service dns forwarding dhcp <if>` | `service dns-resolver forward dns-source source received`, `forward dns-source received-interface <if>` | VyOS asks the servers stored under the `dhcp-<if>` and `dhcpv6-<if>` tags, and its PPPoE `ip-up` script stores the IPCP servers under `dhcp-<if>`, so `<if>` may be the PPPoE interface. Several `dhcp` entries keep their order in `received-interface`. Beside `name-server`, write `source [ configured received ]` and `mode merge`: VyOS asks every tag's servers in tag order, its own static tag first | equivalent |
 | `service dns forwarding system` | each `system name-server <a>` copied into `forward server`, and each `system name-server <if>` into `forward dns-source received-interface`, with the `source` and `mode` rule of the `dhcp <if>` row | the resolver's list has no class that reads the router's own selection, so the conversion copies the entries | equivalent |
 | `subnet <p> static-mapping <m> mac <x> ip-address <a>` | `subnet <p> static-mapping <m> mac-address <x> ip-address <a>` | | not read |
@@ -273,7 +273,7 @@ without the option is not changed.
 
 #### DNS forwarding structure
 
-VyOS configures DNS forwarding under `service dns forwarding` with flat `listen-address` and `allow-from` leaves. Ze places the LAN resolver under `service dns-resolver`, requires `enabled true`, puts each listen IP inside a named `listener <name>` entry (with default `port 53`), and keeps `allow-from` directly under `service dns-resolver` rather than inside `listener`:
+VyOS configures DNS forwarding under `service dns forwarding` with flat `listen-address` and `allow-from` leaves. Ze places the LAN resolver under `service dns-resolver`, requires `enabled true`, puts each listen IP inside a named `listener <name>` entry (with default `port 53`), and keeps `allow-from` directly under `service dns-resolver` rather than inside `listener`. Each `forward server` also needs a `source-address`, the address Ze sends queries from; `auto` lets the operating system choose it:
 
 ```ze
 service {
@@ -285,7 +285,9 @@ service {
         }
         allow-from [ 192.0.2.0/24 ]
         forward {
-            server 1.1.1.1
+            server 198.51.100.53 {
+                source-address auto
+            }
         }
     }
 }

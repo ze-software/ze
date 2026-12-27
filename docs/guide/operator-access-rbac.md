@@ -260,7 +260,9 @@ sudo systemctl reload ze.service
 
 Keep local accounts for emergency access. This example maps TACACS+ privilege
 level 15 to `admin` and level 1 to a profile that permits only `show version`.
-Replace `SHARED_SECRET` with the server key. If you already configured
+Replace `SHARED_SECRET` with the server key. Each server needs a
+`source-address`, the address Ze connects from; `auto` lets the operating
+system choose it. If you already configured
 `version-check` with these permissions, omit the first five lines when
 appending the settings to your configuration.
 
@@ -272,6 +274,7 @@ set system authorization profile version-check run entry 10 regex true
 set system authorization profile version-check edit default-action deny
 set system authentication tacacs server 10.0.0.1 port 49
 set system authentication tacacs server 10.0.0.1 key SHARED_SECRET
+set system authentication tacacs server 10.0.0.1 source-address auto
 set system authentication tacacs timeout 5
 set system authentication tacacs authorization enable
 set system authentication tacacs accounting enable

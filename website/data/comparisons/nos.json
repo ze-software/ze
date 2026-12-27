@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-26",
+  "reviewed": "2026-12-27",
   "products": {
     "ze": {
       "name": "Ze",
@@ -300,7 +300,7 @@
     "vyos-load-balancing-haproxy-xml-in-l20": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/load-balancing_haproxy.xml.in#L20",
     "free-rtr-csv-l4274": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.csv#L4274",
     "vyos-captive-portal-xml-i-l4": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/dhcp/captive-portal.xml.i#L4",
-    "ze-syslog-go-l138-l150": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/slogutil/syslog.go#L138-L150",
+    "ze-system-conf-yang-syslog-host": "https://github.com/ze-software/ze/blob/e7a262d5cb8bad3655cf14889c796edaec048c57/internal/component/config/system/yang/ze-system-conf.yang#L1373-L1377",
     "vyos-system-syslog-xml-in-l21": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/system_syslog.xml.in#L21",
     "free-clntsyslog-java-l92": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/clnt/clntSyslog.java#L92",
     "ze-flow-export-md-l22-l24": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/flow-export.md#L22-L24",
@@ -2662,7 +2662,7 @@
           "feature": "Remote syslog destination",
           "notes": "Ze sends its log to one remote collector over UDP. Remote syslog over TCP or TLS was not found in Ze.",
           "cells": {
-            "ze": {"status": "Partial", "qualification": "(one collector, UDP only)", "source": "ze-syslog-go-l138-l150", "reviewed": "2026-12-26"},
+            "ze": {"status": "Partial", "qualification": "(several collectors, UDP only)", "source": "ze-system-conf-yang-syslog-host", "reviewed": "2026-12-27"},
             "vyos": {"status": "Yes", "source": "vyos-system-syslog-xml-in-l21", "reviewed": "2026-12-21", "with": "rsyslog"},
             "free": {"status": "Yes", "source": "free-clntsyslog-java-l92", "reviewed": "2026-12-21"}
           }
@@ -4561,7 +4561,7 @@
           "feature": "Syslog and logging destinations",
           "notes": "All three send to a remote syslog server. VyOS also has TCP and TLS.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "Present. With `environment log backend syslog`, the `destination` leaf names one remote collector as `host:port`: [internal/component/hub/yang/ze-hub-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/hub/yang/ze-hub-conf.yang), [internal/core/slogutil/syslog.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/slogutil/syslog.go) `newSyslogHandler`. Ze sends over UDP, with a facility for each subsystem and the severity of each record. TCP and TLS transport were not found.", "source": "ze-syslog-go-l138-l150", "reviewed": "2026-12-21"},
+            "ze": {"status": "Evidence", "qualification": "Present. Each `system log syslog host` entry names one remote collector, with its port and its source address: [ze-system-conf.yang](https://github.com/ze-software/ze/blob/e7a262d5cb8bad3655cf14889c796edaec048c57/internal/component/config/system/yang/ze-system-conf.yang). Ze sends over UDP, with a facility for each subsystem and the severity of each record. TCP and TLS transport were not found.", "source": "ze-system-conf-yang-syslog-host", "reviewed": "2026-12-27"},
             "vyos": {"status": "Evidence", "qualification": "Present. System syslog has console, remote host, port 514, TCP/UDP, source address, VRF, TLS auth modes, local messages: [interface-definitions/system_syslog.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/system_syslog.xml.in).", "source": "vyos-system-syslog-xml-in-l21", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "Present. Syslog daemon registered: [src/org/freertr/cfg/cfgAll.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java); syslog client implements RFC3164 and UDP to `servSyslog` port: [src/org/freertr/clnt/clntSyslog.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/clnt/clntSyslog.java). Logging defaults include buffered, monitor, syslog, file, IRC: [src/org/freertr/cfg/cfgAll.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java).", "source": "free-clntsyslog-java-l92", "reviewed": "2026-12-21"}
           }

@@ -138,6 +138,13 @@ Tab completes the name. On the peer's `session irr as-set`, on the firewall's AS
 A customer can have two sessions with you and register different prefixes for each. Name one AS-SET per peer. One group chain filters both:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     group customers {
@@ -179,6 +186,13 @@ Peer `london` accepts the prefixes of AS-LON, and peer `paris` those of AS-PAR. 
 A filter can name its AS-SET. The peer then needs no `session irr` block:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     peer customer-b {
@@ -218,9 +232,20 @@ Do not give a policy statement the name `bgp-filter-irr`. The chain would run th
 
 ### Listen ranges
 
-A dynamic group takes the same filter. Each member is filtered by its group's `as-set`, or by the set of the AS it connected with:
+A dynamic group takes the same filter. Each member is filtered by its group's `as-set`, or by the set of the AS it connected with. This group names no `as-set`, so Ze asks PeeringDB for the set of each AS and needs `system peeringdb`:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+    peeringdb {
+        url https://www.peeringdb.com
+        source-address auto
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     group members {

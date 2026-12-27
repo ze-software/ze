@@ -188,7 +188,7 @@ set firewall table nat-source chain postrouting term rule-10 then masquerade
 set firewall table nat-source chain postrouting term rule-15 when source-address 10.200.25.0/24
 set firewall table nat-source chain postrouting term rule-15 when output-interface br0
 set firewall table nat-source chain postrouting term rule-15 then masquerade
-set environment log level info
+set system log level info
 set environment ntp enabled enable
 set environment ntp server ntp0 address 192.0.2.123
 set environment ssh enabled enable
@@ -248,6 +248,7 @@ set vpn ipsec ike-group IKE-RW proposal 10 dh-group 14
 set vpn ipsec site-to-site peer management-bridge ike-group IKE-RW
 set vpn ipsec site-to-site peer management-bridge esp-group ESP-RW
 set vpn ipsec site-to-site peer management-bridge connection-type initiate
+set vpn ipsec site-to-site peer management-bridge local-address auto
 set vpn ipsec site-to-site peer management-bridge remote-address vpn-gw.example.net
 set vpn ipsec site-to-site peer management-bridge traffic-selector 1 local prefix 0.0.0.0/0
 set vpn ipsec site-to-site peer management-bridge traffic-selector 1 remote prefix 0.0.0.0/0
@@ -275,7 +276,8 @@ set service dhcp-server shared-network LAN subnet 192.168.2.0/24 static-mapping 
 set static table default route 0.0.0.0/0 distance 230
 set static table default route 0.0.0.0/0 next interface pppoe0
 set system host home-router
-set system name-server [ 192.0.2.10 192.0.2.11 ]
+set system name-server 192.0.2.10 source-address auto
+set system name-server 192.0.2.11 source-address auto
 set system conntrack module [ ftp h323 pptp sip tftp ]
 set system commit-revisions 200
 set telemetry prometheus enabled enable
