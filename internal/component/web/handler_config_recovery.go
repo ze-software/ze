@@ -3,11 +3,9 @@
 package web
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"html/template"
 	"net/http"
 	"path/filepath"
 
@@ -204,8 +202,8 @@ func recordConfigRecoveryUncertainty(recorder audit.Recorder, r *http.Request, u
 	if err := recorder.Record(audit.Entry{
 		Actor: username, RemoteAddr: r.RemoteAddr, Surface: audit.Web,
 		Action: audit.ActionConfigDiscard, Outcome: audit.OutcomeError,
-		Detail: "Attempted recovery of unreadable pending change file for account " + username +
-			"; removal outcome could not be determined; sha256 " + fingerprint,
+		Detail: auditDetail(r, "Attempted recovery of unreadable pending change file for account "+username+
+			"; removal outcome could not be determined; sha256 "+fingerprint),
 	}); err != nil {
 		serverLogger.Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionConfigDiscard, "user", username, "error", err)
 	}
@@ -258,8 +256,8 @@ func writeConfigRecoveryError(w http.ResponseWriter, r *http.Request, renderer *
 		}
 		return
 	}
-	var content bytes.Buffer
-	if err := configRecoveryError(view).Render(r.Context(), &content); err != nil {
+	content, err := renderer.draw(configRecoveryError(view))
+	if err != nil {
 		writeConfigRecoveryDisplayFailure(w, r, err)
 		return
 	}
@@ -267,7 +265,7 @@ func writeConfigRecoveryError(w http.ResponseWriter, r *http.Request, renderer *
 	w.WriteHeader(http.StatusInternalServerError)
 	if err := renderer.RenderLayout(w, LayoutData{
 		Title: "Pending changes need recovery", Username: GetUsernameFromRequest(r), HasSession: true,
-		Content: template.HTML(content.String()), ReadOnly: true, ActiveUI: uiModeTokenFinder, //nolint:gosec // trusted templ output
+		Content: content, ReadOnly: true, ActiveUI: uiModeTokenFinder,
 	}); err != nil {
 		writeConfigRecoveryDisplayFailure(w, r, err)
 	}

@@ -12,7 +12,7 @@ templ listTable(v *FragmentData) {
 					<button
 						class={ relatedToolClass(t.Class) }
 						data-tool-id={ t.ToolID }
-						hx-post="/tools/related/run"
+						hx-post={ pageAddress(ctx, "/tools/related/run") }
 						hx-target="#tool-overlays"
 						hx-swap="beforeend"
 						hx-vals={ relatedToolHxVals(t) }
@@ -38,7 +38,7 @@ templ listTable(v *FragmentData) {
 					<tr class={ listRowClass(row.HasPendingChanges, row.Implied) } data-row-key={ row.KeyValue } data-implied?={ row.Implied }>
 						<td class="finder-table-action">
 							if !v.ReadOnly && !row.Implied {
-								<button class="finder-rename-btn" data-action="rename-entry" data-url={ row.URL } data-key={ row.KeyValue } title="Rename">&#9998;</button>
+								<button class="finder-rename-btn" data-action="rename-entry" data-url={ pageAddress(ctx, row.URL) } data-key={ row.KeyValue } title="Rename">&#9998;</button>
 							}
 						</td>
 						<td>
@@ -50,11 +50,11 @@ templ listTable(v *FragmentData) {
 							} else {
 								@pendingMarker(row.HasPendingChanges)<a
 									class="finder-table-link"
-									href={ row.URL }
-									hx-get={ listRowDetailURL(row.HxPath, v.ActiveUI) }
+									href={ pageAddress(ctx, row.URL) }
+									hx-get={ pageAddress(ctx, listRowDetailURL(row.HxPath, v.ActiveUI)) }
 									hx-target={ listRowSwapTarget(v.ActiveUI) }
 									hx-swap="innerHTML"
-									hx-push-url={ row.URL }
+									hx-push-url={ pageAddress(ctx, row.URL) }
 								>{ row.KeyValue }</a>
 							}
 						</td>
@@ -69,7 +69,7 @@ templ listTable(v *FragmentData) {
 										type="text"
 										value={ cell.Value }
 										placeholder={ cell.Placeholder }
-										hx-post={ "/config/set/" + cell.Path }
+										hx-post={ pageAddress(ctx, "/config/set/" + cell.Path) }
 										hx-trigger="blur changed, ze-enter, input changed delay:1s"
 										hx-sync={ fieldSaveSync }
 										hx-target="closest td"
@@ -90,7 +90,7 @@ templ listTable(v *FragmentData) {
 											if t.Confirm != "" {
 												data-confirm="true"
 											}
-											hx-post="/tools/related/run"
+											hx-post={ pageAddress(ctx, "/tools/related/run") }
 											hx-target="#tool-overlays"
 											hx-swap="beforeend"
 											hx-vals={ relatedToolHxVals(t) }
@@ -113,7 +113,7 @@ templ listTable(v *FragmentData) {
 			<button
 				class="finder-item finder-add"
 				id={ addEntryContentID }
-				hx-get={ v.ListTable.FormURL }
+				hx-get={ pageAddress(ctx, v.ListTable.FormURL) }
 				hx-target="body"
 				hx-swap="beforeend"
 			>+ new</button>

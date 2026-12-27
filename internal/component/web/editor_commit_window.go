@@ -1,5 +1,6 @@
 // Design: docs/guide/config-editor.md -- Commit Confirmed: the daemon owns the window
 // Overview: editor.go -- EditorManager, the per-user editors
+// Related: editor_commit_scope.go -- the origin and the scope of a commit, and what another file refuses
 // Related: cli_terminal.go -- the terminal and CLI bar commit verbs
 // Related: ../cli/commit_window.go -- WindowCommit, the path the SSH editor shares
 
@@ -12,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
-	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -32,8 +32,13 @@ func (m *EditorManager) SetConfirmWindow(window func() *confirm.Window) {
 	m.mu.Unlock()
 }
 
-// daemonWindow returns the daemon's window, or nil when there is none.
+// daemonWindow returns the daemon's window, or nil when there is none. The
+// window holds a commit of the hub's own configuration, so a manager of another
+// file has none, even when SetConfirmWindow gave it one.
 func (m *EditorManager) daemonWindow() *confirm.Window {
+	if m.file != "" {
+		return nil
+	}
 	m.mu.RLock()
 	window := m.confirmWindow
 	m.mu.RUnlock()
@@ -75,20 +80,21 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 // position the commit was typed at, the one its refusal's fixes are framed for
 // (cli.CommitRefusal); a caller that holds no position (the commit modal,
 // CommitNow) passes nil and gets the root form.
+//
+// Every commit runs in the scope of the manager (SetCommitScope). A manager of
+// another file refuses the actions of an automatic rollback (rollbackRefusal).
 func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
 		return m.verifyCommitFrom(username, remoteAddr, localAddr, networkInstance)
+	}
+	if err := m.rollbackRefusal(req); err != nil {
+		return webCommitAnswer{}, err
 	}
 	m.beginWindowCommit(username)
 	defer m.endWindowCommit(username)
 	window := m.daemonWindow()
 	commit := cli.WindowCommit{Window: window, User: username, Store: m.store, ConfigPath: m.configPath}
-	origin := sourceaccess.RemoteCommitOrigin(
-		sourceaccess.SurfaceWeb,
-		remoteAddr,
-		req.Action == contract.CommitConfirmed,
-		window != nil && m.store != nil,
-	).WithLocalAddr(localAddr).WithNetworkInstance(networkInstance).WithForce(req.Force)
+	origin := m.commitOrigin(req, window, remoteAddr, localAddr, networkInstance)
 	forced := contract.ForcedCommand(req)
 	var refusal string
 	var skipped int
@@ -105,8 +111,9 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 		return nil
 	}
 	var result *contract.CommitResult
-	err := commit.Run(req, func() error {
-		answer, err := m.commitWithOrigin(username, req.Force, origin, check)
+	var written string
+	apply := func() error {
+		answer, content, err := m.commitWithOrigin(username, req.Force, origin, check)
 		result = answer
 		if err != nil {
 			return err
@@ -117,7 +124,12 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 		if answer.Applied == 0 {
 			return cli.ErrCommitNotApplied
 		}
+		written = content
 		return nil
+	}
+	scopeWarning, err := m.inCommitScope(username, func() (string, error) {
+		err := commit.Run(req, apply)
+		return written, err
 	})
 	if errors.Is(err, cli.ErrCommitNotApplied) {
 		if refusal != "" {
@@ -150,6 +162,10 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 	if err != nil {
 		answer.hasWarnings = true
 		cli.AppendCommitWarnings(&tb, []string{err.Error()})
+	}
+	if scopeWarning != nil {
+		answer.hasWarnings = true
+		cli.AppendCommitWarnings(&tb, []string{scopeWarning.Error()})
 	}
 	answer.message = tb.String()
 	return answer, nil
@@ -238,11 +254,6 @@ func (m *EditorManager) appliedAnswer(username string, req contract.CommitReques
 	panic("BUG: unknown commit action")
 }
 
-// verifyCommit validates username's view and applies nothing (AC-26).
-func (m *EditorManager) verifyCommit(username string) (webCommitAnswer, error) {
-	return m.verifyCommitFrom(username, "", "", "")
-}
-
 // verifyCommitFrom runs static verification and, when installed, the daemon's
 // live verify-only hook for the committing HTTP socket address without
 // mutating editor or daemon state (AC-8, AC-26).
@@ -263,12 +274,7 @@ func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr, networ
 	if liveVerify == nil {
 		return webCommitAnswer{message: webCommitVerified}, nil
 	}
-	origin := sourceaccess.RemoteCommitOrigin(
-		sourceaccess.SurfaceWeb,
-		remoteAddr,
-		false,
-		m.daemonWindow() != nil && m.store != nil,
-	).WithLocalAddr(localAddr).WithNetworkInstance(networkInstance)
+	origin := m.commitOrigin(contract.CommitRequest{Action: contract.CommitVerify}, m.daemonWindow(), remoteAddr, localAddr, networkInstance)
 	warnings, err := liveVerify(origin, us.editor.WorkingContent())
 	if err != nil {
 		return webCommitAnswer{}, err
@@ -288,6 +294,7 @@ func (m *EditorManager) refreshCommittedView(username string) error {
 	m.mu.RLock()
 	us, ok := m.sessions[username]
 	m.mu.RUnlock()
+	// refuse-by-default: guards EditorManager.appliedAnswer -- a user with no editor has no view to rebuild
 	if !ok {
 		return nil
 	}

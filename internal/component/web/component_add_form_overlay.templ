@@ -9,7 +9,7 @@ templ addFormOverlay(v addFormData) {
 		<div class="add-entry-card">
 			<h3>{ v.Heading }</h3>
 			<form
-				hx-post={ v.AddURL }
+				hx-post={ pageAddress(ctx, v.AddURL) }
 				hx-target={ addFormSwapTarget(v.Workbench) }
 				hx-swap="innerHTML"
 				data-close-on-after-request="true"

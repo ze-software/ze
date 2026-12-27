@@ -24,15 +24,15 @@ templ graphicalActionPanel(v *GraphicalActions, readOnly bool) {
 				<summary id="graphical-edit-toggle">Edit</summary>
 			<div class="config-fields">
 				@graphicalImportPanel(v)
-				<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+				<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 					<input type="hidden" name="path" value={ v.Path }>
 					<button class="config-btn" id="graphical-validate" name="action" value="verify">Validate candidate</button>
 					<button class="config-btn" id="graphical-save-draft" name="action" value={ verbSave }>Save draft</button>
 					<button class="config-btn" id="graphical-history" name="action" value={ verbHistory }>View history</button>
 				</form>
-				<button class="config-btn" type="button" hx-get="/config/diff" hx-target="#diff-modal" hx-swap="outerHTML">Review changes</button>
+				<button class="config-btn" type="button" hx-get={ pageAddress(ctx, "/config/diff") } hx-target="#diff-modal" hx-swap="outerHTML">Review changes</button>
 				if v.HasEntry {
-					<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+					<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 						<fieldset>
 							<legend>Selected entry</legend>
 							<input type="hidden" name="path" value={ v.Path }>
@@ -43,7 +43,7 @@ templ graphicalActionPanel(v *GraphicalActions, readOnly bool) {
 					</form>
 				}
 				if v.HasNode {
-					<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+					<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 						<input type="hidden" name="path" value={ v.Path }>
 						if v.Inactive {
 							<p id="graphical-activation-state">Inactive</p>
@@ -55,7 +55,7 @@ templ graphicalActionPanel(v *GraphicalActions, readOnly bool) {
 					</form>
 				}
 				if v.Path != "" {
-					<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+					<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 						<fieldset>
 							<legend>Edit selected item</legend>
 							<input type="hidden" name="path" value={ v.Path }>
@@ -73,7 +73,7 @@ templ graphicalActionPanel(v *GraphicalActions, readOnly bool) {
 							for _, revision := range v.History {
 								<tr>
 									<td>{ intText(revision.Number) }</td><td>{ revision.Timestamp }</td>
-									<td><form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+									<td><form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 										<input type="hidden" name="action" value={ verbRollback }>
 										<input type="hidden" name="revision" value={ revision.Key }>
 										<button class="config-btn" id={ "graphical-restore-" + intText(revision.Number) }>Restore to candidate</button>
@@ -85,22 +85,24 @@ templ graphicalActionPanel(v *GraphicalActions, readOnly bool) {
 				}
 				<details open?={ v.Window != "" }>
 					<summary id="graphical-commit-options">Commit options</summary>
-					<p>Review the candidate before applying it. Automatic rollback protects a change until you accept it.</p>
-					<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
-						<input type="hidden" name="action" value="confirmed">
-						<input type="hidden" name="path" value={ v.Path }>
-						<label>Rollback after seconds <input id="graphical-confirm-seconds" type="number" name="seconds" value="60" min={ intText(contract.CommitConfirmedSecondsMin) } max={ intText(contract.CommitConfirmedSecondsMax) } required></label>
-						<label><input type="checkbox" name="force" value="true">Override warnings and conflicting drafts</label>
-						<button class="config-btn" id="graphical-commit-confirmed">Apply with automatic rollback</button>
-					</form>
-					<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+					<p>{ v.commitAdvice() }</p>
+					if !v.NoRollback {
+						<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+							<input type="hidden" name="action" value="confirmed">
+							<input type="hidden" name="path" value={ v.Path }>
+							<label>Rollback after seconds <input id="graphical-confirm-seconds" type="number" name="seconds" value="60" min={ intText(contract.CommitConfirmedSecondsMin) } max={ intText(contract.CommitConfirmedSecondsMax) } required></label>
+							<label><input type="checkbox" name="force" value="true">Override warnings and conflicting drafts</label>
+							<button class="config-btn" id="graphical-commit-confirmed">Apply with automatic rollback</button>
+						</form>
+					}
+					<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 						<input type="hidden" name="action" value="now">
 						<input type="hidden" name="path" value={ v.Path }>
 						<label><input type="checkbox" name="force" value="true">Override warnings and conflicting drafts</label>
 						<button class="config-btn" id="graphical-commit-now">Apply candidate now</button>
 					</form>
 					if v.Window != "" {
-						<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+						<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 							<input type="hidden" name="path" value={ v.Path }>
 							<button class="config-btn" id="graphical-commit-accept" name="action" value="accept" disabled?={ !v.WindowOwner }>Keep pending commit</button>
 							<button class="config-btn" id="graphical-commit-abort" name="action" value="abort" disabled?={ !v.WindowOwner }>Revert pending commit</button>
@@ -119,7 +121,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 	<details open?={ v.Output != "" }>
 		<summary>Inspect</summary>
 		<div class="config-fields">
-			<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+			<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 				<input type="hidden" name="path" value={ v.Path }>
 				<input type="hidden" name="action" value="inspect">
 				<label>Configuration source <select id="graphical-inspect-source" name="source">
@@ -131,7 +133,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 				<label><input type="checkbox" id="graphical-inspect-implied" name="implied" value="true">Include implied items</label>
 				<button class="config-btn" id="graphical-inspect">Inspect selected configuration</button>
 			</form>
-			<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+			<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 				<input type="hidden" name="path" value={ v.Path }>
 				<input type="hidden" name="action" value="inspect-metadata">
 				<label>Candidate metadata <select name="view">
@@ -143,7 +145,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 			</form>
 			<details>
 				<summary>Compare candidate</summary>
-				<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+				<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 					<input type="hidden" name="path" value={ v.Path }>
 					<input type="hidden" name="action" value="compare">
 					<label>Compare with <select name="target">
@@ -175,7 +177,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 			</details>
 			<details>
 				<summary>Editing sessions</summary>
-				<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+				<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 					<input type="hidden" name="path" value={ v.Path }>
 					<button class="config-btn" id="graphical-sessions" name="action" value="sessions">Refresh editing sessions</button>
 				</form>
@@ -186,7 +188,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 								if session.Own {
 									<span>Your session; use Discard to drop your changes.</span>
 								} else if !readOnly {
-									<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+									<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 										<input type="hidden" name="path" value={ v.Path }>
 										<input type="hidden" name="session" value={ session.ID }>
 										<button class="config-btn" name="action" value="discard-session">Discard session</button>
@@ -202,7 +204,7 @@ templ graphicalInspectionPanel(v *GraphicalActions, readOnly bool) {
 			<details>
 				<summary id="graphical-preference">Display preferences</summary>
 				for _, option := range v.Options {
-					<form hx-post="/config/action" hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
+					<form hx-post={ pageAddress(ctx, "/config/action") } hx-target="#content-area" hx-swap="innerHTML" hx-sync="#content-area:queue all">
 						<input type="hidden" name="path" value={ v.Path }>
 						<input type="hidden" name="action" value="preference">
 						<input type="hidden" name="option" value={ option.Name }>

@@ -304,9 +304,10 @@ func (r *Renderer) RenderDiffModal() (template.HTML, error) {
 }
 
 // RenderDiffModalOpen renders the review overlay with the pending diff inside
-// it. diff is written into a <pre>, so its line breaks reach the reader.
+// it. diff is written into a <pre>, so its line breaks reach the reader. The
+// answer to a commit that did not apply is writeCommitModal's.
 func (r *Renderer) RenderDiffModalOpen(diff string, changeCount int) (template.HTML, error) {
-	modal, err := r.draw(diffModalOpen(commitModalData{Diff: diff, ChangeCount: changeCount}))
+	modal, err := r.draw(diffModalOpen(commitModalData{Diff: diff, ChangeCount: changeCount, OffersCommit: changeCount > 0}))
 	if err != nil {
 		return "", fmt.Errorf("render diff modal: %w", err)
 	}

@@ -10,7 +10,7 @@ templ graphicalSuppliedPanel(v *GraphicalSuppliedPanel) {
 			if v.Error != "" {
 				<p role="alert">{ v.Error }</p>
 			} else if v.Input != nil {
-				<form method="get" action="/config/inspect/form" hx-get="/config/inspect/form" hx-target="#graphical-supplied-inputs" hx-swap="outerHTML" hx-trigger="change" hx-sync="#graphical-supplied-inputs:replace">
+				<form method="get" action={ pageAddress(ctx, "/config/inspect/form") } hx-get={ pageAddress(ctx, "/config/inspect/form") } hx-target="#graphical-supplied-inputs" hx-swap="outerHTML" hx-trigger="change" hx-sync="#graphical-supplied-inputs:replace">
 					<label>Operation <select id="graphical-supplied-command" name="command">
 						for _, choice := range v.Choices {
 							<option value={ choice.Path } selected?={ choice.Path == v.Input.Command }>{ choice.Label }</option>
@@ -33,7 +33,7 @@ templ graphicalSuppliedInputs(v *GraphicalSuppliedInputs) {
 			<details><summary>About this inspection</summary><p>{ v.Description }</p></details>
 		}
 		<p>The complete input is limited to { v.Limit } bytes. Multiple inputs share this limit.</p>
-		<form method="post" action={ formAddress(ctx, "/config/inspect") } enctype="multipart/form-data" hx-post="/config/inspect" hx-encoding="multipart/form-data" hx-target="#graphical-supplied-answer" hx-swap="innerHTML" hx-sync="#graphical-supplied-inputs:replace">
+		<form method="post" action={ formAddress(ctx, "/config/inspect") } enctype="multipart/form-data" hx-post={ pageAddress(ctx, "/config/inspect") } hx-encoding="multipart/form-data" hx-target="#graphical-supplied-answer" hx-swap="innerHTML" hx-sync="#graphical-supplied-inputs:replace">
 			<input type="hidden" name="command" value={ v.Command }>
 			<div class="config-fields">
 				for _, source := range v.Sources {

@@ -41,6 +41,9 @@ type GraphicalActions struct {
 	Options     []contract.EditorOption
 	Window      string
 	WindowOwner bool
+	// NoRollback is true on the page of a configuration that has no commit with
+	// automatic rollback (EditorManager.rollbackRefusal).
+	NoRollback bool
 }
 
 // HandleGraphicalAction adapts button forms to the same editor executor the
@@ -356,6 +359,7 @@ func (m *EditorManager) graphicalActions(schema *config.Schema, tree *config.Tre
 	if err := m.populateGraphicalInspection(v, username); err != nil {
 		v.Output = m.sessionRefusal(err).Error()
 	}
+	v.NoRollback = m.file != ""
 	if window := m.daemonWindow(); window != nil {
 		if state, open := window.Status(); open {
 			v.Window = state.Line(username)
@@ -363,6 +367,14 @@ func (m *EditorManager) graphicalActions(schema *config.Schema, tree *config.Tre
 		}
 	}
 	return v
+}
+
+// commitAdvice is what the commit options say above their buttons.
+func (v *GraphicalActions) commitAdvice() string {
+	if v.NoRollback {
+		return "Review the candidate before applying it. " + noRollbackAdvice
+	}
+	return "Review the candidate before applying it. Automatic rollback protects a change until you accept it."
 }
 
 // rollbackGraphicalRevision accepts only an identifier in this configuration's

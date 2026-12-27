@@ -7,9 +7,9 @@ package web
 templ breadcrumbNav(v chromeData) {
 	<div class="breadcrumb-nav">
 		if len(v.Breadcrumbs) > 1 {
-			<a class="breadcrumb-back" id="link-back" href={ v.Breadcrumbs[len(v.Breadcrumbs)-2].URL }><img class="ze-logo" src="/assets/ze.svg" alt="Back" width="24" height="24"></a>
+			<a class="breadcrumb-back" id="link-back" href={ pageAddress(ctx, v.Breadcrumbs[len(v.Breadcrumbs)-2].URL) }><img class="ze-logo" src="/assets/ze.svg" alt="Back" width="24" height="24"></a>
 		} else if len(v.Breadcrumbs) > 0 {
-			<a class="breadcrumb-back" id="link-back" href="/show/"><img class="ze-logo" src="/assets/ze.svg" alt="Back" width="24" height="24"></a>
+			<a class="breadcrumb-back" id="link-back" href={ pageAddress(ctx, "/show/") }><img class="ze-logo" src="/assets/ze.svg" alt="Back" width="24" height="24"></a>
 		} else {
 			<span class="ze-logo-link"><img class="ze-logo" src="/assets/ze.svg" alt="Ze" width="24" height="24"></span>
 		}
@@ -19,7 +19,7 @@ templ breadcrumbNav(v chromeData) {
 					if s.Active {
 						<span>{ s.Name }</span>
 					} else {
-						<a href={ s.URL }>{ s.Name }</a>
+						<a href={ pageAddress(ctx, s.URL) }>{ s.Name }</a>
 					}
 				</li>
 			}
@@ -28,7 +28,8 @@ templ breadcrumbNav(v chromeData) {
 }
 
 // topbarActions is the right half of the page chrome: who is signed in, the
-// shell toggles, the theme button and the portal menu.
+// shell toggles, the theme button and the portal menu. The toggles and the portal
+// menu lead to the pages of the hub, so a page of another file has neither.
 templ topbarActions(v chromeData) {
 	<div class="breadcrumb-actions">
 		if v.Insecure {
@@ -36,17 +37,17 @@ templ topbarActions(v chromeData) {
 		} else if v.Username != "" {
 			<span class="user-badge">{ v.Username }</span>
 		}
-		if v.ActiveUI != uiModeTokenWorkbench {
-			<a class="view-toggle" href="/show/" title="Open the experimental Workbench" data-action="switch-ui" data-mode="workbench">Workbench (experimental)</a>
+		if drawsHubPage(ctx) && v.ActiveUI != uiModeTokenWorkbench {
+			<a class="view-toggle" href={ pageAddress(ctx, "/show/") } title="Open the experimental Workbench" data-action="switch-ui" data-mode="workbench">Workbench (experimental)</a>
 		}
-		if v.ActiveUI != uiModeTokenFinder {
-			<a class="view-toggle" href="/show/" title="Open the graphical YANG editor" data-action="switch-ui" data-mode="finder">YANG editor</a>
+		if drawsHubPage(ctx) && v.ActiveUI != uiModeTokenFinder {
+			<a class="view-toggle" href={ pageAddress(ctx, "/show/") } title="Open the graphical YANG editor" data-action="switch-ui" data-mode="finder">YANG editor</a>
 		}
-		if v.ActiveUI != uiModeTokenCLI {
-			<a class="view-toggle" href="/cli" title="Open CLI terminal">CLI</a>
+		if drawsHubPage(ctx) && v.ActiveUI != uiModeTokenCLI {
+			<a class="view-toggle" href={ pageAddress(ctx, "/cli") } title="Open CLI terminal">CLI</a>
 		}
 		<button class="theme-toggle" id="theme-toggle" title="Toggle light/dark mode" data-action="toggle-theme">&#9681;</button>
-		if len(v.Services) > 0 {
+		if drawsHubPage(ctx) && len(v.Services) > 0 {
 			<div class="portal-menu">
 				<button class="portal-toggle" title="Services" data-action="toggle-portal">&#9776;</button>
 				<div class="portal-dropdown">

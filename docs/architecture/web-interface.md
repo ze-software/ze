@@ -47,7 +47,7 @@ same TLS rule.
 | `editor_routes.go` | The one table of the editor's routes: the pattern, the checks and the handler of each |
 | `editor_mount.go` | `EditorMount`: serves the table at one address prefix, with the checks of each row around its handler |
 | `editor_mount_file.go` | `NewFileEditorMount`: the mount of one other configuration file, with its prefix, its 404 answers and its permission names |
-| `editor_address.go` | The addresses a mount answers with: the prefix on a redirect or a fix, and the page address of a browser held to the mount |
+| `editor_address.go` | The addresses a mount answers with: the prefix on a redirect, a fix or an address in a template, and the page address of a browser held to the mount |
 | `editor_name.go` | How a request names its editor once the server has more than one: `OtherEditors`, the check of a mount, and the two functions the templates write the name with |
 | `render.go` | `Renderer`: embedded assets, decorators, `OnHubEditor`, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
@@ -525,6 +525,36 @@ below an address prefix. It differs from the general mount in these ways:
 - Every permission it asks for ends with the name of its file, which it takes
   from that manager. Where the general mount asks for `config commit`, it asks
   for `config commit other.conf`. A refusal names the missing permission.
+- Its commits and its verify have the origin of a local session. This server
+  does not run that file, so an `allow-from` in it that leaves the operator out
+  cannot lock the operator out of this server. The general mount keeps the
+  address of the request, and its lockout check.
+- It has no commit with automatic rollback, because nothing puts that file back.
+  The server refuses `confirmed`, `accept` and `abort` with the reason, and the
+  page does not draw them. The confirmed-commit window holds the hub's own
+  configuration, so the mount neither uses it nor shows it. The review of
+  pending changes says that nothing puts the file back, and how to go back
+  (`diffModalOpen`). The same window does not say it when it reports a commit
+  that failed, met a conflict or had nothing to commit, because no commit
+  applied.
+- Its pages have no menu of the hub and no event stream: no switch to the
+  Workbench, no link to the CLI, no portal menu and no `sse-client.js`
+  (`drawsHubPage`). They draw no related tool, because only the Workbench adds
+  one to a list.
+- Every commit runs in the commit scope of its manager (`SetCommitScope`): a
+  function that gets the account of the request and the commit to run. A manager
+  with no scope stops the server when the mount is built. The scope runs the
+  commit once. The commit answers the content it wrote or its error, so the scope
+  records who committed which version and never reads the file again. The outcome
+  of the commit stands whatever the scope answers. An error of the scope after a
+  commit that applied is a warning on that commit.
+- An error of a commit there means that the file is not known to have changed. A
+  store that fails after it wrote the file answers an error too.
+- Its manager has no commit hook, no live verify hook and no confirm window. They
+  act on the hub's own configuration, so building the mount with one stops the
+  server.
+- The detail of each audit entry starts with `configuration file` and the name of
+  its file. The entries of the general mount name no file.
 
 A profile entry matches the words a permission begins with, as it does for an
 SSH session on a named configuration. An entry `config commit` therefore covers
@@ -556,9 +586,14 @@ carries it:
   its admin console, its inspection and tool answers and the feature routes
   draw with the one that `OnHubEditor` answers, which holds the hub's own
   address and name. A template that needs an address MUST fail when it finds no
-  mount, and MUST NOT write the hub's address instead. A plain form that posts
-  to an editor therefore fails to render with no mount (`formAddress`). A whole
-  page fails too: `RenderLayout` and `RenderWorkbench` answer an error and write
+  mount, and MUST NOT write the hub's address instead. It therefore takes every
+  address of the editor from `pageAddress`, `data-url` and `data-base-url`
+  included, and the action of a plain form that posts from `formAddress`. Both
+  answer an error when they find no mount. The data a handler gives a template
+  holds the addresses without the prefix.
+- A banner of the hub's event stream is about the hub's configuration and no
+  renderer draws it. It gets the hub's mount from `hubBannerContext`.
+- A whole page with no mount fails too: `RenderLayout` and `RenderWorkbench` answer an error and write
   nothing (`writePage`), because the attributes of the body that hold the name
   of the editor cannot answer one.
 
@@ -626,17 +661,22 @@ removes, so that page still works.
 The mount of another file always asks for the name, and `NewFileEditorMount`
 panics when nobody registered.
 
-The hub registers no such mount yet, because three things are missing:
+The hub registers no such mount yet, because two things are missing:
 
-- Most addresses in the markup carry no prefix. The plain forms that post have
-  it. The links, the htmx addresses and `cli.js` still write the hub's own, and
-  the requests `cli.js` makes itself send no name.
+- Some addresses carry no prefix. The page layout and the component templates
+  have it. The field inputs (`input_*.templ`), the views (`config_*.templ`), the
+  notification banner and `cli.js` still write the hub's own, and the requests
+  `cli.js` makes itself send no name. Of these templates, a page of such a mount
+  draws only the four inputs `input_bool`, `input_enum`, `input_number` and
+  `input_text`. No route draws a `config_*.templ`, and only the event stream of
+  the hub draws the banner.
 - The mount does not check the right to read. An account that logged in can read
   its pages with no `config enter other.conf` permission.
-- The audit entries of its changes do not name the file.
 
+<!-- source: internal/component/web/editor_commit_scope.go -- CommitScope, SetCommitScope, commitOrigin, rollbackRefusal -->
+<!-- source: internal/component/web/handler_config_commit.go -- auditDetail -->
 <!-- source: internal/component/web/editor_mount_file.go -- NewFileEditorMount, fileMux, belowPrefix, permission -->
-<!-- source: internal/component/web/editor_address.go -- mountedAddress, pagePath, parentPage, claim, mountedRefusal -->
+<!-- source: internal/component/web/editor_address.go -- mountedAddress, pageAddress, drawsHubPage, pagePath, parentPage, claim, mountedRefusal -->
 <!-- source: internal/component/web/editor_name.go -- OtherEditors, requireName, editorNameAttributes, formAddress -->
 <!-- source: internal/component/web/render.go -- Renderer.onMount, Renderer.OnHubEditor, Renderer.context, Renderer.renderComponent, Renderer.writePage -->
 <!-- source: internal/component/web/rbac.go -- mountPermission, refusedOnFileMount -->
@@ -893,7 +933,7 @@ SSH session editor runs, against the daemon's confirmed-commit window that the
 hub hands the manager (`SetConfirmWindow`). `commit verify` validates the
 user's view and applies nothing. With no daemon window (`--web-only`),
 `commit now` applies directly and the window subcommands are refused.
-<!-- source: internal/component/web/editor_commit_window.go -- SetConfirmWindow, runCommit, verifyCommit -->
+<!-- source: internal/component/web/editor_commit_window.go -- SetConfirmWindow, runCommit, verifyCommitFrom -->
 <!-- source: cmd/ze/hub/service_web.go -- SetConfirmWindow -->
 
 The graphical **Confirm Commit** request also uses `runCommit`. An applied

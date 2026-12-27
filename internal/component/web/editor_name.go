@@ -25,9 +25,9 @@ import (
 // no header.
 const editorNameKey = "X-Ze-Editor"
 
-// errNoEditorMount is a defect of Ze: a page or a form of an editor, which must
-// name that editor, was drawn for none. It never reaches the reader.
-var errNoEditorMount = errors.New("BUG: web: a page or a form of an editor was drawn for no editor mount")
+// errNoEditorMount is a defect of Ze: a page, a form or an address of an editor,
+// which belongs to one editor, was drawn for none. It never reaches the reader.
+var errNoEditorMount = errors.New("BUG: web: a page, a form or an address of an editor was drawn for no editor mount")
 
 // OtherEditors says whether the server has an editor beside the hub's own. The
 // hub makes one, and gives the same one to its own editor (EditorParts), to the

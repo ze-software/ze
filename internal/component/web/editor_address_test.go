@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -282,10 +283,35 @@ func answerText(rec *httptest.ResponseRecorder) string {
 // hubEditorAddress finds an address of the hub's own editor in a text.
 var hubEditorAddress = regexp.MustCompile(`(?:^|\s)/(?:show|config|fragment)(?:/|\s|$)`)
 
-// assertStaysInMount refuses every address outside the mount of the other file,
-// in a header that a browser or htmx follows and in the text of the answer.
-func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) {
+// otherMountServes reports whether address is one that the mount of the other
+// file answers: the prefix once, and then the path of a row that every mount
+// serves. It reads the table itself and not everyMountServes, which is a part of
+// what these tests check.
+func otherMountServes(address string) bool {
+	rest, below := strings.CutPrefix(address, otherPrefix)
+	if !below {
+		return false
+	}
+	path, _, _ := strings.Cut(rest, "?")
+	return slices.ContainsFunc(editorRoutes(), func(row editorRoute) bool {
+		return row.scope == editorRouteEveryMount && catchAllTakes(patternPath(row.pattern), path)
+	})
+}
+
+// otherMountLeadsOn is otherMountServes for an address that a browser or a
+// reader follows. The root of the mount is one: it leads to the first page.
+func otherMountLeadsOn(address string) bool {
+	return address == otherPrefix+"/" || otherMountServes(address)
+}
+
+// assertStaysInMount refuses every address that the mount of the other file does
+// not serve, in a header that a browser or htmx follows, in the markup and in
+// the text of the answer. It answers the addresses of the markup that a later
+// package owes (markupOwedBy).
+func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) []string {
 	t.Helper()
+	stray, owed := strayMarkup(t, rec)
+	assert.Empty(t, stray, "the markup names an address outside the mount")
 	for name, values := range rec.Header() {
 		switch {
 		case strings.HasPrefix(name, "Hx-"):
@@ -295,26 +321,39 @@ func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) {
 		}
 		for _, value := range values {
 			if strings.Contains(value, "/") {
-				assert.True(t, strings.HasPrefix(value, otherPrefix+"/"), "%s: %s leaves the mount", name, value)
+				assert.True(t, otherMountLeadsOn(value), "%s: %s leaves the mount", name, value)
 			}
 		}
 	}
-	assert.Empty(t, hubEditorAddress.FindString(answerText(rec)), "the answer names an address of the hub's editor")
+	text := answerText(rec)
+	assert.Empty(t, hubEditorAddress.FindString(text), "the answer names an address of the hub's editor")
+	for word := range strings.FieldsSeq(text) {
+		if strings.HasPrefix(word, otherPrefix) {
+			assert.True(t, otherMountLeadsOn(strings.TrimRight(word, ".,;:")), "the text names %s, which the mount does not serve", word)
+		}
+	}
+	return owed
 }
 
 // TestEveryDeviceMountPageStaysInMount asks every row of the table for the
-// answers that name an address, on the mount of another file. It covers the
-// headers and the fix of a refusal, which Go writes. The addresses in the
-// markup are the templates'.
+// answers that name an address, and then for every kind of page and fragment
+// (mountPages), on the mount of another file. It reads the headers, the fix of
+// a refusal and every address in the markup.
 //
-// VALIDATES: AC-21: each redirect, each HX- header and each fix that a handler
-// writes names an address below the prefix of the mount.
+// VALIDATES: AC-21: each redirect, each HX- header, each fix and each address
+// of the markup holds the prefix of the mount once, and then a path that the
+// mount serves. The markup that package 2h owes is named in markupOwedBy, and
+// the test turns red when it is owed no more. The addresses that cli.js builds
+// are package 2b's.
 // PREVENTS: a click or a fix that takes the operator from the configuration of
 // one file to the hub's own.
-// MUTATION: return path unchanged from mountedAddress (the headers), or err
-// unchanged from mountedRefusal (the fixes of the cli package). A row that is
-// added to the table with no case here also turns it red.
+// MUTATION: return path unchanged from mountedAddress (the headers), err
+// unchanged from mountedRefusal (the fixes of the cli package), path unchanged
+// from pageAddress (the markup), or m.prefix+m.prefix+path from
+// EditorMount.address. A row that is added to the table with no case here also
+// turns it red.
 func TestEveryDeviceMountPageStaysInMount(t *testing.T) {
+	var owed []string
 	cases := addressCases()
 	env := newWebGoldenEnv(t, false)
 	for _, row := range editorRoutes() {
@@ -337,11 +376,35 @@ func TestEveryDeviceMountPageStaysInMount(t *testing.T) {
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, c.request(t, env, row.pattern, otherPrefix))
 				c.check(t, rec, otherPrefix)
-				assertStaysInMount(t, rec)
+				owed = append(owed, assertStaysInMount(t, rec)...)
 			})
 		}
 	}
 	assert.Empty(t, cases, "these cases have no row in the table")
+
+	reader := newWebGoldenEnv(t, true)
+	for _, page := range mountPages() {
+		t.Run("page: "+page.Name, func(t *testing.T) {
+			pageEnv := env
+			if page.ReadOnly {
+				pageEnv = reader
+			}
+			rec := page.serve(t, pageEnv)
+			owed = append(owed, assertStaysInMount(t, rec)...)
+			drawn := map[string]bool{}
+			for _, address := range readMarkupAddresses(t, rec) {
+				drawn[address.attribute+" "+address.value] = true
+			}
+			for _, want := range page.draws {
+				attribute, path, _ := strings.Cut(want, " ")
+				assert.True(t, drawn[attribute+" "+otherPrefix+path], "the page does not draw %s below the prefix", want)
+			}
+		})
+	}
+	assert.NotEmpty(t, owed, "package 2h has given its templates their prefix: remove markupOwedBy")
+	for _, address := range slices.Compact(slices.Sorted(slices.Values(owed))) {
+		t.Logf("still without the prefix: %s", address)
+	}
 }
 
 // TestGeneralMountAnswersKeepTheirAddresses asks the general mount the same
@@ -565,6 +628,7 @@ func serveMountAt(t *testing.T, prefix string, mgr *EditorManager, schema *confi
 	mux := http.NewServeMux()
 	if prefix != "" {
 		parts.OtherEditors = otherEditorsPresent()
+		ofAnotherFile(mgr)
 		mux.Handle(prefix+"/", namedBy(prefix+"/", NewFileEditorMount(otherAddress(), parts)))
 		return mux
 	}
@@ -675,17 +739,27 @@ func TestEveryRenderKnowsItsMount(t *testing.T) {
 		require.NoError(t, c.renderer.writeComponent(rec, "address", address), name)
 		assert.Equal(t, c.want, rec.Body.String(), name)
 
-		// The two review windows are drawn by draw. Their markup does not read
-		// the mount yet, so only draw itself shows what they are given.
+		// The two review windows are drawn by draw. Their buttons hold addresses,
+		// so neither window is drawn when no mount is stated.
 		drawn, err := c.renderer.draw(address)
 		require.NoError(t, err, name)
 		assert.Equal(t, c.want, string(drawn), name)
-		closed, err := c.renderer.RenderDiffModal()
-		require.NoError(t, err, name)
+		closed, closedErr := c.renderer.RenderDiffModal()
+		open, openErr := c.renderer.RenderDiffModalOpen("+ router-id 192.0.2.1", 1)
+		if c.want == none {
+			require.ErrorIs(t, closedErr, errNoEditorMount, name)
+			require.ErrorIs(t, openErr, errNoEditorMount, name)
+			assert.Empty(t, closed, name)
+			assert.Empty(t, open, name)
+			continue
+		}
+		commit := `hx-post="` + strings.TrimSuffix(c.want, "/show/") + `/config/commit"`
+		require.NoError(t, closedErr, name)
 		assert.Contains(t, string(closed), `class="diff-modal"`, name)
-		open, err := c.renderer.RenderDiffModalOpen("+ router-id 192.0.2.1", 1)
-		require.NoError(t, err, name)
+		assert.Contains(t, string(closed), commit, name)
+		require.NoError(t, openErr, name)
 		assert.Contains(t, string(open), "+ router-id 192.0.2.1", name)
+		assert.Contains(t, string(open), commit, name)
 	}
 }
 

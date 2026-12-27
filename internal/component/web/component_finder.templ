@@ -20,7 +20,7 @@ templ finder(v *FragmentData) {
 			<div class="finder-col">
 				for _, it := range col.NamedItems {
 					if it.IsList && it.Name == finderAddItemName {
-						<button class="finder-item finder-add" id={ addEntryButtonID("finder", it.AddURL) } data-action="add-entry" data-base-url={ it.AddURL }>+ new</button>
+						<button class="finder-item finder-add" id={ addEntryButtonID("finder", it.AddURL) } data-action="add-entry" data-base-url={ pageAddress(ctx, it.AddURL) }>+ new</button>
 					} else {
 						@finderItem(it)
 					}
@@ -48,7 +48,7 @@ templ finderOOB(v *FragmentData) {
 			<div class="finder-col">
 				for _, it := range col.NamedItems {
 					if it.IsList && it.Name == finderAddItemName {
-						<button class="finder-item finder-add" data-action="add-entry" data-base-url={ it.AddURL }>+ new</button>
+						<button class="finder-item finder-add" data-action="add-entry" data-base-url={ pageAddress(ctx, it.AddURL) }>+ new</button>
 					} else {
 						@finderItem(it)
 					}
@@ -70,11 +70,11 @@ templ finderOOB(v *FragmentData) {
 templ finderItem(it ColumnItem) {
 	<a
 		class={ finderItemClass(it) }
-		href={ it.URL }
-		hx-get={ fragmentURL(it.HxPath) }
+		href={ pageAddress(ctx, it.URL) }
+		hx-get={ pageAddress(ctx, fragmentURL(it.HxPath)) }
 		hx-target="#content-area"
 		hx-swap="innerHTML"
-		hx-push-url={ it.URL }
+		hx-push-url={ pageAddress(ctx, it.URL) }
 	>
 		{ it.Name }
 		if it.IsList {

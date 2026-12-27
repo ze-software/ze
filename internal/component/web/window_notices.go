@@ -7,7 +7,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/cli"
@@ -126,7 +125,7 @@ func (n *WindowNotices) send(user, line string) {
 func renderNotice(user, line string) (string, bool) {
 	var buf bytes.Buffer
 	data := notificationBannerData{Reason: line, RefreshURL: showPathPrefix}
-	if err := notificationBanner(data).Render(context.Background(), &buf); err != nil {
+	if err := notificationBanner(data).Render(hubBannerContext(), &buf); err != nil {
 		serverLogger.Warn("window notice render failed", "user", user, "error", err)
 		return "", false
 	}

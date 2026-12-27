@@ -64,8 +64,10 @@ unmarshal it back into a `map[string]any` for template rendering.
    (`mountPermission`,
    `internal/component/web/rbac.go`). Handlers write addresses without the
    prefix: `htmxRedirect` and `mountedAddress`
-   (`internal/component/web/editor_address.go`) add it. In the markup only the
-   plain forms that post have it (`formAddress`). The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
+   (`internal/component/web/editor_address.go`) add it. A template
+   takes an address from `pageAddress`, or from `formAddress` for a plain form
+   that posts, and fails with no mount. The input, view and notice templates and
+   `cli.js` do not have the prefix yet. The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
    their `WrapKind`. Authentication is `authWrap`, built on
    `AuthMiddlewareWithAudit` (`internal/component/web/auth.go`): a valid
    `ze-session` cookie wins, else Basic Auth. An `Authorization` header that is
@@ -139,6 +141,12 @@ unmarshal it back into a `map[string]any` for template rendering.
    clears the candidate and the commit fails. On success,
    `BroadcastConfigChange` (`handler_config_commit.go` →
    `internal/component/web/sse.go`) broadcasts a `config-change` SSE event.
+   Every web commit passes `runCommitFrom`
+   (`internal/component/web/editor_commit_window.go`). On the mount of another
+   file it takes a local origin, refuses `confirmed`, `accept` and `abort`, and
+   runs in the manager's `CommitScope`
+   (`internal/component/web/editor_commit_scope.go`). The audit detail there
+   starts with the file's name (`auditDetail`).
 9. **CLI bar and terminal.** `POST /cli` (integrated/config mode) →
    `HandleCLICommandWithAuthorizer` (`internal/component/web/cli.go`) →
    `dispatchCLICommand` (`cli.go`) routes by verb to per-verb handlers,

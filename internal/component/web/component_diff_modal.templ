@@ -9,8 +9,8 @@ templ diffModal() {
 		<div class="diff-title">Review changes</div>
 		<pre class="diff-content"></pre>
 		<div class="diff-actions">
-			<button class="commit-btn" hx-post="/config/commit" hx-target="#diff-modal" hx-swap="outerHTML">Confirm Commit</button>
-			<button class="commit-discard-btn" hx-get="/config/diff-close" hx-target="#diff-modal" hx-swap="outerHTML">Cancel</button>
+			<button class="commit-btn" hx-post={ pageAddress(ctx, "/config/commit") } hx-target="#diff-modal" hx-swap="outerHTML">Confirm Commit</button>
+			<button class="commit-discard-btn" hx-get={ pageAddress(ctx, "/config/diff-close") } hx-target="#diff-modal" hx-swap="outerHTML">Cancel</button>
 		</div>
 	</div>
 }
@@ -18,13 +18,21 @@ templ diffModal() {
 // diffModalOpen is the same overlay with the pending diff inside it. The diff
 // is written into a <pre>, where a newline is content, so the expression sits
 // directly against both tags and carries no source layout.
+//
+// A commit on the hub's own editor can revert by itself, in the confirmed-commit
+// window. The mount of another file has no such window, so its review says how
+// to go back. A window that reports a commit that did not apply has nothing to
+// go back from, and does not say it.
 templ diffModalOpen(v commitModalData) {
 	<div id="diff-modal" class="diff-modal open">
 		<div class="diff-title">Review changes ({ intText(v.ChangeCount) })</div>
 		<pre class="diff-content">{ v.Diff }</pre>
+		if v.OffersCommit && !drawsHubPage(ctx) {
+			<p>{ noRollbackAdvice }</p>
+		}
 		<div class="diff-actions">
-			<button class="commit-btn" hx-post="/config/commit" hx-target="#diff-modal" hx-swap="outerHTML">Confirm Commit</button>
-			<button class="commit-discard-btn" hx-get="/config/diff-close" hx-target="#diff-modal" hx-swap="outerHTML">Cancel</button>
+			<button class="commit-btn" hx-post={ pageAddress(ctx, "/config/commit") } hx-target="#diff-modal" hx-swap="outerHTML">Confirm Commit</button>
+			<button class="commit-discard-btn" hx-get={ pageAddress(ctx, "/config/diff-close") } hx-target="#diff-modal" hx-swap="outerHTML">Cancel</button>
 		</div>
 	</div>
 }

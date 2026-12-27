@@ -28,6 +28,17 @@ import (
 // The mount always serves the YANG editor and none of the "hub only" rows. So
 // it does not read parts.UIMode, nor the fields that serve the hub alone: Tree,
 // Broker, Dispatch, CommandTrees and PowerUsers.
+//
+// A commit there has the origin of a local session and no automatic rollback.
+//
+// The caller MUST give the manager a commit scope first
+// (EditorManager.SetCommitScope). Without one a commit says that it applied, and
+// nothing records it or passes it on.
+//
+// The manager MUST NOT have the hub's commit hook, live verify hook or confirm
+// window, now or later. They act on the hub's own configuration: a commit of
+// this file would reload the hub, and with the origin of a local session it
+// would skip the hub's lockout check.
 func NewFileEditorMount(address []string, parts EditorParts) http.Handler {
 	m := newFileEditorMount(address, parts)
 	return m.enter(m.fileMux())
@@ -38,6 +49,10 @@ func newFileEditorMount(address []string, parts EditorParts) *EditorMount {
 	switch {
 	case parts.Manager == nil:
 		panic("BUG: web: the mount of a configuration file has no editor manager")
+	case !parts.Manager.hasCommitScope():
+		panic("BUG: web: the mount of a configuration file has no commit scope")
+	case parts.Manager.hasHubCommitPart():
+		panic("BUG: web: the mount of a configuration file has a commit hook, a live verify hook or a confirm window, which act on the hub's own configuration")
 	case parts.Renderer == nil:
 		panic("BUG: web: the mount of a configuration file has no renderer")
 	case parts.Schema == nil:
@@ -60,7 +75,7 @@ func newFileEditorMount(address []string, parts EditorParts) *EditorMount {
 	parts.Broker = nil
 	parts.CommandTrees = nil
 	m := &EditorMount{prefix: mountPrefix(address), file: file}
-	parts.Manager.claim(m.prefix)
+	parts.Manager.claimFile(m.prefix, file)
 	parts.Renderer = parts.Renderer.onMount(m)
 	m.parts = parts
 	m.detail = HandleFragment(parts.Renderer, parts.Schema, parts.Tree, parts.Manager, parts.Insecure, parts.Authorizer)

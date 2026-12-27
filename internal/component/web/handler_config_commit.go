@@ -127,6 +127,11 @@ func handleCommitGet(w http.ResponseWriter, mgr *EditorManager, renderer *Render
 type commitModalData struct {
 	Diff        string
 	ChangeCount int
+	// OffersCommit is true when the window shows pending changes for the
+	// operator to commit. It is false when the window reports a commit that
+	// failed, met a conflict or had nothing to commit. ChangeCount cannot tell
+	// the two apart, because a failed commit keeps its changes pending.
+	OffersCommit bool
 }
 
 // handleCommitPost runs `commit now` for the "Review & Commit" button through
@@ -255,9 +260,10 @@ func writeCommitFailure(w http.ResponseWriter, r *http.Request, mgr *EditorManag
 	http.Error(w, tb.Str("commit: ").Str(failure).String(), http.StatusInternalServerError)
 }
 
-// writeCommitModal re-renders the open review modal with text.
+// writeCommitModal re-renders the open review modal with text, which says why
+// the commit did not apply.
 func writeCommitModal(w http.ResponseWriter, renderer *Renderer, text string, changes int) {
-	modal, renderErr := renderer.RenderDiffModalOpen(text, changes)
+	modal, renderErr := renderer.draw(diffModalOpen(commitModalData{Diff: text, ChangeCount: changes}))
 	if renderErr != nil {
 		http.Error(w, "render error", http.StatusInternalServerError)
 		return
@@ -325,6 +331,21 @@ func HandleConfigDiscardWithAuthorizerAndAudit(mgr *EditorManager, authorizer aa
 	}
 }
 
+// auditDetail answers the detail of an audit entry about the change r made. On
+// the mount of another configuration file it starts with the name of that file,
+// because no other field of an entry says which configuration changed.
+func auditDetail(r *http.Request, detail string) string {
+	mount, mounted := editorMountFrom(r.Context())
+	if !mounted {
+		return detail
+	}
+	if mount.file == "" {
+		return detail
+	}
+	var named textbuf.Buffer
+	return named.Str("configuration file ").Str(mount.file).Byte('\n').Str(detail).String()
+}
+
 func recordWebAudit(recorder audit.Recorder, r *http.Request, username, action, detail string) {
 	if recorder == nil {
 		return
@@ -334,7 +355,7 @@ func recordWebAudit(recorder audit.Recorder, r *http.Request, username, action, 
 		RemoteAddr: r.RemoteAddr,
 		Surface:    audit.Web,
 		Action:     action,
-		Detail:     detail,
+		Detail:     auditDetail(r, detail),
 		Outcome:    audit.OutcomeSuccess,
 	}); err != nil {
 		serverLogger.Warn("audit record failed", "code", "doctor-audit-record-failed", "action", action, "user", username, "error", err)

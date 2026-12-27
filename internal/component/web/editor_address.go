@@ -6,6 +6,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -31,6 +32,37 @@ func mountedAddress(r *http.Request, path string) string {
 	}
 	return mount.address(path)
 }
+
+// pageAddress answers the address of path on the mount that draws the page, for
+// an attribute of a template. path is an address as the handlers write it,
+// without the prefix. It fails when no mount draws the page, because the hub's
+// address there would send the reader of another file to the hub's own editor.
+//
+// Every attribute of a template that holds an address of the editor MUST take
+// it from here, a "data-" attribute that a script reads included. The action of
+// a plain form that posts takes it from formAddress, which adds the name of the
+// editor.
+func pageAddress(ctx context.Context, path string) (string, error) {
+	mount, mounted := editorMountFrom(ctx)
+	if !mounted {
+		return "", errNoEditorMount
+	}
+	return mount.address(path), nil
+}
+
+// drawsHubPage reports whether a page may hold what belongs to the hub: its
+// menus and its event stream. A page of another configuration file holds
+// neither. It answers true when no mount draws the page: the links it admits
+// then fail in pageAddress, so such a page is not drawn.
+func drawsHubPage(ctx context.Context) bool {
+	mount, mounted := editorMountFrom(ctx)
+	return !mounted || mount.file == ""
+}
+
+// noRollbackAdvice says how to go back after a commit on the mount of another
+// configuration file. A commit on the hub's own editor can revert by itself, in
+// the confirmed-commit window. That mount has no such window.
+const noRollbackAdvice = "This configuration file puts nothing back by itself. To go back, restore a saved revision and apply it."
 
 // prefixedMountFrom answers the mount r reached when it has a prefix, which is
 // every mount but the hub's own.

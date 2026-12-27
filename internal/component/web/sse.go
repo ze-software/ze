@@ -6,7 +6,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -319,7 +318,7 @@ func BroadcastConfigChange(broker *EventBroker, username, reason string) {
 	}
 
 	var buf bytes.Buffer
-	if err := notificationBanner(data).Render(context.Background(), &buf); err != nil {
+	if err := notificationBanner(data).Render(hubBannerContext(), &buf); err != nil {
 		serverLogger.Warn("notification banner render failed", "error", err)
 		return
 	}

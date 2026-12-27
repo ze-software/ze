@@ -258,8 +258,16 @@ func withEditorMount(ctx context.Context, m *EditorMount) context.Context {
 	return context.WithValue(ctx, ctxKeyEditorMount, m)
 }
 
-// editorMountFrom answers the mount whose route served the request, and false
-// for a request that reached no editor route.
+// hubBannerContext answers the context of a component about the hub's own
+// configuration that no renderer draws: a banner of the hub's event stream. The
+// browser puts the banner in a page of the hub, whose body holds the name of the
+// editor, so this mount states none.
+func hubBannerContext() context.Context {
+	return withEditorMount(context.Background(), &EditorMount{})
+}
+
+// editorMountFrom answers the mount whose route served the request, or which
+// draws the component, and false when there is none.
 func editorMountFrom(ctx context.Context) (*EditorMount, bool) {
 	m, ok := ctx.Value(ctxKeyEditorMount).(*EditorMount)
 	return m, ok

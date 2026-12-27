@@ -18,8 +18,11 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/test/golden"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // The mount the tests below build. One segment of its address holds a slash, so
@@ -41,8 +44,31 @@ const (
 // newOtherManager builds the manager of the mounted file, in a store of its own.
 func newOtherManager(t *testing.T, schema *config.Schema) *EditorManager {
 	t.Helper()
+	return ofAnotherFile(newManagerOf(t, schema, strings.ReplaceAll(webGoldenConfig, hubRouterID, otherRouterID)))
+}
+
+// ofAnotherFile makes mgr one that NewFileEditorMount accepts: it takes the
+// parts of the hub's own commits away, and gives it a commit scope that only
+// runs the commit when it has none.
+func ofAnotherFile(mgr *EditorManager) *EditorManager {
+	mgr.SetCommitHook(nil)
+	mgr.SetCommitOriginHook(nil)
+	mgr.SetLiveVerifyHook(nil)
+	mgr.SetConfirmWindow(nil)
+	if !mgr.hasCommitScope() {
+		mgr.SetCommitScope(func(_ string, commit func() (string, error)) error {
+			_, err := commit()
+			return err
+		})
+	}
+	return mgr
+}
+
+// newManagerOf builds the manager of a file that holds content, in a store of
+// its own.
+func newManagerOf(t *testing.T, schema *config.Schema, content string) *EditorManager {
+	t.Helper()
 	configPath := filepath.Join(t.TempDir(), otherFile)
-	content := strings.ReplaceAll(webGoldenConfig, hubRouterID, otherRouterID)
 	require.NoError(t, os.WriteFile(configPath, []byte(content), 0o600))
 	mgr := NewEditorManager(testConfigStore(t, configPath), configPath, schema, testEditorFactory(), testEditSessionFactory())
 	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
@@ -73,6 +99,7 @@ func serveUnnamedMountOf(t *testing.T, parts EditorParts) http.Handler {
 	if parts.OtherEditors == nil {
 		parts.OtherEditors = otherEditorsPresent()
 	}
+	ofAnotherFile(parts.Manager)
 	mount := NewFileEditorMount(otherAddress(), parts)
 	mux := http.NewServeMux()
 	mux.Handle(otherPrefix, mount)
@@ -522,6 +549,7 @@ func TestFileMountLeavesTheHubsPagesAlone(t *testing.T) {
 			if c.file {
 				target = otherPrefix + target
 				parts.OtherEditors = otherEditorsPresent()
+				ofAnotherFile(mgr)
 				mux.Handle(otherPrefix+"/", namedBy(otherPrefix+"/", NewFileEditorMount(otherAddress(), parts)))
 			} else {
 				for _, route := range NewGeneralEditorMount(parts, everyHubHandler()).Routes() {
@@ -563,11 +591,12 @@ func TestFileMountDrawsNoInspectionPanel(t *testing.T) {
 // TestFileMountRefusesAnIncompleteDeclaration builds the mounts a caller must
 // not ask for.
 //
-// VALIDATES: a mount with a part missing, a manager that edits no stored
-// configuration, no address, or a segment a browser removes is a defect of Ze
-// and stops it.
+// VALIDATES: a mount with a part missing, the commit scope among them, a manager
+// with a part of the hub's own commits, one that edits no stored configuration,
+// no address, or a segment a browser removes is a defect of Ze and stops it.
 // PREVENTS: a mount that authenticates nobody, that fails on its first request,
-// or that answers at the hub's own addresses.
+// that answers at the hub's own addresses, whose commits nobody hears of, or
+// whose commits reload the hub.
 // MUTATION: drop one case of the switch in NewFileEditorMount, or the check of
 // the error of storedName.
 func TestFileMountRefusesAnIncompleteDeclaration(t *testing.T) {
@@ -594,9 +623,28 @@ func TestFileMountRefusesAnIncompleteDeclaration(t *testing.T) {
 		assert.PanicsWithValue(t, c.want, func() { NewFileEditorMount(otherAddress(), parts) })
 	}
 
+	const hubPart = "BUG: web: the mount of a configuration file has a commit hook, a live verify hook or a confirm window, which act on the hub's own configuration"
+	for name, c := range map[string]struct {
+		want   string
+		change func(*EditorManager)
+	}{
+		"no commit scope":    {"BUG: web: the mount of a configuration file has no commit scope", func(m *EditorManager) { m.SetCommitScope(nil) }},
+		"commit hook":        {hubPart, func(m *EditorManager) { m.SetCommitHook(func() error { return nil }) }},
+		"commit origin hook": {hubPart, func(m *EditorManager) { m.SetCommitOriginHook(func(sourceaccess.CommitOrigin) error { return nil }) }},
+		"live verify hook": {hubPart, func(m *EditorManager) {
+			m.SetLiveVerifyHook(func(sourceaccess.CommitOrigin, string) ([]rpc.VerifyWarning, error) { return nil, nil })
+		}},
+		"confirm window": {hubPart, func(m *EditorManager) { m.SetConfirmWindow(func() *confirm.Window { return nil }) }},
+	} {
+		parts := complete
+		parts.Manager = newOtherManager(t, complete.Schema)
+		c.change(parts.Manager)
+		assert.PanicsWithValue(t, c.want, func() { NewFileEditorMount(otherAddress(), parts) }, name)
+	}
+
 	unnamed := complete
-	unnamed.Manager = NewEditorManager(complete.Manager.store, "meta/other", complete.Schema,
-		testEditorFactory(), testEditSessionFactory())
+	unnamed.Manager = ofAnotherFile(NewEditorManager(complete.Manager.store, "meta/other", complete.Schema,
+		testEditorFactory(), testEditSessionFactory()))
 	t.Cleanup(func() { require.NoError(t, unnamed.Manager.Close()) })
 	assert.Panics(t, func() { NewFileEditorMount(otherAddress(), unnamed) }, "a storage key names no configuration")
 

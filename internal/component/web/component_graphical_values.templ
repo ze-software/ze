@@ -5,7 +5,7 @@ package web
 // graphicalValues edits rows without exposing configuration statement syntax.
 // The server retains row order and renders every response, including row actions.
 templ graphicalValues(v GraphicalValues, readOnly bool) {
-	<form class="ze-field" id={ "field-" + v.Name } hx-post={ configSetURL(v.Path) } hx-target="this" hx-swap="outerHTML">
+	<form class="ze-field" id={ "field-" + v.Name } hx-post={ pageAddress(ctx, configSetURL(v.Path)) } hx-target="this" hx-swap="outerHTML">
 		<h3>{ v.Name }</h3>
 		<input type="hidden" name="leaf" value={ v.Name }>
 		<input type="hidden" name="collection" value="true">
@@ -84,10 +84,10 @@ templ graphicalInlineList(v GraphicalInlineList, readOnly bool) {
 	<section class="config-section">
 		<h3>{ v.Name }</h3>
 		for _, entry := range v.Entries {
-			<a href={ entry.URL } hx-get={ fragmentURL(entry.HxPath) } hx-target="#content-area" hx-push-url={ entry.URL }>{ entry.Name }</a>
+			<a href={ pageAddress(ctx, entry.URL) } hx-get={ pageAddress(ctx, fragmentURL(entry.HxPath)) } hx-target="#content-area" hx-push-url={ pageAddress(ctx, entry.URL) }>{ entry.Name }</a>
 		}
 		if !readOnly {
-			<form hx-post={ "/config/add/" + v.Path } hx-target="#content-area">
+			<form hx-post={ pageAddress(ctx, "/config/add/" + v.Path) } hx-target="#content-area">
 				<label>Entry key <input type="text" name="name" required></label>
 				<button type="submit">Add entry</button>
 			</form>

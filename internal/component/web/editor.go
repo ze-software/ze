@@ -55,8 +55,15 @@ type EditorManager struct {
 	// prefix of the mount that serves it, or empty for the hub's own editor.
 	// claimed is true once a mount has stated it. claim writes both, before
 	// the first request.
-	prefix             string
-	claimed            bool
+	prefix  string
+	claimed bool
+	// file is the name of the configuration this manager edits when it is not
+	// the hub's own, and empty for the hub's own. claimFile writes it, before
+	// the first request.
+	file string
+	// commitScope runs every commit of this manager (SetCommitScope). Nil runs
+	// it as it is. Guarded by mu.
+	commitScope        CommitScope
 	editorFactory      contract.EditorFactory
 	editSessionFactory contract.EditSessionFactory
 	// validator judges a terminal commit the way the SSH editor's commit
@@ -415,10 +422,13 @@ type originCommitEditor interface {
 // (cli.Editor.CommitSessionForce, AC-32). check, when set, judges the user's
 // editor under the same lock the commit holds, so the view it judged is the
 // view that commits; its error refuses the commit.
-func (m *EditorManager) commitWithOrigin(username string, force bool, origin sourceaccess.CommitOrigin, check func(contract.Editor) error) (*contract.CommitResult, error) {
+//
+// written is the content the commit wrote, taken under that lock, and empty
+// when it wrote none.
+func (m *EditorManager) commitWithOrigin(username string, force bool, origin sourceaccess.CommitOrigin, check func(contract.Editor) error) (result *contract.CommitResult, written string, err error) {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	us.mu.Lock()
@@ -426,7 +436,7 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 
 	if check != nil {
 		if err := check(us.editor); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 
@@ -434,7 +444,7 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 	if !hasOrigin {
 		if editorHasPendingChanges(us.editor) {
 			if lockErr := config.CheckCommitLockoutContent(origin, m.schema, us.editor.OriginalContent(), us.editor.WorkingContent()); lockErr != nil {
-				return nil, lockErr
+				return nil, "", lockErr
 			}
 		}
 	}
@@ -444,18 +454,14 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 	originHook := m.commitOriginHook
 	m.mu.RUnlock()
 	if hook == nil && originHook == nil {
-		if hasOrigin {
-			if force {
-				return originEd.CommitSessionForceWithOrigin(origin)
-			}
-			return originEd.CommitSessionWithOrigin(origin)
+		result, err = commitDirectly(us.editor, force, origin)
+		if !commitApplied(result, err) {
+			return result, "", err
 		}
-		if force {
-			return us.editor.CommitSessionForce()
-		}
-		return us.editor.CommitSession()
+		// The editor keeps the exact content it wrote, and us.mu holds off the
+		// next commit of this session.
+		return result, us.editor.OriginalContent(), nil
 	}
-	var result *contract.CommitResult
 	var content string
 	if hasOrigin {
 		if force {
@@ -470,8 +476,8 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 		}
 		result, content, err = commitCandidate(time.Now())
 	}
-	if err != nil || result == nil || len(result.Conflicts) > 0 || result.Applied == 0 {
-		return result, err
+	if !commitApplied(result, err) {
+		return result, "", err
 	}
 	var hookErr error
 	if originHook != nil {
@@ -481,14 +487,40 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 	}
 	if hookErr != nil {
 		_ = storage.ClearCandidate(m.store, m.configPath)
-		return nil, hookErr
+		return nil, "", hookErr
 	}
 	result.Warnings = append(result.Warnings, cli.PostReloadCommitWarnings()...)
 	if err := us.editor.MarkCommittedContent(content); err != nil {
 		// The commit landed: what its cleanup left undone is a warning on it.
 		result.Warnings = append(result.Warnings, err.Error())
 	}
-	return result, nil
+	return result, content, nil
+}
+
+// commitDirectly commits the session of ed into the stored file, with no
+// candidate for a daemon to take first.
+func commitDirectly(ed contract.Editor, force bool, origin sourceaccess.CommitOrigin) (*contract.CommitResult, error) {
+	if originEd, hasOrigin := ed.(originCommitEditor); hasOrigin {
+		if force {
+			return originEd.CommitSessionForceWithOrigin(origin)
+		}
+		return originEd.CommitSessionWithOrigin(origin)
+	}
+	if force {
+		return ed.CommitSessionForce()
+	}
+	return ed.CommitSession()
+}
+
+// commitApplied reports whether an editor's answer says it wrote the change.
+func commitApplied(result *contract.CommitResult, err error) bool {
+	if err != nil {
+		return false
+	}
+	if result == nil {
+		return false
+	}
+	return len(result.Conflicts) == 0 && result.Applied != 0
 }
 
 // storedName answers the name of the configuration this manager edits, as the

@@ -9,17 +9,17 @@ package web
 // a loop, so the space that opens a turn is an expression. At the end of a turn
 // it would add a trailing space the markup this replaced never wrote.
 templ pathBarInner(v *FragmentData) {
-	<a class="cli-path-seg cli-path-root" href="/show/" hx-get="/fragment/detail" hx-target="#content-area" hx-swap="innerHTML" hx-push-url="/show/">/</a>
+	<a class="cli-path-seg cli-path-root" href={ pageAddress(ctx, "/show/") } hx-get={ pageAddress(ctx, "/fragment/detail") } hx-target="#content-area" hx-swap="innerHTML" hx-push-url={ pageAddress(ctx, "/show/") }>/</a>
 	for _, s := range v.CLIPathSegments {
 		{ " " }
 		<span class="cli-path-sep">/</span>
 		<a
 			class="cli-path-seg"
-			href={ s.URL }
-			hx-get={ fragmentURL(s.HxPath) }
+			href={ pageAddress(ctx, s.URL) }
+			hx-get={ pageAddress(ctx, fragmentURL(s.HxPath)) }
 			hx-target="#content-area"
 			hx-swap="innerHTML"
-			hx-push-url={ s.URL }
+			hx-push-url={ pageAddress(ctx, s.URL) }
 		>{ s.Name }</a>
 	}
 }

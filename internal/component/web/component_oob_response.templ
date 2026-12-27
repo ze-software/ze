@@ -28,7 +28,7 @@ templ mainSplit(v *FragmentData) {
 			class="detail-panel"
 			id="detail"
 			if v.Monitor {
-				hx-get={ "/monitor/" + v.CurrentPath }
+				hx-get={ pageAddress(ctx, "/monitor/" + v.CurrentPath) }
 				hx-trigger="every 5s"
 				hx-target="#content-area"
 				hx-swap="innerHTML"

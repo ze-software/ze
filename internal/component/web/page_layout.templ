@@ -2,7 +2,8 @@
 
 package web
 
-// pageLayout is the Finder and CLI page chrome.
+// pageLayout is the Finder and CLI page chrome. The event stream is about the
+// hub's configuration, so a page of another file does not open it.
 templ pageLayout(v LayoutData) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -15,7 +16,9 @@ templ pageLayout(v LayoutData) {
 			for _, src := range pageAssets(pgPageLayout) {
 				<script src={ src }></script>
 			}
-			<script src="/assets/sse-client.js"></script>
+			if drawsHubPage(ctx) {
+				<script src="/assets/sse-client.js"></script>
+			}
 			<script src="/assets/notification.js"></script>
 		</head>
 		<body { editorNameAttributes(ctx)... }>
