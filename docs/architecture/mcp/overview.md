@@ -480,7 +480,9 @@ Each address gets its own `net.Listener`. All are served by one `http.Server`
 whose handler is the `*zemcp.Streamable`. A configured certificate/key pair
 wraps the listeners with TLS 1.2 or later. Naming either file asks for TLS:
 a half-named pair, or a pair `loadMCPTLSConfig` cannot load, disables the MCP
-listener, which never falls back to plain HTTP. `checkKeyFilePermissions`
+listener, which never falls back to plain HTTP.
+
+`checkKeyFilePermissions`
 (`cmd/ze/hub/mcp_keyfile.go`) refuses, for every user including `root`, a key
 another local user could read or replace. It follows symlinks, so a Kubernetes
 projected secret or a link to a systemd credential works, and resolves the path
@@ -490,20 +492,29 @@ writable by group or other unless it is sticky; each link is owned by `root` or
 that user; the resolved file is a regular file owned by `root` or that user with
 no group or other permission bit (`0o077`). A dangling link, a link to a
 directory or a device, and a loop are refused, and each refusal names the
-entry, why it matters and the command that fixes it. Every listener needs
-authentication (`secret`, `secret-list`, `oauth`), and one off loopback needs
-TLS as well. The rule is the management-listener exposure rule gNMI follows,
-declared for MCP once (`config.MCPExposure`): at start, the boot guard filters
-out each refused address, every address when no credential is configured, and reports it under `doctor-service-not-started` while safe addresses
-and ze keep running (`mcpMgmtListener`, `filterMgmtListener`), `ze config
-validate`, `ze doctor` and the editor commit report it through one shared check
-(`config.ValidateMCP`: the settings, then `MCPListenConfig.ExposureRefusals`),
-a commit is judged with the credential the running daemon holds, its
-`--mcp-secret` included (`SetDaemonMCPSecret`), and
-live address migration refuses it (`mcpServerHandle.Reconfigure`). Bind is all-or-nothing: if
-any listener fails, the already-bound listeners are closed. Shutdown calls
+entry, why it matters and the command that fixes it.
+
+Every listener needs authentication (`secret`, `secret-list`, `oauth`), and one
+off loopback needs TLS as well. The rule is the management-listener exposure
+rule gNMI follows, declared for MCP once (`config.MCPExposure`): at start, the
+boot guard filters out each refused address, every address when no credential is
+configured, and reports it under `doctor-service-not-started` while safe
+addresses and ze keep running (`mcpMgmtListener`, `filterMgmtListener`), `ze
+config validate`, `ze doctor` and the editor commit report it through one
+shared check (`config.ValidateMCP`: the settings, then
+`MCPListenConfig.ExposureRefusals`), a commit is judged with the credential the
+running daemon holds, its `--mcp-secret` included (`SetDaemonMCPSecret`), and
+live address migration refuses it (`mcpServerHandle.Reconfigure`).
+
+Bind is all-or-nothing. If any listener fails, `startMCPServer` closes all
+already-bound listeners. `buildMCPService` runs only after
+`WaitForStartupComplete` freezes the command registry. `startMCPServer` wires
+`Dispatch` and `Commands` into `NewStreamable` first, then binds listeners and
+launches `serveMCP`. It prints `MCP server listening on <scheme>://<addr>/` to
+stderr only after listeners bind, so `ze_execute` and every derived tool are
+available on the first accepted `tools/list` request. Shutdown calls
 `http.Server.Shutdown`, and the caller must also call `Close` on the handler so
-the task-registry GC goroutine exits.
+the task-registry GC goroutine exits. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 
 ## Auto-Generated Tools
 
@@ -548,6 +559,13 @@ offers no `peer`.
 
 Tools are derived at every `tools/list` call, so newly registered commands <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 become available without any MCP code changes (rule: `derive-not-hardcode`).
+To keep `tools/list` responses byte-identical across calls when the command set <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
+is unchanged, the tool pipeline sorts every map-derived slice canonically.
+`collectPaths` (`internal/component/config/yang/command.go`), `buildParamMeta`
+(`cmd/ze/hub/command_meta.go`), `groupCommands`, `sortActions`, and
+`addYANGParams` (`internal/component/mcp/tools.go`) iterate map keys in sorted
+order. They keep `"action"` first in multi-action `required` lists and keep
+YANG AST leaf declaration order in each command's parameter list.
 
 A command declares two help texts, and the tool definition puts each where it
 reads well. `CommandInfo.ShortHelp` is the one-line summary, and it is what

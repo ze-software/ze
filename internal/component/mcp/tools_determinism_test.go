@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"math/rand"
+	"net/http"
 	"slices"
 	"sort"
 	"testing"
@@ -173,5 +176,155 @@ func TestToolsListOrderStableAcrossRequests(t *testing.T) {
 		if !slices.Equal(firstNames, nextNames) {
 			t.Fatalf("tool order changed between requests.\nfirst: %v\n next: %v", firstNames, nextNames)
 		}
+	}
+}
+
+// TestToolsListByteIdenticalAcrossMapOrders covers AC-1 of
+// spec-daemon-runtime-one-off-defects-5-api-surfaces.
+//
+// VALIDATES: 100 consecutive tools/list HTTP responses over Streamable are
+// byte-identical (`bytes.Equal`) even when CommandInfo slices and parameter
+// declaration permutations vary across calls, and multi-action groups retain
+// "action" first in `required` followed by canonically sorted YANG required
+// parameters.
+// PREVENTS: Go map iteration order in groupCommands or unsorted required
+// parameter slices in addYANGParams / buildToolDef causing byte-level drift in
+// tools/list responses (`output-not-byte-stable`).
+func TestToolsListByteIdenticalAcrossMapOrders(t *testing.T) {
+	const consecutiveCalls = 100
+
+	base := []CommandInfo{
+		{
+			Name: "show rib status", ShortHelp: "RIB summary",
+			Params: []ParamInfo{
+				{Name: "zebra", Type: "string", Required: true},
+				{Name: "middle", Type: "string", Required: false},
+				{Name: "alpha", Type: "string", Required: true},
+			},
+		},
+		{
+			Name: "show rib best", ShortHelp: "Best paths",
+			Params: []ParamInfo{
+				{Name: "beta", Type: "string", Required: true},
+				{Name: "alpha", Type: "string", Required: true},
+			},
+		},
+		{Name: "show rib rpf", ShortHelp: "RPF check"},
+		{
+			Name: "show bgp peer list", ShortHelp: "List peers",
+			UIResource: &UIResourceInfo{Path: "bgp-peer/index.html", Permissions: "none", CSP: "default-src 'self'"},
+		},
+		{Name: "show bgp peer detail", ShortHelp: "Peer detail", TakesSelector: true},
+		{Name: "show config dump", ShortHelp: "Dump config"},
+		{Name: "show config diff", ShortHelp: "Diff config"},
+		{Name: "show version", ShortHelp: "Version"},
+		{Name: "request peer flush", ShortHelp: "Flush peer", TakesSelector: true},
+		{Name: "request peer refresh", ShortHelp: "Refresh peer", TakesSelector: true},
+		{Name: "metrics list", ShortHelp: "List metrics"},
+		{Name: "metrics values", ShortHelp: "Metric values"},
+	}
+
+	shuffler := rand.New(rand.NewSource(42)) //nolint:gosec // deterministic test input shuffling, not cryptography
+	hs, cleanup := newTestStreamable(t, StreamableConfig{
+		Commands: func() ([]CommandInfo, error) {
+			shuffled := slices.Clone(base)
+			shuffler.Shuffle(len(shuffled), func(i, j int) {
+				shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+			})
+			return shuffled, nil
+		},
+	})
+	defer cleanup()
+
+	body, params := buildMCPBody(t, 1, methodToolsList, capsNone, "")
+	headers := mcpHeaders(methodToolsList, params)
+
+	postBytes := func() []byte {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, hs.URL+Endpoint, bytes.NewReader([]byte(body)))
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := hs.Client().Do(req)
+		if err != nil {
+			t.Fatalf("POST tools/list: %v", err)
+		}
+		defer closeBody(t, resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("tools/list status = %d, want 200", resp.StatusCode)
+		}
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read tools/list body: %v", err)
+		}
+		return raw
+	}
+
+	firstRaw := postBytes()
+	for call := 1; call < consecutiveCalls; call++ {
+		gotRaw := postBytes()
+		if !bytes.Equal(firstRaw, gotRaw) {
+			t.Fatalf("tools/list diverged on call %d of %d\nfirst: %s\ngot:   %s", call, consecutiveCalls, firstRaw, gotRaw)
+		}
+	}
+
+	// Verify multi-action group keeps "action" first and sorts yangRequired canonically.
+	var envelope struct {
+		Result struct {
+			Tools []struct {
+				Name        string `json:"name"`
+				InputSchema struct {
+					Required []string `json:"required"`
+				} `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(firstRaw, &envelope); err != nil {
+		t.Fatalf("unmarshal tools/list response: %v", err)
+	}
+	var ribRequired []string
+	for _, tool := range envelope.Result.Tools {
+		if tool.Name == "ze_show_rib" {
+			ribRequired = tool.InputSchema.Required
+			break
+		}
+	}
+	wantRequired := []string{"action", "alpha", "beta", "zebra"}
+	if !slices.Equal(ribRequired, wantRequired) {
+		t.Fatalf("ze_show_rib inputSchema.required = %v, want %v", ribRequired, wantRequired)
+	}
+
+	// Verify permuting parameter order across runs still yields byte-identical tool schemas.
+	permuted := slices.Clone(base)
+	permuted[0].Params = []ParamInfo{
+		{Name: "alpha", Type: "string", Required: true},
+		{Name: "zebra", Type: "string", Required: true},
+		{Name: "middle", Type: "string", Required: false},
+	}
+	permuted[1].Params = []ParamInfo{
+		{Name: "alpha", Type: "string", Required: true},
+		{Name: "beta", Type: "string", Required: true},
+	}
+	toolsA, err := generateTools(groupCommands(base), handcraftedNames())
+	if err != nil {
+		t.Fatalf("generateTools(base): %v", err)
+	}
+	toolsB, err := generateTools(groupCommands(permuted), handcraftedNames())
+	if err != nil {
+		t.Fatalf("generateTools(permuted): %v", err)
+	}
+	bytesA, err := json.Marshal(toolsA)
+	if err != nil {
+		t.Fatalf("marshal base: %v", err)
+	}
+	bytesB, err := json.Marshal(toolsB)
+	if err != nil {
+		t.Fatalf("marshal permuted: %v", err)
+	}
+	if !bytes.Equal(bytesA, bytesB) {
+		t.Fatalf("tools JSON changed across ParamInfo order permutation:\nA: %s\nB: %s", bytesA, bytesB)
 	}
 }

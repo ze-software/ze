@@ -17,6 +17,7 @@ package hub
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -301,10 +302,12 @@ func buildParamMeta(schema *yangloader.Resolved) (map[string][]commandParam, err
 		return nil, errors.New("no YANG schema to read command parameters from")
 	}
 
-	// Build reverse map: CLI path -> wire method.
+	// Build reverse map: CLI path -> wire method in canonical sorted order.
 	wireToPaths := yangloader.WireMethodToPaths(schema)
 	pathToWire := make(map[string]string)
-	for wire, paths := range wireToPaths {
+	for _, wire := range slices.Sorted(maps.Keys(wireToPaths)) {
+		paths := slices.Clone(wireToPaths[wire])
+		slices.Sort(paths)
 		for _, path := range paths {
 			pathToWire[path] = wire
 		}
@@ -327,9 +330,12 @@ func buildParamMeta(schema *yangloader.Resolved) (map[string][]commandParam, err
 	// own CLI definitions rather than the shortest alias's or RPC's names.
 	// A builtin reattaches its original registration's placement in
 	// buildCommandMeta; a plugin-only path retains the same tree's facts.
+	// Iterate pathToWire in sorted key order while preserving YANG AST leaf
+	// declaration order within each command's params slice.
 	defsByPath := yangloader.PathToArgDefs(schema)
 	result := make(map[string][]commandParam)
-	for path, wire := range pathToWire {
+	for _, path := range slices.Sorted(maps.Keys(pathToWire)) {
+		wire := pathToWire[path]
 		if defs := defsByPath[path]; len(defs) > 0 {
 			params := make([]commandParam, len(defs))
 			for i := range defs {

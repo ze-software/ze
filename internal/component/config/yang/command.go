@@ -5,6 +5,7 @@ package yang
 
 import (
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -89,12 +90,14 @@ func canonicalWirePaths(paths map[string][]string) map[string]string {
 	return result
 }
 
-// collectPaths recursively walks the command tree and collects WireMethod -> path mappings.
+// collectPaths recursively walks the command tree and collects WireMethod -> path mappings
+// in sorted child-name order so alias slices are deterministic across runs.
 func collectPaths(node *command.Node, prefix string, result map[string][]string) {
 	if node == nil {
 		return
 	}
-	for name, child := range node.Children {
+	for _, name := range slices.Sorted(maps.Keys(node.Children)) {
+		child := node.Children[name]
 		path := name
 		if prefix != "" {
 			var tb textbuf.Buffer

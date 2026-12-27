@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1651,4 +1652,93 @@ func taskStatus(t *testing.T, hs *httptest.Server, taskID string) string {
 	}
 	got, _ := resultOf(t, parsed)["status"].(string)
 	return got
+}
+
+// TestStreamableToolsListServesExecuteOnFirstCall covers AC-2 of
+// spec-daemon-runtime-one-off-defects-5-api-surfaces.
+//
+// VALIDATES: the very first tools/list call after NewStreamable serves
+// ze_execute, ze_reference, and derived command tools, and mismatched
+// Mcp-Method, Mcp-Name, or MCP-Protocol-Version headers reject with HTTP 400
+// and JSON-RPC -32020.
+// PREVENTS: a startup race leaving ze_execute absent on initial tools/list or
+// breaking -32020 header mismatch rejections.
+func TestStreamableToolsListServesExecuteOnFirstCall(t *testing.T) {
+	hs, cleanup := newTestStreamable(t, StreamableConfig{
+		Commands: func() ([]CommandInfo, error) {
+			return []CommandInfo{
+				{Name: "show version", ShortHelp: "Show daemon version", ReadOnly: true},
+				{Name: "show bgp peer", ShortHelp: "Show BGP peers", ReadOnly: true},
+				{Name: "show config dump", ShortHelp: "Dump config", ReadOnly: true},
+			}, nil
+		},
+	})
+	defer cleanup()
+
+	status, parsed := postMCP(t, hs, methodToolsList, capsNone, "")
+	if status != http.StatusOK {
+		t.Fatalf("first tools/list status = %d, want 200 (body %v)", status, parsed)
+	}
+	names := toolNames(t, parsed)
+	if len(names) == 0 || names[0] != toolNameExecute {
+		t.Fatalf("first tools/list names = %v, want %q first", names, toolNameExecute)
+	}
+	for _, want := range []string{toolNameExecute, toolNameReference, "ze_show_version", "ze_show_bgp", "ze_show_config"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("first tools/list names = %v, missing %q", names, want)
+		}
+	}
+
+	mismatchCases := []struct {
+		name    string
+		method  string
+		params  string
+		headers map[string]string
+	}{
+		{
+			name:   "Mcp-Method mismatch",
+			method: methodToolsCall,
+			params: `{"name":"ze_execute","arguments":{"command":"show version"}}`,
+			headers: map[string]string{
+				"Authorization":        "Bearer " + testLoginSecret,
+				"MCP-Protocol-Version": ProtocolVersion,
+				"Mcp-Method":           methodToolsList,
+				"Mcp-Name":             toolNameExecute,
+			},
+		},
+		{
+			name:   "Mcp-Name mismatch",
+			method: methodToolsCall,
+			params: `{"name":"ze_execute","arguments":{"command":"show version"}}`,
+			headers: map[string]string{
+				"Authorization":        "Bearer " + testLoginSecret,
+				"MCP-Protocol-Version": ProtocolVersion,
+				"Mcp-Method":           methodToolsCall,
+				"Mcp-Name":             toolNameReference,
+			},
+		},
+		{
+			name:   "MCP-Protocol-Version mismatch",
+			method: methodToolsList,
+			params: "",
+			headers: map[string]string{
+				"Authorization":        "Bearer " + testLoginSecret,
+				"MCP-Protocol-Version": "2026-01-01",
+				"Mcp-Method":           methodToolsList,
+			},
+		},
+	}
+	for _, tc := range mismatchCases {
+		t.Run(tc.name, func(t *testing.T) {
+			body, _ := buildMCPBody(t, 1, tc.method, capsNone, tc.params)
+			st, resp := postRaw(t, hs, body, tc.headers)
+			if st != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body %v)", st, resp)
+			}
+			rpcErr := rpcErrorOf(t, resp)
+			if rpcErr["code"] != float64(rpcHeaderMismatch) {
+				t.Fatalf("code = %v, want %d", rpcErr["code"], rpcHeaderMismatch)
+			}
+		})
+	}
 }

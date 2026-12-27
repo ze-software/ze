@@ -16,8 +16,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/aihelp"
@@ -194,7 +194,12 @@ func groupCommands(commands []CommandInfo) []toolGroup {
 
 	// First pass: depth-2 groups under prefixes that have multiple subgroups.
 	// E.g. "show" has "show config", "show schema", "show env" -> depth-2 groups.
-	for one, entries := range byOne {
+	// Iterate maps in sorted key order so group and action slices never depend
+	// on Go map iteration order.
+	oneKeys := slices.Sorted(maps.Keys(byOne))
+	twoKeys := slices.Sorted(maps.Keys(byTwo))
+	for _, one := range oneKeys {
+		entries := byOne[one]
 		subgroups := make(map[string]bool)
 		for _, cmd := range entries {
 			tokens := strings.Fields(cmd.Name)
@@ -206,10 +211,11 @@ func groupCommands(commands []CommandInfo) []toolGroup {
 			continue
 		}
 		// Generate depth-2 groups.
-		for two, twoEntries := range byTwo {
+		for _, two := range twoKeys {
 			if !strings.HasPrefix(two, one+" ") {
 				continue
 			}
+			twoEntries := byTwo[two]
 			g := toolGroup{prefix: two}
 			for _, cmd := range twoEntries {
 				g.actions = append(g.actions, newAction(cmd, two))
@@ -238,7 +244,8 @@ func groupCommands(commands []CommandInfo) []toolGroup {
 	}
 
 	// Second pass: depth-1 groups for remaining commands.
-	for one, entries := range byOne {
+	for _, one := range oneKeys {
+		entries := byOne[one]
 		var remaining []CommandInfo
 		for _, cmd := range entries {
 			if !used[cmd.Name] {
@@ -260,16 +267,19 @@ func groupCommands(commands []CommandInfo) []toolGroup {
 		groups = append(groups, g)
 	}
 
-	sort.Slice(groups, func(i, j int) bool {
-		return groups[i].prefix < groups[j].prefix
+	slices.SortStableFunc(groups, func(a, b toolGroup) int {
+		return strings.Compare(a.prefix, b.prefix)
 	})
 
 	return groups
 }
 
 func sortActions(actions []action) {
-	sort.Slice(actions, func(i, j int) bool {
-		return actions[i].name < actions[j].name
+	slices.SortFunc(actions, func(a, b action) int {
+		if c := strings.Compare(a.name, b.name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.full, b.full)
 	})
 }
 
@@ -561,6 +571,7 @@ func addYANGParams(actions []action, properties map[string]any) (bool, []string)
 			}
 		}
 	}
+	slices.Sort(requiredParams)
 	return added, requiredParams
 }
 

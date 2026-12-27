@@ -2,6 +2,8 @@ package hub
 
 import (
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -528,5 +530,123 @@ func TestBuildParamMetaReadsAnExternalPluginsRPC(t *testing.T) {
 	}
 	if status := params[externalyang.CommandStatus]; len(status) != 0 {
 		t.Errorf("params of %q = %+v, want none: its node points at no rpc", externalyang.CommandStatus, status)
+	}
+}
+
+// TestBuildParamMetaDeterministic covers AC-1 of
+// spec-daemon-runtime-one-off-defects-5-api-surfaces.
+//
+// VALIDATES: buildParamMeta and WireMethodToPaths produce identical metadata
+// across repeated runs while preserving YANG AST leaf declaration order within
+// each command's params slice.
+// PREVENTS: Go map iteration over node.Children, wireToPaths, or pathToWire
+// introducing non-determinism across restarts while avoiding an alphabetical
+// param sort that would break AST declaration order.
+func TestBuildParamMetaDeterministic(t *testing.T) {
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
+		t.Fatalf("load the embedded modules: %v", err)
+	}
+	const cmdModule = `
+module ze-determ-cmd {
+  namespace "urn:ze:determ:cmd";
+  prefix zedet;
+  import ze-extensions { prefix ze; }
+  container show {
+    config false;
+    container alpha {
+      config false;
+      ze:command "ze-determ:multi";
+      ze:rpc "ze-determ-api:multi";
+    }
+    container zebra {
+      config false;
+      ze:command "ze-determ:multi";
+      ze:rpc "ze-determ-api:multi";
+    }
+    container single {
+      config false;
+      ze:command "ze-determ:single";
+      ze:rpc "ze-determ-api:single";
+    }
+  }
+}
+`
+	const apiModule = `
+module ze-determ-api {
+  namespace "urn:ze:determ:api";
+  prefix zedetapi;
+  import ze-extensions { prefix ze; }
+  rpc multi {
+    input {
+      leaf zebra {
+        type string;
+        mandatory true;
+      }
+      leaf middle {
+        type uint16;
+      }
+      leaf alpha {
+        type string;
+        mandatory true;
+      }
+    }
+  }
+  rpc single {
+    input {
+      leaf second {
+        type string;
+      }
+      leaf first {
+        type uint32;
+      }
+    }
+  }
+}
+`
+	if err := loader.AddModuleFromText("ze-determ-cmd", cmdModule); err != nil {
+		t.Fatalf("load cmd module: %v", err)
+	}
+	if err := loader.AddModuleFromText("ze-determ-api", apiModule); err != nil {
+		t.Fatalf("load api module: %v", err)
+	}
+	schema, err := loader.Resolve()
+	if err != nil {
+		t.Fatalf("resolve schema: %v", err)
+	}
+
+	const runs = 50
+	firstWirePaths := yangloader.WireMethodToPaths(schema)
+	wantAliases := []string{"show alpha", "show zebra"}
+	if !slices.Equal(firstWirePaths["ze-determ:multi"], wantAliases) {
+		t.Fatalf("WireMethodToPaths[ze-determ:multi] = %v, want %v", firstWirePaths["ze-determ:multi"], wantAliases)
+	}
+
+	firstMeta, err := buildParamMeta(schema)
+	if err != nil {
+		t.Fatalf("buildParamMeta: %v", err)
+	}
+	// AST leaf declaration order MUST be preserved: zebra, middle, alpha.
+	var gotOrder []string
+	for _, p := range firstMeta["show alpha"] {
+		gotOrder = append(gotOrder, p.Name)
+	}
+	wantOrder := []string{"zebra", "middle", "alpha"}
+	if !slices.Equal(gotOrder, wantOrder) {
+		t.Fatalf("params order = %v, want AST declaration order %v", gotOrder, wantOrder)
+	}
+
+	for run := 1; run < runs; run++ {
+		wirePaths := yangloader.WireMethodToPaths(schema)
+		if !reflect.DeepEqual(firstWirePaths, wirePaths) {
+			t.Fatalf("run %d: WireMethodToPaths diverged: got %v, want %v", run, wirePaths, firstWirePaths)
+		}
+		meta, err := buildParamMeta(schema)
+		if err != nil {
+			t.Fatalf("run %d: buildParamMeta: %v", run, err)
+		}
+		if !reflect.DeepEqual(firstMeta, meta) {
+			t.Fatalf("run %d: buildParamMeta diverged: got %v, want %v", run, meta, firstMeta)
+		}
 	}
 }

@@ -2,15 +2,15 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | api |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Fixes four open external-API-surface and functional-test defects: non-deterministic bytes in MCP `tools/list`, readiness race in `mcp-header-mismatch-rejected.ci` (`wait-tool ze_execute`), and seven failing `test/plugin` LG/BMP/RIB functional tests |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3 |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -22,14 +22,14 @@ Fix four external-API-surface defects, verified open at HEAD on 2026-11-26 and r
 
 1. **MCP `tools/list` byte-for-byte determinism (`output-not-byte-stable`, 2026-08-10).** `test/plugin/mcp-tools-list-deterministic-order.ci` failed with `tools-order stable=false calls=8 diverged-on-call=7 names=identical byte-offset=22848`. Audit every producer that feeds `Streamable.allTools` (the MCP tool derivation in `internal/component/mcp` and the command metadata built in `cmd/ze/hub`): ensure `buildParamMeta` (`wireToPaths` -> `pathToWire`, `defsByPath`, `inputs`), `groupCommands`, `addYANGParams` (`requiredParams`), `buildToolDef`, and any dynamic command registration ordering produce byte-identical JSON across consecutive `tools/list` calls once startup is ready, and prove both with an isolated unit test repeating `tools/list` serialization and with `test/plugin/mcp-tools-list-deterministic-order.ci` passing repeatedly.
 2. **MCP `tools/list` readiness race (`unwired-feature`, 2026-08-15 x2).** `test/plugin/mcp-header-mismatch-rejected.ci` failed on its first line (`wait-tool ze_execute`) under both working-tree and clean `git archive HEAD` runs because `wait-tool` polled `tools/list` while the MCP server or command metadata readiness raced daemon startup. Trace what delays or rejects `tools/list` for `ze_execute` during startup in `Streamable.allTools` and `startMCPServer`, ensure `ze_execute` is served as soon as the MCP listener accepts requests (or emit an explicit daemon readiness line and wait on it in `mcp-header-mismatch-rejected.ci` through the MCP `.ci` runner's `wait-tool` step), and prove `mcp-header-mismatch-rejected.ci` passes cleanly across repeated runs.
-3. **Seven `test/plugin` LG/BMP/RIB functional tests (`test-against-broken-path`, 2026-08-23).** Reproduce and fix the root cause (producing code or stale fixture expectation with `ze-test-judge` approval if a fixture expectation itself is wrong) for each of the seven `.ci` tests named in the journal row: `test/plugin/lg-graph-lab.ci`, `test/plugin/task-no-extension.ci`, `test/plugin/task-rib-routes.ci`, `test/plugin/show-rib-under-load.ci`, `test/plugin/bmp-lg-disconnect.ci`, `test/plugin/bmp-lg-ingest.ci`, and `test/plugin/bmp-lg-bestpath-isolation.ci`. Note: all looking-glass `.ci` tests stay in `test/plugin/*.ci`, never `test/web/` (`ai/doors/api-surfaces.md`).
+3. **Seven `test/plugin` LG/BMP/RIB functional tests (`test-against-broken-path`, 2026-08-23).** Reproduce and fix the root cause (producing code or stale fixture expectation with `ze-test-judge` approval if a fixture expectation itself is wrong) for each of the seven `.ci` tests named in the journal row: `test/plugin/lg-graph-lab.ci`, `test/plugin/task-no-extension.ci`, `test/plugin/task-rib-routes.ci`, `test/plugin/show-rib-under-load.ci`, `test/plugin/bmp-lg-disconnect.ci`, `test/plugin/bmp-lg-ingest.ci`, and `test/plugin/bmp-lg-bestpath-isolation.ci`. Note: all looking-glass `.ci` tests stay in `test/plugin/*.ci`, never `test/web/` (`internal/component/lg/README.md`, `docs/architecture/api/birdwatcher-compat.md`).
 
 ## Required Reading
 
 ### Architecture Docs
 - [ ] `ai/doors/system.md` - platform contracts, one command registry behind every interface
   → Constraint: MCP derives its tools from the command registry at call time; the fix sorts what the derivation reads and hardcodes no tool.
-- [ ] `ai/doors/api-surfaces.md` - MCP 2026-07-28 profile, LG birdwatcher contract, LG `.ci` suite placement in `test/plugin/`
+- [ ] `internal/component/mcp/README.md` & `internal/component/lg/README.md` - MCP and Looking Glass subsystem boundaries, primary design docs, and test placement
   → Constraint: MCP and the looking glass are thin adapters; LG `.ci` tests stay in `test/plugin/` because they drive a real `bgp-rib`.
 - [ ] `docs/architecture/mcp/overview.md` - Streamable HTTP transport, tool derivation, caching
   → Constraint: the `2026-07-28` profile is the only one accepted; header validation answers `-32020` and stays unchanged.
@@ -44,12 +44,12 @@ Fix four external-API-surface defects, verified open at HEAD on 2026-11-26 and r
 
 ## Current Behavior (MANDATORY)
 
-Re-verified at the source at HEAD `ab1b1789a4` on 2026-12-07, and again at `0e52627e11` the same day (no commit since `ab1b1789a4` touches `internal/component/mcp`, `cmd/ze/hub/command_meta.go`, `cmd/ze/hub/service_mcp.go`, the MCP `.ci` runner or `mcp-header-mismatch-rejected.ci`; no test was run in this phase; the reproduction is Implementation Step 1):
+Re-verified at the source at HEAD on 2026-12-27 (no test was run in this design-refresh phase; reproduction is Implementation Step 1):
 
-- [ ] `internal/component/mcp/tools.go` & `internal/component/mcp/streamable_tools.go` - `allTools` (L233) calls `s.cfg.Commands()`, `groupCommands(infos)` (L172) and `generateTools`; `groupCommands` sorts its groups and actions (L263, L271) but builds them from Go maps, and `addYANGParams` (L533) appends `requiredParams` in parameter-slice order without sorting `required`. `ze_execute` is a handcrafted tool, so `tools/list` omits it only when `allTools` returns an error (`command metadata unavailable`, or a `generateTools` failure), never by leaving it out of a successful list.
-- [ ] `cmd/ze/hub/command_meta.go` - `buildParamMeta` (L309) ranges over the `wireToPaths` map (L317) and the `pathToWire` map (L342) to build its result; `buildCommandMeta` sorts `infos` by name (L270), while `test/plugin/mcp-tools-list-deterministic-order.ci` failed after that sort landed (`695447fec7`).
-- [ ] `cmd/ze/hub/service_mcp.go` & `test/plugin/mcp-header-mismatch-rejected.ci` - the test runs `wait-tool ze_execute` (L28) against `ze --mcp $PORT -` without waiting on a daemon-emitted MCP readiness signal; the runner's own `waitReady` (`internal/test/cli/cmd_mcp_client.go` L251) waits only for a TCP accept, and `waitTool` (`internal/test/cli/cmd_mcp_calls.go` L92) treats an error answer as absence and polls every 200 ms until its deadline. `startMCPServer` (L258) binds all listeners or none and prints `MCP server listening on ...` after each `serveMCP` goroutine starts (L324).
-- [ ] `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` - all seven `.ci` files still exist under `test/plugin/` (last touched together in `ba35271b64`, the 2026-12-03 `secret` rename) and must be run at HEAD, with root causes documented and repaired if still red.
+- [ ] `internal/component/mcp/tools.go`, `internal/component/mcp/streamable_tools.go`, & `internal/component/mcp/tools_determinism_test.go` - `allTools` (L233) calls `s.cfg.Commands()`, `groupCommands(infos)` (L172) and `generateTools`; `groupCommands` sorts its groups and actions (L256, L263, L271) but builds them from Go maps, and `addYANGParams` (L533) appends `requiredParams` in parameter-slice order without sorting `required`. `tools_determinism_test.go` currently has `TestToolOrderDeterministic` (generation-level JSON check on `orderProbeCommands`) and `TestToolsListOrderStableAcrossRequests` (which checks tool names across requests, not full JSON bytes or YANG parameter slices). `ze_execute` is a handcrafted tool, so `tools/list` omits it only when `allTools` returns an error (`command metadata unavailable`, or a `generateTools` failure), never by leaving it out of a successful list.
+- [ ] `cmd/ze/hub/command_meta.go` - `buildParamMeta` (L299) ranges over the `wireToPaths` map (L307) and the `pathToWire` map (L332) to build its result; `buildCommandMeta` (L150) sorts `infos` by name, while `test/plugin/mcp-tools-list-deterministic-order.ci` failed after that sort landed (`695447fec7`).
+- [ ] `cmd/ze/hub/service_mcp.go` & `test/plugin/mcp-header-mismatch-rejected.ci` - the test runs `wait-tool ze_execute` (L28) against `ze --mcp $PORT -` without waiting on a daemon-emitted MCP readiness signal; the runner's own `waitReady` (`internal/test/cli/cmd_mcp_client.go` L251) waits only for a TCP accept, and `waitTool` (`internal/test/cli/cmd_mcp_calls.go` L123) treats an error answer as absence and polls every 200 ms until its deadline. `startMCPServer` (L370) binds all listeners or none and prints `MCP server listening on ...` after each `serveMCP` goroutine starts (L464-465).
+- [ ] `test/plugin/{lg-graph-lab,task-no-extension,task-rib-routes,show-rib-under-load,bmp-lg-disconnect,bmp-lg-ingest,bmp-lg-bestpath-isolation}.ci` - all seven `.ci` files exist under `test/plugin/` and must be run at HEAD, with root causes documented and repaired if still red.
 
 **Behavior to preserve:**
 - MCP 2026-07-28 Streamable HTTP header validation (`Mcp-Method`, `Mcp-Name`, `MCP-Protocol-Version`) continues to reject every mismatch with HTTP 400 and JSON-RPC `-32020`.
@@ -65,7 +65,7 @@ Re-verified at the source at HEAD `ab1b1789a4` on 2026-12-07, and again at `0e52
 
 ## Existing Mechanisms (MANDATORY)
 
-Verified at HEAD on 2026-12-07.
+Verified at HEAD on 2026-12-27.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
@@ -78,12 +78,17 @@ Verified at HEAD on 2026-12-07.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "MCP derives its tools from it at call time, so a new command appears with no edit to the interface packages" | agrees | Fixes byte-order stability and readiness inside the shared command-metadata and MCP tool derivation pipeline without hardcoding tools. |
-| `ai/rules/plugins.md` | Directives | `// Design:` page of files under `cmd/ze/hub` | "The mechanism behind every directive here is documented, and the page MUST be read before the plugin work it" | agrees | Keeps command metadata derivation registration-driven across all builtin and plugin commands. |
+| `ai/doors/system.md` | One schema, one command registry, every interface | the door every change reads | "derives its tools from it at call time, so a new command appears with no" | agrees | Fixes byte-order stability and readiness inside the shared command-metadata and MCP tool derivation pipeline without hardcoding tools. |
+| `ai/rules/plugins.md` | Directives | `// Design:` page of files under `cmd/ze/hub` | "**Plugins own their full surface:** removing a plugin removes all its features while core and siblings keep working." | agrees | Keeps command metadata derivation registration-driven across all builtin and plugin commands. |
 | `docs/architecture/mcp/overview.md` | Protocol Profile | `// Design:` page of files under `internal/component/mcp`; anchored to files under `cmd/ze/hub` | "`ProtocolVersion` is `2026-07-28` and `supportedProtocolVersions` holds exactly" | agrees | Enforces the MCP `2026-07-28` `tools/list` deterministic-order SHOULD requirement and preserves `-32020` header validation. |
 | `docs/architecture/api/commands.md` | Overview | `// Design:` page of files under `internal/component/mcp`; anchored to files under `cmd/ze/hub` | "Ze uses verb-first command paths with JSON or text encoding." | agrees | Sorts command metadata and derived tool schemas canonically without altering any command path or answer format. |
 | `docs/architecture/config/yang-config-design.md` | 1. Key Principle | anchored to files under `cmd/ze/hub` | "**YANG defines format. Extensions declare behavior. Implementation executes behavior.**" | agrees | Preserves YANG as the single source of MCP command parameter metadata while sorting extracted parameter slices canonically. |
 | `docs/architecture/api/birdwatcher-compat.md` | Status of this document | relied on by the looking-glass fix that reproducing the seven tests may need | "It is normative for Ze: an implementation change" | agrees | A looking-glass fix keeps every endpoint, envelope member and key this page specifies; a test expectation that disagrees with the page is fixed only with `ze-test-judge` approval. |
+| `docs/architecture/mcp/overview.md` | Design decisions | decision of 2026-12-22 | "MCP gives no access to a caller that did not log in." | agrees | MCP readiness and `tools/list` determinism changes keep every request authenticated; `auth-mode none` stays absent. |
+| `standards/rfc/short/rfc9728.md` | Compliance Checklist | derived governing standard (`internal/component/mcp`) | "[RFC9728-3-2] [MUST] Protected resources supporting metadata MUST make a JSON document containing metadata as specified in Section 2 available at a URL formed by inserting a well-known URI string into the protected resource's resource identifier between the host component and the path and/or query components, if any. (§3)" | agrees | MCP readiness and `tools/list` ordering fixes leave the RFC 9728 protected-resource metadata endpoint and challenges untouched. |
+| `standards/rfc/short/rfc8522.md` | Compliance Checklist | derived governing standard (`internal/component/lg`) | "[RFC8522-2.3-1] [MUST] The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A. (§2.3)" | agrees | Any looking-glass fix found by AC-3 preserves JSend envelopes and RFC 8522 endpoint contracts. |
+| `standards/rfc/short/rfc7235.md` | Compliance Checklist | derived governing standard (`internal/component/mcp`, `internal/component/lg`) | "[RFC7235-3.1-1] [MUST] The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource. (§3.1)" | agrees | MCP and looking-glass 401 authentication challenges remain untouched. |
+| `standards/rfc/short/rfc9110.md` | Compliance Checklist | obsoletes derived standard `rfc7235` | "[RFC9110-15.5.2-1] [MUST] The server generating a 401 response MUST send a WWW-Authenticate header field (Section 11.6.1) containing at least one challenge applicable to the target resource. (§15.5.2)" | agrees | MCP and looking-glass 401 responses continue carrying `WWW-Authenticate` challenges per RFC 9110 Section 15.5.2 (superseding RFC 7235). |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No data-plane feature, backend or commit verdict is touched. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "by one verdict that is the same at each" | agrees | No start, commit, reload or validate verdict on a data-plane mismatch changes. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides whether" | agrees | No firewall verifier or `ze:backend` annotation changes. |
@@ -104,12 +109,49 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "retries every BGP neighbour whose effective definition requires re-establishment" | agrees | No commit retry of BGP neighbours changes. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | No firewall YANG changes. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through" | agrees | No MPLS or system-RIB path changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "Each plugin registers its own implied entry in `plugin { mandatory { } }`." | agrees | No plugin mandatory registration or boot-failure policy changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-14 | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above." | agrees | Keeps existing plugin failure handling and apply ordering untouched. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-18 | "The two reactor commands that write to a peer's session under the reactor lock `r.mu`" | agrees | Any RIB or BGP fix found during AC-3 preserves releasing `r.mu` before peer writes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-09 | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | No built-in authorization profile definition or resolution changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-11 | "A BGP prefix-list entry may name an address group (`policy address-group`) in place of its one prefix." | agrees | No BGP prefix-list or address-group matching changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-22 | "Ze accepts by default a second BGP session whose neighbor presents a router-id that another neighbor of the same AS already uses" | agrees | No shared router-id acceptance or warning changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-23 | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused" | agrees | No startup rescue behavior or policy-route refusal handling changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "a service that fails a post-parse check (other than a policy route) is still left out alone" | agrees | MCP stays an additional service left out alone on post-parse/bind failure; no essential service or config-rescue path changes. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-27 | "By default a long-lived stale route is to be withheld from every BGP neighbor that did not advertise LLGR, internal neighbors included." | agrees | No LLGR stale-route export or `advertise-llgr-stale` handling changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops" | agrees | Preserves the pipe list parameter on every derived MCP tool while making its surrounding schema serialization byte-stable. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it." | agrees | Pipe execution semantics are untouched; only `tools/list` byte ordering, MCP readiness, and the seven `test/plugin` tests are repaired. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "reserve storage for its restart marker before it is needed" | agrees | No restart marker changes. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | No text or table rendering changes; MCP tool schemas are structured data and keep their shape. |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "are declared command-owned pipe operations" | agrees | Derived tools keep each command's declared pipe operations; sorting changes only their order in the bytes, never which ones a tool carries. |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "no `request interface` command" | agrees | No command is added; MCP derives tools only from registered commands. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "BGP peer `capabilities` and `statistics` views live on `show bgp` alone" | agrees | MCP derives tools from registered commands without restoring retired `show bgp` subcommands. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay" | agrees | No CLI or shell interface command changes. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree." | agrees | MCP tool derivation preserves each command's registered data tree and pipe parameters. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Generic row filtering and shaping follow a simpler Nushell-inspired set" | agrees | Pipe operations and filtering syntax are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Ze uses horizontal columns when they fit and switches to transposed layout" | agrees | Human table rendering and structured JSON payloads are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "Every operational answer uses lists of rows carrying identity fields" | agrees | Any LG or RIB fix found during AC-3 preserves row-list answers with identity fields. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "Carry both fields with distinct meanings on all five commands" | agrees | Preserves `name` and `address` distinction as amended by the 2026-12-14 row. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-17 | "the fourteen core keys at the top level and BGP's path attributes under `attributes`" | agrees | Any `show-rib-under-load` or `task-rib-routes` fix keeps the unified route payload shape. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "The plugin declares it where it registers its pipe filters." | agrees | Default pipe selectors remain plugin-declared. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "When the one word typed after a command names a view that command registers" | agrees | View-word rewrites in the dispatcher are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "A word left over after a command's declared grammar, and after the view-word or default-selector rewrite, is refused by the dispatcher" | agrees | Dispatcher leftover-word refusal is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "The type belongs to the command's key, so the same key name has a different type on another command" | agrees | Per-command pipe key types are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "The short forms `ipv4`, `ipv6` and `l2vpn` are accepted nowhere and named by no message" | agrees | No BGP family shorthand expansion is added. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-13 | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | No compatibility aliases for retired command spellings are added. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "A command may not register a view (a pipe operation or a pipe alias of that command) whose name is the name of one of that command's child commands" | agrees | Command/view registration clash checks are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-11 | "A configured object whose name is the word of a child command, below a command that selects that object" | agrees | Child-command name collision warnings are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "The one word typed after `show bgp rib` is an IP form and only an IP form" | agrees | `show bgp rib` IP-only selector grammar is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "always refused when the pipeline is built, with a problem, a why and the reordered line as its fix" | agrees | Pre/post pipe ordering checks are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "The BGP peers are their own subject, `show bgp peer`, singular as every command is" | agrees | `show bgp peer` subject structure is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "The field holding the configured peer name is `name`, not `peer`, on every peer-row answer" | agrees | Peer-row `name` field and `show bgp` data shape are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "the speaker header (the router id, the local AS, the table version, the RIB entries, and the peers configured, established and down) above a compact table" | agrees | `show bgp` summary layout and per-peer views are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "the session state name when the session is not established, in lower case" | agrees | `show bgp` summary state-cell format and `routes-received` count are untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-15 | "the row carries no `peer` field, neither beside `name` nor in its place" | agrees | `show bgp peer` history `name` field is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-17 | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected" | agrees | Any AC-3 producer fix keeps lowercase kebab-case operational JSON keys. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "On `show bgp peer`, the default key is `name`." | agrees | `show bgp peer` default selector key is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "matching one remote IPv4 or IPv6 address. A peer must match every limit on the line. The default key stays `name`." | agrees | `show bgp peer` `ip` filter key is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "selects peers in remote AS 65001." | agrees | `show bgp peer` `asn` filter key is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "On `show bgp peer`, `name` selects a configured name only. A remote address, list or address pattern belongs to `ip`." | agrees | `show bgp peer` `name` vs `ip` separation is untouched. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-21 | "A named commit holds announcements through its own action" | agrees | Named commit announcement path is untouched. |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "it keeps the line intact and places an inline" | agrees | This spec does not touch `\| implied` formatting. |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "Everything on the bus is a participant named by its configuration path." | agrees | Bus participant registrations are unchanged; MCP reads the registered command catalog as before. |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "list written on a participant replaces the destinations its messages have by registration" | agrees | Bus send-destination rules are untouched. |
@@ -120,6 +162,10 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default beside what the operator wrote" | agrees | Bus display commands are untouched. |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-24 | "Keep allowing plaintext gNMI on loopback" | agrees | No gNMI or MCP listener exposure rule changes. |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-04 | "Route distribution that is not normal BGP distribution is controlled on the bus only" | agrees | No RIB bus setting changes; an LG or BMP fix found by reproduction keeps reading the RIB through the dispatcher. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-22 | "REST, gRPC and gNMI give no access to a caller that did not log in, on loopback too, as MCP does not." | agrees | REST, gRPC, gNMI, and MCP authentication requirements remain untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-08 | "An origin NLRI that carries an explicit `path-information` (Path Identifier 0 included) goes to a destination peer on the direct rail" | agrees | Direct-rail ADD-PATH origin routing is untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-08 | "The dissemination role graph is compiled once per input generation" | agrees | Dissemination role-graph caching is untouched. |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-12-14 | "An API config session (REST, gRPC, gNMI) commits its recorded changes (delta against its starting configuration), never its whole candidate snapshot." | agrees | API config session delta-commit behavior is untouched. |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "installs it on the running listener at that reload" | agrees | The managed listener and its certificate handling are untouched. |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "An authorized operator can commit the first or a later version of a declared device" | agrees | No fleet configuration editing changes. |
 | `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "refuse to start Looking Glass unless auth-mode" | agrees | A looking-glass fix found by reproduction keeps the mandatory `auth-mode`. |
@@ -133,10 +179,56 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "store the hash of the yang we pre-compiled" | agrees | `buildParamMeta` reads the resolved schema it is given; no compiled schema or cache check changes. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build." | agrees | No generated YANG file is added to Git. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor follow shell key conventions" | agrees | No CLI key handling changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration." | agrees | No YANG module feature ownership or augment structure changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | No BGP BFD augment leaves change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Standardize all BFD clients on the BGP form" | agrees | No BFD client config grammar changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "A session editor (SSH, attached console) offers adoption when it opens" | agrees | No config session adoption prompt changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "The adoption offer is by identity (account and origin). It does not check whether the earlier session's connection is still open" | agrees | No session adoption identity rules change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "Adopting requires the `config set` permission, the one typing the same changes needs" | agrees | No session adoption permission rules change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "Only the sessions of the same user and the same origin are offered for adoption or can be adopted." | agrees | No session adoption origin scope changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-09 | "The config editor's session verbs are verb first" | agrees | No config editor session verb changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "The allow and deny source lists of a service are checked by the service itself, on the connection or datagram it receives." | agrees | MCP and LG socket-level `allow-from`/`deny-from` checks stay untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists, and the firewall enforces them" | agrees | No WireGuard or firewall source-list changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "Every config leaf where an operator writes addresses or prefixes to match" | agrees | No `policy address-group` reference type changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | No empty address-group commit validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "may stand alone in any address list and means nobody" | agrees | No `none` address-list sentinel changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "A deny, drop or reject rule whose own address list is the literal" | agrees | No literal `none` blocking rule validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "is superseded where it refuses a blocking rule naming a group that holds" | agrees | No `none`-group blocking rule validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Every named definition a config references by `@name` lives under `policy`, and the firewall keeps none of its own" | agrees | No policy group registry or firewall set schema changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group names each source of its members by the form of its entries" | agrees | No `cidr`/`dns` address-group leaf naming changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A list may name a defined empty group alongside other members." | agrees | No mixed empty-group reference validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Keep `address-group` with `cidr`, `port-group` with `port`" | agrees | No policy group sub-leaf naming changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups." | agrees | No family-compatibility group checks change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | MCP and LG `allow-from`/`deny-from` prefix precedence stays untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Equal-length matches on both service lists deny access." | agrees | Service ACL tie-break deny behavior stays untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | Confirmed-commit lockout protection is untouched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | No `policy` root startup pruning behavior changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Investigate chained set lookups and XFRM marks before setting any expansion limit" | agrees | No IPsec bypass/discard expansion changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group has at most one membership source among" | agrees | No address-group source exclusivity rules change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group `url` accepts HTTP and HTTPS without a scheme warning." | agrees | No `url` address-group transport checks change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Use the group-level `invert yes` modifier for the complement of membership." | agrees | No `invert yes` address-group modifier changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Refuse inversion on an empty placeholder or explicit `none`." | agrees | No `invert yes` empty/none refusal changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-14 | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit: refuse `invert yes` on `dynamic` address groups at commit" | agrees | No `dynamic` group inversion refusal changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-18 | "Correlated `(source, destination)` 2-tuples stay separate from unary `address-group`" | agrees | No address-pair-group schema changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-18 | "Follow Linux `nf_tables` limits matching `dynamic`: single-table scoped" | agrees | No `external` address-group rules change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-20 | "firewall rules match unary `policy address-group` definitions via separate `source-address` and `destination-address` terms." | agrees | No unary `policy address-group` firewall matching changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-21 | "When the same YANG structure or type is needed in two places, factor it into a reusable grouping or typedef" | agrees | No new duplicated YANG structures are introduced. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-21 | "Use `tcp-mss` for the fixed MSS in firewall and policy routing rules" | agrees | No `tcp-mss` or `key-chain` leaf names change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Every service that contacts a configured server states the source address of its packets" | agrees | No outbound `source-address` validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "The source address of the row above is set on each server, not once for the service" | agrees | No per-server `source-address` placement changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Ze has no built-in server. It contacts no outside service, a DNS or whois server for example" | agrees | No built-in external server default is added. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | No IPsec `local-address` validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Completion lists the well-known public DNS servers (Google, Cloudflare and others) and the known whois servers" | agrees | No DNS/whois completion entries change. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "also accepts `listener` to send from the listener's binding address without duplicating it" | agrees | No `environment mcp` `source-address listener` or `source-listener` validation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "The 2026-12-12 `policy` root protection row above stands with the earlier-configuration start path" | agrees | No `policy` startup rescue fallback changes. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only." | agrees | No config printer changes. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | No grouped-list printing changes. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "is not shown in the view under that context's path" | agrees | No editor validation hint changes. |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares its key with another entry of the same list." | agrees | No config parser or editor keying changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-08 | "`ze config edit -f` refuses a config name the folder's store holds as a stored config" | agrees | No `ze config edit -f` store-name refusal changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-18 | "`connection md5` of a BGP peer, a group and a dynamic group holds `password` alone." | agrees | No BGP `connection md5` schema or validation changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-23 | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused" | agrees | No BGP dynamic-group range overlap checks change. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-25 | "A duplicate watchdog route, or a watchdog route of an address family Ze does not know" | agrees | No BGP watchdog route startup/commit validation changes. |
 | `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Configuration restore uses the active saved filter records in an existing backup." | agrees | No configuration restore changes. |
 | `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "During a live configuration restore, stage the selected configuration with its filter inputs." | agrees | No live restore staging changes. |
 | `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Keep the BGP graceful-restart marker beside the database" | agrees | No graceful-restart marker storage changes. |
@@ -154,6 +246,36 @@ Verified at HEAD on 2026-12-07.
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "Leave unstarted devices on their prior version" | agrees | No staged rollout changes. |
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "The post-release device page offers the same authorized alarm rows" | agrees | No fleet device page changes. |
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-12-07 | "Do not build the fleet interface in ze by default" | agrees | No build tag or fleet UI linkage changes. |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order." | agrees | MCP startup readiness only gates MCP's own listener/lister wiring and never alters interface, SSH, or routing startup order. |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | Routing protocol startup order by configured `rib distance` is untouched. |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start configured SSH without waiting for VPP firewall programming." | agrees | SSH startup and VPP firewall independence are untouched. |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Stagger eligible routing protocol starts by one second, starting the first immediately." | agrees | Routing protocol startup stagger is untouched. |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits." | agrees | Configuration apply ordering on boot, recovery, and live commits is untouched. |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20) when any eBGP peer is configured" | agrees | BGP apply-sequence distance ordering is untouched. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-08 | "The token-position rule for operational commands stays unchanged." | agrees | MCP tool derivation reads existing registered commands without changing operational token positions or `show bgp` paths. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | No BGP EPE or link-state configuration path changes. |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | decision of 2026-12-22 | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handles it, with nothing to configure." | agrees | No RADIUS/TACACS+ server health tracking or login fallback changes. |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-19 | "`ze_exabgp` is a dependent gate of `ze_bgp`: the ExaBGP plugin and its `ze exabgp` dispatch root are linked only when both tags are set" | agrees | No `ze_exabgp`/`ze_bgp` build-tag dependency or manifest entry changes. |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-21 | "Every shipped optional feature is default-on and compile-out-able: it lives in `feature-gates.txt` under its own `ze_<feature>` build tag" | agrees | `ze_mcp` and all other gated features keep their `feature-gates.txt` compile-out tags. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Every registered environment setting automatically exposes a matching GNU `--<kebab>` command-line option derived from its name rather than wiring flags one by one." | agrees | No environment variable or `--mcp` flag precedence changes. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Configuration settings remain in their own configuration blocks rather than being placed under `environment { ... }` solely to expose an environment variable" | agrees | No configuration setting is moved into or out of `environment { ... }`. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "The precedence order in the first 2026-12-24 row above is superseded: precedence is strictly (1) command-line option, (2) environment variable, (3) configuration" | agrees | `CLI > env > config` precedence and overlap logging are untouched. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "An environment-only bootstrap variable (with its automatic matching command-line option under `CLI > env` precedence, beside existing `ze.config.dir`) selects which configuration file Ze uses by default." | agrees | No bootstrap config-file environment variable or CLI flag changes. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Syslog accepts hostnames as well as addresses (resolving them through Ze's own DNS client once available, never via `/etc/resolv.conf`)." | agrees | No syslog buffering or hostname resolution changes. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "Logging configuration lives under `system { log { ... } }` (outside `environment { ... }`), organized by output type" | agrees | No `system { log }` configuration or subsystem naming changes. |
+| `docs/architecture/config/environment.md` | Design decisions | decision of 2026-12-24 | "`system { log { syslog { ... } } }` supports multiple syslog hosts (each with its own address or hostname and `source-address`)" | agrees | No multi-host syslog or ExaBGP log compatibility changes. |
+| `docs/architecture/resolve.md` | Design decisions | decision of 2026-12-14 | "Ze itself never reads or uses `resolv.conf` at runtime on any platform: the daemon obtains DNS servers from configured `name-server` entries" | agrees | No DNS resolver source or `resolv.conf` behavior changes. |
+| `docs/architecture/resolve.md` | Design decisions | decision of 2026-12-24 | "Ze CLI commands obtain their DNS servers from the local Ze configuration rather than from the host's DNS" | agrees | No CLI DNS resolution changes. |
+| `docs/architecture/resolve.md` | Design decisions | decision of 2026-12-24 | "Local CLI DNS configuration lives in the standard `ze.conf` (using `system { name-server ...; }`), not in a separate client-only file" | agrees | No CLI `ze.conf` DNS configuration layout changes. |
+| `docs/architecture/cli/command-completion.md` | Design decisions | decision of 2026-12-10 | "Tab in the value position offers the values that type accepts, enumerated from the registry its check reads and filtered by the typed prefix" | agrees | Command completion and `\| limit` key value enumeration are untouched. |
+| `docs/architecture/address-group-owner.md` | Design decisions | decision of 2026-12-11 | "Replace `firewall domain-group` with an address group: a list fed by DNS names becomes a member source of `policy address-group`" | agrees | No `policy address-group` or DNS member source changes. |
+| `docs/architecture/address-group-owner.md` | Design decisions | decision of 2026-12-14 | "Move the bounded change log for sourced address groups from `<config-dir>/firewall-domain-group.dns.jsonl` into managed `statestore`" | agrees | No address-group change log persistence changes. |
+| `docs/architecture/config/system-update.md` | Design decisions | decision of 2026-12-09 | "A Ze release is named YY.WW.DR: the two-digit ISO 8601 week-numbering year, the two-digit ISO week, the ISO weekday D" | agrees | No release version naming changes. |
+| `docs/architecture/config/system-update.md` | Design decisions | decision of 2026-12-17 | "R in YY.WW.DR is the build's number within its UTC day, and the day's nightlies (named nightly-YY.WW.DR) and releases share these digits." | agrees | No build numbering changes. |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | decision of 2026-12-22 | "An enabled image server names the interfaces it listens on, one or several, and Ze refuses the configuration when it names none." | agrees | No image server interface binding changes. |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | decision of 2026-12-27 | "Every `policy route` rule must declare an explicit disposition (`accept`, `drop`, or `continue`), separating rule termination (`accept`, `continue`) from optional routing targets (`table`, `next-hop`)" | agrees | No policy-route disposition or firewall action generation changes. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | `collectPaths` sorts child-name traversal in YANG command metadata only; external plugin query-mode validation is untouched. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`, `bgp-gr`, `bgp-role`, `bgp-rs`, `bgp-rr`, BGP filters and capability plugins, `ospf`, `isis`) runs as one VRF-aware process serving all network instances (Option B2)" | agrees | `collectPaths` sorts child-name traversal in YANG command metadata only; single-process VRF routing plugins are untouched. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -179,13 +301,13 @@ Verified at HEAD on 2026-12-07.
 
 ### Changed-Wire Census
 
-**Search evidence:** Searched `internal/component/mcp/`, `cmd/ze/hub/`, `internal/test/cli/`, and `test/plugin/mcp-*.ci` (excluding `*_test.go`) for `methodToolsList|allTools|buildParamMeta|groupCommands|addYANGParams|wait-tool|tools/list`. Positive controls re-confirmed at HEAD on 2026-12-07: `internal/component/mcp/streamable_tools.go` `allTools` (L233) behind `methodToolsList`, `internal/component/mcp/tools.go` `groupCommands` (L172) and `addYANGParams` (L533), `cmd/ze/hub/command_meta.go` `buildParamMeta` (L309), `internal/test/cli/cmd_mcp.go` and `internal/test/cli/cmd_mcp_calls.go` (`wait-tool`, `toolsList`, `toolsOrderStable`), and `test/plugin/mcp-header-mismatch-rejected.ci` (L28) / `test/plugin/mcp-tools-list-deterministic-order.ci`.
+**Search evidence:** Searched `internal/component/mcp/`, `cmd/ze/hub/`, `internal/test/cli/`, and `test/plugin/mcp-*.ci` (excluding `*_test.go`) for `methodToolsList|allTools|buildParamMeta|groupCommands|addYANGParams|wait-tool|tools/list`. Positive controls re-confirmed at HEAD on 2026-12-27: `internal/component/mcp/streamable_tools.go` `allTools` (L233) behind `methodToolsList`, `internal/component/mcp/tools.go` `groupCommands` (L172) and `addYANGParams` (L533), `cmd/ze/hub/command_meta.go` `buildParamMeta` (L299), `internal/test/cli/cmd_mcp.go` and `internal/test/cli/cmd_mcp_calls.go` (`wait-tool`, `toolsList`, `toolsOrderStable`), and `test/plugin/mcp-header-mismatch-rejected.ci` (L28) / `test/plugin/mcp-tools-list-deterministic-order.ci`.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
 | `mcp:tools/list` | writer | `internal/component/mcp/streamable_tools.go` `allTools`; `internal/component/mcp/tools.go` `groupCommands`, `buildToolDef`, `addYANGParams`; `cmd/ze/hub/command_meta.go` `buildParamMeta` | `streamable_tools.go` dispatches `methodToolsList` via `allTools` -> `groupCommands` -> `addYANGParams`, fed by `buildParamMeta` | Change: canonically sort every map-derived slice (`required`, `byOne`/`byTwo` traversal, parameter lists) and eliminate startup readiness races so `tools/list` emits byte-identical JSON across consecutive calls |
 | `mcp:tools/list` | reader | `internal/test/cli/cmd_mcp.go` + `internal/test/cli/cmd_mcp_calls.go` (`wait-tool`, `toolsList`, `toolsOrderStable`); `test/plugin/mcp-tools-list-deterministic-order.ci`; `test/plugin/mcp-header-mismatch-rejected.ci` | The test client sends `methodToolsList` and asserts raw byte stability and tool presence for the `.ci` scripts | Change / preserve: update `mcp-header-mismatch-rejected.ci` to wait on the daemon readiness signal while preserving raw byte-stability and `-32020` mismatch assertions unchanged |
-| `mcp:tools/list` | reader | External MCP `2026-07-28` Streamable HTTP clients (outside repository) | `ai/doors/api-surfaces.md` and `docs/architecture/mcp/overview.md` define the external `2026-07-28` Streamable HTTP client contract | Preserve: wire schema and JSON-RPC envelope stay unchanged; response bytes become deterministically ordered as MCP `2026-07-28` recommends |
+| `mcp:tools/list` | reader | External MCP `2026-07-28` Streamable HTTP clients (outside repository) | `internal/component/mcp/README.md` and `docs/architecture/mcp/overview.md` define the external `2026-07-28` Streamable HTTP client contract | Preserve: wire schema and JSON-RPC envelope stay unchanged; response bytes become deterministically ordered as MCP `2026-07-28` recommends |
 
 ### Architectural Verification
 - [ ] `tools/list` produces byte-identical JSON across 100 consecutive calls under randomized Go map iteration
@@ -226,6 +348,7 @@ Verified at HEAD on 2026-12-07.
 | Test | File | AC |
 |------|------|----|
 | `TestToolsListByteIdenticalAcrossMapOrders` | `internal/component/mcp/tools_determinism_test.go` | AC-1 |
+| `TestBuildParamMetaDeterministic` | `cmd/ze/hub/command_meta_test.go` | AC-1 |
 | `TestStreamableToolsListServesExecuteOnFirstCall` | `internal/component/mcp/streamable_test.go` | AC-2 |
 
 ### Functional Tests
@@ -237,7 +360,8 @@ Verified at HEAD on 2026-12-07.
 | `test/plugin/lg-graph-lab.ci`, `task-no-extension.ci`, `task-rib-routes.ci`, `show-rib-under-load.ci`, `bmp-lg-disconnect.ci`, `bmp-lg-ingest.ci`, `bmp-lg-bestpath-isolation.ci` | AC-3 |
 
 ## Subsystems changed
-- `internal/component/mcp` - canonical ordering of every map-derived collection in `groupCommands`, `buildToolDef` and `addYANGParams` (the `required` array and the parameter lists); `Streamable.allTools` serves `ze_execute` on the first `tools/list` the listener accepts; and any MCP-task producer defect that reproducing `task-no-extension.ci` or `task-rib-routes.ci` exposes.
+- `internal/component/config/yang` - canonical child-name iteration order in `collectPaths` so `WireMethodToPaths` alias slices stay deterministic across runs.
+- `internal/component/mcp` - canonical ordering of every map-derived collection in `groupCommands`, `sortActions`, `buildToolDef` and `addYANGParams` (the `required` array and the parameter lists); `Streamable.allTools` serves `ze_execute` on the first `tools/list` the listener accepts; and any MCP-task producer defect that reproducing `task-no-extension.ci` or `task-rib-routes.ci` exposes.
 - `cmd/ze/hub` - `buildParamMeta` builds its result in canonical order instead of `wireToPaths` and `pathToWire` map order; `startMCPServer` makes the MCP service ready (command lister wired) before it reports the listener, and emits the readiness signal AC-2 names.
 - `internal/component/lg` - only a looking-glass producer defect that reproducing `lg-graph-lab.ci`, `show-rib-under-load.ci` or the three `bmp-lg-*.ci` tests exposes, keeping the birdwatcher envelope and keys of `docs/architecture/api/birdwatcher-compat.md`.
 
@@ -249,7 +373,17 @@ The `.ci` tests named in the TDD Test Plan, and a change to the MCP `.ci` runner
 - [ ] All seven `test/plugin/*.ci` tests green under `./le test functional plugin`
 
 ### Documentation Update Checklist (BLOCKING)
-- [ ] `docs/architecture/mcp/overview.md` - confirm deterministic `tools/list` ordering and readiness behavior are accurately described
+- [x] `docs/architecture/mcp/overview.md` - confirm deterministic `tools/list` ordering and readiness behavior are accurately described (updated Mount Point and Auto-Generated Tools sections)
+
+### Public Pages (BLOCKING when an operator sees the change)
+
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/mcp-integration.md`, `features/looking-glass.md` | None if AC-1..AC-3 change no operator-visible behavior; update if any AC-3 fix changes looking-glass or MCP output | Phase 2-3 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/mcp/overview.md`, `docs/guide/mcp/tasks.md`, `docs/guide/looking-glass.md`, `docs/features/mcp-integration.md`, `docs/features/looking-glass.md` | Verify no example or readiness description disagrees after AC-1..AC-3 fixes | Phase 2-3 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -l "mcp\|looking-glass" website/` (only general labs/use-cases, not `tools/list` ordering or startup readiness) | None | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `docs/comparison.md`, `website/compare/nos.md`, `website/compare/nos/management.md`, `website/compare/nos/services.md` | Unaffected unless an AC-3 fix alters looking-glass or MCP tool behavior | Phase 3 |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | Follows `docs/guide/mcp/overview.md`, `docs/guide/looking-glass.md`, `docs/features/` | Syncs from `docs/` via wiki sync | wiki sync |
 
 ## Design presentation
 
@@ -263,7 +397,7 @@ The `.ci` tests named in the TDD Test Plan, and a change to the MCP `.ci` runner
 
 ### Alternatives set aside
 - **Extending the `wait-tool` timeout in `mcp-header-mismatch-rejected.ci` without fixing the readiness race:** Rejected under `ai/rules/testing.md` (assert on state/readiness rather than arbitrary time).
-- **Moving LG `.ci` tests to `test/web/`:** Rejected per `ai/doors/api-surfaces.md` (`test/plugin/*.ci` owns LG HTTP tests driving real `bgp-rib`).
+- **Moving LG `.ci` tests to `test/web/`:** Rejected per `internal/component/lg/README.md` (`test/plugin/*.ci` owns LG HTTP tests driving real `bgp-rib`).
 
 ### Documents departed from
 None.
@@ -276,6 +410,35 @@ none
 2. Write unit tests `TestToolsListByteIdenticalAcrossMapOrders` and `TestStreamableToolsListServesExecuteOnFirstCall`, then fix canonical ordering in `groupCommands`, `buildToolDef`, `addYANGParams` and `buildParamMeta`, and startup readiness in `startMCPServer` + `mcp-header-mismatch-rejected.ci`.
 3. Fix each reproduced producer defect behind any still-red test among the seven `test/plugin/*.ci` tests.
 4. Verify all unit tests and all nine `.ci` tests pass cleanly and mark the four owned journal rows `fixed:` in `plan/journal/`.
+
+## Critical Review Checklist
+
+| Done | Check | What to verify for this spec |
+|------|-------|------------------------------|
+| [ ] | Completeness (AC-1..AC-3) | Every AC-1..AC-3 requirement has a producer fix at `file:line` or a recorded green run at HEAD |
+| [ ] | Byte determinism (`tools/list`) | Every map-derived slice in `buildParamMeta`, `groupCommands`, `addYANGParams`, and `buildToolDef` is canonically sorted; `TestToolsListByteIdenticalAcrossMapOrders` tests randomized map/input order across 100 calls |
+| [ ] | Startup readiness (`startMCPServer`) | Command lister and `Streamable` are wired before binding/announcing MCP readiness; `ze start` never exits or blocks essential services if MCP fails to bind or load TLS |
+| [ ] | Test integrity (AC-2, AC-3) | No `.ci` assertion was weakened or deleted; any fixture expectation update has a recorded `ze-test-judge` approval |
+| [ ] | Looking-glass contract (`birdwatcher-compat.md`) | Any AC-3 looking-glass fix preserves `/api/looking-glass/` `snake_case` keys, JSend envelopes, and `test/plugin/` placement |
+
+## Deliverables Checklist
+
+| Done | Deliverable | Verification method |
+|------|-------------|---------------------|
+| [ ] | Canonical MCP metadata & tool schema ordering | `go test -race -run TestToolsListByteIdenticalAcrossMapOrders ./internal/component/mcp/...` |
+| [ ] | Deterministic MCP `tools/list` functional proof | `./le test mcp-tools-list-deterministic-order` (3/3 consecutive passes) |
+| [ ] | Deterministic MCP startup readiness & header check | `go test -race -run TestStreamableToolsListServesExecuteOnFirstCall ./internal/component/mcp/...` and `./le test mcp-header-mismatch-rejected` (3/3 passes) |
+| [ ] | Seven `test/plugin/*.ci` LG/BMP/RIB tests green | `./le test functional plugin` covering all seven named `.ci` files |
+| [ ] | Journal bookkeeping | Four owned rows in `plan/journal/` marked `fixed:` before closure |
+
+## Security Review Checklist
+
+| Done | Check | What to look for |
+|------|-------|------------------|
+| [ ] | Header validation fail-closed (`-32020`) | `Mcp-Method`, `Mcp-Name`, and `MCP-Protocol-Version` mismatches still reject with HTTP 400 / JSON-RPC `-32020` before dispatch and never reflect unvalidated header values |
+| [ ] | Mandatory MCP & LG authentication | MCP `tools/list` readiness and any AC-3 LG fixes keep auth required (`auth-mode none` stays absent on MCP; LG keeps configured `auth-mode` and RBAC dispatch) |
+| [ ] | Error and schema integrity | `Streamable.allTools` still returns an error (never a partial tool list missing `ze_execute` or generated tools) when command metadata or schema encoding fails |
+| [ ] | Non-fatal service isolation | MCP startup failure continues returning `nil` handle with warning without exposing half-bound listeners or blocking `ze start` |
 
 ## Owned journal rows
 
