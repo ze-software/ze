@@ -192,7 +192,7 @@ func (table *vppStubTunnelTable) mutateGRE(
 	table.mu.Unlock()
 
 	reply.SwIfIndex = swIdx
-	fields := map[string]any{vppStubFieldIsAdd: true, "instance": instance, vppStubFieldSwIfIndex: swIdx}
+	fields := map[string]any{vppStubFieldIsAdd: true, "instance": instance, vppStubFieldSwIfIndex: swIdx, "outer_table_id": tun.OuterTableID}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, 0, err
 }
@@ -290,7 +290,7 @@ func (table *vppStubTunnelTable) mutateVXLAN(
 	table.mu.Unlock()
 
 	reply.SwIfIndex = swIdx
-	fields := map[string]any{vppStubFieldIsAdd: true, vppStubFieldVNI: request.Vni, "instance": instance, vppStubFieldSwIfIndex: swIdx}
+	fields := map[string]any{vppStubFieldIsAdd: true, vppStubFieldVNI: request.Vni, "instance": instance, vppStubFieldSwIfIndex: swIdx, "encap_vrf_id": request.EncapVrfID}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, 0, err
 }
@@ -481,6 +481,7 @@ func (table *vppStubTunnelTable) addWireguardPeer(body []byte) (map[string]any, 
 		vppStubFieldPeerIndex:    reply.PeerIndex,
 		"n_allowed_ips":          nAllowed,
 		vppStubFieldHasPublicKey: hasNonZeroBytes(request.Peer.PublicKey),
+		vppStubFieldTableID:      request.Peer.TableID,
 	}
 	encoded, err := reply.Marshal(nil)
 	return fields, encoded, 0, err

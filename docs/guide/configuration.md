@@ -3677,8 +3677,11 @@ and reload. Confirm that `service0` is absent from `ze show interface`.
 
 A `cross-connect` is a cable inside the router: a packet that enters one port leaves the
 other. Each port is an interface with its own units. Put one port in each of two network
-instances, and the two instances have a link between them. This needs Linux and the
-`kernel` backend.
+instances, and the two instances have a link between them. It works on Linux with the
+`kernel` backend (`veth` pair) and on `vpp` (`ze_vpp`, post-release, as an untagged `pipe`
+pair via `pipe_create`/`pipe_delete`); on `vpp`, `vlan-id` units on cross-connect ports,
+bridges naming cross-connect ports, and BGP/host listeners over cross-connect ports are
+refused at verification.
 
 ```ze
 interface {
@@ -3724,12 +3727,16 @@ ports can be in the same one.
 - `mtu` belongs to the pair and applies to both ports.
 - A cross-connect has exactly two ports. When you give one of them another name, Ze deletes
   the pair and makes a new one, so both ports are down for a moment.
-- Ze takes over a veth pair that already has both names. When some other device has the name
+- On `backend kernel`, Ze takes over a veth pair that already has both names; on `backend vpp`,
+  Ze adopts an existing `pipe` pair via `pipe_dump`. When some other device has the name
   of a port, Ze refuses the commit and prints the command that removes the device.
 - If you change the name of a port in the file while Ze is stopped, the old pair is still
   there at the next start. Ze leaves it alone and reports the same command.
 <!-- source: internal/component/iface/register_kind_cross_connect.go -- parseCrossConnect -->
 <!-- source: internal/component/iface/cross_connect_apply.go -- applyCrossConnects, refuseHeldPorts -->
+<!-- source: internal/component/iface/cross_connect_vpp.go -- verifyCrossConnectVPP -->
+<!-- source: internal/component/bgp/config/vpp_cross_connect.go -- validateBGPVPPCrossConnect -->
+<!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked, dumpPipes -->
 <!-- test: internal/component/iface/cross_connect_apply_test.go TestCrossConnectJoinsInstances, TestCrossConnectPortsAreMadeAgain, TestVerifyRefusesHalfACrossConnect, TestStartRefusesHalfAPair -->
 
 ### Logical Name and the `os-name` Selector
@@ -4107,11 +4114,12 @@ For `traffic/control` today the gate enforces only the "no backend configured"
 case (non-Linux startup, or an explicit empty `backend` leaf). It has no
 per-feature annotations for kernel-specific qdiscs and filter types yet.
 
-Example: the `bridge` and `veth` nodes are annotated `ze:backend "kernel"`.
-Selecting `backend vpp` while using either produces a diagnostic naming the YANG
+Example: the `bridge` and `veth` nodes (and `wireguard` `fwmark`) are annotated `ze:backend "kernel"`.
+Selecting `backend vpp` while using them produces a diagnostic naming the YANG
 path, the active backend, and the list of backends that DO implement the
-feature. The `wireguard` and `mirror` nodes, and the `gre`, `gretap`, `ipip` and
-`vxlan` tunnel encapsulations, are accepted on both backends:
+feature. The `wireguard`, `cross-connect`, and `mirror` nodes, and the `gre`,
+`gretap`, `ipip`, and `vxlan` tunnel encapsulations, are accepted on both backends
+(`cross-connect` enforces untagged 2-instance limits on VPP):
 
 ```
 /interface/bridge: feature not supported by backend "vpp" (supported: kernel)
@@ -4754,7 +4762,7 @@ for the send loop, the counters, and the RFC references.
 ## Network instances
 
 A network instance, also called a VRF, is a set of interfaces with a routing table of its
-own. It needs Linux with VRF support and the `kernel` backend:
+own. It runs on Linux with the `kernel` backend, and on `vpp` (`ze_vpp`, post-release):
 
 ```ze
 interface {
@@ -5717,11 +5725,15 @@ environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", wh
 To correct it, enter `set environment ssh server oob network-instance mgmt`.
 
 Two more rules apply to an entry in a named instance. It cannot listen on a loopback address,
-because a named instance has none, and it cannot exist with `interface backend vpp`.
+because a named instance has none. On `interface backend vpp`, a named-instance listener is
+accepted only when `vpp lcp enabled` is `true`, `vpp lcp netns` is empty (host namespace),
+`fib kernel` is configured, and the named instance owns at least one enabled LCP-shadowed
+interface (`ethernet`, `dummy`, `tunnel`, `wireguard`, or `bond`) rather than only non-LCP
+`cross-connect` ports; otherwise Ze refuses the listener with the exact `set` or `delete` fix.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener, leaf network-instance -->
 <!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, ListenerEntries -->
 <!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->
-<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge.refuse -->
+<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge.refuse, refuseVPPListener, refuseNonLCPAddressListener -->
 
 #### A Listener Entry That Ze Refuses
 

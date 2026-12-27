@@ -74,15 +74,13 @@ accumulate. A VLAN is the exception: it stays, down, until the next creation.
 
 ## A device made for a network instance never is up outside it
 
-`iface.InstanceBackend` is an optional capability beside `Backend`: the VRF devices, their
-members, the routing rules and the routes of a table. A caller asks for it by type
-assertion. The kernel backend on Linux has it. VPP and the other systems do not, and hold
-the default instance only. `placeInterfaces` calls it (next section), and the config apply
-calls that one.
+`iface.InstanceBackend` is an optional capability beside `Backend` for the Linux kernel backend: the VRF devices, their members, the routing rules and the routes of a table. Beside it, `iface.TableInstanceBackend` provides VPP's FIB-table instance lifecycle (`SetMainTableID`, `EnsureInstanceTable`, `DeleteInstanceTable`, `ListInstanceTables`, `ListInterfaceTableBindings`, `SetInterfaceTable`, and `TableCreatorIn`). A caller asks for either capability by type assertion: `placeInterfaces` calls `placeTableInstances` on `TableInstanceBackend` for VPP (creating IPv4+IPv6 tables `1000..1999` via `ip_table_add_del`, removing existing addresses before `sw_interface_set_table` on live rebinds and restoring them during Phase 3, updating WireGuard peer route tables, and deleting retired tables only after detaching interfaces), and calls the Linux `InstanceBackend` path on `kernel` (and for conditional LCP VRF mirroring in `hostSidePass` when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, `fib kernel`, and an LCP-shadowed interface hold).
 
-`InstanceBackend.CreatorIn` answers a `DeviceCreator`, which has the `Create` methods of
-`Backend`. It asks its caller for the instance of each new device by kernel name, each end
-of a veth pair by itself. Every kind goes the same way: the kernel makes the device down,
+On `kernel`, `InstanceBackend.CreatorIn` answers a `DeviceCreator`, which has the `Create` methods of
+`Backend`. On `vpp`, `TableInstanceBackend.TableCreatorIn` answers a `DeviceCreator` (`vppTableCreator`)
+that binds each newly created VPP interface (`dummy`, `vlan`, `tunnel`, `wireguard`, `bond`, and
+`pipe` cross-connect ends) via `sw_interface_set_table` for both AFs before addresses are added. It asks its caller for the instance of each new device by kernel name, each end
+of a veth or pipe pair by itself. On `kernel`, every kind goes the same way: the kernel makes the device down,
 it joins, and only then is it set up. A device that is down takes no packet and has no
 address, so none gets the routes of the default instance first. With no instance the calls
 to the kernel are those of `Backend`.
@@ -117,7 +115,11 @@ says that the second port comes and goes with the first, as it does for the peer
 
 `applyCrossConnects` runs before any other interface is made. It deletes the pairs that the
 config does not have any more, then makes the new ones through the `DeviceCreator`, which
-puts each port in its instance before the port is up.
+puts each port in its instance before the port is up. On `backend vpp`, `vppBackendImpl.CreateVeth`
+creates untagged `pipe` pairs (`pipe_create`, `pipe_dump`) and `deletePipeLocked` removes both ends
+atomically via `pipe_delete`, while `verifyCrossConnectVPP` refuses `vlan-id` units on
+`cross-connect` ports and `bridge` entries referencing `cross-connect` ports (`validateBGPVPPCrossConnect`
+and `refuseNonLCPAddressListener` refuse BGP and host listeners across VPP `cross-connect` ports).
 
 The kernel cannot give a veth another peer. So a pair with one new port name is another
 pair, and the port that kept its name is another device too. `remadeDevices` names such
@@ -385,13 +387,20 @@ The `network` root reaches this component as a read root. A commit with no `inte
 section is still one for it when it brings a named instance or takes the last one away.
 `ze config validate` with no daemon judges such a config too, with the default backend.
 
-A config with a named instance is refused on the `vpp` backend. A commit that has a named
-instance and also changes the backend is refused as well: `place-interfaces` runs before the
+A config with a named instance is accepted on both `kernel` and `vpp` backends (`placeTableInstances`
+on VPP, `instancePlacer` on Linux). A commit that has a named
+instance and also changes the backend (`kernel` <-> `vpp`) is refused: `place-interfaces` runs before the
 new backend is loaded. The operator changes the backend first, in a commit of its own. This
 second check needs the running config, so `ze config validate` does not make it. A
 [config that comes back](../config/apply-ordering.md#a-config-that-comes-back) is not refused:
 its plan has no `place-interfaces`, and `configure-interfaces` makes the instances once it
 loaded the backend.
+
+On VPP, when `vpp.lcp.enabled` is true, `vpp.lcp.netns` is empty, and `fib kernel` is enabled,
+`hostSidePass` (`reconcileMirroredVRFs` and `enslaveMirroredHostSide`) mirrors each named instance
+that holds LCP-shadowed interfaces onto a Linux `netlink.Vrf` device and enslaves each TAP/TUN
+shadow into its instance's Linux VRF right after pair creation and before address sync (`FinishHostSides`).
+Without those prerequisites, VPP runs with zero host Linux VRF, `ip rule`, or `l3mdev` sysctl mutations.
 
 A plain commit from a remote session is refused when it newly puts the interface of that
 session in a named instance: see the commit lockout guard in
@@ -433,8 +442,10 @@ and at each commit. A commit with no `network` section is judged with the runnin
 
 `ListKernelRoutes`, `RouteLookup` and `AddressIsLocal` take a `networkinstance.Ref`, whose
 zero value is the default instance. `Registry.Ref` gives one for a name and refuses an
-unknown name. A backend that cannot read a named instance refuses it, as VPP does: an
-empty answer would say that the instance has no route.
+unknown name. On `vpp`, `resolveInstanceTables` (`fib_instance.go`) maps `default` (`254`) to
+`MainTableID()` (`fib vpp table-id`, `0` by default) and named instances (`1000..1999`) to
+their matching VPP FIB table, verifying table existence via `ip_table_dump` and refusing with an
+`opererr` when VPP does not hold the table.
 
 | Read | Default instance | Named instance, kernel backend |
 |---|---|---|
@@ -449,7 +460,11 @@ registry. `kernelInstance` builds one from the VRF devices that have Ze's mark.
 <!-- source: internal/core/networkinstance/ref.go -- Ref, Registry.Ref, Registry.NamedRefs -->
 <!-- source: internal/component/iface/dispatch.go -- ListKernelRoutes, RouteLookup, AddressIsLocal -->
 <!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes, routesTo -->
-<!-- source: internal/plugins/iface/vpp/fib_instance.go -- refuseNamedInstance -->
+<!-- source: internal/plugins/iface/vpp/fib_instance.go -- resolveInstanceTables -->
+<!-- source: internal/plugins/iface/vpp/vrf.go -- EnsureInstanceTable, DeleteInstanceTable, SetInterfaceTable, TableCreatorIn -->
+<!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked, dumpPipes -->
+<!-- source: internal/component/iface/host_side_apply.go -- reconcileMirroredVRFs, enslaveMirroredHostSide -->
+<!-- source: internal/component/iface/cross_connect_vpp.go -- verifyCrossConnectVPP, verifyBridgeSTPVPP -->
 <!-- source: internal/component/iface/cli/routes_instance.go -- kernelInstance -->
 <!-- test: internal/component/iface/readers_instance_test.go TestReadersAnswerInstanceTable -->
 

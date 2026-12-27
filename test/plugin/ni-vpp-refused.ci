@@ -1,24 +1,30 @@
-# Test: a router on VPP refuses a named network instance
+# Test: VPP accepts named network instances while refusing invalid VPP listeners and cross-backend switches
 #
-# QUESTION: does `interface backend vpp` with a network instance fail `ze config validate`, a
-# commit of a running Ze and a start, each with the reason and the fix?
-# WHY NOT A UNIT TEST: each of the three reaches the check on its own way, and only a start
-# could leave the instance out and run without it.
+# QUESTION: with `interface backend vpp` now supporting named network instances, does Ze
+# accept a valid VPP named instance (`vpp-instance.conf`) and a VPP listener with all four
+# LCP prerequisites (`vpp-listener-ok.conf`), while refusing a VPP named-instance listener
+# missing `fib kernel` (`listener-refused.conf`) at `ze config validate`, SIGHUP reload, and
+# `ze start` exclusion, and refusing a SIGHUP commit that switches `vpp` <-> `kernel`
+# alongside a named instance?
+# WHY NOT A UNIT TEST: `ze config validate`, SIGHUP reload, and `ze start` listener exclusion
+# reach different config gates (`refuseListenerAddresses`, `refuseInstanceBackend`, and
+# startup `settleListenerEntries` / `doctor-service-not-started`) across the full daemon.
 #
-# VALIDATES: spec-vrf-3-linux-instances AC-10.
-# PREVENTS:  a Ze that starts with the interfaces of `red` in the default instance.
+# VALIDATES: spec-vrf AC-1, AC-2, AC-7.
+# PREVENTS:  VPP named instances regressing to refused, an unservable VPP named-instance
+#            listener silently opening in `default`, or a live backend switch with a named
+#            instance proceeding without changing the backend first.
 #
-# CONTROL: the same instance on `backend kernel` is valid, and so is VPP with no instance,
-# which also starts.
-# MUTATION: without DataPlaneFeatures in internal/plugins/networkinstance/register.go the
-# reason is missing. Without BootHoldRoots there, the start leaves the instance out and runs.
+# CONTROL: `vpp-instance.conf` (named instance on VPP with no named-instance listener) and
+# `vpp-listener-ok.conf` (named-instance listener with `vpp lcp enabled true`, empty `netns`,
+# `fib kernel`, and LCP-shadowed `dummy eth0`) both pass `ze config validate`.
 #
 # RUN: ./le test qemu ci test test/plugin/ni-vpp-refused.ci
 
 option=needs-linux
 option=needs-build-tag:value=ze_vpp:state=present
 # No step has a timeout=: the runner takes one on a step as the limit of the whole test.
-option=timeout:value=90s
+option=timeout:value=120s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.password:value=testpass
@@ -89,7 +95,7 @@ network {
 }
 EOF_CONF_2
 
-tmpfs=instance.conf:refused=config-plugin-verify:terminator=EOF_CONF_3
+tmpfs=vpp-instance.conf:terminator=EOF_CONF_3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
@@ -109,7 +115,7 @@ environment {
 }
 interface {
 	backend vpp;
-	ethernet eth0 {
+	dummy eth0 {
 		unit 0 {
 			ipv4 {
 				address [ 192.0.2.1/24 ];
@@ -125,34 +131,135 @@ network {
 }
 EOF_CONF_3
 
+tmpfs=vpp-listener-ok.conf:terminator=EOF_CONF_4
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+vpp {
+	lcp {
+		enabled true;
+	}
+}
+fib {
+	kernel { }
+	vpp { }
+}
+interface {
+	backend vpp;
+	dummy eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF_4
+
+tmpfs=listener-refused.conf:refused=config-network-instance:terminator=EOF_CONF_5
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+		server oob {
+			ip 0.0.0.0;
+			port $PORT3;
+			network-instance red;
+		}
+	}
+}
+interface {
+	backend vpp;
+	dummy eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+EOF_CONF_5
+
 cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
 
-# The two controls.
+# Controls: kernel instance, VPP default, VPP named instance, and VPP listener with 4 LCP prerequisites.
 cmd=foreground:seq=2:exec=ze config validate kernel.conf:exit=0
 expect=stdout:contains=configuration valid
 cmd=foreground:seq=3:exec=ze config validate ze-bgp.conf:exit=0
 expect=stdout:contains=configuration valid
-cmd=foreground:seq=4:exec=ze config validate instance.conf:exit=1
-expect=stdout:contains=network instances need the kernel data plane
-expect=stdout:contains=set interface backend kernel
-expect=stdout:contains=delete network instance red
+cmd=foreground:seq=4:exec=ze config validate vpp-instance.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=5:exec=ze config validate vpp-listener-ok.conf:exit=0
+expect=stdout:contains=configuration valid
 
-# A commit. The running Ze keeps its config.
-cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+# Refusal: VPP named-instance listener without fib kernel fails config validate.
+cmd=foreground:seq=6:exec=ze config validate listener-refused.conf:exit=1
+expect=stdout:contains=a listener cannot be in network instance red with interface backend vpp
+expect=stdout:contains=set fib kernel
+expect=stdout:contains=delete environment ssh server oob network-instance
+
+# SIGHUP reloads: VPP rejects invalid named-instance listener and rejects backend switch with named instance.
+cmd=background:seq=7:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
-expect=stderr:contains=network instances need the kernel data plane
-cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload-refused instance.conf ze-bgp.conf instance.failed:exit=0
-expect=stdout:contains=OK: SIGHUP reload instance.conf failed
-cmd=foreground:seq=7:exec=ze cli -c "show network instance | json compact":exit=0
+expect=stderr:contains=a listener cannot be in network instance red with interface backend vpp
+expect=stderr:contains=this commit also changes the interface backend to kernel
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload-refused listener-refused.conf ze-bgp.conf listener.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload listener-refused.conf failed
+cmd=foreground:seq=9:exec=ze cli -c "show network instance | json compact":exit=0
 reject=stdout:contains="name":"red"
-cmd=stop:seq=8:name=daemon:signal=term
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-sighup-reload-refused kernel.conf ze-bgp.conf switch.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload kernel.conf failed
+cmd=foreground:seq=11:exec=ze cli -c "show network instance | json compact":exit=0
+reject=stdout:contains="name":"red"
+cmd=stop:seq=12:name=daemon:signal=term
 
-# A start. It does not go on without the instance.
-cmd=foreground:seq=9:exec=ze start instance.conf
-expect=exit:code=1
-expect=stderr:contains=error: load config:
-expect=stderr:contains=network instances need the kernel data plane
-expect=stderr:contains=set interface backend kernel
-expect=stderr:contains=delete network instance red
-reject=stderr:contains=that feature is left off
-reject=stderr:contains=Ze running
+# Start with listener-refused.conf: daemon starts with main listener, excludes oob, and reports doctor-service-not-started.
+cmd=background:seq=13:exec=ze start listener-refused.conf:name=daemon_start:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=a listener cannot be in network instance red with interface backend vpp
+cmd=foreground:seq=14:exec=ze cli -c "show doctor | json compact":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=oob
+cmd=stop:seq=15:name=daemon_start:signal=term

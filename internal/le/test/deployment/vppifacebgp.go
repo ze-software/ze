@@ -136,6 +136,13 @@ var bgpScenarios = []bgpScenario{
 		missing: "real VPP LCP tap router advertisement delivery or the same-container kernel control did not match the premise",
 		prove:   (*bgpLab).proveSLAACTap,
 	},
+	{
+		feature:   "vpp-vrf",
+		wireguard: true,
+		proven:    "real VPP v26.06 isolated named VRFs, enslaved LCP TAPs in Linux VRFs, opened a named-instance SSH listener, rebound addressed ports without -114, forwarded end-to-end across a pipe0 cross-connect, and separated GRE/WireGuard underlay (table 7) from overlay (table 1001)",
+		missing:   "real VPP v26.06 VRF isolation, LCP TAP mirroring, rebind, pipe cross-connect forwarding, or underlay separation did not match the premise",
+		prove:     (*bgpLab).proveVPPVRF,
+	},
 }
 
 // bgpUnmet is a claim the scenario disproved. Every other error of a scenario

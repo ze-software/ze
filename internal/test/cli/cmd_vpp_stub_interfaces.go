@@ -378,6 +378,7 @@ func (table *vppStubInterfaceTable) mutate(
 		}
 		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		fields["instance"] = instance
+		fields[vppStubFieldTableID] = request.Tunnel.TableID
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "ipip_del_tunnel":
@@ -485,6 +486,7 @@ func (table *vppStubInterfaceTable) mutate(
 		}
 		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsAdd] = request.SwIfIndex, request.IsAdd
 		fields["del_all"] = request.DelAll
+		fields[vppStubFieldRetval] = reply.Retval
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "hw_interface_set_mtu":
@@ -579,6 +581,7 @@ func (table *vppStubInterfaceTable) mutate(
 			table.vrfs[vppStubIfTableKey{swIfIndex: request.SwIfIndex, isIPv6: request.IsIPv6}] = request.VrfID
 		}
 		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsIPv6], fields[vppStubFieldVrfID] = request.SwIfIndex, request.IsIPv6, request.VrfID
+		fields[vppStubFieldRetval] = reply.Retval
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "pipe_create":
@@ -657,6 +660,7 @@ func (table *vppStubInterfaceTable) mutate(
 		fields["is_specified"] = request.IsSpecified
 		fields["user_instance"] = request.UserInstance
 		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
+		fields["pipe_sw_if_index"] = reply.PipeSwIfIndex
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "ip6_dad_enable_disable":

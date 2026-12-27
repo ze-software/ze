@@ -15,7 +15,7 @@ routes, IS-IS, OSPF, and unicast BGP can run inside named instances. Default-onl
 (REST, `bus hub`, `as112`, `geodns`, `dns-resolver` listeners, `l2tp`, BMP receiver, DHCP,
 and TFTP) still run in `default`.
 
-Network instances need Linux with VRF support and the `kernel` backend.
+Network instances run on Linux with the `kernel` backend, and on VPP with `interface backend vpp` (`ze_vpp`, post-release).
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal -->
 <!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane -->
@@ -287,10 +287,8 @@ Ze writes them so that a packet with no other route gets "unreachable".
 
 ### Interfaces and state
 
-The interfaces of a named instance come from the kernel, so an interface that did not join
-is not in the list. The state is `active`, or `failed` when the Linux device of the instance
-is missing or has another table.
-<!-- source: internal/plugins/networkinstance/cmd_show.go -- instanceView.rows -->
+On `backend kernel`, the interfaces of a named instance come from the Linux kernel, so an interface that did not join is not in the list; the state is `active`, or `failed` when the Linux device of the instance is missing or has another table. On `backend vpp`, `show network instance` reads live VPP FIB tables (`ip_table_dump`) and interface table bindings (`sw_interface_get_table`) via `showOnVPP`: a named instance is `active` when VPP holds both its IPv4 and IPv6 FIB tables, and `failed` if either table is missing.
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- instanceView.rows, showOnVPP, rowsOnVPP -->
 <!-- source: internal/plugins/networkinstance/kernel.go -- newKernelInstances, kernelInstances.interfaces -->
 <!-- source: internal/plugins/connected/show_rib_provider.go -- routeObserver.ribRows -->
 <!-- source: internal/component/iface/doctor_instance.go -- checkInstances -->
@@ -353,8 +351,11 @@ set environment ssh server mgmt network-instance red
 Keep the SSH listeners that you have in the default instance if you want local `ze` CLI
 commands on the router to reach the daemon. If your config has no `environment ssh server`
 entry, SSH listens on its default address, and the first entry that you write replaces it.
-Then also write an entry for the default instance. Also make sure that you have another
-way in: a second card in the default instance, or the console. See
+Then also write an entry for the default instance. On `interface backend vpp`, a listener in
+a named instance requires `vpp lcp enabled true`, an empty `vpp lcp netns` (host namespace),
+`fib kernel` enabled, and at least one enabled LCP-shadowed interface in that instance so LCP
+mirrors its TAP/TUN shadow into a matching Linux VRF device. Also make sure that you have
+another way in: a second card in the default instance, or the console. See
 [Network instance of a listener](configuration.md#network-instance-of-a-listener).
 <!-- source: internal/component/ssh/listener_open.go -- openListener -->
 <!-- source: internal/component/web/listener_open.go -- openListener -->
@@ -417,15 +418,17 @@ apply with a reload, so use `commit confirmed` for this change every time.
   into another instance (`default` or a named instance).
 - Cross-instance [route leaking](#cross-instance-route-leaking) (`import { from <instance> ... }`),
   plus per-instance `redistribute` importing `kernel` routes from that instance's own table.
-- A [cross-connect](configuration.md#join-two-network-instances) to another instance.
+- A [cross-connect](configuration.md#join-two-network-instances) to another instance (`veth` on `kernel`, untagged `pipe` pair on `vpp`).
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
-  the tunnel itself runs over the default instance.
+  the tunnel itself runs over the default instance (`fib vpp table-id` on VPP, `0` by default).
 - A [BFD session](bfd.md) with `network-instance red` (pinned sessions and BGP, OSPF, and static route clients).
 - Management service listeners (`ssh`, `web`, `looking-glass`, `api-server grpc`, `gnmi`,
   `mcp`, and `telemetry prometheus`) with `network-instance red`, including per-instance
   self-signed web certificates (containing only the addresses of `red`), per-instance
   `allow-from`/`deny-from` source access lists, live move/close on reload, automatic VRF
-  device recovery without a commit, and listen-variable instance preservation. See
+  device recovery without a commit, and listen-variable instance preservation (on `backend vpp`,
+  this requires `vpp lcp enabled true`, empty `vpp lcp netns`, `fib kernel`, and an LCP-shadowed
+  interface in `red`). See
   [Network instance of a listener](configuration.md#network-instance-of-a-listener).
 <!-- source: internal/core/selfcert/selfcert.go -- WebCertHostsInInstance, LoadOrGenerateCertInInstance -->
 <!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners -->
@@ -564,9 +567,13 @@ Each refusal names the setting, the reason and the command that corrects it.
 
 | Refused | Why |
 |---------|-----|
-| An instance on a system that is not Linux | Ze makes an instance with a Linux VRF device |
-| An instance on a kernel without `CONFIG_NET_VRF` | The kernel cannot make the device. The kernel of Ze has it. On a Linux distribution it can be the module `vrf` |
-| An instance with `backend vpp` | Ze makes instances in the Linux kernel only |
+| An instance on a system that is not Linux | Ze makes kernel or VPP instances on Linux only |
+| An instance on a kernel without `CONFIG_NET_VRF` (with `backend kernel`, or VPP LCP VRF mirroring) | The kernel cannot make the Linux VRF device. The kernel of Ze has it. On a Linux distribution it can be the module `vrf` |
+| A commit that both introduces/holds a named instance and switches `interface backend` (`kernel` <-> `vpp`) | `place-interfaces` runs before the new backend loads; switch `interface backend` in its own commit first |
+| A named-instance listener on `backend vpp` when `vpp lcp enabled` is false, `vpp lcp netns` is set, `fib kernel` is absent, or the instance has no LCP-shadowed interface (or its IP is only on a non-LCP `cross-connect` port) | Host sockets bind inside a mirrored Linux VRF device in Ze's host namespace (`delete <entry> network-instance`, or satisfy the missing prerequisite) |
+| A `cross-connect` with `vlan-id` units, in a `bridge`, or used by BGP/host listeners under `backend vpp` | VPP `pipe` pairs carry untagged traffic between two instances only, with no LCP host shadow |
+| Non-zero WireGuard `fwmark` under `backend vpp` | VPP selects the outer underlay table via `WireguardPeer.TableID` (`fib vpp table-id`) rather than Linux packet marks (`ze:backend "kernel"`) |
+| `interface bridge ... stp true` under `backend vpp` | VPP bridge domains do not run IEEE 802.1D STP (`list bridge` itself remains `ze:backend "kernel"`) |
 | A table outside 1000 to 1999 | Ze keeps these numbers for network instances, and other tables have other owners |
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |

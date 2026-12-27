@@ -15,4 +15,8 @@ func init() {
 	Register("vpp/vpp-traffic-apply", vppTrafficApplyStubDriver)
 	Register("vpp/vpp-firewall-acl-nat", vppFirewallACLNATStubDriver)
 	Register("vpp/vpp-traffic-reply-timeout", vppTrafficReplyTimeoutStubDriver)
+	Register("vpp/vpp-vrf-enslave", vppVRFStubEnslaveDriver)
+	Register("vpp/vpp-vrf-rebind", vppVRFStubRebindDriver)
+	Register("vpp/vpp-vrf-wireguard", vppVRFStubWireguardDriver)
+	Register("vpp/vpp-vrf-pipe", vppVRFStubPipeDriver)
 }
