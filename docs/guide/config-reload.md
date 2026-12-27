@@ -138,7 +138,7 @@ removing the service block closes every listener that a fresh start with that
 configuration would not open, prints each closed listener, and keeps the server
 alive with zero listeners so a later commit or confirmed-commit rollback reopens
 it without a restart.
-<!-- source: cmd/ze/hub/listener_migrate.go -- buildChanges, reloadListeners, setSSH, setGNMI, setExporter -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- buildChanges, reloadListeners, setSSH, setGNMI, setPrometheus -->
 <!-- source: internal/component/ssh/ssh.go -- Server.Reconfigure -->
 <!-- source: internal/component/gnmi/server.go -- Server.Reconfigure -->
 <!-- source: internal/component/telemetry/exporter/server.go -- Exporter.Reconfigure -->

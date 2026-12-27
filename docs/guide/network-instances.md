@@ -6,9 +6,11 @@ instance, and no others. So two customers on one router stay apart, and both can
 same addresses.
 
 Every router has the instance `default`. You do not configure it, and every interface that
-no instance lists is in it. Ze itself also runs there: the web interface and most
-services. SSH can listen in another instance, BFD can run sessions in another
-instance, and static routes, IS-IS, OSPF, and unicast BGP can run inside named instances.
+no instance lists is in it. All seven remote management services (SSH, web, looking glass,
+gRPC, gNMI, MCP, and Prometheus) can listen in named network instances, BFD can run
+sessions in another instance, and static routes, IS-IS, OSPF, and unicast BGP can run
+inside named instances. Default-only services (REST, bus hub, DNS, DHCP, TFTP) and
+outbound connections still run in `default`.
 
 Network instances need Linux with VRF support and the `kernel` backend.
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
@@ -331,10 +333,11 @@ pass. Move such an interface when a short loss is acceptable.
 
 ## Move the card you manage the router through
 
-The web interface and the APIs answer in the default instance only. SSH answers in each
-instance that has an SSH listener. When you put the card of your own session in an instance,
-that session ends. You can log in through that card again only with SSH, and only if SSH has a
-listener in the instance:
+SSH, the web interface, the looking glass, gRPC, gNMI, MCP, and Prometheus can each listen
+in a named network instance (REST stays in the default instance). When you put the card of
+your own session in an instance, that session ends, because Linux moves the interface out
+of the instance your connection came in on. You can log in through that card again if the
+management service you use has a listener in the target instance:
 
 ```text
 set environment ssh server mgmt ip 0.0.0.0
@@ -342,16 +345,21 @@ set environment ssh server mgmt port 22
 set environment ssh server mgmt network-instance red
 ```
 
-Keep the SSH listeners that you have in the default instance. If your config has no
-`environment ssh server` entry, SSH listens on its default address, and the first entry that
-you write replaces it. Then also write an entry for the default instance. Also make sure that you have
-another way in: a second card in the default instance, or the console. See
+Keep the SSH listeners that you have in the default instance if you want local `ze` CLI
+commands on the router to reach the daemon. If your config has no `environment ssh server`
+entry, SSH listens on its default address, and the first entry that you write replaces it.
+Then also write an entry for the default instance. Also make sure that you have another
+way in: a second card in the default instance, or the console. See
 [Network instance of a listener](configuration.md#network-instance-of-a-listener).
 <!-- source: internal/component/ssh/listener_open.go -- openListener -->
+<!-- source: internal/component/web/listener_open.go -- openListener -->
 
-Ze refuses a plain `commit now` that moves the interface of your own SSH, web or API session,
-and tells you to use `commit confirmed` in an SSH or web session. Ze then goes back to the old
-configuration by itself if you do not accept the new one in time:
+Ze refuses a plain `commit now` that moves the interface of your own SSH, web, or API
+session, or that deletes, moves, or disables the management listener your session arrived
+on, and tells you to use `commit confirmed` in an SSH or web session (automation clients
+on REST, gRPC, gNMI, or MCP have no confirmed commit and are told to apply the change over
+SSH, the web interface, another listener first, or the local console). Ze then goes back
+to the old configuration by itself if you do not accept the new one in time:
 
 ```text
 set network instance red table 1001
@@ -399,8 +407,14 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
   the tunnel itself runs over the default instance.
 - A [BFD session](bfd.md) with `network-instance red` (pinned sessions and BGP/OSPF clients).
-- An SSH listener with `network-instance red`. See
+- Management service listeners (`ssh`, `web`, `looking-glass`, `api-server grpc`, `gnmi`,
+  `mcp`, and `telemetry prometheus`) with `network-instance red`, including per-instance
+  self-signed web certificates (containing only the addresses of `red`), per-instance
+  `allow-from`/`deny-from` source access lists, live move/close on reload, automatic VRF
+  device recovery without a commit, and listen-variable instance preservation. See
   [Network instance of a listener](configuration.md#network-instance-of-a-listener).
+<!-- source: internal/core/selfcert/selfcert.go -- WebCertHostsInInstance, LoadOrGenerateCertInInstance -->
+<!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners -->
 - An external plugin or ExaBGP script pinned to a declared instance through
   `bus { endpoint <name> { network-instance red; external { ... } } }`: the
   daemon delivers only `red` events (with `network-instance` omitted so
@@ -438,8 +452,10 @@ bus {
 - IS-IS `filter import`, SRv6 locator publication (`locator-origin`), and BGP-LS export
 - OSPF `filter import`, Segment Routing (`segment-routing` and `fast-reroute mode ti-lfa`), opaque consumers (`opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`), `ldp-sync`, and OSPFv3 `ipsec`
 - the BFD session of a static route
-- the services of the router, such as the web interface, the APIs, DNS, DHCP and TFTP. SSH is
-  the exception
+- default-only services: the REST API, `bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`,
+  the BMP receiver, DHCP, and TFTP (and loopback-bound listeners — `127.0.0.1`, `::1`,
+  `web insecure true`, or `mcp` without `bind-remote true` — because Ze gives a VRF device
+  no loopback address)
 - the connections that the router makes itself, such as those to RADIUS, TACACS+, NTP,
   syslog, RPKI cache servers (the shared VRP/ASPA cache still validates peers in every named
   instance), BMP and flow collectors
@@ -469,8 +485,8 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A service, default-instance BGP peer, or default-only protocol that uses an interface of a named instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it. Configure the peer inside `network { instance <name> { bgp { ... } } }` instead |
 | A non-unicast family (`l2vpn/evpn`, FlowSpec, VPNv4/VPNv6, and others), a default-only plugin (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, or a missing `router-id` inside `network { instance <name> { bgp { ... } } }` | Named-instance BGP supports `ipv4/unicast`, `ipv6/unicast`, filters, AIGP, and VRF-capable plugins (plus external endpoints pinned to that instance), and requires its own `router-id`. Each refusal prints the exact `delete` or `set` fix |
 | A commit that deletes an interface address bound by a BGP peer in that instance | The peer's local address would disappear from its instance. Remove the peer or change its `local ip` (both can happen in one commit) |
-| A listener entry with the name of an instance, for a service other than SSH | Only SSH can listen in a named instance. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
-| A commit that opens an SSH listener in an instance whose Linux device does not exist | Nobody could reach that listener |
+| A listener entry with `network-instance` for a default-only service (`bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`, BMP receiver, REST), or a loopback-bound listener in a named instance (`127.0.0.1`, `::1`, `web insecure true`, or `mcp` without `bind-remote true`) | Only the seven VRF-capable management services (SSH, web, looking glass, gRPC, gNMI, MCP, Prometheus) can listen in a named instance, and Ze gives a VRF device no loopback address. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
+| A commit that opens a management listener in an instance whose Linux device does not exist | Nobody could reach that listener |
 | A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
 | `bfd` on a static route of an instance | The BFD session of a static route runs in the default instance only |
 | A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |

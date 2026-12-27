@@ -1138,13 +1138,15 @@ values still pass through `maskSecretLeaf` before reaching an input.
 
 ## TLS
 
-Self-signed ECDSA P-384 certificate, valid 365 days (existing stored P-256 certificates continue to load unchanged on upgrade). `WebCertHosts` is the one declaration of the SAN set: localhost, the two loopback addresses, the listen address, and any extra name the caller gives. When listening on `0.0.0.0`, all non-loopback interface IPs of the default network instance are added so the cert is valid regardless of which IP the client connects to. An address of a named instance is left out, because the listener is not reached there, and a list that cannot be read is logged at WARN. The appliance build host takes the same list and has its certificate authority issue the leaf instead (`architecture/appliance/builder.md`). `NewTLSConfig` sets `DefaultCurvePreferences()` (`SecP384r1MLKEM1024`, `X25519MLKEM768`, `CurveP384`, `CurveP521`, `X25519`, `CurveP256`).
+Self-signed ECDSA P-384 certificate, valid 365 days (existing stored P-256 certificates continue to load unchanged on upgrade). `WebCertHosts` is the one declaration of the SAN set for the default network instance: localhost, the two loopback addresses, the listen address, and any extra name the caller gives. When listening on `0.0.0.0` in the default network instance, all non-loopback interface IPs of the default network instance are added so the cert is valid regardless of which IP the client connects to; addresses of named instances are left out of the default certificate, and a list that cannot be read is logged at WARN. For a wildcard listener in a named network instance `<name>`, `WebCertHostsInInstance` builds an isolated SAN set containing only the non-loopback interface IPs of `<name>` (plus the listen address when non-wildcard and any extra names, never default-instance addresses), and `LoadOrGenerateCertInInstance` persists one self-signed certificate per instance under `KeyWebInstanceCert` / `KeyWebInstanceKey` (`meta/web/instances/<name>/cert`, `meta/web/instances/<name>/key`). `WebServer.getCertificate` selects the certificate for the accepting connection's network instance via `vrfnet.AddrNetworkInstance` when no named PKI certificate is configured (a named PKI certificate is served in all instances). The appliance build host takes the default list and has its certificate authority issue the leaf instead (`architecture/appliance/builder.md`). `NewTLSConfig` sets `DefaultCurvePreferences()` (`SecP384r1MLKEM1024`, `X25519MLKEM768`, `CurveP384`, `CurveP521`, `X25519`, `CurveP256`).
 
-Certificates are persisted in the configuration store (`meta/web/cert`, `meta/web/key`) via the `CertStore` interface. On restart, the existing cert is loaded instead of regenerated, so browsers don't need to re-accept.
+Default-instance certificates are persisted in the configuration store (`meta/web/cert`, `meta/web/key`) via the `CertStore` interface, and named-instance certificates under `meta/web/instances/<name>/{cert,key}`. On restart, the existing cert is loaded instead of regenerated, so browsers don't need to re-accept.
 
 TLS handshake errors from browsers rejecting self-signed certs are suppressed in the server error log.
 
-<!-- source: internal/core/selfcert/selfcert.go -- GenerateWebCertWithAddr, LoadOrGenerateCert, WebCertHosts, CertStore -->
+<!-- source: internal/core/selfcert/selfcert.go -- GenerateWebCertWithAddr, LoadOrGenerateCert, LoadOrGenerateCertInInstance, WebCertHosts, WebCertHostsInInstance, CertStore -->
+<!-- source: pkg/zefs/keys.go -- KeyWebInstanceCert, KeyWebInstanceKey -->
+<!-- source: internal/component/web/server.go -- WebServer.getCertificate -->
 
 ## Security Headers
 

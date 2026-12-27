@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P3 |
 | Subsystem | mgmt-security |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a `network-instance` needs them first |
 | RFC gaps | - |
 | Depends | `spec-vrf-3-linux-instances`, `plan/post-release/features/spec-vrf-4-protocols-and-services.md` (contracts K-10, K-12, K-13 and K-20). Phase 7 alone: `spec-env-cli-layering-and-system-log` |
-| Phase | 4 |
+| Phase | 7 |
 | Handoff | - |
-| Updated | 2026-12-25 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -605,11 +605,11 @@ A web or looking-glass listener on a wildcard address with no named certificate 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Configuration to listener | The endpoint, instance and address | No |
-| Hub to server | `Reconfigurable` with endpoints | No |
-| Hub to exporter | The start function that the hub calls gets the function that opens a listener | No |
-| Listener to kernel | `SO_BINDTODEVICE` through `vrfnet.Listen` | No |
-| Session to commit check | `CommitOrigin` with the instance | No |
+| Configuration to listener | The endpoint, instance and address (`vrfnet.Endpoint`, `config.ServerEndpoint.Endpoint`) | Yes (`TestListenerLeafInEveryService`, `vrf-mgmt-listener`) |
+| Hub to server | `Reconfigurable` with `[]vrfnet.Endpoint` (`cmd/ze/hub/listener_migrate.go`) | Yes (`TestListenerMigrateNetworkInstanceChange`, `vrf-mgmt-listener-move`) |
+| Hub to exporter | `metrics.StartExporter` receives `vrffollow.Follower` and `vrfnet.Endpoint` slice (`cmd/ze/hub/register_telemetry.go`) | Yes (`TestExporterReconfigure`, `vrf-mgmt-telemetry`) |
+| Listener to kernel | `SO_BINDTODEVICE` through `vrfnet.Listen` (`internal/core/vrfnet/bind_linux.go`) | Yes (`vrf-mgmt-listener`, `vrf-mgmt-telemetry`, `vrf-mgmt-listener-device`) |
+| Session to commit check | `CommitOrigin.NetworkInstance` tagged on accepted connection via `vrfnet.WrapConnInstance` / `AddrNetworkInstance` | Yes (`TestCommitKeepsSessionListener`, `commit-lockout-own-listener`, `vrf-mgmt-move-confirmed`) |
 
 ### Changed-Wire Census
 
@@ -634,22 +634,22 @@ A web or looking-glass listener on a wildcard address with no named certificate 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Config parsing (`ze-types.yang`) -> `CollectListenersWithDefaults` / `ResolveManagementServiceListeners` -> `listenerMigrator` -> per-service `openListener` -> `vrffollow.Listen` -> `vrfnet.Listen` |
+| No unintended coupling (components stay isolated) | Yes | Compile-out tags preserved (`ze_ssh`, `ze_web`, `ze_lg`, `ze_grpc`, `ze_gnmi`, `ze_mcp`, `ze_telemetry`); hub uses seams (`Reconfigurable`, `instanceTLSUpdatable`) without importing gated packages directly |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Extended `grouping listener`, `vrffollow.Follower`, `vrfnet.Listen`, `listenerMigrator`, `sourceaccess.CheckCommitLockout`, `selfcert.WebCertHosts`, and unified management listener resolution in `config.ResolveManagementServiceListeners` |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Control-plane config and socket lifecycle only; no BGP/wire hot path touched |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | Each VRF-capable service calls `config.RegisterListenerInstances` and (for loopback clamps) `config.RegisterListenerLoopbackClamp` from its own package; lockout check registers via `sourceaccess.RegisterCommitCheck`; doctor codes register via `diagnostic.Register` |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | `DiscoverListenerServices` walks schema `ze:listener` lists; `refuseListenerAddresses` and `refuseUnknownListenerInstance` derive listeners from schema; `network-instance` completion derives from `ze:reference "network-instance"` |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | One TCP address and port can be open in a VRF and in the main router at once | `docs/architecture/iface/management.md`, "Facts"; `TestListenAndDialInInstance` | "Same port in two instances" would need another design | `test/plugin/vrf-mgmt-listener.ci` | unvalidated |
-| A-2 | The two typedefs can move to `ze-types` with no other change of the schema | Two modules use them today, found by search | The grouping would need a plain string with a reference of its own | `TestListenerLeafInEveryService` | unvalidated |
-| A-3 | The HTTP and SSH servers accept a listener whose `Accept` blocks for a long time and whose address does not change | They block in `Accept` today when nobody connects | Each server would need to start and stop its accept loop | `TestListenerSurvivesDevice` | unvalidated |
-| A-4 | Ze gives a VRF device no loopback address, so nobody can reach 127.0.0.1 in an instance | `internal/plugins/iface/netlink/instance_linux.go` makes the device with a table and no address | The refusal of loopback and of REST would be too strict, and gNMI on loopback in an instance would not need TLS | A try on a real kernel in Phase 1, before the refusal lands | unvalidated |
+| A-1 | One TCP address and port can be open in a VRF and in the main router at once | `docs/architecture/iface/management.md`, "Facts"; `TestListenAndDialInInstance` | "Same port in two instances" would need another design | `test/plugin/vrf-mgmt-listener.ci` (PASS 19.6s Linux 7.4.0-ze) & `test/plugin/vrf-mgmt-telemetry.ci` (PASS 17.5s Linux 7.4.0-ze) | confirmed |
+| A-2 | The two typedefs can move to `ze-types` with no other change of the schema | Two modules use them today, found by search | The grouping would need a plain string with a reference of its own | `TestListenerLeafInEveryService` (`internal/component/config/infra/listener_instance_test.go`) | confirmed |
+| A-3 | The HTTP and SSH servers accept a listener whose `Accept` blocks for a long time and whose address does not change | They block in `Accept` today when nobody connects | Each server would need to start and stop its accept loop | `TestListenerSurvivesDevice` (`internal/core/vrffollow/listener_test.go`) & `test/plugin/vrf-mgmt-listener-device.ci` (PASS 8.7s Linux 7.4.0-ze) | confirmed |
+| A-4 | Ze gives a VRF device no loopback address, so nobody can reach 127.0.0.1 in an instance | `internal/plugins/iface/netlink/instance_linux.go` makes the device with a table and no address | The refusal of loopback and of REST would be too strict, and gNMI on loopback in an instance would not need TLS | Confirmed on Linux 7.4.0-ze in Phase 1 (VRF device has no loopback IP; 127.0.0.1 inside VRF unreachable) and enforced by `TestLoopbackRefusedInInstance` + `test/parse/vrf-listener-refusals.ci` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -990,10 +990,224 @@ Phase 3 comes before the web interface, so that a VRF move over the web cannot c
 - "Closed" needs a meaning of its own in `Reconfigure`. Web, looking glass, MCP, REST and gRPC refuse an empty list, and SSH reads one as 127.0.0.1:2222.
 
 ## Checklist
-- [ ] Tests written for each acceptance criterion
-- [ ] Tests FAIL before the change of their phase, for the reason in "Red when"
-- [ ] Tests PASS after it: `./le test unit config`, `./le test functional parse`, and `./le test functional plugin` on Linux
-- [ ] `vrf-mgmt-listener` passes on Linux
-- [ ] The public pages of the phase are in its commit
-- [ ] The doctor codes have their entries
-- [ ] Review Gate
+- [x] Tests written for each acceptance criterion
+- [x] Tests FAIL before the change of their phase, for the reason in "Red when"
+- [x] Tests PASS after it: `./le test unit config`, `./le test functional parse`, and `./le test functional plugin` on Linux
+- [x] `vrf-mgmt-listener` passes on Linux
+- [x] The public pages of the phase are in its commit
+- [x] The doctor codes have their entries
+- [x] Review Gate
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (Wiring & refusals):** Moved `network-instance-label` and `network-instance-name` into `internal/component/config/yang/coreyang/ze-types.yang`, added `leaf network-instance` (default `default`) to `grouping listener`, extended `ListenerEndpoint` / `FindListenerConflict` per instance (`internal/component/config/listener.go`, `listener_instance.go`), added `RegisterListenerInstances` / `RegisterListenerLoopbackClamp` / `RegisterLocatedTreeValidator`, and added per-entry startup exclusion and cross-instance/loopback/VPP listener validation (`internal/plugins/networkinstance/listener_address.go`, `validate.go`). Confirmed A-4 on Linux 7.4.0-ze.
+- **Phase 2 (SSH & device follower):** Added `vrfnet.Endpoint` (`internal/core/vrfnet/endpoint.go`), `vrffollow.Listener` (`ListenNow`, `ListenNowOrLater`, `WithWait`, `ReportWaiting` with `doctor-listener-instance-device` in `internal/core/vrffollow/listener.go`, `report.go`), shared `networkinstance.MissingDeviceFix`, hub `startListenerFollower` + `nameRefusedEntry` (`cmd/ze/hub/listener_follow.go`), SSH VRF listeners (`internal/component/ssh/listener_open.go`, `ssh.go`, `doctor_instance.go` with `doctor-ssh-no-default-listener`), and per-instance doctor bind probes (`internal/component/doctor/checks_listener.go`).
+- **Phase 3 (Own-listener lockout, live close, empty-list conflicts, unified resolver):** Unified management listener resolution in `internal/component/config/mgmt_listener_resolve.go` & `cmd/ze/hub/listener_resolve.go`; extended `listenerMigrator` to compare `vrfnet.Endpoint` and close removed/disabled listeners immediately while keeping servers alive (including live `enabled` toggle on MCP); wired `CollectListenersWithDefaults` (`ensureBuiltinListenerDefaults`) into validation/commit/reload and `reportServiceNotStarted` for startup bind conflicts; added `vrfnet.WrapConnInstance`/`AddrNetworkInstance`, `CommitOrigin.NetworkInstance`, `judgeSessionListenerCommit` (`cmd/ze/hub/listener_lockout.go`), updated `refuseSessionInterfaceMove` text (`internal/component/iface/instance_lockout.go`), and `vrffollow.WithWait` on rollback.
+- **Phase 4 (Web, gRPC, MCP, Looking Glass & per-instance certs):** Registered all four services for named instances, wired `vrffollow.Listener` into `internal/component/web`, `internal/component/api/grpc`, `internal/component/lg`, and `cmd/ze/hub/service_mcp.go`, added loopback clamps for `web insecure true` and `mcp` without `bind-remote true`, and implemented isolated per-instance self-signed certificates (`selfcert.WebCertHostsInInstance`, `LoadOrGenerateCertInInstance`, `pkg/zefs/keys.go` `KeyWebInstanceCert`/`KeyWebInstanceKey`, `WebServer.getCertificate`, `LGServer.getCertificate`).
+- **Phase 5 (gNMI & Prometheus):** Extended `internal/component/gnmi` (`server.go`, `listener_open.go`, `show.go`) and `internal/component/telemetry/exporter` (`server.go`, `listener_open.go`) to open all configured entries, support named instances and live `Reconfigure` add/move/close/reopen (including live gNMI `enabled` toggle), emit `listeners` rows (`name`, `address`, `network-instance`, `state`) in `show gnmi`, and enforce own-listener commit lockout on gNMI sessions.
+- **Phases 6 & 7 (Listen variables, doctor findings, path-level overrides):** Wired `internal/component/doctor/checks_listener.go` to `config.ResolveManagementServiceListeners` with `doctor-listen-variable-ignored` (AC-18), verified AC-17 single-instance preservation and loopback refusal, and verified AC-19 `ze.environment.<svc>.server` list-entry env override + derived CLI flag precedence (`cmd/ze/ze_core_dispatch.go`, `cmd/ze/vrf_listen_override_test.go`).
+- **Functional tests:** Promoted all 9 verified `.ci` tests in `0d3fc589b4` (all 9 PASS on Linux 7.4.0-ze; the 3 non-QEMU tests also passed 80/80 stress-repro under 64-burner load).
+
+### Bugs Found/Fixed
+- `e4965d04c2`: Bound exact IPv4/IPv6 TCP family (`vrfnet.Endpoint.TCPNetwork()`) so Linux does not open `0.0.0.0` as dual-stack `[::]` causing reload mismatch; fixed live doctor checks for waiting listeners and ignored listen variables. Covered by `vrf-mgmt-listener-move.ci`, `vrf-mgmt-listener-device.ci`, `vrf-listen-variable.ci`.
+- `340c1fba03`: Fixed looking-glass env TLS inheritance and exporter test HTTP keep-alive socket hold during close assertions. Covered by `TestExporterReconfigure` and `cmd/ze/hub/lg_transport_test.go`.
+- `b8f5b447cc`: Sent `Mcp-Method` header in `client/vrf-mcp-list` test fixture probe. Covered by `vrf-mgmt-listener.ci`.
+- `bf52d7dce7`, `3eabec6453`, `0d5f64e651`, `8d06f67cf2`: Fixed Phase 3–5 test harness expectations and nil-container edge cases; all 5 AC-24 pre-existing test updates approved via `ze-test-judge` (`Weakening-approved:` trailers in `005b040fee`, `c325e24fc3`, `f98f754d33`).
+
+### Documentation Updates
+- Departed architecture docs updated (all 6 `departs` rows in `## Design documents`):
+  - `docs/architecture/web-interface.md` (`## TLS`, isolated hunk `tmp/session/2026-12-25-125101/scratch/web-interface-tls.patch` in Commit A) — `<!-- source: internal/core/selfcert/selfcert.go -- WebCertHostsInInstance, LoadOrGenerateCertInInstance -->`, `<!-- source: pkg/zefs/keys.go -- KeyWebInstanceCert, KeyWebInstanceKey -->`, `<!-- source: internal/component/web/server.go -- WebServer.getCertificate -->`
+  - `docs/architecture/pki/tls-listeners.md` (updated in `005b040fee`, `a773a8ecad`) — per-instance self-signed stores and closing removed LG listeners
+  - `docs/architecture/config/yang-config-design.md` (updated in `2ff7928086`, `c325e24fc3`) — updated lockout text and own-listener check
+  - `docs/architecture/cli/command-namespacing.md` (updated in Commit A) — seven remote management services in named network instances (`<!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->`)
+  - `docs/architecture/hub-architecture.md` (updated in `f98f754d33`) — live gNMI `enabled` and listener reload via `listenerMigrator`
+- Additional architecture docs updated in `Spec-work` commits: `docs/architecture/api/architecture.md`, `docs/architecture/config/environment.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/config/syntax.md`, `docs/architecture/bfd.md`, `docs/architecture/iface/management.md`.
+- Public pages (`### Public Pages`):
+  - `features/network-instance.md` (Commit A): updated `Real-path tests` (all 9 promoted `.ci` files), `Scope gaps`, `Description`, source anchors, and `Doc review` (2026-12-27).
+  - `features/graceful-listener-migration.md` & `features/gnmi.md` (landed in `005b040fee`, `f98f754d33`).
+  - `docs/guide/network-instances.md` (Commit A), `docs/features/interfaces.md` (Commit A), `website/compare/nos.md` + `website/data/comparisons/nos.json` (Commit A).
+  - `docs/guide/configuration.md` (updated in Commit A to fix 2 stale source anchors), `docs/guide/config-reload.md` (updated in Commit A to fix 1 stale source anchor `setExporter` -> `setPrometheus`), `docs/guide/authentication.md`, `docs/guide/gnmi.md`, `docs/guide/mcp/overview.md`, `docs/guide/migrating-from-vyos.md`, `docs/guide/monitoring.md`, `docs/guide/source-access-lists.md` (landed in `Spec-work: vrf-management-listeners` commits).
+  - Checked unchanged tied pages (`website/changes/fragments/vrf-management-listeners.md` `checked:`): `docs/guide/policy-routing.md`, `docs/guide/command-reference.md`, `website/compare/bgp.md`, `website/compare/bgp/api.md`, `website/compare/bgp/management.md`, `website/compare/bgp/monitoring.md`, `website/compare/bgp/projects.md`, `website/developers/index.md`, `website/faq/faq.md`, `website/project/index.md`, `website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/as-path-topology/index.md`, `website/use-cases/fleet-management/index.md`, `website/use-cases/route-server/index.md`.
+- `./le doc check all`: all in-repo checks (YANG/handler contract, command usage/help shape, source anchors, rules render/round-trip/gate-map/format/digest, discovery indexes, doc hierarchy/coverage, 3238 digest anchors) pass; only external sandbox-restricted paths (`../wiki/command-catalog.md`, `../gh-pages/data/cli-commands.json`) and 2 pre-existing unrelated journal rows (`behavior-change-leaves-repository-users-stale.md`, `command-takes-an-untyped-positional-value.md`) reported.
+- Wiki pages left behind until next wiki sync (from `./le doc pages list spec vrf-management-listeners`): `address-families.md`, `address-groups.md`, `bgp-adj-rib-in.md`, `bgp-hostname.md`, `bgp-route-modify.md`, `bgp-softver.md`, `class-of-service.md`, `community-filters.md`, `configuration-bgp.md`, `configuration-interfaces.md`, `configuration-reference.md`, `configuration.md`, `dhcp-server.md`, `fib-kernel.md`, `gnmi.md`, `mcp.md`, `monitoring.md`, `ntp.md`, `overview.md`, `peers.md`, `source-access-lists.md`, `sysctl.md`, `system.md`, `telemetry.md`, `yang-model.md`.
+
+### Deviations from Plan
+- None in behavior or scope. All 7 phases (including Phase 7 AC-19 after `spec-env-cli-layering-and-system-log` landed) and all 25 acceptance criteria were delivered in full.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `docs/features/interfaces.md` line 146 and `website/data/comparisons/nos.json` / `website/compare/nos.md` were not updated during Phases 2/4/5 and still stated only SSH could listen in a named instance | All 7 remote management services listen in named network instances | Closure step 4 public-pages audit (`./le doc pages list` + grep) | Repaired in Commit A alongside `features/network-instance.md` and `docs/guide/network-instances.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Shared `zt:listener` grouping gets `network-instance` (default `default`) | Done | `internal/component/config/yang/coreyang/ze-types.yang` (`grouping listener`, `typedef network-instance-name`) | All 15 listener lists inherit it |
+| Listener in an instance answers there and never falls back to `default` (K-12) | Done | `internal/core/vrfnet/vrfnet.go` (`Listen`), `internal/core/vrffollow/listener.go` (`Listener`) | Verified on Linux 7.4.0-ze for all 7 services |
+| Changing `network-instance` alone moves the listener | Done | `cmd/ze/hub/listener_migrate.go` (`listenerMigrator`, `Reconfigurable` using `[]vrfnet.Endpoint`) | Verified by `vrf-mgmt-listener-move.ci` |
+| Lost VRF device recovered without commit (K-10) | Done | `internal/core/vrffollow/listener.go` (`ListenNowOrLater`, `Follower`) | Verified by `vrf-mgmt-listener-device.ci` |
+| Plain commit cannot remove/move away its own session's listener | Done | `cmd/ze/hub/listener_lockout.go` (`judgeSessionListenerCommit`), `internal/core/sourceaccess/commit_guard.go` | Verified by `commit-lockout-own-listener.ci`, `vrf-mgmt-move-confirmed.ci` |
+| Unsupported services, loopback, cross-instance IPs, VPP refused by name with fix | Done | `internal/plugins/networkinstance/listener_address.go` (`refuseListenerAddresses`), `internal/component/config/listener_instance.go` | Verified by `vrf-listener-refusals.ci` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/vrf-mgmt-listener.ci`, `test/plugin/vrf-mgmt-telemetry.ci` | All 7 services answer in `mgmt`, refuse in `default` on Linux 7.4.0-ze |
+| AC-2 | Done | `TestListenerConflictPerNetworkInstance`, `vrf-listener-refusals.ci`, `vrf-mgmt-listener.ci`, `vrf-mgmt-telemetry.ci` | Same `ip:port` in `default` and `mgmt`; in-instance conflict refused |
+| AC-3 | Done | `TestDefaultInstanceIsNoVRF` (`internal/component/config/listener_instance_test.go`) | `default` maps to empty device (`""`) |
+| AC-4 | Done | `TestMissingInstanceNamedNotConflict`, `test/parse/vrf-listener-refusals.ci` | Unknown instance refused naming entry, unknown name, configured instances; rescue on start |
+| AC-5a | Done | `TestListenerSurvivesDevice`, `test/plugin/vrf-mgmt-listener-device.ci` | Live delete/recreate recovers without commit; `doctor-listener-instance-device` raises & clears |
+| AC-5b | Done | `TestListenerOpenNowRefusesAbsentDevice`, `test/plugin/vrf-mgmt-listener-move.ci` | Commit moving listener onto absent device refused; existing listener stays |
+| AC-5c | Done | `test/plugin/vrf-mgmt-listener-move.ci` | Commit touching `network` recreates VRF device before SSH moves; foreign dummy device refused |
+| AC-6 | Done | `TestListenerMigrateNetworkInstanceChange`, `test/plugin/vrf-mgmt-listener-move.ci` | Instance-only reload moves listener between `default` and `mgmt` |
+| AC-7 | Done | `TestShowGNMIStatus_Running`, `TestInstanceProbeFindingNamesTheInstance`, `vrf-mgmt-listener.ci`, `vrf-mgmt-telemetry.ci` | `show gnmi`, start output, logs, and `ze show doctor` name the instance |
+| AC-8 | Done | `TestListenerVPPRefusesInstance` | VPP with LCP enabled refuses named-instance listeners |
+| AC-9 | Done | `TestListenerVPPRefusesInstance`, `test/parse/vrf-listener-refusals.ci` | VPP refuses named-instance listener naming entry, instance, and `delete` fix |
+| AC-10 | Done | `TestListenerVPPRefusesInstance`, `test/parse/vrf-listener-refusals.ci` | VPP accepts `default` / omitted `network-instance` |
+| AC-11 | Done | `TestUnsupportedServiceRefusesInstance`, `TestStartKeepsRefusedListenerDown`, `test/parse/vrf-listener-refusals.ci` | All 7 unsupported listener services refused at validate/commit and excluded per entry at start |
+| AC-12 | Done | `TestListenAddressJudgedInItsInstance`, `TestStartKeepsRefusedListenerDown`, `test/parse/vrf-listener-refusals.ci` | Cross-instance listen addresses refused in both directions; shared & dynamic addresses accepted |
+| AC-13 | Done | `TestLoopbackRefusedInInstance`, `TestStartKeepsRefusedListenerDown`, `test/parse/vrf-listener-refusals.ci` | Written loopback, MCP without `bind-remote true`, and web `insecure true` refused in named instance |
+| AC-14 | Done | `test/plugin/vrf-mgmt-move-confirmed.ci`, `test/plugin/ni-commit-lockout.ci` | Interface move requires `commit confirmed`; new session in `mgmt` runs `commit accept` |
+| AC-15 | Done | `TestCommitKeepsSessionListener`, `test/plugin/commit-lockout-own-listener.ci` | Plain commit removing/moving own listener refused on SSH, web, REST, gRPC, gNMI, MCP; port-only allowed |
+| AC-16 | Done | `TestRevertWaitsForDevice`, `test/plugin/vrf-mgmt-move-confirmed.ci` | Confirmed-commit timeout restores old listeners with `vrffollow.WithWait` even if VRF device disappeared |
+| AC-17 | Done | `TestListenVariableKeepsInstance`, `test/plugin/vrf-listen-variable.ci` | `ze.*.listen` preserves single named instance across start/reload and refuses loopback in named instance |
+| AC-18 | Done | `TestListenVariableKeepsInstance`, `internal/component/doctor/checks_listener_variable_test.go`, `test/plugin/vrf-listen-variable.ci` | Listen var ignored across 2+ instances with `doctor-listen-variable-ignored` warning |
+| AC-19 | Done | `TestAC19WebListEntryEnvOverrideAndCLIFlagPrecedence` (`cmd/ze/vrf_listen_override_test.go`), `test/plugin/vrf-listen-variable.ci` | `ze.environment.web.server` overrides instance; CLI flag overrides env var |
+| AC-20 | Done | `internal/component/ssh/doctor_instance_test.go`, `test/parse/vrf-listener-refusals.ci` | SSH-only-in-VRF accepted with `doctor-ssh-no-default-listener` warning and `127.0.0.1` fix |
+| AC-21 | Done | `TestWebCertificateNamesInstanceAddresses`, `test/plugin/vrf-mgmt-listener.ci` | Wildcard web/LG listeners in `mgmt` serve isolated cert with `mgmt` IPs only |
+| AC-22 | Done | `TestGNMIOpensEveryEntry`, `TestExporterReconfigure`, `test/plugin/vrf-mgmt-telemetry.ci` | gNMI and Prometheus open all entries and add/change/delete live on commit |
+| AC-23 | Done | `test/plugin/vrf-mgmt-listener.ci`, `test/plugin/vrf-mgmt-telemetry.ci` | `deny-from` enforced on every service in both `default` and `mgmt` |
+| AC-24 | Done | `TestCommitClosesRemovedListener`, `test/plugin/listener-closed-by-commit.ci` | Removed/disabled listeners close live on all 8 services and reopen on re-enable/rollback |
+| AC-25 | Done | `TestValidateSeesListenerOfEmptyList`, `TestStartReportsDefaultListenerConflict`, `test/parse/vrf-listener-refusals.ci` | Empty-list conflicts refused at validate/commit/reload; start reports `doctor-service-not-started` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestListenerLeafInEveryService` | Done | `internal/component/config/infra/listener_instance_test.go` | Exact name |
+| `TestListenerConflictPerNetworkInstance` | Done | `internal/component/config/listener_instance_test.go` | Exact name |
+| `TestDefaultInstanceIsNoVRF` | Done | `internal/component/config/listener_instance_test.go` | Exact name |
+| `TestMissingInstanceNamedNotConflict` | Done | `internal/component/config/infra/listener_instance_test.go` | Exact name |
+| `TestUnsupportedServiceRefusesInstance` | Done | `internal/component/config/listener_instance_refusal_test.go` | Exact name |
+| `TestStartKeepsRefusedListenerDown` | Done | `internal/component/config/infra/listener_instance_test.go` | Exact name |
+| `TestListenAddressJudgedInItsInstance` | Done | `internal/plugins/networkinstance/listener_address_test.go` | Exact name |
+| `TestLoopbackRefusedInInstance` | Done | `internal/plugins/networkinstance/listener_address_test.go` | Exact name |
+| `TestListenerVPPRefusesInstance` | Done | `internal/plugins/networkinstance/listener_address_test.go` | Exact name |
+| `TestListenerSurvivesDevice` | Done | `internal/core/vrffollow/listener_test.go` | Exact name |
+| `TestListenerOpenNowRefusesAbsentDevice` | Done | `internal/core/vrffollow/listener_test.go` | Exact name |
+| `TestListenerMigrateNetworkInstanceChange` | Done | `cmd/ze/hub/listener_endpoints_test.go` | Exact name |
+| `TestReloadKeepsWaitingListener` | Done | `internal/component/ssh/listener_instance_test.go` | Exact name |
+| `TestRevertWaitsForDevice` | Done | `cmd/ze/hub/listener_follow_test.go` | Exact name |
+| `TestCommitKeepsSessionListener` | Done | `cmd/ze/hub/listener_lockout_test.go` | Exact name |
+| `TestListenersOfConfiguration` | Done | `cmd/ze/hub/listener_resolve_test.go` | Exact name |
+| `TestCommitClosesRemovedListener` | Done | `cmd/ze/hub/listener_close_test.go` | Exact name |
+| `TestValidateSeesListenerOfEmptyList` | Done | `internal/component/config/cli/validate_empty_list_conflict_test.go` | Exact name |
+| `TestStartReportsDefaultListenerConflict` | Done | `cmd/ze/hub/listener_resolve_test.go` | Exact name |
+| `TestSourceListsReadTheLoweredEnvironment` | Done | `internal/component/config/commit_lockout_test.go` | Exact name |
+| `TestListenVariableKeepsInstance` | Done | `cmd/ze/hub/listener_resolve_test.go` | Exact name |
+| `TestWebCertificateNamesInstanceAddresses` | Done | `internal/core/selfcert/instance_test.go` | Exact name |
+| `TestGNMIOpensEveryEntry` | Done | `internal/component/gnmi/listener_instance_test.go` | Exact name |
+| `TestExporterReconfigure` | Done | `internal/component/telemetry/exporter/reconfigure_test.go` | Exact name |
+| 9 Functional `.ci` tests | Done | `test/parse/vrf-listener-refusals.ci`, `test/plugin/{commit-lockout-own-listener,listener-closed-by-commit,vrf-listen-variable,vrf-mgmt-listener-device,vrf-mgmt-listener-move,vrf-mgmt-listener,vrf-mgmt-move-confirmed,vrf-mgmt-telemetry}.ci` | All 9 promoted in `0d3fc589b4`, PASS on Linux 7.4.0-ze |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 15 declared directories under `## Subsystems changed` | Done | Every changed file lies under declared subsystems, tests, fixtures, or planned documentation (`git log --grep="Spec-work: vrf-management-listeners" --name-only`) |
+
+### Audit Summary
+- **Total items:** 25 ACs, 24 TDD unit tests, 9 functional tests, 6 `departs` doc rows, 15 subsystems
+- **Done:** All 25 ACs, 24 unit tests, 9 functional tests, 6 `departs` doc rows, all public pages & news fragment
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Listeners in a named VRF answer only there with no fallback to `default` (K-12) | Functional (Linux 7.4.0-ze QEMU netns) | `test/plugin/vrf-mgmt-listener.ci` (PASS 19.6s: SSH, web + AC-21 cert, LG, gRPC, MCP) and `test/plugin/vrf-mgmt-telemetry.ci` (PASS 17.5s: gNMI, Prometheus) |
+| Instance-only reload moves listener cleanly | Functional (Linux 7.4.0-ze QEMU netns) | `test/plugin/vrf-mgmt-listener-move.ci` (PASS 18.6s) + `TestListenerMigrateNetworkInstanceChange` |
+| Lost VRF device recovers listeners without commit (K-10) | Functional (Linux 7.4.0-ze QEMU netns) | `test/plugin/vrf-mgmt-listener-device.ci` (PASS 8.7s: live `ip link del`/`add`, `doctor-listener-instance-device` raises and clears) |
+| Plain commit cannot remove/move its own session's listener; confirmed rollback works even if VRF device disappears | Functional (host + Linux 7.4.0-ze QEMU netns) | `test/plugin/commit-lockout-own-listener.ci` (PASS 9.1s, 80/80 stress-repro) and `test/plugin/vrf-mgmt-move-confirmed.ci` (PASS 21.8s) |
+| Removed/disabled listeners close live; listen vars preserve single instance and honor path overrides | Functional (host + Linux 7.4.0-ze QEMU netns) | `test/plugin/listener-closed-by-commit.ci` (PASS 15.2s, 80/80 stress-repro) and `test/plugin/vrf-listen-variable.ci` (PASS 16.2s) |
+| Invalid VRF listeners, unsupported services, loopback, cross-instance IPs, VPP, and empty-list conflicts refused by name with fix | Functional (Linux parse/doctor) | `test/parse/vrf-listener-refusals.ci` (PASS 5.2s, 80/80 stress-repro) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — every in-scope item (Phases 1–7, AC-1..AC-25) is implemented and verified; VPP named-instance listeners and outbound management clients were explicitly outside this spec's scope | Already owned by sibling VRF specs | `plan/post-release/features/spec-vrf.md` (VPP) and `plan/post-release/features/spec-vrf-4-protocols-and-services.md` (child 4c outbound clients) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Main thread runs `./le spec review record ...` (sandbox forbids `git apply --cached` on `.git/objects/` for `hunks docs/architecture/web-interface.md`) |
+| `./le spec review check` | Main thread runs `./le spec review check ...` right before Commit A |
+| Rounds | 1 |
+| Reviewer lenses used | wiring+spec-completeness (`/ze-review-spec`), logic+security+guards+style (`/ze-review`), design-documents+public-pages |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `docs/features/interfaces.md`, `website/data/comparisons/nos.json`, and `website/compare/nos.md` still stated only SSH could listen in a named network instance | `docs/features/interfaces.md`, `website/data/comparisons/nos.json`, `website/compare/nos.md` | Updated in Commit A to list all seven remote management services with source anchors |
+| doc-2 | ISSUE | Three stale source-anchor symbols flagged by `./le doc check all`: `applyListenOverride` & `bindListeners` (`docs/guide/configuration.md`) and `setExporter` (`docs/guide/config-reload.md`) | `docs/guide/configuration.md`, `docs/guide/config-reload.md` | Updated in Commit A to `syncIgnoredListenVariable` + `ResolveListenOverride`, `Server.Start, Server.Reconfigure`, and `setPrometheus`; moved `docs/guide/config-reload.md` to `pages:` in news fragment |
+| note-1 | NOTE | `internal/plugins/networkinstance/yang/ze-network-instance-conf.yang` `list instance` description prose still mentions SSH alone | `internal/plugins/networkinstance/yang/ze-network-instance-conf.yang` | Recorded as NOTE (non-blocking prose inside YANG description; no code behavior affected) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/parse/vrf-listener-refusals.ci` | Yes | `-rw-r--r-- 14752 test/parse/vrf-listener-refusals.ci` |
+| `test/plugin/commit-lockout-own-listener.ci` | Yes | `-rw-r--r-- 3013 test/plugin/commit-lockout-own-listener.ci` |
+| `test/plugin/listener-closed-by-commit.ci` | Yes | `-rw-r--r-- 6919 test/plugin/listener-closed-by-commit.ci` |
+| `test/plugin/vrf-listen-variable.ci` | Yes | `-rw-r--r-- 9467 test/plugin/vrf-listen-variable.ci` |
+| `test/plugin/vrf-mgmt-listener-device.ci` | Yes | `-rw-r--r-- 4752 test/plugin/vrf-mgmt-listener-device.ci` |
+| `test/plugin/vrf-mgmt-listener-move.ci` | Yes | `-rw-r--r-- 10338 test/plugin/vrf-mgmt-listener-move.ci` |
+| `test/plugin/vrf-mgmt-listener.ci` | Yes | `-rw-r--r-- 11561 test/plugin/vrf-mgmt-listener.ci` |
+| `test/plugin/vrf-mgmt-move-confirmed.ci` | Yes | `-rw-r--r-- 8366 test/plugin/vrf-mgmt-move-confirmed.ci` |
+| `test/plugin/vrf-mgmt-telemetry.ci` | Yes | `-rw-r--r-- 10912 test/plugin/vrf-mgmt-telemetry.ci` |
+| `website/changes/fragments/vrf-management-listeners.md` | Yes | Created in Commit A with all required front-matter keys and 6 operator headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2, AC-7, AC-21, AC-23 | 7 VRF listeners, same-port coexistence, instance display, isolated web/LG certs, `deny-from` | `RegisterListenerInstances` (`internal/component/config/listener_instance.go`), `WebCertHostsInInstance` (`internal/core/selfcert/selfcert.go`), `vrf-mgmt-listener.ci` PASS 19.6s, `vrf-mgmt-telemetry.ci` PASS 17.5s |
+| AC-3..AC-4, AC-8..AC-13, AC-20, AC-25 | Default-is-no-VRF, unknown instance, VPP/unsupported/cross-instance/loopback refusals, SSH-only warning, empty-list conflicts | `refuseUnknownListenerInstance`, `refuseListenerAddresses`, `checkSSHDefaultListener`, `ensureBuiltinListenerDefaults`, `vrf-listener-refusals.ci` PASS 5.2s (80/80 stress-repro) |
+| AC-5a..AC-6, AC-16 | Device follower live delete/recreate, commit refusal on absent device, `network` recreate, instance-only move, waiting rollback | `vrffollow.Listener` (`ListenNow`/`ListenNowOrLater`/`WithWait`), `vrf-mgmt-listener-device.ci` PASS 8.7s, `vrf-mgmt-listener-move.ci` PASS 18.6s, `vrf-mgmt-move-confirmed.ci` PASS 21.8s |
+| AC-14..AC-15 | Interface-move lockout and own-listener plain-commit lockout | `refuseSessionInterfaceMove` (`internal/component/iface/instance_lockout.go`), `judgeSessionListenerCommit` (`cmd/ze/hub/listener_lockout.go`), `commit-lockout-own-listener.ci` PASS 9.1s (80/80), `vrf-mgmt-move-confirmed.ci` PASS 21.8s |
+| AC-17..AC-19 | Listen-variable single-instance preservation, multi-instance ignore + doctor warning, path-level list-entry override & CLI precedence | `ResolveManagementServiceListeners` (`internal/component/config/mgmt_listener_resolve.go`), `TestAC19WebListEntryEnvOverrideAndCLIFlagPrecedence`, `vrf-listen-variable.ci` PASS 16.2s |
+| AC-22, AC-24 | gNMI/Prometheus multi-listener reload + live close/reopen of removed/disabled listeners across all 8 services | `TestGNMIOpensEveryEntry`, `TestExporterReconfigure`, `TestCommitClosesRemovedListener`, `vrf-mgmt-telemetry.ci` PASS 17.5s, `listener-closed-by-commit.ci` PASS 15.2s (80/80) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `environment ssh/web/lg/grpc/mcp/gnmi/prometheus server ... network-instance mgmt` at start | `test/plugin/vrf-mgmt-listener.ci`, `test/plugin/vrf-mgmt-telemetry.ci` | Yes (read headers & verified PASS on Linux 7.4.0-ze) |
+| Live commit changing only `network-instance` / absent device / `network` recreate | `test/plugin/vrf-mgmt-listener-move.ci` | Yes (read header & verified PASS on Linux 7.4.0-ze) |
+| Live VRF device delete & recreate without commit | `test/plugin/vrf-mgmt-listener-device.ci` | Yes (read header & verified PASS on Linux 7.4.0-ze) |
+| Plain commit removing/moving own listener & confirmed rollback | `test/plugin/commit-lockout-own-listener.ci`, `test/plugin/vrf-mgmt-move-confirmed.ci` | Yes (read headers & verified PASS) |
+| Commit disabling/deleting service listeners (`enabled false`) | `test/plugin/listener-closed-by-commit.ci` | Yes (read header & verified PASS 80/80) |
+| Listen variables & AC-19 path override / CLI precedence | `test/plugin/vrf-listen-variable.ci` | Yes (read header & verified PASS on Linux 7.4.0-ze) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `test/plugin/vrf-mgmt-listener.ci` (PASS 19.6s) & `test/plugin/vrf-mgmt-telemetry.ci` (PASS 17.5s) bind identical `ip:port` simultaneously in `default` and `mgmt` on Linux 7.4.0-ze |
+| A-2 | confirmed | `TestListenerLeafInEveryService` (`internal/component/config/infra/listener_instance_test.go`) confirms all 15 `ze:listener` lists inherit `zt:network-instance-name` from `ze-types.yang` |
+| A-3 | confirmed | `TestListenerSurvivesDevice` (`internal/core/vrffollow/listener_test.go`) & `test/plugin/vrf-mgmt-listener-device.ci` (PASS 8.7s) confirm SSH/HTTP/gRPC accept loops block cleanly across VRF device loss and resume on recreation |
+| A-4 | confirmed | Tested on Linux 7.4.0-ze in Phase 1: Linux VRF device created by `instance_linux.go` has no loopback address; loopback enforcement verified by `TestLoopbackRefusedInInstance` & `test/parse/vrf-listener-refusals.ci` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All 6 `departs` architecture docs (`web-interface.md`, `pki/tls-listeners.md` x2, `yang-config-design.md`, `command-namespacing.md`, `hub-architecture.md`) | Verified each updated section against `selfcert.go`, `web/server.go`, `listener_migrate.go`, `listener_lockout.go`, `listener_instance.go`, `mgmt_auth_reload.go` | Yes |
+| Feature declarations (`features/network-instance.md`, `features/graceful-listener-migration.md`, `features/gnmi.md`) | All 9 `.ci` paths, `Scope gaps`, `Description`, source anchors, and `Doc review` 2026-12-27 match producing functions | Yes |
+| Public user guides & comparisons (`docs/guide/*`, `docs/features/interfaces.md`, `website/compare/nos.md`, `website/data/comparisons/nos.json`) | Verified against producing functions; stale `interfaces.md` and `nos.json`/`nos.md` fixed in Commit A; unchanged tied pages read and listed under `checked:` in `website/changes/fragments/vrf-management-listeners.md` | Yes |
+| Non-applicable categories (API/RPC args, new plugins, wire format, SDK, RFCs, test infra, route metadata, Prometheus series, registry inventory) | Verified via `git log --grep="Spec-work: vrf-management-listeners" --name-only`: no wire packet, SDK method, RFC, or metric series added | Yes |

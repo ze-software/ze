@@ -148,10 +148,13 @@ root outright.
 
 ### Why the shipped CLI isn't `router`-rooted, and what VRF changes
 
-Most routing protocols and services of Ze still run in the default instance only,
-while SSH can listen in a named one, BFD can run single-hop sessions in a named
-one, and IS-IS, OSPF, and BGP now run inside named network instances (`network {
-instance <name> { isis | ospf | bgp } }`) within single VRF-aware processes (Option B2).
+Most routing protocols of Ze that remain default-only (non-unicast BGP
+families, BMP, and firewall rules) still run in the default instance only,
+while all seven remote management services (SSH, web, looking glass, gRPC,
+gNMI, MCP, and Prometheus) can listen in named network instances, BFD can run
+single-hop sessions in a named one, and IS-IS, OSPF, and unicast BGP run
+inside named network instances (`network { instance <name> { isis | ospf | bgp } }`)
+within single VRF-aware processes (Option B2).
 An instance-rooted namespace (`show router ...`) would still tax the single-
 instance default path with verbosity on every command, so the default instance
 keeps the bare object-rooted form (`show route`, `show bgp peer`, `show isis neighbor`, `show ospf neighbor`) while

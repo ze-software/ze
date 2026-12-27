@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 5 adds live hot reload of running protocols/listeners and graceful drain on instance deletion. |
 | RFC gaps | - |
-| Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-management-listeners.md |
+| Depends | spec-vrf-4-protocols-and-services.md, spec-vrf-management-listeners |
 | Phase | 5 |
 | Handoff | - |
 | Updated | 2026-12-21 |

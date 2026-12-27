@@ -49,9 +49,11 @@ The matrices summarize each task. Open the evidence tables on each page for conf
 **Which limitations matter when choosing a router?**
 
 In a VRF, which Ze calls a network instance, Ze supports connected routes,
-static routes, IS-IS, OSPF, and unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
-while cross-VRF route leaking and non-unicast BGP families in a VRF (EVPN,
-L3VPN, FlowSpec) are not available yet.
+static routes, IS-IS, OSPF, unicast BGP (`ipv4/unicast` and `ipv6/unicast`),
+and management listeners (SSH, web, looking glass, gRPC, gNMI, MCP, and
+Prometheus), while cross-VRF route leaking, outbound management clients, and
+non-unicast BGP families in a VRF (EVPN, L3VPN, FlowSpec) are not available
+yet.
 VyOS and freeRtr both expose VRF configuration. For remote changes, Ze and
 VyOS support a timer that reverts an unconfirmed change. The freeRtr
 session-drop safeguard uses a different trigger.
@@ -64,6 +66,7 @@ those routes.
 <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime -->
 <!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig -->
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks -->
+<!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
 <!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- init -->
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan -->
 <!-- source: internal/component/config/confirm/confirm.go -- Window -->

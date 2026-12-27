@@ -5743,7 +5743,8 @@ entries:
   `doctor-listen-variable-ignored` (also surfaced in `ze show doctor`).
 <!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, FindListenerConflict, CodeConfigListenerConflict -->
 <!-- source: internal/component/config/listener_defaults.go -- RegisterBuiltinListenerDefaults -->
-<!-- source: cmd/ze/hub/listener_resolve.go -- resolveServiceListeners, applyListenOverride, reportStartBindFailure -->
+<!-- source: cmd/ze/hub/listener_resolve.go -- resolveServiceListeners, syncIgnoredListenVariable, reportStartBindFailure -->
+<!-- source: internal/component/config/listen_override.go -- ResolveListenOverride -->
 
 Listeners in two different network instances never conflict.
 
@@ -5806,7 +5807,7 @@ previous addresses, and any other listener the same reload already moved goes
 back. Moving one port between families (`127.0.0.1:22` to `0.0.0.0:22`) cannot
 bind while the old listener holds the port, so make that change in two commits:
 add the new address on another port first, or remove the old one first.
-<!-- source: internal/component/ssh/ssh.go -- bindListeners, Server.Reconfigure -->
+<!-- source: internal/component/ssh/ssh.go -- Server.Start, Server.Reconfigure -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- listenerMigrator.setSSH, attachSSH -->
 
 ### System Host Name
