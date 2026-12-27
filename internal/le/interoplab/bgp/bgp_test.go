@@ -551,6 +551,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	t.Run(bfdInstanceAuthScenario, bfdInstanceAuthCheckerBranches)
 	t.Run(niISISFRRScenario, niISISFRRCheckerBranches)
 	t.Run(niOSPFFRRScenario, niOSPFFRRCheckerBranches)
+	t.Run(niBGPFRRScenario, niBGPFRRCheckerBranches)
 	t.Run(localAddressDormantFRRScenario, localAddressDormantFRRCheckerBranches)
 
 	t.Run("bfd-frr", func(t *testing.T) {

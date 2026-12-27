@@ -4740,18 +4740,19 @@ network {
 ```
 
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
-this configuration, and can be in one instance only. An instance can hold static routes, IS-IS
-and OSPF (each with per-instance redistribution and `filter export`), policy routing, and BFD
-sessions, and SSH can also [listen in another instance](#network-instance-of-a-listener).
+this configuration, and can be in one instance only. An instance can hold static routes, BGP
+(`ipv4/unicast` and `ipv6/unicast`), IS-IS, and OSPF (each with per-instance redistribution and
+`filter export`), policy routing, and BFD sessions, and SSH can also
+[listen in another instance](#network-instance-of-a-listener).
 An external plugin or ExaBGP script can be pinned to a declared instance with
 `bus { endpoint <name> { network-instance <vrf>; external { ... } } }` (refused
 on `internal` endpoints and undeclared VRFs), and `network { instance <vrf> {
 bgp { ... } } }` shares BGP's YANG schema (`grouping bgp-instance-config` plus
-per-VRF sub-plugin settings) for validation while router-global settings
-(`as-notation`, `drain-on-shutdown`, RPKI RTR servers, BMP, `ls-export`, `epe`,
-and `healthcheck`) stay under top-level `bgp`. Live multi-VRF BGP sessions land
-in the next step (`4e-2+`), so active BGP peering, firewall rules, and the other
-services of the router still run in `default`.
+per-VRF sub-plugin settings) inside the single multi-VRF BGP engine and its
+built-in plugins (sharing one RPKI RTR cache and IRR datasets), while
+router-global settings (`as-notation`, `drain-on-shutdown`, RPKI RTR servers,
+BMP, `ls-export`, `epe`, `healthcheck`, and `route-server`) stay under top-level
+`bgp`. Firewall rules and the other services of the router still run in `default`.
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.

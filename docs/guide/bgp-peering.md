@@ -79,10 +79,19 @@ This example defines no local announcement. For a test with two advertised
 prefixes, use the [external peer example](quickstart.md#minimal-config).
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes -->
 
-BGP runs in the default instance only. Ze refuses a peer whose `local ip` only an interface
-of a named [network instance](network-instances.md) has, and a peer that names such an
-interface.
+To run BGP inside a named [network instance](network-instances.md#bgp-in-a-network-instance)
+on Linux, place a `bgp` block under `network { instance <name> { bgp { ... } } }` with its
+own `router-id` and `local` AS (nothing is inherited from top-level `bgp`). Named instances
+support `ipv4/unicast`, `ipv6/unicast`, filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, per-instance
+redistribution, and Graceful Restart, and refuse non-unicast families and default-only plugins
+(`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`) by name with the exact `delete` fix.
+Put `network instance <name>` after the verb on every BGP command (`show network instance red
+bgp peer`, `clear network instance red bgp rib out ...`, `request network instance red peer ...`,
+`monitor network instance red bgp`). A top-level `bgp` peer still runs in `default` and is
+refused if its `local ip` or named interface belongs to a named instance.
 <!-- source: internal/component/bgp/config/register_interface_use.go -- init -->
+<!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks, checkInstanceBGPFamilies, checkInstanceBGPPlugins -->
+<!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig -->
 
 Use the generated [configuration reference](https://ze-software.net/release/master/reference/configuration/) for the current leaf names and constraints.
 
@@ -544,13 +553,13 @@ interface gets a new one.
 | The log says that a link-local address names no interface | Write the interface after the address of the peer, as in `fe80::1%eth0`, or after its `local ip`. One address on two interfaces is two peers, and then at least one of them needs the interface in its own address, because Ze refuses two peers with the same `remote ip`. `fe80::1` with a `local ip` on `eth1`, such as `fe80::2%eth1`, and `fe80::1%eth1` are one neighbor, so Ze refuses the two together, also with two remote ports. Each peer has its own route and its own `ze_gtsm` rule, and the rule of one does not judge the packets of the other. Without the interface the peer has neither |
 | The log or `ze show doctor` says that no rule protects a link-local peer, or applies to the range of a group, whose interface is a number, as in `fe80::1%3` | No interface had that index when Ze published the rules. `ip link show` lists the indexes. Write the name of the interface instead, because an interface that is made again gets another index |
 | You gave an interface another name, and a link-local peer, or the local address of a group, is written with the old one | Write the new name and commit. Until then no `ze_gtsm` rule matches the packets of that peer or group. Ze removes the host route that the peer had under the old name at that commit, or when you remove the peer |
-| You removed `bgp` | A running Ze removes the routes and the `ze_gtsm` rules at that commit. `ze show doctor` reports what it could not remove, with the command that does |
-| You removed `bgp` while Ze was stopped | Nothing removes what the last run left. Run `ip -4 route flush table main proto 249; ip -6 route flush table main proto 249`, then `nft delete table inet ze_gtsm` if that table is there |
+| You removed `bgp` | A running Ze removes that instance's routes and `ze_gtsm` rules at that commit (and withdraws `ze_gtsm` when the last instance's GTSM rules are removed). `ze show doctor` reports what it could not remove, with the command that does |
+| You removed `bgp` while Ze was stopped | Nothing removes what the last run left. Run `ip -4 route flush table <table-id> proto 249; ip -6 route flush table <table-id> proto 249` (`main` for the default instance, or the instance's table number), then `nft delete table inet ze_gtsm` if that table is there |
 
 <!-- source: internal/component/gtsm/route_linux.go -- applyHopLimitRoutes, installHopLimitRoute, occupiedRouteError -->
 <!-- source: internal/component/gtsm/link_local_linux.go -- peerLink, peerOnLink, leaving -->
 <!-- source: internal/component/gtsm/gtsm.go -- fromLink, unnamedLinks -->
-<!-- source: internal/component/gtsm/doctor.go -- unsettledDiagnostics, unnamedLinkDiagnostic, removeRoutesCommand -->
+<!-- source: internal/component/gtsm/doctor.go -- unsettledDiagnostics, unnamedLinkDiagnosticInInstance, removeRoutesCommand -->
 <!-- source: internal/component/bgp/plugin/register.go -- withdrawStoppedKernelState -->
 
 ## Address families

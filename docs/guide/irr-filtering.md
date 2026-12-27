@@ -267,7 +267,7 @@ When an address connects again with another AS number, its row changes to the ne
 A listen range with no member listed has no row. If its group or its filter names an AS-SET, `ze show doctor` reports a list that is missing or cannot be read, and names the range. `show irr` shows whether each AS-SET is stored.
 <!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- newSession, irrSnapshot -->
 <!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- sessionsLocked, sessionSelected -->
-<!-- source: internal/component/bgp/plugins/filter_irr/doctor.go -- judgedListsLocked, membersFullFinding -->
+<!-- source: internal/component/bgp/plugins/filter_irr/doctor.go -- judgedListsLocked, membersFullFindings -->
 
 ### Take a peer out of IRR filtering
 

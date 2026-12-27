@@ -4049,8 +4049,13 @@ the state fields, `administrative-down`, `last-error` where it has one, and
 (`peer`, `rib`, `rpki`, `irr`, `rs` and the others) or one of its two views:
 `show bgp summary` runs as `show bgp | summary`, and `show bgp edge1` is refused
 as unknown. It takes no `| limit` key: narrow the peers with `show bgp peer`.
+Put `network instance <name>` directly after `show` to inspect BGP in one named
+[network instance](network-instances.md#bgp-in-a-network-instance)
+(`show network instance red bgp`, `show network instance red bgp peer`,
+`show network instance red rib bgp`).
 <!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang -- container show bgp -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpOverview -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/instance.go -- effectiveInstance -->
 
 ### show bgp peer
 
@@ -5892,6 +5897,18 @@ command that reads the reactor's peer table, `show bgp`, `show bgp peer`,
 answered a different peer on each call.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- reactorAPIAdapter.Peers -->
 
+Every BGP verb in this section supports a named
+[network instance](network-instances.md#bgp-in-a-network-instance) by placing
+`network instance <name>` immediately after the verb: `show network instance red bgp ...`,
+`request network instance red peer 192.0.2.2 teardown 4`,
+`clear network instance red bgp rib out 192.0.2.2`,
+`monitor network instance red bgp`,
+`update network instance red bgp peer 192.0.2.2 prefix`,
+`create network instance red bgp peer ...`, and
+`delete network instance red bgp peer ...`. Bare commands act on the default instance.
+<!-- source: internal/component/bgp/plugins/cmd/peer/instance.go -- effectiveInstance -->
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
+
 ### Policy Inspection and Test (Dry-Run)
 
 | Command | Access | Purpose |
@@ -6359,7 +6376,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 | `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`) |
 | `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
 | `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
-| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib`, `show rib connected`, `show rib static`, `show rib isis`, `show rib ospf`, `show rib rpf`, `show`/`clear isis ...`, `show`/`clear`/`request ospf ...`, `show route`, `show route lookup <ip>` and `show mtu host <address>` answer in an instance, and any other command is refused with the line to use in place |
+| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib` (including `connected`, `static`, `isis`, `ospf`, `bgp`, and `rpf`), `show`/`clear isis ...`, `show`/`clear`/`request ospf ...`, every BGP verb (`show`/`clear`/`request`/`monitor`/`update`/`create`/`delete`/`send` for BGP, peer, RIB, RPKI, IRR, route-server, and route-reflector commands), `show route`, `show route lookup <ip>`, and `show mtu host <address>` answer in an instance, and any other command is refused with the line to use in place |
 
 The answer has one row for `default`, in kernel table 254, and one for each
 [network instance](network-instances.md) of the config. The `interfaces`
@@ -6548,7 +6565,7 @@ monitor event <types>
 
 Each key is given at most once. One word after the command is the `event` selection (`monitor event update` streams as `monitor event | limit event update`). The old `include`, `exclude`, `peer` and `direction` words are refused, and the refusal names the pipe form.
 
-`monitor bgp` takes the same keys, its `event` key holding BGP event types only, and one word after it is the peer (`monitor bgp 192.0.2.1` streams as `monitor bgp | limit peer 192.0.2.1`).
+`monitor bgp` takes the same keys, its `event` key holding BGP event types only, and one word after it is the peer (`monitor bgp 192.0.2.1` streams as `monitor bgp | limit peer 192.0.2.1`). Place `network instance <name>` directly after `monitor` (`monitor network instance red bgp`, `monitor network instance red event`) to stream events from one named [network instance](network-instances.md#bgp-in-a-network-instance) alone.
 
 Streaming command: use in interactive `ze cli` or via SSH. In the interactive CLI, `monitor bgp` opens the live peer dashboard, documented in the [Monitoring guide](monitoring.md).
 <!-- source: internal/plugins/meta/yang/ze-command-monitor-cmd.yang -- module ze-command-monitor-cmd; internal/component/bgp/plugins/cmd/monitor/yang/ze-monitor-cmd.yang -- module ze-monitor-cmd; internal/component/bgp/plugins/cmd/monitor/register.go -- registerMonitorLimits; internal/component/plugin/server/event_monitor.go -- ParseMonitorLimits -->
@@ -6596,7 +6613,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `show gnmi` | read-only | Show live gNMI server status when `ze_gnmi` is compiled in: `enabled`, `listen-address`, `auth-mode` (`user` or `secret`), `secret-set` (replaces `token-set`), `tls-configured`, and `subscribers` <!-- source: internal/component/gnmi/show.go -- handleShowGNMI; internal/component/gnmi/server.go -- ServerStatus --> |
+| `show gnmi` | read-only | Show live gNMI server status when `ze_gnmi` is compiled in: `enabled`, `listeners` (list of rows with `name`, `address`, `network-instance`, and `state`), `auth-mode` (`user` or `secret`), `secret-set` (replaces `token-set`), `tls-configured`, and `subscribers` <!-- source: internal/component/gnmi/show.go -- handleShowGNMI; internal/component/gnmi/server.go -- ServerStatus --> |
 
 ### Logging
 

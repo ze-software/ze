@@ -39,7 +39,7 @@ you select. You need no separate list of these plugins in `bus`.
 | To run | What to configure |
 |--------|-------------------|
 | Interface management without BGP | Use an [interface](configuration.md#interface-configuration) block. Leave out `bgp` and any explicit BGP endpoints. |
-| BGP | Add a `bgp` block with a [peer](bgp-peering.md#minimal-peer). |
+| BGP | Add a `bgp` block with a [peer](bgp-peering.md#minimal-peer) at the top level or inside a [network instance](network-instances.md). One VRF-aware `bgp` engine and one process per built-in unicast BGP plugin (`bgp-rib`, `bgp-rpki`, `bgp-rpki-decorator`, `bgp-adj-rib-in`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-*`, `bgp-hostname`, `bgp-softver`, `bgp-llnh`, `bgp-route-refresh`, `bgp-aigp`) serve the default instance and every named network instance together, keeping per-VRF RIBs, sessions, policies, and metrics isolated while sharing RPKI/IRR caches. External scripts that serve one VRF attach via `bus { endpoint <name> { network-instance <vrf>; external { ... } } }`. |
 | OSPF | Add an [OSPF](configuration.md#ospf) block at the top level or inside a [network instance](network-instances.md). |
 | IS-IS | Add an [IS-IS](configuration.md#is-is) block at the top level or inside a [network instance](network-instances.md). |
 | Static routing | Configure [static routes](static-routes.md). Ze selects the forwarding table writer for the data plane when a route producer needs one. Use [FIB settings](configuration.md#fib-programming) to configure the writer explicitly. |

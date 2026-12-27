@@ -28,6 +28,7 @@ kill -HUP $(pidof ze)               # Direct signal
 |--------|--------|
 | New peer added | Session initiated |
 | Peer removed | Session torn down with NOTIFICATION |
+| BGP peer, policy, or interface address changed inside a `network instance <name>` | Isolated to that network instance: disturbed-address ordering, BGP peer operations, GTSM/CoPP updates, and plugin config delivery affect only that VRF, leaving the default instance and other VRFs running undisturbed. Adding or removing a named instance's `bgp` block starts or drains only that instance's BGP engine and routes |
 | A commit supplies a required field that was missing at startup | Ze starts the completed peer with its inherited group and BGP settings |
 | A peer's effective local or remote TCP address, port or TCP MD5 configuration changes | Ze re-establishes that connection. If two peers exchange endpoints, both release their old connections before either replacement connects. Peers whose effective settings stay the same keep their sessions |
 | A peer `create bgp peer` built, which the file does not declare | Nothing: the peer keeps its session. `delete bgp peer` removes it, and `update bgp config` writes it into the file |
@@ -125,14 +126,22 @@ holds the plaintext. Refer to
 
 ## Moving a Management Listener
 
-A reload moves the web server, the looking glass and the MCP server to a new
-address or port with no restart. Change the `ip` or `port` of a `server` entry
-under `environment { web }`, `environment { looking-glass }` or
-`environment { mcp }`, then commit or reload. The REST and gRPC listeners of
-`api-server` move the same way, and so do the SSH server's `server` entries
-under `environment { ssh }`.
-<!-- source: cmd/ze/hub/listener_migrate.go -- buildChanges, reloadListeners, setSSH -->
+A reload moves the web server, the looking glass, the MCP server, the gNMI server,
+and the Prometheus exporter to a new address, port, or network instance with no
+restart. Change the `ip`, `port`, or `network-instance` of a `server` entry
+under `environment { web }`, `environment { looking-glass }`, `environment { mcp }`,
+`environment { gnmi }`, or `telemetry { prometheus }`, then commit or reload. The
+REST and gRPC listeners of `api-server` move the same way (with `network-instance`
+supported on gRPC), and so do the SSH server's `server` entries under
+`environment { ssh }`. Removing a `server` entry, setting `enabled false`, or
+removing the service block closes every listener that a fresh start with that
+configuration would not open, prints each closed listener, and keeps the server
+alive with zero listeners so a later commit or confirmed-commit rollback reopens
+it without a restart.
+<!-- source: cmd/ze/hub/listener_migrate.go -- buildChanges, reloadListeners, setSSH, setGNMI, setExporter -->
 <!-- source: internal/component/ssh/ssh.go -- Server.Reconfigure -->
+<!-- source: internal/component/gnmi/server.go -- Server.Reconfigure -->
+<!-- source: internal/component/telemetry/exporter/server.go -- Exporter.Reconfigure -->
 
 ```ze
 environment {
@@ -150,16 +159,19 @@ environment {
 |--------------|--------------|
 | New address | Ze binds the new address and serves on it before it closes the old one |
 | Old address | It stops accepting new connections. A connection it already accepted stays open and is served to its end |
+| Removed entry, `enabled false`, or removed block | Ze closes every listener that a fresh start with that configuration, environment variables, and CLI options would not open, prints each closed listener, and keeps the server alive with no listener so a later commit or rollback can reopen it |
 | An address that is already in use | The bind fails, the reload fails, and the service keeps every listener it had |
-| Another `network-instance` for an SSH entry | The listener moves to that [network instance](configuration.md#network-instance-of-a-listener), also when the address and the port stay the same. If the VRF device of the instance does not exist, the reload fails and SSH keeps every listener it had |
-| One service fails after another moved | Ze moves the services that already moved back to their old addresses, and the whole reload fails |
+| Another `network-instance` for a VRF-capable management listener | The listener moves to that [network instance](configuration.md#network-instance-of-a-listener) (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus), also when the address and the port stay the same. If the VRF device of the instance does not exist, the reload fails and the service keeps every listener it had |
+| One service fails after another moved | Ze moves the services that already moved back to their old addresses (with waiting-for-device fallback on named instances so a lost VRF device never blocks rollback), and the whole reload fails |
 | One service takes an address another gives up | Ze moves those two services last and logs `sequenced listener migration (brief gap expected)`. An address cannot be bound before it is released, so a bind that fails here fails the reload as above |
-| The reload leaves a running MCP, REST or gRPC server without a credential to check | The reload is refused on any address, loopback included |
+| The reload leaves a running MCP, REST or gRPC server without a credential to check | The reload is refused on any address, loopback included (a closed service with zero listeners is not refused for a missing login) |
 | A web server in insecure mode | The reload is refused if it would move that server to a non-loopback address |
 | A looking glass | An unchanged `auth-mode open` looking glass can move to public listen addresses. A `secret` or `user` looking glass requires TLS on every non-loopback address |
 <!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice -->
 <!-- source: internal/component/web/server.go -- WebServer.Reconfigure -->
 <!-- source: internal/component/lg/server.go -- LGServer.Reconfigure -->
+<!-- source: internal/component/gnmi/server.go -- Server.Reconfigure -->
+<!-- source: internal/component/telemetry/exporter/server.go -- Exporter.Reconfigure -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- migrateListeners, rollbackAppliedListeners, detectConflicts, checkReloadExposure, checkServiceExposure -->
 
@@ -183,8 +195,8 @@ warnings. A reload that fails restores the previous values.
 |--------|-----|
 | Hub listen address/port | Listener cannot be changed at runtime |
 | SSH server settings other than its `server` addresses and `allow-from`/`deny-from` | A reload moves the SSH listeners (`Server.Reconfigure`) and swaps `allow-from`/`deny-from` (or referenced `policy address-group` members) atomically without rebinding; every other SSH setting is read when the server is built |
-| The web or MCP authentication MODE | Both choose it once, when they are built. A reload that asks for a different mode fails the whole commit before anything is applied |
-| Running gNMI `auth-mode`, `secret`, `tls.cert`, `tls.key`, or config-driven `enabled` state | A running gNMI server keeps its boot authentication, TLS, and enabled settings until `ze` restarts. A reload that changes any of them is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkGNMIAuthReload`) |
+| The web or MCP authentication MODE | Both choose it once, when they are built. A reload that asks for a different mode fails the whole commit before anything is applied (`enabled` on a running MCP server can be toggled live) |
+| Running gNMI `auth-mode`, `secret`, `tls.cert`, or `tls.key` | A running gNMI server keeps its boot authentication and TLS settings until `ze` restarts. A reload that changes any of them is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkGNMIAuthReload`). Listen addresses, `network-instance`, and config-driven `enabled` state reload live |
 | Running looking-glass `auth-mode` or `secret` | A running looking glass keeps its boot `auth-mode` and `secret` until `ze` restarts. A reload that changes either is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkLGAuthReload`). An unchanged `open`-mode looking glass can still migrate its listen addresses live |
 | Adding, removing, or changing an external bus endpoint (`bus { endpoint <name> { external { run ... } } }`), including ExaBGP scripts run via `ze exabgp plugin` | External endpoint declarations and their YANG modules are fixed until `ze` restarts. The reload is refused under `doctor-config-reload-refused` |
 

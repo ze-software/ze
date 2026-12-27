@@ -352,6 +352,17 @@ block removes its terms; the table goes with the last GTSM peer. The full list o
 [table ownership](../architecture/firewall/table-ownership-and-shutdown-flush.md).
 <!-- source: internal/component/gtsm/gtsm.go -- FilterTables, peerTerms -->
 
+When BGP peers in named [network instances](network-instances.md#bgp-in-a-network-instance)
+configure `ttl`, Ze publishes every instance's rules in the same `ze_gtsm` table without
+cross-VRF overlap. Named-instance input terms match protocol first and then `iifname <vrf>`
+ahead of one VRF-accept term and the unchanged default-instance rules, so default rules
+never judge VRF traffic. Link-local GTSM peers and ranges inside a VRF run in a separate
+`inet` `prerouting` chain matching the enslaved port before VRF receive rewrites `iifname`.
+Each instance's `RTAX_HOPLIMIT` host routes live in that instance's routing table, and
+removing one instance's `bgp` block withdraws only its slice while keeping other instances
+intact.
+<!-- source: internal/component/gtsm/instance.go -- SetPeersForInstance, RemoveInstance, FilterTablesForInstances -->
+
 WireGuard source access lists (`interface wireguard <name> allow-from` and
 `deny-from`, owned by the `firewall-wireguard` plugin) publish the reserved
 `inet` input-hook table `ze_wireguard_source_access` (`policy accept`). Because
@@ -1379,8 +1390,14 @@ set control-plane-protection bgp trusted-source 203.0.113.10/32
 ```
 
 `trusted-source` uses the shared `policy:address-member` type. The `copp`
-plugin declares `policy` beside `bgp` in `ConfigReads`, so a policy-only edit
-updates both `trusted-source` terms and BGP dynamic neighbor ranges on reload.
+plugin declares `policy`, `bgp`, and `network/instance/*/bgp` in `ConfigReads`,
+so policy edits and BGP peer changes in both the default instance and named
+[network instances](network-instances.md#bgp-in-a-network-instance) update
+`ze_copp` on reload. For named instances, `ze_copp` emits per-VRF neighbor sets
+and input terms matching `iifname <vrf>` followed by a VRF unknown-source drop
+ahead of the default-instance neighbor terms, so a spoofed source on one VRF
+cannot ride another VRF's or the default instance's neighbor list. All instances
+share one configured `rate` budget.
 Identical resolved prefixes (including complemented prefixes from `invert yes`)
 are deduplicated into unique `trusted-<prefix>` terms. Bare host addresses
 normalize to `/32` or `/128`. Literal prefixes with host bits set (such as
@@ -1393,6 +1410,7 @@ keeping independent BGP neighbor rules intact. At startup, an invalid
 `doctor-service-not-started`.
 <!-- source: internal/plugins/copp/register.go -- init, verifyCoppConfig -->
 <!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseTrustedSources, parseNeighborSources -->
+<!-- source: internal/plugins/copp/translate.go -- translatePolicy -->
 
 `rate` is optional and limits new connections from the neighbors only.
 `over-limit-policy` defaults to `drop`. Set `accept` to observe a new rate

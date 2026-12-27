@@ -585,9 +585,15 @@ On Linux a config that holds BGP loads `connected` the same way, with no
 `connected { }` block. The BGP RIB declares it as an unconditional optional
 dependency, so that a received next hop on a directly connected subnet resolves
 and the route can be selected (`docs/architecture/route-selection.md`, "Phase 2:
-Best-Path Selection"). Loading it redistributes nothing: connected prefixes
-reach BGP peers only through an `import connected` rule.
+Best-Path Selection"). In addition, `connected` attaches list-key `ConfigNeeds`
+to `redistribute-orchestrator` for `redistribute/destination/*/import` and
+`network/instance/*/redistribute/destination/*/import` with value `connected`,
+so any top-level or per-instance `import connected` rule automatically loads
+`connected` even when no `connected { }` block or `bgp` block is present.
+Loading `connected` alone redistributes nothing: connected prefixes
+reach peers only through an `import connected` rule.
 <!-- source: internal/component/bgp/plugins/rib/register_connected_linux.go -- ribOptionalDependencies -->
+<!-- source: internal/plugins/connected/register.go -- init -->
 
 When the internal connected plugin stops, it removes its paths from the
 Loc-RIB and preserves paths that other protocols hold for the same prefixes.
@@ -667,9 +673,11 @@ to the default instance, and never moves a route of a named one.
 A destination must have its block in the same instance — for example, `network {
 instance red { ospf { ... } redistribute { destination ospf { import static; } } } }`
 redistributes `red`'s static routes into `red`'s OSPF external LSAs (judged by `red`'s own
-`ospf filter export` chain), and `destination isis { import static; }` does the same for
-IS-IS LSPs. When a destination has no block in that instance, Ze refuses the rule and prints
-the command that deletes it:
+`ospf filter export` chain), `destination isis { import static; }` does the same for
+IS-IS LSPs, and `destination bgp { import connected; }` originates `red`'s connected
+routes into `red`'s BGP peers (with `update-route` stamped for `red` and peer-up replay
+targeted strictly at `red`'s table). When a destination has no block in that instance, Ze
+refuses the rule and prints the command that deletes it:
 
 ```text
 network instance red redistribute destination bgp: bgp does not run in network instance red
@@ -683,7 +691,8 @@ do. Ze refuses every other source there, such as `kernel` or `as112`.
 
 <!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuseSource, refuseDestination -->
 <!-- source: internal/component/config/redistribute/registry.go -- RouteSource.InstanceRoutes -->
-<!-- source: internal/plugins/redistribute/instance.go -- registerInstanceNeed -->
+<!-- source: internal/plugins/redistribute/register.go -- init -->
+<!-- source: internal/plugins/redistribute/consumers.go -- tableConsumerHub -->
 <!-- test: internal/component/config/loader_redistribute_instance_test.go TestRedistributeSourceWithoutInstanceRouteRefused -->
 <!-- test: internal/component/plugin/all/redistribute_parity_test.go TestInstanceRouteSourcesAreThoseThatStateThem -->
 
@@ -779,7 +788,7 @@ ze doctor
 | `ze_bgp_redistribute_withdrawals` | withdrawals dispatched to a consumer: accepted remove entries, and held routes a rejected entry or a reload removes |
 | `ze_bgp_redistribute_filtered_protocol_total` | batches skipped by the loop guard |
 | `ze_redistribute_chain_rejected_total{destination,source}` | routes an import rule covers whose `filters` chain rejected them, by destination and source protocol. A route no import rule names is not counted |
-| `ze_bgp_redistribute_replay_total{source}` | routes replayed, to a new peer, to a consumer that registered late, or to every consumer after a reload changed the import rules |
+| `ze_bgp_redistribute_replay_total{source,network_instance}` | routes replayed, to a new peer, to a consumer that registered late, or to every consumer after a reload changed the import rules, labeled by source protocol and network instance |
 
 <!-- source: internal/plugins/redistribute/redistribute.go -- setMetricsRegistry -->
 
