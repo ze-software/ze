@@ -18,8 +18,10 @@ import (
 	"strings"
 	"time"
 
+	gpb "github.com/openconfig/gnmi/proto/gnmi"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
 	zepb "github.com/ze-software/ze/api/proto"
@@ -210,6 +212,75 @@ func vrfProbeTLSDenied(ctx context.Context, args []string) error {
 	})
 	if err := tlsConn.HandshakeContext(ctx); err == nil {
 		return fmt.Errorf("TLS handshake unexpectedly succeeded on denied source for %s", args[0])
+	}
+	return nil
+}
+
+func vrfProbeHTTPGet(ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return errors.New("client/vrf-http-get needs <url> <expected-substring>")
+	}
+	client := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, args[0], http.NoBody)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck // test probe
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: status %s, body %q", args[0], resp.Status, string(body))
+	}
+	if !strings.Contains(string(body), args[1]) {
+		return fmt.Errorf("GET %s: body does not contain %q", args[0], args[1])
+	}
+	return nil
+}
+
+func vrfProbeGNMICap(ctx context.Context, args []string) error {
+	if len(args) != 2 && len(args) != 3 {
+		return errors.New("client/vrf-gnmi-cap needs <host:port> <secret> [insecure]")
+	}
+	var creds credentials.TransportCredentials
+	if len(args) == 3 {
+		if args[2] != "insecure" {
+			return fmt.Errorf("client/vrf-gnmi-cap: third argument must be \"insecure\", got %q", args[2])
+		}
+		creds = insecure.NewCredentials()
+	} else {
+		creds = credentials.NewTLS(&tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, //nolint:gosec // self-signed test server certificate
+		})
+	}
+	conn, err := grpc.NewClient(args[0], grpc.WithTransportCredentials(creds))
+	if err != nil {
+		return err
+	}
+	defer conn.Close() //nolint:errcheck // test probe
+
+	callCtx, cancel := context.WithTimeout(
+		metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+args[1]),
+		5*time.Second,
+	)
+	defer cancel()
+
+	client := gpb.NewGNMIClient(conn)
+	resp, err := client.Capabilities(callCtx, &gpb.CapabilityRequest{})
+	if err != nil {
+		return fmt.Errorf("gNMI Capabilities %s: %w", args[0], err)
+	}
+	if resp.GetGNMIVersion() == "" {
+		return fmt.Errorf("gNMI Capabilities %s: empty gNMI version", args[0])
 	}
 	return nil
 }

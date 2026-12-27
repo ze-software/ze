@@ -71,6 +71,8 @@ import (
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/internal/core/watchdog"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1437,10 +1439,15 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// both actions atomically via SetCapabilityRestartLifecycle.
 	apiServer.SetRestartFunc(func() { requestRestartStop(rpc.DrainRestartInPlace) })
 	apiServer.SetRebootFunc(func() { requestRebootStop(func() {}) })
-	// Install the metrics registry before plugins construct their metric handles.
+	// Install the metrics registry before plugins construct their metric handles;
+	// HTTP listeners open after eng.Start once Stage 1 interfaces and VRF devices exist.
+	var telemetryHandle *standaloneTelemetry
 	if _, hasTelemetry := configTree["telemetry"]; hasTelemetry {
-		if st := startStandaloneTelemetry(loadResult.Tree); st != nil {
-			lm.setPrometheus(st.closer)
+		if st := prepareStandaloneTelemetry(loadResult.Tree, excludedBlocks); st != nil {
+			telemetryHandle = st
+			if st.closer != nil {
+				lm.setPrometheus(st.closer)
+			}
 			defer st.Close()
 		}
 	}
@@ -1708,9 +1715,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 	gnmiAllowed := !excludedBlocks[blockPathGNMI]
 	var gnmiSourceAccess *sourceaccess.Policy
+	var gnmiEndpoints []vrfnet.Endpoint
 	if gnmiBuild != nil && gnmiAllowed {
 		if gnmiCfg, gnmiEnabled := zeconfig.ResolveGNMIConfig(loadResult.Tree); gnmiEnabled {
-			if modeRefusals := gnmiCfg.ModeRefusals(); len(modeRefusals) > 0 {
+			var resolveErr error
+			gnmiEndpoints, resolveErr = resolveServiceListeners(svcGNMI, loadResult.Tree, listenerResolveInputs{
+				ExcludedBlocks: excludedBlocks,
+				Logger:         slogutil.Logger("gnmi"),
+			})
+			if resolveErr != nil {
+				reportServiceNotStarted(slogutil.Logger("gnmi"), os.Stderr, notStarted(serviceNameGNMI, asOperErr(resolveErr, serviceNameGNMI)))
+				gnmiAllowed = false
+			} else if len(gnmiEndpoints) == 0 {
+				gnmiAllowed = false
+			} else if modeRefusals := gnmiCfg.ModeRefusals(); len(modeRefusals) > 0 {
 				reportServiceNotStarted(slogutil.Logger("gnmi"), os.Stderr, notStarted(serviceNameGNMI, modeRefusals[0]))
 				gnmiAllowed = false
 			} else if policy, policyErr := sourceaccess.Build("environment gnmi", gnmiCfg.AllowFrom, gnmiCfg.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree)); policyErr != nil {
@@ -1719,12 +1737,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				gnmiAllowed = false
 			} else {
 				gnmiSourceAccess = policy
-				if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
-					allowed, down := filterMgmtListener(decl)
-					reportMgmtRefusals(slogutil.Logger("gnmi"), os.Stderr, down)
-					if len(allowed) == 0 {
-						gnmiAllowed = false
-					}
+				tlsSet := tlsPathsConfigured(gnmiCfg.TLS.Cert, gnmiCfg.TLS.Key)
+				decl := mgmtListenerFor(zeconfig.GNMIExposure(endpointAddrs(gnmiEndpoints), zeconfig.GNMIAuthModeAuthenticates(gnmiCfg.EffectiveAuthMode()), tlsSet))
+				allowed, down := filterMgmtListener(decl)
+				reportMgmtRefusals(slogutil.Logger("gnmi"), os.Stderr, down)
+				gnmiEndpoints = filterEndpointsByAllowed(gnmiEndpoints, allowed)
+				if len(gnmiEndpoints) == 0 {
+					gnmiAllowed = false
 				}
 			}
 		}
@@ -1760,8 +1779,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// resolveAuthIntents, which needs no startup ordering to be correct.
 	//
 	// gNMI is deliberately absent from this map though filterMgmtListener
-	// classifies it above. It has no listenerMigrator slot, so buildChanges can
-	// never move its listener and there is no migration for the guard to judge.
+	// classifies it above: every running gNMI server enforces authentication
+	// and non-loopback TLS itself inside Reconfigure (checkGNMIListenAddrs),
+	// and checkGNMIAuthReload prevents changing auth-mode, secret, or TLS paths
+	// while running.
 	markMgmtAuth(lm, map[string]bool{
 		svcWeb:  webAuthed,
 		svcMCP:  mcpAuthed,
@@ -1861,6 +1882,16 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// accepted tree across commits and SIGHUP reloads.
 	storeAcceptedConfigTree(loadResult.Tree)
 
+	// Open the Prometheus HTTP listeners now that Stage 1 interfaces and VRF
+	// devices exist, and attach the exporter to listenerMigrator for live reloads.
+	if telemetryHandle != nil && telemetryHandle.closer == nil {
+		if bindErr := telemetryHandle.StartListeners(vrffollow.WithWait(context.Background()), loadResult.Tree, listenerFollower, excludedBlocks); bindErr != nil {
+			reportStartBindFailure(slogutil.Logger("telemetry.prometheus"), os.Stderr, serviceNamePrometheus, sourcePathPrometheus, loadResult.Tree, bindErr)
+		} else if telemetryHandle.closer != nil {
+			lm.setPrometheus(telemetryHandle.closer)
+		}
+	}
+
 	// Start gNMI through the compile-out seam (gnmi_infra.go). When ze_gnmi is
 	// absent, gnmiBuild is nil and gNMI is skipped without naming the package.
 	var gnmiSrv gnmiServer
@@ -1870,6 +1901,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			TreeFn:            liveAcceptedConfigTree,
 			Store:             store,
 			ConfigPath:        configPath,
+			Endpoints:         gnmiEndpoints,
+			Follower:          listenerFollower,
 			ReloadAfterCommit: reloadAfterCommit,
 			ReloadWithOrigin:  newReloadWithOriginFunc(sessionMutations),
 			Recorder:          auditLog,

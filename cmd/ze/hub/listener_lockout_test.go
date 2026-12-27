@@ -336,6 +336,7 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 			{"rest", sourceaccess.SurfaceREST, blockPathREST, "127.0.0.1:8081"},
 			{"grpc", sourceaccess.SurfaceGRPC, blockPathGRPC, "127.0.0.1:50051"},
 			{"mcp", sourceaccess.SurfaceMCP, blockPathMCP, "127.0.0.1:8080"},
+			{"gnmi", sourceaccess.SurfaceGNMI, blockPathGNMI, "127.0.0.1:9339"},
 		}
 
 		for _, tool := range tools {
@@ -370,16 +371,78 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 		}
 	})
 
-	t.Run("gnmi_skipped_until_phase_5", func(t *testing.T) {
+	t.Run("gnmi_session_listener_lockout", func(t *testing.T) {
 		clearAllMgmtListenEnv(t)
 		setLockoutInputsForTest(t, listenerResolveInputs{})
 
-		prev := makeServiceBlockTree(blockPathGNMI, "true", []vrfnet.Endpoint{
+		gnmiOrigin := func(localAddr, instance string) sourceaccess.CommitOrigin {
+			return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, "198.51.100.7:50000", false, false).
+				WithLocalAddr(localAddr).
+				WithNetworkInstance(instance)
+		}
+
+		// Moving gNMI into mgmt from a default-instance session is refused.
+		prevDefault := makeServiceBlockTree(blockPathGNMI, "true", []vrfnet.Endpoint{
 			testEndpoint(t, "", "192.0.2.1:9339"),
 		})
-		gnmiOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, "198.51.100.7:50000", false, false).
-			WithLocalAddr("192.0.2.1:9339")
-		assert.NoError(t, sourceaccess.CheckCommitLockout(gnmiOrigin, lockoutMapFromTree(prev), map[string]any{}))
+		candMgmt := makeServiceBlockTree(blockPathGNMI, "true", []vrfnet.Endpoint{
+			testEndpoint(t, "mgmt", "192.0.2.1:9339"),
+		})
+		err := sourceaccess.CheckCommitLockout(
+			gnmiOrigin("192.0.2.1:9339", ""),
+			lockoutMapFromTree(prevDefault), lockoutMapFromTree(candMgmt),
+		)
+		refusal, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected opererr.Error, got %v", err)
+		assert.Equal(t, "this commit closes the gNMI listener 192.0.2.1:9339 that your session uses", refusal.Problem())
+		assert.Contains(t, refusal.Why(), "192.0.2.1:9339 in network instance mgmt")
+		assert.Equal(t, "add a listener that keeps your access first, or apply this change from the local console", refusal.Fix())
+
+		// Disabling gNMI is refused; when SSH is configured, fix directs to SSH or web.
+		candDisabledWithSSH := makeServiceBlockTree(blockPathGNMI, "false", []vrfnet.Endpoint{
+			testEndpoint(t, "", "192.0.2.1:9339"),
+		})
+		sshEntry := zeconfig.NewTree()
+		sshEntry.Set("ip", "127.0.0.1")
+		sshEntry.Set("port", "2222")
+		sshNode := candDisabledWithSSH.GetContainer("environment").GetContainer("ssh")
+		sshNode.Set("enabled", "true")
+		sshNode.AddListEntry("server", "main", sshEntry)
+
+		err = sourceaccess.CheckCommitLockout(
+			gnmiOrigin("192.0.2.1:9339", ""),
+			lockoutMapFromTree(prevDefault), lockoutMapFromTree(candDisabledWithSSH),
+		)
+		refusal, ok = errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected opererr.Error, got %v", err)
+		assert.Equal(t, "after it, gNMI has no listener, so you could not connect again", refusal.Why())
+		assert.Equal(t, "apply this change with commit confirmed <seconds> from an SSH or web session", refusal.Fix())
+
+		// Port-only change on the same IP and instance is allowed.
+		candNewPort := makeServiceBlockTree(blockPathGNMI, "true", []vrfnet.Endpoint{
+			testEndpoint(t, "", "192.0.2.1:9440"),
+		})
+		assert.NoError(t, sourceaccess.CheckCommitLockout(
+			gnmiOrigin("192.0.2.1:9339", ""),
+			lockoutMapFromTree(prevDefault), lockoutMapFromTree(candNewPort),
+		))
+
+		// Two instances sharing one IP distinguish the accepting instance.
+		both := makeServiceBlockTree(blockPathGNMI, "true", []vrfnet.Endpoint{
+			testEndpoint(t, "", "192.0.2.1:9339"),
+			testEndpoint(t, "mgmt", "192.0.2.1:9339"),
+		})
+		assert.NoError(t, sourceaccess.CheckCommitLockout(
+			gnmiOrigin("192.0.2.1:9339", "mgmt"),
+			lockoutMapFromTree(both), lockoutMapFromTree(candMgmt),
+		))
+		err = sourceaccess.CheckCommitLockout(
+			gnmiOrigin("192.0.2.1:9339", "mgmt"),
+			lockoutMapFromTree(both), lockoutMapFromTree(prevDefault),
+		)
+		refusal, ok = errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected refusal when mgmt gNMI listener is removed, got %v", err)
+		assert.Contains(t, refusal.Problem(), "192.0.2.1:9339 in network instance mgmt")
 	})
 
 	t.Run("deactivated_server_entry_refused_through_CheckCommitLockoutContent", func(t *testing.T) {

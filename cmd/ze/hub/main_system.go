@@ -46,6 +46,8 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -562,18 +564,43 @@ func stopBackend() {
 	}
 }
 
-// startStandaloneTelemetry starts the Prometheus metrics exporter when
-// telemetry{} is configured but bgp{} is absent, via the always-on
-// metrics.StartExporter seam. The gated exporter (//go:build ze_telemetry)
-// parses the config, builds the registry, starts the HTTP listeners + Netdata
-// collectors, and returns the registry; the seam is nil (and the exporter
-// dropped from the binary) without ze_telemetry. Mirrors the reactor path in
-// loader_create.go but without requiring a reactor.
-type standaloneTelemetry struct {
-	closer io.Closer
+// preparedTelemetryExporter is the always-on view of a Prometheus exporter
+// whose metrics registry is installed ahead of eng.Start and whose HTTP
+// listeners open once interfaces and VRF devices are ready.
+type preparedTelemetryExporter interface {
+	Registry() *metrics.PrometheusRegistry
+	StartListeners(ctx context.Context, endpoints []vrfnet.Endpoint, follower *vrffollow.Follower) (io.Closer, error)
 }
 
-func startStandaloneTelemetry(tree *zeconfig.Tree) *standaloneTelemetry {
+// telemetryPrepare is installed by register_telemetry.go under //go:build
+// ze_telemetry. Absent the tag it stays nil and the exporter compiles out.
+var telemetryPrepare func(tree map[string]any, log *slog.Logger) (preparedTelemetryExporter, error)
+
+// standaloneTelemetry manages the Prometheus exporter across the two startup
+// phases: installing the registry before eng.Start, and opening HTTP listeners
+// on the hub's VRF follower once Stage 1 interfaces exist.
+type standaloneTelemetry struct {
+	prepared preparedTelemetryExporter
+	closer   io.Closer
+}
+
+func prepareStandaloneTelemetry(tree *zeconfig.Tree, excludedBlocks map[string]bool) *standaloneTelemetry {
+	if excludedBlocks[blockPathPrometheus] {
+		return nil
+	}
+	if telemetryPrepare != nil {
+		prepared, err := telemetryPrepare(tree.ToMap(), slog.Default())
+		// refuse-by-default: guards runYANGConfig -- invalid telemetry settings leave Prometheus unstarted while the rest of Ze runs
+		if err != nil {
+			slog.Default().Warn("metrics server failed to start", "code", codeDoctorServiceNotStarted, "error", err)
+			return nil
+		}
+		if prepared == nil {
+			return nil
+		}
+		registry.SetMetricsRegistry(prepared.Registry())
+		return &standaloneTelemetry{prepared: prepared}
+	}
 	if metrics.StartExporter == nil {
 		return nil
 	}
@@ -583,6 +610,31 @@ func startStandaloneTelemetry(tree *zeconfig.Tree) *standaloneTelemetry {
 	}
 	registry.SetMetricsRegistry(reg)
 	return &standaloneTelemetry{closer: closer}
+}
+
+func (st *standaloneTelemetry) StartListeners(ctx context.Context, tree *zeconfig.Tree, follower *vrffollow.Follower, excludedBlocks map[string]bool) error {
+	if st == nil {
+		return nil
+	}
+	if st.prepared == nil {
+		return nil
+	}
+	endpoints, err := resolveServiceListeners(svcPrometheus, tree, listenerResolveInputs{
+		ExcludedBlocks: excludedBlocks,
+		Logger:         slogutil.Logger("telemetry.prometheus"),
+	})
+	if err != nil {
+		return err
+	}
+	if len(endpoints) == 0 {
+		return nil
+	}
+	closer, err := st.prepared.StartListeners(ctx, endpoints, follower)
+	if err != nil {
+		return err
+	}
+	st.closer = closer
+	return nil
 }
 
 const (

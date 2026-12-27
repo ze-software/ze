@@ -213,7 +213,7 @@ func candidateAPIToken(configToken string, blockPresent bool, retainedToken, env
 
 const (
 	lgAuthReloadWhy   = "a running looking glass keeps its boot authentication settings until ze restarts"
-	gnmiAuthReloadWhy = "a running gNMI server keeps its boot authentication, TLS, and enabled settings until ze restarts"
+	gnmiAuthReloadWhy = "a running gNMI server keeps its boot authentication and TLS settings until ze restarts"
 )
 
 func mgmtAuthReloadRefusal(leaf, service, why string) *opererr.Error {
@@ -255,9 +255,10 @@ func (m *listenerMigrator) checkLGAuthReload(tree *zeconfig.Tree) error {
 }
 
 // checkGNMIAuthReload refuses a reload that changes a running gNMI server's
-// effective auth-mode, secret, TLS file paths, or config-driven enabled state,
-// before candidate PKI installation and before any plugin receives verify/apply
-// callbacks (AC-12). When gNMI is not running, editing a dormant environment
+// effective auth-mode, secret, or TLS file paths before candidate PKI
+// installation and before any plugin receives verify/apply callbacks (AC-12).
+// Toggling config-driven `enabled` applies live by closing or reopening gNMI
+// listeners (AC-24). When gNMI is not running, editing a dormant environment
 // gnmi block is permitted.
 func (m *listenerMigrator) checkGNMIAuthReload(tree *zeconfig.Tree) error {
 	if !m.gnmiRunning {
@@ -267,17 +268,11 @@ func (m *listenerMigrator) checkGNMIAuthReload(tree *zeconfig.Tree) error {
 		return nil
 	}
 	_, hasBlock := zeconfig.ExtractGNMISettings(tree)
-	// refuse-by-default: guards runReloadContext -- an absent environment gnmi block retains the running listener's boot auth-mode, secret, and TLS settings without stripping credentials, matching MCP and API absent-block retention
+	// refuse-by-default: guards runReloadContext -- an absent environment gnmi block closes listeners via listenerMigrator while retaining boot auth-mode, secret, and TLS settings for a later re-enable
 	if !hasBlock {
 		return nil
 	}
 	candidate, _ := zeconfig.ResolveGNMIConfig(tree)
-	if m.gnmiFollowsConfig {
-		_, enabledNow := zeconfig.ExtractGNMIConfig(tree)
-		if enabledNow != m.gnmiEnabledAtBoot {
-			return mgmtAuthReloadRefusal("environment gnmi enabled", "gNMI", gnmiAuthReloadWhy)
-		}
-	}
 	if candidate.EffectiveAuthMode() != m.gnmiAuthBase.EffectiveAuthMode() {
 		return mgmtAuthReloadRefusal("environment gnmi auth-mode", "gNMI", gnmiAuthReloadWhy)
 	}

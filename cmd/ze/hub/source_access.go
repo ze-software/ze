@@ -24,13 +24,14 @@ import (
 )
 
 const (
-	blockPathSSH  = "environment/ssh"
-	blockPathWeb  = "environment/web"
-	blockPathMCP  = "environment/mcp"
-	blockPathREST = "environment/api-server/rest"
-	blockPathGRPC = "environment/api-server/grpc"
-	blockPathLG   = "environment/looking-glass"
-	blockPathGNMI = "environment/gnmi"
+	blockPathSSH        = "environment/ssh"
+	blockPathWeb        = "environment/web"
+	blockPathMCP        = "environment/mcp"
+	blockPathREST       = "environment/api-server/rest"
+	blockPathGRPC       = "environment/api-server/grpc"
+	blockPathLG         = "environment/looking-glass"
+	blockPathGNMI       = "environment/gnmi"
+	blockPathPrometheus = "telemetry/prometheus"
 
 	serviceNameSSH  = "SSH server"
 	serviceNameLG   = "looking glass"
@@ -67,6 +68,7 @@ type telemetrySourceAccessSlot struct {
 	reg    *metrics.PrometheusRegistry
 	closer io.Closer
 	target sourceAccessUpdatable
+	reconf Reconfigurable
 }
 
 var activeTelemetryExporter atomic.Pointer[telemetrySourceAccessSlot]
@@ -87,10 +89,12 @@ func recordActiveTelemetryExporterWithRegistry(reg *metrics.PrometheusRegistry, 
 		return
 	}
 	target, _ := closer.(sourceAccessUpdatable)
+	reconf, _ := closer.(Reconfigurable)
 	activeTelemetryExporter.Store(&telemetrySourceAccessSlot{
 		reg:    reg,
 		closer: closer,
 		target: target,
+		reconf: reconf,
 	})
 }
 
@@ -114,6 +118,14 @@ func activeTelemetrySourceAccess() sourceAccessUpdatable {
 		return nil
 	}
 	return slot.target
+}
+
+func activeTelemetryReconfigurable() Reconfigurable {
+	slot := activeTelemetryExporter.Load()
+	if slot == nil {
+		return nil
+	}
+	return slot.reconf
 }
 
 // hubSourceAccessPolicies holds one compiled immutable source-access policy

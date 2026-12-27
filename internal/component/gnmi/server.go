@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,8 +35,11 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 var (
@@ -67,6 +72,8 @@ func LookupServer() *Server {
 // back to clear text (tls.go).
 type Config struct {
 	ListenAddr    string
+	Listeners     []vrfnet.Endpoint   // Scoped endpoints; takes precedence over ListenAddr.
+	Follower      *vrffollow.Follower // VRF device follower for named network instances. Nil refuses named instances.
 	AuthMode      string
 	Secret        string
 	CertFile      string
@@ -106,15 +113,22 @@ func (c *Config) authenticates() bool {
 	}
 }
 
-// checkGNMIListenAddr enforces defense-in-depth on gNMI listeners with the one
+// checkGNMIListenAddrs enforces defense-in-depth on gNMI listeners with the one
 // rule the boot guard, `ze config validate` and `ze doctor` apply
 // (zeconfig.GNMIExposure): every listener MUST authenticate, and a non-loopback
 // one MUST encrypt the transport with TLS, so credentials and configuration never cross
 // the network in clear text. Naming one TLS file counts as asking for TLS here:
 // loadTLSCredentials then refuses the half pair with its own message, so Serve
 // never falls back to clear text.
-func checkGNMIListenAddr(cfg Config) error {
-	refusals := zeconfig.GNMIExposure([]string{cfg.ListenAddr}, cfg.authenticates(), cfg.tlsNamed()).Refusals()
+func checkGNMIListenAddrs(cfg Config, endpoints []vrfnet.Endpoint) error {
+	addrs := make([]string, 0, max(len(endpoints), 1))
+	for _, ep := range endpoints {
+		addrs = append(addrs, ep.Address())
+	}
+	if len(addrs) == 0 {
+		addrs = append(addrs, cfg.ListenAddr)
+	}
+	refusals := zeconfig.GNMIExposure(addrs, cfg.authenticates(), cfg.tlsNamed()).Refusals()
 	if len(refusals) == 0 {
 		return nil
 	}
@@ -124,6 +138,12 @@ func checkGNMIListenAddr(cfg Config) error {
 	}
 	return errors.Join(errs...)
 }
+
+const (
+	listenerStateListening = "listening"
+	listenerStateWaiting   = "waiting"
+	defaultListenerName    = "default"
+)
 
 // Server implements the gNMI gRPC service.
 type Server struct {
@@ -139,12 +159,20 @@ type Server struct {
 	now                    func() time.Time
 	streamRevocationPeriod time.Duration
 	srv                    *grpc.Server
-	listener               *sourceaccess.Listener
+	configured             []vrfnet.Endpoint
+	bound                  []vrfnet.Endpoint
+	listeners              map[vrfnet.Endpoint]*sourceaccess.Listener
+	follower               *vrffollow.Follower
+	openSocket             gnmiSocketOpener
 	sourceAccess           atomic.Pointer[sourceaccess.Policy]
 	accessCounts           sourceaccess.Counters
 	sourceRefused          atomic.Pointer[metrics.CounterVec]
 	mu                     sync.Mutex
+	started                bool
 	stopped                bool
+	stopCh                 chan struct{}
+	waitingMu              sync.RWMutex
+	waiting                map[vrfnet.Endpoint]bool
 	metrics                *gnmiMetrics
 
 	modelsOnce sync.Once
@@ -170,25 +198,53 @@ func (s *Server) configSchema() (*zeconfig.Schema, error) {
 	return s.schema, s.schemaErr
 }
 
+// ListenerStatus holds one gNMI listener row for `show gnmi`.
+type ListenerStatus struct {
+	Name            string `json:"name"`
+	Address         string `json:"address"`
+	NetworkInstance string `json:"network-instance"`
+	State           string `json:"state"`
+}
+
 // ServerStatus holds gNMI server state for the show command.
 type ServerStatus struct {
 	plugin.DataMarker
-	Enabled       bool   `json:"enabled"`
-	ListenAddress string `json:"listen-address"`
-	AuthMode      string `json:"auth-mode,omitempty"`
-	SecretSet     bool   `json:"secret-set"`
-	TLSConfigured bool   `json:"tls-configured"`
-	Subscribers   int    `json:"subscribers"`
+	Enabled       bool             `json:"enabled"`
+	AuthMode      string           `json:"auth-mode,omitempty"`
+	SecretSet     bool             `json:"secret-set"`
+	TLSConfigured bool             `json:"tls-configured"`
+	Subscribers   int              `json:"subscribers"`
+	Listeners     []ListenerStatus `json:"listeners"`
 }
 
 // Status returns the current gNMI server state.
 func (s *Server) Status() ServerStatus {
+	s.mu.Lock()
+	started := s.started
+	var active []vrfnet.Endpoint
+	if started {
+		active = slices.Clone(s.bound)
+	} else {
+		active = slices.Clone(s.configured)
+	}
+	s.mu.Unlock()
+
+	rows := s.listenerStatusRows(active)
+	if !started && len(rows) == 0 && s.config.ListenAddr != "" {
+		rows = []ListenerStatus{{
+			Name:            defaultListenerName,
+			Address:         s.config.ListenAddr,
+			NetworkInstance: networkinstance.DefaultName,
+			State:           listenerStateListening,
+		}}
+	}
+
 	st := ServerStatus{
-		Enabled:       true,
-		ListenAddress: s.Address(),
+		Enabled:       len(rows) > 0,
 		AuthMode:      s.config.AuthMode,
 		SecretSet:     s.config.Secret != "",
 		TLSConfigured: s.config.tlsNamed(), // Serve refuses to listen on material it cannot load
+		Listeners:     rows,
 	}
 	if s.notifier != nil {
 		s.notifier.mu.RLock()
@@ -196,6 +252,89 @@ func (s *Server) Status() ServerStatus {
 		s.notifier.mu.RUnlock()
 	}
 	return st
+}
+
+type gnmiHostKey struct {
+	device string
+	host   string
+}
+
+func (s *Server) listenerStatusRows(active []vrfnet.Endpoint) []ListenerStatus {
+	if len(active) == 0 {
+		return nil
+	}
+	byEndpoint, byHost := s.configuredListenerNames()
+	rows := make([]ListenerStatus, 0, len(active))
+	for _, ep := range active {
+		name := byEndpoint[ep]
+		if name == "" {
+			if host, _, err := net.SplitHostPort(ep.Address()); err == nil {
+				name = byHost[gnmiHostKey{device: ep.Device(), host: host}]
+			}
+		}
+		if name == "" {
+			name = defaultListenerName
+		}
+		inst := ep.Device()
+		if inst == "" {
+			inst = networkinstance.DefaultName
+		}
+		state := listenerStateListening
+		if s.isWaiting(ep) {
+			state = listenerStateWaiting
+		}
+		rows = append(rows, ListenerStatus{
+			Name:            name,
+			Address:         ep.Address(),
+			NetworkInstance: inst,
+			State:           state,
+		})
+	}
+	return rows
+}
+
+func (s *Server) configuredListenerNames() (map[vrfnet.Endpoint]string, map[gnmiHostKey]string) {
+	if s.tree == nil {
+		return nil, nil
+	}
+	tree := s.tree()
+	if tree == nil {
+		return nil, nil
+	}
+	envBlock := tree.GetContainer("environment")
+	if envBlock == nil {
+		return nil, nil
+	}
+	gnmiBlock := envBlock.GetContainer("gnmi")
+	if gnmiBlock == nil {
+		return nil, nil
+	}
+	entries := gnmiBlock.GetListOrdered("server")
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	byEndpoint := make(map[vrfnet.Endpoint]string, len(entries))
+	byHost := make(map[gnmiHostKey]string, len(entries))
+	for _, entry := range entries {
+		host, _ := entry.Value.Get("ip")
+		if host == "" {
+			host = "0.0.0.0"
+		}
+		port, _ := entry.Value.Get("port")
+		if port == "" {
+			port = "9339"
+		}
+		inst, _ := entry.Value.Get("network-instance")
+		ep, err := (zeconfig.ServerEndpoint{Host: host, Port: port, Instance: inst}).Endpoint()
+		if err != nil {
+			continue
+		}
+		byEndpoint[ep] = entry.Key
+		if port == "0" {
+			byHost[gnmiHostKey{device: ep.Device(), host: host}] = entry.Key
+		}
+	}
+	return byEndpoint, byHost
 }
 
 // moduleSetKeeperName names, in the refusal of a publish that comes too late
@@ -223,6 +362,12 @@ func NewServer(cfg Config, tree func() *zeconfig.Tree, sessions *api.ConfigSessi
 		rateLimiter:            limiter,
 		now:                    time.Now,
 		streamRevocationPeriod: defaultStreamRevocationInterval,
+		configured:             slices.Clone(cfg.Listeners),
+		listeners:              make(map[vrfnet.Endpoint]*sourceaccess.Listener),
+		follower:               cfg.Follower,
+		openSocket:             vrfnet.Listen,
+		stopCh:                 make(chan struct{}),
+		waiting:                make(map[vrfnet.Endpoint]bool),
 	}
 	s.accessCounts.Report = s.countSourceRefusal
 	s.sourceAccess.Store(normalizeGNMISourceAccess(cfg.SourceAccess))
@@ -257,7 +402,7 @@ func (s *Server) currentSourceAccess() *sourceaccess.Policy {
 	return p
 }
 
-// SetSourceAccess replaces the source-address policy on the bound gNMI
+// SetSourceAccess replaces the source-address policy on every bound gNMI
 // listener without rebinding or closing established RPC streams. A nil policy
 // admits every source. Safe for concurrent use.
 func (s *Server) SetSourceAccess(p *sourceaccess.Policy) {
@@ -265,17 +410,31 @@ func (s *Server) SetSourceAccess(p *sourceaccess.Policy) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sourceAccess.Store(policy)
-	if s.listener != nil {
-		s.listener.SetPolicy(policy)
+	for _, ln := range s.listeners {
+		ln.SetPolicy(policy)
 	}
 }
 
-// Serve starts the gNMI gRPC server on the configured address.
+// Serve starts the gNMI gRPC server on every configured listener endpoint.
+// Bind is all-or-nothing: if any listener fails to bind, already-bound
+// listeners are closed and Serve returns the error. Once started, Serve stays
+// alive across Reconfigure calls (including an empty endpoint slice) until Stop
+// or ctx cancellation.
 func (s *Server) Serve(ctx context.Context) error {
+	endpoints, err := resolveGNMIConfigEndpoints(s.config)
+	if err != nil {
+		// Still run the exposure guard so an unauthenticated config with an
+		// empty address reports the authentication refusal consistently.
+		if expErr := checkGNMIListenAddrs(s.config, nil); expErr != nil {
+			return expErr
+		}
+		return err
+	}
+
 	// Refuse any listener without authentication, loopback included, and a
 	// non-loopback one without TLS, before loading credentials or opening any
 	// socket.
-	if err := checkGNMIListenAddr(s.config); err != nil {
+	if err := checkGNMIListenAddrs(s.config, endpoints); err != nil {
 		return err
 	}
 
@@ -302,59 +461,240 @@ func (s *Server) Serve(ctx context.Context) error {
 		opts = append(opts, grpc.Creds(creds))
 	}
 
-	s.srv = grpc.NewServer(opts...)
-	gpb.RegisterGNMIServer(s.srv, s)
+	grpcSrv := grpc.NewServer(opts...)
+	gpb.RegisterGNMIServer(grpcSrv, s)
 
-	var lc net.ListenConfig
-	raw, err := lc.Listen(ctx, "tcp", s.config.ListenAddr)
-	if err != nil {
-		return fmt.Errorf("gnmi: listen %s: %w", s.config.ListenAddr, err)
+	lnSlice := make([]*sourceaccess.Listener, 0, len(endpoints))
+	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(endpoints))
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		raw, openErr := s.openListener(ctx, ep)
+		if openErr != nil {
+			for _, prev := range lnSlice {
+				if closeErr := prev.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+					logger.Warn("gNMI: close partial listener", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
+				}
+			}
+			return openErr
+		}
+		ln := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
+		resolvedEp := resolvedGNMIEndpoint(ep, raw)
+		lnSlice = append(lnSlice, ln)
+		lnMap[resolvedEp] = ln
+		bound = append(bound, resolvedEp)
 	}
+
 	s.mu.Lock()
-	lis := sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts)
-	s.listener = lis
+	if s.stopped {
+		s.mu.Unlock()
+		for _, ln := range lnSlice {
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				logger.Warn("gNMI: close listener after stop", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
+			}
+		}
+		return nil
+	}
+	policy := s.currentSourceAccess()
+	for _, ln := range lnMap {
+		ln.SetPolicy(policy)
+	}
+	s.srv = grpcSrv
+	s.listeners = lnMap
+	s.bound = bound
+	s.configured = slices.Clone(endpoints)
+	s.started = true
 	s.mu.Unlock()
 
-	logger.Info("gNMI server listening", "addr", lis.Addr().String())
+	for _, ep := range bound {
+		logger.Info("gNMI server listening", "addr", ep.String())
+	}
 
-	go func() {
-		<-ctx.Done()
-		s.Stop()
-	}()
+	errCh := make(chan error, len(lnSlice))
+	for _, ln := range lnSlice {
+		go s.serveListener(grpcSrv, ln, errCh)
+	}
 
-	if err := s.srv.Serve(lis); err != nil {
+	go s.watchStopContext(ctx)
+
+	select {
+	case <-s.stopCh:
+		return nil
+	case serveErr := <-errCh:
 		s.mu.Lock()
 		stopped := s.stopped
 		s.mu.Unlock()
 		if stopped {
 			return nil
 		}
-		return fmt.Errorf("gnmi: serve: %w", err)
+		return fmt.Errorf("gnmi: serve: %w", serveErr)
 	}
+}
+
+func (s *Server) watchStopContext(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		s.Stop()
+	case <-s.stopCh:
+	}
+}
+
+func (s *Server) serveListener(srv *grpc.Server, ln net.Listener, errCh chan<- error) {
+	serveErr := srv.Serve(ln)
+	if isExpectedGNMIServeExit(serveErr) {
+		return
+	}
+	if errCh != nil {
+		select {
+		case errCh <- serveErr:
+		default:
+		}
+		return
+	}
+	logger.Warn("gNMI serve error", "code", vrffollow.CodeListenUnavailable, "error", serveErr)
+}
+
+func isExpectedGNMIServeExit(err error) bool {
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, grpc.ErrServerStopped) {
+		return true
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	return strings.Contains(err.Error(), "use of closed network connection")
+}
+
+// Reconfigure migrates listeners to a new set of endpoints.
+// Bind-before-close: new listeners start serving before old ones are closed.
+// An empty slice closes every open listener while keeping the gRPC server alive
+// so a later commit or confirmed-commit rollback can reopen listeners (AC-24).
+func (s *Server) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	for _, ep := range endpoints {
+		if err := ep.Validate(); err != nil {
+			return fmt.Errorf("gnmi reconfigure: %w", err)
+		}
+	}
+	if len(endpoints) > 0 {
+		if err := checkGNMIListenAddrs(s.config, endpoints); err != nil {
+			return err
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.stopped {
+		return errors.New("gNMI server has been shut down")
+	}
+	if s.srv == nil {
+		return errors.New("gNMI server has not started")
+	}
+
+	_, toAdd, toRemove := gnmiEndpointDiff(s.bound, endpoints)
+	if len(toAdd) == 0 && len(toRemove) == 0 {
+		return nil
+	}
+
+	type openedGNMIListener struct {
+		resolved vrfnet.Endpoint
+		ln       *sourceaccess.Listener
+	}
+	policy := s.currentSourceAccess()
+	opened := make([]openedGNMIListener, 0, len(toAdd))
+	resolved := make(map[vrfnet.Endpoint]vrfnet.Endpoint, len(toAdd))
+	for _, ep := range toAdd {
+		raw, err := s.openListener(ctx, ep)
+		if err != nil {
+			for _, prev := range opened {
+				if closeErr := prev.ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+					logger.Warn("gNMI: close partial listener", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
+				}
+			}
+			return err
+		}
+		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
+		resolvedEp := resolvedGNMIEndpoint(ep, raw)
+		opened = append(opened, openedGNMIListener{resolved: resolvedEp, ln: ln})
+		resolved[ep] = resolvedEp
+	}
+
+	for _, entry := range opened {
+		s.listeners[entry.resolved] = entry.ln
+		logger.Info("gNMI listener added", "addr", entry.resolved.String())
+		go s.serveListener(s.srv, entry.ln, nil)
+	}
+
+	for _, ep := range toRemove {
+		if ln, ok := s.listeners[ep]; ok {
+			logger.Info("gNMI listener removed", "addr", ep.String())
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				logger.Warn("gNMI close listener", "code", vrffollow.CodeListenUnavailable, "addr", ep.String(), "error", closeErr)
+			}
+			delete(s.listeners, ep)
+		}
+	}
+
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if r, ok := resolved[ep]; ok {
+			bound = append(bound, r)
+		} else if _, ok := s.listeners[ep]; ok {
+			bound = append(bound, ep)
+		}
+	}
+	s.bound = bound
+	s.configured = slices.Clone(endpoints)
 	return nil
 }
 
-// Stop gracefully stops the gNMI server.
+// Stop gracefully stops the gNMI server and closes every listener.
 func (s *Server) Stop() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.stopped {
+		s.mu.Unlock()
 		return
 	}
 	s.stopped = true
-	if s.srv != nil {
-		s.srv.GracefulStop()
+	srv := s.srv
+	listeners := make([]*sourceaccess.Listener, 0, len(s.listeners))
+	for _, ln := range s.listeners {
+		listeners = append(listeners, ln)
+	}
+	s.listeners = make(map[vrfnet.Endpoint]*sourceaccess.Listener)
+	s.bound = nil
+	close(s.stopCh)
+	s.mu.Unlock()
+
+	if srv != nil {
+		srv.GracefulStop()
+	}
+	for _, ln := range listeners {
+		if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			logger.Warn("gNMI close listener", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
+		}
 	}
 }
 
-// Address returns the bound listener address, or empty if not serving.
+// Addresses returns every currently bound listener endpoint in configured order.
+func (s *Server) Addresses() []vrfnet.Endpoint {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.bound) == 0 {
+		return nil
+	}
+	return slices.Clone(s.bound)
+}
+
+// Address returns the first bound listener address, or empty if not serving.
 func (s *Server) Address() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.listener == nil {
+	if len(s.bound) == 0 {
 		return ""
 	}
-	return s.listener.Addr().String()
+	return s.bound[0].Address()
 }
 
 func (s *Server) recordError(rpc string, code codes.Code) {

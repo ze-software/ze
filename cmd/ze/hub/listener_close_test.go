@@ -18,12 +18,13 @@ import (
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
-// VALIDATES: AC-24 -- for all six services of listenerMigrator (web, lg, mcp,
-// rest, grpc, ssh), removing one server entry closes that listener, setting
-// enabled false or deleting the service block closes every listener of that
-// service (logging and printing each closed listener without refusing a zero-
-// listener service for missing login), re-enabling reopens on the same server
-// handle, and a later migration failure rolls back the closed listeners.
+// VALIDATES: AC-24 -- for all eight services of listenerMigrator (web, lg, mcp,
+// rest, grpc, ssh, gnmi, prometheus), removing one server entry closes that
+// listener, setting enabled false or deleting the service block closes every
+// listener of that service (logging and printing each closed listener without
+// refusing a zero-listener service for missing login), re-enabling reopens on
+// the same server handle, and a later migration failure rolls back the closed
+// listeners.
 // PREVENTS: removed or disabled management services staying open on stale
 // sockets after a commit, or rollback failing to reopen closed listeners.
 func TestCommitClosesRemovedListener(t *testing.T) {
@@ -32,14 +33,17 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 	services := []struct {
 		name      string
 		blockPath string
+		hasAuth   bool
 		attach    func(*listenerMigrator, Reconfigurable)
 	}{
-		{svcWeb, blockPathWeb, func(m *listenerMigrator, r Reconfigurable) { m.web = r }},
-		{svcLG, blockPathLG, func(m *listenerMigrator, r Reconfigurable) { m.lg = r }},
-		{svcMCP, blockPathMCP, func(m *listenerMigrator, r Reconfigurable) { m.mcp = r }},
-		{svcREST, blockPathREST, func(m *listenerMigrator, r Reconfigurable) { m.rest = r }},
-		{svcGRPC, blockPathGRPC, func(m *listenerMigrator, r Reconfigurable) { m.grpc = r }},
-		{svcSSH, blockPathSSH, func(m *listenerMigrator, r Reconfigurable) { m.setSSH(r) }},
+		{svcWeb, blockPathWeb, true, func(m *listenerMigrator, r Reconfigurable) { m.web = r }},
+		{svcLG, blockPathLG, false, func(m *listenerMigrator, r Reconfigurable) { m.lg = r }},
+		{svcMCP, blockPathMCP, true, func(m *listenerMigrator, r Reconfigurable) { m.mcp = r }},
+		{svcREST, blockPathREST, true, func(m *listenerMigrator, r Reconfigurable) { m.rest = r }},
+		{svcGRPC, blockPathGRPC, true, func(m *listenerMigrator, r Reconfigurable) { m.grpc = r }},
+		{svcSSH, blockPathSSH, false, func(m *listenerMigrator, r Reconfigurable) { m.setSSH(r) }},
+		{svcGNMI, blockPathGNMI, true, func(m *listenerMigrator, r Reconfigurable) { m.setGNMIReconfigurable(r) }},
+		{svcPrometheus, blockPathPrometheus, false, func(m *listenerMigrator, r Reconfigurable) { m.setPrometheus(r) }},
 	}
 
 	for _, svc := range services {
@@ -55,7 +59,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 			svc.attach(m, live)
 			// Mark unauthenticated where applicable so we also prove a closing
 			// service with 0 listeners is never refused for missing login.
-			if svc.name != svcLG && svc.name != svcSSH {
+			if svc.hasAuth {
 				m.markUnauthenticated(svc.name)
 			}
 
@@ -64,7 +68,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 				testEndpoint(t, "", "127.0.0.1:19101"),
 			})
 			// For unauthenticated non-web services, mark authenticated while open.
-			if svc.name != svcLG && svc.name != svcSSH {
+			if svc.hasAuth {
 				m.markAuthenticated(svc.name)
 			}
 			_, err := m.reloadListeners(context.Background(), keepOne)
@@ -77,7 +81,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 			// 2. Setting enabled false closes all listeners, even when unauthenticated.
 			logBuf.Reset()
 			noticeBuf.Reset()
-			if svc.name != svcLG && svc.name != svcSSH {
+			if svc.hasAuth {
 				m.markUnauthenticated(svc.name)
 			}
 			disabled := makeServiceBlockTree(svc.blockPath, "false", []vrfnet.Endpoint{
@@ -90,7 +94,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 			assert.Contains(t, noticeBuf.String(), "closed "+svc.name+" listener 127.0.0.1:19101")
 
 			// 3. Re-enabling reopens on the same alive server handle.
-			if svc.name != svcLG && svc.name != svcSSH {
+			if svc.hasAuth {
 				m.markAuthenticated(svc.name)
 			}
 			reenabled := makeServiceBlockTree(svc.blockPath, "true", []vrfnet.Endpoint{
@@ -103,7 +107,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 			// 4. Deleting the service block closes all listeners without missing-login refusal.
 			logBuf.Reset()
 			noticeBuf.Reset()
-			if svc.name != svcLG && svc.name != svcSSH {
+			if svc.hasAuth {
 				m.markUnauthenticated(svc.name)
 			}
 			_, err = m.reloadListeners(context.Background(), zeconfig.NewTree())
@@ -181,5 +185,45 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 		_, err := m.reloadListeners(context.Background(), tree)
 		require.NoError(t, err)
 		assert.Empty(t, live.addrs)
+	})
+
+	t.Run("gnmi_enabled_false_closes_live_without_restart_refusal", func(t *testing.T) {
+		clearAllMgmtListenEnv(t)
+
+		tree := makeServiceBlockTree(blockPathGNMI, "true", []vrfnet.Endpoint{
+			testEndpoint(t, "", "127.0.0.1:19339"),
+		})
+		gnmiNode := tree.GetContainer("environment").GetContainer("gnmi")
+		gnmiNode.Set("auth-mode", "secret")
+		gnmiNode.Set("secret", "original-secret")
+		boot, ok := zeconfig.ExtractGNMIConfig(tree)
+		require.True(t, ok)
+
+		live := &recordingReconfigurable{addrs: []string{"127.0.0.1:19339"}}
+		m := newListenerMigrator()
+		m.noticeOut = &bytes.Buffer{}
+		m.setGNMIReconfigurable(live)
+		m.markAuthenticated(svcGNMI)
+		m.setGNMIAuthBase(boot, true, true)
+
+		// Toggling enabled to false succeeds live and closes every listener.
+		gnmiNode.Set("enabled", "false")
+		require.NoError(t, m.checkGNMIAuthReload(tree))
+		_, err := m.reloadListeners(context.Background(), tree)
+		require.NoError(t, err)
+		assert.Empty(t, live.addrs)
+
+		// Re-enabling reopens the listener on the same server handle.
+		gnmiNode.Set("enabled", "true")
+		require.NoError(t, m.checkGNMIAuthReload(tree))
+		_, err = m.reloadListeners(context.Background(), tree)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"127.0.0.1:19339"}, live.addrs)
+
+		// Auth/TLS changes still require a restart.
+		gnmiNode.Set("secret", "rotated-secret")
+		err = m.checkGNMIAuthReload(tree)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "environment gnmi secret")
 	})
 }

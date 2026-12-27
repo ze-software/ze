@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/api"
@@ -25,10 +26,11 @@ import (
 	zegnmi "github.com/ze-software/ze/internal/component/gnmi"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/authlimit"
-	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 var activeGNMINotifier *zegnmi.ChangeNotifier
@@ -38,7 +40,30 @@ type builtGNMIServer struct {
 	cancel context.CancelFunc
 }
 
-var _ sourceAccessUpdatable = (*builtGNMIServer)(nil)
+var (
+	_ sourceAccessUpdatable = (*builtGNMIServer)(nil)
+	_ Reconfigurable        = (*builtGNMIServer)(nil)
+)
+
+func (s *builtGNMIServer) Addresses() []vrfnet.Endpoint {
+	if s == nil {
+		return nil
+	}
+	if s.srv == nil {
+		return nil
+	}
+	return s.srv.Addresses()
+}
+
+func (s *builtGNMIServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	if s == nil {
+		return errors.New("gNMI server is not running")
+	}
+	if s.srv == nil {
+		return errors.New("gNMI server is not running")
+	}
+	return s.srv.Reconfigure(ctx, endpoints)
+}
 
 func (s *builtGNMIServer) SetSourceAccess(p *sourceaccess.Policy) {
 	if s == nil {
@@ -65,21 +90,28 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		return nil
 	}
 
-	// Resolve enable/address/auth-mode/secret through the always-on shared
-	// resolver so the boot-time management-listener guard and this builder
-	// agree on exactly what binds. The TLS pair comes from zeconfig.GNMITLSPaths,
-	// which the gnmi-tls-material doctor check reads too.
-	gnmiAddr, gnmiAuthMode, gnmiSecret, gnmiEnabled := zeconfig.ResolveGNMIListener(in.Tree)
+	// Resolve auth-mode, secret, and TLS paths through the always-on shared
+	// resolvers so the boot-time management-listener guard, doctor checks, and
+	// this builder agree on every setting.
+	gnmiResolvedCfg, gnmiEnabled := zeconfig.ResolveGNMIConfig(in.Tree)
 	gnmiTLSCert, gnmiTLSKey := zeconfig.GNMITLSPaths(in.Tree)
 
-	// The extra-listener warning belongs to the ADDRESS question: only a block
-	// that asks for a listener supplies addresses at all.
-	if listenCfg, ok := zeconfig.ExtractGNMIConfig(in.Tree); ok {
-		if env.Get("ze.gnmi.listen") == "" && len(listenCfg.Servers) > 1 {
-			slog.Warn("gNMI: only first server listener is used, extra listeners ignored", "configured", len(listenCfg.Servers))
+	endpoints := in.Endpoints
+	if len(endpoints) == 0 {
+		if !gnmiEnabled {
+			return nil
+		}
+		var resolveErr error
+		endpoints, resolveErr = resolveServiceListeners(svcGNMI, in.Tree, listenerResolveInputs{
+			Logger: slogutil.Logger("gnmi"),
+		})
+		// refuse-by-default: guards runYANGConfig -- returning nil leaves gNMI unstarted on a listener resolution failure
+		if resolveErr != nil {
+			reportServiceNotStarted(slogutil.Logger("gnmi"), os.Stderr, notStarted(serviceNameGNMI, asOperErr(resolveErr, serviceNameGNMI)))
+			return nil
 		}
 	}
-	if !gnmiEnabled {
+	if len(endpoints) == 0 {
 		return nil
 	}
 
@@ -120,9 +152,10 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 	// here left an empty PEM on a read error, and the server then served clear
 	// text over a config that asked for TLS.
 	gnmiCfg := zegnmi.Config{
-		ListenAddr:    gnmiAddr,
-		AuthMode:      gnmiAuthMode,
-		Secret:        gnmiSecret,
+		Listeners:     endpoints,
+		Follower:      in.Follower,
+		AuthMode:      gnmiResolvedCfg.EffectiveAuthMode(),
+		Secret:        gnmiResolvedCfg.Secret,
 		CertFile:      gnmiTLSCert,
 		KeyFile:       gnmiTLSKey,
 		AuditRecorder: in.Recorder,
@@ -152,19 +185,24 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 	zegnmi.RegisterGlobal(gnmiSrv)
 
 	serveFailed := make(chan error, 1)
-	go serveGNMI(gnmiCtx, gnmiSrv, serveFailed)
+	go serveGNMI(vrffollow.WithWait(gnmiCtx), gnmiSrv, serveFailed)
 	readyCtx, readyCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	bindErr := waitForGNMIBind(readyCtx, gnmiSrv, serveFailed)
 	readyCancel()
 	if bindErr == nil {
-		fmt.Fprintf(os.Stderr, "gNMI server listening on %s\n", gnmiSrv.Address())
+		for _, ep := range gnmiSrv.Addresses() {
+			fmt.Fprintf(os.Stderr, "gNMI server listening on %s\n", ep)
+		}
 		return &builtGNMIServer{srv: gnmiSrv, cancel: gnmiCancel}
 	}
 	if errors.Is(bindErr, errGNMIBindPending) {
-		fmt.Fprintf(os.Stderr, "warning: gNMI server failed to bind on %s\n", gnmiAddr)
+		fmt.Fprintln(os.Stderr, opererr.New(
+			"gNMI server has not bound on "+strings.Join(endpointTexts(endpoints), ", ")+" yet",
+			"a listener in a named network instance may still be waiting for its VRF device",
+			"run ze show doctor to see which gNMI listener is waiting").Error())
 		return &builtGNMIServer{srv: gnmiSrv, cancel: gnmiCancel}
 	}
-	// Serve returned before it bound: the TLS material did not load, or the
+	// Serve returned before it bound: the TLS material did not load, or an
 	// address did not bind. Nothing listens, so nothing is served in clear
 	// text. The daemon keeps running without gNMI, as it does for the other
 	// management listeners; serveGNMI logged the error at Error.

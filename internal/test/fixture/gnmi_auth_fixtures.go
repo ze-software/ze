@@ -35,23 +35,28 @@ const (
 	gaUserBob      = "bob"
 
 	//nolint:gosec // G101: a synthetic shared secret for this fixture's own router
-	gaSharedSecret       = "phase4-shared-s3cret"
-	gaWrongSharedSecret  = "wrong-shared-s3cret-must-not-leak"
-	gaGNMIRefusedMetric  = "ze_gnmi_login_refused_total"
-	gaCmdShowGNMIJSON    = "show gnmi | json"
-	gaRouterIDSecretSet  = "5.5.5.5"
-	gaRouterIDStream1    = "1.2.3.5"
-	gaRouterIDStream2    = "1.2.3.6"
-	gaLabelPrometheus    = "Prometheus"
-	gaAuthModeUser       = config.GNMIAuthModeUser
-	gaAuthModeSecret     = config.GNMIAuthModeSecret
-	gaReasonCredential   = "credential"
-	gaReasonLimit        = "limit"
-	gaFieldAuthMode      = "auth-mode"
-	gaFieldSecretSet     = "secret-set"
-	gaFieldTokenSet      = "token-set"
-	gaFieldEnabled       = "enabled"
-	gaFieldListenAddress = "listen-address"
+	gaSharedSecret         = "phase4-shared-s3cret"
+	gaWrongSharedSecret    = "wrong-shared-s3cret-must-not-leak"
+	gaGNMIRefusedMetric    = "ze_gnmi_login_refused_total"
+	gaCmdShowGNMIJSON      = "show gnmi | json"
+	gaRouterIDSecretSet    = "5.5.5.5"
+	gaRouterIDStream1      = "1.2.3.5"
+	gaRouterIDStream2      = "1.2.3.6"
+	gaLabelPrometheus      = "Prometheus"
+	gaAuthModeUser         = config.GNMIAuthModeUser
+	gaAuthModeSecret       = config.GNMIAuthModeSecret
+	gaReasonCredential     = "credential"
+	gaReasonLimit          = "limit"
+	gaFieldAuthMode        = "auth-mode"
+	gaFieldSecretSet       = "secret-set"
+	gaFieldTokenSet        = "token-set"
+	gaFieldEnabled         = "enabled"
+	gaFieldListeners       = "listeners"
+	gaFieldListenAddress   = "listen-address"
+	gaFieldListenerName    = "name"
+	gaFieldListenerAddress = "address"
+	gaFieldListenerInst    = "network-instance"
+	gaFieldListenerState   = "state"
 )
 
 func gaGNMISecretContext(ctx context.Context, secret string) (context.Context, context.CancelFunc) {
@@ -128,12 +133,27 @@ func gaCheckShowGNMI(sshPort, wantMode string, wantSecretSet bool) error {
 	if secretSet != wantSecretSet {
 		return fmt.Errorf("show gnmi secret-set = %v, want %v: %s", secretSet, wantSecretSet, out)
 	}
-	addr, addrOK := decoded[gaFieldListenAddress].(string)
-	if !addrOK {
-		return fmt.Errorf("show gnmi listen-address missing: %s", out)
+	if _, hasLegacyAddr := decoded[gaFieldListenAddress]; hasLegacyAddr {
+		return fmt.Errorf("show gnmi output still contains legacy %q field: %s", gaFieldListenAddress, out)
 	}
-	if addr == "" {
-		return fmt.Errorf("show gnmi listen-address empty: %s", out)
+	listeners, ok := decoded[gaFieldListeners].([]any)
+	if !ok {
+		return fmt.Errorf("show gnmi listeners missing: %s", out)
+	}
+	if len(listeners) == 0 {
+		return fmt.Errorf("show gnmi listeners empty: %s", out)
+	}
+	for i, raw := range listeners {
+		entry, ok := raw.(map[string]any)
+		if !ok {
+			return fmt.Errorf("show gnmi listeners[%d] is not an object: %s", i, out)
+		}
+		for _, field := range []string{gaFieldListenerName, gaFieldListenerAddress, gaFieldListenerInst, gaFieldListenerState} {
+			val, _ := entry[field].(string)
+			if val == "" {
+				return fmt.Errorf("show gnmi listeners[%d].%s missing or empty: %s", i, field, out)
+			}
+		}
 	}
 	return nil
 }

@@ -50,11 +50,13 @@ func TestShowGNMIStatus_Running(t *testing.T) {
 	assert.Equal(t, 0, st.Subscribers)
 }
 
-// VALIDATES: AC-22 -- show gnmi JSON includes auth-mode ("user" or
-// "secret") and secret-set alongside enabled, listen-address, tls-configured, and
-// subscribers, and omits any legacy token-set field.
-// PREVENTS: show gnmi omitting the active authentication mode or continuing to
-// emit the deleted token-set key.
+// VALIDATES: AC-22 / spec-vrf-management-listeners AC-7 -- show gnmi JSON
+// includes auth-mode ("user" or "secret") and secret-set alongside enabled,
+// listeners (each with name, address, network-instance, and state),
+// tls-configured, and subscribers, and omits legacy token-set and
+// listen-address fields.
+// PREVENTS: show gnmi omitting the active authentication mode, omitting
+// per-listener network-instance rows, or emitting deleted legacy keys.
 func TestShowGNMIIncludesAuthMode(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -88,10 +90,20 @@ func TestShowGNMIIncludesAuthMode(t *testing.T) {
 			assert.Equal(t, true, payload["enabled"])
 			assert.Equal(t, tt.mode, payload["auth-mode"])
 			assert.Equal(t, tt.wantSecretSet, payload["secret-set"])
-			assert.Contains(t, payload, "listen-address")
+			assert.Contains(t, payload, "listeners")
+			listeners, ok := payload["listeners"].([]any)
+			require.True(t, ok, "listeners must be a JSON array")
+			require.Len(t, listeners, 1)
+			row, ok := listeners[0].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, "default", row["name"])
+			assert.Equal(t, "127.0.0.1:9339", row["address"])
+			assert.Equal(t, "default", row["network-instance"])
+			assert.Equal(t, "listening", row["state"])
 			assert.Contains(t, payload, "tls-configured")
 			assert.Contains(t, payload, "subscribers")
 			assert.NotContains(t, payload, "token-set")
+			assert.NotContains(t, payload, "listen-address")
 		})
 	}
 }

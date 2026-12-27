@@ -68,7 +68,7 @@ func TestServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	t.Cleanup(func() { _ = srv.close() })
 
 	require.Len(t, srv.listeners, 1)
-	addr := srv.listeners[0].Addr().String()
+	addr := srv.Addresses()[0].Address()
 
 	// Admitted source scrapes metrics and keeps an idle HTTP/1.1 connection.
 	client1 := telemetryClientFrom("127.0.0.1")
@@ -92,7 +92,7 @@ func TestServer_SourceAccessEnforcedAndSwappedLive(t *testing.T) {
 	// Swap policy live without rebinding: deny 127.0.0.1, admit 127.0.0.2.
 	closer := &exporterCloser{srv: &srv}
 	closer.SetSourceAccess(mustBuildTelemetryPolicy(t, nil, []string{"127.0.0.1"}))
-	require.Equal(t, addr, srv.listeners[0].Addr().String(), "SetSourceAccess must not rebind the listener")
+	require.Equal(t, addr, srv.Addresses()[0].Address(), "SetSourceAccess must not rebind the listener")
 
 	// Established keep-alive connection from 127.0.0.1 still scrapes metrics.
 	status, body := telemetryGet(t, client1, "http://"+addr+"/metrics")

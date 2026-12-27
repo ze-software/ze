@@ -283,6 +283,36 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 			address:  "192.0.2.10:8443",
 			wantPath: "environment looking-glass server oob",
 		},
+		{
+			name:     "gnmi",
+			migrator: svcGNMI,
+			buildTree: func() *zeconfig.Tree {
+				tree := zeconfig.NewTree()
+				entry := zeconfig.NewTree()
+				entry.Set("ip", "192.0.2.10")
+				entry.Set("port", "9339")
+				entry.Set("network-instance", "mgmt")
+				tree.GetContainer("environment").GetContainer("gnmi").AddListEntry("server", "oob", entry)
+				return tree
+			},
+			address:  "192.0.2.10:9339",
+			wantPath: "environment gnmi server oob",
+		},
+		{
+			name:     "prometheus",
+			migrator: svcPrometheus,
+			buildTree: func() *zeconfig.Tree {
+				tree := zeconfig.NewTree()
+				entry := zeconfig.NewTree()
+				entry.Set("ip", "192.0.2.10")
+				entry.Set("port", "9090")
+				entry.Set("network-instance", "mgmt")
+				tree.GetContainer("telemetry").GetContainer("prometheus").AddListEntry("server", "oob", entry)
+				return tree
+			},
+			address:  "192.0.2.10:9090",
+			wantPath: "telemetry prometheus server oob",
+		},
 	}
 
 	for _, tc := range cases {

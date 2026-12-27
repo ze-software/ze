@@ -1371,12 +1371,6 @@ func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
 			wantLeaves: []string{"environment gnmi tls cert", "environment gnmi tls key"},
 			forbidden:  []string{"boot-gnmi-secret"},
 		},
-		{
-			name:       "config-driven enabled changed",
-			gnmiBlock:  makeGNMIBlock("false", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/boot/gnmi.pem", "/boot/gnmi.key"),
-			wantLeaves: []string{"environment gnmi enabled"},
-			forbidden:  []string{"boot-gnmi-secret"},
-		},
 	}
 
 	for _, tc := range gnmiCases {
@@ -1403,6 +1397,33 @@ func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
 			assertRefusedBeforeApply(t, h, err, tc.wantLeaves, tc.forbidden...)
 		})
 	}
+
+	t.Run("gNMI config-driven enabled false closes listeners live", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		installBootPKI(t)
+		h := newHarness(t)
+		stageCandidate(t, h, "20261202-100301.000")
+
+		bootGNMI := zeconfig.GNMIListenConfig{
+			AuthMode: zeconfig.GNMIAuthModeSecret,
+			Secret:   "boot-gnmi-secret",
+		}
+		bootGNMI.TLS.Cert = "/boot/gnmi.pem"
+		bootGNMI.TLS.Key = "/boot/gnmi.key"
+
+		gnmiLive := &recordingReconfigurable{addrs: []string{"127.0.0.1:19339"}}
+		lm := newListenerMigrator()
+		lm.setGNMIReconfigurable(gnmiLive)
+		lm.setGNMIAuthBase(bootGNMI, true, true)
+
+		gnmiDisabled := makeGNMIBlock("false", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/boot/gnmi.pem", "/boot/gnmi.key")
+		candMap, candTree := buildCandidateTree("v2", nil, gnmiDisabled, true)
+		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+		err := runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm)
+		require.NoError(t, err)
+		assert.Empty(t, gnmiLive.addrs)
+	})
 
 	t.Run("unchanged LG and gNMI auth settings pass and invoke control plugin edit", func(t *testing.T) {
 		clearLGAndGNMIEnv(t)

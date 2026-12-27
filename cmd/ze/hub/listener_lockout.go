@@ -74,9 +74,7 @@ func commitSurfaceListenerService(surface sourceaccess.CommitSurface) (serviceNa
 	case sourceaccess.SurfaceMCP:
 		return svcMCP, "MCP", true
 	case sourceaccess.SurfaceGNMI:
-		// gNMI live listener reload and close land in Phase 5; until then no
-		// commit moves or closes a gNMI listener.
-		return "", "", false
+		return svcGNMI, "gNMI", true
 	case sourceaccess.SurfaceLocalConsole, sourceaccess.SurfaceUnspecified:
 		return "", "", false
 	default:
@@ -98,7 +96,7 @@ func judgeSessionListenerCommit(origin sourceaccess.CommitOrigin, previous, cand
 		return nil
 	}
 	serviceName, label, checked := commitSurfaceListenerService(origin.Surface)
-	// refuse-by-default: guards sourceaccess.CheckCommitLockout -- surfaces without live listener migration (console, unspecified, Phase 3 gNMI) are outside this check
+	// refuse-by-default: guards sourceaccess.CheckCommitLockout -- surfaces without a network listener (console, unspecified) are outside this check
 	if !checked {
 		return nil
 	}

@@ -193,14 +193,11 @@ type listenerMigrator struct {
 	// before candidate PKI load and plugin apply (AC-12).
 	lgAuthRunning bool
 	lgAuthBase    zeconfig.LGListenConfig
-	// gnmiRunning, gnmiAuthBase, gnmiFollowsConfig, and gnmiEnabledAtBoot
-	// record the immutable boot auth-mode, secret, TLS file paths, and
-	// config-driven enabled state of a running gNMI server using only zeconfig
-	// types so always-on hub code never imports internal/component/gnmi.
-	gnmiRunning       bool
-	gnmiAuthBase      zeconfig.GNMIListenConfig
-	gnmiFollowsConfig bool
-	gnmiEnabledAtBoot bool
+	// gnmiRunning and gnmiAuthBase record the immutable boot auth-mode, secret,
+	// and TLS file paths of a running gNMI server using only zeconfig types so
+	// always-on hub code never imports internal/component/gnmi.
+	gnmiRunning  bool
+	gnmiAuthBase zeconfig.GNMIListenConfig
 	// daemonStore is whether the daemon runs with the database store, told once
 	// at start (setDaemonStore). The reload gate reads it to judge the
 	// looking-glass entries of a config while no looking glass runs, which is
@@ -239,10 +236,13 @@ type listenerMigrator struct {
 	// reloaded config tree.
 	authReloaders map[string]authReloader
 
-	// Source-access live swap handles for services outside the Reconfigurable
-	// listener set, plus the active compiled policy bundle for rollback.
+	// Source-access live swap handles and listener-migration handles for
+	// build-tag-gated services (gNMI, Prometheus), plus the plugin hub acceptor
+	// and the active compiled policy bundle for rollback.
 	gnmi               sourceAccessUpdatable
+	gnmiReconf         Reconfigurable
 	prometheus         sourceAccessUpdatable
+	promReconf         Reconfigurable
 	pluginHub          pluginHubSourceAccessTarget
 	sshExcluded        bool
 	sourceAccessMu     sync.Mutex
@@ -310,22 +310,54 @@ func (m *listenerMigrator) managedServer() *managedhub.ManagedServer {
 	return m.managed.Load()
 }
 
-// setGNMI records the running gNMI server handle when it supports live source
-// access policy swaps.
+// setGNMI records the running gNMI server handle for live source-access swaps
+// and listener migration.
 func (m *listenerMigrator) setGNMI(srv gnmiServer) {
 	u, _ := srv.(sourceAccessUpdatable)
+	r, _ := srv.(Reconfigurable)
 	m.sourceAccessMu.Lock()
 	m.gnmi = u
+	m.gnmiReconf = r
 	m.sourceAccessMu.Unlock()
 }
 
-// setPrometheus records the running Prometheus exporter closer when it supports
-// live source access policy swaps.
+// setGNMIReconfigurable records a Reconfigurable gNMI server directly (used by
+// tests that do not construct a full gnmiServer).
+func (m *listenerMigrator) setGNMIReconfigurable(r Reconfigurable) {
+	u, _ := r.(sourceAccessUpdatable)
+	m.sourceAccessMu.Lock()
+	m.gnmiReconf = r
+	if u != nil {
+		m.gnmi = u
+	}
+	m.sourceAccessMu.Unlock()
+}
+
+func (m *listenerMigrator) gnmiHandle() Reconfigurable {
+	m.sourceAccessMu.Lock()
+	defer m.sourceAccessMu.Unlock()
+	return m.gnmiReconf
+}
+
+// setPrometheus records the running Prometheus exporter closer for live
+// source-access swaps and listener migration.
 func (m *listenerMigrator) setPrometheus(closer any) {
 	u, _ := closer.(sourceAccessUpdatable)
+	r, _ := closer.(Reconfigurable)
 	m.sourceAccessMu.Lock()
 	m.prometheus = u
+	m.promReconf = r
 	m.sourceAccessMu.Unlock()
+}
+
+func (m *listenerMigrator) prometheusHandle() Reconfigurable {
+	m.sourceAccessMu.Lock()
+	r := m.promReconf
+	m.sourceAccessMu.Unlock()
+	if r != nil {
+		return r
+	}
+	return activeTelemetryReconfigurable()
 }
 
 // setPluginHub records the plugin manager that owns the hub plugin acceptor so
@@ -536,6 +568,10 @@ func (m *listenerMigrator) hasService(name string) bool {
 		return m.grpc != nil
 	case svcSSH:
 		return m.sshHandle() != nil
+	case svcGNMI:
+		return m.gnmiHandle() != nil
+	case svcPrometheus:
+		return m.prometheusHandle() != nil
 	default:
 		return false
 	}
@@ -722,15 +758,15 @@ func (m *listenerMigrator) setLGAuthBase(authMode, secret string) {
 
 // setGNMIAuthBase records the running gNMI server's immutable boot settings
 // for checkGNMIAuthReload (AC-12), using only always-on zeconfig types.
-func (m *listenerMigrator) setGNMIAuthBase(cfg zeconfig.GNMIListenConfig, followsConfig, enabledAtBoot bool) {
+// Toggling `enabled` is applied live by listenerMigrator (AC-24), so the
+// trailing boot-enabled arguments are ignored.
+func (m *listenerMigrator) setGNMIAuthBase(cfg zeconfig.GNMIListenConfig, _, _ bool) {
 	m.gnmiRunning = true
 	m.gnmiAuthBase = zeconfig.GNMIListenConfig{
 		AuthMode: cfg.EffectiveAuthMode(),
 		Secret:   cfg.Secret,
 		TLS:      cfg.TLS,
 	}
-	m.gnmiFollowsConfig = followsConfig
-	m.gnmiEnabledAtBoot = enabledAtBoot
 }
 
 // setLGTransport updates the looking glass's protocol and certificate
@@ -1195,6 +1231,10 @@ func (m *listenerMigrator) serviceAddresses(name string) []vrfnet.Endpoint {
 		return m.grpc.Addresses()
 	case svcSSH:
 		return m.sshHandle().Addresses()
+	case svcGNMI:
+		return m.gnmiHandle().Addresses()
+	case svcPrometheus:
+		return m.prometheusHandle().Addresses()
 	default:
 		return nil
 	}
@@ -1284,6 +1324,16 @@ var migratedServices = []migratedService{
 		name:   svcSSH,
 		block:  blockPathSSH,
 		server: (*listenerMigrator).sshHandle,
+	},
+	{
+		name:   svcGNMI,
+		block:  blockPathGNMI,
+		server: (*listenerMigrator).gnmiHandle,
+	},
+	{
+		name:   svcPrometheus,
+		block:  blockPathPrometheus,
+		server: (*listenerMigrator).prometheusHandle,
 	},
 }
 

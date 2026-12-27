@@ -35,6 +35,8 @@ import (
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // loginLog writes the line of a scrape credential refused at the login limit.
@@ -46,8 +48,9 @@ const loginSurface = "prometheus"
 
 // endpoint is one parsed "address:port" listen entry for the metrics server.
 type endpoint struct {
-	Host string
-	Port int
+	Host     string
+	Port     int
+	Instance string
 }
 
 // joinHostPort returns the endpoint as a Go net.JoinHostPort string.
@@ -62,6 +65,7 @@ func (e endpoint) joinHostPort() string {
 type telemetryConfig struct {
 	Enabled      bool
 	Endpoints    []endpoint
+	VRFEndpoints []vrfnet.Endpoint
 	Path         string
 	BasicAuth    basicAuthConfig
 	Netdata      netdataConfig
@@ -108,14 +112,19 @@ const (
 )
 
 // server serves Prometheus metrics over HTTP on one or more listeners.
-// start binds every entry in the supplied endpoint slice; close closes all of
-// them because they are registered with the same *http.Server.
+// start binds every entry in the supplied endpoint slice; Reconfigure adds,
+// moves, or closes listeners live while keeping the server alive; close shuts
+// down the HTTP server and closes every listener.
 type server struct {
 	httpServer   *http.Server
 	mu           sync.Mutex
-	listeners    []*sourceaccess.Listener
+	bound        []vrfnet.Endpoint
+	listeners    map[vrfnet.Endpoint]*sourceaccess.Listener
+	follower     *vrffollow.Follower
+	openSocket   exporterSocketOpener
 	sourceAccess atomic.Pointer[sourceaccess.Policy]
 	accessCounts sourceaccess.Counters
+	stopped      bool
 }
 
 func normalizeTelemetrySourceAccess(p *sourceaccess.Policy) *sourceaccess.Policy {
@@ -151,15 +160,32 @@ func (s *server) SetSourceAccess(p *sourceaccess.Policy) {
 	}
 }
 
-// start binds every endpoint in cfg and begins serving Prometheus metrics
-// from the given registry at cfg.Path.
+// Addresses returns every currently bound listener endpoint in configured order.
+func (s *server) Addresses() []vrfnet.Endpoint {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.bound) == 0 {
+		return nil
+	}
+	return slices.Clone(s.bound)
+}
+
+// start binds every endpoint in cfg using a waiting start context and begins
+// serving Prometheus metrics from registry at cfg.Path.
+func (s *server) start(registry *metrics.PrometheusRegistry, cfg telemetryConfig) error {
+	return s.startWithContext(vrffollow.WithWait(context.Background()), registry, cfg)
+}
+
+// startWithContext binds every endpoint in cfg and begins serving Prometheus
+// metrics from the given registry at cfg.Path.
 //
 // Bind is all-or-nothing: if ANY listener fails to bind, the already-bound
-// listeners are closed and start returns the bind error without entering
-// the serve loop.
-func (s *server) start(registry *metrics.PrometheusRegistry, cfg telemetryConfig) error {
-	if len(cfg.Endpoints) == 0 {
-		return errors.New("metrics server: at least one endpoint is required")
+// listeners are closed and startWithContext returns the bind error without
+// entering the serve loop.
+func (s *server) startWithContext(ctx context.Context, registry *metrics.PrometheusRegistry, cfg telemetryConfig) error {
+	endpoints, err := resolveExporterEndpoints(cfg)
+	if err != nil {
+		return err
 	}
 	if err := cfg.BasicAuth.validate(); err != nil {
 		return err
@@ -191,64 +217,178 @@ func (s *server) start(registry *metrics.PrometheusRegistry, cfg telemetryConfig
 	}
 	s.sourceAccess.Store(normalizeTelemetrySourceAccess(cfg.SourceAccess))
 
-	s.httpServer = &http.Server{
+	httpSrv := &http.Server{
 		// Addr is informational; multi-listener serving uses Serve(ln).
-		Addr:              cfg.Endpoints[0].joinHostPort(),
+		Addr:              endpoints[0].Address(),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	var lc net.ListenConfig
-	listeners := make([]*sourceaccess.Listener, 0, len(cfg.Endpoints))
-	for _, ep := range cfg.Endpoints {
-		raw, err := lc.Listen(context.Background(), "tcp", ep.joinHostPort())
-		if err != nil {
-			for _, prev := range listeners {
-				if closeErr := prev.Close(); closeErr != nil {
-					// Best-effort rollback; carry on closing the rest.
-					_ = closeErr
+	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(endpoints))
+	lnSlice := make([]*sourceaccess.Listener, 0, len(endpoints))
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	policy := s.currentSourceAccess()
+	for _, ep := range endpoints {
+		raw, openErr := s.openListener(ctx, ep)
+		if openErr != nil {
+			for _, prev := range lnSlice {
+				if closeErr := prev.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+					loginLog.Warn("prometheus close partial listener", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
 				}
 			}
-			s.httpServer = nil
-			return fmt.Errorf("metrics server listen %s: %w", ep.joinHostPort(), err)
+			return openErr
 		}
-		listeners = append(listeners, sourceaccess.NewListener(raw, s.currentSourceAccess(), &s.accessCounts))
+		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
+		resolvedEp := resolvedExporterEndpoint(ep, raw)
+		lnSlice = append(lnSlice, ln)
+		lnMap[resolvedEp] = ln
+		bound = append(bound, resolvedEp)
 	}
 
 	s.mu.Lock()
-	policy := s.currentSourceAccess()
-	for _, ln := range listeners {
+	if s.stopped {
+		s.mu.Unlock()
+		for _, ln := range lnSlice {
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				loginLog.Warn("prometheus close listener after stop", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
+			}
+		}
+		return nil
+	}
+	s.httpServer = httpSrv
+	policy = s.currentSourceAccess()
+	for _, ln := range lnMap {
 		ln.SetPolicy(policy)
 	}
-	s.listeners = listeners
+	s.listeners = lnMap
+	s.bound = bound
 	s.mu.Unlock()
 
-	// Lifecycle goroutine per listener. Every listener is registered with
-	// the same *http.Server so close() closes all of them.
-	var wg sync.WaitGroup
-	for _, ln := range listeners {
-		wg.Add(1)
-		go func(ln net.Listener) {
-			defer wg.Done()
-			if serveErr := s.httpServer.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				// Serve failures on metrics are not fatal; swallow and let
-				// the other listeners keep running. close() ultimately
-				// stops the server.
-				_ = serveErr
-			}
-		}(ln)
+	for _, ln := range lnSlice {
+		go s.serveHTTPListener(httpSrv, ln)
 	}
-
 	return nil
 }
 
-// close shuts down the HTTP server. Safe to call without start and idempotent
-// (http.Server.Close is idempotent in the Go stdlib).
-func (s *server) close() error {
+// serveHTTPListener runs httpSrv.Serve on one bound listener until ln closes
+// (either on Reconfigure removal or server.close).
+func (s *server) serveHTTPListener(httpSrv *http.Server, ln net.Listener) {
+	if serveErr := httpSrv.Serve(ln); serveErr != nil &&
+		!errors.Is(serveErr, http.ErrServerClosed) &&
+		!errors.Is(serveErr, net.ErrClosed) &&
+		!isClosedConnError(serveErr) {
+		loginLog.Warn("prometheus serve error", "code", vrffollow.CodeListenUnavailable, "error", serveErr)
+	}
+}
+
+func isClosedConnError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "use of closed network connection")
+}
+
+// Reconfigure migrates listeners to a new set of endpoints.
+// Bind-before-close: new listeners start serving before old ones are closed.
+// An empty slice closes every open listener while keeping the HTTP server alive
+// so a later commit or confirmed-commit rollback can reopen listeners (AC-24).
+func (s *server) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	for _, ep := range endpoints {
+		if err := ep.Validate(); err != nil {
+			return fmt.Errorf("prometheus reconfigure: %w", err)
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.stopped {
+		return errors.New("prometheus exporter has been shut down")
+	}
 	if s.httpServer == nil {
+		return errors.New("prometheus exporter has not started")
+	}
+
+	_, toAdd, toRemove := exporterEndpointDiff(s.bound, endpoints)
+	if len(toAdd) == 0 && len(toRemove) == 0 {
 		return nil
 	}
-	return s.httpServer.Close()
+
+	type openedExporterListener struct {
+		resolved vrfnet.Endpoint
+		ln       *sourceaccess.Listener
+	}
+	policy := s.currentSourceAccess()
+	opened := make([]openedExporterListener, 0, len(toAdd))
+	resolved := make(map[vrfnet.Endpoint]vrfnet.Endpoint, len(toAdd))
+	for _, ep := range toAdd {
+		raw, err := s.openListener(ctx, ep)
+		if err != nil {
+			for _, prev := range opened {
+				if closeErr := prev.ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+					loginLog.Warn("prometheus close partial listener", "code", vrffollow.CodeListenUnavailable, "error", closeErr)
+				}
+			}
+			return err
+		}
+		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
+		resolvedEp := resolvedExporterEndpoint(ep, raw)
+		opened = append(opened, openedExporterListener{resolved: resolvedEp, ln: ln})
+		resolved[ep] = resolvedEp
+	}
+
+	if s.listeners == nil {
+		s.listeners = make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(opened))
+	}
+	for _, entry := range opened {
+		s.listeners[entry.resolved] = entry.ln
+		loginLog.Info("prometheus listener added", "address", entry.resolved.String())
+		go s.serveHTTPListener(s.httpServer, entry.ln)
+	}
+
+	for _, ep := range toRemove {
+		if ln, ok := s.listeners[ep]; ok {
+			loginLog.Info("prometheus listener removed", "address", ep.String())
+			if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				loginLog.Warn("prometheus close listener", "code", vrffollow.CodeListenUnavailable, "address", ep.String(), "error", closeErr)
+			}
+			delete(s.listeners, ep)
+		}
+	}
+
+	bound := make([]vrfnet.Endpoint, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if r, ok := resolved[ep]; ok {
+			bound = append(bound, r)
+		} else if _, ok := s.listeners[ep]; ok {
+			bound = append(bound, ep)
+		}
+	}
+	s.bound = bound
+	return nil
+}
+
+// close shuts down the HTTP server and closes every bound listener. Safe to
+// call without start and idempotent.
+func (s *server) close() error {
+	s.mu.Lock()
+	s.stopped = true
+	httpSrv := s.httpServer
+	listeners := make([]*sourceaccess.Listener, 0, len(s.listeners))
+	for _, ln := range s.listeners {
+		listeners = append(listeners, ln)
+	}
+	s.listeners = nil
+	s.bound = nil
+	s.mu.Unlock()
+
+	var closeErr error
+	if httpSrv != nil {
+		closeErr = httpSrv.Close()
+	}
+	for _, ln := range listeners {
+		if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			closeErr = errors.Join(closeErr, err)
+		}
+	}
+	return closeErr
 }
 
 func (cfg basicAuthConfig) validate() error {
@@ -392,6 +532,9 @@ func extractTelemetryConfig(tree map[string]any) telemetryConfig {
 				if n, err := strconv.Atoi(portStr); err == nil && n >= 1 && n <= 65535 {
 					ep.Port = n
 				}
+			}
+			if inst, ok := srv["network-instance"].(string); ok && inst != "" {
+				ep.Instance = inst
 			}
 			cfg.Endpoints = append(cfg.Endpoints, ep)
 		}

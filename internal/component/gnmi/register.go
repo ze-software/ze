@@ -14,6 +14,7 @@ import (
 )
 
 func init() {
+	zeconfig.RegisterListenerInstances("gnmi")
 	if err := zeconfig.RegisterServiceBlock("environment/gnmi", "gNMI server"); err != nil {
 		panic("BUG: gnmi: service block registration: " + err.Error())
 	}

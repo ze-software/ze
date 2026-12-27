@@ -115,7 +115,7 @@ func TestGNMIReadableCertStarted(t *testing.T) {
 		t.Fatal("no gNMI server registered after a TLS start")
 	}
 	status := srv.Status()
-	if status.ListenAddress == "" {
+	if len(status.Listeners) == 0 || status.Listeners[0].Address == "" {
 		t.Error("the registered gNMI server is not bound")
 	}
 	if !status.TLSConfigured {

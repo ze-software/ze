@@ -15,6 +15,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // acceptedConfigTree holds the latest accepted parsed configuration tree so
@@ -47,13 +49,21 @@ func tlsPathsConfigured(certFile, keyFile string) bool {
 // authenticating mode (user or secret), and a non-loopback one TLS as well (both
 // cert and key paths).
 func gnmiMgmtListener(tree *zeconfig.Tree) (mgmtListener, bool) {
-	addr, authMode, _, enabled := zeconfig.ResolveGNMIListener(tree)
+	cfg, enabled := zeconfig.ResolveGNMIConfig(tree)
 	if !enabled {
 		return mgmtListener{}, false
 	}
+	addrs := make([]string, 0, len(cfg.Servers))
+	for _, srv := range cfg.Servers {
+		if srv.Port == "" {
+			addrs = append(addrs, srv.Host)
+		} else {
+			addrs = append(addrs, srv.Listen())
+		}
+	}
 	certFile, keyFile := zeconfig.GNMITLSPaths(tree)
 	tlsSet := tlsPathsConfigured(certFile, keyFile)
-	return mgmtListenerFor(zeconfig.GNMIExposure([]string{addr}, zeconfig.GNMIAuthModeAuthenticates(authMode), tlsSet)), true
+	return mgmtListenerFor(zeconfig.GNMIExposure(addrs, zeconfig.GNMIAuthModeAuthenticates(cfg.EffectiveAuthMode()), tlsSet)), true
 }
 
 // gnmiServer is the always-on view of a built gNMI server. The real
@@ -69,6 +79,8 @@ type gnmiBuildInputs struct {
 	TreeFn            func() *zeconfig.Tree
 	Store             storage.Storage
 	ConfigPath        string
+	Endpoints         []vrfnet.Endpoint
+	Follower          *vrffollow.Follower
 	ReloadAfterCommit func() error
 	ReloadWithOrigin  func(sourceaccess.CommitOrigin) error
 	Recorder          audit.Recorder

@@ -158,8 +158,15 @@ func gnmiExposureFindings(tree *zeconfig.Tree, tlsNamed bool) []diagnostic.Diagn
 	if len(cfg.ModeRefusals()) > 0 {
 		return nil
 	}
-	addr, authMode, _, _ := zeconfig.ResolveGNMIListener(tree)
-	refusals := zeconfig.GNMIExposure([]string{addr}, zeconfig.GNMIAuthModeAuthenticates(authMode), tlsNamed).Refusals()
+	addrs := make([]string, 0, len(cfg.Servers))
+	for _, srv := range cfg.Servers {
+		if srv.Port == "" {
+			addrs = append(addrs, srv.Host)
+		} else {
+			addrs = append(addrs, srv.Listen())
+		}
+	}
+	refusals := zeconfig.GNMIExposure(addrs, zeconfig.GNMIAuthModeAuthenticates(cfg.EffectiveAuthMode()), tlsNamed).Refusals()
 	diags := make([]diagnostic.Diagnostic, 0, len(refusals))
 	for _, r := range refusals {
 		diags = append(diags, diagnostic.Diagnostic{

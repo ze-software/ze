@@ -215,11 +215,13 @@ The plugin receives events through its `OnEvent` callback. See [Plugins guide](p
 
 ## Prometheus Metrics
 
-Ze exposes Prometheus metrics when `telemetry { prometheus { ... } }` is configured. BGP metrics are refreshed every 10 seconds. By default the HTTP listener binds to `127.0.0.1:9273`; configure an explicit server address to expose it to remote scrapers.
+Ze exposes Prometheus metrics when `telemetry { prometheus { ... } }` is configured. BGP metrics are refreshed every 10 seconds. By default the HTTP listener binds to `127.0.0.1:9273`; configure one or more `server <name> { ip; port; network-instance; }` entries to expose it to remote scrapers or bind it inside a named network instance (such as `mgmt`). Adding, changing, or removing `server` entries and toggling `enabled` apply live on reload without restarting `ze`, closing removed sockets immediately and keeping the exporter alive so re-enabling or rollback reopens them.
 
-Without BGP, Ze installs the metrics registry before plugins start. Their
-startup counters then use the same registry that the exporter serves.
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig; cmd/ze/hub/main_system.go -- startStandaloneTelemetry -->
+Without BGP, Ze installs the metrics registry before plugins start and binds
+the HTTP listeners after network-instance devices are up, so startup counters
+share the same registry that the exporter serves.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig; cmd/ze/hub/main_system.go -- prepareStandaloneTelemetry -->
+<!-- source: internal/component/telemetry/exporter/server.go -- server.Reconfigure -->
 
 For the system RIB, `show doctor` includes `rib-routing-view` in both plugin
 placements. It reports an initializing or unavailable routing view and names

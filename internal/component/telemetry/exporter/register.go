@@ -7,6 +7,7 @@ package exporter
 import "github.com/ze-software/ze/internal/component/config"
 
 func init() {
+	config.RegisterListenerInstances("prometheus")
 	if err := config.RegisterServiceBlock("telemetry/prometheus", "prometheus"); err != nil {
 		panic("BUG: exporter: service block registration: " + err.Error())
 	}

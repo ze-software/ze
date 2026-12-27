@@ -196,6 +196,7 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 		SessionID: sessionID,
 		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false).
 			WithLocalAddr(peerLocalAddr(ctx)).
+			WithNetworkInstance(peerNetworkInstance(ctx)).
 			WithForce(force),
 	})
 	if commitErr != nil {

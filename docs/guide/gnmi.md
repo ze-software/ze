@@ -135,14 +135,16 @@ Ze logs the refusals at the limit with the code `doctor-login-limited`, at most 
 
 ### Reload Behavior
 
-A running gNMI server keeps its boot `auth-mode`, `secret`, `tls cert`/`key`, and config-driven `enabled` state until `ze` restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, `login-service`, and `allow-from`/`deny-from` source access list edits still apply on reload without restarting gNMI.
+A running gNMI server keeps its boot `auth-mode`, `secret`, and `tls cert`/`key` until `ze` restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy.
 
-### Source Access Lists
+Adding, changing, or deleting `server` entries (including moving a listener into or out of a named `network-instance`) and toggling config-driven `environment gnmi enabled` apply live without restarting `ze`. Disabling gNMI or removing a `server` entry closes those sockets immediately while keeping the server alive so re-enabling or rolling back reopens them. Each `server` entry is opened in its declared `network-instance` (defaulting to `default`), so two instances can bind the same IP and port at once. Live user, profile, `login-service`, and `allow-from`/`deny-from` source access list edits also apply on reload without restarting gNMI.
 
-`environment gnmi` accepts `allow-from` and `deny-from` from `policy:source-access` to gate client connections at `Accept` before HTTP/2 framing (`ze_gnmi_source_refused_total`). Source access lists never relax authentication or TLS requirements on non-loopback listeners, and a `Set` commit that would lock out the committing gNMI client's address is refused. See [Service source access lists](source-access-lists.md).
+### Source Access Lists and Session Lockout
+
+`environment gnmi` accepts `allow-from` and `deny-from` from `policy:source-access` to gate client connections at `Accept` before HTTP/2 framing (`ze_gnmi_source_refused_total`). Source access lists never relax authentication or TLS requirements on non-loopback listeners. A `Set` commit that would remove, disable, or move the gNMI listener accepting the session (or lock out the committing client's address) is refused before applying, directing the operator to apply the change with `commit confirmed` from an SSH or web session, or to add a keeping listener first. See [Service source access lists](source-access-lists.md).
 <!-- source: internal/component/gnmi/yang/ze-gnmi-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, sourceRefusedTotal -->
-<!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddr, Serve, ServerStatus -->
+<!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddrs, Serve, Reconfigure, ServerStatus -->
 <!-- source: internal/component/gnmi/auth.go -- checkAuth, checkUserAuth, checkSecretAuth, authorizeConfigRead, streamCallerAllowed, recordAuthFailure -->
 <!-- source: internal/component/gnmi/set.go -- Set authorization and real-actor audit recording -->
 <!-- source: internal/component/gnmi/get.go -- Get read authorization -->
@@ -268,7 +270,7 @@ Check gNMI server status from the SSH CLI when `ze_gnmi` is compiled in:
 
     show gnmi
 
-Returns JSON with: `enabled`, `listen-address`, `auth-mode`, `secret-set`, `tls-configured`, and `subscribers`.
+Returns JSON with: `enabled`, `listeners` (each entry carrying `name`, `address`, `network-instance`, and `state`: `listening` or `waiting`), `auth-mode`, `secret-set`, `tls-configured`, and `subscribers`.
 <!-- source: internal/component/gnmi/show.go -- handleShowGNMI -->
 <!-- source: internal/component/gnmi/server.go -- ServerStatus -->
 <!-- source: internal/component/plugin/all/all_ze_gnmi.go -- gated gNMI RPC import -->

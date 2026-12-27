@@ -203,8 +203,8 @@ var builtinManagementServices = []managementServiceSpec{
 	{
 		name:          svcPrometheus,
 		displayName:   serviceNamePrometheus,
-		blockPath:     "telemetry/prometheus",
-		listPath:      "telemetry/prometheus/server",
+		blockPath:     blockPathPrometheus,
+		listPath:      blockPathPrometheus + "/server",
 		defaultListen: defaultListenPrometheus,
 	},
 }

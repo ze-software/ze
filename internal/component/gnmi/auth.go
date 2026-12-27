@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -108,6 +109,17 @@ func peerLocalAddr(ctx context.Context) string {
 	if p, ok := peer.FromContext(ctx); ok {
 		if p.LocalAddr != nil {
 			return p.LocalAddr.String()
+		}
+	}
+	return ""
+}
+
+// peerNetworkInstance returns the network instance of the listener that accepted
+// the RPC's connection, or empty for the default instance.
+func peerNetworkInstance(ctx context.Context) string {
+	if p, ok := peer.FromContext(ctx); ok {
+		if p.LocalAddr != nil {
+			return sourceaccess.AddrNetworkInstance(p.LocalAddr)
 		}
 	}
 	return ""
