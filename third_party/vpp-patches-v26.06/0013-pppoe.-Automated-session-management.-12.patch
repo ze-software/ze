@@ -955,7 +955,7 @@ index efafc448f..c7e4a5f6f 100644
 +      options += option_length;
 +    }
 +
-+  vl_api_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
++  vlib_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
 +			       sizeof (a));
 +}
 +
@@ -1011,7 +1011,7 @@ index efafc448f..c7e4a5f6f 100644
 +  a.client_ip = session->client_ip;
 +  clib_memcpy (a.client_mac, mac_address, 6);
 +
-+  vl_api_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
++  vlib_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
 +			       sizeof (a));
 +}
 +
@@ -1053,7 +1053,7 @@ index efafc448f..c7e4a5f6f 100644
 +  a.client_ip = session->client_ip;
 +  clib_memcpy (a.client_mac, mac, 6);
 +
-+  vl_api_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
++  vlib_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
 +			       sizeof (a));
 +}
 +
@@ -1160,7 +1160,7 @@ index efafc448f..c7e4a5f6f 100644
 +      options += option_length;
 +    }
 +
-+  vl_api_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
++  vlib_rpc_call_main_thread (vnet_pppoe_add_del_session_cb, (u8 *) &a,
 +			       sizeof (a));
 +}
 +
