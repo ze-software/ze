@@ -265,14 +265,14 @@ func TestManagedServerAuditWiringEndToEnd(t *testing.T) {
 	rejects := auditEntriesOfType(entries, FleetAuditConfigReject)
 	require.Len(t, rejects, 3)
 	// Newest first: two holding rejects, then the ordinary verify reject.
-	assert.Equal(t, fleetAuditOutcomeHolding, rejects[0].Outcome)
+	assert.Equal(t, FleetAuditOutcomeHolding, rejects[0].Outcome)
 	assert.Equal(t, "config-holding", rejects[0].DiagnosticCode)
 	assert.Equal(t, "client holds local configuration", rejects[0].Summary)
 
-	assert.Equal(t, fleetAuditOutcomeHolding, rejects[1].Outcome)
+	assert.Equal(t, FleetAuditOutcomeHolding, rejects[1].Outcome)
 	assert.Equal(t, "config-holding", rejects[1].DiagnosticCode)
 
-	assert.Equal(t, fleetAuditOutcomeRejected, rejects[2].Outcome)
+	assert.Equal(t, FleetAuditOutcomeRejected, rejects[2].Outcome)
 	assert.Equal(t, "config-reject-verify", rejects[2].DiagnosticCode)
 	assert.Equal(t, fleet.RejectKindVerify, rejects[2].Metadata["reject-kind"])
 

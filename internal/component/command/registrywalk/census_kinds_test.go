@@ -720,6 +720,24 @@ func censusTable() []censusRow {
 			refuses: []string{"=west", "missing-equals"},
 		},
 		{
+			command: "show fleet audit", key: "actor", kind: command.ValueKindName,
+			handler: "managed cmd_audit.go setAuditFilter",
+			accepts: []string{"service:managed-hub", "device:edge1"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet audit", key: "cursor", kind: "page-token",
+			handler: "managed cmd_audit.go setAuditCursor (any non-empty word; the handler reads it)",
+			accepts: []string{"bad!!!"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet audit", key: "outcome", kind: "fleet-audit-outcome",
+			handler: "managed hub audit.go FleetAuditOutcomes",
+			accepts: []string{"success", "error", "holding", "rejected"},
+			refuses: []string{"bogus", "SUCCESS"},
+		},
+		{
 			command: "show fleet audit", key: "device", kind: command.ValueKindName,
 			handler: "managed cmd_audit.go parseAuditPipeQuery",
 			accepts: []string{"edge1", "nosuch"},

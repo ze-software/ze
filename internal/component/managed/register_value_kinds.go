@@ -1,12 +1,13 @@
 // Design: docs/architecture/api/commands.md -- per-command declarations: value kinds of `| limit` keys
 // Related: limit_keys.go -- each fleet `| limit` key names one of these kinds
 // Related: cmd_history.go -- sample-figure, sample-time and fleet-label keys
-// Related: cmd_audit.go -- fleet-audit-time and audit-type keys
+// Related: cmd_audit.go -- fleet-audit-time, audit-type, fleet-audit-outcome and page-token keys
 // Related: cmd_alarms.go -- page-token, alarm-kind and alarm-severity keys
 
 package managed
 
 import (
+	"slices"
 	"time"
 	"unicode"
 
@@ -28,6 +29,8 @@ const (
 	valueKindFleetAuditTime = "fleet-audit-time"
 	// valueKindAuditType is a fleet audit event type, judged by its form.
 	valueKindAuditType = "audit-type"
+	// valueKindFleetAuditOutcome is one of the outcomes a fleet audit entry records.
+	valueKindFleetAuditOutcome = "fleet-audit-outcome"
 	// valueKindAlarmKind is an alarm kind the hub's alarm kind registry holds.
 	valueKindAlarmKind = "alarm-kind"
 	// valueKindAlarmSeverity is one of the three alarm severities.
@@ -64,6 +67,11 @@ func init() {
 		Noun: "fleet audit event type", Plural: "fleet audit event types", Example: managedhub.FleetAuditConfigFetch,
 		Form: "A fleet audit event type is two or more dot-separated lowercase kebab-case words, such as " +
 			managedhub.FleetAuditConfigFetch,
+	})
+	command.RegisterValueKind(command.ValueKind{
+		Name: valueKindFleetAuditOutcome, Check: checkFleetAuditOutcome,
+		Noun: "fleet audit outcome", Plural: "fleet audit outcomes", Example: managedhub.FleetAuditOutcomeRejected,
+		Enumerate: managedhub.FleetAuditOutcomes,
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindAlarmKind, Check: checkAlarmKind,
@@ -134,6 +142,15 @@ func checkFleetAuditTime(value string) (string, command.ValueVerdict, string) {
 func checkAuditType(value string) (string, command.ValueVerdict, string) {
 	if !managedhub.ValidFleetAuditEventType(value) {
 		return "", command.ValueMalformed, ""
+	}
+	return value, command.ValueAccepted, ""
+}
+
+// checkFleetAuditOutcome accepts an outcome managedhub.FleetAuditOutcomes
+// lists, the set every writer of an audit entry takes its outcome from.
+func checkFleetAuditOutcome(value string) (string, command.ValueVerdict, string) {
+	if !slices.Contains(managedhub.FleetAuditOutcomes(), value) {
+		return "", command.ValueUnknown, ""
 	}
 	return value, command.ValueAccepted, ""
 }

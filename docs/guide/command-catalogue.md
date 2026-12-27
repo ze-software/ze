@@ -6788,17 +6788,19 @@ Command-specific:
 
 ### `show fleet audit`
 
-Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with \| limit device/type/since/until.
+Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with \| limit actor/device/outcome/since/type/until, page with \| first \<N\> and \| limit cursor \<cursor\>, and count every match with \| count.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-audit`
 Usage: `show fleet audit`
 Answer shape: `tab`
-Column orders: `seq`, `event-time`, `receipt-time`, `type`, `device`, `actor`, `surface`, `outcome`, `version`, `previous-version`, `diagnostic-code`, `summary`, `metadata`
+Column orders: `has-more`, `cursor`, `entries`; `seq`, `event-time`, `receipt-time`, `type`, `device`, `actor`, `surface`, `outcome`, `version`, `previous-version`, `diagnostic-code`, `summary`, `metadata`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `limit` `<device|since|type|until>` `<value>` -- Narrow fleet audit entries by device, since, type, or until
+- `count` -- Count every matching fleet audit entry, not one page of them
+- `first` `<value>` -- Limit fleet audit entries returned per page (1 to 1000)
+- `limit` `<actor|cursor|device|outcome|since|type|until>` `<value>` -- Narrow fleet audit entries by actor, cursor, device, outcome, since, type, or until
 
 ### `show fleet device`
 

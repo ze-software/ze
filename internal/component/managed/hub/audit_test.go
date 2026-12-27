@@ -20,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -332,6 +333,231 @@ func TestAuditLogFilterSince(t *testing.T) {
 	bounded := store.Query(allowAllAuditScope(), FleetAuditQuery{Since: t2, Until: t2})
 	require.Len(t, bounded, 1)
 	assert.Equal(t, FleetAuditConfigFetch, bounded[0].Type)
+}
+
+// auditSeqs returns the Seq of each row, in order.
+func auditSeqs(rows []FleetAuditEntry) []uint64 {
+	seqs := make([]uint64, 0, len(rows))
+	for i := range rows {
+		seqs = append(seqs, rows[i].Seq)
+	}
+	return seqs
+}
+
+// VALIDATES: spec-fleet-ui-6 AC-15 (store side). Actor and Outcome select
+// exactly, alone and together, before Limit bounds the page. Cursor continues
+// strictly below its entry, so pages neither repeat nor miss an entry while new
+// entries arrive between them and after a hub restart, and late entries with an
+// old event time do not end the walk. Count equals the unbounded Query.
+// CheckCursor refuses a cursor ahead of the log and takes one whose entry the
+// store dropped.
+// PREVENTS: a page boundary that skips or repeats an entry, a filter applied
+// after the page bound, and a cursor from nowhere answering the newest page.
+func TestAuditQueryActorOutcomeCursor(t *testing.T) {
+	backed, err := storage.Create(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, backed.Close()) })
+
+	t0 := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
+	cfg := ManagedAuditStoreConfig{Store: backed, Now: func() time.Time { return t0 }}
+	first, err := NewManagedAuditStore(cfg)
+	require.NoError(t, err)
+	require.NoError(t, first.LoadFromStore())
+	first.Start(context.Background())
+
+	// 300 entries over 3 storage pages. Every third is alice's, every fourth is
+	// rejected, and every fifth carries an event time a day before the others.
+	const total = 300
+	var alice, rejected, aliceRejected []uint64
+	for seq := uint64(1); seq <= total; seq++ {
+		entry := FleetAuditEntry{
+			EventTime: t0, Type: FleetAuditConfigAck, Device: "edge-01",
+			Actor: "service:managed-hub", Surface: "managed-session", Outcome: FleetAuditOutcomeSuccess,
+		}
+		if seq%3 == 0 {
+			entry.Actor = "alice"
+			alice = append(alice, seq)
+		}
+		if seq%4 == 0 {
+			entry.Outcome = FleetAuditOutcomeRejected
+			rejected = append(rejected, seq)
+		}
+		if seq%12 == 0 {
+			aliceRejected = append(aliceRejected, seq)
+		}
+		if seq%5 == 0 {
+			entry.EventTime = t0.Add(-24 * time.Hour)
+		}
+		require.True(t, first.Append(entry), "entry %d was dropped", seq)
+	}
+	require.NoError(t, first.Flush(context.Background()))
+	slices.Reverse(alice)
+	slices.Reverse(rejected)
+	slices.Reverse(aliceRejected)
+
+	scope := allowAllAuditScope()
+	assert.Equal(t, alice, auditSeqs(first.Query(scope, FleetAuditQuery{Actor: "alice"})))
+	assert.Equal(t, rejected, auditSeqs(first.Query(scope, FleetAuditQuery{Outcome: FleetAuditOutcomeRejected})))
+	both := FleetAuditQuery{Actor: "alice", Outcome: FleetAuditOutcomeRejected}
+	assert.Equal(t, aliceRejected, auditSeqs(first.Query(scope, both)))
+	assert.Empty(t, first.Query(scope, FleetAuditQuery{Actor: "ali"}), "an actor matches whole, never by prefix")
+
+	// The page bound counts matches, not entries read.
+	both.Limit = 5
+	assert.Equal(t, aliceRejected[:5], auditSeqs(first.Query(scope, both)))
+
+	// A cursor is exclusive, and nothing lies below the first entry.
+	below := first.Query(scope, FleetAuditQuery{Cursor: 200, Limit: 2})
+	assert.Equal(t, []uint64{199, 198}, auditSeqs(below))
+	assert.Empty(t, first.Query(scope, FleetAuditQuery{Cursor: 1}))
+
+	// Walk alice's entries 7 at a time. Between pages an entry of alice's
+	// arrives, and after the third page the hub restarts.
+	log := first
+	walk := FleetAuditQuery{Actor: "alice", Limit: 7}
+	var walked []uint64
+	for page := 1; ; page++ {
+		rows := log.Query(scope, walk)
+		if len(rows) == 0 {
+			break
+		}
+		walked = append(walked, auditSeqs(rows)...)
+		walk.Cursor = rows[len(rows)-1].Seq
+		require.NoError(t, log.CheckCursor(scope, walk.Cursor))
+		require.True(t, log.Append(FleetAuditEntry{
+			EventTime: t0.Add(time.Hour), Type: FleetAuditConfigPush, Device: "edge-01", Actor: "alice",
+		}))
+		require.NoError(t, log.Flush(context.Background()))
+		if page == 3 {
+			log.Stop()
+			log = startTestAuditStore(t, cfg)
+		}
+	}
+	assert.Equal(t, alice, walked, "the walk must hold every entry of its first moment once")
+
+	// Count is the length of the unbounded answer, and honors every selector.
+	for _, q := range []FleetAuditQuery{
+		{},
+		{Actor: "alice"},
+		{Outcome: FleetAuditOutcomeRejected},
+		{Outcome: FleetAuditOutcomeRejected, Cursor: 100},
+		{Actor: "alice", Limit: 9},
+		{Since: t0, Until: t0},
+		{Actor: "nobody"},
+	} {
+		assert.Equal(t, len(log.Query(scope, q)), log.Count(scope, q), "%+v", q)
+	}
+	assert.Equal(t, 24, log.Count(scope, FleetAuditQuery{Outcome: FleetAuditOutcomeRejected, Cursor: 100}))
+	assert.Zero(t, log.Count(FleetDeviceScope{}, FleetAuditQuery{}), "a scope that sees nothing counts nothing")
+	restricted := FleetDeviceScope{
+		mode: fleetScopeEvaluate, username: "west-op",
+		scopeAuth: newCountingScopeAuth(map[string]bool{"edge-01": false}),
+	}
+	assert.Zero(t, log.Count(restricted, FleetAuditQuery{}), "a hidden device is not counted")
+
+	// The newest cursor an answer can give is the newest entry's seq.
+	newest := log.Query(scope, FleetAuditQuery{Limit: 1})
+	require.Len(t, newest, 1)
+	require.NoError(t, log.CheckCursor(scope, newest[0].Seq))
+	ahead := log.CheckCursor(scope, newest[0].Seq+1)
+	require.Error(t, ahead)
+	refusal, operator := errors.AsType[*opererr.Error](ahead)
+	require.True(t, operator, "%v is not an operator error", ahead)
+	assert.Contains(t, refusal.Problem(), "invalid fleet audit cursor")
+	assert.NotContains(t, refusal.Why(), fmt.Sprint(newest[0].Seq), "the refusal must not tell how long the log is")
+
+	// Entry 50 leaves the trail when the store keeps 100: its cursor still
+	// reads, and finds nothing.
+	require.NoError(t, log.SetMaxEntries(100))
+	require.NoError(t, log.CheckCursor(scope, 50))
+	assert.Empty(t, log.Query(scope, FleetAuditQuery{Cursor: 50}))
+}
+
+// VALIDATES: spec-fleet-ui-6 AC-15 (store side). CheckCursor compares a cursor
+// with the newest entry the caller may see. What hidden devices record changes
+// nothing a restricted caller can observe, and a cursor an answer gave a caller
+// stays valid across arrivals, a restart and retention, until and after the
+// store drops every entry that caller sees. Actors lists the visible actors.
+// PREVENTS: a restricted caller reading the length of the whole log, and so the
+// activity of hidden devices, from which cursors are refused.
+func TestAuditCursorScope(t *testing.T) {
+	backed, err := storage.Create(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, backed.Close()) })
+
+	t0 := time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC)
+	cfg := ManagedAuditStoreConfig{Store: backed, Now: func() time.Time { return t0 }}
+	log, err := NewManagedAuditStore(cfg)
+	require.NoError(t, err)
+	require.NoError(t, log.LoadFromStore())
+	log.Start(context.Background())
+
+	scopeFor := func(device string) FleetDeviceScope {
+		return FleetDeviceScope{
+			mode: fleetScopeEvaluate, username: device + "-op",
+			scopeAuth: newCountingScopeAuth(map[string]bool{device: true}),
+		}
+	}
+	edge, core, blind := scopeFor("edge-01"), scopeFor("core-01"), scopeFor("lab-01")
+	record := func(count int, device string) {
+		t.Helper()
+		for i := range count {
+			require.True(t, log.Append(FleetAuditEntry{
+				EventTime: t0, Type: FleetAuditConfigAck, Device: device, Actor: "device:" + device,
+			}), "entry %d of %d was dropped", i, count)
+		}
+		require.NoError(t, log.Flush(context.Background()))
+	}
+	refused := func(scope FleetDeviceScope, cursor uint64) {
+		t.Helper()
+		_, operator := errors.AsType[*opererr.Error](log.CheckCursor(scope, cursor))
+		assert.True(t, operator, "cursor %d must be refused", cursor)
+	}
+
+	record(10, "edge-01") // seq 1 to 10
+	record(20, "core-01") // seq 11 to 30
+
+	// Each caller's bound is the newest entry that caller sees.
+	require.NoError(t, log.CheckCursor(edge, 10))
+	refused(edge, 11)
+	refused(edge, 30)
+	refused(edge, 31)
+	require.NoError(t, log.CheckCursor(core, 30))
+	refused(core, 31)
+
+	// A caller who sees nothing gets one answer for every cursor.
+	for _, cursor := range []uint64{1, 30, 31, 1 << 40} {
+		require.NoError(t, log.CheckCursor(blind, cursor))
+		assert.Empty(t, log.Query(blind, FleetAuditQuery{Cursor: cursor}))
+	}
+
+	assert.Equal(t, []string{"device:edge-01"}, log.Actors(edge))
+	assert.Equal(t, []string{"device:core-01"}, log.Actors(core))
+	assert.Equal(t, []string{"device:core-01", "device:edge-01"}, log.Actors(allowAllAuditScope()))
+	assert.Empty(t, log.Actors(blind))
+
+	// A page of edge's gives a cursor. Hidden arrivals and a restart move
+	// neither its validity nor edge's bound.
+	page := log.Query(edge, FleetAuditQuery{Limit: 4})
+	require.Equal(t, []uint64{10, 9, 8, 7}, auditSeqs(page))
+	given := page[len(page)-1].Seq
+	record(5, "core-01")
+	log.Stop()
+	log = startTestAuditStore(t, cfg)
+	require.NoError(t, log.CheckCursor(edge, given))
+	assert.Equal(t, []uint64{6, 5, 4, 3, 2, 1}, auditSeqs(log.Query(edge, FleetAuditQuery{Cursor: given})))
+	refused(edge, 11)
+
+	// Retention keeps 100 of 108 entries, which drops the cursor's own entry and
+	// leaves edge two. Then it drops all of edge's.
+	record(73, "core-01")
+	require.NoError(t, log.SetMaxEntries(100))
+	require.Equal(t, []uint64{10, 9}, auditSeqs(log.Query(edge, FleetAuditQuery{})))
+	require.NoError(t, log.CheckCursor(edge, given))
+	assert.Empty(t, log.Query(edge, FleetAuditQuery{Cursor: given}))
+	record(5, "core-01")
+	require.Empty(t, log.Query(edge, FleetAuditQuery{}))
+	require.NoError(t, log.CheckCursor(edge, given))
 }
 
 // VALIDATES: Retention pruning trims oldest entries at max capacity and when

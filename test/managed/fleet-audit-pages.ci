@@ -1,0 +1,19 @@
+# QUESTION: On a real ze hub, does show fleet audit answer at most 1000 entries
+# a page with has-more and cursor beside them, does the cursor reach the entries
+# past the first page once each while more arrive and the hub restarts between
+# the two pages, and does | count answer every match rather than one page?
+# WHY NOT A UNIT TEST: the walk crosses a hub restart on its disk ZeFS store, the
+# entries arrive over the TLS receipt verb of a managed device, and the pages are
+# read through SSH CLI pipe dispatch, all in the real ze hub daemon.
+# VALIDATES: spec-fleet-ui-6 AC-6 and AC-15, command side. The fixture connects
+# edge-01, delivers 1010 fleet-audit-receipts, reads the first 1000 through
+# | limit actor device:edge-01, delivers 40 more, restarts the hub, reads the
+# rest with | limit cursor, and requires the two pages to be the first 1010
+# receipts in order. It counts 1010 before and 1050 after, and requires an
+# unknown outcome, a bad cursor, a cursor ahead of the log and | first 1001 to be
+# refused.
+option=storage:value=disk
+option=timeout:value=180s
+cmd=foreground:seq=1:exec=le test fixture managed/fleet-audit-pages $PORT $PORT2 $PORT3:timeout=180s
+expect=exit:code=0
+expect=stdout:contains=OK: fleet audit answered 1000 entries a page, its cursor walked the rest across arrivals and a hub restart, and count covered every match

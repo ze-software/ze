@@ -874,6 +874,8 @@ show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
 show fleet audit | limit device edge-01 | limit type config.fetch
 show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
+show fleet audit | limit actor device:edge-01 | first 100
+show fleet audit | limit outcome rejected | count
 ```
 
 The pipe form above is the canonical spelling. Each of these commands also
@@ -948,7 +950,7 @@ bus {
 |------|-------|---------|-------------|
 | `max-entries` | `100..100000` | `10000` | Maximum fleet audit entries retained in the hub store before oldest entries are pruned on publication. |
 
-Query the log on any command surface with `show fleet audit`. Four pipe filters
+Query the log on any command surface with `show fleet audit`. These pipe filters
 narrow results, and every query is scoped to devices the caller is authorized to
 read:
 
@@ -958,6 +960,26 @@ read:
 - `| limit type <event-type>` selects entries by dot-separated event type.
 - `| limit since <rfc3339>` selects entries with `event-time` at or after the timestamp.
 - `| limit until <rfc3339>` selects entries with `event-time` at or before the timestamp.
+- `| limit actor <name>` selects entries by who acted: `service:managed-hub` for
+  what the hub records itself, `device:<name>` for a receipt a device delivered,
+  or the user name of an operator.
+- `| limit outcome <outcome>` selects entries by outcome: `success`, `error`,
+  `holding` or `rejected`.
+
+One answer holds at most 1,000 entries, or fewer with `| first <n>`. When older
+entries match, the answer has `has-more` true and a `cursor`. Repeat the command
+with the same filters and `| limit cursor <cursor>` to read the next page:
+
+```
+show fleet audit | limit device edge-01
+show fleet audit | limit device edge-01 | limit cursor 48213
+```
+
+`| count` counts every matching entry, not only one page of them. Entries that
+`max-entries` pruned are no longer in the log, so neither a page nor a count
+includes them.
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, pageFleetAudit, countFleetAudit -->
+<!-- source: internal/component/managed/hub/audit.go -- FleetAuditOutcomes -->
 
 The hub records twelve built-in fleet audit event types:
 

@@ -14,6 +14,8 @@ package managed
 
 import (
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -81,8 +84,8 @@ func buildAuditScopeTestStore() *authz.Store {
 }
 
 // TestFleetAuditCommandRegistrationAndCompletion verifies that show fleet audit
-// registers ShapeTab, its ordered column set, its four command-owned pipe
-// filters, and Tab completion suggestions.
+// registers ShapeTab, its envelope and row column orders, its limit, first
+// and count operations with the seven limit keys, and Tab completion suggestions.
 //
 // VALIDATES: spec-fleet-3 AC-7, AC-8, AC-9, AC-10 command surface registration.
 // PREVENTS: missing shape, column, or pipe filter registration.
@@ -92,18 +95,32 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 	assert.Equal(t, command.ShapeTab, shape)
 
 	cols := command.ColumnsForCommand(fleetAuditPath)
-	require.Len(t, cols, 1)
+	require.Len(t, cols, 2)
+	assert.Equal(t, command.ColumnOrder{"has-more", "cursor", "entries"}, cols[0])
 	assert.Equal(t, command.ColumnOrder{
 		"seq", "event-time", "receipt-time", "type", "device", "actor", "surface",
 		"outcome", "version", "previous-version", "diagnostic-code", "summary", "metadata",
-	}, cols[0])
+	}, cols[1])
 
 	filters := command.PipeFiltersForCommand(fleetAuditPath)
-	require.Len(t, filters, 1)
-	assert.Equal(t, pipeOpLimit, filters[0].Name)
-	assert.Equal(t, command.ArgText, filters[0].Argument)
-	assert.NotEmpty(t, filters[0].Description)
-	assert.Equal(t, []string{pipeOpDevice, pipeOpSince, pipeOpType, pipeOpUntil}, filters[0].Keys)
+	require.Len(t, filters, 3)
+	filterArgs := make(map[string]command.PipeArgKind, len(filters))
+	var limitKeys []string
+	for _, f := range filters {
+		filterArgs[f.Name] = f.Argument
+		assert.NotEmpty(t, f.Description, f.Name)
+		if f.Name == pipeOpLimit {
+			limitKeys = f.Keys
+		}
+	}
+	assert.Equal(t, map[string]command.PipeArgKind{
+		pipeOpLimit: command.ArgText,
+		pipeOpFirst: command.ArgCount,
+		pipeOpCount: command.ArgNone,
+	}, filterArgs)
+	assert.Equal(t, []string{
+		pipeOpActor, pipeOpCursor, pipeOpDevice, pipeOpOutcome, pipeOpSince, pipeOpType, pipeOpUntil,
+	}, limitKeys)
 
 	schema, err := configyang.DefaultLoader()
 	require.NoError(t, err)
@@ -113,7 +130,10 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 		want []string
 	}{
 		{fleetAuditPath + " | lim", []string{"limit"}},
-		{fleetAuditPath + " | limit ", []string{"device", "since", "type", "until"}},
+		{fleetAuditPath + " | limit ", []string{"actor", "cursor", "device", "outcome", "since", "type", "until"}},
+		{fleetAuditPath + " | limit outcome ", []string{"error", "holding", "rejected", "success"}},
+		{fleetAuditPath + " | act", nil},
+		{fleetAuditPath + " | outc", nil},
 		{fleetAuditPath + " | dev", nil},
 		{fleetAuditPath + " | typ", nil},
 		{fleetAuditPath + " | sin", nil},
@@ -266,7 +286,7 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, emptyResp.Status)
 	emptyRaw, err := plugin.ResponseJSON(emptyResp, nil)
 	require.NoError(t, err)
-	assert.Equal(t, `{"entries":[]}`, strings.TrimSpace(emptyRaw))
+	assert.Equal(t, `{"entries":[],"has-more":false}`, strings.TrimSpace(emptyRaw))
 
 	// Connect edge-01 at t0, fetch + ack at t0+10s, connect core-01 at t0+20s.
 	mcEdge := connectReportCommandClient(t, addr, testAuditDeviceEdge)
@@ -418,5 +438,300 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, nilResp.Status)
 	nilRaw, err := plugin.ResponseJSON(nilResp, nil)
 	require.NoError(t, err)
-	assert.Equal(t, `{"entries":[]}`, strings.TrimSpace(nilRaw))
+	assert.Equal(t, `{"entries":[],"has-more":false}`, strings.TrimSpace(nilRaw))
+}
+
+// TestAuditCommandBounds verifies the page of show fleet audit: at most 1,000
+// entries, has-more and cursor beside them, a walk by cursor that holds every
+// match once, a count of every match rather than of one page, and refusals that
+// answer no rows and tell nothing about a hidden device.
+//
+// VALIDATES: spec-fleet-ui-6 AC-6 and AC-15, command side.
+// PREVENTS: a cut answer that looks whole, a count of one page read as the
+// count of the log, and an unknown outcome or a bad cursor answered with rows.
+func TestAuditCommandBounds(t *testing.T) {
+	base := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	srv, _ := startAuditCommandsServer(t, newTestStepClock(base), testAuditDeviceEdge, testAuditDeviceCore)
+	server := registryDispatcher(t)
+	ctx := &plugindispatch.CommandContext{Server: server}
+
+	const actorHub = "service:managed-hub"
+	record := func(count int, device, actor, outcome string) {
+		t.Helper()
+		for i := range count {
+			require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
+				EventTime: base, Type: managedhub.FleetAuditConfigAck, Device: device,
+				Actor: actor, Surface: "cli", Outcome: outcome,
+			}), "entry %d of %d was dropped", i, count)
+			if i%256 == 255 {
+				require.NoError(t, srv.Audit().Flush(t.Context()))
+			}
+		}
+		require.NoError(t, srv.Audit().Flush(t.Context()))
+	}
+
+	type auditPage struct {
+		Entries []fleetAuditRow `json:"entries"`
+		HasMore *bool           `json:"has-more"`
+		Cursor  *string         `json:"cursor"`
+	}
+	page := func(caller *plugindispatch.CommandContext, pipes string) auditPage {
+		t.Helper()
+		got := decodePipeData[auditPage](t, server, caller, fleetAuditPath+pipes)
+		require.NotNil(t, got.HasMore, "%s: has-more must always be answered", pipes)
+		if *got.HasMore {
+			require.NotNil(t, got.Cursor, "%s: a page with more must give its cursor", pipes)
+			require.NotEmpty(t, got.Entries, pipes)
+			assert.Equal(t, strconv.FormatUint(got.Entries[len(got.Entries)-1].Seq, 10), *got.Cursor, pipes)
+		} else {
+			assert.Nil(t, got.Cursor, "%s: the last page gives no cursor", pipes)
+		}
+		return got
+	}
+	count := func(caller *plugindispatch.CommandContext, pipes string) int {
+		t.Helper()
+		got := decodePipeData[map[string]json.RawMessage](t, server, caller, fleetAuditPath+pipes+" | count")
+		require.Len(t, got, 2, "%s | count answers one count and the pipes it ran, and nothing else: %v", pipes, got)
+		require.Contains(t, got, "count", pipes)
+		require.Contains(t, got, "pipe", pipes)
+		n, err := strconv.Atoi(string(got["count"]))
+		require.NoError(t, err, "%s | count must answer a number", pipes)
+		return n
+	}
+
+	// Exactly 1,000 matches fit one page.
+	record(1000, testAuditDeviceEdge, actorHub, managedhub.FleetAuditOutcomeSuccess)
+	full := page(ctx, "")
+	require.Len(t, full.Entries, 1000)
+	assert.False(t, *full.HasMore)
+
+	// One more does not. The page is cut, says so, and the cursor reaches it.
+	record(1, testAuditDeviceEdge, actorHub, managedhub.FleetAuditOutcomeRejected)
+	cut := page(ctx, "")
+	require.Len(t, cut.Entries, 1000)
+	require.True(t, *cut.HasMore)
+	rest := page(ctx, " | limit cursor "+*cut.Cursor)
+	require.Len(t, rest.Entries, 1)
+	assert.False(t, *rest.HasMore)
+	assert.Equal(t, cut.Entries[999].Seq-1, rest.Entries[0].Seq)
+	assert.Equal(t, 1001, count(ctx, ""), "the count is of every match, not of the page")
+
+	// A typed page size at its bounds.
+	assert.Len(t, page(ctx, " | first 1000").Entries, 1000)
+	one := page(ctx, " | first 1")
+	require.Len(t, one.Entries, 1)
+	assert.True(t, *one.HasMore)
+
+	// Actor and outcome narrow, alone and together.
+	record(3, testAuditDeviceEdge, "alice", managedhub.FleetAuditOutcomeHolding)
+	record(2, testAuditDeviceCore, "alice", managedhub.FleetAuditOutcomeError)
+	assert.Len(t, page(ctx, " | limit actor alice").Entries, 5)
+	rejected := page(ctx, " | limit outcome rejected")
+	require.Len(t, rejected.Entries, 1)
+	assert.Equal(t, managedhub.FleetAuditOutcomeRejected, rejected.Entries[0].Outcome)
+	assert.Len(t, page(ctx, " | limit actor alice | limit outcome error").Entries, 2)
+
+	// An actor of the log whom no other filter selects did nothing of the kind
+	// asked for. One the log does not hold is refused, whatever else is typed.
+	assert.Empty(t, page(ctx, " | limit actor alice | limit outcome success").Entries)
+	assert.Equal(t, 0, count(ctx, " | limit actor alice | limit outcome success"))
+	assert.Empty(t, page(ctx, " | limit actor alice | limit cursor 1").Entries)
+	for _, pipes := range []string{
+		" | limit actor nobody", " | limit actor nobody | count",
+		" | limit actor nobody | limit outcome success", " | limit actor nobody | limit cursor 1",
+	} {
+		resp, err := dispatchWithContext(t, server, ctx, fleetAuditPath+pipes)
+		require.NoError(t, err, pipes)
+		require.Equal(t, plugin.StatusError, resp.Status, pipes)
+		assert.Contains(t, resp.Error, `show fleet audit holds no actor "nobody"`, pipes)
+		assert.Contains(t, resp.Error, "the actors those entries name are alice, "+actorHub, pipes)
+		assert.Contains(t, resp.Error, "\nfix: "+fleetAuditPath+" | limit actor alice", pipes)
+	}
+
+	// The filter holds on every page of a walk, whose pages meet exactly.
+	walkFilter := " | limit actor " + actorHub
+	var walked []uint64
+	next := ""
+	for pages := 0; ; pages++ {
+		require.Less(t, pages, 10, "the walk does not end")
+		got := page(ctx, walkFilter+next+" | first 300")
+		for i := range got.Entries {
+			assert.Equal(t, actorHub, got.Entries[i].Actor)
+			walked = append(walked, got.Entries[i].Seq)
+		}
+		if !*got.HasMore {
+			break
+		}
+		next = " | limit cursor " + *got.Cursor
+	}
+	require.Len(t, walked, 1001)
+	for i := 1; i < len(walked); i++ {
+		require.Equal(t, walked[i-1]-1, walked[i], "the walk skips or repeats an entry at %d", i)
+	}
+
+	// Count takes the filters, a cursor, and a page size the operator typed.
+	assert.Equal(t, 1001, count(ctx, walkFilter))
+	assert.Equal(t, 5, count(ctx, " | limit actor alice"))
+	assert.Equal(t, 1, count(ctx, " | limit cursor "+*cut.Cursor))
+	assert.Equal(t, 10, count(ctx, " | first 10"))
+
+	// A caller who may read edge-01 only: core-01 is in no row and no count, and
+	// naming it is refused as an absent device is, on the count as on the rows.
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAuditScopeTestStore()})
+	edgeCtx := &plugindispatch.CommandContext{Server: server, Username: "edge-op"}
+	assert.Len(t, page(edgeCtx, " | limit actor alice").Entries, 3)
+	assert.Equal(t, 3, count(edgeCtx, " | limit actor alice"))
+	assert.Empty(t, page(edgeCtx, " | limit outcome error").Entries)
+	assert.Equal(t, 0, count(edgeCtx, " | limit outcome error"))
+	refusedText := func(device string) string {
+		t.Helper()
+		resp, err := dispatchWithContext(t, server, edgeCtx, fleetAuditPath+" | limit device "+device+" | count")
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status, "a count of a device the caller may not see must be refused")
+		return strings.ReplaceAll(resp.Error, device, "<device>")
+	}
+	assert.Equal(t, refusedText(absentFleetDevice), refusedText(deniedFleetDevice))
+}
+
+// TestAuditCommandRestrictedCaller verifies that nothing show fleet audit
+// answers a caller who may read edge-01 only depends on what core-01 did: the
+// end of a page, the cursors refused, and the refusal of an actor.
+//
+// VALIDATES: spec-fleet-ui-6 AC-15, a hidden device invisible in every answer.
+// PREVENTS: has-more true for hidden entries, a cursor bound that measures the
+// whole log, and a refusal that names a hidden actor or differs for one.
+func TestAuditCommandRestrictedCaller(t *testing.T) {
+	base := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	srv, _ := startAuditCommandsServer(t, newTestStepClock(base), testAuditDeviceEdge, testAuditDeviceCore)
+	server := registryDispatcher(t)
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAuditScopeTestStore()})
+	edgeCtx := &plugindispatch.CommandContext{Server: server, Username: "edge-op"}
+	record := func(device, actor string, count int) {
+		t.Helper()
+		for range count {
+			require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
+				EventTime: base, Type: managedhub.FleetAuditConfigAck, Device: device, Actor: actor,
+			}))
+		}
+		require.NoError(t, srv.Audit().Flush(t.Context()))
+	}
+	refusedText := func(pipes string) string {
+		t.Helper()
+		resp, err := dispatchWithContext(t, server, edgeCtx, fleetAuditPath+pipes)
+		require.NoError(t, err, pipes)
+		require.Equal(t, plugin.StatusError, resp.Status, "%s must be refused", pipes)
+		return resp.Error
+	}
+	type auditPage struct {
+		Entries []fleetAuditRow `json:"entries"`
+		HasMore *bool           `json:"has-more"`
+		Cursor  *string         `json:"cursor"`
+	}
+
+	// The caller sees no entry yet: every cursor answers the same empty page.
+	record(testAuditDeviceCore, "carol", 3) // seq 1 to 3
+	for _, cursor := range []string{"1", "3", "4", "999999"} {
+		got := decodePipeData[auditPage](t, server, edgeCtx, fleetAuditPath+" | limit cursor "+cursor)
+		assert.Empty(t, got.Entries, cursor)
+	}
+	assert.Contains(t, refusedText(" | limit actor alice"), "you may see no entry now")
+
+	// The page is exactly full, and only hidden entries lie below it.
+	record(testAuditDeviceEdge, "alice", 2) // seq 4 and 5
+	full := decodePipeData[auditPage](t, server, edgeCtx, fleetAuditPath+" | first 2")
+	require.Len(t, full.Entries, 2)
+	require.NotNil(t, full.HasMore)
+	assert.False(t, *full.HasMore, "hidden entries are not more of this answer")
+	assert.Nil(t, full.Cursor)
+
+	// The cursor bound is the caller's own newest entry, before and after
+	// core-01 records more.
+	for range 2 {
+		got := decodePipeData[auditPage](t, server, edgeCtx, fleetAuditPath+" | limit cursor 5")
+		assert.Len(t, got.Entries, 1)
+		assert.Contains(t, refusedText(" | limit cursor 6"), "invalid fleet audit cursor 6")
+		assert.Contains(t, refusedText(" | limit cursor 6 | count"), "invalid fleet audit cursor 6")
+		record(testAuditDeviceCore, "carol", 4)
+	}
+
+	// A hidden actor and an absent one get the same words, which name neither.
+	for _, suffix := range []string{"", " | count"} {
+		hidden := refusedText(" | limit actor carol" + suffix)
+		absent := refusedText(" | limit actor nobody" + suffix)
+		assert.Contains(t, hidden, "the actors those entries name are alice\n")
+		assert.Equal(t, strings.ReplaceAll(absent, "nobody", "<actor>"), strings.ReplaceAll(hidden, "carol", "<actor>"))
+	}
+
+	// The refusal lists 16 of the visible actors and says how many it left out.
+	for i := range 17 {
+		record(testAuditDeviceEdge, "user-"+strconv.Itoa(10+i), 1)
+	}
+	listed := refusedText(" | limit actor nobody")
+	assert.Contains(t, listed, "alice, user-10,")
+	assert.Contains(t, listed, "user-24, and 2 more")
+	assert.NotContains(t, listed, "user-25")
+}
+
+// TestAuditCommandRefusesBadPageAndFilterValues verifies each value of the page
+// and filter operations show fleet audit refuses, and that the refusal carries
+// a problem, a why and a fix.
+//
+// VALIDATES: spec-fleet-ui-6 AC-15 refusals.
+// PREVENTS: a bad cursor, page size or outcome answered with rows or with none.
+func TestAuditCommandRefusesBadPageAndFilterValues(t *testing.T) {
+	base := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	srv, _ := startAuditCommandsServer(t, newTestStepClock(base), testAuditDeviceEdge)
+	for range 5 {
+		require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
+			EventTime: base, Type: managedhub.FleetAuditConfigAck, Device: testAuditDeviceEdge,
+		}))
+	}
+	require.NoError(t, srv.Audit().Flush(t.Context()))
+	server := registryDispatcher(t)
+	ctx := &plugindispatch.CommandContext{Server: server}
+
+	for _, tc := range []struct{ pipes, want string }{
+		{" | limit outcome bogus", "unknown fleet audit outcome bogus"},
+		{" | limit outcome SUCCESS", "unknown fleet audit outcome SUCCESS"},
+		{" | limit cursor abc", "invalid fleet audit cursor"},
+		{" | limit cursor 0", "invalid fleet audit cursor"},
+		{" | limit cursor -1", "invalid fleet audit cursor"},
+		{" | limit cursor 99999999999999999999", "invalid fleet audit cursor"},
+		{" | limit cursor 6", "invalid fleet audit cursor"},
+		{" | limit cursor 6 | count", "invalid fleet audit cursor"},
+		{" | limit cursor 3 | limit cursor 2", "cannot specify cursor more than once"},
+		{" | first 1001", "invalid fleet audit page size"},
+		{" | first 2 | first 3", "cannot specify first more than once"},
+		{" | limit actor alice | limit actor bob", "conflicting fleet audit actor filters"},
+		{" | limit outcome error | limit outcome success", "conflicting fleet audit outcome filters"},
+	} {
+		line := fleetAuditPath + tc.pipes
+		resp, err := dispatchWithContext(t, server, ctx, line)
+		if err != nil {
+			_, operator := errors.AsType[*opererr.Error](err)
+			require.True(t, operator, "%s: %v is not an operator error", line, err)
+		}
+		require.NotNil(t, resp, line)
+		require.Equal(t, plugin.StatusError, resp.Status, line)
+		problem, rest, _ := strings.Cut(resp.Error, "\n")
+		assert.Contains(t, problem, tc.want, "%s: the first line states the problem", line)
+		why, fix, found := strings.Cut(rest, "\nfix: ")
+		require.True(t, found, "%s: the refusal must carry a why and a fix: %s", line, resp.Error)
+		assert.NotEmpty(t, why, line)
+		assert.True(t, strings.HasPrefix(fix, fleetAuditPath), "%s: the fix must be this command: %s", line, fix)
+	}
+
+	// The pipe language refuses a count of zero for every command, before the
+	// handler runs, in one line of its own.
+	zero, err := dispatchWithContext(t, server, ctx, fleetAuditPath+" | first 0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "first requires a positive number")
+	require.NotNil(t, zero)
+	assert.Equal(t, plugin.StatusError, zero.Status)
+
+	// The newest entry's own cursor is one an answer can give.
+	got := decodePipeData[struct {
+		Entries []fleetAuditRow `json:"entries"`
+	}](t, server, ctx, fleetAuditPath+" | limit cursor 5")
+	assert.Len(t, got.Entries, 4)
 }

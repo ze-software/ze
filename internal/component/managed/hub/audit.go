@@ -24,6 +24,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -79,11 +80,34 @@ const (
 
 	fleetAuditDefaultActor   = "system"
 	fleetAuditDefaultSurface = "system"
-	fleetAuditDefaultOutcome = "success"
-	fleetAuditOutcomeError   = "error"
 	fleetAuditDevicePrefix   = "device:"
 	fleetAuditSurfaceDevice  = "device"
 )
+
+// The outcomes a fleet audit entry records. Every writer of an entry MUST use
+// one of them: `show fleet audit | limit outcome` accepts these and no other,
+// so an entry with another outcome could not be asked for.
+const (
+	// FleetAuditOutcomeSuccess: the event happened as asked.
+	FleetAuditOutcomeSuccess = "success"
+	// FleetAuditOutcomeError: something was lost or failed.
+	FleetAuditOutcomeError = "error"
+	// FleetAuditOutcomeHolding: the device keeps its own local edit.
+	FleetAuditOutcomeHolding = "holding"
+	// FleetAuditOutcomeRejected: the device refused the hub's configuration.
+	FleetAuditOutcomeRejected = "rejected"
+)
+
+// FleetAuditOutcomes returns every outcome a fleet audit entry records, in a
+// fresh slice the caller owns.
+func FleetAuditOutcomes() []string {
+	return []string{
+		FleetAuditOutcomeSuccess,
+		FleetAuditOutcomeError,
+		FleetAuditOutcomeHolding,
+		FleetAuditOutcomeRejected,
+	}
+}
 
 // ErrAuditStoreStopped is returned by synchronous store operations called after
 // Stop has closed admission or after the writer context exited.
@@ -121,13 +145,22 @@ func (e FleetAuditEntry) Clone() FleetAuditEntry {
 }
 
 // FleetAuditQuery selects a filtered, newest-first slice of authorized audit
-// rows. Since and Until are inclusive bounds evaluated against EventTime.
+// rows. An empty Device, Type, Actor or Outcome selects every value of it.
+// Since and Until are inclusive bounds evaluated against EventTime.
 type FleetAuditQuery struct {
-	Device string
-	Type   string
-	Since  time.Time
-	Until  time.Time
-	Limit  int
+	Device  string
+	Type    string
+	Actor   string
+	Outcome string
+	Since   time.Time
+	Until   time.Time
+	// Cursor continues an earlier answer: only entries whose Seq is below it
+	// are read. It is the Seq of the last entry that answer held, so entries
+	// recorded since, and a hub restart, change nothing in the pages that
+	// follow. Zero starts at the newest entry: no entry has Seq zero.
+	Cursor uint64
+	// Limit is the most entries to read. Zero reads every match.
+	Limit int
 }
 
 // ManagedAuditHealth is a value-type snapshot of hub audit queue drops, write
@@ -745,28 +778,88 @@ func (s *ManagedAuditStore) sendControl(ctx context.Context, req auditControlReq
 	}
 }
 
-// Query scans one pinned published generation newest-first (descending Seq),
-// enforcing per-device authorization via a per-query cache before applying
-// caller selectors (Device, Type, inclusive Since/Until, Limit).
+// CheckCursor refuses a cursor newer than every entry scope may see: no answer
+// gave it to that caller, and read as a position it would answer the newest
+// entries again as if they were an older page. Only entries the caller may see
+// are compared, so the refusal tells nothing about hidden devices, and a caller
+// who sees no entry has every cursor accepted. A cursor whose entry the store
+// has since dropped is accepted: older entries go first, so while the caller
+// sees any entry it is at least as new as the cursor. Zero is no cursor.
+//
+// Safe for concurrent use.
+func (s *ManagedAuditStore) CheckCursor(scope FleetDeviceScope, cursor uint64) error {
+	if cursor == 0 {
+		return nil
+	}
+	var newest uint64
+	s.visitMatches(scope, FleetAuditQuery{Limit: 1}, func(entry *FleetAuditEntry) { newest = entry.Seq })
+	if newest == 0 {
+		return nil
+	}
+	if cursor <= newest {
+		return nil
+	}
+	return opererr.New(
+		"invalid fleet audit cursor "+formatAuditUint(cursor),
+		"the cursor is newer than every fleet audit entry you may see, so no answer gave it to you",
+		"show fleet audit",
+	)
+}
+
+// Actors returns the distinct actors of the entries scope may see, sorted.
+//
+// Safe for concurrent use.
+func (s *ManagedAuditStore) Actors(scope FleetDeviceScope) []string {
+	seen := make(map[string]struct{})
+	s.visitMatches(scope, FleetAuditQuery{}, func(entry *FleetAuditEntry) { seen[entry.Actor] = struct{}{} })
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// Query returns the entries q selects, newest first (descending Seq), as deep
+// copies. A caller that takes q.Cursor from outside MUST call CheckCursor
+// first.
 //
 // Safe for concurrent use.
 func (s *ManagedAuditStore) Query(scope FleetDeviceScope, q FleetAuditQuery) []FleetAuditEntry {
+	var out []FleetAuditEntry
+	s.visitMatches(scope, q, func(entry *FleetAuditEntry) {
+		out = append(out, entry.Clone())
+	})
+	return out
+}
+
+// Count returns how many entries Query would return for the same scope and q,
+// without copying one. A caller that takes q.Cursor from outside MUST call
+// CheckCursor first.
+//
+// Safe for concurrent use.
+func (s *ManagedAuditStore) Count(scope FleetDeviceScope, q FleetAuditQuery) int {
+	count := 0
+	s.visitMatches(scope, q, func(*FleetAuditEntry) { count++ })
+	return count
+}
+
+// visitMatches scans one pinned published generation newest-first, enforcing
+// per-device authorization via a per-query cache before applying the selectors
+// of q, and calls visit for at most q.Limit matches. The scan never ends on an
+// event time: entries lie in the order the hub received them, and a device
+// delivers old events late. visit MUST NOT keep or change the entry.
+func (s *ManagedAuditStore) visitMatches(scope FleetDeviceScope, q FleetAuditQuery, visit func(*FleetAuditEntry)) {
 	gen := s.pinGeneration()
 	defer s.unpinGeneration(gen)
 
 	if gen == nil {
-		return nil
+		return
 	}
 	if gen.totalCount == 0 {
-		return nil
+		return
 	}
 	if scope.mode == fleetScopeDenyAll {
-		return nil
+		return
 	}
 
 	deviceAllowed := make(map[string]bool)
-	var out []FleetAuditEntry
-
+	visited := 0
 	for _, page := range slices.Backward(gen.pages) {
 		entries := page.entries
 		for ei := len(entries) - 1; ei >= 0; ei-- {
@@ -777,15 +870,13 @@ func (s *ManagedAuditStore) Query(scope FleetDeviceScope, q FleetAuditQuery) []F
 			if !auditEntryMatchesQuery(entry, q) {
 				continue
 			}
-			out = append(out, entry.Clone())
-			if q.Limit > 0 {
-				if len(out) >= q.Limit {
-					return out
-				}
+			visit(entry)
+			visited++
+			if visited == q.Limit {
+				return
 			}
 		}
 	}
-	return out
 }
 
 func auditEntryAuthorized(scope FleetDeviceScope, device string, cache map[string]bool) bool {
@@ -801,6 +892,21 @@ func auditEntryAuthorized(scope FleetDeviceScope, device string, cache map[strin
 }
 
 func auditEntryMatchesQuery(entry *FleetAuditEntry, q FleetAuditQuery) bool {
+	if q.Cursor != 0 {
+		if entry.Seq >= q.Cursor {
+			return false
+		}
+	}
+	if q.Actor != "" {
+		if entry.Actor != q.Actor {
+			return false
+		}
+	}
+	if q.Outcome != "" {
+		if entry.Outcome != q.Outcome {
+			return false
+		}
+	}
 	if q.Device != "" {
 		if entry.Device != q.Device {
 			return false
@@ -1053,7 +1159,7 @@ func (s *ManagedAuditStore) applyIngestReceipts(device string, batch fleet.Audit
 					Device:      device,
 					Actor:       fleetAuditDevicePrefix + device,
 					Surface:     fleetAuditDefaultSurface,
-					Outcome:     fleetAuditOutcomeError,
+					Outcome:     FleetAuditOutcomeError,
 					Summary:     "device receipt outbox overflow",
 					Metadata:    gapMeta,
 				}, now))
@@ -1609,7 +1715,7 @@ func sanitizeAuditEntry(entry FleetAuditEntry, now time.Time) FleetAuditEntry {
 	}
 	entry.Outcome = sanitizeAuditText(entry.Outcome, FleetAuditFieldMax, false)
 	if entry.Outcome == "" {
-		entry.Outcome = fleetAuditDefaultOutcome
+		entry.Outcome = FleetAuditOutcomeSuccess
 	}
 	entry.Version = sanitizeAuditText(entry.Version, FleetAuditFieldMax, false)
 	entry.PreviousVersion = sanitizeAuditText(entry.PreviousVersion, FleetAuditFieldMax, false)

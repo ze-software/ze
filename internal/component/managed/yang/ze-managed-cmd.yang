@@ -3,6 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
+    revision 2026-12-27 { description "Page show fleet audit with | first <N> and | limit cursor <cursor>, and narrow it with | limit actor and | limit outcome."; }
     revision 2026-12-09 { description "Retire show fleet status onto bare show fleet (| status, | summary) and move ad-hoc fleet pipes onto keyed | limit <key> <value>."; }
     revision 2026-12-06 { description "Move display narrowing on show fleet device, inventory, health, divergence, and alarm history to | limit name <name>, and rename fleet-alarm page sizing from | limit <N> to | first <N>."; }
     revision 2026-11-28 { description "Added show fleet audit command for querying centralized hub-side fleet audit log entries with command-specific pipe filters."; }
@@ -246,7 +247,7 @@ module ze-managed-cmd {
             container audit {
                 config false;
                 ze:command "ze-managed:show-fleet-audit";
-                description "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit device/type/since/until.";
+                description "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit actor/device/outcome/since/type/until, page with | first <N> and | limit cursor <cursor>, and count every match with | count.";
                 ze:help "Show centralized fleet audit log entries.";
             }
 

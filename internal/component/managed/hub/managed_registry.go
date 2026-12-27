@@ -221,7 +221,7 @@ func (s *ManagedServer) admitOnListener(name string, addr netip.Addr, conn *rpc.
 		Device:    name,
 		Actor:     fleetAuditActorHub,
 		Surface:   fleetAuditSurfaceSession,
-		Outcome:   fleetAuditDefaultOutcome,
+		Outcome:   FleetAuditOutcomeSuccess,
 		Metadata:  connectMeta,
 	})
 	return nil
@@ -248,7 +248,7 @@ func (s *ManagedServer) disconnectDevice(name string, conn *rpc.MuxConn) {
 		Device:    name,
 		Actor:     fleetAuditActorHub,
 		Surface:   fleetAuditSurfaceSession,
-		Outcome:   fleetAuditDefaultOutcome,
+		Outcome:   FleetAuditOutcomeSuccess,
 	})
 	if device.forgetOnDisconnect {
 		device.forgetOnDisconnect = false

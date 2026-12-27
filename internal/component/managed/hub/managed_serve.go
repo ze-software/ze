@@ -950,7 +950,7 @@ func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Req
 				Device:          name,
 				Actor:           fleetAuditActorHub,
 				Surface:         fleetAuditSurfaceSession,
-				Outcome:         fleetAuditDefaultOutcome,
+				Outcome:         FleetAuditOutcomeSuccess,
 				Version:         resp.Version,
 				PreviousVersion: fr.Version,
 				Metadata:        map[string]string{"mode": fetchMode},
@@ -1114,7 +1114,7 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 			Device:  name,
 			Actor:   fleetAuditActorHub,
 			Surface: fleetAuditSurfaceSession,
-			Outcome: fleetAuditDefaultOutcome,
+			Outcome: FleetAuditOutcomeSuccess,
 			Version: ack.Version,
 		})
 		managedLogger().Info("managed client applied config", "name", name, "version", ack.Version)
@@ -1420,7 +1420,7 @@ func (s *ManagedServer) pushConfigChanged(name string) {
 			Device:  name,
 			Actor:   fleetAuditActorHub,
 			Surface: fleetAuditSurfaceSession,
-			Outcome: fleetAuditDefaultOutcome,
+			Outcome: FleetAuditOutcomeSuccess,
 			Version: changed.Version,
 		})
 		if reply, decErr := fleet.DecodeManagedReply(raw); decErr == nil {
@@ -1502,10 +1502,8 @@ func (s *ManagedServer) Stop() {
 }
 
 const (
-	fleetAuditActorHub        = "service:managed-hub"
-	fleetAuditSurfaceSession  = "managed-session"
-	fleetAuditOutcomeHolding  = "holding"
-	fleetAuditOutcomeRejected = "rejected"
+	fleetAuditActorHub       = "service:managed-hub"
+	fleetAuditSurfaceSession = "managed-session"
 )
 
 func normalizeAuditConfig(cfg plugin.HubAuditConfig) plugin.HubAuditConfig {
@@ -1538,10 +1536,47 @@ func (s *ManagedServer) recordAudit(entry FleetAuditEntry) {
 }
 
 // ManagedAuditQuery answers a caller-scoped, newest-first fleet audit query
-// from the running hub. Safe for concurrent use.
+// from the running hub. It refuses a q.Cursor newer than every entry scope may
+// see. Safe for concurrent use.
 func ManagedAuditQuery(scope FleetDeviceScope, q FleetAuditQuery) ([]FleetAuditEntry, error) {
 	managedRegistryReaders.RLock()
 	defer managedRegistryReaders.RUnlock()
+	log, err := servingAuditLog(scope, q.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	return log.Query(scope, q), nil
+}
+
+// ManagedAuditCount answers how many entries ManagedAuditQuery would return
+// for the same scope and q, and refuses what it refuses. Safe for concurrent
+// use.
+func ManagedAuditCount(scope FleetDeviceScope, q FleetAuditQuery) (int, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	log, err := servingAuditLog(scope, q.Cursor)
+	if err != nil {
+		return 0, err
+	}
+	return log.Count(scope, q), nil
+}
+
+// ManagedAuditActors answers the distinct actors of the fleet audit entries
+// scope may see, sorted. Safe for concurrent use.
+func ManagedAuditActors(scope FleetDeviceScope) ([]string, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	log, err := servingAuditLog(scope, 0)
+	if err != nil {
+		return nil, err
+	}
+	return log.Actors(scope), nil
+}
+
+// servingAuditLog returns the audit log of the running hub once CheckCursor
+// accepts cursor for scope. Zero is no cursor. The caller MUST hold managedRegistryReaders while it reads
+// the log.
+func servingAuditLog(scope FleetDeviceScope, cursor uint64) (*ManagedAuditStore, error) {
 	s := managedDoctorSource.Load()
 	if s == nil {
 		return nil, ErrManagedNotServing
@@ -1549,7 +1584,10 @@ func ManagedAuditQuery(scope FleetDeviceScope, q FleetAuditQuery) ([]FleetAuditE
 	if s.audit == nil {
 		return nil, ErrManagedNotServing
 	}
-	return s.audit.Query(scope, q), nil
+	if err := s.audit.CheckCursor(scope, cursor); err != nil {
+		return nil, err
+	}
+	return s.audit, nil
 }
 
 func (s *ManagedServer) recordConfigRejectAudit(name string, ack fleet.ConfigAck) {
@@ -1559,7 +1597,7 @@ func (s *ManagedServer) recordConfigRejectAudit(name string, ack fleet.ConfigAck
 			Device:         name,
 			Actor:          fleetAuditActorHub,
 			Surface:        fleetAuditSurfaceSession,
-			Outcome:        fleetAuditOutcomeHolding,
+			Outcome:        FleetAuditOutcomeHolding,
 			Version:        ack.Version,
 			DiagnosticCode: "config-holding",
 			Summary:        "client holds local configuration",
@@ -1575,7 +1613,7 @@ func (s *ManagedServer) recordConfigRejectAudit(name string, ack fleet.ConfigAck
 		Device:         name,
 		Actor:          fleetAuditActorHub,
 		Surface:        fleetAuditSurfaceSession,
-		Outcome:        fleetAuditOutcomeRejected,
+		Outcome:        FleetAuditOutcomeRejected,
 		Version:        ack.Version,
 		DiagnosticCode: safeRejectDiagnosticCode(ack.RejectKind),
 		Summary:        safeRejectSummary(ack.RejectKind),

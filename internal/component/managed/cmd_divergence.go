@@ -159,7 +159,7 @@ func handleDivergenceRevert(cmdCtx *plugindispatch.CommandContext, validated com
 			Device:          client,
 			Actor:           actor,
 			Surface:         surface,
-			Outcome:         auditReceiptOutcomeSuccess,
+			Outcome:         managedhub.FleetAuditOutcomeSuccess,
 			Version:         reverted.HubVersion,
 			PreviousVersion: reverted.DeviceVersion,
 			Metadata:        map[string]string{"winner": "hub"},
@@ -453,7 +453,7 @@ func handleDivergenceAdopt(cmdCtx *plugindispatch.CommandContext, validated comm
 			Device:  client,
 			Actor:   actor,
 			Surface: surface,
-			Outcome: auditReceiptOutcomeSuccess,
+			Outcome: managedhub.FleetAuditOutcomeSuccess,
 			Version: adopted.DeviceVersion,
 			Metadata: map[string]string{
 				"winner": "device",

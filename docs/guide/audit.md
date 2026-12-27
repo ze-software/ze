@@ -180,14 +180,19 @@ the log.
 
 Run `show fleet audit` on any hub command surface (CLI, SSH, REST, gRPC, MCP,
 or the web command line). The command returns entries newest first and supports
-four command-specific pipe filters:
+these command-specific pipe operations:
 
-| Pipe Filter | Meaning |
-|-------------|---------|
-| `device <name>` | Keep only entries for one exact managed device name |
-| `type <event-type>` | Keep only entries matching one dot-separated event type |
-| `since <RFC3339>` | Keep only entries with `event-time` at or after this RFC 3339 instant |
-| `until <RFC3339>` | Keep only entries with `event-time` at or before this RFC 3339 instant |
+| Pipe operation | Meaning |
+|----------------|---------|
+| `limit device <name>` | Keep only entries for one exact managed device name |
+| `limit type <event-type>` | Keep only entries matching one dot-separated event type |
+| `limit since <RFC3339>` | Keep only entries with `event-time` at or after this RFC 3339 instant |
+| `limit until <RFC3339>` | Keep only entries with `event-time` at or before this RFC 3339 instant |
+| `limit actor <name>` | Keep only entries of one exact actor: `service:managed-hub`, `device:<name>`, or the user name of an operator |
+| `limit outcome <outcome>` | Keep only entries with this outcome: `success`, `error`, `holding` or `rejected` |
+| `limit cursor <cursor>` | Continue an earlier answer below its last entry |
+| `first <n>` | Return at most this many entries, 1 to 1,000 |
+| `count` | Return how many entries match, in place of the entries |
 
 Examples:
 
@@ -197,7 +202,40 @@ ze show fleet audit '|' limit device edge-01
 ze show fleet audit '|' limit type config.fetch
 ze show fleet audit '|' limit since 2026-11-28T00:00:00Z '|' limit until 2026-11-28T12:00:00Z
 ze show fleet audit '|' limit device edge-01 '|' json compact
+ze show fleet audit '|' limit outcome rejected '|' count
 ```
+
+One answer holds at most 1,000 entries. `has-more` is true when older entries
+match, and the answer then carries a `cursor`:
+
+```json
+{"entries":[{"seq":49212,"type":"config.ack","...":"..."}],"has-more":true,"cursor":"48213"}
+```
+
+To read the next page, repeat the command with the same filters and that cursor:
+
+```
+ze show fleet audit '|' limit device edge-01 '|' limit cursor 48213
+```
+
+Entries recorded while you read, and a restart of the hub, do not change the
+pages that follow. The hub refuses a cursor newer than every
+entry you may see.
+
+Do not follow the cursor of a line that has `first` after `match` or `where`,
+such as `show fleet audit | match reject | first 10`. The cursor marks the end of
+the page the hub read, and the rows that `first` cut lie above it, so the next
+page skips them. Narrow with `limit` keys instead: the cursor then follows the
+entries you see.
+
+`count` counts every matching entry, not only one page. Type it after the
+filters. `where`, `match`, `sort` and `last` work on the entries of one page, so
+a `count` after one of them counts within that page.
+
+The log keeps a bounded number of entries (see "Retention Configuration"
+below). An entry the hub has pruned is in no page and in no count.
+<!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, pageFleetAudit, countFleetAudit -->
+<!-- source: internal/component/managed/hub/audit.go -- CheckCursor, FleetAuditOutcomes -->
 
 ### Per-Device Authorization
 
@@ -210,7 +248,13 @@ rather than answered with an empty list, and the refusal lists up to 16 of the
 devices the hub holds that the user may read. A denied device gets the same
 refusal as an unknown one. `ze show fleet audit edge-01` is the short form of
 `ze show fleet audit '|' limit device edge-01`.
-<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit -->
+
+An actor is judged the same way. When no row matches and no entry the user may
+see names the actor, the command is refused and lists up to 16 of the actors
+those entries name. An actor who appears only on denied devices gets the same
+refusal as an unknown one. An actor who did something, but nothing the other
+filters select, answers an empty list.
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, unheldAuditActorRefusal -->
 <!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
 
 ### Retention Configuration

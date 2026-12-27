@@ -1509,22 +1509,58 @@ Four doctor codes report audit health and do not fail configuration delivery:
   overflow loss or unreadable outbox key.
 
 `show fleet audit` exposes the published rows newest first across CLI, SSH,
-REST, gRPC, MCP, and the web command line. It supports command-specific pipe
-filters `device`, `type`, `since`, and `until`, where `since` and `until` are
-inclusive RFC 3339 bounds on `event-time`. Fleet UI-6 consumes this same
+REST, gRPC, MCP, and the web command line. Its `| limit` keys are `actor`,
+`cursor`, `device`, `outcome`, `since`, `type` and `until`. `since` and `until`
+are inclusive RFC 3339 bounds on `event-time`. Fleet UI-6 consumes this same
 authorized query contract. Every query resolves a request-bound
 `FleetDeviceScope` against `show fleet device | limit name <device>` before it applies
 caller predicates. Restricted callers see only authorized devices and cannot
 distinguish denied devices from absent ones: a `| limit device` naming either,
 when no row matches, gets the same refusal, which lists up to 16 of the devices
 the hub holds that the caller may read. `show fleet audit edge-01` runs as
-`show fleet audit | limit device edge-01`, and `type`, `since` and `until`
-values are judged by their value kinds before the command runs.
-<!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, fleetAuditRow -->
+`show fleet audit | limit device edge-01`, and `type`, `outcome`, `since` and
+`until` values are judged by their value kinds before the command runs. The
+outcomes are declared once, in the hub package, and every writer of an entry
+takes its outcome from there, so the key accepts each outcome the log records
+and refuses any other.
+
+One answer holds at most 1,000 entries, or the count `| first <n>` names, which
+must be 1 to 1,000. `has-more` says whether older entries match, and when it is
+true `cursor` is the `seq` of the last entry. `| limit cursor <cursor>` answers
+the entries below that `seq`, so a page neither repeats nor misses an entry when
+new entries arrive or the hub restarts between two pages. The caller's scope and
+the filters apply again on each page: an operator repeats the filters beside the
+cursor. The scan never stops at an old `event-time`, because a device can deliver
+an old event late. The hub refuses a cursor that is not a number, and one newer
+than every entry the caller may see. It compares with the caller's own entries
+and not with the whole log, because a refusal measured on the whole log would tell
+a restricted caller how busy the hidden devices are. A caller who sees no entry
+gets an empty page for every cursor. A cursor whose entry retention has dropped is
+accepted and answers no entry: older entries went first.
+
+When nothing matches and the line names an actor, the hub looks for that actor
+among all the entries the caller may see, without the other filters or the
+cursor. An actor found there answers an empty page. Any other is refused, and the
+refusal lists up to 16 of the actors those entries name. An actor of hidden
+entries alone gets the same text as an absent one.
+
+`| count` answers how many entries match, not how many the page holds. It takes
+the filters, the cursor and a typed `| first <n>` that come before it. A generic
+operator such as `| where` or `| match` runs on the page, so a count typed after
+one counts what is left of that page. The cursor belongs to the page as the hub
+cut it, before such an operator ran. When `| match` or `| where` leaves rows out
+and a `| first <n>` typed after it cuts the rest, the next page starts below rows
+the operator never saw.
+<!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, pageFleetAudit, countFleetAudit, unheldAuditActorRefusal, fleetAuditPageDoc, fleetAuditRow -->
+<!-- source: internal/component/managed/hub/audit.go -- Query, Count, CheckCursor, Actors, FleetAuditOutcomes -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedAuditQuery, ManagedAuditCount, ManagedAuditActors -->
 <!-- source: internal/component/managed/doctor.go -- managedAuditReceiptsDoctorCheck, checkManagedAuditReceipts -->
 <!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedAuditReceiptGap -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
 <!-- test: test/managed/fleet-audit-log.ci -->
+<!-- test: test/managed/fleet-audit-pages.ci -->
+<!-- test: internal/component/managed/cmd_audit_test.go TestAuditCommandBounds, TestAuditCommandRestrictedCaller, TestAuditCommandRefusesBadPageAndFilterValues -->
+<!-- test: internal/component/managed/hub/audit_test.go TestAuditQueryActorOutcomeCursor, TestAuditCursorScope -->
 
 ### Connection Lifecycle
 

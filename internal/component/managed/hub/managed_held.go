@@ -471,7 +471,7 @@ func (s *ManagedServer) handleConfigHeld(name string, mc *rpc.MuxConn, req *rpc.
 		Device:   name,
 		Actor:    fleetAuditActorHub,
 		Surface:  fleetAuditSurfaceSession,
-		Outcome:  fleetAuditDefaultOutcome,
+		Outcome:  FleetAuditOutcomeSuccess,
 		Version:  record.version,
 		Metadata: heldAuditMeta,
 	})
