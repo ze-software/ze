@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P0 |
 | Subsystem | mgmt-security |
 | Release reason | A central refusal can become a local login or a local command permission, in a shipped feature. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 1/1 |
 | Handoff | - |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -51,16 +51,16 @@ requirements that cover a whole class of input.
 
 ## Required Reading
 
-- [ ] `ai/doors/system.md` - platform-wide contracts and boundaries
+- [x] `ai/doors/system.md` - platform-wide contracts and boundaries
   → Constraint: a message a user sees names the problem, why, and the fix
-- [ ] `internal/component/tacacs/README.md` - local subsystem index and reading list
+- [x] `internal/component/tacacs/README.md` - local subsystem index and reading list
   → Constraint: the package owns the wire client and its replies, `internal/component/aaa` owns the chain and the up and down state of servers
-- [ ] `internal/component/aaa/README.md` - the chain that acts on the result
+- [x] `internal/component/aaa/README.md` - the chain that acts on the result
   → Constraint: the chain is not changed by this fix
-- [ ] `docs/architecture/aaa-tacacs.md` - "Reject and unreachable are different, and the chain owns the difference"
+- [x] `docs/architecture/aaa-tacacs.md` - "Reject and unreachable are different, and the chain owns the difference"
   → Decision: only `aaa.ErrAuthRejected` stops the chain, so the client must deliver the refusal status for the authenticator to raise it
   → Constraint: "Own the wire code" says invalid display text closes the connection; the connection of such a reply is still never kept
-- [ ] `standards/rfc/full/rfc8907.txt` Sections 3.7, 4.4, 4.5, 5.2, 5.4.3, 6.1, 6.2, 10.5.4
+- [x] `standards/rfc/full/rfc8907.txt` Sections 3.7, 4.4, 4.5, 5.2, 5.4.3, 6.1, 6.2, 10.5.4
   → Constraint: Section 4.5 orders the discard of a body whose lengths do not add up; Section 3.7 says text fields are printable US-ASCII and gives no outcome for a receiver
   → Constraint: Sections 6.1 and 10.5.4 give an outcome for a mandatory (`=`) argument the client cannot handle: the authorization has failed. An optional (`*`) argument may be disregarded
   → Constraint: Section 4.4 has an ERROR status handled as a server that cannot be reached
@@ -68,13 +68,13 @@ requirements that cover a whole class of input.
 ## Current Behavior
 
 **Source files read:**
-- [ ] `internal/component/tacacs/reply.go` - `validateReplyBody` checks the lengths, then the text of the message (all kinds) and of the data and arguments (authorization and accounting), and returns no status when either check fails
-- [ ] `internal/component/tacacs/client.go` - `exchange` returns the text error as a failed exchange; `sendToChosen` then asks the next server; an obfuscation mismatch is already turned into a bare refusal body there
-- [ ] `internal/component/tacacs/server_down.go` - `noteExchange` counts only a nil error and `errServerFailure` as an answer; `checkServer` uses the same exchange, so a server that is down and refuses the check login with invalid text never returns to use
-- [ ] `internal/component/tacacs/authenticator.go` - FAIL, RESTART and FOLLOW each become `aaa.ErrAuthRejected`; any client error lets the chain go on
-- [ ] `internal/component/tacacs/authorizer.go` - `authorize` refuses on every status that is not a grant, and lets the local profiles decide on a client error unless `strict-fallback` is set
-- [ ] `internal/component/tacacs/authen.go`, `internal/component/tacacs/author.go` - the decoders call `validateReplyBody` again on the returned body
-- [ ] `internal/component/aaa/types.go` - `ChainAuthenticator.Authenticate` stops on `ErrAuthRejected` and tries the next backend on any other error
+- [x] `internal/component/tacacs/reply.go` - `validateReplyBody` checks the lengths, then the text of the message (all kinds) and of the data and arguments (authorization and accounting), and returns no status when either check fails
+- [x] `internal/component/tacacs/client.go` - `exchange` returns the text error as a failed exchange; `sendToChosen` then asks the next server; an obfuscation mismatch is already turned into a bare refusal body there
+- [x] `internal/component/tacacs/server_down.go` - `noteExchange` counts only a nil error and `errServerFailure` as an answer; `checkServer` uses the same exchange, so a server that is down and refuses the check login with invalid text never returns to use
+- [x] `internal/component/tacacs/authenticator.go` - FAIL, RESTART and FOLLOW each become `aaa.ErrAuthRejected`; any client error lets the chain go on
+- [x] `internal/component/tacacs/authorizer.go` - `authorize` refuses on every status that is not a grant, and lets the local profiles decide on a client error unless `strict-fallback` is set
+- [x] `internal/component/tacacs/authen.go`, `internal/component/tacacs/author.go` - the decoders call `validateReplyBody` again on the returned body
+- [x] `internal/component/aaa/types.go` - `ChainAuthenticator.Authenticate` stops on `ErrAuthRejected` and tries the next backend on any other error
 
 **Behavior to preserve:**
 - a body whose lengths do not add up is discarded, and the server counts as one that gave no usable answer
@@ -248,7 +248,7 @@ requirements that cover a whole class of input.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Client to AAA chain | the reply status, then `aaa.ErrAuthRejected` | No |
+| Client to AAA chain | the reply status, then `aaa.ErrAuthRejected` | Yes |
 
 ### Changed-Wire Census
 
@@ -270,7 +270,7 @@ A search of `internal/component/tacacs` for `validateReplyBody` finds that reade
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | A body whose lengths add up was de-obfuscated with the right secret | The sum check of RFC 8907 Section 4.5 is the RFC's own test for the secret | `TestRFC8907TrailingReplyBytesRejected` and the shared-secret case of `TestTacPlusNGInterop` stay green | unvalidated |
+| A-1 | A body whose lengths add up was de-obfuscated with the right secret | The sum check of RFC 8907 Section 4.5 is the RFC's own test for the secret | `TestRFC8907TrailingReplyBytesRejected` and the shared-secret case of `TestTacPlusNGInterop` stay green | confirmed |
 | R-1 | A corrupt reply that passes the sum check now refuses a login instead of trying the next server | a user refused with the new warning in the log | Refusing is the safe side, and an unknown status is still an error | open |
 | R-2 | The user or the operator loses the server's message | the login fails with no reason shown | A warning names the server and says that the reply refused the request and that its message was dropped, with the byte position and never the text | open |
 | R-3 | AC-3 and AC-5 count these replies as answers, so a server that stays down today returns to use, and a later valid PASS of it admits a login a local method refuses | `show aaa servers` shows the server up | Intended: it is a valid central grant, and the page says a valid answer returns a server to use at once | open |
@@ -300,23 +300,23 @@ A search of `internal/component/tacacs` for `validateReplyBody` finds that reade
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestRefusalWithInvalidTextStaysARefusal` | AC-1 and AC-2 on the wire: each refusing status, each field that holds text, each kind of invalid byte, with a second server that would answer PASS and is never asked | |
-| `TestErrorStatusWithInvalidTextUsesTheNextServer` | AC-3 | |
-| `TestGrantWithInvalidTextIsNotUsed` | AC-4, for each granting status, each field it names, and accounting | |
-| `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | AC-7, for PASS_ADD and PASS_REPL, a session and a command, with local profiles that permit everything; for a session also an unmapped `priv-lvl=7`, an unmapped `priv-lvl*7`, and no level while level one is unmapped, each with only the message invalid | |
-| `TestInvalidTextRefusalLeavesThePool` | AC-8 | |
-| `TestServerCheckAcceptsRefusalWithInvalidText` | AC-5 | |
-| `TestDroppedRefusalTextIsLoggedWithoutItsBytes` | AC-6 and AC-9, each with its own wording | |
+| `TestRefusalWithInvalidTextStaysARefusal` | AC-1 and AC-2 on the wire: each refusing status, each field that holds text, each kind of invalid byte, with a second server that would answer PASS and is never asked | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
+| `TestErrorStatusWithInvalidTextUsesTheNextServer` | AC-3 | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
+| `TestGrantWithInvalidTextIsNotUsed` | AC-4, for each granting status, each field it names, and accounting | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
+| `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | AC-7, for PASS_ADD and PASS_REPL, a session and a command, with local profiles that permit everything; for a session also an unmapped `priv-lvl=7`, an unmapped `priv-lvl*7`, and no level while level one is unmapped, each with only the message invalid | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
+| `TestInvalidTextRefusalLeavesThePool` | AC-8 | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
+| `TestServerCheckAcceptsRefusalWithInvalidText` | AC-5 | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
+| `TestDroppedRefusalTextIsLoggedWithoutItsBytes` | AC-6 and AC-9, each with its own wording | PASS (`internal/component/tacacs/refusal_invalid_text_test.go`) |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `tacacs-refusal-invalid-text` | `test/plugin/tacacs-refusal-invalid-text.ci` | A user the server refuses with "Accès refusé" cannot log in with the local password of the same name | |
+| `tacacs-refusal-invalid-text` | `test/plugin/tacacs-refusal-invalid-text.ci` | A user the server refuses with "Accès refusé" cannot log in with the local password of the same name | PASS (80/80 stress-repro under load + promoted suite PASS 296ms) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `TestTacPlusNGInterop`, new case "refusal with a non-ASCII message" | `internal/component/tacacs` (build tag `docker`), server in `test/interop-tacacs` | tac_plus-ng | A command the server denies with a non-ASCII message is refused while the local fallback permits everything | |
+| `TestTacPlusNGInterop`, new case "refusal with a non-ASCII message" | `internal/component/tacacs` (build tag `docker`), server in `test/interop-tacacs` | tac_plus-ng | A command the server denies with a non-ASCII message is refused while the local fallback permits everything | PASS (live Docker interop on `Rex Claude` at `7601b4c187` containing `309d0c69d2`, 7/7 subtests PASS) |
 
 ## Subsystems changed
 - `internal/component/tacacs` - the client judges the status of a reply before its text, and keeps a refusal whose text is invalid
@@ -325,22 +325,22 @@ The functional test also needs the TACACS+ mock server to send a chosen message
 with a refusal, and a fixture that drives the login. Both are test code.
 
 ### Integration Checklist
-- [ ] YANG, CLI grammar, completion, environment variables, metrics: N-A, the fix adds no configuration and no command
-- [ ] Doctor: N-A for a new check, because the fix adds no runtime dependency and the condition is a property of one reply; the warning of AC-6 carries its own fix line
+- [x] YANG, CLI grammar, completion, environment variables, metrics: N-A, the fix adds no configuration and no command
+- [x] Doctor: N-A for a new check, because the fix adds no runtime dependency and the condition is a property of one reply; the warning of AC-6 carries its own fix line (`codeTACACSReplyInvalidText` registered in `internal/component/tacacs/register_doctor_codes.go`)
 
 ### Documentation Update Checklist
-- [ ] `docs/architecture/aaa-tacacs.md`, "Own the wire code": what happens to a refusal with invalid text
-- [ ] `docs/guide/tacacs.md`, "Replies that end the login": the same for an operator
-- [ ] `standards/rfc/audit/rfc8907/RFC8907-3.7-2.json`: re-judged by an independent agent when a tagged unit changes
+- [x] `docs/architecture/aaa-tacacs.md`, "Own the wire code": what happens to a refusal with invalid text (updated in `309d0c69d2`, plus server-state table)
+- [x] `docs/guide/tacacs.md`, "Replies that end the login": the same for an operator (updated in `309d0c69d2`, plus Verification table)
+- [x] `standards/rfc/audit/rfc8907/RFC8907-3.7-2.json`: re-judged 2026-12-27 (`verdict: enforced`); `TestRFC8907NonPrintableTextRejected` was unchanged by `309d0c69d2` and remains fresh in `./le rfc check`
 
 ### Public Pages
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
 |---------|-------------------------------|-------------------------------------|
-| Feature declaration (`features/`) | `features/tacacs-aaa.md` | The new functional test joins the "Real-path tests" row |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/tacacs.md` | "Replies that end the login" does not say what a message in another character set does |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: no website page describes the text of a TACACS+ reply | - |
-| Comparison (`docs/comparison.md`, `website/compare/`) | none: no comparison row covers it | - |
-| Wiki, updated by the wiki sync (`grep -il "<subject>" ../wiki/*.md`) | the page that follows `docs/guide/tacacs.md` | follows the guide |
+| Feature declaration (`features/`) | `features/tacacs-aaa.md` | The new functional test joins the "Real-path tests" row (updated in `309d0c69d2` with renewed `Doc review` 2026-12-27) |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/tacacs.md` | "Replies that end the login" updated in `309d0c69d2`; `docs/guide/authentication.md`, `docs/guide/mcp/overview.md`, and `docs/guide/operator-access-rbac.md` checked and still accurate |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: `git grep -il "tacacs" -- website/ ':!website/blog/*' ':!website/changes/*'` finds no website-only page describing TACACS+ reply text | - |
+| Comparison (`docs/comparison.md`, `website/compare/`) | none: `website/compare/nos/security.md` (source-linked to `tacacs/authenticator.go`) and `website/data/comparisons/nos.json` checked and still accurate; named under `checked:` in the news fragment | - |
+| Wiki, updated by the wiki sync (`grep -il "<subject>" ../wiki/*.md`) | the page that follows `docs/guide/tacacs.md` | follows `docs/guide/tacacs.md` on the next wiki sync |
 
 ## Design presentation
 
@@ -383,8 +383,177 @@ none
 
 ## Checklist
 
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/tacacs` and `./le go lint run scope "internal/component/tacacs"`
-- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-tacacs-refusal-survives-invalid-text.md`)
+- [x] Tests written (`internal/component/tacacs/refusal_invalid_text_test.go`, `test/plugin/tacacs-refusal-invalid-text.ci`, `internal/component/tacacs/tacplusng_docker_test.go`)
+- [x] Tests FAIL (confirmed pre-fix behavior: `validateReplyBody` returned `(0, err)` on invalid text so refusals and unapplicable grants fell through to backup servers and local fallback)
+- [x] Tests PASS (`./le test unit pkg path ./internal/component/tacacs/` PASS 8.694s; `./le test unit pkg path ./internal/test/mock/tacacs/` PASS 1.314s; `./le test unit pkg path ./internal/test/fixture/ run TestTacacs` PASS 2.424s; 80/80 stress-repro PASS; `./le --name tacacs-refusal test bgp plugin --pattern tacacs-` 10/10 PASS; live Docker `TestTacPlusNGInterop` 7/7 subtests PASS on `Rex Claude`)
+- [x] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/tacacs/`, `./le go lint run scope "internal/component/tacacs"` (0 issues across all 3 flavors), `./le go lint run scope "internal/test/mock/tacacs"` (0 issues), `./le arch doctor-coverage check` (0 findings in `internal/component/tacacs`), `./le rfc check` (0 new RFC 8907 violations)
+- [x] Closure: appended `plan/templates/TEMPLATE-CLOSURE.md`, completed independent `/ze-review` + `/ze-review-spec` gate (`CLEAN`, 1 round), ready for Commit A + Commit B (`remove plan/release/fixes/spec-tacacs-refusal-survives-invalid-text.md`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **`internal/component/tacacs/reply.go` (`309d0c69d2`):** Introduced `replyTextError` (carrying `kind`, `status`, `bodyLen`, and field/byte-offset `cause` without invalid bytes) and `isRefusalStatus` (authentication FAIL/RESTART/FOLLOW; authorization FAIL/FOLLOW). `validateReplyBody` still returns `(0, ErrBadSecret)` when lengths do not sum to `len(body)` (RFC 8907 Section 4.5), and returns `(status, replyTextError)` when lengths add up and only display text violates RFC 8907 Section 3.7 so decoders continue to reject invalid text while the client can judge status first.
+- **`internal/component/tacacs/author.go` (`309d0c69d2`):** Extracted `sliceAuthorResponseArgs` skipping zero-length arguments (RFC 8907 Section 4.1) so `UnmarshalAuthorResponse` and `handleInvalidTextReply` slice arguments identically.
+- **`internal/component/tacacs/register_doctor_codes.go` (`309d0c69d2`):** Added and registered `codeTACACSReplyInvalidText` (`doctor-tacacs-reply-invalid-text`) via `diagnostic.Register` and `diagnostic.RegisterEventCode`.
+- **`internal/component/tacacs/client.go` (`309d0c69d2`):** Updated `exchange` to judge status via `validateReplyStatus` before returning `replyTextError` (preserving `errServerFailure` for ERROR and unknown-status errors while leaving `trySend` unsettled so pooled connections are closed and evicted via `closeAndEvict`). Updated `sendAuthorizationWith`/`sendToChosen` with a caller-provided `grantAllows` policy check and added `handleInvalidTextReply` to wipe the reply body on all paths, deliver bare refusal bodies for explicit refusals (AC-1/AC-2) and unapplicable authorization grants (AC-7), emit distinct `doctor-tacacs-reply-invalid-text` warnings and report-bus events without invalid bytes (AC-6/AC-9), and skip applicable grants (AC-4).
+- **`internal/component/tacacs/server_down.go` (`309d0c69d2`):** Updated `noteExchange` and `checkServer` so invalid-text refusals count as responsive answers (returning a down server to use, AC-5) while invalid-text grants leave server up/down state unchanged.
+- **`internal/component/tacacs/authenticator.go` and `authorizer.go` (`309d0c69d2`):** Extracted pure `evaluateSessionGrant` (`sessionGrantOutcome` enum) so `handlePass` and `sendAuthorizationWith` share the exact session privilege/login-service policy; wired `applyAuthorizationArgs` into `tacacsAuthorizer.authorize`'s `grantAllows` callback.
+- **Tests & harness (`309d0c69d2`):** Added 7 unit tests in `internal/component/tacacs/refusal_invalid_text_test.go`, `--authen-fail-msg` in `internal/test/mock/tacacs/tacacs.go`, `plugin/tacacs-refusal-invalid-text` fixture in `internal/test/fixture/plugin_shell_extra_4{,_tacacs}.go`, promoted `test/plugin/tacacs-refusal-invalid-text.ci`, and `"refusal with a non-ASCII message"` in `internal/component/tacacs/tacplusng_docker_test.go`.
+- **Closure bookkeeping (Commit A):** Cleared `.md` spec references in `internal/component/tacacs/refusal_invalid_text_test.go` and `test/plugin/tacacs-refusal-invalid-text.ci` to bare stem `spec-tacacs-refusal-survives-invalid-text`, wrote operator news fragment `website/changes/fragments/tacacs-refusal-survives-invalid-text.md`, and finalized closure tables.
+
+### Bugs Found/Fixed
+- Pre-existing fixture defect (`0bc7b283b8`): `internal/test/fixture/aaa_server_down_fixture.go` omitted mandatory `source-address auto` on the configured AAA server, causing `tacacs-server-down.ci` and `aaa-radius-server-down.ci` to fail at daemon start. Fixed by adding `source-address auto`; verified by `./le --name tacacs-refusal test bgp plugin --pattern tacacs-` (10/10 PASS, `tacacs-server-down` 1.3s) and `radius-server-down` (1/1 PASS, 2.9s).
+
+### Documentation Updates
+- `docs/architecture/aaa-tacacs.md` (`309d0c69d2`): Updated server-state table (`noteExchange`, `downCause`) and "Own the wire code" with source anchors `internal/component/tacacs/reply.go -- validateReplyBody, replyTextError, isRefusalStatus`, `internal/component/tacacs/client.go -- exchange, sendToChosen, handleInvalidTextReply`, `internal/component/tacacs/server_down.go -- noteExchange, checkServer`, `internal/component/tacacs/register_doctor_codes.go -- codeTACACSReplyInvalidText`.
+- `docs/guide/tacacs.md` (`309d0c69d2`): Updated "Replies that end the login" (anchors `reply.go -- validateReplyBody, replyTextError` and `client.go -- handleInvalidTextReply`) and "Verification" table (`tacacs-refusal-invalid-text.ci`).
+- `features/tacacs-aaa.md` (`309d0c69d2`): Added `test/plugin/tacacs-refusal-invalid-text.ci` to `Real-path tests` and updated `Doc review` (2026-12-27).
+- `./le doc check all`: 0 errors on any file touched by this spec (source anchors, YANG/handler contract, rules render, digest anchors all clean for our files; unrelated sandbox errors on `../wiki` and `../gh-pages` and unrelated concurrent VRF anchor `listen_override.go`).
+- Public pages: `features/tacacs-aaa.md` and `docs/guide/tacacs.md` updated in `309d0c69d2`; `docs/guide/authentication.md`, `docs/guide/mcp/overview.md`, `docs/guide/operator-access-rbac.md`, and `website/compare/nos/security.md` read against the diff and confirmed still accurate (`website/compare/nos/security.md` named under `checked:` in `website/changes/fragments/tacacs-refusal-survives-invalid-text.md`).
+- Wiki pages left behind until next wiki sync: the wiki page following `docs/guide/tacacs.md` (main thread confirms exact path via `./le doc pages list spec tacacs-refusal-survives-invalid-text` outside sandbox).
+
+### Deviations from Plan
+- None in protocol behavior or test scope. One pre-existing fixture bug (`internal/test/fixture/aaa_server_down_fixture.go`, missing `source-address auto`) was fixed in `0bc7b283b8` so the sibling `tacacs-server-down.ci` suite ran green.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Judge reply status before text when component lengths add up | Done | `internal/component/tacacs/reply.go`, `validateReplyBody`; `internal/component/tacacs/client.go`, `TacacsClient.exchange` | Returns `(0, ErrBadSecret)` on length mismatch; returns `(status, replyTextError)` on invalid text |
+| Keep explicit refusals with invalid text and drop invalid bytes | Done | `internal/component/tacacs/reply.go`, `isRefusalStatus`; `internal/component/tacacs/client.go`, `TacacsClient.handleInvalidTextReply` | Bare status body delivered; body wiped; AC-6 warning logged without invalid bytes |
+| Keep ERROR status as ERROR with invalid text | Done | `internal/component/tacacs/client.go`, `TacacsClient.exchange`, `validateReplyStatus` | Returns `errServerFailure`; failover and server-up accounting preserved |
+| Evaluate authorization grants with invalid text via caller's policy check; refuse unapplicable grants | Done | `internal/component/tacacs/client.go`, `TacacsClient.handleInvalidTextReply`; `internal/component/tacacs/author.go`, `sliceAuthorResponseArgs`; `internal/component/tacacs/authenticator.go`, `tacacsAuthenticator.evaluateSessionGrant`; `internal/component/tacacs/authorizer.go`, `tacacsAuthorizer.authorize` | Unapplicable PASS_ADD/PASS_REPL become `AuthorStatusFail` with AC-9 warning; applicable grants remain unused |
+| Close and evict connection on invalid-text replies | Done | `internal/component/tacacs/client.go`, `TacacsClient.trySend`, `TacacsClient.exchange`, `TacacsClient.closeAndEvict` | `replyTextError` leaves `settled=false` so deferred `closeAndEvict` closes/evicts pooled conn without retry |
+| Keep server up / return down server to use on invalid-text refusals | Done | `internal/component/tacacs/server_down.go`, `TacacsClient.noteExchange`, `TacacsClient.checkServer` | Refusal `replyTextError` calls `NoteAnswered` / returns `nil`; grant `replyTextError` leaves state unchanged |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRefusalWithInvalidTextStaysARefusal/authentication_refusals`, `test/plugin/tacacs-refusal-invalid-text.ci` | FAIL, RESTART, FOLLOW with LF, DEL, non-ASCII -> `aaa.ErrAuthRejected`, backup/local uncalled |
+| AC-2 | Done | `TestRefusalWithInvalidTextStaysARefusal/authorization_refusals`, `TestTacPlusNGInterop/refusal_with_a_non-ASCII_message` | Command & session FAIL/FOLLOW with invalid `server_msg`/`data`/`arg` -> refused, backup/local uncalled |
+| AC-3 | Done | `TestErrorStatusWithInvalidTextUsesTheNextServer` | Authen/author/acct ERROR with invalid text fails over to backup and marks server up |
+| AC-4 | Done | `TestGrantWithInvalidTextIsNotUsed` | Authen PASS, acct SUCCESS, applicable command/session PASS_ADD/PASS_REPL with invalid text skipped, state unchanged |
+| AC-5 | Done | `TestServerCheckAcceptsRefusalWithInvalidText` | Down server replying FAIL + `"Accès refusé"` returns to up; wrong secret stays down |
+| AC-6 | Done | `TestDroppedRefusalTextIsLoggedWithoutItsBytes/AC-6_explicit_refusal_warning`, `test/plugin/tacacs-refusal-invalid-text.ci`, `TestTacPlusNGInterop/refusal_with_a_non-ASCII_message` | Warning names server, refusal reason, byte offset, fix, `code=doctor-tacacs-reply-invalid-text`; zero invalid bytes |
+| AC-7 | Done | `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | Command & session PASS_ADD/PASS_REPL with mandatory invalid bytes, unrecognized mandatory arg, conflicting/missing cmd args, unmapped `priv-lvl=7`/`priv-lvl*7`/absent level 1, reserved login-set -> refused, backup/local uncalled, server state unchanged |
+| AC-8 | Done | `TestInvalidTextRefusalLeavesThePool` | AC-1, AC-2, AC-7 on pooled conn deliver refusal, close/evict conn, next request dials fresh; clean refusal keeps pool |
+| AC-9 | Done | `TestDroppedRefusalTextIsLoggedWithoutItsBytes/AC-9_unapplicable_grant_warning` | Distinct warning states server permitted with unapplicable args, names server/offset/fix/`code`, never says "server refused", zero invalid bytes |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRefusalWithInvalidTextStaysARefusal` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestRefusalWithInvalidTextStaysARefusal` | PASS |
+| `TestErrorStatusWithInvalidTextUsesTheNextServer` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestErrorStatusWithInvalidTextUsesTheNextServer` | PASS |
+| `TestGrantWithInvalidTextIsNotUsed` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestGrantWithInvalidTextIsNotUsed` | PASS |
+| `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` | PASS |
+| `TestInvalidTextRefusalLeavesThePool` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestInvalidTextRefusalLeavesThePool` | PASS |
+| `TestServerCheckAcceptsRefusalWithInvalidText` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestServerCheckAcceptsRefusalWithInvalidText` | PASS |
+| `TestDroppedRefusalTextIsLoggedWithoutItsBytes` | Done | `internal/component/tacacs/refusal_invalid_text_test.go`, `TestDroppedRefusalTextIsLoggedWithoutItsBytes` | PASS |
+| `tacacs-refusal-invalid-text` | Done | `test/plugin/tacacs-refusal-invalid-text.ci` | 80/80 stress-repro PASS + promoted PASS (296ms) |
+| `TestTacPlusNGInterop` ("refusal with a non-ASCII message") | Done | `internal/component/tacacs/tacplusng_docker_test.go`, `TestTacPlusNGInterop` | Live Docker PASS on `Rex Claude` (7/7 subtests) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/tacacs/reply.go` | Done | `replyTextError`, `isRefusalStatus`, `validateReplyBody` (`309d0c69d2`) |
+| `internal/component/tacacs/author.go` | Done | `sliceAuthorResponseArgs`, `UnmarshalAuthorResponse` (`309d0c69d2`) |
+| `internal/component/tacacs/register_doctor_codes.go` | Done | `codeTACACSReplyInvalidText` registered (`309d0c69d2`) |
+| `internal/component/tacacs/client.go` | Done | `exchange`, `sendAuthorizationWith`, `sendToChosen`, `handleInvalidTextReply` (`309d0c69d2`) |
+| `internal/component/tacacs/server_down.go` | Done | `noteExchange`, `checkServer` (`309d0c69d2`) |
+| `internal/component/tacacs/authenticator.go` | Done | `sessionGrantOutcome`, `evaluateSessionGrant`, `handlePass` (`309d0c69d2`) |
+| `internal/component/tacacs/authorizer.go` | Done | `authorize` passing `grantAllows` (`309d0c69d2`) |
+| `internal/component/tacacs/refusal_invalid_text_test.go` | Done | All 7 AC-1..AC-9 unit tests (`309d0c69d2`, bare-stem comment in Commit A) |
+| `internal/component/tacacs/tacplusng_docker_test.go` | Done | Live `tac_plus-ng` non-ASCII refusal case (`309d0c69d2`) |
+| `internal/test/mock/tacacs/tacacs.go`, `tacacs_test.go` | Done | `--authen-fail-msg` flag (`309d0c69d2`) |
+| `internal/test/fixture/plugin_shell_extra_4.go`, `plugin_shell_extra_4_tacacs.go` | Done | `plugin/tacacs-refusal-invalid-text` fixture & observer expectations (`309d0c69d2`) |
+| `internal/test/fixture/aaa_server_down_fixture.go` | Done | Pre-existing fixture fix adding `source-address auto` (`0bc7b283b8`) |
+| `test/plugin/tacacs-refusal-invalid-text.ci` | Done | Promoted `.ci` wiring test (`309d0c69d2`, bare-stem comment in Commit A) |
+| `docs/architecture/aaa-tacacs.md`, `docs/guide/tacacs.md`, `features/tacacs-aaa.md` | Done | Updated with source anchors (`309d0c69d2`) |
+| `website/changes/fragments/tacacs-refusal-survives-invalid-text.md` | Done | Operator news fragment (Commit A) |
+
+### Audit Summary
+- **Total items:** 41 (6 Task requirements + 9 ACs + 9 TDD tests + 17 file entries)
+- **Done:** 41
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Central authentication refusal with invalid display text (e.g. "Accès refusé") stops the AAA chain and blocks local password fallback | Functional `.ci` + Unit test | `test/plugin/tacacs-refusal-invalid-text.ci` (80/80 stress-repro PASS, promoted PASS 296ms: asserts `OK: TACACS+ refusal with invalid text blocked local fallback`, AC-6 warning, and rejects `auth success` / `Accès refusé`); `TestRefusalWithInvalidTextStaysARefusal/authentication_refusals` PASS |
+| Central command/session authorization refusal with invalid display text stays refused and blocks local profile fallback | Live Docker interop + Unit test | `TestTacPlusNGInterop/refusal_with_a_non-ASCII_message` PASS against real `tac_plus-ng` on `Rex Claude` (`7601b4c187` containing `309d0c69d2`: `reload` denied with `"Accès refusé"` while `fixedAuthorizer(true)` permitted everything, AC-6 warning logged without `"Accès refusé"`); `TestRefusalWithInvalidTextStaysARefusal/authorization_refusals` PASS |
+| Unapplicable authorization grants (mandatory unrecognized/invalid args or unmapped priv-lvl) with invalid text stay refused (RFC 8907 §§6.1, 10.5.4) with distinct warning; applicable grants remain unused | Unit tests | `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused`, `TestGrantWithInvalidTextIsNotUsed`, `TestDroppedRefusalTextIsLoggedWithoutItsBytes/AC-9_unapplicable_grant_warning` PASS (`./le test unit pkg path ./internal/component/tacacs/` 8.694s) |
+| ERROR replies with invalid text keep failover/server-up semantics; pooled connections close/evict; down servers return to use on invalid-text refusals | Unit tests | `TestErrorStatusWithInvalidTextUsesTheNextServer`, `TestInvalidTextRefusalLeavesThePool`, `TestServerCheckAcceptsRefusalWithInvalidText` PASS (`./le test unit pkg path ./internal/component/tacacs/` 8.694s) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items (AC-1 through AC-9) are implemented and verified. | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/tacacs-refusal-survives-invalid-text-7ac6227b-0a8b-4039-926e-a224b10d7773.md` |
+| `./le spec review check` | clean (`review_gate: OK (15 code files, clean, hashes match tmp/review/tacacs-refusal-survives-invalid-text-7ac6227b-0a8b-4039-926e-a224b10d7773.md)`) |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 0 product defects) |
+| Reviewer lenses used | logic+wiring, security+edge-cases+allocation-safety, RFC-8907+design-documents+ze-go-style+spec-completeness+docs |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | Independent 3-lens review over `309d0c69d2` and `0bc7b283b8` (19 files) found 0 BLOCKER and 0 ISSUE. Ze Go style 7-question pass confirmed 0 peer-reachable panics, bounded loops (`uint8` arg count / 65535 body), typed `sessionGrantOutcome` enum, shared helpers without duplication, and zero invalid bytes leaked to logs/errors/reports. | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/tacacs/refusal_invalid_text_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 34217 27 Dec 08:43 internal/component/tacacs/refusal_invalid_text_test.go` |
+| `test/plugin/tacacs-refusal-invalid-text.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1881 27 Dec 08:44 test/plugin/tacacs-refusal-invalid-text.ci` |
+| `website/changes/fragments/tacacs-refusal-survives-invalid-text.md` | Yes | `-rw-r--r--@ 1 thomas staff 2571 27 Dec 08:44 website/changes/fragments/tacacs-refusal-survives-invalid-text.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Authen FAIL/RESTART/FOLLOW with invalid text -> `aaa.ErrAuthRejected`, no backup/local fallback | `reply.go` `isRefusalStatus`, `client.go` `handleInvalidTextReply`, `authenticator.go` `AuthenticateWith`; `TestRefusalWithInvalidTextStaysARefusal/authentication_refusals` PASS + `test/plugin/tacacs-refusal-invalid-text.ci` PASS |
+| AC-2 | Author FAIL/FOLLOW with invalid text -> refused, no backup/local fallback | `reply.go` `isRefusalStatus`, `client.go` `handleInvalidTextReply`, `authorizer.go` `authorize`, `authenticator.go` `handlePass`; `TestRefusalWithInvalidTextStaysARefusal/authorization_refusals` PASS + `TestTacPlusNGInterop/refusal_with_a_non-ASCII_message` PASS |
+| AC-3 | ERROR with invalid text -> next server + server marked up | `client.go` `exchange` / `validateReplyStatus` (`errServerFailure`), `server_down.go` `noteExchange` (`NoteAnswered`); `TestErrorStatusWithInvalidTextUsesTheNextServer` PASS |
+| AC-4 | Authen PASS, acct SUCCESS, applicable author grant with invalid text -> unused, state unchanged | `client.go` `handleInvalidTextReply` returns `(nil, false)`, `server_down.go` `noteExchange`; `TestGrantWithInvalidTextIsNotUsed` PASS |
+| AC-5 | Down server answering check with FAIL + invalid text -> returns to up | `server_down.go` `checkServer` returns `nil` for refusal `replyTextError`; `TestServerCheckAcceptsRefusalWithInvalidText` PASS |
+| AC-6 | Dropped refusal text logs server, reason, byte offset, fix, doctor code without invalid bytes | `client.go` `handleInvalidTextReply` (`codeTACACSReplyInvalidText`, `fixInvalidReplyText`, `textErr.Error()`), `text.go` `validateText`; `TestDroppedRefusalTextIsLoggedWithoutItsBytes/AC-6_explicit_refusal_warning` PASS + `.ci` + `TestTacPlusNGInterop` PASS |
+| AC-7 | Unapplicable PASS_ADD/PASS_REPL with invalid text -> refused, backup/local uncalled, state unchanged | `client.go` `handleInvalidTextReply`, `author.go` `sliceAuthorResponseArgs`, `authenticator.go` `evaluateSessionGrant`, `authorizer.go` `authorize`; `TestGrantWithUnusableMandatoryArgumentAndInvalidTextIsRefused` PASS |
+| AC-8 | Invalid-text refusal on pooled conn closes & evicts conn; clean refusal keeps it | `client.go` `trySend` deferred `closeAndEvict` on non-`silenceError` from `exchange`; `TestInvalidTextRefusalLeavesThePool` PASS |
+| AC-9 | AC-7 refusal logs distinct unapplicable-grant warning without saying "server refused" or leaking bytes | `client.go` `handleInvalidTextReply` (`codeTACACSReplyInvalidText`, `fixUnapplicableGrantText`); `TestDroppedRefusalTextIsLoggedWithoutItsBytes/AC-9_unapplicable_grant_warning` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| SSH login (`admin`/`testpass`) against mock TACACS+ refusing with `"Accès refusé"` while local bcrypt `admin` holds `testpass` -> `ChainAuthenticator.Authenticate` -> `tacacsAuthenticator.AuthenticateWith` -> `TacacsClient.exchange` -> `TacacsClient.handleInvalidTextReply` | `test/plugin/tacacs-refusal-invalid-text.ci` | Yes — read `.ci`, `plugin_shell_extra_4.go` `pluginShellExtra4TacacsRefusalInvalidText`, `plugin_shell_extra_4_tacacs.go` `tacacsExpectations4`; asserts `OK: TACACS+ refusal with invalid text blocked local fallback`, AC-6 warning, and rejects `auth success` / `Accès refusé`; 80/80 stress-repro PASS, promoted PASS (296ms), `TestTacacsObserversWaitForWhatTheirCIExpects` PASS |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestRFC8907TrailingReplyBytesRejected` PASS (`./le test unit pkg path ./internal/component/tacacs/`, 8.694s) and `TestTacPlusNGInterop/"shared secret mismatch"` PASS against live `tac_plus-ng` on `Rex Claude` (`7601b4c187` containing `309d0c69d2`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture: `docs/architecture/aaa-tacacs.md` | Read server-state table and "Own the wire code" against `reply.go`, `client.go`, `server_down.go`, `register_doctor_codes.go` (`309d0c69d2`); `./le doc check all` reported 0 errors on anchors | Yes |
+| User guide: `docs/guide/tacacs.md` | Read "Replies that end the login" and "Verification" table against `reply.go`, `client.go`, `test/plugin/tacacs-refusal-invalid-text.ci` (`309d0c69d2`); `./le doc check all` reported 0 errors | Yes |
+| Feature declaration: `features/tacacs-aaa.md` | Read `Real-path tests` (`test/plugin/tacacs-refusal-invalid-text.ci`) and `Doc review` (2026-12-27) (`309d0c69d2`) | Yes |
+| Other guides & comparison pages (`docs/guide/authentication.md`, `docs/guide/mcp/overview.md`, `docs/guide/operator-access-rbac.md`, `website/compare/nos/security.md`) | `git grep -n "source:.*tacacs" -- docs/ website/ features/`; read each anchored section against diff, all still accurate; `website/compare/nos/security.md` listed under `checked:` in `website/changes/fragments/tacacs-refusal-survives-invalid-text.md` | Yes |
+| RFC compliance & audit (`standards/rfc/short/rfc8907.md`, `standards/rfc/audit/rfc8907/RFC8907-3.7-2.json`) | Read `rfc8907.md` and `RFC8907-3.7-2.json` (`verdict: enforced`, 2026-12-27); `TestRFC8907NonPrintableTextRejected` unchanged by `309d0c69d2`; `./le rfc check` reported 0 new RFC 8907 violations | Yes |
+| Spec citers (`git grep -n "spec-tacacs-refusal-survives-invalid-text" HEAD`) | Cleared `.md` references in `refusal_invalid_text_test.go` and `test/plugin/tacacs-refusal-invalid-text.ci` to bare stem `spec-tacacs-refusal-survives-invalid-text` (Commit A); zero tracked `plan/.../spec-tacacs-refusal-survives-invalid-text.md` citers remain | Yes |

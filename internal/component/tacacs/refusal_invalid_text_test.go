@@ -5,7 +5,7 @@
 // Detail: authenticator.go -- evaluateSessionGrant, handlePass
 // Detail: authorizer.go -- authorize, applyAuthorizationArgs
 //
-// VALIDATES: AC-1 through AC-9 of spec-tacacs-refusal-survives-invalid-text.md:
+// VALIDATES: AC-1 through AC-9 of spec-tacacs-refusal-survives-invalid-text:
 //   - refusals with invalid display text stay refusals and never fall through;
 //   - ERROR with invalid display text stays an ERROR and counts as an answer;
 //   - applicable grants with invalid display text are not used;

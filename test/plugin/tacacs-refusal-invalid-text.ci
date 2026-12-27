@@ -6,7 +6,7 @@
 # server, hub AAA chain wiring, and daemon stderr logging only meet in a
 # running ze daemon.
 #
-# VALIDATES: AC-1 and AC-6 of spec-tacacs-refusal-survives-invalid-text.md.
+# VALIDATES: AC-1 and AC-6 of spec-tacacs-refusal-survives-invalid-text.
 
 stdin=ze-conf:terminator=EOF_CONF
 bgp {
