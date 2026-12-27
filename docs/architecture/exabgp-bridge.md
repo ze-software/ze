@@ -850,7 +850,18 @@ disagreed the moment the token moved: every route was still recognized as one,
 and every flush after it was skipped, with no error and no log line. Both helpers
 are gone. The fact is stated once, by the builder that already knew it.
 
-<!-- source: internal/exabgp/bridge/bridge_command.go -- Translation, TranslateLine -->
+One script line can split across peers with different next hops. For example, an
+IPv4 `next-hop self` announce can reach both IPv4 and IPv6 peers. Each
+emitted `Command` then carries its own `Command.Selector`. `dispatchSelector`
+returns `Command.Selector` when non-empty and falls back to
+`Translation.Selector`. `Net`, `BatchSelectors`, `setText`, and
+`failSelectorLines` read `dispatchSelector`. Each partition nets, flushes,
+and attributes failures separately, and `AnswerBatch` writes one answer for
+the script line.
+
+<!-- source: internal/exabgp/bridge/bridge_command.go -- Translation, Command, TranslateLine -->
+<!-- source: internal/exabgp/bridge/bridge_batch.go -- dispatchSelector, Net, BatchSelectors, AnswerBatch -->
+<!-- source: internal/exabgp/bridge/bridge_lines.go -- ScriptLines.dispatch, ScriptLines.setText, failSelectorLines -->
 <!-- source: internal/exabgp/bridge/bridge.go -- pluginToZebgp -->
 
 ## One bus endpoint per ExaBGP process
@@ -1266,7 +1277,27 @@ A next hop of the other address family follows ExaBGP's three rules
 | IPv6 unicast, multicast, labeled, VPN, flow, mup | an IPv4 address | the address IPv4-mapped, `::ffff:<ipv4>`, 16 octets (VPN: behind its zero RD), as ExaBGP's encoder and its `MupNextHop` map it. RFC 2545 Section 3 gives an IPv6 next hop no four octet form |
 | IPv6 mcast-vpn, sr-policy | an IPv4 address | the four octets, which these families' next hop allows |
 | IPv6 | `self` on an IPv4 session | nothing: the engine refuses the session's address for the route's family (`next hop <address> cannot be sent for route family ipv6/unicast to peer <name>`, with the fixes on its last line, `resolveNextHop` in `reactor/peer.go`), and the script is answered an error, as ExaBGP answers it one |
+| IPv4 | `self` on an IPv6 session | the peer's local IPv4 `router-id` (`nhop <router-id>` on traditional IPv4 `nlri add` for `ipv4/unicast`, whether or not Extended Next Hop was negotiated), matching ExaBGP's `Neighbor.ip_self` and `Session.ip_self`. Any IPv4 peer in the same selector keeps `nhop self` |
 | IPv4 | an IPv6 address | the route, only to a peer that negotiated the Extended Next Hop capability for the family (RFC 8950 Section 4); otherwise the script is answered an error |
+
+`bridge.Translator` carries `PeerRouterIDs` (peer remote IP to local IPv4
+BGP `router-id`) and `WildcardPeers` (targets for an unscoped `*` selector).
+For IPv4 `next-hop self` announces (`ipv4/*`), `partitionIPv4NextHopSelf`
+partitions targets in order and preserves Ze's native `send bgp ... nhop self`
+meaning. Each partition carries `Command.Selector`, so the runner flushes every
+partition selector and answers the line once.
+
+In `internal/plugins/exabgp/bridgerun/script.go`, `script.batch` calls
+`batchHasNextHopSelf` first. When an IPv6 peer lacks a cached `router-id` or an
+unscoped script lacks `WildcardPeers`, `ensurePeerRouterIDs` queries `show bgp
+peer | session-facts` once via `Dispatcher`. It caches IPv4 router-IDs from
+`bridge.ParseShowNeighborPeers`. When a batch runs `create` or `delete`
+neighbor (`batchMutatesNeighbors`), `invalidateRouterIDs` clears the cache. The
+next `next-hop self` batch then reads the updated peer set.
+
+<!-- source: internal/exabgp/bridge/bridge_command.go -- Translator, Command, Translator.partitionIPv4NextHopSelf, Translator.routeCommands -->
+<!-- source: internal/exabgp/bridge/bridge_batch.go -- dispatchSelector, BatchSelectors, AnswerBatch -->
+<!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.batch, script.ensurePeerRouterIDs, script.invalidateRouterIDs -->
 
 ExaBGP 4.2 and 5.0 sent the four octets of an IPv4 next hop in an AFI 2
 MP_REACH_NLRI, a malformed UPDATE a peer resets the session on (RFC 7606

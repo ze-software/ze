@@ -7,11 +7,11 @@
 //
 // Delivery is claimed per path. Server.reloadConfig selects plugins whose
 // Registration.WantsConfigRoots match the changed paths, and Hub.RouteCommand
-// resolves a path to a subsystem through SchemaRegistry.FindHandler. A path
-// matched by neither is accepted, stored, and delivered nowhere: reloadConfig
-// logs Info "config reload: no affected plugins, updating config" and calls
-// SetConfigTree. Nothing else rejects it, because validateContainerEntry
-// validates only the keys it already knows.
+// resolves a path to a subsystem through SchemaRegistry.FindHandler. The
+// parsers (Parser, SetParser) refuse unknown keys against the schema, so an
+// unclaimed schema subtree is still accepted, stored, and delivered nowhere
+// unless claimed: reloadConfig logs Info "config reload: no affected plugins,
+// updating config" and calls SetConfigTree.
 //
 // Both inventories are read LIVE. The blank import of
 // internal/component/plugin/all links every registration, so the claim side is

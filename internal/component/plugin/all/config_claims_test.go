@@ -63,9 +63,9 @@ func liveInventory(t *testing.T) (*claims.Node, []claims.Claim) {
 // against Registration.WantsConfigRoots (Server.reloadConfig, reload.go:214-248,
 // prefix rule in rootHasChanges, reload.go:297-319). When no surface matches, the
 // producer logs Info "config reload: no affected plugins, updating config" and
-// stores the tree anyway (reload.go:251-256). The config is accepted, validated
-// by nothing that rejects it (validateContainerEntry validates only keys already
-// in the schema dir, validator.go:527, no else) and delivered nowhere.
+// stores the tree anyway (reload.go:251-256). The schema keys pass parser checks
+// (Parser, SetParser), validate cleanly, and are delivered nowhere without a
+// claim.
 //
 // VALIDATES: AC-1, AC-2, AC-6 -- every config-schema subtree is covered by a
 // plugin config root, a hub handler path, or a recorded allowlist entry.

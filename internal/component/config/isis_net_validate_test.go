@@ -1,8 +1,7 @@
 // VALIDATES: the ze:validate custom validator on a leaf-list (isis `net`) is
 // applied per item during the ValidateTree / walkTree path, so an invalid NET
 // in a leaf-list is rejected (the framework previously skipped custom
-// validators for leaf-list items, and validateContainerEntry never applied
-// them at all). Pins the isis-4 validator wiring end-to-end.
+// validators for leaf-list items). Pins the isis-4 validator wiring end-to-end.
 // PREVENTS: a regression where a bad NET in the `net` leaf-list validates
 // silently because the custom validator is not invoked for leaf-list entries.
 package config

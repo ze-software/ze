@@ -178,6 +178,17 @@ Ze supports neither BGP multi-session nor the OPERATIONAL message
 (`ai/META-DECISIONS.md`). ExaBGP's `capability { aigp; }` knob also warns and
 is dropped (RFC 7311 defines no BGP OPEN capability code for AIGP).
 
+`ParseExaBGPConfigWithWarnings` parses ExaBGP input against `exabgp.yang` and
+refuses any undeclared field at parse time with `KeywordHint`. That includes
+fields inside named flex blocks (`vpls <name> { ... }`) and attributes on
+one-line `route ...` inline-list entries. Both the local `ze exabgp migrate`
+command and the daemon `show exabgp migration config` route print parser
+warnings, such as nested blocks inside `freeform` sections, before conversion
+diagnostics.
+<!-- source: internal/exabgp/migration/schema.go -- ParseExaBGPConfigWithWarnings -->
+<!-- source: internal/plugins/exabgp/migration_bytes.go -- migrationConfigBytes -->
+<!-- source: internal/component/config/parser_freeform.go -- (*Parser).parseFlexValue, (*Parser).parseInlineList, (*Parser).parseFreeform -->
+
 Any other ExaBGP configuration node that `ze exabgp migrate` has no translator
 for is **refused** rather than dropped silently. A runtime consumption ledger
 records every leaf, multi-value, container, and list entry consumed during
@@ -388,6 +399,38 @@ writes nothing for it, so the migrated peer also sends routes at once. Ze has no
 `auto-flush` leaf, and a Ze config that names one is refused as an unknown field.
 <!-- source: internal/exabgp/migration/migrate.go -- copySimpleFields -->
 
+#### ExaBGP 4.2, 5.0, and 6.0 neighbor options
+
+The migration schema (`exabgp.yang`) declares all neighbor options accepted by
+ExaBGP 4.2, 5.0, and 6.0. Because none of those releases declares a
+`ttl-security` neighbor option, `exabgp.yang` removes `ttl-security` so Ze
+refuses it as an unknown field. Neighbor boolean fields accept `true`, `enable`,
+`enabled`, `yes`, `1`, or a bare flag for true, and `false`, `disable`,
+`disabled`, `no`, `0` for false (case-insensitive). Any other boolean value is
+refused by name. When neither `local-address` nor a valid `md5-ip` sets the
+local IP, the migration writes `connection { local { ip auto; } }`.
+
+| ExaBGP option | Migration mapping or named refusal |
+|---------------|------------------------------------|
+| `connect` | Port `1..65535` writes `connection { remote { port <n>; } }`. Values outside `1..65535` fail by name |
+| `listen` | Port `1..65535` writes `connection { local { port <n>; } }`. Warns when non-passive and `md5-ip` differs from `local-address` |
+| `outgoing-ttl` | `0..255` writes `connection { ttl { set <n>; } }`. `false`, `disable`, and `disabled` are no-ops. Other values fail by name |
+| `incoming-ttl` | `1..255` writes `connection { ttl { min <n>; } }`, plus `set 255` when `outgoing-ttl` is unset, `0`, or disabled (GTSM). `0`, `false`, `disable`, and `disabled` are no-ops |
+| `md5-base64` | `false`/`disable`/`disabled`/`no`/`0` are no-ops. `auto` fails by name (`MD5_BASE64_AUTO_REMOVED`). `true` base64-decodes `md5-password`, enforces `<= 80` octets (RFC 2385) and printable UTF-8, and writes `connection { md5 { password ...; } }` |
+| `peer-address` | Overrides the `neighbor` block address for `connection { remote { ip <ip>; } }`, `router-id` next-hop resolution, and endpoint recording. Prefix ranges fail by name |
+| `role` | `local` (`provider`, `rs`, `rs-client`, `customer`, `peer`) and optional `strict` (`enable`/`disable`) write `role { import <role>; strict <true\|false>; }`. `add-meta disable` is a no-op. `add-meta enable` and `otc` (RFC 9234 Section 5, `ROLE_OTC_REMOVED`) fail by name |
+| `rate-limit` | `0`, `disable`, and `disabled` are no-ops. Positive values fail by name because Ze has no per-peer UPDATE send rate limit |
+| `adj-rib-in` | `false`/`disable`/`disabled`/`no`/`0` are no-ops. `true` (or bare flag) fails by name because migrated peers write `rib { to disable; }` |
+| `adj-rib-out` | `false`/`disable`/`disabled`/`no`/`0` are no-ops. `true` (or bare flag) loads `bgp-rib` |
+| `source-interface` | Fails by name because Ze has no per-peer `SO_BINDTODEVICE` binding |
+| `confederation` | Fails by name because Ze does not support RFC 5065 confederations |
+| `flow-validation` | `disable` is a no-op. `enable` and `relaxed` fail by name |
+| `route-target-filter` | `false`/`disable`/`disabled`/`no`/`0` are no-ops. `true` (or bare flag) fails by name |
+| `tcp-ao` | Fails by name because TCP-AO is not yet supported |
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- grouping neighbor-fields -->
+<!-- source: internal/exabgp/migration/migrate.go -- migrateSingleNeighbor, copySimpleFields, needsRIBPlugin -->
+<!-- source: internal/exabgp/migration/migrate_neighbor_options.go -- parseExaBGPBool, resolvePeerAddress, applyNeighborOptions, applyConnectAndListen, applyTTLOptions, applyMD5Base64, applyRoleOption, checkRateLimitOption, checkAdjRIBOptions, checkUnsupportedNeighborOptions -->
+
 #### Extended next hop for an IPv4 route
 
 ExaBGP 4.2 and 5.0 sent an IPv4 route with an IPv6 next hop without asking the
@@ -413,14 +456,14 @@ ExaBGP 4.2, 5.0 and 6.0 send the neighbor's `router-id` as the next hop of an
 IPv4 route with `next-hop self` on an IPv6 neighbor. In Ze, `self` is the
 address of the session. That address is IPv6 here, and Ze does not send an IPv4
 route with an IPv6 next hop unless the peer agreed to it (see "Extended next hop
-for an IPv4 route"). The migration therefore writes the `router-id` as the next
-hop of each such configured route. An IPv6 route with `next-hop self` is not
-changed by this.
-
-The migration does not change what an API script sends. In a script that
-announces IPv4 routes to an IPv6 neighbor, write `next-hop <router-id>` in place
-of `next-hop self`.
+for an IPv4 route"). Both `ze exabgp migrate` (for configured static routes) and
+the ExaBGP API bridge (`ze exabgp plugin`, for dynamic API announces) therefore
+resolve IPv4 `next-hop self` to the peer's IPv4 `router-id` on IPv6 neighbors.
+An IPv6 route with `next-hop self` stays unchanged on both paths. Ze refuses it
+on an IPv4 session as ExaBGP does (`docs/architecture/exabgp-bridge.md`).
 <!-- source: internal/exabgp/migration/migrate_next_hop_self.go -- writeOutRouterIDNextHop -->
+<!-- source: internal/exabgp/bridge/bridge_command.go -- Translator.partitionIPv4NextHopSelf, Translator.routeCommands -->
+<!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.ensurePeerRouterIDs -->
 <!-- test: internal/exabgp/migration/migrate_next_hop_self_test.go TestMigrateNextHopSelfOnIPv6Neighbor -->
 
 #### IPv4 next hop for an IPv6 route

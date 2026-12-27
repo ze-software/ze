@@ -5,8 +5,8 @@ YANG schemas drive config parsing, validation, CLI autocomplete, and command dis
 
 <!-- source: internal/component/config/yang/compiler/loader.go -- Loader, Loader.AddModuleFromText -->
 
-> **See also:** [Hub Architecture](../hub-architecture.md) for how the config reader integrates
-> with the multi-process plugin architecture.
+> **See also:** [Configuration Syntax](syntax.md) for parser-level schema checks and
+> [Config Transaction Protocol](transaction-protocol.md) for how validated configuration changes reach plugins.
 
 ---
 

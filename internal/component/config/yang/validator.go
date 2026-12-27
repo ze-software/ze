@@ -48,26 +48,6 @@ func (v *Validator) Validate(path string, value any) error {
 	return v.validateEntry(path, entry, value)
 }
 
-// ValidateContainer validates a container with multiple fields.
-// Uses the processed entry tree which has mandatory fields properly resolved.
-func (v *Validator) ValidateContainer(path string, data map[string]any) error {
-	// Parse the path to find the container schema
-	entry, err := v.findSchemaNode(path)
-	if err != nil {
-		return err
-	}
-
-	if !entry.isDirectory() {
-		return &ValidationError{
-			Path:    path,
-			Type:    ErrTypeType,
-			Message: "expected container",
-		}
-	}
-
-	return v.validateContainerEntry(path, entry, data)
-}
-
 // findSchemaNode finds the schema node for the given path.
 // It uses the processed entry tree (after Resolve) which has mandatory fields properly set.
 func (v *Validator) findSchemaNode(path string) (Cursor, error) {
@@ -625,76 +605,6 @@ func (v *Validator) validateUnion(path string, leaf Cursor, yangType *model.Type
 	}
 }
 
-// validateContainerEntry validates a container entry with data.
-func (v *Validator) validateContainerEntry(path string, entry Cursor, data map[string]any) error {
-	// Check mandatory children
-	var tb textbuf.Buffer
-	for child := range entry.Children() {
-		name := child.Node().Name
-		if child.Node().Mandatory == model.True {
-			if _, ok := data[name]; !ok {
-				return &ValidationError{
-					Path:    tb.Reset().Str(path).Byte('/').Str(name).String(),
-					Type:    ErrTypeMissing,
-					Message: tb.Reset().Str("mandatory field ").Quoted(name).Str(" is missing").String(),
-				}
-			}
-		}
-	}
-
-	// Validate provided values
-	for key, value := range data {
-		childPath := tb.Reset().Str(path).Byte('/').Str(key).String()
-		if child := entry.Child(key); child.Valid() {
-			if err := v.validateEntry(childPath, child, value); err != nil {
-				return err
-			}
-			// Apply ze:validate custom validators. For a leaf-list the delivered
-			// value is the single item (scalar) or space-separated items; apply the
-			// validator to each item so a leaf-list with ze:validate (e.g. isis
-			// `net`) is checked, matching the single-leaf behavior.
-			if cverr := v.applyContainerCustomValidators(childPath, child, value); cverr != nil {
-				return cverr
-			}
-		}
-	}
-
-	return nil
-}
-
-// applyContainerCustomValidators runs the child's ze:validate custom validators
-// against value (or each leaf-list item), returning the first failure. It is the
-// ValidateContainer-path counterpart of applyCustomValidators (which accumulates
-// errors during a full-tree walk).
-func (v *Validator) applyContainerCustomValidators(path string, child Cursor, value any) error {
-	if v.registry == nil {
-		return nil
-	}
-	if len(SplitValidatorNames(GetValidateExtension(child.Node()))) == 0 {
-		return nil
-	}
-	// A leaf-list arrives as a space-separated string (bracket form) or a single
-	// scalar; validate each item. A single leaf validates the whole value.
-	items := []any{value}
-	if child.Node().IsLeafList() {
-		if str, ok := value.(string); ok {
-			fields := strings.Fields(str)
-			items = make([]any, len(fields))
-			for i, f := range fields {
-				items[i] = f
-			}
-		}
-	}
-	var errs []ValidationError
-	for _, item := range items {
-		v.applyCustomValidators(path, child, item, &errs)
-	}
-	if len(errs) > 0 {
-		return &errs[0]
-	}
-	return nil
-}
-
 // ValidateTree recursively validates a config data tree against YANG schema.
 // path is the module prefix (e.g., "bgp"). data is the parsed config map.
 // Returns all validation errors found (does not stop at first error).
@@ -777,7 +687,12 @@ func (v *Validator) walkTree(path string, entry Cursor, data map[string]any, err
 	for key, value := range data {
 		child := entry.DataChild(key)
 		if !child.Valid() {
-			continue // unknown field — handled elsewhere by config reader
+			// The config parsers (Parser, SetParser) refuse unknown keys where
+			// written. walkTree skips data keys the walked module does not
+			// declare because ValidateTreeAllModules walks each contributing
+			// module separately, so another module's valid keys at the same
+			// section pass.
+			continue
 		}
 		childPath := tb.Reset().Str(path).Byte('/').Str(key).String()
 

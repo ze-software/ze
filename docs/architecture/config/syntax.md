@@ -87,9 +87,17 @@ is compiled out of the build.
 
 A set-format file with several unknown fields names each one, and only the
 first carries a hint.
+
+Nodes marked `ze:syntax` `"flex"` (nameless blocks and named blocks) and
+`"inline-list"` (block and one-line forms) follow the same unknown-key rule
+with `KeywordHint`. Only `ze:syntax` `"freeform"` nodes and containers marked
+`ze:allow-unknown-fields` keep their declared exceptions and accept undeclared
+names.
 <!-- source: internal/component/config/retired.go -- UnknownKeywordHint, validKeysHint -->
 <!-- source: internal/component/config/compiled_out_root.go -- KeywordHint -->
 <!-- source: internal/component/config/line_error.go -- unknownFieldsError -->
+<!-- source: internal/component/config/parser_freeform.go -- (*Parser).parseFlex, (*Parser).parseFlexValue, (*Parser).parseInlineList, (*Parser).parseFreeform -->
+<!-- source: internal/component/config/parser.go -- (*Parser).parseContainer, (*Parser).parseUnknownField -->
 <!-- test: internal/component/config/unknown_valid_keys_test.go TestUnknownKeyListsValidKeys -->
 <!-- source: internal/core/suggest/suggest.go -- Command -->
 
