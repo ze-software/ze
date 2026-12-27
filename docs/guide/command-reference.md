@@ -268,7 +268,7 @@ validates on the host it is written for:
 |------|------|
 | `config-kernel-capability` | The config uses a subsystem this kernel cannot carry |
 | `config-node-other-os` | The config uses a node the schema holds only on another operating system (`interface xfrm`, `interface pppoe-client` and `mirror` exist only on Linux). The message names the node and its OS, and says to validate on that OS |
-| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), the config has a named [network instance](network-instances.md) and this OS is not Linux, a hardware inventory a verifier reads (the CPU list for VPP) is absent here, or the command does not run with a privilege the config needs (an enabled container needs root) |
+| `config-host-backend` | A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), the config has a named [network instance](network-instances.md) and this OS is not Linux, a hardware inventory a verifier reads (the CPU list for VPP) is absent here, a configured value exceeds a hardware or driver numeric bound measured on this host (such as a kernel-driver NIC channel limit), or the command does not run with a privilege the config needs (an enabled container needs root) |
 
 `ze show diagnostic <code>` explains each one.
 <!-- source: internal/component/config/os_restricted.go -- NodeOfAnotherOSError -->
@@ -2061,8 +2061,8 @@ appliance (or fails those checks) it refuses and changes no disk.
 
 | Section | Fields (kebab-case keys) |
 |---------|--------------------------|
-| `cpu` | `vendor`, `model-name`, `family`, `model`, `stepping`, `logical-cpus`, `physical-cores`, `threads-per-core`, `hybrid`, `scaling-driver`, `hwp-available`, `base-freq-mhz`, `max-freq-mhz`, `microcode`, `cores[]` with per-core `role` (`performance`/`efficient`/`uniform`), `current-freq-mhz`, `core-throttle-count`, `package-throttle-count` |
-| `nics` | Per physical interface: `name`, `driver`, `pci-vendor`, `pci-device`, `mac`, `link-speed-mbps`, `duplex`, `carrier`, `rx-queues`, `tx-queues`, `ring-rx`, `ring-tx`, `firmware-version` |
+| `cpu` | `vendor`, `model-name`, `family`, `model`, `stepping`, `logical-cpus`, `physical-cores`, `threads-per-core`, `hybrid`, `scaling-driver`, `hwp-available`, `base-freq-mhz`, `max-freq-mhz`, `microcode`, `numa-nodes[]` (multi-node hosts), `cores[]` with per-core `role` (`performance`/`efficient`/`uniform`), `numa-node` (multi-node hosts), `smt-siblings[]` (when SMT siblings exist), `current-freq-mhz`, `core-throttle-count`, `package-throttle-count` |
+| `nics` | Per physical interface: `name`, `driver`, `pci-vendor`, `pci-device`, `numa-node` (multi-node hosts), `mac`, `link-speed-mbps`, `duplex`, `carrier`, `rx-queues`, `tx-queues`, `ring-rx`, `ring-tx`, `firmware-version` |
 | `dmi` | `system-vendor`, `system-product`, `board-*`, `bios-*`, `chassis-*` |
 | `memory` | `total-bytes`, `free-bytes`, `available-bytes`, `buffers-bytes`, `cached-bytes`, `swap-total-bytes`, `swap-free-bytes`, `hugepages-total`, `hugepages-free`, `hugepage-size-bytes`, `ecc-correctable-errors`, `ecc-uncorrectable-errors`, `ecc-present` |
 | `thermal` | `sensors[]` (hwmon: `name`, `device`, `temp-mc`, `alarm`; a reading of 0 is listed as 0), `throttle[]` (per-CPU `core-throttle-count`, `package-throttle-count`), `errors[]` (`path`, `error`: a hwmon channel whose value could not be read, so it has no entry in `sensors[]`) |

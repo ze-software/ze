@@ -12,7 +12,7 @@
 | Components | internal/component/host, internal/core/redact, internal/plugins/host-cmd, internal/plugins/host |
 | Real-path tests | test/parse/cli-host-all-show.ci, test/parse/cli-host-cpu-show.ci, test/parse/cli-host-nic-show.ci, test/parse/cli-host-dmi-show.ci, test/parse/cli-host-memory-show.ci, test/parse/cli-host-thermal-show.ci, test/parse/cli-host-storage-show.ci, test/parse/cli-host-kernel-show.ci, test/parse/cli-host-platform-show.ci, test/ui/cli-host-bogus-show.ci, test/plugin/system-kernel-show.ci |
 | Docs | docs/guide/command-reference.md, docs/guide/appliance.md, docs/guide/production-diagnostics.md |
-| Doc review | 2026-12-27: Added NUMA topology (`numa-nodes`, per-core/NIC `numa-node` on multi-node hosts) and SMT sibling lists (`smt-siblings` excluding self). Previously reviewed 2026-12-25. |
+| Doc review | 2026-12-27: Added NUMA topology (`numa-nodes`, per-core/NIC `numa-node` on multi-node hosts) and SMT sibling lists (`smt-siblings` excluding self), and updated `docs/guide/command-reference.md` and `docs/guide/appliance.md`. Previously reviewed 2026-12-25. |
 | Defect review | 2026-10-07: no open spec or journal row found naming host inventory |
 
 ## Description
