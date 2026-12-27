@@ -1,0 +1,638 @@
+# Test: Per-table isolation and VRF-pinned authorization on `inject-wire-route` and `route-metrics`.
+#
+# QUESTION: Over real TLS external-plugin RPC connections against a live multi-VRF `ze`
+# daemon with `default` (table 254), `red` (table 1001), and `blue` (table 1002), does Ze
+# (a) enforce mandatory `table-id` on both `inject-wire-route` and `route-metrics` (refusing
+# absent/0 and out-of-range table IDs), (b) isolate wire-route injection and Loc-RIB
+# next-hop metric resolution strictly per table (254 vs 1001 vs 1002), and (c) refuse
+# fail-closed when an external plugin pinned to `network-instance red` (table 1001) calls
+# `inject-wire-route` or `route-metrics` targeting table 254 or table 1002, naming `red`,
+# table 1001, and the requested table, surfacing `doctor-plugin-request-refused` in
+# `show doctor` while leaving both RIBs untouched?
+# WHY NOT A UNIT TEST: Only a live daemon exercises real TLS Stage 1-5 connect-back of
+# pinned and unpinned external plugins, real `opInjectWireRoute` and `opRouteMetrics`
+# dispatch, live per-table `locrib.Table(tableID)` resolution, live single-process
+# `bgp-rib` per-table `RIBManager` storage, and live `show doctor` / `show rib` readback.
+#
+# VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-5, AC-6, AC-51.
+# PREVENTS:  cross-VRF wire-route injection or next-hop metric probing from a VRF-pinned
+#            external endpoint, silent defaulting of absent `table-id` to table 254, or
+#            injected routes leaking between default, `red`, and `blue` RIBs.
+#
+# CONTROL:   The pinned `ext-red` endpoint succeeds when targeting its own table 1001 and
+#            is refused for tables 254, 1002, and 0; the unpinned `ext-shared` endpoint
+#            succeeds for both table 254 and table 1002 while being refused for out-of-range
+#            (999), unconfigured (1500), and absent (0) table IDs; `route-metrics` for the
+#            same next-hop IP `10.99.0.1` resolves with distinct costs in tables 254 and
+#            1001 and returns unresolved in table 1002.
+#
+# MUTATION:  Remove `enforcePinnedEndpointTableID` in `internal/component/plugin/server/dispatch_registry.go`:
+#            `ext-red` succeeds in injecting into table 254 and `ext-red.run` fails on
+#            `inject-cross-254-unexpected`.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-bgp-route-tables.ci
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0
+option=netns-link:name=eth1
+option=netns-link:name=eth2
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+# External plugin pinned to VRF `red` (table 1001).
+tmpfs=ext-red.run:mode=755:terminator=EOF_EXT_RED
+#!/usr/bin/env -S python3 -I
+import base64, json, os, select, socket, ssl, struct, sys
+
+DECL = {"protocol-version": 1, "sends": [{"message": "bgp:raw"}, {"message": "system-rib:route-metrics"}]}
+
+if os.environ.get("ZE_PLUGIN_MODE") == "declare":
+    print("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")), flush=True)
+    sys.exit(0)
+
+def log(msg):
+    print("EXTRED " + msg, file=sys.stderr, flush=True)
+
+def make_update(prefix_octets, prefix_len, nexthop_octets):
+    # Minimal valid RFC 4271 UPDATE body (no 19-byte header):
+    # withdrawn_len=0, attrs=[ORIGIN=IGP, AS_PATH=empty, NEXT_HOP], nlri.
+    attrs = (
+        bytes([0x40, 1, 1, 0]) +
+        bytes([0x40, 2, 0]) +
+        bytes([0x40, 3, 4]) + bytes(nexthop_octets)
+    )
+    nlri = bytes([prefix_len]) + bytes(prefix_octets)
+    body = struct.pack("!HH", 0, len(attrs)) + attrs + nlri
+    return base64.b64encode(body).decode("ascii")
+
+host = os.environ["ZE_PLUGIN_HUB_HOST"]
+ctx = ssl.create_default_context(cadata=os.environ["ZE_PLUGIN_CA_PEM"])
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+raw = socket.create_connection((host, int(os.environ["ZE_PLUGIN_HUB_PORT"])), timeout=30)
+conn = ctx.wrap_socket(raw, server_hostname=host)
+conn.settimeout(None)
+reader = conn.makefile("rb")
+
+def send(line):
+    conn.sendall(line.encode() + b"\n")
+
+def recv():
+    line = reader.readline()
+    return None if not line else line.decode().rstrip("\n")
+
+def split(line):
+    ident, _, rest = line.partition(" ")
+    verb, _, payload = rest.partition(" ")
+    return ident, verb, payload
+
+def answer(line):
+    ident, verb, _ = split(line)
+    if ":" not in verb:
+        return
+    send(ident + " ok")
+    if verb == "ze-plugin-callback:bye":
+        sys.exit(0)
+
+def await_request(method):
+    while True:
+        line = recv()
+        if line is None:
+            log("eof awaiting " + method)
+            sys.exit(1)
+        answer(line)
+        if split(line)[1] == method:
+            return
+
+def call(n, method, params):
+    send("#%d %s %s" % (n, method, json.dumps(params, separators=(",", ":"))))
+    while True:
+        line = recv()
+        if line is None:
+            log("eof awaiting #%d %s" % (n, method))
+            sys.exit(1)
+        ident, verb, payload = split(line)
+        if ident == "#%d" % n and verb in ("ok", "error"):
+            return verb, payload
+        answer(line)
+
+name = os.environ["ZE_PLUGIN_NAME"]
+for step, method, params in [
+    (0, "auth", {"token": os.environ["ZE_PLUGIN_HUB_TOKEN"], "name": name}),
+    (1, "ze-plugin-engine:declare-registration", DECL),
+]:
+    v, p = call(step, method, params)
+    if v != "ok":
+        log("handshake-%d-failed %s" % (step, p))
+        sys.exit(1)
+
+await_request("ze-plugin-callback:configure")
+v, p = call(2, "ze-plugin-engine:declare-capabilities", {"capabilities": []})
+if v != "ok":
+    log("stage3-failed " + p)
+    sys.exit(1)
+await_request("ze-plugin-callback:share-registry")
+v, p = call(3, "ze-plugin-engine:ready", {"encoding": "json"})
+if v != "ok":
+    log("stage5-failed " + p)
+    sys.exit(1)
+
+# Wait for the test harness to confirm static routes are installed in locrib.
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind("ext-red.go.sock")
+srv.listen(1)
+with open("ext-red.ready.tmp", "w") as fh:
+    fh.write("ready\n")
+os.replace("ext-red.ready.tmp", "ext-red.ready")
+while True:
+    rlist, _, _ = select.select([conn, srv], [], [])
+    if srv in rlist:
+        c, _ = srv.accept()
+        c.close()
+        srv.close()
+        break
+    if conn in rlist:
+        line = recv()
+        if line is None:
+            log("eof awaiting trigger")
+            sys.exit(1)
+        answer(line)
+
+red_update = make_update([198, 51, 100], 24, [192, 0, 2, 10])
+escape_update = make_update([198, 51, 200], 24, [192, 0, 2, 99])
+
+# 1. Valid inject-wire-route into own table 1001: accepted.
+v, p = call(4, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 1001,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.10",
+    "update-body": red_update,
+})
+if v != "ok":
+    log("inject-1001-failed " + p)
+    sys.exit(1)
+log("inject-1001=ok")
+
+# 2. AC-51: cross-VRF inject-wire-route targeting table 254 must be refused naming red, 1001, and 254.
+v, p = call(5, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 254,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.99",
+    "update-body": escape_update,
+})
+if v != "error" or "red" not in p or "1001" not in p or "254" not in p:
+    log("inject-cross-254-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("inject-cross-254=refused")
+
+# 3. AC-51: cross-VRF inject-wire-route targeting blue's table 1002 must be refused naming red, 1001, and 1002.
+v, p = call(6, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 1002,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.99",
+    "update-body": escape_update,
+})
+if v != "error" or "red" not in p or "1001" not in p or "1002" not in p:
+    log("inject-cross-1002-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("inject-cross-1002=refused")
+
+# 4. AC-5: absent/zero table-id must be refused naming table-id.
+v, p = call(7, "ze-plugin-engine:inject-wire-route", {
+    "protocol": "bmp",
+    "peer-key": "192.0.2.10",
+    "update-body": red_update,
+})
+if v != "error" or "table-id" not in p:
+    log("inject-missing-table-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("inject-missing-table=refused")
+
+# 5. AC-6: route-metrics on own table 1001 resolves 10.99.0.1 using red's static route (metric 50).
+v, p = call(8, "ze-plugin-engine:route-metrics", {
+    "table-id": 1001,
+    "addresses": ["10.99.0.1"],
+})
+if v != "ok":
+    log("metrics-1001-failed " + p)
+    sys.exit(1)
+res = json.loads(p)
+d = res["distances"][0]
+if not d.get("resolved") or d.get("cost") != 50:
+    log("metrics-1001-unexpected " + p)
+    sys.exit(1)
+log("metrics-1001=ok-cost-50")
+
+# 6. AC-51: route-metrics targeting table 254 from red-pinned endpoint is refused.
+v, p = call(9, "ze-plugin-engine:route-metrics", {
+    "table-id": 254,
+    "addresses": ["10.99.0.1"],
+})
+if v != "error" or "red" not in p or "1001" not in p or "254" not in p:
+    log("metrics-cross-254-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("metrics-cross-254=refused")
+
+with open("ext-red.done.tmp", "w") as fh:
+    fh.write("ok\n")
+os.replace("ext-red.done.tmp", "ext-red.done")
+
+while True:
+    line = recv()
+    if line is None:
+        sys.exit(0)
+    answer(line)
+EOF_EXT_RED
+
+# Unpinned external plugin proving per-table isolation across tables 254, 1001, and 1002
+# plus invalid/unconfigured table refusals.
+tmpfs=ext-shared.run:mode=755:terminator=EOF_EXT_SHARED
+#!/usr/bin/env -S python3 -I
+import base64, json, os, select, socket, ssl, struct, sys
+
+DECL = {"protocol-version": 1, "sends": [{"message": "bgp:raw"}, {"message": "system-rib:route-metrics"}]}
+
+if os.environ.get("ZE_PLUGIN_MODE") == "declare":
+    print("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")), flush=True)
+    sys.exit(0)
+
+def log(msg):
+    print("EXTSHARED " + msg, file=sys.stderr, flush=True)
+
+def make_update(prefix_octets, prefix_len, nexthop_octets):
+    attrs = (
+        bytes([0x40, 1, 1, 0]) +
+        bytes([0x40, 2, 0]) +
+        bytes([0x40, 3, 4]) + bytes(nexthop_octets)
+    )
+    nlri = bytes([prefix_len]) + bytes(prefix_octets)
+    body = struct.pack("!HH", 0, len(attrs)) + attrs + nlri
+    return base64.b64encode(body).decode("ascii")
+
+host = os.environ["ZE_PLUGIN_HUB_HOST"]
+ctx = ssl.create_default_context(cadata=os.environ["ZE_PLUGIN_CA_PEM"])
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+raw = socket.create_connection((host, int(os.environ["ZE_PLUGIN_HUB_PORT"])), timeout=30)
+conn = ctx.wrap_socket(raw, server_hostname=host)
+conn.settimeout(None)
+reader = conn.makefile("rb")
+
+def send(line):
+    conn.sendall(line.encode() + b"\n")
+
+def recv():
+    line = reader.readline()
+    return None if not line else line.decode().rstrip("\n")
+
+def split(line):
+    ident, _, rest = line.partition(" ")
+    verb, _, payload = rest.partition(" ")
+    return ident, verb, payload
+
+def answer(line):
+    ident, verb, _ = split(line)
+    if ":" not in verb:
+        return
+    send(ident + " ok")
+    if verb == "ze-plugin-callback:bye":
+        sys.exit(0)
+
+def await_request(method):
+    while True:
+        line = recv()
+        if line is None:
+            log("eof awaiting " + method)
+            sys.exit(1)
+        answer(line)
+        if split(line)[1] == method:
+            return
+
+def call(n, method, params):
+    send("#%d %s %s" % (n, method, json.dumps(params, separators=(",", ":"))))
+    while True:
+        line = recv()
+        if line is None:
+            log("eof awaiting #%d %s" % (n, method))
+            sys.exit(1)
+        ident, verb, payload = split(line)
+        if ident == "#%d" % n and verb in ("ok", "error"):
+            return verb, payload
+        answer(line)
+
+name = os.environ["ZE_PLUGIN_NAME"]
+for step, method, params in [
+    (0, "auth", {"token": os.environ["ZE_PLUGIN_HUB_TOKEN"], "name": name}),
+    (1, "ze-plugin-engine:declare-registration", DECL),
+]:
+    v, p = call(step, method, params)
+    if v != "ok":
+        log("handshake-%d-failed %s" % (step, p))
+        sys.exit(1)
+
+await_request("ze-plugin-callback:configure")
+v, p = call(2, "ze-plugin-engine:declare-capabilities", {"capabilities": []})
+if v != "ok":
+    log("stage3-failed " + p)
+    sys.exit(1)
+await_request("ze-plugin-callback:share-registry")
+v, p = call(3, "ze-plugin-engine:ready", {"encoding": "json"})
+if v != "ok":
+    log("stage5-failed " + p)
+    sys.exit(1)
+
+# Wait for the test harness to confirm static routes are installed in locrib.
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind("ext-shared.go.sock")
+srv.listen(1)
+with open("ext-shared.ready.tmp", "w") as fh:
+    fh.write("ready\n")
+os.replace("ext-shared.ready.tmp", "ext-shared.ready")
+while True:
+    rlist, _, _ = select.select([conn, srv], [], [])
+    if srv in rlist:
+        c, _ = srv.accept()
+        c.close()
+        srv.close()
+        break
+    if conn in rlist:
+        line = recv()
+        if line is None:
+            log("eof awaiting trigger")
+            sys.exit(1)
+        answer(line)
+
+def_update = make_update([203, 0, 113], 24, [192, 0, 2, 20])
+blue_update = make_update([198, 51, 102], 24, [192, 0, 2, 30])
+
+# 1. Inject into table 254 (default) and table 1002 (blue).
+v, p = call(4, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 254,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.20",
+    "update-body": def_update,
+})
+if v != "ok":
+    log("inject-254-failed " + p)
+    sys.exit(1)
+log("inject-254=ok")
+
+v, p = call(5, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 1002,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.30",
+    "update-body": blue_update,
+})
+if v != "ok":
+    log("inject-1002-failed " + p)
+    sys.exit(1)
+log("inject-1002=ok")
+
+# 2. Out-of-range table-id (999) and unconfigured table-id (1500) must be refused.
+v, p = call(6, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 999,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.20",
+    "update-body": def_update,
+})
+if v != "error" or "999" not in p:
+    log("inject-999-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("inject-999=refused")
+
+v, p = call(7, "ze-plugin-engine:inject-wire-route", {
+    "table-id": 1500,
+    "protocol": "bmp",
+    "peer-key": "192.0.2.20",
+    "update-body": def_update,
+})
+if v != "error" or "1500" not in p:
+    log("inject-1500-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("inject-1500=refused")
+
+# 3. AC-6: route-metrics for 10.99.0.1 returns cost 10 in table 254, cost 50 in table 1001,
+#    and unresolved in table 1002.
+for tid, want_resolved, want_cost in [(254, True, 10), (1001, True, 50), (1002, False, 0)]:
+    v, p = call(10 + tid, "ze-plugin-engine:route-metrics", {
+        "table-id": tid,
+        "addresses": ["10.99.0.1"],
+    })
+    if v != "ok":
+        log("metrics-%d-failed %s" % (tid, p))
+        sys.exit(1)
+    d = json.loads(p)["distances"][0]
+    if bool(d.get("resolved")) != want_resolved or int(d.get("cost", 0)) != want_cost:
+        log("metrics-%d-unexpected %s" % (tid, p))
+        sys.exit(1)
+log("metrics-isolation=ok")
+
+# 4. Absent table-id (0) on route-metrics must be refused naming table-id.
+v, p = call(2000, "ze-plugin-engine:route-metrics", {
+    "addresses": ["10.99.0.1"],
+})
+if v != "error" or "table-id" not in p:
+    log("metrics-missing-table-unexpected verb=%s payload=%s" % (v, p))
+    sys.exit(1)
+log("metrics-missing-table=refused")
+
+with open("ext-shared.done.tmp", "w") as fh:
+    fh.write("ok\n")
+os.replace("ext-shared.done.tmp", "ext-shared.done")
+
+while True:
+    line = recv()
+    if line is None:
+        sys.exit(0)
+    answer(line)
+EOF_EXT_SHARED
+
+tmpfs=release.py:mode=755:terminator=EOF_RELEASE
+#!/usr/bin/env -S python3 -I
+import socket
+for p in ("ext-red.go.sock", "ext-shared.go.sock"):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(p)
+    s.close()
+EOF_RELEASE
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+	bmp {
+		enabled true;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+static {
+	table default {
+		route 10.99.0.0/24 {
+			metric 10;
+			next { interface eth0 { } }
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint ext-red {
+		network-instance red;
+		external {
+			run ./ext-red.run;
+		}
+		encoding json;
+	}
+	endpoint ext-shared {
+		external {
+			run ./ext-shared.run;
+		}
+		encoding json;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 127.0.0.1; port $PORT; accept true; }
+			remote { ip 127.0.0.2; connect false; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		static {
+			route 10.99.0.0/24 {
+				metric 50;
+				next { interface eth1 { } }
+			}
+		}
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 192.0.2.1; port $PORT; accept true; }
+					remote { ip 192.0.2.2; connect false; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 1000; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65200; } }
+			peer blue-peer {
+				connection {
+					local { ip 192.0.2.1; port $PORT; accept true; }
+					remote { ip 192.0.2.2; connect false; }
+				}
+				session {
+					asn { remote 65020; }
+					family { ipv4/unicast { prefix { maximum 1000; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=daemon:exec=ze start running.conf:ready=Ze running.
+expect=stderr:contains=EXTRED inject-1001=ok
+expect=stderr:contains=EXTRED inject-cross-254=refused
+expect=stderr:contains=EXTRED inject-cross-1002=refused
+expect=stderr:contains=EXTRED inject-missing-table=refused
+expect=stderr:contains=EXTRED metrics-1001=ok-cost-50
+expect=stderr:contains=EXTRED metrics-cross-254=refused
+expect=stderr:contains=EXTSHARED inject-254=ok
+expect=stderr:contains=EXTSHARED inject-1002=ok
+expect=stderr:contains=EXTSHARED inject-999=refused
+expect=stderr:contains=EXTSHARED inject-1500=refused
+expect=stderr:contains=EXTSHARED metrics-isolation=ok
+expect=stderr:contains=EXTSHARED metrics-missing-table=refused
+reject=stderr:contains=Traceback
+reject=stderr:pattern=panic
+
+# Wait for static routes in both default (table 254) and red (table 1001) to install
+# into Loc-RIB before releasing the external plugins to run route-metrics probes.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer-all "show rib static | json compact" 10.99.0.0/24:exit=0
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show network instance red rib static | json compact" 10.99.0.0/24:exit=0
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file ext-red.ready:exit=0
+expect=stdout:contains=OK: marker file ext-red.ready appeared
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file ext-shared.ready:exit=0
+expect=stdout:contains=OK: marker file ext-shared.ready appeared
+cmd=foreground:seq=6:exec=./release.py:exit=0
+
+# Wait for both external plugins to finish all RPC probes.
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file ext-red.done:exit=0
+expect=stdout:contains=OK: marker file ext-red.done appeared
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file ext-shared.done:exit=0
+expect=stdout:contains=OK: marker file ext-shared.done appeared
+
+# Verify strict per-table RIB isolation across default (254), red (1001), and blue (1002):
+# none of the refused escape prefixes (198.51.200.0/24) entered any table.
+cmd=foreground:seq=9:exec=le test fixture runner/run-to-file stdout rib-red.json run ze cli -c "show network instance red rib bmp | json compact":exit=0
+expect=file:path=rib-red.json:contains=198.51.100.0/24
+expect=file:path=rib-red.json:not-contains=203.0.113.0/24
+expect=file:path=rib-red.json:not-contains=198.51.102.0/24
+expect=file:path=rib-red.json:not-contains=198.51.200.0/24
+
+cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout rib-blue.json run ze cli -c "show network instance blue rib bmp | json compact":exit=0
+expect=file:path=rib-blue.json:contains=198.51.102.0/24
+expect=file:path=rib-blue.json:not-contains=198.51.100.0/24
+expect=file:path=rib-blue.json:not-contains=203.0.113.0/24
+expect=file:path=rib-blue.json:not-contains=198.51.200.0/24
+
+cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout rib-def.json run ze cli -c "show rib bmp | json compact":exit=0
+expect=file:path=rib-def.json:contains=203.0.113.0/24
+expect=file:path=rib-def.json:not-contains=198.51.100.0/24
+expect=file:path=rib-def.json:not-contains=198.51.102.0/24
+expect=file:path=rib-def.json:not-contains=198.51.200.0/24
+
+# AC-51: cross-VRF table refusal surfaced in show doctor.
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-plugin-request-refused ext-red "table 1001" "table-id 254":exit=0
+
+cmd=stop:seq=13:name=daemon:signal=term

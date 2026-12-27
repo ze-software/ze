@@ -1,0 +1,492 @@
+# Test: Multi-VRF single-process BGP engine, overlapping customer VRFs, CLI verbs,
+#       GTSM, CoPP, redistribution (`import static` + `import connected`), GR, and vrffollow.
+#
+# QUESTION: When Ze runs BGP in named network instances (`red` table 1001 and `blue`
+# table 1002) alongside the `default` instance — all three peering with the exact same
+# neighbor IP (`192.0.2.2`), local IP (`192.0.2.1`), and overlapping prefix (`10.0.0.0/8`) —
+# does the single multi-VRF `bgp` and `bgp-rib` process stack isolate sessions, kernel
+# routing tables (1001, 1002, main), CLI `network instance <name>` verbs (`show`,
+# `request`, `clear`, `create`, `delete`), per-VRF GTSM (`ze_gtsm` + `RTAX_HOPLIMIT`
+# host route in table 1001 only), per-VRF CoPP (`ze_copp`), per-VRF `import static` and
+# auto-loaded `import connected` redistribution, `network_instance` Prometheus metrics,
+# VRF-only startup (`show doctor` with no top-level `bgp`), default-only refusals (`bmp`,
+# `l2vpn/evpn`, `as-notation`, missing `router-id`), and `vrffollow` recovery after
+# external deletion and recreation of VRF device `red` without disturbing `blue` or
+# `default`?
+# WHY NOT A UNIT TEST: Linux VRF device creation and enslavement (`ip link add red type
+# vrf table 1001`), overlapping IPv4 subnets across three isolated peer namespaces,
+# `SO_BINDTODEVICE` TCP sockets, kernel `ze_gtsm` and `ze_copp` nftables programming,
+# per-table `RTAX_HOPLIMIT` (`proto 249`) and `fib-kernel` (`proto 250`) route tables,
+# live CLI dispatch, Prometheus `/metrics` scraping, and `vrffollow` recovery across
+# external VRF device deletion/recreation require a real Linux kernel and daemon.
+#
+# VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-1, AC-2, AC-10, AC-11, AC-19, AC-20, AC-21,
+#            AC-22, AC-26, AC-27, AC-30, AC-34, AC-37, AC-39, AC-41, AC-44, AC-50,
+#            and Parent P-5 (`network_instance` Prometheus labels).
+# PREVENTS:  cross-VRF session or route leakage on overlapping IPs/prefixes, duplicate
+#            per-VRF BGP plugin processes, default-only BGP features slipping into named
+#            VRFs, GTSM host routes or nftables terms leaking outside table 1001, CoPP
+#            missing VRF neighbor terms, `import connected` failing to auto-load
+#            `connected`, or VRF deletion disturbing unrelated instances.
+#
+# CONTROL:   Offline `ze config validate` refuses `bmp`, `l2vpn/evpn`, `as-notation`,
+#            and missing `router-id` inside `red { bgp }` naming the full
+#            `network instance red bgp ...` path; GTSM is enabled on `red` alone so
+#            table 1002 and `main` hold no `proto 249` host route for `192.0.2.2` and
+#            `ze_gtsm` holds no `iifname "blue"` rule; `default` preserves
+#            `connections-dropped: 0` across `red`'s teardown and VRF recreation.
+#
+# MUTATION:  Bind named-instance BGP route installation in `internal/component/bgp/plugins/rib`
+#            to `locrib.Default()` instead of `locrib.Table(tableID)`: kernel tables 1001
+#            and 1002 never receive `10.0.0.0/8` via `eth1`/`eth2`, failing seq 24-25.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-basic.ci
+#
+# Topology in one netns + three isolated customer peer namespaces:
+#   - `eth0` (`default`, table 254, 192.0.2.1/24) <-> `host0` (netns `zedef$PORT`, 192.0.2.2/24, AS 65001)
+#   - `eth1` (`red`, table 1001, 192.0.2.1/24)    <-> `host1` (netns `zered$PORT`, 192.0.2.2/24, AS 65010, TTL 255)
+#   - `eth2` (`blue`, table 1002, 192.0.2.1/24)   <-> `host2` (netns `zeblue$PORT`, 192.0.2.2/24, AS 65020)
+#   - `dum0` (`red`, table 1001, 198.51.100.1/24) — connected prefix redistributed via `import connected`
+#
+# daemon=root: `ip netns add`, VRF link creation/deletion, and nftables require root.
+
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=netns-link:name=dum0
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# AC-20: default-only key `bmp` inside `network instance red bgp` is refused with exact delete fix.
+tmpfs=refused-bmp.conf:refused=config-parse:terminator=EOF_REFUSED_BMP
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 192.0.2.1;
+			bmp {
+				station test {
+					address 192.0.2.99;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_BMP
+
+# AC-20 / AC-46: router-global `as-notation` inside `network instance red bgp` is refused.
+tmpfs=refused-as-notation.conf:refused=config-parse:terminator=EOF_REFUSED_AS_NOTATION
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 192.0.2.1;
+			as-notation asdot;
+		}
+	}
+}
+EOF_REFUSED_AS_NOTATION
+
+# AC-20: non-unicast family `l2vpn/evpn` inside `network instance red bgp` is refused.
+tmpfs=refused-evpn.conf:refused=config-validator-unavailable:terminator=EOF_REFUSED_EVPN
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer customer-a {
+				connection {
+					local { ip 192.0.2.1; }
+					remote { ip 192.0.2.2; }
+				}
+				session {
+					asn { remote 65010; }
+					family { l2vpn/evpn { } }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_REFUSED_EVPN
+
+# AC-20: named instance `bgp` block without `router-id` is refused.
+tmpfs=refused-missing-rid.conf:refused=config-validator-unavailable:terminator=EOF_REFUSED_RID
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			session { asn { local 65100; } }
+			peer customer-a {
+				connection {
+					local { ip 192.0.2.1; }
+					remote { ip 192.0.2.2; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_REFUSED_RID
+
+# AC-50: VRF-only BGP config (NO top-level `bgp` block) validates and runs doctor cleanly.
+tmpfs=vrf-only.conf:terminator=EOF_VRF_ONLY
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer customer-a {
+				connection {
+					local { ip 192.0.2.1; port $PORT; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 1000; } } }
+					capability { graceful-restart { short-lived { restart-time 120; } } }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_VRF_ONLY
+
+# Main multi-VRF config: default, red (table 1001, GTSM, import static + import connected, GR 120),
+# and blue (table 1002, no GTSM, GR 60), plus CoPP and Prometheus telemetry.
+tmpfs=ze-bgp.conf:terminator=EOF_MAIN
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server primary {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+control-plane-protection {
+	bgp {
+		rate 200/second;
+		protected-port $PORT;
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet dum0 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+static {
+	table default {
+		route 203.0.113.0/24 { blackhole { } }
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; port $PORT; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 1000; } } }
+			capability { graceful-restart { short-lived { restart-time 90; } } }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+redistribute {
+	destination bgp {
+		import static { }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 dum0 ];
+		static {
+			route 198.51.101.0/24 { blackhole { } }
+		}
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer customer-a {
+				connection {
+					local { ip 192.0.2.1; port $PORT; }
+					remote { ip 192.0.2.2; port $PORT; }
+					ttl { max 1; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 1000; } } }
+					capability { graceful-restart { short-lived { restart-time 120; } } }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+		redistribute {
+			destination bgp {
+				import static { }
+				import connected { }
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65200; } }
+			peer customer-b {
+				connection {
+					local { ip 192.0.2.1; port $PORT; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65020; }
+					family { ipv4/unicast { prefix { maximum 1000; } } }
+					capability { graceful-restart { short-lived { restart-time 60; } } }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_MAIN
+
+# AC-20: offline validation refuses default-only features and missing router-id in `red`,
+# and accepts both the multi-VRF and VRF-only configs.
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout refused-bmp.err run ze config validate refused-bmp.conf:exit=1
+expect=file:path=refused-bmp.err:contains=network instance red bgp bmp: bmp runs in the default instance only
+expect=file:path=refused-bmp.err:contains=delete network instance red bgp bmp
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file stdout refused-asdot.err run ze config validate refused-as-notation.conf:exit=1
+expect=file:path=refused-asdot.err:contains=network instance red bgp as-notation: as-notation runs in the default instance only
+expect=file:path=refused-asdot.err:contains=delete network instance red bgp as-notation
+cmd=foreground:seq=3:exec=le test fixture runner/run-to-file stdout refused-evpn.err run ze config validate refused-evpn.conf:exit=1
+expect=file:path=refused-evpn.err:contains=network instance red bgp peer customer-a session family l2vpn/evpn: l2vpn/evpn runs in the default instance only
+expect=file:path=refused-evpn.err:contains=delete network instance red bgp peer customer-a session family l2vpn/evpn
+cmd=foreground:seq=4:exec=le test fixture runner/run-to-file stdout refused-rid.err run ze config validate refused-missing-rid.conf:exit=1
+expect=file:path=refused-rid.err:contains=network instance red bgp router-id: missing, and every peer needs one
+cmd=foreground:seq=5:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=6:exec=ze config validate vrf-only.conf:exit=0
+expect=stdout:contains=configuration valid
+
+# Provision three isolated peer namespaces, all sharing 192.0.2.2/24.
+cmd=foreground:seq=7:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=8:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=9:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=10:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=11:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=12:exec=ip link set dev host2 netns zeblue$PORT:exit=0
+cmd=foreground:seq=13:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=14:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=15:exec=ip -n zeblue$PORT address add 192.0.2.2/24 dev host2:exit=0
+cmd=foreground:seq=16:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=17:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=18:exec=ip -n zeblue$PORT link set dev host2 up:exit=0
+
+# Start three BGP peers in their own namespaces, all advertising the same 10.0.0.0/8.
+# zered$PORT sets --ttl 255 to satisfy red's RFC 5082 GTSM floor.
+cmd=background:seq=19:name=peer-def:ready=listening on 192.0.2.2:exec=ip netns exec zedef$PORT le test peer --mode inject --bind 192.0.2.2 --port $PORT --asn 65001 --inject-prefix 10.0.0.0/8 --inject-count 1 --inject-nexthop 192.0.2.2 --inject-asn 65001
+cmd=background:seq=20:name=peer-red:ready=listening on 192.0.2.2:exec=ip netns exec zered$PORT le test peer --mode inject --bind 192.0.2.2 --port $PORT --ttl 255 --asn 65010 --inject-prefix 10.0.0.0/8 --inject-count 1 --inject-nexthop 192.0.2.2 --inject-asn 65010
+cmd=background:seq=21:name=peer-blue:ready=listening on 192.0.2.2:exec=ip netns exec zeblue$PORT le test peer --mode inject --bind 192.0.2.2 --port $PORT --asn 65020 --inject-prefix 10.0.0.0/8 --inject-count 1 --inject-nexthop 192.0.2.2 --inject-asn 65020
+
+cmd=foreground:seq=22:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=23:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# AC-11 & AC-44: single-process BGP stack (`bgp`, `bgp-rib`) and auto-loaded `connected`
+# via `import connected` with no `connected` block.
+cmd=foreground:seq=24:exec=le test fixture runner/run-to-file stdout subsystems.json run ze cli -c "show system subsystem list | json compact":exit=0
+expect=file:path=subsystems.json:contains="name":"bgp"
+expect=file:path=subsystems.json:contains="name":"bgp-rib"
+expect=file:path=subsystems.json:contains="name":"connected"
+expect=file:path=subsystems.json:not-contains=red/bgp
+expect=file:path=subsystems.json:not-contains=blue/bgp
+expect=file:path=subsystems.json:not-contains=bgp@red
+
+# AC-1: all three overlapping sessions establish in their own instances.
+cmd=foreground:seq=25:exec=le test fixture daemon/await-answer-all "show bgp peer | json compact" '"name":"def-peer"' '"state":"established"':exit=0
+cmd=foreground:seq=26:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"customer-a"' '"state":"established"':exit=0
+cmd=foreground:seq=27:exec=le test fixture daemon/await-answer-all "show network instance blue bgp peer | json compact" '"name":"customer-b"' '"state":"established"':exit=0
+
+# AC-1: overlapping prefix 10.0.0.0/8 installs strictly in each instance's kernel table
+# and answers each instance's RIB query separately.
+cmd=foreground:seq=28:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | best | json compact" '"prefix":"10.0.0.0/8"' '"table":"red"':exit=0
+cmd=foreground:seq=29:exec=le test fixture daemon/await-answer-all "show network instance blue rib bgp | best | json compact" '"prefix":"10.0.0.0/8"' '"table":"blue"':exit=0
+cmd=foreground:seq=30:exec=le test fixture daemon/await-answer-all "show rib bgp | limit table default | best | json compact" '"prefix":"10.0.0.0/8"' '"table":"default"':exit=0
+
+cmd=foreground:seq=31:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.0\.0\.0/8 via 192\.0\.2\.2 dev eth1 proto 250\b
+cmd=foreground:seq=32:exec=ip -4 route show table 1002:exit=0
+expect=stdout:pattern=(?m)^10\.0\.0\.0/8 via 192\.0\.2\.2 dev eth2 proto 250\b
+cmd=foreground:seq=33:exec=ip -4 route show table main:exit=0
+expect=stdout:pattern=(?m)^10\.0\.0\.0/8 via 192\.0\.2\.2 dev eth0 proto 250\b
+
+# AC-21, AC-41, AC-44: red redistributes both its static (198.51.101.0/24) and connected
+# (198.51.100.0/24 from dum0) prefixes into red's BGP without leaking default's 203.0.113.0/24.
+cmd=foreground:seq=34:exec=le test fixture daemon/await-answer-all "show network instance red rib bgp | advertised | json compact" "198.51.101.0/24" "198.51.100.0/24":exit=0
+cmd=foreground:seq=35:exec=le test fixture runner/run-to-file stdout red-adv.json run ze cli -c "show network instance red rib bgp | advertised | json compact":exit=0
+expect=file:path=red-adv.json:contains=198.51.101.0/24
+expect=file:path=red-adv.json:contains=198.51.100.0/24
+expect=file:path=red-adv.json:not-contains=203.0.113.0/24
+
+# AC-26: GTSM nftables rules and RTAX_HOPLIMIT host route apply to `red` (table 1001) alone.
+cmd=foreground:seq=36:exec=le test fixture runner/run-to-file stdout ze-gtsm.nft run nft list table inet ze_gtsm:exit=0
+expect=file:path=ze-gtsm.nft:contains=iifname "red"
+expect=file:path=ze-gtsm.nft:contains=192.0.2.2
+expect=file:path=ze-gtsm.nft:contains=ttl < 255
+expect=file:path=ze-gtsm.nft:not-contains=iifname "blue"
+cmd=foreground:seq=37:exec=ip -4 route show table 1001 proto 249:exit=0
+expect=stdout:contains=192.0.2.2
+expect=stdout:contains=hoplimit 255
+cmd=foreground:seq=38:exec=le test fixture runner/run-to-file stdout gtsm-1002.out run ip -4 route show table 1002 proto 249:exit=0
+expect=file:path=gtsm-1002.out:not-contains=192.0.2.2
+cmd=foreground:seq=39:exec=le test fixture runner/run-to-file stdout gtsm-main.out run ip -4 route show table main proto 249:exit=0
+expect=file:path=gtsm-main.out:not-contains=192.0.2.2
+
+# AC-37: CoPP `ze_copp` includes per-VRF neighbor terms for `red` and `blue`.
+cmd=foreground:seq=40:exec=le test fixture runner/run-to-file stdout ze-copp.nft run nft list table inet ze_copp:exit=0
+expect=file:path=ze-copp.nft:contains=iifname "red"
+expect=file:path=ze-copp.nft:contains=iifname "blue"
+expect=file:path=ze-copp.nft:contains=192.0.2.2
+
+# Parent P-5: Prometheus /metrics carries `network_instance` on all three instances.
+cmd=foreground:seq=41:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_fsm_state{network_instance="red",peer="192.0.2.2:$PORT"} 6':exit=0
+cmd=foreground:seq=42:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_fsm_state{network_instance="blue",peer="192.0.2.2:$PORT"} 6':exit=0
+cmd=foreground:seq=43:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_fsm_state{network_instance="default",peer="192.0.2.2:$PORT"} 6':exit=0
+
+# AC-2 & AC-39: instance-scoped teardown, clear, create, and delete act strictly on `red`,
+# leaving `default` and `blue` undisturbed (`connections-dropped: 0`).
+cmd=foreground:seq=44:exec=ze cli -c "request network instance red peer 192.0.2.2 teardown 4 | json compact":exit=0
+cmd=foreground:seq=45:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name customer-a | json compact" '"state":"established"' '"connections-established":2':exit=0
+cmd=foreground:seq=46:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+cmd=foreground:seq=47:exec=ze cli -c "show network instance blue bgp peer | limit name customer-b | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+cmd=foreground:seq=48:exec=ze cli -c "clear network instance red bgp rib out 192.0.2.2 | json compact":exit=0
+cmd=foreground:seq=49:exec=ze cli -c "create network instance red bgp peer 192.0.2.9 asn 65099 local-address 192.0.2.1 accept false":exit=0
+cmd=foreground:seq=50:exec=le test fixture runner/run-to-file stdout red-peers-dyn.json run ze cli -c "show network instance red bgp peer | json compact":exit=0
+expect=file:path=red-peers-dyn.json:contains=192.0.2.9
+cmd=foreground:seq=51:exec=le test fixture runner/run-to-file stdout def-peers-dyn.json run ze cli -c "show bgp peer | json compact":exit=0
+expect=file:path=def-peers-dyn.json:not-contains=192.0.2.9
+cmd=foreground:seq=52:exec=ze cli -c "delete network instance red bgp peer 192.0.2.9":exit=0
+
+# AC-10 & AC-30: external deletion of VRF device `red` is reported by `show doctor`,
+# leaves `default` and `blue` established, and manual recreation (NO commit) restores
+# `red`'s BGP session and table 1001 route via `vrffollow`.
+cmd=foreground:seq=55:exec=ip link del dev red:exit=0
+cmd=foreground:seq=56:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-device "network instance red: its VRF device is missing":exit=0
+cmd=foreground:seq=57:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+cmd=foreground:seq=58:exec=ze cli -c "show network instance blue bgp peer | limit name customer-b | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+
+cmd=foreground:seq=59:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=60:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=61:exec=ip link set dev eth1 master red:exit=0
+cmd=foreground:seq=62:exec=ip link set dev dum0 master red:exit=0
+cmd=foreground:seq=63:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name customer-a | json compact" '"state":"established"' '"connections-established":3':exit=0
+cmd=foreground:seq=64:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^10\.0\.0\.0/8 via 192\.0\.2\.2 dev eth1 proto 250\b
+
+cmd=stop:seq=68:name=daemon:signal=term
+
+# AC-50: VRF-only router (no top-level `bgp` block) starts, establishes `red`'s peer,
+# and runs `show doctor` cleanly.
+cmd=background:seq=70:exec=ze start vrf-only.conf:name=vrfonly:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=71:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | json compact" '"name":"customer-a"' '"state":"established"':exit=0
+cmd=foreground:seq=72:exec=ze cli -c "show doctor | json compact":exit=0
+cmd=stop:seq=75:name=vrfonly:signal=term
+
+cmd=stop:seq=76:name=peer-def
+cmd=stop:seq=77:name=peer-red
+cmd=stop:seq=78:name=peer-blue
+cmd=foreground:seq=79:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=80:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=81:exec=ip netns delete zeblue$PORT:exit=0

@@ -1,0 +1,204 @@
+# Test: Runtime local-address deletion and restoration on a VRF interface (dormant peer).
+#
+# QUESTION: When `default` (`eth0`), `red` (`eth1`, table 1001), and `blue` (`eth2`,
+# table 1002) each have an Established BGP peer bound to the exact same local IP
+# `192.0.2.1`, and `ip addr del 192.0.2.1/24 dev eth1` removes `192.0.2.1` outside Ze
+# (with no commit), does the shared reactor address watch transition ONLY `red-peer` to
+# dormant (`state: idle`, `peer-state: idle-hold`, `state-reason: address-wait`,
+# `ze_peer_address_wait{network_instance="red",...} 1`) while leaving `def-peer` and
+# `blue-peer` Established with zero drops, and does `ip addr add 192.0.2.1/24 dev eth1`
+# wake and re-establish `red-peer` automatically without a commit?
+# WHY NOT A UNIT TEST: Only a real Linux kernel delivers netlink `RTM_DELADDR` /
+# `RTM_NEWADDR` notifications scoped to an enslaved VRF member interface, probes local
+# address presence with `SO_BINDTODEVICE` on VRF `red`, and proves overlapping `192.0.2.1`
+# on `default` and `blue` neither hides `red`'s loss nor drops when `red` loses it.
+#
+# VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-32 (runtime address loss and recovery inside
+#            a named network instance without disturbing other instances).
+# PREVENTS:  the reactor reading default-instance addresses when judging a VRF peer
+#            (which would see `192.0.2.1` on `eth0` and never mark `red-peer` dormant),
+#            or a VRF address loss disturbing `default` or `blue` peers sharing that IP.
+#
+# CONTROL:   `def-peer` (`default`, `eth0`) and `blue-peer` (`blue`, `eth2`) hold the
+#            exact same local IP `192.0.2.1` and stay Established with
+#            `connections-dropped: 0` and `ze_peer_address_wait ... 0` throughout.
+#
+# MUTATION:  Query `default` instead of `p.NetworkInstance()` in
+#            `internal/component/bgp/reactor/peer_local_address.go`: `red-peer` sees
+#            `192.0.2.1` still on `eth0` and never enters `address-wait`, failing seq 21.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-address-lost.ci
+#
+# daemon=root: `ip netns add` and VRF link creation require root.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2:peer=host2
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server primary {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; accept false; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		timer { receive-hold-time 6; }
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 192.0.2.1; accept false; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				timer { receive-hold-time 6; }
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65200; } }
+			peer blue-peer {
+				connection {
+					local { ip 192.0.2.1; accept false; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65020; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				timer { receive-hold-time 6; }
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=5:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host2 netns zeblue$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=8:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=9:exec=ip -n zeblue$PORT address add 192.0.2.2/24 dev host2:exit=0
+cmd=foreground:seq=10:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=11:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=12:exec=ip -n zeblue$PORT link set dev host2 up:exit=0
+
+cmd=background:seq=13:name=peer-def:ready=listening on 192.0.2.2:exec=ip netns exec zedef$PORT le test peer --mode sink --bind 192.0.2.2 --port $PORT --asn 65001
+cmd=background:seq=14:name=peer-red:ready=listening on 192.0.2.2:exec=ip netns exec zered$PORT le test peer --mode sink --bind 192.0.2.2 --port $PORT --asn 65010
+cmd=background:seq=15:name=peer-blue:ready=listening on 192.0.2.2:exec=ip netns exec zeblue$PORT le test peer --mode sink --bind 192.0.2.2 --port $PORT --asn 65020
+
+cmd=foreground:seq=16:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=17:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# All three peers establish initially.
+cmd=foreground:seq=18:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name def-peer | json compact" '"state":"established"' '"connections-established":1':exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"established"' '"connections-established":1':exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-answer-all "show network instance blue bgp peer | limit name blue-peer | json compact" '"state":"established"' '"connections-established":1':exit=0
+
+# Delete 192.0.2.1/24 from eth1 outside Ze (no commit): ONLY red-peer becomes dormant.
+cmd=foreground:seq=21:exec=ip addr del 192.0.2.1/24 dev eth1:exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"idle"' '"peer-state":"idle-hold"' '"state-reason":"address-wait"' "no interface has the local address 192.0.2.1":exit=0
+cmd=foreground:seq=23:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_address_wait{network_instance="red",peer="192.0.2.2:$PORT"} 1':exit=0
+cmd=foreground:seq=24:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_address_wait{network_instance="default",peer="192.0.2.2:$PORT"} 0':exit=0
+cmd=foreground:seq=25:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_address_wait{network_instance="blue",peer="192.0.2.2:$PORT"} 0':exit=0
+
+# Confirm default and blue stayed Established with zero drops.
+cmd=foreground:seq=26:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+cmd=foreground:seq=27:exec=ze cli -c "show network instance blue bgp peer | limit name blue-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+
+# Restore 192.0.2.1/24 on eth1 outside Ze (no commit): red-peer wakes and re-establishes.
+cmd=foreground:seq=28:exec=ip addr add 192.0.2.1/24 dev eth1:exit=0
+cmd=foreground:seq=29:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"established"' '"connections-established":2':exit=0
+cmd=foreground:seq=30:exec=le test fixture client/http-get http://127.0.0.1:$PORT3/metrics 'ze_peer_address_wait{network_instance="red",peer="192.0.2.2:$PORT"} 0':exit=0
+cmd=foreground:seq=31:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+cmd=foreground:seq=32:exec=ze cli -c "show network instance blue bgp peer | limit name blue-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+
+cmd=stop:seq=35:name=daemon:signal=term
+cmd=stop:seq=36:name=peer-def
+cmd=stop:seq=37:name=peer-red
+cmd=stop:seq=38:name=peer-blue
+cmd=foreground:seq=39:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=40:exec=ip netns delete zered$PORT:exit=0
+cmd=foreground:seq=41:exec=ip netns delete zeblue$PORT:exit=0

@@ -1,0 +1,155 @@
+# Test: BGP listener in a named network instance waits while IPv6 DAD runs and binds once DAD clears.
+#
+# QUESTION: When Ze starts with `default` (`eth0`, `dad_transmits=0`, immediate IPv6
+# availability) and named network instance `red` (`eth1`, table 1001, `dad_transmits=5`,
+# real Linux IPv6 DAD running on `2001:db8:1::1/64` at startup), does Ze's `red` BGP
+# listener detect `AddressInDetectionInInstance("red", 2001:db8:1::1)`, wait without
+# aborting startup (`bgp listener waits for its address`, `network-instance=red`,
+# `IPv6 duplicate address detection still ran on this address`) while `default`'s listener
+# binds immediately, and then open `red`'s listener automatically once DAD clears so an
+# inbound peer in `red` establishes and `doctor-bgp-listener-down` clears with no commit?
+# WHY NOT A UNIT TEST: Only a real Linux kernel executes IPv6 Neighbor Discovery DAD on a
+# live veth enslaved to a VRF device (`IFA_F_TENTATIVE` -> clear), fails `bind()` with
+# `EADDRNOTAVAIL` during the tentative window, and emits the netlink address update that
+# wakes the reactor's `addressWatchWorker` to bind the VRF-scoped listener.
+#
+# VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-40 (IPv6 DAD listener wait and automatic
+#            binding in a named network instance without disturbing the default instance).
+# PREVENTS:  startup aborting with a bind refusal when a named VRF's IPv6 address is
+#            still in DAD, `AddressInDetectionInInstance` inspecting the default instance
+#            alone (where `2001:db8:1::1` is already non-tentative!), or the listener
+#            failing to open once DAD completes.
+#
+# CONTROL:   `eth0` (`default`) holds the exact same IPv6 address `2001:db8:1::1/64` with
+#            `dad_transmits=0` so `default`'s listener binds immediately with zero wait,
+#            proving `AddressInDetectionInInstance("red", 2001:db8:1::1)` reads `red`
+#            specifically rather than seeing `default`'s already-ready address.
+#
+# MUTATION:  Delegate `addressInDetectionInInstance` in
+#            `internal/component/bgp/reactor/listen_wait.go` to `default`: `default`'s
+#            `2001:db8:1::1` is not tentative, so `red`'s listener refuses startup instead
+#            of waiting and seq 13 fails.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-address-detection.ci
+#
+# daemon=root: `ip netns add`, `/proc/sys/net/ipv6/conf/*/dad_transmits`, and VRF link creation require root.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv6 { address [ 2001:db8:1::1/64 ]; } } }
+	ethernet eth1 { unit 0 { ipv6 { address [ 2001:db8:1::1/64 ]; } } }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 2001:db8:1::1; port $PORT; accept true; }
+			remote { ip 2001:db8:1::2; port $PORT; connect false; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv6/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 10.1.0.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 2001:db8:1::1; port $PORT; accept true; }
+					remote { ip 2001:db8:1::2; port $PORT; connect false; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv6/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Set up peer namespaces for default and red with matching IPv6 peer addresses.
+cmd=foreground:seq=1:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=5:exec=ip -n zedef$PORT -6 address add 2001:db8:1::2/64 dev host0 nodad:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT -6 address add 2001:db8:1::2/64 dev host1 nodad:exit=0
+cmd=foreground:seq=7:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zered$PORT link set dev host1 up:exit=0
+
+# Control: default's eth0 skips DAD (0 transmits), while red's eth1 runs 5 DAD probes (~5s)
+# so 2001:db8:1::1 on eth1 is genuinely tentative when Ze opens red's BGP listener.
+cmd=foreground:seq=9:exec=sh -c "printf 0 > /proc/sys/net/ipv6/conf/eth0/dad_transmits":exit=0
+cmd=foreground:seq=10:exec=sh -c "printf 5 > /proc/sys/net/ipv6/conf/eth1/dad_transmits":exit=0
+
+cmd=foreground:seq=11:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=12:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=bgp listener waits for its address
+expect=stderr:contains=network-instance=red
+expect=stderr:contains=IPv6 duplicate address detection still ran on this address
+
+# Default's listener is already open immediately; dial it from zedef$PORT.
+cmd=background:seq=13:name=peer-def:exec=ip netns exec zedef$PORT le test peer --ipv6 --mode sink --bind 2001:db8:1::2 --dial [2001:db8:1::1]:$PORT --asn 65001
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name def-peer | json compact" '"state":"established"':exit=0
+
+# Wait (state-based, zero sleep) for DAD to finish and red's listener wait finding to clear.
+cmd=foreground:seq=15:exec=le test fixture daemon/await-absent doctor-bgp-listener-down "show doctor | json":exit=0
+
+# Once DAD cleared and red's listener bound automatically, an inbound peer in red establishes.
+cmd=background:seq=16:name=peer-red:exec=ip netns exec zered$PORT le test peer --ipv6 --mode sink --bind 2001:db8:1::2 --dial [2001:db8:1::1]:$PORT --asn 65010
+cmd=foreground:seq=17:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"established"':exit=0
+cmd=foreground:seq=18:exec=ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+
+cmd=stop:seq=20:name=daemon:signal=term
+cmd=stop:seq=21:name=peer-def
+cmd=stop:seq=22:name=peer-red
+cmd=foreground:seq=23:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=24:exec=ip netns delete zered$PORT:exit=0

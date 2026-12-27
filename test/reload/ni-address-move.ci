@@ -1,0 +1,403 @@
+# Test: Local-address deletion refusal and disturbed-address move/rebind inside a named VRF.
+#
+# QUESTION: When `def-peer` (default instance) and `red-peer` (network instance `red`,
+# table 1001) both bind local IP `192.0.2.1` on their own interfaces (`eth0` and `eth1`),
+# does (1) a commit deleting `192.0.2.1/24` from `eth1` while `red-peer` still names it
+# get refused naming `network instance red bgp peer red-peer` and `192.0.2.1`, keeping
+# `192.0.2.1/24` on `eth1` and both peers established; (2) a commit deleting `192.0.2.1/24`
+# from `eth1` while rebinding `red-peer` to `192.0.2.11` succeed and restart only
+# `red-peer`; and (3) a commit moving `192.0.2.11/32` from `eth1` to `eth2` inside `red`
+# (with byte-identical BGP config) trigger disturbed-address stop/start of `red-peer`
+# alone while `def-peer` in `default` keeps `connections-dropped: 0` throughout?
+# WHY NOT A UNIT TEST: Only a live daemon exercises candidate verification across the
+# `interface`, `network`, and `bgp` trees, `ResourceRef.NetworkInstance` disturbed-address
+# decomposition, kernel netlink address moves inside VRF `red`, and live BGP TCP session
+# preservation on `default` across all three commits.
+#
+# VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-32 (refused local-address removal in a VRF,
+#            paired rebind + removal, and per-VRF disturbed-address stop/start isolation).
+# PREVENTS:  allowing an operator to remove a VRF BGP peer's local address, restarting
+#            default-instance peers when a VRF address moves, or failing to restart a
+#            VRF peer when its local address moves between interfaces inside that VRF.
+#
+# CONTROL:   `def-peer` in the default instance binds the exact same IP `192.0.2.1` on
+#            `eth0` and stays Established with `connections-established: 1` and
+#            `connections-dropped: 0` across every commit in `red`.
+#
+# MUTATION:  Restrict `verifyLocalAddressKept` in `internal/component/bgp/config/local_address_removed.go`
+#            to the default instance: Commit 1 (`refused-del.conf`) is wrongly accepted
+#            and seq 16 fails.
+#
+# RUN: ./le test qemu ci test test/reload/ni-address-move.ci
+#
+# daemon=root: `ip netns add` and VRF link creation require root.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=host0
+option=netns-link:name=eth1:peer=host1
+option=netns-link:name=eth2
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Helper comparing established-at timestamps across commits to prove red-peer restarted
+# while def-peer stayed undisturbed on its original TCP session.
+tmpfs=assert-restart.py:mode=755:terminator=EOF_CMP
+#!/usr/bin/env -S python3 -I
+import json, sys
+
+mode, before_path, after_path = sys.argv[1], sys.argv[2], sys.argv[3]
+before = json.load(open(before_path))["data"][0]["established-at"]
+after = json.load(open(after_path))["data"][0]["established-at"]
+if not before or not after:
+    print(f"FAIL: missing established-at before={before!r} after={after!r}", file=sys.stderr)
+    sys.exit(1)
+if mode == "changed" and before == after:
+    print(f"FAIL: expected peer restart, but established-at stayed {before!r}", file=sys.stderr)
+    sys.exit(1)
+if mode == "unchanged" and before != after:
+    print(f"FAIL: expected peer undisturbed, but established-at changed {before!r} -> {after!r}", file=sys.stderr)
+    sys.exit(1)
+print(f"OK: {mode} ({before} -> {after})")
+EOF_CMP
+
+# Initial config: default (`eth0`, 192.0.2.1) and red (`eth1`, 192.0.2.1 + 192.0.2.11/32 + 192.0.2.254/24; `eth2`, 198.51.100.1/24).
+tmpfs=ze-bgp.conf:terminator=EOF_CONF1
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 192.0.2.11/32 192.0.2.254/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; accept false; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 192.0.2.1; accept false; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_CONF1
+
+# Commit 1: removes 192.0.2.1/24 from eth1 while red-peer still binds 192.0.2.1 -> REFUSED.
+tmpfs=refused-del.conf:terminator=EOF_REFUSED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.11/32 192.0.2.254/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; accept false; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 192.0.2.1; accept false; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_REFUSED
+
+# Commit 2: deletes 192.0.2.1/24 from eth1 AND rebinds red-peer to 192.0.2.11 -> ACCEPTED.
+tmpfs=rebind.conf:terminator=EOF_REBIND
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.11/32 192.0.2.254/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; accept false; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 192.0.2.11; accept false; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_REBIND
+
+# Commit 3: moves 192.0.2.11/32 from eth1 to eth2 inside `red` with byte-identical BGP config
+# -> disturbed-address decomposition restarts red-peer alone; def-peer stays untouched.
+tmpfs=move-disturbed.conf:terminator=EOF_MOVE
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.254/24 ]; } } }
+	ethernet eth2 { unit 0 { ipv4 { address [ 198.51.100.1/24 192.0.2.11/32 ]; } } }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer def-peer {
+		connection {
+			local { ip 192.0.2.1; accept false; }
+			remote { ip 192.0.2.2; port $PORT; }
+		}
+		session {
+			asn { remote 65001; }
+			family { ipv4/unicast { prefix { maximum 100; } } }
+			capability { graceful-restart disable; }
+		}
+		filter { import { final accept; } export { final accept; } }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 eth2 ];
+		bgp {
+			router-id 192.0.2.1;
+			session { asn { local 65100; } }
+			peer red-peer {
+				connection {
+					local { ip 192.0.2.11; accept false; }
+					remote { ip 192.0.2.2; port $PORT; }
+				}
+				session {
+					asn { remote 65010; }
+					family { ipv4/unicast { prefix { maximum 100; } } }
+					capability { graceful-restart disable; }
+				}
+				filter { import { final accept; } export { final accept; } }
+			}
+		}
+	}
+}
+EOF_MOVE
+
+# Set up isolated peer namespaces for default and red.
+cmd=foreground:seq=1:exec=ip netns add zedef$PORT:exit=0
+cmd=foreground:seq=2:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zedef$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=5:exec=ip -n zedef$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=7:exec=ip -n zedef$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zered$PORT link set dev host1 up:exit=0
+
+cmd=background:seq=9:name=peer-def:ready=listening on 192.0.2.2:exec=ip netns exec zedef$PORT le test peer --mode sink --bind 192.0.2.2 --port $PORT --asn 65001
+cmd=background:seq=10:name=peer-red:ready=listening on 192.0.2.2:exec=ip netns exec zered$PORT le test peer --mode sink --bind 192.0.2.2 --port $PORT --asn 65010
+
+cmd=foreground:seq=11:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=12:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=network instance red bgp peer red-peer connection local ip: address 192.0.2.1 is only on interface "eth0", which is not in network instance red
+expect=stderr:contains=network instance red binds only addresses on its own interfaces
+
+# Both peers establish initially.
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name def-peer | json compact" '"state":"established"' '"connections-established":1':exit=0
+cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"established"' '"connections-established":1':exit=0
+cmd=foreground:seq=15:exec=le test fixture runner/run-to-file stdout def-init.json run ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+
+# Commit 1: deleting 192.0.2.1/24 from eth1 while red-peer binds it is refused; eth1 keeps 192.0.2.1/24.
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-sighup-reload-refused refused-del.conf ze-bgp.conf refused.failed:exit=0
+expect=stdout:contains=OK: SIGHUP reload refused-del.conf failed
+cmd=foreground:seq=17:exec=ip -4 addr show dev eth1:exit=0
+expect=stdout:contains=192.0.2.1/24
+cmd=foreground:seq=18:exec=ze cli -c "show network instance red bgp peer | limit name red-peer | json compact":exit=0
+expect=stdout:contains="state":"established"
+expect=stdout:contains="connections-dropped":0
+
+# Commit 2: deleting 192.0.2.1/24 from eth1 while rebinding red-peer to 192.0.2.11 succeeds;
+# only red-peer restarts (new Peer object bound to 192.0.2.11), and def-peer keeps connections-dropped: 0.
+cmd=foreground:seq=20:exec=le test fixture plugin/bus-sighup-reload rebind.conf ze-bgp.conf rebind.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload rebind.conf applied
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"established"' '"local-ip":"192.0.2.11"' '"connections-established":1':exit=0
+cmd=foreground:seq=22:exec=le test fixture runner/run-to-file stdout red-rebind.json run ze cli -c "show network instance red bgp peer | limit name red-peer | json compact":exit=0
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout eth1-rebind.out run ip -4 addr show dev eth1:exit=0
+expect=file:path=eth1-rebind.out:not-contains=192.0.2.1/24
+expect=file:path=eth1-rebind.out:contains=192.0.2.11/32
+cmd=foreground:seq=24:exec=le test fixture runner/run-to-file stdout def-rebind.json run ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=file:path=def-rebind.json:contains="state":"established"
+expect=file:path=def-rebind.json:contains="connections-established":1
+expect=file:path=def-rebind.json:contains="connections-dropped":0
+cmd=foreground:seq=25:exec=./assert-restart.py unchanged def-init.json def-rebind.json:exit=0
+
+# Commit 3: moving 192.0.2.11/32 from eth1 to eth2 inside `red` with unchanged BGP config
+# restarts red-peer via disturbed-address decomposition (new established-at timestamp) and
+# leaves def-peer undisturbed on its original session.
+cmd=foreground:seq=26:exec=le test fixture plugin/bus-sighup-reload move-disturbed.conf ze-bgp.conf move.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload move-disturbed.conf applied
+cmd=foreground:seq=27:exec=le test fixture daemon/await-answer-all "show network instance red bgp peer | limit name red-peer | json compact" '"state":"established"' '"local-ip":"192.0.2.11"' '"connections-established":1':exit=0
+cmd=foreground:seq=28:exec=le test fixture runner/run-to-file stdout red-moved.json run ze cli -c "show network instance red bgp peer | limit name red-peer | json compact":exit=0
+cmd=foreground:seq=29:exec=./assert-restart.py changed red-rebind.json red-moved.json:exit=0
+cmd=foreground:seq=30:exec=le test fixture runner/run-to-file stdout eth1-moved.out run ip -4 addr show dev eth1:exit=0
+expect=file:path=eth1-moved.out:not-contains=192.0.2.11/32
+cmd=foreground:seq=31:exec=ip -4 addr show dev eth2:exit=0
+expect=stdout:contains=192.0.2.11/32
+cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout def-moved.json run ze cli -c "show bgp peer | limit name def-peer | json compact":exit=0
+expect=file:path=def-moved.json:contains="state":"established"
+expect=file:path=def-moved.json:contains="connections-established":1
+expect=file:path=def-moved.json:contains="connections-dropped":0
+cmd=foreground:seq=33:exec=./assert-restart.py unchanged def-init.json def-moved.json:exit=0
+
+cmd=stop:seq=34:name=daemon:signal=term
+cmd=stop:seq=35:name=peer-def
+cmd=stop:seq=36:name=peer-red
+cmd=foreground:seq=37:exec=ip netns delete zedef$PORT:exit=0
+cmd=foreground:seq=38:exec=ip netns delete zered$PORT:exit=0
