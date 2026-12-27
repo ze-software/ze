@@ -8,8 +8,8 @@ designs are done; the only fleet code written since is the permission fix below.
 ## Thomas's orders that still hold
 
 - "keep going until all fleet specs are done and then do not implement until the
-  spec to split plugin server is done". The designs are done. Do not implement
-  the rest before he says the wait is over.
+  spec to split plugin server is done". The designs are done, the split is closed,
+  and he released the implementation on 2026-12-27.
 - "yes fix the permission check before release". Done, see below. It covered
   package 1a of `plan/post-release/features/spec-fleet-ui-6-config-rollout-audit-admin.md`
   and nothing else.
@@ -18,10 +18,14 @@ designs are done; the only fleet code written since is the permission fix below.
   his own terminal, then the script it prints. It publishes all of local `main`,
   the commits of other sessions included.
 
-## Decisions only Thomas can make
+## Decisions of Thomas
 
-| Question | Recommendation | What waits on it |
-|----------|----------------|------------------|
+He answered every row on 2026-12-27: "Yes, I agree with all your recommendations."
+The implementation started the same day, after his "ok then". The command under the
+table is a separate step, and he has not run it.
+
+| Question | Decided, as recommended | What it releases |
+|----------|-------------------------|------------------|
 | May the automatic undo of an unconfirmed commit return to a configuration that a restart accepts and a reload refuses? | Yes, for the undo only | Item 7 of `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md` |
 | Remove `--ssh-password` from the command tunnel? | Yes | `spec-cli-command-tunnel-1-ssh` |
 | Download the gVisor library to this machine, to read only? | Yes | `spec-cli-command-tunnel-2-wireguard`, a skeleton until then |
@@ -57,8 +61,9 @@ this in his own terminal, with his decision as the last value:
    refused clients and the refused certificates (`managedRejectedRow` and
    `managedCertRefusedRows`,
    `internal/component/plugin/doctor/check_managed_runtime.go`). A doctor check is
-   not given the caller, so hiding them changes what every check receives. The
-   question is in the table above.
+   not given the caller, so hiding them changes what every check receives. Decided
+   on 2026-12-27: it stays, and the guide says that `show doctor` is a hub-wide
+   command. The guide text is still to be written.
 
 ## Settled on 2026-12-27
 
