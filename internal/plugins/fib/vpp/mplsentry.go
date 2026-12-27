@@ -94,15 +94,31 @@ func (f *fibVPP) addLabelEntryLocked(e *mplsfib.Entry) error {
 			return fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
 				e.InLabel, owner, e.Source, syscall.EEXIST)
 		}
+		var ipTableID uint32
+		var hasIPTable bool
+		if e.TableID != 0 {
+			if e.Op != mplsfib.OpPop {
+				return fmt.Errorf("mpls-fib: swap for in-label %d requires table zero, got %d",
+					e.InLabel, e.TableID)
+			}
+			mapped, err := vppTableOf(e.TableID, f.srv6TableID)
+			if err != nil {
+				return err
+			}
+			ipTableID = mapped
+			hasIPTable = true
+		}
 		if err := f.ensureMPLSTableLocked(); err != nil {
 			return err
 		}
 		f.warnPathMTULocked(e.PathMTU, e.InLabel, e.FEC)
 		route := labelRoute{
-			inLabel:   e.InLabel,
-			outLabels: e.OutLabels,
-			nextHop:   e.NextHop,
-			fec:       e.FEC,
+			inLabel:    e.InLabel,
+			outLabels:  e.OutLabels,
+			nextHop:    e.NextHop,
+			fec:        e.FEC,
+			ipTableID:  ipTableID,
+			hasIPTable: hasIPTable,
 		}
 		// RFC 3032 Section 2.1
 		if err := f.mplsBackend.addLabelRoutes(route); err != nil {

@@ -8,10 +8,12 @@
 // pushes are IP routes whose path carries a label stack, in the VPP table of
 // their route: the one fib.vpp.table-id names for the main table, and the one
 // of its own number for a network instance. Each push row names its VPP table,
-// 0 included. This reader dumps both through its own GoVPP
-// channel, so it answers from what VPP holds, as the kernel reader answers
-// from AF_MPLS, and it needs nothing of the fib-vpp writer's in-memory state:
-// it answers the same whether fib-vpp runs in the daemon or forked.
+// 0 included; VRF egress pop rows also name their target VPP VRF table
+// (1000..1999), while default-table pops and swaps carry no table-id. This
+// reader dumps both through its own GoVPP channel, so it answers from what
+// VPP holds, as the kernel reader answers from AF_MPLS, and it needs nothing of
+// the fib-vpp writer's in-memory state: it answers the same whether fib-vpp runs
+// in the daemon or forked.
 //
 // VPP carries no owner mark on a route, so every unicast label route with an
 // unreserved in-label, and every IP route with a label stack, is shown: on
@@ -33,6 +35,7 @@ import (
 	"go.fd.io/govpp/binapi/mpls"
 
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -134,6 +137,10 @@ func dumpLabelForwarding(ch api.Channel) ([]vppForwardingRow, error) {
 			// VPP's encoding and not an outgoing label: the kernel reader
 			// shows a pop with no out-label, so this one does too.
 			row.entry.OutLabels = nil
+			if row.entry.NextHop == "" && len(route.MrPaths) > 0 && iprule.VRFTables.Contains(route.MrPaths[0].TableID) {
+				vrfTable := route.MrPaths[0].TableID
+				row.entry.TableID = &vrfTable
+			}
 		}
 		byLabel[route.MrLabel] = row
 		bottom[route.MrLabel] = route.MrEos == 1

@@ -74,15 +74,17 @@ type labelPosition struct {
 
 // labelRoute is one swap or pop entry as VPP programs it. outLabels empty is a
 // pop; nextHop invalid is an egress pop, which looks the payload up in the IP
-// table of fec's family. ipTableID is the VPP table of the main route table,
-// where that lookup and the lookup of nextHop happen: label entries belong to
-// the default instance.
+// table of fec's family. When hasIPTable is true, ipTableID is the explicit
+// VPP IP table for that lookup (such as a VRF table mapped via vppTableOf);
+// otherwise addLabelRoutes uses b.tableID, the VPP table of the main route
+// table.
 type labelRoute struct {
-	inLabel   uint32
-	outLabels []uint32
-	nextHop   netip.Addr
-	fec       netip.Prefix
-	ipTableID uint32
+	inLabel    uint32
+	outLabels  []uint32
+	nextHop    netip.Addr
+	fec        netip.Prefix
+	ipTableID  uint32
+	hasIPTable bool
 }
 
 // uniformLabels writes labels into path in order, each in uniform mode.
@@ -158,9 +160,13 @@ func (b *govppMPLSBackend) createMPLSTable() error {
 // A packet whose in-label is the bottom of its stack and one that carries more
 // labels below it look up different VPP entries (fp_eos), so one Ze entry is
 // two VPP routes. vl_api_mpls_route_add_del_t_handler takes mr_eos_proto as
-// the payload protocol of the S=1 route and MPLS for the S=0 one.
+// the payload protocol of the S=1 route and MPLS for the S=0 one. When
+// r.hasIPTable is false, r.ipTableID defaults to b.tableID (the VPP table of
+// the main route table).
 func (b *govppMPLSBackend) addLabelRoutes(r labelRoute) error {
-	r.ipTableID = b.tableID
+	if !r.hasIPTable {
+		r.ipTableID = b.tableID
+	}
 	for _, eos := range [2]uint8{1, 0} {
 		route, err := labelRouteFor(r, eos)
 		if err != nil {
