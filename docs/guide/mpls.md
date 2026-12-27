@@ -124,12 +124,15 @@ ze cli -c "show mpls forwarding | first 500"     # cap the response size
 
 Each row reports the incoming label (`in-label`) or destination prefix (`fec`),
 the `operation` (`push`, `swap`, or `pop`), any outgoing `out-labels`, the
-`next-hop`, and the egress `device`. Under `kernel`, a `push` row also names the
-route table of the prefix in `table-id`: 254 for the main table, 1000 to 1999
-for the table of a network instance. `show mpls forwarding` reads from the
-selected data plane's registered reader: the kernel AF_MPLS table and labeled IP
-routes under `kernel`, or VPP MPLS table 0 and VPP's labeled IP routes under
-`vpp`.
+`next-hop`, and the egress `device`. A `push` row also names the route table of
+the prefix in `table-id` (under `kernel`: `254` for the main table, `1000` to
+`1999` for a network instance; under `vpp`: the VPP IP table, `0` by default
+for the main table and `1000` to `1999` for a network instance). A VRF egress
+`pop` row (`1000` to `1999`) also reports its target VRF `table-id` on both
+`kernel` and `vpp`, while default-table `swap` and `pop` rows omit `table-id`.
+`show mpls forwarding` reads from the selected data plane's registered reader:
+the kernel AF_MPLS table and labeled IP routes under `kernel`, or VPP MPLS
+table 0 and VPP's labeled IP routes under `vpp`.
 <!-- source: internal/component/mpls/show_forwarding.go -- handleShowMPLSForwarding, selectedForwardingReader -->
 <!-- source: internal/core/mplsfib/forwarding.go -- RegisterForwardingReader, ForwardingReaderFor -->
 <!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- readMPLSForwarding -->

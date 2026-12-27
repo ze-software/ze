@@ -437,15 +437,28 @@ evaluated independently: `sysrib` attaches a peer's non-Implicit-NULL label
 `redistevents.RegisterLDPDecoratable`, the path has no existing `Labels` or
 `SRv6SID`, and the advertising peer's next hops contain the path's resolved
 `NextHop` (RFC 5036 Section 3.5.7; multiple matching peers tie-break by lowest
-`PeerID`). A route of another table gets no LDP label, and neither does a path
-whose next hop is looked up in another table, because the LDP session and its
-peers' addresses belong to the main table.
+`PeerID`). An unlabeled route of another table gets no direct LDP label, because
+the LDP session and its peers' addresses belong to the main table. For a
+cross-table VRF L3VPN route (`table != 254`, `len(path.Labels) > 0`, and
+`gatewayTable(table, path.NextHopTableID) == 254`), however, `sysrib` resolves the
+recursive next hop in table `254` via `nhResolver.ResolveWithTransport`
+(`resolveMemberChecked`), collecting underlay transport labels along the
+table-254 chain (labeled table-254 routes stripped of Implicit NULL `3`, or
+matching table-254 LDP FEC bindings via `ldpLabelForNextHop` for
+`redistevents.RegisterLDPDecoratable` ordinary unicast hops), stacking
+`[transport..., vpn...]` outermost-first, refusing stacks exceeding
+`mplsfib.MaxLabelStack` with a warning rather than truncating, and cascading
+table-254 `(mpls-fib, label-binding)` add/change/withdraw events to dependent
+VRF routes through `covered` and `dependents` in `applyLabelBindings`.
 
 A path keeps the labels its protocol received, Implicit NULL (3) included, in the
 Loc-RIB and in `show rib`. `fibChange` drops label 3 from the entry it sends the
 FIB, after the LDP step, so a path whose own protocol received Implicit NULL gets
 no LDP label either (`docs/architecture/mpls/mpls-kernel.md`).
 <!-- test: internal/component/sysrib/implicit_null_test.go -- TestSysRIBImposesNoImplicitNull, TestSysRIBImplicitNullTakesNoLDPLabel -->
+<!-- test: internal/component/sysrib/l3vpn_stack_test.go -- TestL3VPNStackingLabeledTransportAndImplicitNull, TestL3VPNStackingLDPTransportDecoration, TestL3VPNStackingMultiHopOrder, TestL3VPNStackingOverflowRefusedWithoutTruncating, TestL3VPNStackingDynamicLDPCascade -->
+<!-- source: internal/component/sysrib/nhresolver.go -- ResolveWithTransport, hopTransportLabels, flattenOutermostFirst -->
+<!-- source: internal/component/sysrib/sysrib.go -- crossTableL3VPNTransport, resolveMemberChecked -->
 <!-- source: internal/component/sysrib/ldp_binding.go -- imposedLabels, decorateLDPPath, ldpLabelForNextHop, applyLabelBindings, handleMPLSFIBEvent, emitBindingReplayRequest -->
 <!-- source: internal/component/sysrib/fibimport.go -- fibChange -->
 <!-- source: internal/component/sysrib/register.go -- sysRIBSends, sysRIBReceives -->

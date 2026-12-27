@@ -102,8 +102,16 @@ warning that carries the reason: a read that fails is never taken as a pass.
 
 ## Constraint: strict reverse path filtering drops an egress pop
 
-An egress pop with no next hop is an `AF_MPLS` route out of `lo`, so Linux puts
-the popped IPv4 packet back into IP receive on `lo`. The route to its source is
+A default-table egress pop (`TableID` 0 or 254, with no next hop) is an `AF_MPLS`
+route out of `lo`, so Linux puts the popped IPv4 packet back into IP receive on
+`lo`. By contrast, a VRF egress `OpPop` (`TableID` in `1000..1999`, with no next
+hop) resolves the single owning `*netlink.Vrf` master device (`vrf.Table ==
+popTableID`, failing closed when zero or multiple VRF devices match rather than
+falling back to `lo`) and installs out of that `l3mdev`, so Linux strips the
+label and performs the inner IPv4/IPv6 FIB lookup directly in that VRF routing
+table without re-entering through `lo`.
+
+For default-table egress pops through `lo`, the route to the packet's source is
 never through `lo`, so strict filtering (`rp_filter` 1) drops the packet
 (`__fib_validate_source`, `net/ipv4/fib_frontend.c`). Linux uses the higher of
 `net.ipv4.conf.all.rp_filter` and `net.ipv4.conf.lo.rp_filter`
@@ -118,7 +126,8 @@ never through `lo`, so strict filtering (`rp_filter` 1) drops the packet
 | 0 | 0 | off | delivered |
 
 Loose filtering still drops a packet whose source has no route at all. A pop
-toward a next hop, a swap and a push do not use `lo` and lose nothing.
+toward a next hop, a VRF egress pop into a `*netlink.Vrf`, a swap and a push do
+not use `lo` and lose nothing.
 
 The firewall option `source-validation strict` writes 1 to `all`. An interface's
 own `rpf-check strict` writes only that interface's key, and does not reach `lo`.
@@ -133,10 +142,12 @@ lose to a 1 on `all`. A key it cannot read, or a value other than 0, 1 or 2, is
 the warning `doctor-mpls-egress-pop-filter-unknown`. Ze does not write the key:
 the filter is the operator's.
 
-<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- the pop with no next hop, out of lo -->
+<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- resolvePopDevice, resolveVRFDevice, addMPLSSwap -->
 <!-- source: internal/plugins/fib/kernel/doctor_egresspop_linux.go -- checkEgressPopFilter -->
 <!-- source: internal/component/firewall/config.go -- sourceValidationKey -->
 <!-- source: internal/component/iface/config_sysctl.go -- applySysctl -->
+<!-- test: internal/plugins/fib/kernel/l3vpn_test.go TestKernelL3VPNPop -->
+<!-- test: internal/plugins/fib/kernel/l3vpn_integration_linux_test.go TestMPLSIntegration_L3VPN -->
 <!-- test: internal/plugins/fib/kernel/doctor_egresspop_linux_test.go TestCheckEgressPopFilterFollowsTheHigherValue, TestCheckEgressPopFilterReportsNoAnswer -->
 <!-- test: internal/plugins/fib/kernel/doctor_egresspop_integration_linux_test.go TestMPLSIntegration_EgressPopFilterCheckAgreesWithTheKernel -->
 
@@ -460,15 +471,20 @@ One swap or pop entry becomes two VPP routes, one per value of the S bit
 |-------|-----------|-----------|
 | Swap via next hop N | payload of N's family, path via N imposing the whole stack | payload MPLS, the same path |
 | Pop via next hop N (penultimate hop) | payload of N's family, path via N with the single label Implicit NULL (3), which VPP reads as a pop | payload MPLS, the same path |
-| Pop, no next hop (egress) | payload of the FEC's family, a lookup in IP table `fib.vpp.table-id` | payload MPLS, a lookup in MPLS table 0 |
+| Pop, no next hop (egress, default `TableID == 0`) | payload of the FEC's family, a lookup in IP table `fib.vpp.table-id` | payload MPLS, a lookup in MPLS table 0 |
+| Pop, no next hop (VRF DEAG, `TableID` in `1000..1999` or `254`) | payload of the FEC's family, a DEAG lookup in `vppTableOf(e.TableID, srv6TableID)` (`FibPath.TableID` preserved via `hasIPTable: true`) | payload MPLS, a lookup in MPLS table 0 |
 | Pop with neither next hop nor FEC | refused, naming RFC 3032 Section 2.2 | refused |
 
 Every label path is sent with `sw_if_index` ~0 (no interface): VPP treats any
 other value as an attached next hop on that interface, and 0 is `local0`. VPP
-looks the next hop of such a path up in the IP table the path names, so a swap
-and a pop via N name the one `fib.vpp.table-id` names, as an egress pop does.
-Label entries belong to the default network instance, whose routes are there.
+looks the next hop of such a path up in the IP table the path names, so a swap,
+a pop via N, and a default egress pop (`TableID == 0`, `hasIPTable: false`) name
+the IP table `fib.vpp.table-id` selects. A VRF `OpPop` (`e.TableID != 0`) sets
+`hasIPTable: true` and `FibPath.TableID = vppTableOf(e.TableID, f.srv6TableID)`
+so `govppMPLSBackend.addLabelRoutes` preserves that VRF IP table instead of
+overwriting it with `b.tableID`.
 <!-- test: internal/plugins/fib/vpp/tables_test.go TestVPPLabelSwapPathNamesMainTable -->
+<!-- test: internal/plugins/fib/vpp/l3vpn_test.go TestVPPL3VPNLabelRoute -->
 Every imposed label is uniform mode, so VPP copies the TTL rather than writing
 a fixed one; the labeled best-change push uses uniform mode too. In VPP v26.06
 the uniform disposition is inserted only for attached-next-hop and lookup
@@ -665,10 +681,19 @@ A push row of the kernel reader names the route table of its IP route in
 `table-id`, 254 for the main table, because one prefix can be a labeled route in
 two tables at once. The reader lists the main table and the tables 1000 to 1999,
 which Ze gives to network instances, and leaves out a labeled route of any other
-table. Swap and pop rows carry no `table-id`: their label is looked up in the
-one kernel label table. The VPP reader names the VPP table in `table-id`, 0
-included: the one `fib vpp table-id` names for the main table.
+table. Default-table swap and pop rows carry no `table-id` (their label is
+looked up in the one kernel label table), while a VRF egress `OpPop` row whose
+`LinkIndex` points to a `*netlink.Vrf` master device in `1000..1999`
+(`iprule.VRFTables`) reports that VRF's table in `table-id`. The VPP reader
+names the VPP table in `table-id` on push rows (`0` included: the one `fib vpp
+table-id` names for the main table) and on VRF DEAG `pop` rows whose
+`MrPaths[0].TableID` lies in `1000..1999` (`dumpLabelForwarding`), while
+default-table swap and pop rows carry no `table-id`.
+<!-- source: internal/component/mpls/forwarding_linux.go -- buildLinkMaps, appendMPLSLabelEntries -->
+<!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- dumpLabelForwarding, dumpPushForwarding -->
+<!-- test: internal/component/mpls/forwarding_linux_test.go TestMPLSForwardingRowsNameTheTable, TestDumpMPLSRoutesVRFPopTableID -->
 <!-- test: internal/plugins/fib/vpp/tables_test.go TestMPLSForwardingRowsNameTheTable -->
+<!-- test: internal/plugins/fib/vpp/l3vpn_test.go TestVPPL3VPNLabelRoute -->
 
 The rows otherwise have the same shape on both data planes. Under VPP, one Ze entry is
 two VPP routes, one per value of the S bit, and the reader shows it as one row

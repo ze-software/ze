@@ -163,7 +163,13 @@ would share a VPP table with the network instance of that number.
 
 IP routes, labeled routes and SRv6 steering are each owned by prefix and VPP
 table, so one prefix in two tables is two routes. `show fib vpp` names the VPP
-table of every row, 0 included.
+table of every row, 0 included. VRF egress `OpPop` entries (`(mpls-fib, entry)`)
+also map their `TableID` (`1000..1999`, or `254`) through `vppTableOf` onto the
+S=1 DEAG `FibPath.TableID` (with `SwIfIndex = ~0`, preserving `hasIPTable: true`
+in `addLabelRoutes`), relying on the VRF IP table already created via
+`ip_table_add_del` (`docs/architecture/mpls/mpls-kernel.md`).
+<!-- source: internal/plugins/fib/vpp/mplsentry.go -- addLabelEntryLocked -->
+<!-- source: internal/plugins/fib/vpp/mpls.go -- addLabelRoutes, labelRoute -->
 
 A path with a gateway and no device names the VPP table the gateway is looked up
 in: the one of the entry's next-hop table when it names one, otherwise the
