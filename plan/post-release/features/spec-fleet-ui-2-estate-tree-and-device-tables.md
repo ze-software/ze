@@ -126,7 +126,7 @@ Each user may mark one saved filter as the default for the estate devices tab.
 | Bulk bar | Appears when at least one row is selected, naming the count |
 | Add label, Remove label | Stage the label edits in the operator's candidate configuration on the hub and show the pending change bar; nothing changes until commit |
 | Run diagnostic | A menu of registered read-only tools; running one creates a task with one result per device (`fleet-ui-9`, `fleet-9`) |
-| Push config | Opens the rollout form with the selection as its target (`fleet-ui-6`) |
+| Push config | Opens the new rollout form (`fleet-ui-6`) for a group, when every selected device belongs to one and the same staged group. The form says that the whole group is the target, and gives its count beside the count selected. Otherwise the action is refused with the reason and what to do, such as choosing the group in the tree. It never pushes to the selected devices alone ("Push config targets one group") |
 | More | Actions valid for the selection only; an action not valid for every selected device is listed disabled with the reason |
 | Destructive actions | Listed last, apart from the routine ones, and confirmed by typing the count of devices |
 
@@ -319,7 +319,7 @@ spec keeps the commands.
 
 | Part (interface) | Method: inputs → answer, bound | Owner |
 |------------------|-------------------------------|-------|
-| `EstatePart` | `Now(ctx)` → `time.Time`; `Estate(ctx)` → `Estate`; `Devices(ctx)` → `[]Device`, at most `DevicesMax` (4,096), each with `Labels` at most `LabelsMax` (32); `Device(ctx, name)` → `Device`, an unknown name is `DeviceUnknownError`. The estate part fills only `Name`, `Labels`, `SecretSet`, `Connection.Connected`, `Since`, `EverConnected`, `LastSeen`, `SourceAddr`, and `Config.State`, `HubVersion`, `DeviceVersion`, `Fetched`, `LastFetch`, `LastFetchResult` | This spec, over `spec-fleet-1-device-registry`'s `show fleet devices` and `show fleet device \| limit name <name>` |
+| `EstatePart` | `Now(ctx)` → `time.Time`; `Estate(ctx)` → `Estate`; `Devices(ctx)` → `[]Device`, at most `DevicesMax` (4,096), each with `Labels` at most `LabelsMax` (32); `Device(ctx, name)` → `Device`, an unknown name is `DeviceUnknownError`; `StagedGroups(ctx)` → the names of the groups that hold a `rollout` block in the accepted configuration, at most 1,024, added in 8c ("Push config targets one group"). The estate part fills only `Name`, `Labels`, `SecretSet`, `Connection.Connected`, `Since`, `EverConnected`, `LastSeen`, `SourceAddr`, and `Config.State`, `HubVersion`, `DeviceVersion`, `Fetched`, `LastFetch`, `LastFetchResult` | This spec, over `spec-fleet-1-device-registry`'s `show fleet devices` and `show fleet device \| limit name <name>` |
 | `ViewsPart` | `TreeViews(ctx)` → `[]TreeView`, at most `TreeViewsMax` (32), each at most `TreeLevelsMax` (8) levels; `SavedFilters(ctx)` → `[]SavedFilter`, at most `SavedFiltersMax` (64), those of the viewer's account; three writes for the same account: save a filter under a name, remove it, mark it the default. A write past the maximum or a store failure is an operator error | This spec |
 | `LabelEditPart` | Two writes over a list of device names, at most `DevicesMax`: set a label key to a value, remove a label key. The answer names the devices staged and the devices skipped, each with its reason. A third method answers the caller's pending change count. A fourth drops the caller's staged label edits of devices no longer declared and names those devices | This spec |
 | `InventoryHealthPart` (device facts) | `InventoryHealth(ctx)` → one entry per device name holding `Inventory`, `HealthReported`, `Health` (at most `HealthComponentsMax`, 32) and the hardware list of `DeviceSystem.Hardware` (at most `HardwareItemsMax`, 64), at most `DevicesMax` entries; `InventoryHealthOf(ctx, name)` → the same entry for one device, an absent device answering the entry with `Reported` and `HealthReported` false | This spec, over `spec-fleet-4-inventory-health`'s commands (was `fleet-4`'s before the ruling) |
@@ -395,7 +395,8 @@ short form. Where each part shows:
 The estate part is the one part without a not-available state: the fleet
 routes mount only while it is registered (`sourceRegistered` reads its slot),
 and the two prototype-only routes mount only while the event part is a
-`Stepper`.
+`Stepper`. On a real build a mounted route also asks, at each request, whether
+the hub declares a device ("A hub that declares no device").
 
 **An answer that is no page.** Three routes read a part and draw no page, so
 none of them can hold the component. Each says the same sentence in its own
@@ -647,7 +648,53 @@ error is an operator error wrapping the `source_errors.go` error that fits.
 host name that cannot be read is an operator error, never an empty name.
 `cmd/ze/hub/register_fleet_ui_estate.go` links it under
 `ze_web && ze_fleet_ui && !ze_fleet_ui_sample`. `zem` is such a build, so
-`./zem` serves `/fleet/` from this work on.
+`./zem` serves `/fleet/` from this work on, while its hub declares a device.
+
+**A hub that declares no device.** A Ze that serves no managed client shows no
+fleet, even when its build links the fleet interface. The web server asks
+`Enabled` once, at its start, and a reload can add the first device or remove
+the last one. So the question is asked at each request, of the live
+configuration.
+
+| Point | Rule |
+|-------|------|
+| The question | Does the accepted configuration declare at least one client under `bus hub server`? `cmd/ze/hub/register_fleet_ui_estate.go` answers it from `liveAcceptedConfigTree`, read through `ExtractHubConfig`, the reader the hub itself uses for its clients. Before a configuration is accepted the answer is no |
+| Who asks | `fleetui` holds the question as one function, registered once by that hub file. The sample build and `NewRoutes` register none, so they always serve |
+| The routes | The wrapper of `register.go` asks before every fleet route: pages, fragments, assets, actions, exports and the event stream. When the answer is no, the route answers 404 after authentication. The operator error says that this hub declares no managed device, so it serves no fleet page, and that the fix is to declare a client under `bus hub server` and commit |
+| The entry | `PortalService` gains the same kind of question, asked when a page is drawn. `PortalServices` and `portalTarget`, its two readers, leave out a service that answers no. So the portal menu and the mode switch omit Fleet, and `/portal/fleet` answers 404. The web package names no fleet word. A service without the question is always listed, as today |
+| A fleet page open while a reload removes the last device | It keeps what it drew, because nothing is pushed to it. Its next request gets the 404, and the refusal is shown where the answer goes: a link shows it as the page, and a fragment shows it in its region. An action changes nothing. An event stream that is open is not cut for this. Once closed it is refused when the page reopens it, and the page shows its notice that the data is stale |
+| A reload that declares the first device | The next request is served, and the next page drawn by any shell lists Fleet. No restart is needed |
+| The device editors | `fleet-ui-6` asks the same question for its editors, through the same function |
+
+**Push config targets one group.** A rollout goes to one whole group whose
+configuration holds a `rollout` block, which this spec calls a staged group
+(`plan/post-release/features/spec-fleet-5-staged-rollout.md`). It never goes to
+a list of devices. So the action opens a form for a group, or is refused. The
+server judges the posted selection, ticked rows and "every match" alike, when
+the button is pressed.
+
+| Selection | Answer |
+|-----------|--------|
+| Every device is in one and the same group, and the group is staged | The new rollout form opens for that group. It says that the whole group is the target and gives two counts, for example "Target: the whole group edge, 12 devices. You selected 5 of them." Nothing has started: the form previews the batches and asks before it starts |
+| The devices are in more than one group | Refused. The message names the first groups and counts the others. The fix is to choose one group in the tree and start the rollout there |
+| Some device is in no group | Refused. The message names the first such devices. The fix is to select the devices of one group, or to edit the configuration of the device itself |
+| The group is not staged | Refused. The message names the group. The fix is to add a `rollout` block to it. Without that block, a commit already sends its configuration to every device of the group |
+| The group of a device is not available, or its part failed | Refused, with the state or the error of the assignment part. No device counts as "in no group" for this |
+| A selected device has left the table | It is skipped and named, as today, and the others are judged |
+
+A refusal is a toast, leaves the rows ticked and starts nothing. A button that
+opens a form changes nothing, so it has no confirm dialog. The count of the
+group is the count of its devices that the operator may read. The number
+selected travels in the address of the form, as `selected`, from 1 to
+`DevicesMax`. It is for display only: no target is computed from it, and a value
+outside the range is left out. The hub judges the group and the operator's
+right to it again in `prepare`.
+
+`StagedGroups` reads the accepted configuration of the request. The sample
+stages one of its groups and leaves another unstaged, so both answers can be
+seen. On a real build the action is refused until `fleet-2` registers the
+assignment part. `fleet-ui-6` replaces the form and keeps this address and this
+sentence.
 
 **The tree views of the hub.** `bus hub tree-view <name>` holds a `title` and an
 ordered leaf-list `level` of 1 to 8 keys; a hub declares at most 32 views. YANG
@@ -777,6 +824,8 @@ Thomas").
 | AC-17 | Part registration moved from `fleet-4` and `fleet-8` (`fleet-1`'s part table) | A real build with the inventory-health and latest-sample parts registered over the dispatcher | Each part answers, per estate device, exactly what `fleet-4`'s inventory and health commands and `fleet-8`'s latest-samples query answer for that device; a refused dispatch is an operator error, never an empty answer | None |
 | AC-18 | "The devices table" (the chosen columns) | The operator hides Version, moves Config before Labels, then sorts, filters and reloads in the same browser | The table shows the chosen columns in the chosen order after each step, and Device, State and the row actions offer no way to hide them | Another browser shows the default columns, because the choice is kept per browser |
 | AC-19 | "An unknown value is not zero" (`docs/architecture/fleet-interface.md`), for a sample that lacks some figures | A device whose last sample is its first tick, so it has no CPU and no traffic figure, and a device with no BGP reactor, whose sample has no peer figure. On both, and on every real device, no count of what is administratively down | Every cell, section, row and card of a missing figure reads "Not reported", never 0 and never blank. The device matches no number filter on that figure, in either direction, and is not in a ranking by it. A total leaves the device out and says how many devices it covers. Every figure the sample carries is shown, a measured 0 as 0 | In a sort on the figure the device keeps a row, beside the others without it, because hiding it would hide a device |
+| AC-20 | `fleet-ui-0` AC-10 | A real `ze_fleet_ui` build whose accepted configuration declares no managed client; then a reload that declares the first one, and a reload that removes the last one | With no client, every fleet route answers 404 to a signed-in operator with a message that says why and how to declare one, and neither the mode switch nor the portal menu of any shell lists Fleet. After the first reload the routes answer and Fleet is listed, with no restart. After the second, both are as at the start | A fleet page already open keeps what it drew until its next request, which gets the 404, because nothing is pushed to it |
+| AC-21 | "Selection and bulk actions" (Push config) | Push config on a selection: devices of one staged group; of two groups; one device in no group; a group with no `rollout` block; the assignment part absent or failed | For the first, the new rollout form opens for that group, says that the whole group is the target, and shows its count beside the count selected. Each other case is refused with its reason and what to do, and nothing starts | None: no rollout ever targets the selected devices alone |
 
 ## Required Reading
 
@@ -791,6 +840,8 @@ Thomas").
 - [ ] `docs/architecture/fleet-interface.md` - the data source seam, "A source answers facts, the package derives", the failures a source reports
   → Constraint: a source MUST answer an operator error wrapping a `source_errors.go` error where one fits, never an empty answer in its place (`internal/component/web/fleetui/source.go` `Source` doc).
   → Decision: the split keeps derivation in `fleetui` (`DeviceDisplayState`, the tree, the table): a part answers facts only.
+- [ ] `website/AI.md` - "Website architecture": the website publishes the pages under `docs/` that its page list names
+  → Constraint: the new guide page gets one row in `internal/le/site/docsmanifest.go`. Its public address follows from the `guide/` family, so no address is added.
 
 ## Current Behavior (MANDATORY)
 
@@ -831,7 +882,8 @@ Thomas").
 | Route deps | `internal/component/web/webroute.go` `RouteDeps.Dispatch` | Gives a route builder the web dispatcher | Extends: the fleet route wrapper binds it to each request's caller and hands it to the parts in the viewer |
 | Device registry commands | `internal/component/managed/cmd_devices.go`, `cmd_reports.go`, `cmd_history.go`; `show fleet devices`, `show fleet device`, its `inventory` and `health`, `show fleet sample latest` | Answered by the daemon on every command surface, scoped to the devices the caller may read (`FleetDeviceScope`) | Extends: the parts read them, and inventory and health answer every device when nothing narrows them; no second reader of the registry |
 | Accepted configuration | `cmd/ze/hub/gnmi_infra.go` `liveAcceptedConfigTree` | The parsed tree of the last accepted configuration, kept for services that read live state | Extends: `RouteDeps` carries this reader, and the views part reads the declared tree views from it |
-| Portal entries and mode switch | `internal/component/web/handler_portal.go` `PortalService`; `component_breadcrumb.templ` `topbarActions` | Lists registered services in a menu; the mode switch names its three modes in the markup | Extends: a portal service may mark itself as a mode, and the switch lists every such entry, so the web package names no fleet page |
+| Portal entries and mode switch | `internal/component/web/handler_portal.go` `PortalService`; `component_breadcrumb.templ` `topbarActions` | Lists registered services in a menu; the mode switch names its three modes in the markup. The comment of `PortalService` says that a service is checked when a page is drawn, and no field does it | Extends: a portal service may mark itself as a mode, and the switch lists every such entry, so the web package names no fleet page. A service may also answer whether it is available, asked at each drawing |
+| Bulk action over a selection | `internal/component/web/fleetui/handler_devices_action.go` `devicesTargets`; `handler_rollouts.go` `rolloutFormAddress` | The first answers the devices of a posted selection, the second the address of the rollout form for a filter | Extends: Push config judges the group of those devices and opens the form with the filter of that one group. No second reader of a selection and no second address |
 | Generated composition root | `internal/le/plugin/imports/pluginimports.go` `discoverSchemas`, `filterTagged`; `docs/architecture/command-ownership.md`, "How Codegen Enables the Folder Test" | Names every schema package of the tree, and gates those `feature-gates.txt` lists | Extends: it leaves a schema package to the opt-in file that links it, read from that file's build line and import |
 | Shipped build flavors | `internal/test/buildflavor/buildflavor.go` `Shipped` | Reads the tags of every shipped flavor from `cmd/ze/build_tag_*_test.go`, for the RFC evidence check and a `cmd/ze` test | Extends: the composition root generator is a third reader |
 | Browser test server kinds | `internal/component/web/testing/parser.go` `WBServer`; `internal/test/cli/cmd_web.go` `zeTestStartLGServer` | Starts the process a browser test drives, with a peer beside it for the looking glass | Extends: a `fleet-hub` kind with a managed client beside the hub |
@@ -975,7 +1027,7 @@ Use the registered web route’s authenticated request, fleet mode and session p
 
 Keep preference writes scoped to the authenticated account. A private filter string is not data authorization: run it only against the current permitted facts. The real adapter must pass the caller’s trusted dispatcher identity on each read, not bind the first visitor at process startup. A registered part holds no account and no dispatcher. If the registry refuses a single named lookup, expose the appropriate typed refusal. Missing and unavailable data do not turn into an empty successful result.
 
-1. The web server authenticates the request, and the fleet route wrapper puts its viewer in the context.
+1. The web server authenticates the request. The fleet route wrapper answers 404 when the hub declares no device, and otherwise puts the viewer in the context.
 1. The estate part dispatches `show fleet devices` as the request's account and decodes the rows into `fleetui.Device` facts.
 2. The interface joins every registered device-fact part by name; it marks the facts of an absent part not available, and those of a part that answered an error failed.
 3. The page renders; a part that is not registered renders its not-available state.
@@ -1019,6 +1071,7 @@ Keep preference writes scoped to the authenticated account. A private filter str
 | A-3 | The `insecure` account of `./zem` may read the fleet commands | `liveAAABundleAuthorizer.AuthorizeLocalScope` and `liveLocalAuthorizer.AuthorizeLocalScope` (`cmd/ze/hub/aaa_lifecycle.go`) allow a human account when the hub has no authorization policy, and deny it when it has one | Every fleet page of `./zem` shows a refusal | Read on 2026-12-26; proven by `fleet-estate-live.wb`, which runs with that account | validated by reading |
 | A-4 | A YANG module of a package outside `feature-gates.txt` joins the schema of the builds that link it, and only those | False today: `discoverSchemas` links every daemon schema package into the always-on `all.go`. True once work package 5c lands. Generated glue then registers beside its module, and an `augment` lives in the module that writes it (`model.Module.Grafts`) | The tree views need another home, and the design comes back for judgment | The generator rule by `TestOptInSchemaLeftToItsTaggedImport` (5c). The real module by `TestShippedZeLinksNoFleetSample`, which proves the absence in every shipped flavor, and `TestTreeViewSchemaOnlyInFleetBuild`, which proves the presence, both in 6a | unvalidated |
 | A-5 | A commit that changes only `bus hub tree-view` or a client label is accepted and reaches the accepted tree with no new apply handler | `storeAcceptedConfigTree` is called at start (`cmd/ze/hub/main.go`) and on reload (`main_reload.go`) | The commit is refused or the page shows the old views | `TestTreeViewCommitReachesNextPage`; `fleet-labels-commit.wb` | unvalidated |
+| A-6 | htmx draws an out-of-band toast from a 404 answer as it does from a 200 one, also when the form has `hx-swap="none"` | `docs/architecture/web-interface.md`, "Facts": htmx 4.0.0 cancels a swap for the statuses 204 and 304 only. The refused actions of today use the same form and the same toast with status 200. `errorfragment.Middleware` changes a plain text body only | The operator sees nothing after the click | Read on 2026-12-27 in the page and the handlers, not seen in a browser. The agent of 3b looks at it in one, and if no toast appears it reports that before it changes the status AC-20 asks for | unvalidated |
 
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
@@ -1042,6 +1095,8 @@ Keep preference writes scoped to the authenticated account. A private filter str
 | The column menu of the devices table | → | `handler_devices.go` draws the menu and every column; `fleet.js` keeps the choice in a browser setting and applies it to each table the server sends | `test/web/fleet-device-columns.wb` |
 | The mode switch and sign-out | → | `handler_portal.go`, the sign-out route | `test/web/fleet-sign-out.wb` |
 | `show fleet device inventory` with no name | → | `cmd_reports.go` | `test/managed/fleet-device-reports-all.ci` |
+| `/fleet/` and the mode switch on a real build whose hub declares no client | → | the question registered by `register_fleet_ui_estate.go`, the route wrapper, `PortalServices` | `test/web/fleet-absent-on-device.wb`; with `--web-only`, `test/web/fleet-absent-web-only.wb`; the reloads by `TestFleetServedOnlyWithDeclaredDevices` |
+| Push config on a selection, posted to `POST /fleet/action/` | → | `handler_devices_action.go`, `StagedGroups`, the rollout form | `TestPushConfigTargetsOneStagedGroup` |
 
 ## 🧪 TDD Test Plan
 
@@ -1109,6 +1164,10 @@ Keep preference writes scoped to the authenticated account. A private filter str
 | `TestSignOutEndsSession`, `TestSignOutHiddenWhenInsecure` | `internal/component/web/auth_test.go` | The old cookie no longer opens a page | |
 | `TestModeSwitchListsRegisteredMode` | `internal/component/web/handler_portal_test.go` | Fleet appears in the switch only when registered | |
 | `TestLabelActionWithoutKeyRefused` | `internal/component/web/fleetui/unavailable_test.go` | A posted label action that carries no label key is refused with a message, and stages nothing (8a) | |
+| `TestFleetServedOnlyWithDeclaredDevices` | `cmd/ze/hub/fleet_ui_bounds_test.go` | AC-20 over accepted configurations: none yet, no client, the first client, the last one removed. In each, a page, a fragment, an asset, an action, the audit export and the event stream answer or are refused with 404 and the message, and the portal services hold Fleet or do not. The same request handler serves all four, so nothing was mounted again. "None yet" is the case of `--web-only`: the store holds a configuration that declares a client, no tree is accepted, and the message names the missing daemon and never says that no device is declared. The 404 to an action holds the message as a toast swapped out of band, and does not carry the header that unticks the rows. Over many requests the configuration is judged once, and once more after each reload | |
+| `TestUnavailablePortalServiceLeftOut` | `internal/component/web/handler_portal_test.go` | A service that answers no is in no menu and no mode switch, and `/portal/<key>` answers 404; it comes back when it answers yes. A service without the question is always listed | |
+| `TestPushConfigTargetsOneStagedGroup` | `internal/component/web/fleetui/handler_devices_test.go` | AC-21, one case per row of "Push config targets one group", with ticked rows and with every match. The form that opens names the group, its count and the count selected. Each refusal names its reason and what to do, and leaves the rows ticked. A `selected` of 0, above `DevicesMax` or not a number is left out. With two groups `Edge` and `edge`, both staged: devices of both are refused as two groups, and devices of `edge` alone open a form whose count, preview, batches and Start hold the devices of `edge` only. With a device of the group that the operator may not read, the form says that the group holds devices he may not see, with no number and no name; without one it does not say it. On a build with no `rollout` block, the refusal says that staged rollouts are not in this build and names no block; with the block, the fix gives the full path | |
+| `TestEstatePartAnswersStagedGroups` | `internal/component/web/fleetui/estate/estate_test.go` | A group with an empty `rollout` block is staged, a group without one is not. With a schema that has no such block, the part answers an error, never an empty list. The question about hidden devices answers yes for a group with a device the viewer may not read, and no for a group he reads whole and for one of which he reads no device | |
 
 ### Additions to the registry walk
 
@@ -1126,6 +1185,29 @@ the open list holds for them as for the rest.
 | A diverged device | Beside a connected and an offline device, the walk asks for a diverged one: its Dashboard and Config tabs, and the Config tab with the difference opened. The divergence banner and diff are on no other page, so without that device the divergence part has no place to judge. The sample has one. It stays diverged in the second whole run, because the estate part says so |
 | What the walk then proves | It finds a place that no list names when the place is on an address the walk asks for, and its content changes when the part is absent, fails or answers the other values. A place on an address it does not reach, or one that changes for a third set of values only, is not found. Read "The registry walk finds a place no list names" in "Alternatives set aside" with this limit |
 
+### Additions to the device question and to Push config
+
+The fifth judge approved the design with eight remarks. Two are about the pages
+to correct and the work packages, and stand there. These points answer the
+others. Each names the sentence it completes, and the packages named build it.
+
+| Point | Completes | Rule | In |
+|-------|-----------|------|----|
+| When the question is worked out | "A hub that declares no device": "So the question is asked at each request" | Each request asks, and the answer is worked out once per accepted configuration. The hub file keeps the last accepted tree it judged together with the answer for it, as one value. A request that finds the same tree reads the kept answer. A new accepted tree is judged once. No request runs `ExtractHubConfig` over a tree already judged | 3b |
+| A Ze with no accepted configuration | The same section: "The operator error says that this hub declares no managed device" | `ze start --web-only` runs no daemon and never accepts a configuration, so `liveAcceptedConfigTree` answers nil, also when the stored configuration declares a client. A daemon that is still starting answers nil too. The answer stays no and the status 404, but the message is another one. Problem: this Ze runs no configuration, so it serves no fleet page. Why: the web interface was started with `--web-only`, which starts no daemon, or the daemon is still starting. Fix: `ze start --web 3443`, or reload the page when the daemon has started. It never says that no device is declared | 3b |
+| The 404 to an action | The same section: "the refusal is shown where the answer goes" | An action form has `hx-swap="none"`, so a plain 404 shows nothing. For `POST /fleet/action/` the route wrapper answers 404 with the toast of any refused action (`refusalToast`, `ToastOOB`), swapped out of band into the toast area. It holds the message of the 404, and the ticked rows stay ticked. Assumption A-6 | 3b |
+| A page left open | The same section and AC-20: "nothing is pushed to it" | This holds until `fleet-ui-9` publishes events. From then on, the reload that removes the last device can send an event to the open page. The page then fetches its regions again and shows the 404 without a click. Both are correct: the rule is that no request after the reload is served | `fleet-ui-9` |
+| Groups that differ in case only | "Push config targets one group", and the row "Bulk action over a selection" of "Existing Mechanisms" | The filter grammar compares without case, and a hub can declare both `Edge` and `edge`. So the selection is judged by the exact name: devices of `Edge` and of `edge` are in two groups. The form keeps its address. When its filter is one `group` term with one value, the form takes the value as the name of a group and finds the devices by the exact name, for the count, the preview, the batches and Start alike. The grammar of the tables does not change | 8c |
+| Devices the operator may not read | "Push config targets one group": "The count of the group is the count of its devices that the operator may read" | When the group holds a declared device that the operator may not read, the form adds to its sentence that the group also holds devices the operator may not see, and that the rollout reaches them too. It gives no number and no name. The preview counts the same devices as the sentence, so the note stands before both | 8c |
+| Who answers that | The `EstatePart` row of the split table, which lists `StagedGroups` | The estate part answers one more question: does this group hold a declared device that the viewer may not read? It compares the `group` of each client entry in the accepted configuration with the viewer's rows of `show fleet devices`. It answers yes or no only. For a group of which the viewer reads no device it answers no, so an address typed by hand does not reveal a group. The sample answers no | 8c |
+| A build without staged rollouts | "Push config targets one group", the row "The group is not staged": "The fix is to add a `rollout` block to it" | The full path is `bus hub group <name> rollout`, and the message gives it. The block comes with package 1 of `fleet-5`. While the configuration schema of the build has no such block, `StagedGroups` answers an error, and the action is refused with another message: staged rollouts are not in this build, and a commit of the group's configuration already sends it to every device of the group. It names no block to add. The estate part asks the schema, so the message changes by itself when the block arrives | 8c |
+
+**Why 8c does not wait for `fleet-5`.** The umbrella runs phase 2, which is this
+spec, first, and does not list `fleet-5` among its dependencies
+(`spec-fleet-ui-0-umbrella.md`, "Child specs"). Phase 6 is the one that waits for
+`fleet-5`. A wait here would keep this spec open and hold phases 9, 3 and 4
+behind it.
+
 ### Boundary Tests
 
 | Input | Accepted | Refused |
@@ -1133,6 +1215,7 @@ the open list holds for them as for the rest.
 | Tree views of a hub | 32 | 33, at commit |
 | Levels of a tree view | 1 and 8 | 0 and 9, at commit |
 | Saved filters of an account | 64 | 65, with an operator error |
+| `selected` in the address of the rollout form | 1 and 4,096 | 0 and 4,097, left out of the sentence |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -1142,6 +1225,8 @@ the open list holds for them as for the rest.
 | `fleet-sign-out` | `test/web/fleet-sign-out.wb` (`fleet-hub` with `option=auth`, real build) | Open Fleet from the mode switch, sign out, and land on the login page | |
 | `fleet-device-reports-all` | `test/managed/fleet-device-reports-all.ci` | An operator lists the inventory and health of every device | |
 | `fleet-device-columns` | `test/web/fleet-device-columns.wb` (sample build) | AC-18: see the default columns, hide Version and move Config before Labels from the menu, then sort, filter and reload, and read the headers after each step. The menu moves a column with a control, because the `.wb` format has no drag | |
+| `fleet-absent-on-device` | `test/web/fleet-absent-on-device.wb` (`option=server:kind=daemon`, `ze_fleet_ui` present, `ze_fleet_ui_sample` absent, a configuration with no client) | AC-20: an operator of a device that is no hub sees no Fleet in the mode switch, and `/fleet/` says why it is not served | |
+| `fleet-absent-web-only` | `test/web/fleet-absent-web-only.wb` (`option=server:kind=web`, which starts `--web-only`; `ze_fleet_ui` present, `ze_fleet_ui_sample` absent) | `/fleet/` says that this Ze runs no configuration and how to start the daemon | |
 | Existing sample suite | The thirteen `test/web/fleet-*.wb` from before this spec, sample build | AC-2, AC-3, AC-7 on 44 devices; AC-15 | |
 | `fleet-estate-live` | `test/web/fleet-estate-live.wb` (`option=server:kind=fleet-hub`, `ze_fleet_ui` present, `ze_fleet_ui_sample` absent) | AC-11: a real managed client listed online with its config version, in the state its own health report gives ("Unknown" until work package 5b); the Alarms card not available | |
 
@@ -1152,6 +1237,9 @@ the open list holds for them as for the rest.
 - `internal/component/web/fleetui/handler_dashboard.go`, `handler_dashboard_cards.go`, `handler_dashboard_device.go`, `handler_chart.go`, `handler_alarms.go`, `handler_tasks.go`, `handler_rollouts.go`, `handler_audit.go`, `handler_admin.go`, `handler_config.go` - the not-available state of each section
 - `internal/component/web/fleetui/handler_device_system.go`, `handler_device_interfaces.go`, `handler_device_routing.go`, `handler_device_logs.go`, `handler_device_console.go` - the not-available state of the device view part
 - `internal/component/web/fleetui/handler_tree.go`, `handler_devices.go`, `handler_devices_action.go`, `table.go`, `url.go`, `page_devices.templ` - the last valid filter, the default saved filter, the label edits, the chosen columns
+- `internal/component/web/fleetui/register.go`, `internal/component/web/handler_portal.go`, `internal/component/web/component_breadcrumb.templ` - also the question whether the hub declares a device, asked before every fleet route and at every drawing of the menus
+- `internal/component/web/fleetui/handler_devices_action.go`, `handler_action.go`, `handler_rollouts.go`, `url.go`, `page_rollouts.templ`, `internal/component/web/fleetui/sample/estate.go` - also Push config for one staged group: the judgment, the answer that opens a page, the sentence of the form, and the staged group of the sample
+- `internal/component/web/fleetui/devices_test.go`, `golden_shell_test.go` - the first pins the toast "Push config, 113 devices" and the second the button with its confirm dialog. Both expectations change with 8c, as do the golden files of the devices table, with a `ze-test-judge` verdict. The proof that an action over every match counts every device stays, on another action
 - `internal/component/web/fleetui/component_table.templ`, `component_table.go` - the key of each column on the devices table's header and cells, which the script reads. No cell names its column today
 - `internal/component/web/fleetui/assets/fleet-components.js`, `fleet.js` - the label field of the confirm dialog in the first; the chosen columns in the second, which keeps the other browser settings
 - `internal/component/web/fleetui/sample/source.go`, `internal/component/web/fleetui/sample/estate.go`, `internal/component/web/fleetui/sample/register/register.go`, `internal/component/web/fleetui/sample/register/register_test.go` - the sample answers and registers every part
@@ -1188,6 +1276,7 @@ the open list holds for them as for the rest.
 - `cmd/ze/hub/build_tag_fleet_ui_dormant_test.go` - asserts today that no fleet route is enabled on the build that gains the estate part. Its new expectation (every route but the two stepped ones is enabled) needs a `ze-test-judge` verdict
 - `internal/component/managed/cmd_reports.go`, `internal/component/managed/register.go`, `internal/component/managed/yang/ze-managed-cmd.yang` - `show fleet device inventory` and `show fleet device health` answer every device when no `| limit name` narrows them
 - `pkg/zefs/keys.go` - the saved filter key
+- `docs/guide/README.md`, `internal/le/site/docsmanifest.go` - the line of the new guide page
 - `internal/component/web/testing/parser.go`, `internal/test/cli/cmd_web.go` - the `fleet-hub` server kind
 - `internal/le/test/functional/actions.go`, `internal/le/verify/engine/stages.go` - the `fleet-web` functional action and its CI stage
 - `docs/architecture/fleet-interface.md`, `docs/architecture/fleet-config.md`, `docs/architecture/web-interface.md`, `docs/architecture/zefs-format.md`, `docs/architecture/api/commands.md`, `docs/architecture/testing/ci-format.md`, `docs/architecture/testing/runner-architecture.md`, `docs/guide/web-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/command-reference.md`, `docs/functional-tests.md`, `docs/contributing/gh-pages.md` ("Render the fleet demonstration", which names `fleetui.Source`), `features/fleet-management.md`, `features/web-interface.md` - the pages this work makes wrong, each in the work package that changes its subject
@@ -1214,10 +1303,26 @@ other pages above change with the subject of their work package.
 | `docs/architecture/fleet-interface.md`, "The data source seam" | "They ask a `Source`, and a build links exactly one", with the tables of `Source`, its six interfaces and `MustRegisterSource` | The pages ask a set of parts. Each back end registers its own part, one registration per part, and a build can link some of them only. A part nobody registered shows its not-available state, and the estate part is the one the routes need | 1a the interfaces, 1b the set, 1c the quoted sentence and the registration |
 | `docs/architecture/fleet-interface.md`, "Components", the row "An unknown value is not zero" | "An absent text is a dash" | A dash stands for a value that is known to be none. A value nobody reported reads "Not reported", and one whose part is absent or failed shows the state of that part, each with a short form where room is short | 2i the rule, 2j the component |
 | `docs/architecture/command-ownership.md`, "How Codegen Enables the Folder Test" | It says that every compiled schema package goes into `all.go` | Every one but an opt-in package, with the rule | 5c |
-| `docs/architecture/fleet-interface.md`, "The two build tags", "Routes", "Building and starting the fleet manager" | `./zem` serves no `/fleet/` route until the hub's own source is built | `./zem` links the estate part and serves the pages. The comments and the start message of `zem`, and the comment of `zem-demo`, change with it | 3 |
+| `docs/architecture/fleet-interface.md`, "The two build tags", "Routes", "Building and starting the fleet manager" | `./zem` serves no `/fleet/` route until the hub's own source is built | `./zem` links the estate part and serves the pages, from 3b on while its hub declares a device. The comment of `zem-demo` no longer says that `zem` waits for a source. The comment and the start message of `zem` say both facts: it serves the pages, and only while its hub declares a device | 3 the page and `zem-demo`; 3b the condition on the page, and the comment and the start message of `zem` |
 | `docs/guide/command-catalogue.md` | Generated. The help of the two commands says "one managed device", and their shape is `doc` | Generated again from the corrected help and shape | 5a for the inventory, 5d for the health |
 | `docs/guide/command-reference.md`, `docs/guide/fleet-config.md`, `docs/architecture/fleet-config.md`, `docs/architecture/api/commands.md` | The two commands need a name and answer a document | A name is optional, and both forms answer the list of devices | 5a for the inventory, 5d for the health |
 | `docs/features/cli-commands.md` | It gives only the form with a name | Without a name each command lists every device | 5a for the inventory, 5d for the health |
+| `docs/architecture/fleet-interface.md`, "Routes"; `docs/architecture/web-interface.md`, on the portal entries | Neither says that a hub with no declared device serves no fleet page, nor that a portal service can be left out | The rules of "A hub that declares no device" | 3b |
+| `docs/guide/README.md`, `internal/le/site/docsmanifest.go` | Neither lists the new guide page `docs/guide/fleet-interface.md`, so the index and the website would leave it out | One line for the page in each | 3b |
+
+**The guide page of the fleet interface.** `docs/guide/fleet-interface.md` is
+new, and this spec owns it: the file, its opening and the sections below. Each
+later fleet page spec adds the section of its own pages. The umbrella
+(`spec-fleet-ui-0-umbrella.md`, "Documentation Update Checklist") lists them.
+The package that finishes a page writes its text, so the guide never describes a
+page that is not there.
+
+| Section | What it tells the operator | In |
+|---------|----------------------------|----|
+| Opening | What the pages are for, how to reach them, and when a hub serves them: at least one declared device, and a build with the `ze_fleet_ui` tag, which `zem` has and a default `ze` has not | 3b |
+| Finding a device | The tree and its views; the filter, the sort, the side panel, saved filters and the chosen columns | 6b, then 7a, 7b and 7c |
+| Acting on several devices | Label edits and their commit; what Push config does, and why it can be refused | 8b, 8c |
+| Leaving | The mode switch and signing out | 9a, 9b |
 
 `docs/guide/status.md` and `docs/features/fleet-management.md` name the two
 commands with `| limit name <name>` and state no shape. Those lines still work
@@ -1239,6 +1344,9 @@ and stay true, so this work does not edit them.
 - `internal/le/test/functional/fleetweb.go`, `fleetweb_test.go` - the two tagged builds and their runs
 - `test/web/fleet-estate-live.wb`, `fleet-labels-commit.wb`, `fleet-saved-filter.wb`, `fleet-sign-out.wb` - the browser tests on a real build
 - `test/web/fleet-device-columns.wb` - the chosen columns, on the sample build
+- `test/web/fleet-absent-on-device.wb` - no fleet on a Ze that serves no managed client, on a real build
+- `test/web/fleet-absent-web-only.wb` - the message of a real build started with `--web-only`
+- `docs/guide/fleet-interface.md` - the operator's guide to the fleet pages: its opening, the estate pages and the build tag
 - `test/managed/fleet-device-reports-all.ci` - the unnarrowed inventory and health commands
 
 ## Design presentation
@@ -1250,6 +1358,8 @@ Use the registered estate source to populate the tree, devices table, filter res
 | What an operator meets | Where |
 |------------------------|-------|
 | `./zem` serves `/fleet/` with the devices the hub declares | The browser |
+| While the hub declares no device, no fleet page answers and no menu lists Fleet. A reload changes this without a restart | Every web shell |
+| Push config opens the rollout form for the one staged group that holds every selected device, and says that the whole group is the target. Any other selection is refused with the reason | The devices table |
 | Fleet is an entry of the mode switch, and the account menu signs out | Every web shell |
 | `bus hub tree-view <name>` with a `title` and an ordered `level` list | The hub's configuration, on a build with the fleet interface |
 | `show fleet device inventory` and `show fleet device health` answer every device when no name is given. With a name they answer the same list with one row, where they answered a bare document | Every command surface |
@@ -1315,7 +1425,7 @@ reruns the sample `.wb` suite after every package that edits `fleetui`, so
 AC-15 still holds at the end. Work packages 1a to 1e land before any other work
 on the fleet pages, because every later fleet spec registers into those slots
 and reads the viewer. The After column gives the order, and the tree compiles
-after every package. Eight states last for a few packages only:
+after every package. Ten states last for a few packages only:
 
 | State | From, until | What holds meanwhile |
 |-------|-------------|----------------------|
@@ -1327,6 +1437,8 @@ after every package. Eight states last for a few packages only:
 | The views part answers the declared tree views and not yet the saved filters. This one reaches a real build | 6a, 7b | `SavedFilters` and its three writes answer an error that says the saved filters are not available on this hub yet, and the pages show it as the state of the part. They never answer an empty list |
 | A filter or a sort refused for an absent part shows the unfiltered rows, or the default order, in place of the last valid ones. This one reaches a real build | 3, 7a | `queryDevicesTable` does this today for a malformed filter. The table shows the refusal, which names the term and the part, and says that the rows are unfiltered. A bulk action over such a filter is refused whole since 2e, so nothing acts on those rows. The rule "the table keeps the last valid rows" is met in 7a |
 | The label-edit part is registered, and the dialog of Add label and Remove label is empty: no state, because the part is there, and no field yet. This one reaches a real build | 8a, 8b | A confirmed label action carries no label key, so it is refused with a message that labels cannot be edited from this page yet and are edited in the configuration editor. Nothing is staged. The pending change bar comes in 8b |
+| A hub that declares no device serves an empty estate. This one reaches a real build | 3, 3b | The pages show no device, and change nothing. The comment and the start message of `zem` still say that the pages wait for a data source, until 3b corrects them |
+| Push config answers that nothing was changed. This one reaches a real build | 3, 8c | The toast of today, and no rollout starts |
 
 An agent that reaches its call limit hands the same package on; it drops no
 criterion.
@@ -1350,7 +1462,8 @@ criterion.
 | 2e | The part each filter field, flag and sort column reads, named where it is registered; the device parse and the device sort that refuse, with three of their four readers: `QueryDevices`, the bulk actions and the target of a rollout; the assisted menus and the header links. `NeedsAttention` keeps the plain parse until 2m, which changes nothing it shows, because only the sample build mounts the pages before 3. A refused filter still falls back as it does today, until 7a | AC-12 for filters, sorts and menus | `TestAbsentPartFilterAndSortRefused`, `TestBulkActionOnAbsentPartFilterRefused`, the field, flag and column cases of `TestFieldWithoutPartPanics`, `TestEveryAbsentPartRendersNotAvailable` with no filter, sort or menu on its open list | 2l |
 | 2f | The part each tree level reads, and its one node: "A node of an absent tree level", with its titles, breadcrumbs, Group card, addresses and rollout targets | AC-12 for tree levels | The level case of `TestFieldWithoutPartPanics`, `TestAbsentLevelTitleCrumbAndCard`, `TestEveryAbsentPartRendersNotAvailable` with no level on its open list | 2e |
 | 2m | `Figures` and `NeedsAttention` over the parts that gave no answer; the figures of the Estate and Group cards, the Needs attention card and the Busiest card. The open list of the walk is empty and is deleted | AC-12 complete | `TestAttentionCardNamesPartsNotAsked`, `TestEveryAbsentPartRendersNotAvailable` with no open list | 2f |
-| 3 | Estate part over the dispatcher and its gated hub file, so `zem` serves `/fleet/`; the dormant-build test replaced; the texts of `zem` and `zem-demo` | AC-8, AC-9, AC-10 | `estate_test.go` estate cases, `TestFleetRoutesMountOnRealBuild`, `TestFleetDevicesMaxAgreesWithManagedClientsMax` | 1e, 2m |
+| 3 | Estate part over the dispatcher and its gated hub file, so `zem` serves `/fleet/`; the dormant-build test replaced; the comment of `zem-demo`. The texts of `zem` wait for 3b | AC-8, AC-9, AC-10 | `estate_test.go` estate cases, `TestFleetRoutesMountOnRealBuild`, `TestFleetDevicesMaxAgreesWithManagedClientsMax` | 1e, 2m |
+| 3b | "A hub that declares no device": the question and its answer in the hub file, the check before every fleet route, the question of a portal service. The rows of 3b in "Additions to the device question and to Push config": the answer kept per accepted configuration, the message of a Ze with no accepted configuration, the toast of a refused action. The comment and the start message of `zem`. The guide page with its opening, and its line in the index and in the website list | AC-20, but for the mode switch, which 9a adds | `TestFleetServedOnlyWithDeclaredDevices`, `TestUnavailablePortalServiceLeftOut` for the menu, `fleet-absent-web-only.wb` | 3 |
 | 4 | `fleet-hub` server kind and the live-estate browser test. At this stage the test expects `edge-01` in state "Unknown", because no health part is registered | AC-11 except the state cell of the finished build | `fleet-estate-live.wb`, red with the estate import removed and green with it. Its wait reads the one row of `show fleet device health`, so 5d lands first | 3, 5d |
 | 5a | `show fleet device inventory` for every device, and its one shape: the selection of one or every device that both handlers will share, this handler, its shape, columns and help, its readers in the table "Who reads the one-device answers today", and what the pages say of it. No fleet page code | One shape for the inventory answer; R-4's figures for it | The inventory cases of `TestFleetDeviceReportsUnnarrowed` and of `fleet-device-reports-all.ci`; `test/managed/fleet-inventory-report.ci` | - |
 | 5d | The same for `show fleet device health`, over the selection of 5a. The two commands share no answer type, so each lands with its own readers and pages, and the tree compiles between them | One shape for the health answer; R-4's figures for it | The health cases of the same two tests; `test/managed/fleet-health-report.ci` | 5a |
@@ -1363,7 +1476,8 @@ criterion.
 | 7c | The chosen columns: the column menu, and the choice kept and applied by `fleet.js`. It and 7b edit the same page, so they run one after the other, in either order | AC-18 | `fleet-device-columns.wb` | 7a |
 | 8a | The label edit part: the right asked, the edits staged on every declaring block, the skipped devices, the pending count over an opened editor, the dropped edits of undeclared devices, and the direct commit that is refused. Until 8b gives the dialog its fields, the page's label action is refused | AC-5: staging and skipping; R-3 | `labels_test.go`, `TestLabelActionWithoutKeyRefused` | 3 |
 | 8b | The label fields of the dialog, the pending bar, review and commit | AC-5 complete | `fleet-labels-commit.wb` | 4, 6b, 8a |
-| 9a | Fleet in the mode switch of every shell, with the fixtures it changes | The carried row "Fleet as a web mode" | `TestModeSwitchListsRegisteredMode` | 3 |
+| 8c | "Push config targets one group": `StagedGroups` in the estate part and in the sample, the judgment of the selection, the answer that opens the form, and the sentence of the form with its two counts. The rows of 8c in "Additions to the device question and to Push config": the exact group name, the note about hidden devices, the message of a build without staged rollouts. It does not wait for `fleet-5` | AC-21 | `TestPushConfigTargetsOneStagedGroup`, `TestEstatePartAnswersStagedGroups`, the boundary row of `selected`; the sample `.wb` suite unchanged | 6a, 7a, 8b |
+| 9a | Fleet in the mode switch of every shell, with the fixtures it changes, and only while the hub declares a device | The carried row "Fleet as a web mode"; AC-20 complete | `TestModeSwitchListsRegisteredMode`, the switch case of `TestUnavailablePortalServiceLeftOut`, `fleet-absent-on-device.wb`, red with the question left out of the switch and green with it | 3b |
 | 9b | The sign-out route and its entry in every shell | The carried row "Sign out" | `TestSignOutEndsSession`, `TestSignOutHiddenWhenInsecure`, `fleet-sign-out.wb` | 4, 9a |
 | 10 | The `fleet-web` functional action and its CI stage: one sample build, one real build, each running its own cases, selected by a change that reaches the fleet interface, with the failed case and the rerun command in the failure text | The carried row "Fleet browser tests in CI" | `fleetweb_test.go`, the stage population tests of `internal/le/verify/engine` | 4 |
 | 11 | The 2,000-device measurement, with the hub's CPU time and memory when idle and during the run. A miss is reported with its numbers and gets a work package of its own; AC-6 stays open until the measurement passes | AC-6 | `TestFleetPagesP95At2000Devices` | 6b, 7b, 7c |
@@ -1371,7 +1485,7 @@ criterion.
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-19 all demonstrated
+- [ ] AC-1..AC-21 all demonstrated
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass (`./le test functional web`, the scoped package tests), run in the main checkout by the main thread
 
