@@ -150,11 +150,13 @@ func redirectBackOneLevel(w http.ResponseWriter, r *http.Request, currentPath []
 	htmxRedirect(w, r, parentPath)
 }
 
-// htmxRedirect sends a redirect to the given target URL. For HTMX requests
+// htmxRedirect sends a redirect to target, an address of the editor without the
+// prefix of a mount, on the mount r reached (mountedAddress). For HTMX requests
 // (identified by the HX-Request header), it sets the HX-Redirect response
 // header so htmx performs a client-side redirect. For regular requests, it
 // returns a standard HTTP 303 See Other redirect.
 func htmxRedirect(w http.ResponseWriter, r *http.Request, target string) {
+	target = mountedAddress(r, target)
 	if r.Header.Get("HX-Request") == htmxRequestTrue {
 		w.Header().Set("HX-Redirect", target)
 		w.WriteHeader(http.StatusOK)

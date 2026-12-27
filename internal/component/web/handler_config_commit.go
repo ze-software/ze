@@ -40,7 +40,7 @@ func HandleConfigChanges(mgr *EditorManager, renderer *Renderer, authorizer aaa.
 		}
 
 		if _, err := mgr.GetOrCreate(username); err != nil {
-			http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+			http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 			return
 		}
 
@@ -233,7 +233,7 @@ func handleCommitPost(w http.ResponseWriter, r *http.Request, mgr *EditorManager
 			displayFailure := opererr.Wrap(err,
 				"The commit applied, but its result page could not be displayed.",
 				"The configuration has already changed, so check it before repeating the commit.",
-				"Open /show/")
+				"Open "+mountedAddress(r, showPathPrefix))
 			http.Error(w, displayFailure.Error(), http.StatusInternalServerError)
 		}
 		return
@@ -310,7 +310,7 @@ func HandleConfigDiscardWithAuthorizerAndAudit(mgr *EditorManager, authorizer aa
 		}
 		detail, err := mgr.discardDiff(username)
 		if err != nil {
-			http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+			http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 			return
 		}
 		if err := mgr.Discard(username); err != nil {
@@ -351,10 +351,16 @@ func recordWebAudit(recorder audit.Recorder, r *http.Request, username, action, 
 // survives every step below unchanged, and a full URL with no path ("https://host")
 // survives the scheme strip; both are rejected by isSameOriginPath rather than
 // returned. Anything rejected falls back to configEditPath.
+//
+// On a mount with a prefix, that mount must also serve the page and its parent,
+// and the answer has no prefix (EditorMount.parentPage).
 func parentFromCurrentURL(r *http.Request) string {
 	current := r.Header.Get("HX-Current-URL")
 	if current == "" {
 		current = r.Referer()
+	}
+	if mount, prefixed := prefixedMountFrom(r); prefixed {
+		return mount.parentPage(httpsession.PathFromCurrentURL(current))
 	}
 	if current == "" {
 		return configEditPath

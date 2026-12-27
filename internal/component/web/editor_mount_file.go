@@ -26,6 +26,12 @@ import (
 // parts.UIMode, nor the fields that serve the hub alone: Tree, Broker,
 // Dispatch, CommandTrees and PowerUsers.
 func NewFileEditorMount(address []string, parts EditorParts) http.Handler {
+	m := newFileEditorMount(address, parts)
+	return m.enter(m.fileMux())
+}
+
+// newFileEditorMount builds the mount that NewFileEditorMount serves.
+func newFileEditorMount(address []string, parts EditorParts) *EditorMount {
 	switch {
 	case parts.Manager == nil:
 		panic("BUG: web: the mount of a configuration file has no editor manager")
@@ -48,10 +54,13 @@ func NewFileEditorMount(address []string, parts EditorParts) http.Handler {
 	// fill posts to a "hub only" row.
 	parts.Broker = nil
 	parts.CommandTrees = nil
-	m := &EditorMount{prefix: mountPrefix(address), file: file, parts: parts}
+	m := &EditorMount{prefix: mountPrefix(address), file: file}
+	parts.Manager.claim(m.prefix)
+	parts.Renderer = parts.Renderer.onMount(m)
+	m.parts = parts
 	m.detail = HandleFragment(parts.Renderer, parts.Schema, parts.Tree, parts.Manager, parts.Insecure, parts.Authorizer)
 	m.view = m.detail
-	return m.enter(m.fileMux())
+	return m
 }
 
 // mountPrefix answers the percent-encoded prefix that address makes.
@@ -79,16 +88,12 @@ func (m *EditorMount) fileMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", m.notFound)
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, m.prefix+showPathPrefix, http.StatusFound)
+		http.Redirect(w, r, m.address(showPathPrefix), http.StatusFound)
 	})
 	served := map[string]bool{}
 	for _, route := range m.mounted(everyMountRow, m.checks) {
 		mux.Handle(route.Pattern, route.Handler)
-		path := route.Pattern
-		if _, after, found := strings.Cut(route.Pattern, " "); found {
-			path = after
-		}
-		served[path] = true
+		served[patternPath(route.Pattern)] = true
 	}
 	// ServeMux redirects "/config/set" to a registered "/config/set/". It knows
 	// no prefix, so that redirect would send the request, a POST with its body
@@ -112,16 +117,15 @@ func everyMountRow(row editorRoute) bool { return row.scope == editorRouteEveryM
 func (m *EditorMount) notFound(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, opererr.New("This configuration editor has no page at this address.",
 		"It edits one stored configuration file, so it has no page that shows or changes the running system.",
-		"Open "+m.prefix+showPathPrefix).Error(), http.StatusNotFound)
+		"Open "+m.address(showPathPrefix)).Error(), http.StatusNotFound)
 }
 
 // belowPrefix answers the address of r without the prefix of the mount, and
 // false for an address that is not below it.
 //
-// It also refuses an address with an empty, "." or ".." segment, encoded or
-// not. The hub's mux cleans an address before a mount sees it, but it leaves
-// "%2e%2e" alone. The mount's own mux would clean a plain one with a redirect
-// that has lost the prefix.
+// It also refuses the addresses cutPrefix refuses. The hub's mux cleans an
+// address before a mount sees it, but it leaves "%2e%2e" alone. The mount's own
+// mux would clean a plain one with a redirect that has lost the prefix.
 func (m *EditorMount) belowPrefix(r *http.Request) (*url.URL, bool) {
 	if m.prefix == "" {
 		return r.URL, true
@@ -130,28 +134,9 @@ func (m *EditorMount) belowPrefix(r *http.Request) (*url.URL, bool) {
 	if err != nil {
 		return nil, false
 	}
-	rest, found := cutEscapedPrefix(escaped, m.prefix)
+	rest, found := m.cutPrefix(escaped)
 	if !found {
 		return nil, false
-	}
-	if rest == "" {
-		rest = "/"
-	}
-	segments := strings.Split(rest, "/")[1:]
-	for i, segment := range segments {
-		plain, err := url.PathUnescape(segment)
-		if err != nil {
-			return nil, false
-		}
-		switch plain {
-		case ".", "..":
-			return nil, false
-		case "":
-			// The last one is what follows the slash at the end.
-			if i < len(segments)-1 {
-				return nil, false
-			}
-		}
 	}
 	decoded, err := url.PathUnescape(rest)
 	if err != nil {
@@ -163,6 +148,36 @@ func (m *EditorMount) belowPrefix(r *http.Request) (*url.URL, bool) {
 		address.RawPath = rest
 	}
 	return &address, true
+}
+
+// cutPrefix answers the percent-encoded path without the prefix of the mount,
+// and false for a path that is not below it. It answers "/" for the prefix
+// alone. It refuses a path with an empty, "." or ".." segment, encoded or not.
+func (m *EditorMount) cutPrefix(path string) (rest string, found bool) {
+	rest, found = cutEscapedPrefix(path, m.prefix)
+	if !found {
+		return "", false
+	}
+	if rest == "" {
+		return "/", true
+	}
+	segments := strings.Split(rest, "/")[1:]
+	for i, segment := range segments {
+		plain, err := url.PathUnescape(segment)
+		if err != nil {
+			return "", false
+		}
+		switch plain {
+		case ".", "..":
+			return "", false
+		case "":
+			// The last one is what follows the slash at the end.
+			if i < len(segments)-1 {
+				return "", false
+			}
+		}
+	}
+	return rest, true
 }
 
 // cutEscapedPrefix removes prefix from the percent-encoded path, segment by

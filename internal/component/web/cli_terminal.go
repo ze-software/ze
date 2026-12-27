@@ -144,7 +144,7 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 			var err error
 			auditAction, auditDetail, err = terminalAuditContext(mgr, username, cmd, commandText)
 			if err != nil {
-				http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+				http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 				return
 			}
 		}

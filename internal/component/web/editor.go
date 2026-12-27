@@ -48,9 +48,15 @@ type EditorManager struct {
 	// lineResolver is the resolver of the dispatcher the web's lines go to
 	// (SetLineResolver), the one every web formatter reads a line with.
 	// Guarded by mu.
-	lineResolver       command.CommandResolver
-	store              storage.Storage
-	configPath         string
+	lineResolver command.CommandResolver
+	store        storage.Storage
+	configPath   string
+	// prefix is what the addresses in this manager's refusals start with: the
+	// prefix of the mount that serves it, or empty for the hub's own editor.
+	// claimed is true once a mount has stated it. claim writes both, before
+	// the first request.
+	prefix             string
+	claimed            bool
 	editorFactory      contract.EditorFactory
 	editSessionFactory contract.EditSessionFactory
 	// validator judges a terminal commit the way the SSH editor's commit
@@ -173,7 +179,7 @@ func (m *EditorManager) GetOrCreate(username string) (*userSession, error) {
 	session := m.editSessionFactory(username, "web")
 	ed.SetSession(session)
 	if err := ed.ResumeSession(); err != nil {
-		return nil, err
+		return nil, m.mountedRefusal(err)
 	}
 
 	us := &userSession{
@@ -619,7 +625,7 @@ func discardPathNothingPending(path []string) error {
 func (m *EditorManager) Diff(username string) (string, error) {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
-		return "", editorSessionRefusal(err)
+		return "", m.sessionRefusal(err)
 	}
 
 	us.mu.Lock()
@@ -627,18 +633,18 @@ func (m *EditorManager) Diff(username string) (string, error) {
 
 	review, err := us.editor.PendingReview(nil)
 	if err != nil {
-		return "", editorReviewRefusal(err)
+		return "", m.reviewRefusal(err)
 	}
 	return review, nil
 }
 
-// editorReviewRefusal owns the browser review boundary. Check corrupt intent
+// reviewRefusal owns the browser review boundary. Check corrupt intent
 // before displaying any parser evidence; a direct native refusal already owns
 // its complete recovery. Other errors keep their whole cause, including every
 // independent cleanup failure in a join.
-func editorReviewRefusal(err error) *opererr.Error {
+func (m *EditorManager) reviewRefusal(err error) *opererr.Error {
 	if cli.IsCorruptChangeFile(err) {
-		return editorSessionRefusal(err)
+		return m.sessionRefusal(err)
 	}
 	if refusal, ok := err.(*opererr.Error); ok { //nolint:errorlint // Only a direct native refusal owns the whole recovery; joins retain all causes below.
 		return refusal
@@ -646,7 +652,7 @@ func editorReviewRefusal(err error) *opererr.Error {
 	return opererr.Wrap(err,
 		"Your pending configuration changes could not be reviewed.",
 		"No review was published; your edits remain pending until the configuration or storage problem is repaired.",
-		"Run ze show doctor, then reopen /config/commit/")
+		"Run ze show doctor, then reopen "+m.address("/config/commit/"))
 }
 
 // discardDiff reads this user's browser intent without opening an active
@@ -671,7 +677,7 @@ func (m *EditorManager) discardDiff(username string) (string, error) {
 	}
 	changes, err := ed.PendingDiscardChanges(username, "web")
 	if err != nil {
-		return "", err
+		return "", m.mountedRefusal(err)
 	}
 	return cli.RenderPendingChanges(m.schema, changes)
 }
@@ -813,13 +819,13 @@ func (m *EditorManager) viewTree(username string) (*config.Tree, error) {
 	return tree.Clone(), nil
 }
 
-// editorSessionRefusal describes a failed candidate-session read or open.
+// sessionRefusal describes a failed candidate-session read or open.
 // A refusal from the editor already owns its recovery instructions.
-func editorSessionRefusal(err error) *opererr.Error {
+func (m *EditorManager) sessionRefusal(err error) *opererr.Error {
 	if cli.IsCorruptChangeFile(err) {
 		return opererr.New("Your pending configuration changes could not be opened.",
 			"The unreadable change file was kept; review the recovery warning before discarding its contents",
-			"Open /config/recover")
+			"Open "+m.address(configRecoveryPath))
 	}
 	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
 		return refusal
@@ -827,7 +833,7 @@ func editorSessionRefusal(err error) *opererr.Error {
 	return opererr.Wrap(err,
 		"Your candidate configuration could not be opened.",
 		"This page cannot read or change the candidate while the configuration editor is unavailable",
-		"Reload /show/ to reopen your configuration")
+		"Reload "+m.address(showPathPrefix)+" to reopen your configuration")
 }
 
 // ReadTree calls read with the user's working tree while holding that

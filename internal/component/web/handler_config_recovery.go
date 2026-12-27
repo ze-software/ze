@@ -19,12 +19,13 @@ import (
 
 const configRecoveryPath = "/config/recover"
 
-var (
-	errConfigRecoveryChanged = opererr.New("Your pending change file changed after you opened recovery.",
-		"No pending changes were discarded; review the current file before confirming again", "Open /config/recover")
-	errConfigRecoveryBusy = opererr.New("Your configuration editor is busy with another request.",
-		"No pending changes were discarded; wait for that request to finish before trying recovery again", "Open /config/recover")
-)
+// configRecoveryConflictError is a refusal of a recovery that the account can start
+// again as it is. It is answered with 409.
+type configRecoveryConflictError struct{ refusal *opererr.Error }
+
+func (c configRecoveryConflictError) Error() string { return c.refusal.Error() }
+
+func (c configRecoveryConflictError) Unwrap() error { return c.refusal }
 
 type configRecoveryData struct {
 	Username    string
@@ -58,7 +59,7 @@ func HandleConfigRecovery(mgr *EditorManager, renderer *Renderer, authorizer aaa
 			handleConfigRecoveryPost(w, r, mgr, username, recorder)
 		default:
 			http.Error(w, opererr.New("This recovery request used an unsupported method.",
-				"No pending changes were discarded", "Open /config/recover").Error(), http.StatusMethodNotAllowed)
+				"No pending changes were discarded", "Open "+mountedAddress(r, configRecoveryPath)).Error(), http.StatusMethodNotAllowed)
 		}
 	}
 }
@@ -66,19 +67,19 @@ func HandleConfigRecovery(mgr *EditorManager, renderer *Renderer, authorizer aaa
 func handleConfigRecoveryGet(w http.ResponseWriter, r *http.Request, mgr *EditorManager, renderer *Renderer, username string) {
 	recovery, err := cli.InspectCorruptChangeFile(mgr.store, mgr.configPath, mgr.schema, username)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, mgr.mountedRefusal(err).Error(), http.StatusInternalServerError)
 		return
 	}
 	var content bytes.Buffer
 	if err := configRecovery(configRecoveryData{Username: username, Fingerprint: recovery.Fingerprint()}).Render(r.Context(), &content); err != nil {
-		writeConfigRecoveryDisplayFailure(w, err)
+		writeConfigRecoveryDisplayFailure(w, r, err)
 		return
 	}
 	if err := renderer.RenderLayout(w, LayoutData{
 		Title: "Recover pending changes", Username: username, HasSession: true,
 		Content: template.HTML(content.String()), ReadOnly: true, ActiveUI: uiModeTokenFinder, //nolint:gosec // trusted templ output
 	}); err != nil {
-		writeConfigRecoveryDisplayFailure(w, err)
+		writeConfigRecoveryDisplayFailure(w, r, err)
 	}
 }
 
@@ -105,19 +106,15 @@ func handleConfigRecoveryPost(w http.ResponseWriter, r *http.Request, mgr *Edito
 	default:
 		panic("BUG: pending-change recovery returned an unknown outcome")
 	}
-	if errors.Is(err, errConfigRecoveryChanged) {
-		http.Error(w, configRecoveryRefusal(err).Error(), http.StatusConflict)
-		return
-	}
-	if errors.Is(err, errConfigRecoveryBusy) {
-		http.Error(w, configRecoveryRefusal(err).Error(), http.StatusConflict)
-		return
-	}
 	if err != nil {
-		http.Error(w, configRecoveryRefusal(err).Error(), http.StatusInternalServerError)
+		status := http.StatusInternalServerError
+		if _, conflict := errors.AsType[configRecoveryConflictError](err); conflict {
+			status = http.StatusConflict
+		}
+		http.Error(w, mgr.recoveryRefusal(err).Error(), status)
 		return
 	}
-	htmxRedirect(w, r, "/show/")
+	htmxRedirect(w, r, showPathPrefix)
 }
 
 // recoverCorruptChangeFile returns the storage outcome independently of a later
@@ -131,18 +128,23 @@ func (m *EditorManager) recoverCorruptChangeFile(username, fingerprint string) (
 		// Commit holds the user lock before reading the manager. Waiting for
 		// that lock here would invert the order and deadlock both requests.
 		if !us.mu.TryLock() {
-			return cli.ChangeRecoveryKept, errConfigRecoveryBusy
+			return cli.ChangeRecoveryKept, configRecoveryConflictError{opererr.New("Your configuration editor is busy with another request.",
+				"No pending changes were discarded; wait for that request to finish before trying recovery again",
+				"Open "+m.address(configRecoveryPath))}
 		}
 		defer us.mu.Unlock()
 	}
 	recovery, err := cli.InspectCorruptChangeFile(m.store, m.configPath, m.schema, username)
 	if err != nil {
-		return cli.ChangeRecoveryKept, err
+		return cli.ChangeRecoveryKept, m.mountedRefusal(err)
 	}
 	if recovery.Fingerprint() != fingerprint {
-		return cli.ChangeRecoveryKept, errConfigRecoveryChanged
+		return cli.ChangeRecoveryKept, configRecoveryConflictError{opererr.New("Your pending change file changed after you opened recovery.",
+			"No pending changes were discarded; review the current file before confirming again",
+			"Open "+m.address(configRecoveryPath))}
 	}
 	outcome, discardErr := recovery.Discard()
+	discardErr = m.mountedRefusal(discardErr)
 	switch outcome {
 	case cli.ChangeRecoveryKept:
 		return outcome, discardErr
@@ -162,7 +164,7 @@ func (m *EditorManager) recoverCorruptChangeFile(username, fingerprint string) (
 	}
 	if us != nil {
 		if err := us.editor.ResumeSession(); err != nil {
-			refusal := configRecoveryRefreshFailure(errors.Join(discardErr, err))
+			refusal := m.recoveryRefreshFailure(errors.Join(discardErr, m.mountedRefusal(err)))
 			us.editor = blockedRecoveryEditor(refusal)
 			delete(m.sessions, username)
 			return outcome, refusal
@@ -171,28 +173,28 @@ func (m *EditorManager) recoverCorruptChangeFile(username, fingerprint string) (
 	return outcome, discardErr
 }
 
-func configRecoveryRefreshFailure(err error) *opererr.Error {
+func (m *EditorManager) recoveryRefreshFailure(err error) *opererr.Error {
 	if cli.IsCorruptChangeFile(err) {
 		// A concurrent session can replace the removed file before resumption.
 		// Its parser error can contain secrets; report the phase without it.
 		return opererr.New("Your unreadable pending change file was discarded, but the editor could not be reopened.",
 			"A pending change file is still unreadable; no replacement file was discarded. The separate saved draft file and running configuration were kept",
-			"Open /config/recover")
+			"Open "+m.address(configRecoveryPath))
 	}
 	return opererr.Wrap(err,
 		"Your unreadable pending change file was discarded, but the editor could not be reopened.",
-		"The saved draft file and running configuration were kept; instructions in the removed pending change file were discarded. Repair the remaining configuration or storage error before editing", "Reload /show/")
+		"The saved draft file and running configuration were kept; instructions in the removed pending change file were discarded. Repair the remaining configuration or storage error before editing", "Reload "+m.address(showPathPrefix))
 }
 
-// configRecoveryRefusal preserves the producer's known or uncertain outcome.
+// recoveryRefusal preserves the producer's known or uncertain outcome.
 // Candidate-opening refusals must not replace that result with a retention claim.
-func configRecoveryRefusal(err error) *opererr.Error {
+func (m *EditorManager) recoveryRefusal(err error) *opererr.Error {
 	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
 		return refusal
 	}
 	return opererr.Wrap(err, "Pending-change recovery could not be completed.",
 		"The recovery result could not be established; running configuration was not changed",
-		"Open /config/recover")
+		"Open "+m.address(configRecoveryPath))
 }
 
 func recordConfigRecoveryUncertainty(recorder audit.Recorder, r *http.Request, username, fingerprint string) {
@@ -212,7 +214,7 @@ func recordConfigRecoveryUncertainty(recorder audit.Recorder, r *http.Request, u
 func parseConfigRecoveryConfirmation(w http.ResponseWriter, r *http.Request) (string, error) {
 	refusal := opererr.New("The pending-change recovery confirmation is incomplete or invalid.",
 		"No pending changes were discarded; use the recovery form and select its confirmation checkbox",
-		"Open /config/recover")
+		"Open "+mountedAddress(r, configRecoveryPath))
 	if r.URL.RawQuery != "" {
 		return "", refusal
 	}
@@ -251,14 +253,14 @@ func writeConfigRecoveryError(w http.ResponseWriter, r *http.Request, renderer *
 		ChangeName: filepath.Base(cli.ChangePath(mgr.configPath, GetUsernameFromRequest(r))),
 	}
 	if r.Header.Get("HX-Request") == htmxRequestTrue {
-		if err := writeComponent(w, "pending-change recovery error", configRecoveryError(view)); err != nil {
-			writeConfigRecoveryDisplayFailure(w, err)
+		if err := renderer.writeComponent(w, "pending-change recovery error", configRecoveryError(view)); err != nil {
+			writeConfigRecoveryDisplayFailure(w, r, err)
 		}
 		return
 	}
 	var content bytes.Buffer
 	if err := configRecoveryError(view).Render(r.Context(), &content); err != nil {
-		writeConfigRecoveryDisplayFailure(w, err)
+		writeConfigRecoveryDisplayFailure(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -267,11 +269,11 @@ func writeConfigRecoveryError(w http.ResponseWriter, r *http.Request, renderer *
 		Title: "Pending changes need recovery", Username: GetUsernameFromRequest(r), HasSession: true,
 		Content: template.HTML(content.String()), ReadOnly: true, ActiveUI: uiModeTokenFinder, //nolint:gosec // trusted templ output
 	}); err != nil {
-		writeConfigRecoveryDisplayFailure(w, err)
+		writeConfigRecoveryDisplayFailure(w, r, err)
 	}
 }
 
-func writeConfigRecoveryDisplayFailure(w http.ResponseWriter, err error) {
+func writeConfigRecoveryDisplayFailure(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, opererr.Wrap(err, "The pending-change recovery page could not be displayed.",
-		"No recovery action was submitted", "Open /config/recover").Error(), http.StatusInternalServerError)
+		"No recovery action was submitted", "Open "+mountedAddress(r, configRecoveryPath)).Error(), http.StatusInternalServerError)
 }

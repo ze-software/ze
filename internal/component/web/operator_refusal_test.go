@@ -25,9 +25,10 @@ import (
 // recovery action instead of becoming an unexplained server error.
 func TestEditorSessionRefusalPreservesOwnerRecovery(t *testing.T) {
 	owner := opererr.New("This draft cannot be opened.", "Its owner must release it first.", "Open /cli and run discard session alice")
-	assert.Same(t, owner, editorSessionRefusal(fmt.Errorf("editor open: %w", owner)))
+	mgr := newTestEditorManager(t)
+	assert.Same(t, owner, mgr.sessionRefusal(fmt.Errorf("editor open: %w", owner)))
 	cause := errors.New("candidate snapshot is unavailable")
-	answer := editorSessionRefusal(cause)
+	answer := mgr.sessionRefusal(cause)
 	assert.ErrorIs(t, answer, cause)
 	assert.Contains(t, answer.Error(), cause.Error())
 	assert.Equal(t, "Reload /show/ to reopen your configuration", answer.Fix())

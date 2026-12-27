@@ -60,7 +60,10 @@ unmarshal it back into a `map[string]any` for template rendering.
    configuration file, which authenticates once in front of a mux of its own and
    asks for permissions that end with the name of its manager's file
    (`mountPermission`,
-   `internal/component/web/rbac.go`). The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
+   `internal/component/web/rbac.go`). Handlers write addresses without the
+   prefix: `htmxRedirect` and `mountedAddress`
+   (`internal/component/web/editor_address.go`) add it, and the markup does not
+   have it yet. The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
    their `WrapKind`. Authentication is `authWrap`, built on
    `AuthMiddlewareWithAudit` (`internal/component/web/auth.go`): a valid
    `ze-session` cookie wins, else Basic Auth. An `Authorization` header that is

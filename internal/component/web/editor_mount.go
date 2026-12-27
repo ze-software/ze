@@ -1,6 +1,7 @@
 // Design: docs/architecture/web-interface.md -- the editor mount and its table of routes
 // Detail: editor_routes.go -- the table of the editor's routes
 // Detail: editor_mount_file.go -- the mount of a configuration file other than the hub's own
+// Detail: editor_address.go -- the addresses a mount answers with
 // Related: rbac.go -- RequireEditAuthz, one of the checks a row takes
 // Related: ui_mode.go -- the UI mode the view handler reads
 
@@ -95,17 +96,20 @@ type MountedRoute struct {
 
 // NewGeneralEditorMount builds the editor of the hub's own configuration.
 func NewGeneralEditorMount(parts EditorParts, hub HubHandlers) *EditorMount {
+	m := &EditorMount{hub: hub}
+	if parts.Manager != nil {
+		parts.Manager.claim(m.prefix)
+	}
+	parts.Renderer = parts.Renderer.onMount(m)
+	m.parts = parts
 	yangEditor := HandleFragment(parts.Renderer, parts.Schema, parts.Tree, parts.Manager, parts.Insecure,
 		parts.Authorizer, parts.CommandTrees)
 	workbench := HandleWorkbench(parts.Renderer, parts.Schema, parts.Tree, parts.Manager, parts.Insecure,
 		WithDispatch(parts.Dispatch), WithBroker(parts.Broker), WithPowerUsers(parts.PowerUsers),
 		WithAuthorizer(parts.Authorizer))
-	return &EditorMount{
-		parts:  parts,
-		hub:    hub,
-		detail: yangEditor,
-		view:   handleViewByMode(parts.UIMode, yangEditor, workbench),
-	}
+	m.detail = yangEditor
+	m.view = handleViewByMode(parts.UIMode, yangEditor, workbench)
+	return m
 }
 
 // Routes answers the routes the caller registers on its mux. It leaves out the

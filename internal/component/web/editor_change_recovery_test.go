@@ -18,7 +18,7 @@ func TestCorruptCandidateRefusalOffersRecovery(t *testing.T) {
 	_, err := mgr.GetOrCreate("alice")
 	require.Error(t, err)
 	require.True(t, cli.IsCorruptChangeFile(err))
-	refusal := editorSessionRefusal(err)
+	refusal := mgr.sessionRefusal(err)
 	require.Contains(t, refusal.Error(), "/config/recover")
 	require.NotContains(t, refusal.Error(), "secret-corruption-sentinel")
 }

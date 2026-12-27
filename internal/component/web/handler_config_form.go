@@ -260,7 +260,7 @@ func HandleConfigFormWithAuthorizer(mgr *EditorManager, schema *config.Schema, r
 			return
 		}
 
-		http.Redirect(w, r, backToRefererOrShow(r), http.StatusSeeOther)
+		htmxRedirect(w, r, backToRefererOrShow(r))
 	}
 }
 
@@ -404,17 +404,30 @@ func normalizeBoolFormValue(value string) string {
 	return boolFalse
 }
 
+// backToRefererOrShow answers the page the form was on, without the prefix of
+// the mount r reached. A browser names that page in the Referer header, so it is
+// used only when that mount serves it. Otherwise the answer is the first page.
 func backToRefererOrShow(r *http.Request) string {
 	ref := r.Referer()
 	if ref == "" {
 		return showPathPrefix
 	}
 	u, err := url.Parse(ref)
+	if err != nil {
+		return showPathPrefix
+	}
+	if mount, prefixed := prefixedMountFrom(r); prefixed {
+		page, below := mount.pagePath(u.EscapedPath())
+		if !below {
+			return showPathPrefix
+		}
+		return page
+	}
 	// isSameOriginPath is the single guard for every request-derived redirect
 	// target (see auth.go). The inline check this replaced rejected "//host" but
 	// not "/\host", which several browsers normalize to "//host" -- the exact
 	// case the shared guard exists to catch.
-	if err != nil || !isSameOriginPath(u.Path) {
+	if !isSameOriginPath(u.Path) {
 		return showPathPrefix
 	}
 	return u.Path

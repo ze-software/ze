@@ -93,7 +93,7 @@ func HandleWorkbench(renderer *Renderer, schema *config.Schema, tree *config.Tre
 					writeConfigRecoveryError(w, r, renderer, mgr)
 					return
 				}
-				http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+				http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 				return
 			}
 			viewTree = userTree

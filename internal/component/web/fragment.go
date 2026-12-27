@@ -220,7 +220,7 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 					writeConfigRecoveryError(w, r, renderer, mgr)
 					return
 				}
-				http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+				http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 				return
 			}
 			viewTree = userTree
@@ -232,7 +232,7 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 				var tb textbuf.Buffer
 				escaped := url.QueryEscape(tb.Str("invalid path: ").Join(path, "/").String())
 				target := tb.Reset().Str("/show/?error=").Str(escaped).String()
-				http.Redirect(w, r, target, http.StatusFound)
+				http.Redirect(w, r, mountedAddress(r, target), http.StatusFound)
 				return
 			}
 			if isListEntryPath(schema, path) && walkTree(viewTree, schema, path) == nil {
@@ -240,7 +240,7 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 				var tb2 textbuf.Buffer
 				escaped2 := url.QueryEscape(tb2.Str("entry ").Str(strconv.Quote(entryKey)).Str(" does not exist").String())
 				target := tb2.Reset().Str("/show/?error=").Str(escaped2).String()
-				http.Redirect(w, r, target, http.StatusFound)
+				http.Redirect(w, r, mountedAddress(r, target), http.StatusFound)
 				return
 			}
 		}

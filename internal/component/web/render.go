@@ -13,6 +13,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"html"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/ze-software/ze/internal/core/credits"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 //go:embed assets
@@ -105,10 +107,16 @@ func newWorkbenchData(layout LayoutData, sections []WorkbenchSection) workbenchD
 type Renderer struct {
 	assets     fs.FS
 	decorators *DecoratorRegistry // optional: resolves display-time annotations for decorated leaves
+	// mount is the editor whose pages this renderer draws. Every render puts it
+	// in its context, where a component finds it with editorMountFrom. It is nil
+	// until onMount states it, and a component MUST NOT read a missing mount as
+	// the hub's own.
+	mount *EditorMount
 }
 
 // NewRenderer returns a ready Renderer. It returns an error if the embedded
-// asset tree cannot be opened.
+// asset tree cannot be opened. It draws for no editor. Each editor mount, the
+// hub's own among them, draws with the copy that onMount answers.
 func NewRenderer() (*Renderer, error) {
 	assets, err := fs.Sub(assetsFS, "assets")
 	if err != nil {
@@ -118,36 +126,89 @@ func NewRenderer() (*Renderer, error) {
 	return &Renderer{assets: assets}, nil
 }
 
+// onMount answers a renderer that draws the pages of mount, with the assets and
+// the decorators of r. r is not changed, so one renderer can serve many mounts.
+// It answers nil for no renderer.
+func (r *Renderer) onMount(mount *EditorMount) *Renderer {
+	if r == nil {
+		return nil
+	}
+	mounted := *r
+	mounted.mount = mount
+	return &mounted
+}
+
+// context answers the context every render of r has. It is not the context of
+// the request, because a page is drawn whole even when its client goes away. A
+// renderer that no mount copied has no mount to put in it, and some callers of
+// renderComponent have no renderer at all.
+func (r *Renderer) context() context.Context {
+	if r == nil {
+		return context.Background()
+	}
+	if r.mount == nil {
+		return context.Background()
+	}
+	return withEditorMount(context.Background(), r.mount)
+}
+
 // renderComponent renders a component for a caller that must hold the markup as
-// a string. A render error is logged and yields empty markup. The callers are
-// page builders that compose HTML into LayoutData.Content, and none of them
-// carries an error path.
+// a string. A render error is logged, and the answer is a notice in place of the
+// component, so the reader sees that a part is missing. The callers are page
+// builders that compose HTML into LayoutData.Content, and none of them carries
+// an error path. They write the answer as page content, never as an attribute.
 //
 // It is a method because the Renderer is what a page asks to render. That is
-// the shape every one of these call sites already had. The receiver carries no
-// state the components need: a templ component is a Go function and resolves
-// its own markup at compile time.
+// the shape every one of these call sites already had. The receiver gives the
+// component its mount and nothing else: a templ component is a Go function and
+// resolves its own markup at compile time.
 //
 // Prefer RenderWorkbench, RenderLayout or RenderLogin, which return the error.
 // This exists for the call sites that cannot carry one.
 func (r *Renderer) renderComponent(what string, c templ.Component) template.HTML {
-	var buf bytes.Buffer
-
-	if err := c.Render(context.Background(), &buf); err != nil {
+	drawn, err := r.draw(c)
+	if err != nil {
 		serverLogger.Warn("component render failed", "component", what, "error", err)
+		notice := opererr.New("This part of the page could not be drawn.",
+			"Ze failed to render it, and drawing it made no change; the server log holds the cause.",
+			"reload the page, and if this repeats, run ze request support archive and send it with this message to the Ze project")
 
-		return ""
+		return template.HTML(html.EscapeString(notice.Error())) //nolint:gosec // escaped text, with no markup in it
 	}
 
-	return template.HTML(buf.String()) //nolint:gosec // trusted component output
+	return drawn
+}
+
+// draw renders a component of the editor r draws, for a caller that must hold
+// the markup as a string and can answer an error.
+func (r *Renderer) draw(c templ.Component) (template.HTML, error) {
+	var buf bytes.Buffer
+
+	if err := c.Render(r.context(), &buf); err != nil {
+		return "", err
+	}
+
+	return template.HTML(buf.String()), nil //nolint:gosec // trusted component output
 }
 
 // writeComponent renders a component to a buffer and then to the response, so a
-// render error leaves no partial page behind.
+// render error leaves no partial page behind. It is for a page that no editor
+// draws, so the context holds no mount. A page of an editor uses
+// Renderer.writeComponent.
 func writeComponent(w http.ResponseWriter, what string, c templ.Component) error {
+	return writeComponentIn(context.Background(), w, what, c)
+}
+
+// writeComponent renders a component of the editor r draws, and then writes it
+// to the response.
+func (r *Renderer) writeComponent(w http.ResponseWriter, what string, c templ.Component) error {
+	return writeComponentIn(r.context(), w, what, c)
+}
+
+func writeComponentIn(ctx context.Context, w http.ResponseWriter, what string, c templ.Component) error {
 	var buf bytes.Buffer
 
-	if err := c.Render(context.Background(), &buf); err != nil {
+	if err := c.Render(ctx, &buf); err != nil {
 		return fmt.Errorf("render %s: %w", what, err)
 	}
 
@@ -162,12 +223,14 @@ func writeComponent(w http.ResponseWriter, what string, c templ.Component) error
 func (r *Renderer) RenderWorkbench(w http.ResponseWriter, data workbenchData) error {
 	data.Services = PortalServices()
 
-	return writeComponent(w, "workbench", pageWorkbench(data))
+	return r.writeComponent(w, "workbench", pageWorkbench(data))
 }
 
 // SetDecorators sets the decorator registry used to resolve display-time
 // annotations for leaves with ze:decorate. Optional; nil disables decoration.
-// MUST be called before the HTTP server starts serving (not concurrent-safe).
+// MUST be called before an editor mount is built from this renderer, because a
+// mount keeps a copy, and before the HTTP server starts serving (not
+// concurrent-safe).
 func (r *Renderer) SetDecorators(reg *DecoratorRegistry) {
 	r.decorators = reg
 }
@@ -200,37 +263,34 @@ func (r *Renderer) RenderField(field FieldMeta) template.HTML {
 func (r *Renderer) RenderLayout(w http.ResponseWriter, data LayoutData) error {
 	data.Services = PortalServices()
 
-	return writeComponent(w, "layout", pageLayout(data))
+	return r.writeComponent(w, "layout", pageLayout(data))
 }
 
 // RenderLogin renders the sign-in page to the response writer.
 func (r *Renderer) RenderLogin(w http.ResponseWriter, data LoginData) error {
-	return writeComponent(w, "login", pageLogin(data))
+	return r.writeComponent(w, "login", pageLogin(data))
 }
 
 // RenderDiffModal renders the closed review overlay. The commit bar swaps it in
 // when a review ends, so the page keeps its target for the next one.
 func (r *Renderer) RenderDiffModal() (template.HTML, error) {
-	var buf bytes.Buffer
-
-	if err := diffModal().Render(context.Background(), &buf); err != nil {
+	modal, err := r.draw(diffModal())
+	if err != nil {
 		return "", fmt.Errorf("render diff modal: %w", err)
 	}
 
-	return template.HTML(buf.String()), nil //nolint:gosec // trusted component output
+	return modal, nil
 }
 
 // RenderDiffModalOpen renders the review overlay with the pending diff inside
 // it. diff is written into a <pre>, so its line breaks reach the reader.
 func (r *Renderer) RenderDiffModalOpen(diff string, changeCount int) (template.HTML, error) {
-	var buf bytes.Buffer
-
-	data := commitModalData{Diff: diff, ChangeCount: changeCount}
-	if err := diffModalOpen(data).Render(context.Background(), &buf); err != nil {
+	modal, err := r.draw(diffModalOpen(commitModalData{Diff: diff, ChangeCount: changeCount}))
+	if err != nil {
 		return "", fmt.Errorf("render diff modal: %w", err)
 	}
 
-	return template.HTML(buf.String()), nil //nolint:gosec // trusted component output
+	return modal, nil
 }
 
 // AssetHandler returns an http.Handler that serves embedded static assets.

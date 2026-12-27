@@ -221,16 +221,14 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			if r.FormValue("_workbench") == "1" {
 				var tb textbuf.Buffer
 				target := tb.Str(showPathPrefix).Str(encodeConfigPath(listPath)).Byte('/').String()
-				w.Header().Set("HX-Redirect", target)
-				w.WriteHeader(http.StatusOK)
+				htmxRedirect(w, r, target)
 				return
 			}
 			// Keyless lists: redirect to the new entry so the page reloads with it.
 			if ln, ok := listNode.(*config.ListNode); ok && ln.KeyName == "" {
 				var tb textbuf.Buffer
 				target := tb.Str(showPathPrefix).Str(encodeConfigPath(path)).Byte('/').String()
-				w.Header().Set("HX-Redirect", target)
-				w.WriteHeader(http.StatusOK)
+				htmxRedirect(w, r, target)
 				return
 			}
 
@@ -241,8 +239,7 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			if data.ListTable == nil {
 				var tb textbuf.Buffer
 				target := tb.Str(showPathPrefix).Str(encodeConfigPath(listPath)).Byte('/').String()
-				w.Header().Set("HX-Redirect", target)
-				w.WriteHeader(http.StatusOK)
+				htmxRedirect(w, r, target)
 				return
 			}
 			tableHTML := renderer.renderComponent("list_table", listTable(data))

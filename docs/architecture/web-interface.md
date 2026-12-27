@@ -47,6 +47,7 @@ same TLS rule.
 | `editor_routes.go` | The one table of the editor's routes: the pattern, the checks and the handler of each |
 | `editor_mount.go` | `EditorMount`: serves the table at one address prefix, with the checks of each row around its handler |
 | `editor_mount_file.go` | `NewFileEditorMount`: the mount of one other configuration file, with its prefix, its 404 answers and its permission names |
+| `editor_address.go` | The addresses a mount answers with: the prefix on a redirect or a fix, and the page address of a browser held to the mount |
 | `render.go` | `Renderer`: embedded assets, decorators, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
 | `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status and forced-commit discard notices the SSH status line shows |
@@ -528,14 +529,51 @@ SSH session on a named configuration. An entry `config commit` therefore covers
 every file. An entry `config commit other.conf` covers that file alone: it
 grants nothing on the hub's own configuration.
 
+A handler writes every address of the editor without the prefix, and the answer
+carries it:
+
+- `mountedAddress` adds the prefix of the mount the request reached. Every
+  redirect, `HX-Redirect`, `HX-Push-Url` and fix written in a handler goes
+  through it.
+- A refusal the editor manager builds has no request, so each mount, the hub's
+  own included, claims its manager with its prefix (`claim`). A second mount at
+  another address over the same manager is a defect of Ze and panics. The same
+  address twice is allowed.
+- The `cli` package writes `/show/` and `/config/recover` in the fix of three
+  refusals. `mountedRefusal` adds the prefix where the error of `ResumeSession`,
+  `PendingDiscardChanges`, `InspectCorruptChangeFile` or `Discard` enters the
+  web package.
+- Discard and a saved form go back to the page the browser names in
+  `HX-Current-URL` or `Referer`. The mount uses that page only when it serves
+  it. Any other page, and an address with a dot segment, gives the mount's
+  `/show/`.
+- Each mount draws with its own copy of the renderer, which puts the mount in the
+  context of every component. A template reads it with `editorMountFrom`.
+  `SetDecorators` MUST therefore be called before a mount is built.
+- The renderer that `NewRenderer` answers holds no mount. The hub's CLI page,
+  its admin console, its inspection and tool answers and the feature routes
+  draw with it. A template that needs an address MUST fail when it finds no
+  mount, and MUST NOT write the hub's address instead. No template reads the
+  mount yet, so no render fails for that reason today. The first one that does
+  must also give those hub pages the hub's mount.
+
+A component that fails to render inside a page leaves a notice in its place,
+which says that this part could not be drawn. The cause goes to the server log.
+
+The login page and `/assets/` belong to no editor and get no prefix. On the
+hub's own editor the prefix is empty.
+
 The hub registers no such mount yet, because three things are missing:
 
-- The links and redirects that the editor's handlers write carry no prefix.
+- The addresses in the markup carry no prefix. The templates and `cli.js` still
+  write the hub's own.
 - The mount does not check the right to read. An account that logged in can read
   its pages with no `config enter other.conf` permission.
 - The audit entries of its changes do not name the file.
 
 <!-- source: internal/component/web/editor_mount_file.go -- NewFileEditorMount, fileMux, belowPrefix, permission -->
+<!-- source: internal/component/web/editor_address.go -- mountedAddress, pagePath, parentPage, claim, mountedRefusal -->
+<!-- source: internal/component/web/render.go -- Renderer.onMount, Renderer.context, Renderer.renderComponent -->
 <!-- source: internal/component/web/rbac.go -- mountPermission, refusedOnFileMount -->
 <!-- source: internal/component/web/ui_mode.go -- workbenchAsked -->
 <!-- source: internal/component/web/editor_routes.go -- editorRoutes, EditorRoutePatterns -->
@@ -679,7 +717,7 @@ one scalar has two review lines but counts once, and an empty-entry creation
 also counts once.
 <!-- source: internal/component/cli/editor_pending_diff.go -- PendingReview, RenderPendingChanges -->
 <!-- source: internal/component/cli/editor.go -- pendingChanges, pendingSessionChanges -->
-<!-- source: internal/component/web/editor.go -- Diff, editorReviewRefusal, discardDiff -->
+<!-- source: internal/component/web/editor.go -- Diff, reviewRefusal, discardDiff -->
 
 <!-- source: internal/component/web/editor.go -- ApplyFormEdits -->
 <!-- source: internal/component/web/handler_config_form.go -- HandleConfigFormWithAuthorizer, parseConfigFormFields -->

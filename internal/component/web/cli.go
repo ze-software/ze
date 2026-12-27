@@ -406,13 +406,13 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 		dispatch = dispatchers[0]
 	}
 	if _, err := mgr.GetOrCreate(username); err != nil {
-		http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+		http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 		return
 	}
 	line := cmd.words.String()
 	action, detail, err := terminalAuditContext(mgr, username, cmd, line)
 	if err != nil {
-		http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+		http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 		return
 	}
 	result := executeTerminalCommand(r.Context(), schema, mgr.snapshotTree(username), mgr, username, r.RemoteAddr, contextPath, terminalModeConfig, cmd, line, dispatch)
@@ -496,7 +496,7 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 func discardAuditDetail(mgr *EditorManager, username, before string) (string, *opererr.Error) {
 	after, err := mgr.Diff(username)
 	if err != nil {
-		return "", editorReviewRefusal(err)
+		return "", mgr.reviewRefusal(err)
 	}
 	return audit.DroppedDiff(before, after), nil
 }

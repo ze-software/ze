@@ -95,7 +95,7 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 		line := command.words.String()
 		action, detail, err := terminalAuditContext(mgr, username, command, line)
 		if err != nil {
-			http.Error(w, editorSessionRefusal(err).Error(), http.StatusInternalServerError)
+			http.Error(w, mgr.sessionRefusal(err).Error(), http.StatusInternalServerError)
 			return
 		}
 		var result terminalCommandResult
@@ -186,7 +186,7 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 			if len(responsePath) > 0 {
 				where += encodeConfigPath(responsePath) + "/"
 			}
-			w.Header().Set("HX-Push-Url", where)
+			w.Header().Set("HX-Push-Url", mountedAddress(r, where))
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
@@ -354,7 +354,7 @@ func graphicalActionRefusal(problem string) error {
 func (m *EditorManager) graphicalActions(schema *config.Schema, tree *config.Tree, path []string, username string) *GraphicalActions {
 	v := buildGraphicalActions(schema, tree, path)
 	if err := m.populateGraphicalInspection(v, username); err != nil {
-		v.Output = editorSessionRefusal(err).Error()
+		v.Output = m.sessionRefusal(err).Error()
 	}
 	if window := m.daemonWindow(); window != nil {
 		if state, open := window.Status(); open {

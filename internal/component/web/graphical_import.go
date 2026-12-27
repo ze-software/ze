@@ -51,7 +51,7 @@ func HandleGraphicalImport(mgr *EditorManager, schema *config.Schema, renderer *
 			return
 		}
 		if _, err := mgr.GetOrCreate(username); err != nil {
-			writeGraphicalImportError(w, r, renderer, editorSessionRefusal(err), http.StatusInternalServerError)
+			writeGraphicalImportError(w, r, renderer, mgr.sessionRefusal(err), http.StatusInternalServerError)
 			return
 		}
 		result, err := imported.stage(mgr, username)
@@ -254,7 +254,7 @@ func writeGraphicalImportResult(w http.ResponseWriter, r *http.Request, mgr *Edi
 	if len(path) > 0 {
 		where += encodeConfigPath(path) + "/"
 	}
-	w.Header().Set("HX-Push-Url", where)
+	w.Header().Set("HX-Push-Url", mountedAddress(r, where))
 	output := result.Feedback
 	if result.Output != "" {
 		output += "\n" + result.Output
