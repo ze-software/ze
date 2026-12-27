@@ -180,7 +180,11 @@ func (a *tacacsAuthorizer) authorize(username, remoteAddr, command string, args 
 		Args:          args,
 	}
 
-	resp, err := a.client.sendAuthorizationWith(req, a.serverChoice())
+	grantAllows := func(status uint8, respArgs []string) bool {
+		_, allowed := applyAuthorizationArgs(args, &AuthorResponse{Status: status, Args: respArgs}, false)
+		return allowed
+	}
+	resp, err := a.client.sendAuthorizationWith(req, a.serverChoice(), grantAllows)
 	if err != nil {
 		if errors.Is(err, errRequestInvalid) {
 			return false

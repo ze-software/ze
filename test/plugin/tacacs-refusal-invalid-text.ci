@@ -1,0 +1,53 @@
+# Question: when a live SSH login is refused by TACACS+ with a non-ASCII
+# server_msg ("Accès refusé") while a local bcrypt account holds the same
+# username and password, does the real SSH + AAA chain + TACACS+ daemon stack
+# stop at the central refusal, drop the invalid text without logging its bytes,
+# and emit the warning? A unit test cannot decide this because the live SSH
+# server, hub AAA chain wiring, and daemon stderr logging only meet in a
+# running ze daemon.
+#
+# VALIDATES: AC-1 and AC-6 of spec-tacacs-refusal-survives-invalid-text.md.
+
+stdin=ze-conf:terminator=EOF_CONF
+bgp {
+	router-id 203.0.113.253
+	peer peer1 {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.1; accept false; } }
+		session { asn { local 65533; remote 65533; } }
+	}
+}
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		tacacs {
+			server 127.0.0.1 { port $PORT; key "ze-mock-key"; source-address auto; }
+			timeout 2
+		}
+		tacacs-profile 15 { profile [ admin ]; }
+	}
+	authorization {
+		profile admin { run { default-action allow; } edit { default-action allow; } }
+	}
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+bus {
+	endpoint tacacs-refusal-invalid-text-test {
+		external {
+			run "le test fixture plugin/tacacs-refusal-invalid-text $PORT $PORT2";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=25s
+expect=exit:code=0
+expect=stderr:pattern=OK: TACACS\+ refusal with invalid text blocked local fallback
+expect=stderr:pattern=TACACS\+ server refused the request; its message was dropped because it is not printable ASCII
+expect=stderr:pattern=tacacs-mock: AUTHEN reply user=\\"admin\\" status=0x02
+reject=stderr:pattern=auth success
+reject=stderr:pattern=Accès refusé
+reject=stderr:pattern=ZE-OBSERVER-FAIL

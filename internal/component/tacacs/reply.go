@@ -9,6 +9,39 @@ import (
 	"fmt"
 )
 
+// replyTextError reports that a reply's component lengths consumed the entire
+// decrypted body (so the shared secret matched and status is known), while a
+// display-text field contains a byte outside printable US-ASCII (RFC 8907
+// Section 3.7). cause names only the field and byte offset, never the bytes.
+type replyTextError struct {
+	kind    uint8
+	status  uint8
+	bodyLen int
+	cause   error
+}
+
+func (e replyTextError) Error() string { return e.cause.Error() }
+
+func (e replyTextError) Unwrap() error { return e.cause }
+
+// isRefusalStatus reports whether status is a terminal refusal for kind:
+// FAIL, RESTART or FOLLOW for authentication; FAIL or FOLLOW for authorization.
+func isRefusalStatus(kind, status uint8) bool {
+	switch kind {
+	case typeAuthentication:
+		switch status {
+		case AuthenStatusFail, AuthenStatusRestart, AuthenStatusFollow:
+			return true
+		}
+	case typeAuthorization:
+		switch status {
+		case AuthorStatusFail, AuthorStatusFollow:
+			return true
+		}
+	}
+	return false
+}
+
 // validateReplyBody checks lengths before any field is interpreted. Body layouts
 // (byte offsets) are:
 //
@@ -18,6 +51,11 @@ import (
 //	[6+argc: msg, data, args]
 //
 // Accounting:     [0:2 msg len][2:4 data len][4 status][5: msg, data]
+//
+// When lengths do not add up, validateReplyBody returns (0, ErrBadSecret) per
+// RFC 8907 Section 4.5. When lengths add up and only display text is invalid,
+// it returns (status, replyTextError) so the client can judge status before
+// discarding invalid text, while body decoders still reject the body.
 //
 // The header's uint32 length bounds body. No wire-controlled allocation is made.
 func validateReplyBody(kind uint8, body []byte) (uint8, error) {
@@ -58,13 +96,23 @@ func validateReplyBody(kind uint8, body []byte) (uint8, error) {
 	}
 	messageOff := fixed + argCount
 	if err := validateText(string(body[messageOff : messageOff+messageLen])); err != nil {
-		return 0, fmt.Errorf("reply server message: %w", err)
+		return status, replyTextError{
+			kind:    kind,
+			status:  status,
+			bodyLen: len(body),
+			cause:   fmt.Errorf("reply server message: %w", err),
+		}
 	}
 	// Authentication data is expressly binary (Section 5.2). Authorization
 	// and accounting data are display strings (Sections 6.2 and 7.2).
 	if kind != typeAuthentication {
 		if err := validateText(string(body[messageOff+messageLen:])); err != nil {
-			return 0, fmt.Errorf("reply data or arguments: %w", err)
+			return status, replyTextError{
+				kind:    kind,
+				status:  status,
+				bodyLen: len(body),
+				cause:   fmt.Errorf("reply data or arguments: %w", err),
+			}
 		}
 	}
 	return status, nil

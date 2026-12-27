@@ -135,6 +135,29 @@ type AuthorResponse struct {
 	Args      []string // each string copies its bytes, safe post-Put
 }
 
+// sliceAuthorResponseArgs slices the argument strings from a length-validated
+// authorization RESPONSE body, ignoring zero-length arguments per RFC 8907
+// Section 4.1. Callers MUST have validated data's lengths with
+// validateReplyBody before calling this helper.
+func sliceAuthorResponseArgs(data []byte) []string {
+	argCount := int(data[1])
+	serverMsgLen := int(binary.BigEndian.Uint16(data[2:4]))
+	dataLen := int(binary.BigEndian.Uint16(data[4:6]))
+	off := 6 + argCount + serverMsgLen + dataLen
+
+	args := make([]string, 0, argCount)
+	for _, length := range data[6 : 6+argCount] {
+		// RFC 8907 Section 4.1: zero-length fields "MUST be ignored,
+		// and treated as if not present."
+		if length == 0 {
+			continue
+		}
+		args = append(args, string(data[off:off+int(length)]))
+		off += int(length)
+	}
+	return args
+}
+
 // UnmarshalAuthorResponse decodes an authorization RESPONSE body.
 func UnmarshalAuthorResponse(data []byte) (*AuthorResponse, error) {
 	if _, err := validateReplyBody(typeAuthorization, data); err != nil {
@@ -150,23 +173,11 @@ func UnmarshalAuthorResponse(data []byte) (*AuthorResponse, error) {
 	off += serverMsgLen
 
 	respData := bytes.Clone(data[off : off+dataLen])
-	off += dataLen
-
-	args := make([]string, 0, argCount)
-	for _, length := range data[6 : 6+argCount] {
-		// RFC 8907 Section 4.1: zero-length fields "MUST be ignored,
-		// and treated as if not present."
-		if length == 0 {
-			continue
-		}
-		args = append(args, string(data[off:off+int(length)]))
-		off += int(length)
-	}
 
 	return &AuthorResponse{
 		Status:    status,
 		ServerMsg: serverMsg,
 		Data:      respData,
-		Args:      args,
+		Args:      sliceAuthorResponseArgs(data),
 	}, nil
 }

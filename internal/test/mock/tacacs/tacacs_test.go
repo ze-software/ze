@@ -71,7 +71,7 @@ func TestObserverIdentityCannotAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	replyBody := mockReplyBody(t, 0x01, func(conn net.Conn, header protocol.PacketHeader, key []byte) {
-		tacacsMockReplyAuthen(conn, header, body, key, tacacsUserList{{name: "admin", pass: "testpass", privLvl: 15}}, 0, false)
+		tacacsMockReplyAuthen(conn, header, body, key, tacacsUserList{{name: "admin", pass: "testpass", privLvl: 15}}, "", 0, false)
 	})
 	reply, err := protocol.UnmarshalAuthenReply(replyBody)
 	if err != nil {
@@ -154,7 +154,7 @@ func TestReceivedHoldsWhatTheMockTook(t *testing.T) {
 		t.Fatal(err)
 	}
 	mockReplyBody(t, 0x01, func(conn net.Conn, header protocol.PacketHeader, key []byte) {
-		tacacsMockReplyAuthen(conn, header, authen, key, users, 0, false)
+		tacacsMockReplyAuthen(conn, header, authen, key, users, "", 0, false)
 	})
 	receivedOne(t, before, func(r Record) bool { return r.Kind == KindAuthen && r.User == user && r.Pass })
 

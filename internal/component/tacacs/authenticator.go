@@ -115,33 +115,26 @@ func (a *tacacsAuthenticator) AuthenticateWith(request aaa.AuthRequest, choice a
 	return aaa.AuthResult{}, fmt.Errorf("tacacs: unexpected authen status 0x%02x", reply.Status)
 }
 
-// handlePass obtains the session policy before granting profiles, naming the
-// same port the authentication START named and asking the servers choice allows.
-// PAP reply
-// data is not a privilege assignment: RFC 8907 Section 9 states, "This privilege
-// level is returned by the server in a session-based shell authorization (when
-// \"service\" equals \"shell\" and \"cmd\" is empty).".
-func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string, choice aaa.ServerChoice) (aaa.AuthResult, error) {
-	args := []string{"service=shell", "cmd="}
-	reply, err := a.client.sendAuthorizationWith(&AuthorRequest{
-		AuthenMethod:  AuthenMethodTACACS,
-		PrivLvl:       1,
-		AuthenType:    authenTypePAP,
-		AuthenService: authenServiceLogin,
-		User:          request.Username,
-		Port:          port,
-		RemAddr:       request.RemoteAddr,
-		Args:          args,
-	}, choice)
-	if err != nil {
-		if errors.Is(err, errRequestInvalid) {
-			return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
-		}
-		return aaa.AuthResult{}, fmt.Errorf("tacacs session authorization: %w", err)
-	}
+// sessionGrantOutcome names the result of evaluating a session authorization
+// reply against Ze's privilege-level and login-service rules.
+type sessionGrantOutcome uint8
+
+const (
+	sessionGrantUnspecified sessionGrantOutcome = iota
+	sessionGrantAllowed
+	sessionGrantArgsRejected
+	sessionGrantUnmappedPrivLvl
+	sessionGrantReservedLoginSet
+)
+
+// evaluateSessionGrant applies Ze's session authorization policy to reply for
+// the given request args. It is pure and logs nothing so both handlePass (on a
+// clean grant) and sendAuthorizationWith's invalid-text grant check enforce
+// the exact same rules.
+func (a *tacacsAuthenticator) evaluateSessionGrant(args []string, reply *AuthorResponse) (privLvl int, profiles []string, loginSet string, outcome sessionGrantOutcome) {
 	privLvl, allowed := applyAuthorizationArgs(args, reply, true)
 	if !allowed {
-		return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
+		return 0, nil, "", sessionGrantArgsRejected
 	}
 
 	// A level that resolves to no profile names is treated as unmapped, not as a
@@ -167,26 +160,72 @@ func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string, c
 	// validation. Only the code-controlled local backend may deliver a reserved
 	// profile. This also returns a fresh slice, never aliasing the config map.
 	profiles = aaa.FilterReservedNames(profiles)
-	if !ok || len(profiles) == 0 {
+	if !ok {
+		return privLvl, nil, "", sessionGrantUnmappedPrivLvl
+	}
+	if len(profiles) == 0 {
+		return privLvl, nil, "", sessionGrantUnmappedPrivLvl
+	}
+
+	loginSet = a.privLvlLoginSet[privLvl]
+	if aaa.IsReservedName(loginSet) {
+		return privLvl, nil, "", sessionGrantReservedLoginSet
+	}
+
+	return privLvl, profiles, loginSet, sessionGrantAllowed
+}
+
+// handlePass obtains the session policy before granting profiles, naming the
+// same port the authentication START named and asking the servers choice allows.
+// PAP reply
+// data is not a privilege assignment: RFC 8907 Section 9 states, "This privilege
+// level is returned by the server in a session-based shell authorization (when
+// \"service\" equals \"shell\" and \"cmd\" is empty).".
+func (a *tacacsAuthenticator) handlePass(request aaa.AuthRequest, port string, choice aaa.ServerChoice) (aaa.AuthResult, error) {
+	args := []string{"service=shell", "cmd="}
+	grantAllows := func(status uint8, respArgs []string) bool {
+		_, _, _, outcome := a.evaluateSessionGrant(args, &AuthorResponse{Status: status, Args: respArgs})
+		return outcome == sessionGrantAllowed
+	}
+	reply, err := a.client.sendAuthorizationWith(&AuthorRequest{
+		AuthenMethod:  AuthenMethodTACACS,
+		PrivLvl:       1,
+		AuthenType:    authenTypePAP,
+		AuthenService: authenServiceLogin,
+		User:          request.Username,
+		Port:          port,
+		RemAddr:       request.RemoteAddr,
+		Args:          args,
+	}, choice, grantAllows)
+	if err != nil {
+		if errors.Is(err, errRequestInvalid) {
+			return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
+		}
+		return aaa.AuthResult{}, fmt.Errorf("tacacs session authorization: %w", err)
+	}
+	privLvl, profiles, loginSet, outcome := a.evaluateSessionGrant(args, reply)
+	switch outcome {
+	case sessionGrantAllowed:
+		a.logger.Info("TACACS+ auth success",
+			"username", request.Username, "priv-lvl", privLvl, "profiles", profiles)
+		return aaa.AuthResult{
+			Authenticated: true,
+			Profiles:      profiles,
+			LoginSet:      loginSet,
+			Source:        backendName,
+		}, nil
+	case sessionGrantUnmappedPrivLvl:
 		// AC-18: an unmapped, empty, or all-reserved priv-lvl denies access.
 		a.logger.Warn("TACACS+ unmapped privilege level",
 			"username", slogutil.BoundText(request.Username), "priv-lvl", privLvl)
 		return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
-	}
-
-	loginSet := a.privLvlLoginSet[privLvl]
-	if aaa.IsReservedName(loginSet) {
+	case sessionGrantArgsRejected, sessionGrantReservedLoginSet:
 		return aaa.AuthResult{Source: backendName}, aaa.ErrAuthRejected
+	case sessionGrantUnspecified:
+		panic("BUG: tacacs: evaluateSessionGrant returned unspecified outcome")
+	default:
+		panic("BUG: tacacs: evaluateSessionGrant returned unknown outcome")
 	}
-
-	a.logger.Info("TACACS+ auth success",
-		"username", request.Username, "priv-lvl", privLvl, "profiles", profiles)
-	return aaa.AuthResult{
-		Authenticated: true,
-		Profiles:      profiles,
-		LoginSet:      loginSet,
-		Source:        backendName,
-	}, nil
 }
 
 // parsePrivLvl accepts only the decimal privilege range defined in RFC 8907

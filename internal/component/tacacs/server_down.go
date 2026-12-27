@@ -55,9 +55,10 @@ func (c *TacacsClient) orderServers(choice aaa.ServerChoice) (order, skipped []T
 // started is when the exchange began, on the monitor's clock, and err is what it
 // answered.
 //
-// Only silenceError marks the server down. An ERROR reply is an answer: it
-// arrives at once and shows that the server is there. A reply Ze cannot use, a
-// wrong shared secret among them, also arrives at once, so it leaves the state
+// Only silenceError marks the server down. An ERROR reply and a refusal with
+// invalid display text are answers: they arrive at once and show that the
+// server is there. A reply Ze cannot use, such as a wrong shared secret or a
+// grant with invalid display text, also arrives at once, so it leaves the state
 // as it is.
 func (c *TacacsClient) noteExchange(address string, started time.Time, err error) {
 	if err == nil {
@@ -66,6 +67,12 @@ func (c *TacacsClient) noteExchange(address string, started time.Time, err error
 	}
 	if errors.Is(err, errServerFailure) {
 		c.servers.NoteAnswered(address)
+		return
+	}
+	if textErr, ok := errors.AsType[replyTextError](err); ok {
+		if isRefusalStatus(textErr.kind, textErr.status) {
+			c.servers.NoteAnswered(address)
+		}
 		return
 	}
 	if _, silent := errors.AsType[silenceError](err); silent {
@@ -110,8 +117,9 @@ func downCause(err error) string {
 }
 
 // checkServer asks a server that is down whether it answers again, with the
-// login of a user no operator has. PASS, FAIL and ERROR all count as an answer.
-// A reply that does not decode with the configured key does not: no login could
+// login of a user no operator has. PASS, FAIL (including a refusal whose
+// display text is not printable ASCII) and ERROR all count as an answer. A
+// reply that does not decode with the configured key does not: no login could
 // use such a server.
 //
 // The check has a connection of its own. It takes no part in the one exchange at
@@ -165,6 +173,11 @@ func (c *TacacsClient) checkServer(ctx context.Context, address string) error {
 	}
 	if errors.Is(err, errServerFailure) {
 		return nil
+	}
+	if textErr, ok := errors.AsType[replyTextError](err); ok {
+		if isRefusalStatus(textErr.kind, textErr.status) {
+			return nil
+		}
 	}
 	// The end of ctx closed the connection, so err names that and not the wait.
 	if ctxErr := ctx.Err(); ctxErr != nil {

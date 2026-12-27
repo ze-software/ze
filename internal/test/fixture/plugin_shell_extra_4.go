@@ -34,6 +34,7 @@ func init() {
 	Register("plugin/aaa-local-failover", pluginShellExtra4AAALocalFailover)
 	Register("plugin/tacacs-local-only", pluginShellExtra4TacacsLocalOnly, StopsDaemon)
 	Register("plugin/tacacs-readonly", pluginShellExtra4TacacsReadonly, StopsDaemon)
+	Register("plugin/tacacs-refusal-invalid-text", pluginShellExtra4TacacsRefusalInvalidText, StopsDaemon)
 	Register("plugin/tacacs-singleconnect", pluginShellExtra4TacacsSingleConnect, StopsDaemon)
 }
 
@@ -313,6 +314,9 @@ func pluginShellExtra4TacacsDriver(ctx context.Context, name string, args []stri
 			options = append(options, "--author-allow", wireUser+"="+command)
 		}
 	}
+	if name == "tacacs-refusal-invalid-text" {
+		options = append(options, "--authen-fail-msg", "Accès refusé")
+	}
 	// The TACACS+ server starts only for a live start: a declaration query
 	// answers before it, with what Observe declares for the same registration.
 	registration := &sdk.Registration{}
@@ -474,6 +478,17 @@ func pluginShellExtra4TacacsReadonly(ctx context.Context, args []string) error {
 			return fmt.Errorf("expected an access-control refusal, got: %w", err)
 		}
 		fmt.Fprintln(os.Stderr, "OK: noc refused write (edit default-action deny)")
+		return nil
+	})
+}
+
+func pluginShellExtra4TacacsRefusalInvalidText(ctx context.Context, args []string) error {
+	return pluginShellExtra4TacacsDriver(ctx, "tacacs-refusal-invalid-text", args, "other:otherpass:15", nil, func(_ context.Context, _ *sdk.Plugin, port string) error {
+		_, err := pluginShellExtra4Command(port, "admin", "testpass", "show bgp peer")
+		if err == nil {
+			return errors.New("SSH login succeeded via local fallback after TACACS+ refused with invalid text")
+		}
+		fmt.Fprintln(os.Stderr, "OK: TACACS+ refusal with invalid text blocked local fallback")
 		return nil
 	})
 }

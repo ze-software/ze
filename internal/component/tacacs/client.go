@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -183,7 +184,7 @@ func (c *TacacsClient) authenticateWith(username, password, port, remAddr string
 	buf := c.bufs.Get()
 	defer c.releaseBuffer(buf)
 
-	replyData, err := c.sendToChosen(buf, start.MarshalBinaryInto, typeAuthentication, start.Version(), "authentication", choice)
+	replyData, err := c.sendToChosen(buf, start.MarshalBinaryInto, typeAuthentication, start.Version(), "authentication", choice, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -199,18 +200,21 @@ func (c *TacacsClient) authenticateWith(username, password, port, remAddr string
 // Returns the AuthorResponse on success or error if all servers are unreachable.
 // RFC 8907 Section 6.
 func (c *TacacsClient) SendAuthorization(req *AuthorRequest) (*AuthorResponse, error) {
-	return c.sendAuthorizationWith(req, aaa.AnyServer)
+	return c.sendAuthorizationWith(req, aaa.AnyServer, nil)
 }
 
 // sendAuthorizationWith is SendAuthorization for the servers choice allows.
-func (c *TacacsClient) sendAuthorizationWith(req *AuthorRequest, choice aaa.ServerChoice) (resp *AuthorResponse, err error) {
+// When grantAllows is non-nil, a PASS_ADD or PASS_REPL carrying invalid display
+// text is checked by grantAllows before being discarded; a grant Ze could not
+// apply is delivered as AuthorStatusFail (RFC 8907 Sections 6.1 and 10.5.4).
+func (c *TacacsClient) sendAuthorizationWith(req *AuthorRequest, choice aaa.ServerChoice, grantAllows func(status uint8, args []string) bool) (resp *AuthorResponse, err error) {
 	// RFC 8907 Section 5.4.3
 	defer requestTask.Contain(containRequest("authorization", &err))
 
 	buf := c.bufs.Get()
 	defer c.releaseBuffer(buf)
 
-	replyData, err := c.sendToChosen(buf, req.MarshalBinaryInto, typeAuthorization, 0xC0, "authorization", choice)
+	replyData, err := c.sendToChosen(buf, req.MarshalBinaryInto, typeAuthorization, 0xC0, "authorization", choice, grantAllows)
 	if err != nil {
 		return nil, err
 	}
@@ -258,12 +262,21 @@ func (c *TacacsClient) releaseBuffer(buf []byte) {
 // attempt so a previous attempt's in-place Encrypt does not corrupt the
 // body on retry.
 func (c *TacacsClient) sendToServers(buf []byte, marshalBody func([]byte) (int, error), pktType, version uint8, purpose string) ([]byte, error) {
-	return c.sendToChosen(buf, marshalBody, pktType, version, purpose, aaa.AnyServer)
+	return c.sendToChosen(buf, marshalBody, pktType, version, purpose, aaa.AnyServer, nil)
 }
 
 // sendToChosen is sendToServers for the servers choice allows. The error names
-// the servers it left out too, each with aaa.ErrServerDown.
-func (c *TacacsClient) sendToChosen(buf []byte, marshalBody func([]byte) (int, error), pktType, version uint8, purpose string, choice aaa.ServerChoice) ([]byte, error) {
+// the servers it left out too, each with aaa.ErrServerDown. When grantAllows is
+// non-nil, an authorization grant with invalid display text is judged by it
+// before being discarded.
+func (c *TacacsClient) sendToChosen(
+	buf []byte,
+	marshalBody func([]byte) (int, error),
+	pktType, version uint8,
+	purpose string,
+	choice aaa.ServerChoice,
+	grantAllows func(status uint8, args []string) bool,
+) ([]byte, error) {
 	// Validate before selecting a destination: invalid credentials or policy
 	// remain a terminal local refusal even when no server is configured.
 	bodyLen, err := marshalBody(buf[hdrLen:])
@@ -324,6 +337,11 @@ func (c *TacacsClient) sendToChosen(buf []byte, marshalBody func([]byte) (int, e
 					return nil, sendErr
 				}
 			}
+			if textErr, ok := errors.AsType[replyTextError](sendErr); ok {
+				if reply, handled := c.handleInvalidTextReply(buf, pktType, purpose, srv.Address, textErr, grantAllows); handled {
+					return reply, nil
+				}
+			}
 			c.logger.Warn("TACACS+ server unreachable",
 				"purpose", purpose, "server", srv.Address, "error", sendErr)
 			failures = append(failures, serverFailure{address: srv.Address, err: sendErr})
@@ -337,6 +355,70 @@ func (c *TacacsClient) sendToChosen(buf []byte, marshalBody func([]byte) (int, e
 		failures = append(failures, serverFailure{address: srv.Address, err: aaa.ErrServerDown})
 	}
 	return nil, c.allServersFailed(purpose, failures)
+}
+
+const (
+	fixInvalidReplyText      = "configure the TACACS+ server to send only printable US-ASCII in reply text"
+	fixUnapplicableGrantText = "configure the TACACS+ server to return only printable US-ASCII and arguments Ze supports"
+)
+
+// handleInvalidTextReply decides whether a length-validated reply carrying
+// invalid display text must still be delivered as a bare refusal body. It
+// always wipes buf[hdrLen : hdrLen+textErr.bodyLen] so no invalid text bytes
+// survive in the scratch buffer.
+func (c *TacacsClient) handleInvalidTextReply(
+	buf []byte,
+	pktType uint8,
+	purpose, server string,
+	textErr replyTextError,
+	grantAllows func(status uint8, args []string) bool,
+) ([]byte, bool) {
+	body := buf[hdrLen : hdrLen+textErr.bodyLen]
+	if isRefusalStatus(pktType, textErr.status) {
+		clear(body)
+		buf[hdrLen] = textErr.status
+		var msg textbuf.Buffer
+		msg.Str("TACACS+ server refused the ").Str(purpose).
+			Str(" request; its message was dropped because it is not printable ASCII (").
+			Str(textErr.Error()).Byte(')')
+		c.logger.Warn("TACACS+ server refused the request; its message was dropped because it is not printable ASCII",
+			"code", codeTACACSReplyInvalidText,
+			"purpose", purpose,
+			"server", server,
+			"error", textErr.Error(),
+			"fix", fixInvalidReplyText)
+		report.RaiseErrorFixOnce(backendName, codeTACACSReplyInvalidText, server,
+			report.FitMessage(msg.String()), fixInvalidReplyText, time.Minute)
+		return buf[hdrLen : hdrLen+6], true
+	}
+	if pktType == typeAuthorization {
+		switch textErr.status {
+		case AuthorStatusPassAdd, AuthorStatusPassRepl:
+			if grantAllows != nil {
+				respArgs := sliceAuthorResponseArgs(body)
+				clear(body)
+				if !grantAllows(textErr.status, respArgs) {
+					buf[hdrLen] = AuthorStatusFail
+					var msg textbuf.Buffer
+					msg.Str("TACACS+ server permitted the ").Str(purpose).
+						Str(" request with arguments Ze cannot apply, so Ze refused it (").
+						Str(textErr.Error()).Byte(')')
+					c.logger.Warn("TACACS+ server permitted the request with arguments Ze cannot apply, so Ze refused it",
+						"code", codeTACACSReplyInvalidText,
+						"purpose", purpose,
+						"server", server,
+						"error", textErr.Error(),
+						"fix", fixUnapplicableGrantText)
+					report.RaiseErrorFixOnce(backendName, codeTACACSReplyInvalidText, server,
+						report.FitMessage(msg.String()), fixUnapplicableGrantText, time.Minute)
+					return buf[hdrLen : hdrLen+6], true
+				}
+				return nil, false
+			}
+		}
+	}
+	clear(body)
+	return nil, false
 }
 
 // allServersFailed builds the operator error sendToServers returns when no
@@ -723,11 +805,26 @@ func (c *TacacsClient) exchange(conn net.Conn, buf []byte, srv TacacsServer, pkt
 
 	status, bodyErr := validateReplyBody(pkt.Header.Type, buf[hdrLen:bodyEnd])
 	if bodyErr != nil {
+		if textErr, ok := errors.AsType[replyTextError](bodyErr); ok {
+			// Component lengths consumed the body, so status is known. Judge
+			// status first: ERROR stays errServerFailure (RFC 8907 Section 4.4)
+			// and an unknown status stays a status error.
+			if statusErr := validateReplyStatus(pkt.Header.Type, status); statusErr != nil {
+				clear(buf[hdrLen:bodyEnd])
+				return nil, false, statusErr
+			}
+			// Leave buf[hdrLen:bodyEnd] intact for sendToChosen's grant check;
+			// sendToChosen always wipes it before returning. Returning textErr
+			// keeps trySend unsettled so the connection is closed and evicted.
+			return nil, false, textErr
+		}
+		clear(buf[hdrLen:bodyEnd])
 		// RFC 8907 Section 4.4: "Once all active sessions are completed,
 		// then the connection MUST be closed." This client serializes them.
 		return nil, false, bodyErr
 	}
 	if err := validateReplyStatus(pkt.Header.Type, status); err != nil {
+		clear(buf[hdrLen:bodyEnd])
 		return nil, false, err
 	}
 	return buf[hdrLen:bodyEnd], respHdr.Flags&FlagSingleConnect != 0, nil

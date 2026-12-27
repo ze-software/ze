@@ -58,14 +58,15 @@ func (s *stringSliceFlag) Set(v string) error { *s = append(*s, v); return nil }
 
 func Run(args []string) int {
 	var (
-		listenHost  string
-		port        int
-		key         string
-		users       tacacsUserList
-		addrOut     string
-		logAll      bool
-		authorDeny  stringSliceFlag
-		authorAllow stringSliceFlag
+		listenHost    string
+		port          int
+		key           string
+		users         tacacsUserList
+		addrOut       string
+		logAll        bool
+		authorDeny    stringSliceFlag
+		authorAllow   stringSliceFlag
+		authenFailMsg string
 	)
 
 	fs := flag.NewFlagSet("le mock tacacs", flag.ContinueOnError)
@@ -77,6 +78,7 @@ func Run(args []string) int {
 	fs.BoolVar(&logAll, "log-packets", true, "log every received packet to stderr")
 	fs.Var(&authorDeny, "author-deny", "deny AUTHOR REQUEST when cmd contains this substring (repeatable)")
 	fs.Var(&authorAllow, "author-allow", "allow an exact AUTHOR username=command pair without granting authentication (repeatable; deny rules still apply)")
+	fs.StringVar(&authenFailMsg, "authen-fail-msg", "", "server message sent with AUTHEN FAIL replies (default: mock-reply)")
 
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: le mock tacacs [flags]\n\nMock TACACS+ server for AAA testing.\n\nFlags:\n")
@@ -92,6 +94,11 @@ func Run(args []string) int {
 	}
 	if len(users) == 0 {
 		fmt.Fprintf(os.Stderr, "error: at least one --user is required\n")
+		return 1
+	}
+	if len(authenFailMsg) > 0xFFFF {
+		var tb textbuf.Buffer
+		_ = tb.Str("error: --authen-fail-msg exceeds 65535 bytes\n").StdErr() //nolint:errcheck // best-effort CLI diagnostic
 		return 1
 	}
 
@@ -120,11 +127,11 @@ func Run(args []string) int {
 		}
 		n := connCounter.Add(1)
 		remember(Record{Kind: KindConnection, Ordinal: n, Remote: conn.RemoteAddr().String()}, logAll)
-		go tacacsMockHandle(conn, keyBytes, users, authorDeny, authorAllow, logAll)
+		go tacacsMockHandle(conn, keyBytes, users, authorDeny, authorAllow, authenFailMsg, logAll)
 	}
 }
 
-func tacacsMockHandle(conn net.Conn, key []byte, users tacacsUserList, authorDeny, authorAllow []string, logPackets bool) {
+func tacacsMockHandle(conn net.Conn, key []byte, users tacacsUserList, authorDeny, authorAllow []string, authenFailMsg string, logPackets bool) {
 	defer func() { _ = conn.Close() }()
 
 	singleConnect := false
@@ -157,7 +164,7 @@ func tacacsMockHandle(conn net.Conn, key []byte, users tacacsUserList, authorDen
 
 		switch hdr.Type {
 		case 0x01:
-			tacacsMockReplyAuthen(conn, hdr, body, key, users, replyFlags, logPackets)
+			tacacsMockReplyAuthen(conn, hdr, body, key, users, authenFailMsg, replyFlags, logPackets)
 		case 0x02:
 			tacacsMockReplyAuthor(conn, hdr, body, key, users, authorDeny, authorAllow, replyFlags, logPackets)
 		case 0x03:
@@ -191,7 +198,7 @@ func parseAuthenStart(body []byte) (user, data string) {
 	return user, data
 }
 
-func tacacsMockReplyAuthen(conn net.Conn, hdr tacacs.PacketHeader, body, key []byte, users tacacsUserList, replyFlags uint8, logPackets bool) {
+func tacacsMockReplyAuthen(conn net.Conn, hdr tacacs.PacketHeader, body, key []byte, users tacacsUserList, authenFailMsg string, replyFlags uint8, logPackets bool) {
 	user, data := parseAuthenStart(body)
 	if logPackets {
 		fmt.Fprintf(os.Stderr, "tacacs-mock: AUTHEN user=%q data-len=%d\n", user, len(data))
@@ -206,12 +213,18 @@ func tacacsMockReplyAuthen(conn net.Conn, hdr tacacs.PacketHeader, body, key []b
 	}
 
 	msg := "mock-reply"
+	if status != 0x01 && authenFailMsg != "" {
+		msg = authenFailMsg
+	}
+	if len(msg) > 0xFFFF {
+		msg = msg[:0xFFFF]
+	}
 	// PAP authenticates credentials; privilege is returned only by session
 	// authorization (RFC 8907 Sections 5.4.2.2 and 9).
 	reply := make([]byte, 6+len(msg))
 	reply[0] = status
 	reply[1] = 0x00
-	binary.BigEndian.PutUint16(reply[2:4], uint16(len(msg)))
+	binary.BigEndian.PutUint16(reply[2:4], uint16(len(msg))) //nolint:gosec // bounded above
 	copy(reply[6:], msg)
 
 	tacacsMockSendReply(conn, hdr, reply, key, replyFlags)

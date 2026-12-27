@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/tacacs"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	tacacsmock "github.com/ze-software/ze/internal/test/mock/tacacs"
 )
@@ -65,21 +66,24 @@ func tacacsLogin4(user string) []tacacsExpect4 {
 // queued to a background worker, TacacsAccountant) is waited for here, never
 // slept for.
 var tacacsExpectations4 = map[string][]tacacsExpect4{
-	"tacacs-auth": tacacsLogin4("admin"),
+	"tacacs-auth": tacacsLogin4(aoUserAdmin),
 	// Two commands ran, so two START and two STOP records: the .ci asserts
 	// one of each, and waiting for both commands' records leaves nothing
 	// in flight at shutdown.
-	"tacacs-acct": append(tacacsLogin4("admin"),
+	"tacacs-acct": append(tacacsLogin4(aoUserAdmin),
 		tacacsExpect4{record: tacacsmock.Record{Kind: tacacsmock.KindAcctStart}, count: 2},
 		tacacsExpect4{record: tacacsmock.Record{Kind: tacacsmock.KindAcctStop}, count: 2},
 	),
 	// The refused command is typed twice, once in other letters, and both
 	// requests name it as ze spells it.
 	"tacacs-author": {
-		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "show bgp peer", Pass: true}, count: 1},
-		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: "admin", Command: "clear interface counters all"}, count: 2},
+		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: aoUserAdmin, Command: "show bgp peer", Pass: true}, count: 1},
+		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthor, User: aoUserAdmin, Command: "clear interface counters all"}, count: 2},
 	},
 	"tacacs-readonly": tacacsLogin4("noc"),
+	"tacacs-refusal-invalid-text": {
+		{record: tacacsmock.Record{Kind: tacacsmock.KindAuthen, User: aoUserAdmin, Status: tacacs.AuthenStatusFail, Pass: false}, count: 1},
+	},
 	// Four commands with accounting on: the .ci rejects a second connection,
 	// and the accounting records are what would open one, so all eight are
 	// waited for before the observer ends.

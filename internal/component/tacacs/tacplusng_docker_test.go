@@ -75,6 +75,10 @@ id = tac_plus-ng {
 					permit
 				}
 				if (cmd =~ /^show( |$)/) permit
+				if (cmd =~ /^reload( |$)/) {
+					message = "Accès refusé"
+					deny
+				}
 				deny
 			}
 			deny
@@ -228,6 +232,20 @@ func TestTacPlusNGInterop(t *testing.T) {
 		t.Cleanup(client.Close)
 		authorizer := newTacacsAuthorizer(client, fixedAuthorizer(true))
 		assert.False(t, authorizer.Authorize(tacPlusNGUser, tacPlusNGRemote, "configure terminal", false))
+	})
+
+	// A command the server denies with a non-ASCII message is still refused
+	// while the local fallback permits everything. Ze drops the invalid text,
+	// logs the refusal warning, and never writes the invalid bytes to the log.
+	t.Run("refusal with a non-ASCII message", func(t *testing.T) {
+		var clientLog bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&clientLog, nil))
+		client := newTacPlusNGClient(address, tacPlusNGKey, logger)
+		t.Cleanup(client.Close)
+		authorizer := newTacacsAuthorizer(client, fixedAuthorizer(true))
+		assert.False(t, authorizer.Authorize(tacPlusNGUser, tacPlusNGRemote, "reload", false))
+		assert.Contains(t, clientLog.String(), "TACACS+ server refused the request; its message was dropped because it is not printable ASCII")
+		assert.NotContains(t, clientLog.String(), "Accès refusé")
 	})
 
 	// An accounting START in the form TacacsAccountant sends is recorded.

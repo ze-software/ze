@@ -183,6 +183,19 @@ RESTART, FOLLOW and a reply whose unencrypted flag disagrees with the configured
 shared secret are terminal denials. A backup server or local password cannot
 override them.
 
+A refusal whose message, data or argument text contains bytes outside printable
+US-ASCII (for example a control character or an accented message such as
+"Accès refusé") still ends the login or denies the command. Ze drops the invalid
+text, closes the connection and logs a warning naming the server, the byte
+position and the fix (`doctor-tacacs-reply-invalid-text`) without writing the
+invalid bytes to the log. The same holds for an authorization grant with invalid
+text whose arguments or privilege level Ze cannot apply: Ze refuses the request
+and logs its own warning explaining that the server permitted it with arguments
+Ze cannot apply. An ERROR status with invalid text still tries the next server,
+and an otherwise applicable grant with invalid text is not used.
+<!-- source: internal/component/tacacs/reply.go -- validateReplyBody, replyTextError -->
+<!-- source: internal/component/tacacs/client.go -- handleInvalidTextReply -->
+
 A shared secret that differs from the server's is not a denial. The reply's
 lengths do not add up once de-obfuscated, which RFC 8907 Section 4.5 makes an
 ERROR, so Ze treats that server as unreachable (step 6): the next server is
@@ -416,6 +429,7 @@ The `.ci` tests in `test/plugin/` cover the main behaviours:
 | `tacacs-server-down.ci` | A silent server is asked by the first login only, and `show aaa servers` lists it as down |
 | `tacacs-local-only.ci` | No `tacacs` block -> existing local-only auth path unchanged |
 | `tacacs-readonly.ci` | Read-only profile restricts write commands |
+| `tacacs-refusal-invalid-text.ci` | A TACACS+ refusal with non-ASCII message text still blocks local fallback and logs the warning without the invalid bytes |
 | `tacacs-acct.ci` | `accounting true` -> mock receives ACCT START followed by STOP |
 | `tacacs-singleconnect.ci` | Single-connect mode TCP reuse |
 | `tacacs-show.ci` | `ze tacacs show` reachability probe, in its table and `| json` renderings |

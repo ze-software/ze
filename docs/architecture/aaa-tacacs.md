@@ -88,9 +88,9 @@ for a TACACS+ server. An answer that denies the login leaves the server up.
 |---------------------|--------|---------|
 | No answer | down | down |
 | It refused the connection | not applicable to UDP | down |
-| A valid answer, a rejection or a TACACS+ ERROR included | up | up |
+| A valid answer, a rejection (including one whose display text is not printable ASCII) or a TACACS+ ERROR included | up | up |
 | Only answers with no Message-Authenticator, which Ze discards | down | not applicable |
-| Only answers whose attributes do not decode, which Ze discards | down, with a cause that says the answers are malformed | unchanged: the exchange ends at once |
+| Only answers whose attributes do not decode, which Ze discards (or a TACACS+ grant with invalid display text) | down, with a cause that says the answers are malformed | unchanged: the exchange ends at once |
 | An answer under another shared secret | down: Ze cannot tell it from a forged one, so it waits for a better one | unchanged: the exchange ends at once |
 
 <!-- source: internal/component/radius/silent_server.go -- Client.noteResult, downCause -->
@@ -267,6 +267,32 @@ display text close that connection. Unknown header flag bits are ignored, while
 an unexpected unencrypted flag closes the connection and returns a terminal
 denial. An ERROR status tries the next configured server; an explicit FAIL,
 RESTART or FOLLOW cannot fall through to a backup decision.
+
+When a reply's component lengths consume the decrypted body (RFC 8907 Section
+4.5) and only its display text fails the printable US-ASCII check (Section 3.7),
+the client judges its status before discarding the text:
+
+- An explicit refusal (authentication FAIL, RESTART or FOLLOW; authorization
+  FAIL or FOLLOW) is still delivered as that refusal with its text cleared,
+  leaving the server marked up (and returning a down server to use). Ze logs a
+  warning under `doctor-tacacs-reply-invalid-text` naming the server, the byte
+  position and the fix, without logging the invalid bytes.
+- An ERROR status stays an ERROR: the next server is tried and the server counts
+  as having answered (Section 4.4).
+- An authorization grant (PASS_ADD or PASS_REPL) is checked against the caller's
+  argument and privilege-level policy first (Sections 6.1 and 10.5.4). A grant
+  Ze could not apply is refused as FAIL with its own warning under
+  `doctor-tacacs-reply-invalid-text` (never saying the server refused and never
+  logging the invalid bytes), leaving server up/down state unchanged.
+- An authentication PASS, an accounting SUCCESS, or an authorization grant whose
+  arguments Ze could apply is not used when its text is invalid: the next server
+  is asked and server up/down state stays unchanged.
+- In every invalid-text case the connection is closed and evicted from the
+  single-connect pool so the next request dials again.
+<!-- source: internal/component/tacacs/reply.go -- validateReplyBody, replyTextError, isRefusalStatus -->
+<!-- source: internal/component/tacacs/client.go -- exchange, sendToChosen, handleInvalidTextReply -->
+<!-- source: internal/component/tacacs/server_down.go -- noteExchange, checkServer -->
+<!-- source: internal/component/tacacs/register_doctor_codes.go -- codeTACACSReplyInvalidText -->
 
 `trySend` closes and evicts its connection with one deferred call unless the
 exchange settled it (kept in the pool, promoted to it, or closed as
