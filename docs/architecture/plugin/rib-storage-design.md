@@ -2224,7 +2224,7 @@ deferred work before the existing final RIB source purge/output barrier. Escaped
 replay pages belong to their role's deferred-work join. A session-wide receipt
 still held by a sibling is not evidence that a removed path remains admitted.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/retained_validation.go -- retireValidationConnectionLocked, cleanupValidationConnectionLocked -->
-<!-- source: internal/component/bgp/plugins/rpki/retained_validation.go -- removeUnretainedValidation, handleRetainedValidationEvent -->
+<!-- source: internal/component/bgp/plugins/rpki/retained_validation.go -- removeUnretainedValidationInInstance, handleRetainedValidationEvent -->
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- notifyOneMessage -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- validationRequest, handlePeerDown, buildDecisions -->
 <!-- source: internal/component/bgp/plugins/rpki/aspa_tracker.go -- rpkiSource, routeKey -->

@@ -2,8 +2,8 @@
   "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 9.2.2.2 (ORIGIN: \"If at least one route among routes that are aggregated has ORIGIN with the value INCOMPLETE, then the aggregated route MUST have the ORIGIN attribute with the value INCOMPLETE. Otherwise, if at least one route among routes that are aggregated has ORIGIN with the value EGP, then the aggregated route MUST have the ORIGIN attribute with the value EGP.\"). 64cfbe2ee4 only removed insertSelectedRoute's localAS argument (constant 65000, as every call passed). TestRFC4271RouteAggregationMEDAndOrigin still pins {IGP,IGP}->IGP, {IGP,EGP}->EGP, {IGP,INCOMPLETE}->INCOMPLETE on the BestChange wire ORIGIN and the dispatched update text, and {EGP,INCOMPLETE}->INCOMPLETE on ActiveAggregate.",
   "requirement_sha": "e17ecbf3e4131585",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "e7ea254da01e469f",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin#2": "e7ea254da01e469f"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "3d6820a84298fa40",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin#2": "3d6820a84298fa40"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "070c85c8653f1a89",

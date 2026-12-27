@@ -172,7 +172,7 @@ ready (`owedAddresses.startEnded`), so BGP runs with its other neighbors, and do
 reports the listener beside the reason the interface has no Linux side. See "The Linux side of a data-plane interface" in
 `docs/architecture/iface/management.md`.
 
-<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor, awaitAddressLocked, waitGoesOnLocked, awaitedAddresses -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitForInInstance, awaitAddressInInstanceLocked, waitGoesOnInInstanceLocked, awaitedAddresses -->
 <!-- source: internal/component/bgp/reactor/reactor.go -- startListenerForAddressPort -->
 <!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- addressSync.apply, addressSync.record -->
 <!-- source: internal/component/bgp/reactor/reactor_table_watch.go -- follow -->
@@ -240,7 +240,7 @@ to its key. Other ports and the global listener remain unchanged. A simulation
 without a TCP endpoint uses its exact configured key alone.
 <!-- source: internal/component/bgp/reactor/transport_scope.go -- newListenerBinding, listenerBindingForAddressPort, withStoredDeclaration -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- listenerClaimants, listenerPeerKey -->
-<!-- source: internal/component/bgp/reactor/reactor_connection.go -- handleConnectionWithContext, listenerClaimantsForBinding -->
+<!-- source: internal/component/bgp/reactor/reactor_connection.go -- handleConnectionWithContext, listenerClaimantsForBindingInInstance -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- doRemovePeer -->
 
 **Addresses are normalized with `addr.Unmap()` before comparison.** An IPv4

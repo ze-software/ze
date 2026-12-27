@@ -76,7 +76,7 @@ A member of a dynamic group without GTSM changes no published set, so its connec
 
 For multi-VRF BGP, the single GTSM publisher holds per-instance slices (`SetPeersForInstance`, `SetFilterForInstance`, `RemoveInstance`) keyed by network instance (`""` for default in table `254`, named instances in VRF tables `1000..1999`), keeping `SetPeers` and `SetFilter` delegating to the default instance.
 <!-- source: internal/component/gtsm/instance.go -- InstanceSlice, SetPeersForInstance, SetFilterForInstance, RemoveInstance, FilterTablesForInstances -->
-<!-- source: internal/component/bgp/reactor/gtsm.go -- publishGTSMKernelState, publishGTSMFilter, publishGTSMAtPeerStart, publishGTSMWithJoining, publishGTSMForPeer, publishGTSMAfterUndo, gtsmSessions, WithdrawGTSMKernelState -->
+<!-- source: internal/component/bgp/reactor/gtsm.go -- publishGTSMKernelState, publishGTSMFilter, publishGTSMAtPeerStart, publishGTSMWithJoining, publishGTSMForPeer, publishGTSMAfterUndo, gtsmSessionsInInstanceLocked, WithdrawGTSMKernelState -->
 <!-- source: internal/component/bgp/reactor/gtsm_publisher.go -- takeOverGTSMPublications, CloseGTSMPublications -->
 <!-- test: internal/component/bgp/reactor/gtsm_withdrawn_test.go TestReplacedReactorLeavesTheKernelStateToTheNextOne, TestGTSMPublishesNothingAfterTheClose -->
 <!-- test: internal/component/bgp/plugin/removed_kernel_state_test.go TestEngineWithdrawsTheKernelStateOfItsReactor -->
@@ -135,7 +135,7 @@ Two dynamic groups can have one range and one port on two local addresses, and o
 - **Two listen ports:** A group accepts on its own listen port only, so two groups with one range on two ports each have their rules.
 - **Static peers and members have no local address in their rules:** The listener looks for a peer by the address of the neighbor alone, and refuses the connection when it came to another local address. No group gets that connection. The exception is a passive peer that is the only one to use a listen port other than 179: it gets every connection of that port, whatever the address of the neighbor. With a TCP MD5 password it gets only those from its own address. A static peer therefore holds its address against each group on its interface, whatever the local address and the listen port of the group.
 - **Names:** A port other than 179 comes first, after a hyphen: `dangerous-10-3-0-0-24-listen-1790`. The rules of a peer, the ICMP ones included, have it too. The address ends the name after `__to-`, ahead of the interface: `dangerous-10-3-0-0-24-listen__to-192-0-2-1`, `dangerous-2001-db8---32-listen__to-fe80--a_eth1`. An interface puts two underscores in a row only ahead of two hexadecimal digits, so no interface gives such a name. Rules belonging to a named network instance carry the prefix `vrf-<instance>__` (`vrfTermName`, escaping `_` as `_5f` so distinct instances never collide), while default-instance rule names stay unchanged.
-<!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmGroupLocal, gtsmRangesLocked, gtsmSessions -->
+<!-- source: internal/component/bgp/reactor/gtsm.go -- gtsmGroupLocal, gtsmRangesLocked, gtsmSessionsInInstanceLocked -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- findDynamicGroupEligible -->
 <!-- source: internal/component/gtsm/gtsm.go -- Range, toLocal, nameOnPort, byNarrowness, sortedRanges -->
 <!-- test: internal/component/bgp/reactor/gtsm_link_test.go TestGTSMJudgesAGroupAtItsLocalAddress, TestGTSMStaticPeerHoldsItsAddressAtEveryLocalAddress, TestGTSMPublishesARangeOnEachListenPort -->

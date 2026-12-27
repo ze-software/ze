@@ -58,8 +58,12 @@
 2 internal/component/bgp/plugins/nlri/vpls/encode.go
 2 internal/component/bgp/plugins/nlri/vpn/vpn.go
 2 internal/component/bgp/plugins/rib/rib_commands.go
+# injectWireRouteCommand parses mandatory table-id for inject-wire-route, not an AS number.
+1 internal/component/bgp/plugins/rib/rib_inject.go
 # The route table of a `limit table-id` filter, not an AS number.
 1 internal/component/bgp/plugins/rib/rib_pipeline.go
+# injectWireRouteCommand parses mandatory table-id for per-instance wire-inject, not an AS number.
+1 internal/component/bgp/plugins/rib/rib_vrf_runtime.go
 # The RFC 7911 ADD-PATH path identifier of a withdrawn route, not an AS number.
 1 internal/component/bgp/plugins/rr/withdrawal.go
 # The RFC 7911 ADD-PATH path identifier of an UPDATE route; the peer AS is read with asn.Parse.
@@ -77,6 +81,8 @@
 2 internal/component/bgp/route/route_labeled.go
 # checkUnsignedID bounds a generic decimal command identifier to 32 bits. AS number kinds use asn.Parse.
 1 internal/component/command/value_kind_generic.go
+# instanceConfigBlocks reads the routing table number of a network instance, not an AS number.
+1 internal/component/config/bgp_blocks.go
 # parseDeliveryQueueMax reads bus > endpoint > delivery-queue-max (a queue slot ceiling in 64..1048576), not an AS number.
 1 internal/component/config/bus_validate.go
 1 internal/component/config/cli/cmd_validate.go
@@ -84,8 +90,6 @@
 1 internal/component/config/infra/ssh.go
 # extractHubHistoryConfig and extractHubAlarmsConfig read bus hub history and alarm numeric settings, not AS numbers.
 3 internal/component/config/loader_extract.go
-# redistributeBlocks reads the routing table number of a network instance, not an AS number.
-1 internal/component/config/loader_redistribute.go
 1 internal/component/config/schema.go
 # lookupUIDAndGID parses Unix numeric UID and GID strings from user.Lookup, not AS numbers.
 2 internal/component/config/system/doctor_owner_unix.go

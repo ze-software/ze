@@ -1054,7 +1054,11 @@ A final structured producer error remains visible when updates end.
 
 Raw and interactive streams share `serverStreamCommand` admission: registry and
 schema checks, remote pipe validation, original command authorization and START/STOP
-accounting happen before a view factory or handle opens. The hub binds the same
+accounting happen before a view factory or handle opens. For instance-form streams
+such as `monitor network instance <name> bgp`, authorization judges the bare
+command (`monitor bgp`) so existing profiles grant or deny by command rather than
+repeating every VRF name, while START/STOP accounting records the full
+instance-form line typed by the operator. The hub binds the same
 factory composition used by SSH. Dashboard polls and detail requests use the
 original accepted caller, policy and request context through the dispatcher;
 the web adapter reads no protocol state. Direct probe factories retain their

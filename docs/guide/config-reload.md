@@ -362,7 +362,7 @@ change, and the sessions come back.
 | The address moves to another interface, or its prefix length changes | The BGP sessions bound to it stop in step 2 and start again in step 5, in one commit |
 | The interface moves to another [network instance](network-instances.md), or the `table` of its instance changes | Ze removes the addresses, moves the interface and adds the addresses again. The VLAN units on the same card can stop too, and a [policy route](policy-routing.md#a-commit-that-moves-an-interface) on it drops the packets it matches meanwhile. A session or a service that works in the default instance only cannot use the interface afterwards |
 <!-- source: internal/component/iface/instance_operation.go -- registerInstanceRules -->
-<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, peerBindingDisturbed, peerAddressConsumes -->
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, peerBindingDisturbed, peerAddressConsumesInInstance -->
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
 
 The DHCP server is an example of a listener an address move does not reach at

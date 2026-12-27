@@ -1,12 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2d2a2105e2a84b9b",
+    "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager": "d9f5dc548320700d",
+    "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2e7d6b0de07310e5",
     "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "d37c1d85c23fb0de",
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "8a3d58fa11dd22b8",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "1d4e8b8b90b22df3"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.2 (\"For each AFI/SAFI for which it has received a nonzero Long-Lived Stale Time, the helper router MUST start a timer for that Long-Lived Stale Time.\"). enterLLGRLocked still starts one time.AfterFunc per family with a non-zero LLST, its remaining time taken from the original DOWN plus LLST, and now records that expiry (llgrTimer.deadline), which markLLGRStale sends to the RIB as long-lived-remaining; handleLLSTExpired and onSessionDownPlan changed as noted for RFC9494-4.2-1. A zero or unexchanged LLST still arms nothing. All tagged tests are unchanged.",
+  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.2 (\"For each AFI/SAFI for which it has received a nonzero Long-Lived Stale Time, the helper router MUST start a timer for that Long-Lived Stale Time.\"). wireStateCallbacks delegates to newWiredStateManager, where each instance receives its own grStateManager wired with per-instance mgr.llgrFamilyActive checks; enterLLGRLocked and handleLLSTExpired are unchanged in timer behavior. No compliance defect introduced by 0dc0ccfc7c. Note: TestOnTimerExpired_WithLLGR alone asserts only onLLGREnter firing and peerActive (ignoring its llst argument), while TestRFC9494RestartTimeThenLongLivedStaleTime and the rfc9494_omitted_gr_family_test.go tests prove state.llgrFamilies timer arming and nanosecond-exact expiry bounds; zero and unexchanged LLST arm nothing.",
   "requirement_sha": "1f2696c1a36dff3c",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST": "9f3429deeea442b3",

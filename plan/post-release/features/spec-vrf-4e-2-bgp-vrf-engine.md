@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-27 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -744,12 +744,12 @@ Both RPCs gain a mandatory `table-id` leaf (valid values: `254` or `1000..1999`)
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | `4e-1` delivers `ConfigSection.NetworkInstance`, all 22 BGP RPC/callback carriers, VRF-tagged `DirectBridge`/`StructuredEvent`/`DeliveryGraph`/`CapabilityInjector`/`FilterInsertions`/`Claims`/`report`, BGP YANG groupings, and `bus endpoint` VRF pinning | `spec-vrf-4e-1-bgp-vrf-foundation` (closed in `c5ae557255`, 2026-12-26), `plan/records/ruling-vrf-single-process-protocols.md` | 4e-2 cannot compile or wire VRF dispatch | 4e-1 landed (`c5ae557255`) with all 22 BGP RPC/callback carriers, `DirectBridge`, `DeliveryGraph`, `CapabilityInjector`, `FilterInsertions`, `Claims`, `report`, BGP YANG groupings, and `bus endpoint` VRF pinning | confirmed |
-| A-2 | Linux kernel keeps TCP-MD5 keys scoped per VRF-device-bound listener so two VRFs can use different MD5 keys for the same peer IP | `docs/architecture/behavior/peer-lifecycle.md` and `docs/architecture/iface/management.md` | Commits must refuse differing MD5 keys for the same remote IP across VRFs | Phase 5 real-kernel MD5 test + `ni-bgp-frr` | unvalidated |
-| A-3 | Linux nftables can distinguish two `fe80::1` link-local peers on two enslaved ports of one VRF via one of the 3 Phase 2 candidates | `docs/architecture/gtsm.md` notes input hook sees `iifname <vrf>` | Refuse `connection ttl max` on link-local peers in named instances by name | Phase 2 kernel namespace experiment | unvalidated |
-| A-4 | Kernel routes in VRF tables `1000..1999` survive a Ze restart when the VRF device persists | Linux VRF table semantics | Per-instance Forwarding State bit stays 0 | `TestForwardingStatePerInstance`, AC-27 | unvalidated |
-| A-5 | `import connected` without top-level `bgp` or `connected` block currently loads nothing | Read `internal/plugins/connected/register.go` and `internal/component/bgp/plugins/rib/register_connected_linux.go` | Skip adding the need and keep test as proof | `TestImportConnectedLoadsConnected` (written red first) | unvalidated |
-| A-6 | Sharing one `ROACache`/`aSPACache` and one RTR session group across VRFs satisfies RFC 6811/8210 under Option B2 (cache servers connect via default instance or 4c `network-instance` leaf) | `plan/records/ruling-vrf-single-process-protocols.md`, `internal/component/bgp/plugins/rpki/rpki.go` | Per-VRF isolated RTR feeds would be a separate follow-on spec if an operator ever needs distinct trust anchors per VRF | `TestRPKISharesCacheAcrossVRFs`, `TestBGP50VRFScaleFootprint` | unvalidated |
-| A-7 | Existing `redistribute` replay path can re-evaluate routes for one table when `PublishLocalOriginAS(tableID, asn)` changes | `docs/guide/redistribution.md` | Add explicit per-table replay trigger | `TestLocalOriginASPerTable` | unvalidated |
+| A-2 | Linux kernel keeps TCP-MD5 keys scoped per VRF-device-bound listener so two VRFs can use different MD5 keys for the same peer IP | `docs/architecture/behavior/peer-lifecycle.md` and `docs/architecture/iface/management.md` | Commits must refuse differing MD5 keys for the same remote IP across VRFs | Phase 5 real-kernel MD5 test + `ni-bgp-frr` | confirmed |
+| A-3 | Linux nftables can distinguish two `fe80::1` link-local peers on two enslaved ports of one VRF via one of the 3 Phase 2 candidates | `docs/architecture/gtsm.md` notes input hook sees `iifname <vrf>` | Refuse `connection ttl max` on link-local peers in named instances by name | Phase 2 kernel namespace experiment (`CAND2_PREROUTING_FILTER_DROP`, `TestGTSMLinkLocalPeersOfInstance`) | confirmed |
+| A-4 | Kernel routes in VRF tables `1000..1999` survive a Ze restart when the VRF device persists | Linux VRF table semantics | Per-instance Forwarding State bit stays 0 | `TestForwardingStatePerInstance`, `ni-basic.ci`, `ni-bgp-frr` | confirmed |
+| A-5 | `import connected` without top-level `bgp` or `connected` block currently loads nothing | Read `internal/plugins/connected/register.go` and `internal/component/bgp/plugins/rib/register_connected_linux.go` | Skip adding the need and keep test as proof | `TestImportConnectedLoadsConnected` (red before fix, green after list-key `ConfigNeed`) | confirmed |
+| A-6 | Sharing one `ROACache`/`aSPACache` and one RTR session group across VRFs satisfies RFC 6811/8210 under Option B2 (cache servers connect via default instance or 4c `network-instance` leaf) | `plan/records/ruling-vrf-single-process-protocols.md`, `internal/component/bgp/plugins/rpki/rpki.go` | Per-VRF isolated RTR feeds would be a separate follow-on spec if an operator ever needs distinct trust anchors per VRF | `TestRPKISharesCacheAcrossVRFs`, `TestBGP50VRFScaleFootprint` | confirmed |
+| A-7 | Existing `redistribute` replay path can re-evaluate routes for one table when `PublishLocalOriginAS(tableID, asn)` changes | `docs/guide/redistribution.md` | Add explicit per-table replay trigger | `TestLocalOriginASPerTable` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -1187,3 +1187,207 @@ Every enforced MUST/MUST NOT carries `// RFC NNNN Section X.Y: "<quoted requirem
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vrf-4e-2-bgp-vrf-engine.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Implemented Option B2 single-process multi-VRF BGP across 18 landed commits (`111277f068..bb48df0b52`):
+  - Single multi-VRF BGP `Reactor` keyed by `(network-instance, addr)` with per-instance `instanceBGPConfig`, VRF-bound `vrffollow` listeners/dialers (`SO_BINDTODEVICE`, `TCP_MD5SIG`), shared netlink address/neighbor watches fanned out per instance, and per-instance capture files (`111277f068`, `60e84c4db5`, `4002691029`, `47de56038d`, `37700fbd4a`, `e8649878c2`, `ab8a563028`, `3bff0ad888`, `8f732d7b14`).
+  - Single-process VRF-aware `bgp-rib` (`map[string]*RIBManager` over shared `attrpool` and one compaction worker) bound to `locrib.Table(tableID)` / `routeinstall.NewForTable(tableID)`, plus mandatory `table-id` (`254` or `1000..1999`) on `route-metrics` and `inject-wire-route` with per-table authorization enforcement (`d73dbdb215`).
+  - Single-process VRF-aware `bgp-rpki` (shared `ROACache`/`aSPACache`/RTR sessions, per-instance trackers), `bgp-filter-irr` (shared compiled datasets and `meta/irr-interest/bgp-filter-irr` key), `bgp-adj-rib-in`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-community`, `bgp-filter-path-asn`, `bgp-filter-family`, `bgp-rpki-decorator` (`(network-instance, peer, msg-id)` union key), `bgp-aigp`, `bgp-hostname`, `bgp-softver`, `bgp-llnh`, and `bgp-route-refresh` (`0dc0ccfc7c`, `4002691029`).
+  - Shared single BGP block walk across validators (`validate_mandatory_bgp.go`, `bgp_peer_in_range.go`, `bgp_neighbor_sources.go`), `config/infra`, `doctor`, `kernelcap`, default-only key parser refusal, instance-capable family registration, default-only plugin refusal, `verifyLocalAddressKept` per VRF, `ResourceRef.NetworkInstance`, mixed-instance coverage guard, per-`(owner, distance)` Phase 5b buckets with `routing-activate` `network-instances`, and `ZGR2` per-table GR restart marker (`0e10f94624`, `4002691029`, `002d526bb3`).
+  - VRF GTSM slices, `ze_gtsm` ordering + mark-free `prerouting` link-local isolation (`CAND2_PREROUTING_FILTER_DROP`), per-VRF `RTAX_HOPLIMIT` routes, CoPP `network/instance/*/bgp` chain ordering, BFD `network-instance` requests, per-table `redistribute` + `import connected` list-key `ConfigNeed` + `PublishLocalOriginAS` per table, `Instance: true` CLI verbs, `network_instance` metrics, 6 promoted `.ci` functional tests, and FRR 10.7.1 `ni-bgp-frr` interop (`4d62f58a7d`, `0dc0ccfc7c`, `e490dcb3e1`, `038b8bc852`, `bb48df0b52`).
+
+### Bugs Found/Fixed
+- Per-VRF TCP-MD5 binding (`TCP_MD5SIG` (`l3index=0`) on dedicated per-VRF `SO_BINDTODEVICE` sockets on Linux `6.19+` / `7.4`, avoiding `TCP_MD5SIG_EXT` + `TCP_MD5SIG_FLAG_IFINDEX` IPv4 loopback rejection): verified distinct keys for identical peer IP across VRFs in `TestDialAndListenDistinctMD5KeysAcrossVRFs` (`internal/core/network`) and `ni-bgp-frr`.
+- VRF socket unwrap, listener install race, collision window tracking during `Connect`, `(bgp, listener-ready)` missing `NetworkInstance`, and config operation scoping per VRF: fixed in `37700fbd4a`, `ab8a563028`, `3bff0ad888`, `8f732d7b14`; verified by `TestClientSessionFollowsInstance`, `TestMixedInstanceBGPOperationCoverage`, and 3/3 consecutive Linux 7.4 `ni-bfd-clients.ci` passes.
+- `AS_SET` origination metric missing `network_instance` label + 4 `RFC9774-3-1` mutant proofs: fixed and recorded in `038b8bc852`.
+- Closure-stage fixes (Commit A): repaired stale source anchors across 19 clean docs after `*InInstance`/`outboundSnapshotForKey` renames; updated stale `numberparse-allowlist.txt` entries (`loader_redistribute.go` removed; `bgp_blocks.go`, `rib_inject.go`, `rib_vrf_runtime.go` added); updated stale VRF-BGP absence claims in `website/compare/bgp.md`, `website/data/comparisons/bgp.json`, `website/data/comparisons/nos.json`, and `features/network-instance.md`.
+
+### Documentation Updates
+- Architecture and guide updates landed in `e490dcb3e1`, `e32a49eb61`, and closure Commit A: `docs/architecture/api/{commands,process-protocol}.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/bgp/{filter-irr,filter-path-asn,interface-event-reactions,protocol-event-capture,README}.md`, `docs/architecture/cli/command-namespacing.md`, `docs/architecture/config/{apply-ordering,syntax,transaction-protocol}.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/edge-cases/as4.md`, `docs/architecture/forked-route-install.md`, `docs/architecture/gtsm.md`, `docs/architecture/iface/management.md`, `docs/architecture/plugin/{plugin-system,rib-storage-design}.md`, `docs/architecture/rib/unified-locrib.md`, `docs/architecture/route-selection.md`, `docs/architecture/storage-backends.md`, `docs/architecture/traffic/cp-survival-2-copp-port179.md`, `docs/architecture/update-building.md`, `docs/architecture/web-interface.md`, `docs/architecture/wire/messages.md`, `docs/features/interfaces.md`, `docs/guide/{bgp-peering,command-reference,config-reload,configuration,firewall,health-checks,irr-filtering,network-instances,operational-reports,plugins,redistribution,rpki,vrrp}.md`, `docs/plugin-development/{metrics,protocol}.md`.
+- `./le doc check all`: zero `4e-2` issues on all clean documentation files after Commit A repairs; one remaining line (`docs/architecture/core-design.md`, `sendRouteRefreshContext` source anchor) sits on a concurrent session's uncommitted file left untouched, alongside unrelated concurrent-session anchor/repo hits and sandbox-inaccessible `../wiki/.git`.
+- Public pages (`### Public Pages`): `features/network-instance.md` updated in `e490dcb3e1` + Commit A (with 5 promoted `.ci` tests added); `features/bfd-liveness-detection.md` already lists `ni-bfd-clients.ci` and BGP peer VRF opt-in (`4d`); published guides/features updated in `e490dcb3e1` + Commit A; `website/compare/bgp.md`, `website/data/comparisons/bgp.json`, `website/data/comparisons/nos.json` updated in Commit A; unchanged owed pages verified accurate and listed under `checked` in `website/changes/fragments/vrf-4e-2-bgp-vrf-engine.md` (`docs/guide/policy-routing.md`, `docs/guide/graceful-restart.md`, `docs/guide/monitoring.md`, `website/guides/index.md`, `website/use-cases/{as112,flowspec-injection,igp-edge,route-server,transit-edge-rpki}/index.md`).
+- Wiki pages needing sync when `../wiki` is reachable outside the sandbox: `bfd.md`, `cli.md`, `command-reference.md`, `comparison.md`, `configuration-reference.md`.
+
+### Deviations from Plan
+- Phase 2 Linux kernel experiment proved `CAND2_PREROUTING_FILTER_DROP` (mark-free `inet` `prerouting` filter base chain matching `MatchProtocol("tcp")` + `MatchInputInterface(portName)`), so link-local GTSM peers in named VRFs are supported and isolated rather than refused.
+- AC-49 temporary pending-parts refusal table and its `TestPendingPartsOfInstanceBGP` guard were deleted as planned once Redistribution, BFD, GTSM, and CoPP phases all landed.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `4e-2` renamed `*InInstance` and `outboundSnapshotForKey` helpers and replaced `loader_redistribute.go` with `bgp_blocks.go`/`rib_inject.go`/`rib_vrf_runtime.go`, leaving 19 clean doc anchors and `numberparse-allowlist.txt` stale at closure | `./le doc check all` and `./le repo check` validate every doc anchor and `table-id` number-parse allowlist entry against HEAD | Ran `./le doc check all` and `./le repo check` during closure review | Repaired all 19 clean doc anchors and updated `numberparse-allowlist.txt` in Commit A (`docs/architecture/core-design.md` `sendRouteRefreshContext` anchor left untouched due to concurrent dirty file) |
+| approach | `website/compare/bgp.md` and `website/data/comparisons/{bgp,nos}.json` still reported BGP as default-only / lacking VRF support while `4e-2` landed | Published comparison pages and JSON tables are checked as part of public-page closure verification | Audited `website/compare/` and `website/data/comparisons/` during closure | Updated `website/compare/bgp.md`, `website/data/comparisons/bgp.json`, and `website/data/comparisons/nos.json` in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Single multi-VRF `Reactor` with composite `(instance, addr)` keys | Done | `internal/component/bgp/reactor/instance.go` | Shared watches, `RecentUpdateCache`, `fwdOverflowMux`, `metricsUpdateLoop`, VRF `vrffollow` sockets |
+| Single-process VRF-aware `bgp-rib` + `table-id` RPCs | Done | `internal/component/bgp/plugins/rib/rib_vrf_runtime.go` | `map[string]*RIBManager`, shared `attrpool`, `locrib.Table(tableID)`, `route-metrics`/`inject-wire-route` |
+| Shared-cache single-process `bgp-rpki` and `bgp-filter-irr` | Done | `internal/component/bgp/plugins/rpki/`, `internal/component/bgp/plugins/filter_irr/` | Single `ROACache`/`aSPACache`, single compiled IRR dataset and `meta/irr-interest/bgp-filter-irr` |
+| Remaining single-process VRF BGP plugins & capability isolation | Done | `internal/component/bgp/plugins/{adj_rib_in,rs,rr,gr,role,filter_community,filter_path_asn,filter_family,rpki_decorator,aigp,hostname,softver,llnh,route_refresh}/` | Per-instance state and `(network-instance, peer, msg-id)` decorator correlation |
+| Single BGP block walk, validators, default-only refusals, per-VRF local-address & distance buckets | Done | `internal/component/config/`, `internal/component/bgp/config/`, `internal/component/config/transaction/solver.go` | `validate_mandatory_bgp.go`, `verifyLocalAddressKept`, `(owner, distance)` Phase 5b buckets |
+| GTSM, CoPP, BFD, Redistribution, `ZGR2`, CLI verbs, `network_instance` metrics | Done | `internal/component/gtsm/instance.go`, `internal/plugins/copp/`, `internal/component/bgp/reactor/peer_bfd.go`, `internal/plugins/redistribute/`, `internal/component/config/storage/restart_record.go` | Kernel isolation, RFC proofs, CLI `Instance: true`, metrics labeled |
+| 50-VRF scale footprint and FRR dual-VRF interop | Done | `internal/component/bgp/plugin/vrf_scale_test.go`, `test/interop/scenarios/ni-bgp-frr/` | Flat process/cache footprint and 7/7 FRR assertions |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/ni-basic.ci`, `TestSingleReactorIsolatesOverlappingVRFs` | Overlapping IPs/prefixes isolated in tables 1001/1002 |
+| AC-2 | Done | `test/plugin/ni-basic.ci`, `test/interop/scenarios/ni-bgp-frr` | Instance-scoped `request`/`clear`/`show` leaves `default` intact |
+| AC-5 | Done | `test/plugin/ni-bgp-route-tables.ci`, `TestInjectWireRoutePerTable` | Per-table `inject-wire-route` dispatch and missing/invalid `table-id` refusal |
+| AC-6 | Done | `test/plugin/ni-bgp-route-tables.ci`, `TestRouteMetricsPerTable` | Per-table `route-metrics` resolution against `locrib.Table(tableID)` |
+| AC-10 | Done | `test/plugin/ni-basic.ci`, `TestClientSessionFollowsInstance` | VRF device delete/recreate via `vrffollow` leaves `default` intact |
+| AC-11 | Done | `test/plugin/ni-basic.ci`, `TestBGP50VRFScaleFootprint` | Single process per built-in BGP plugin; zero BGP plugins on static-only VRF |
+| AC-18 | Done | `test/plugin/ni-bfd-clients.ci`, `test/interop/scenarios/ni-bgp-frr`, `TestMultiHopClientsInAVRFShareOneSession` | VRF-scoped BFD client loop and `RFC5882-4.4-1` proof |
+| AC-19 | Done | `test/plugin/ni-basic.ci` | Live commit adds VRF peer without resetting existing peers |
+| AC-20 | Done | `test/plugin/ni-basic.ci`, `TestDefaultOnlyKeyNamedInInstance` | Default-only plugins/families refused by operator path + `delete` fix |
+| AC-21 | Done | `test/plugin/ni-basic.ci`, `TestLocalOriginASPerTable` | Per-table static redistribution evaluated under each VRF's local AS |
+| AC-22 | Done | `test/plugin/ni-basic.ci`, `TestPrintedCommandNamesInstance` | Findings/fixes use `network instance <name>` form |
+| AC-25 | Done | `test/plugin/ni-basic.ci`, `TestPerVRFRoutingDistanceOrdering` | Per-`(owner, distance)` buckets with 1s stagger only between distances |
+| AC-26 | Done | `test/plugin/ni-basic.ci`, `TestGTSMRulesJudgeOneInstance` | Per-VRF `ze_gtsm` + `RTAX_HOPLIMIT` isolation (`RFC5082-3-4`) |
+| AC-27 | Done | `test/plugin/ni-basic.ci`, `TestRestartMarkerServesEachSet`, `TestForwardingStatePerInstance` | `ZGR2` per-table R/F bits |
+| AC-30 | Done | `test/plugin/ni-basic.ci` | Missing VRF device recreation or named refusal on commit |
+| AC-32 | Done | `test/reload/ni-address-move.ci`, `test/plugin/ni-address-lost.ci`, `TestCommitThatTakesPeerAddressIsRefusedInItsInstance`, `TestPeerOfInstanceIsDormantWithoutItsAddress` | Commit local-IP refusal, move/rebind, runtime dormant recovery |
+| AC-34 | Done | `test/plugin/ni-basic.ci`, `TestSingleProcessPluginsIsolateVRFs` | All single-process BGP plugins isolate VRFs |
+| AC-37 | Done | `test/plugin/ni-basic.ci`, `TestCoppJudgesOneInstance` | Per-VRF CoPP neighbor terms (`iifname <vrf>`) sharing one limiter |
+| AC-38 | Done | `test/plugin/ni-basic.ci` | Independent report-bus issues per `(source, instance, code, subject)` |
+| AC-39 | Done | `test/plugin/ni-basic.ci`, `TestInstanceFormForEachVerb` | `create`/`update`/`monitor`/`delete`/`show`/`clear`/`request` VRF routing |
+| AC-40 | Done | `test/plugin/ni-address-detection.ci`, `TestReactorReadsAddressesOfItsInstance` | Per-instance IPv6 DAD and owed-address listener wait |
+| AC-41 | Done | `test/plugin/ni-basic.ci`, `TestAdmissionLookupServesEachConsumer` | Shared admission counter and per-table lookup |
+| AC-42 | Done | `test/plugin/ni-basic.ci`, `TestLocalOriginASPerTable` | Removing VRF `bgp`/`local-as` clears that table's published origin AS |
+| AC-43 | Done | `TestRefusedImportFixIsAccepted` | All-refused import fix prints `delete ... destination bgp` |
+| AC-44 | Done | `test/plugin/ni-basic.ci`, `TestImportConnectedLoadsConnected` | `import connected` auto-loads `connected` via list-key `ConfigNeed` |
+| AC-45 | Done | `TestCaptureFileNamesInstance` | Capture files named `bgp-<instance>-<peer>.jsonl` |
+| AC-46 | Done | `TestASNotationRouterGlobalOnly` | Top-level `bgp as-notation` applies router-wide; VRF placement refused |
+| AC-47 | Done | `TestDefaultInstanceKeepsItsBytes` | Non-VRF rules, routes, CLI output, errors byte-identical |
+| AC-48 | Done | `TestGTSMLinkLocalPeersOfInstance` | `CAND2_PREROUTING_FILTER_DROP` isolates link-local VRF peers on real kernel |
+| AC-49 | Done | Temporary table removed | Deleted as designed after Redistribution, BFD, GTSM, CoPP all landed |
+| AC-50 | Done | `test/plugin/ni-basic.ci` | VRF-only BGP router handles restart, doctor, and graceful shutdown |
+| AC-51 | Done | `test/plugin/ni-bgp-route-tables.ci`, `TestInjectWireRoutePerTable` | VRF-pinned external plugin refused from injecting into table 254 |
+| AC-52 | Done | `TestPluginWithoutInstanceSupportRefused`, `TestFamilyWithoutInstanceMarkRefused` | Automatic refusal from registration metadata |
+| AC-53 | Done | `TestMixedInstanceBGPOperationCoverage` | All changed `(root, network-instance)` sections decomposed cleanly |
+| AC-54 | Done | `TestBGP50VRFScaleFootprint` | 50 VRFs verified with flat process/goroutine/RPKI/IRR footprint |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestNestedInstanceConfigDelivery`, `TestInstanceEngineAppliesAfterInterfaces` | Done | `internal/component/bgp/plugin/vrf_wiring_test.go`, `internal/component/plugin/server/` | Wiring & post-interface apply order |
+| `TestSingleReactorIsolatesOverlappingVRFs`, `TestClientSessionFollowsInstance`, `TestCaptureFileNamesInstance`, `TestReactorReadsAddressesOfItsInstance`, `TestPeerOfInstanceIsDormantWithoutItsAddress`, `TestBGPMetricsNameTheInstance`, `TestLocalOriginASPerTable` | Done | `internal/component/bgp/reactor/vrf_reactor_test.go` | Single-Reactor VRF isolation & lifecycle |
+| `TestSingleProcessPluginsIsolateVRFs`, `TestRPKISharesCacheAcrossVRFs`, `TestIRRSharesDatasetsAndInterestKeyAcrossVRFs` | Done | `internal/component/bgp/plugins/rs/vrf_isolation_test.go`, `rpki/vrf_shared_cache_test.go`, `filter_irr/vrf_shared_datasets_test.go` | Single-process plugin isolation & shared caches |
+| `TestBGPChecksRunForInstanceBlocks`, `TestPluginWithoutInstanceSupportRefused`, `TestFamilyWithoutInstanceMarkRefused`, `TestCommitThatTakesPeerAddressIsRefusedInItsInstance` | Done | `internal/component/bgp/config/instance_validate_test.go`, `local_address_removed_test.go` | Per-VRF validation & local-IP removal |
+| `TestDefaultOnlyKeyNamedInInstance`, `TestASNotationRouterGlobalOnly`, `TestRefusedImportFixIsAccepted` | Done | `internal/component/config/parser_default_only_test.go`, `loader_redistribute_instance_test.go` | Parser & redistribute refusal fixes |
+| `TestInjectWireRoutePerTable`, `TestRouteMetricsPerTable`, `TestDefaultInstanceKeepsItsBytes`, `TestInstanceFormForEachVerb`, `TestPrintedCommandNamesInstance` | Done | `internal/component/plugin/server/vrf_wire_contract_test.go`, `default_instance_bytes_test.go`, `instance_command_test.go`, `cmd/peer/vrf_verbs_test.go` | Wire contract, CLI forms, default parity |
+| `TestDisturbedAddressStaysInItsInstance`, `TestMixedInstanceBGPOperationCoverage`, `TestPerVRFRoutingDistanceOrdering` | Done | `internal/component/config/transaction/vrf_transaction_test.go` | Transaction isolation & Phase 5b buckets |
+| `TestReplayTargetsPeerOfInstance`, `TestAdmissionLookupServesEachConsumer`, `TestImportConnectedLoadsConnected` | Done | `internal/plugins/redistribute/vrf_bgp_redistribute_test.go`, `internal/plugins/connected/import_connected_test.go` | Per-table redistribution & `import connected` |
+| `TestGTSMRulesJudgeOneInstance`, `TestGTSMLinkLocalPeersOfInstance`, `TestCoppJudgesOneInstance` | Done | `internal/component/gtsm/vrf_gtsm_test.go`, `internal/plugins/copp/vrf_copp_test.go` | Kernel security chains |
+| `TestRestartMarkerServesEachSet`, `TestForwardingStatePerInstance`, `TestMultiHopClientsInAVRFShareOneSession` | Done | `internal/component/config/storage/restart_record_test.go`, `internal/component/iface/instance_startup_state_test.go`, `internal/component/bgp/reactor/rfc5882_vrf_bfd_test.go` | `ZGR2` + RFC 4724/5882 proofs |
+| `TestBGP50VRFScaleFootprint`, `TestDialAndListenDistinctMD5KeysAcrossVRFs` | Done | `internal/component/bgp/plugin/vrf_scale_test.go`, `internal/core/network/` | 50-VRF footprint + Linux TCP-MD5 |
+| `test/plugin/ni-basic.ci`, `ni-bgp-route-tables.ci`, `ni-address-detection.ci`, `ni-address-lost.ci`, `ni-bfd-clients.ci`, `test/reload/ni-address-move.ci` | Done | `test/plugin/`, `test/reload/` | Promoted in `bb48df0b52`; all 6 PASS on Linux 7.4 |
+| `ni-bgp-frr` | Done | `test/interop/scenarios/ni-bgp-frr/`, `internal/le/interoplab/bgp/check_ni_bgp.go` | PASS (`INTEROP_EXIT=0`, 7/7 assertions vs FRR 10.7.1) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| Core & registry (`internal/core/family`, `network`, `vrfnet`, `rib/policy`, `opid`, `report`) | Done | Landed across `111277f068..3bff0ad888` |
+| Plugin wire/RPC/SDK/server/process (`pkg/plugin/rpc`, `sdk`, `internal/core/ipc/yang`, `internal/component/plugin/{registry,server,process}`) | Done | Landed across `111277f068`, `d73dbdb215`, `4002691029` |
+| Config, storage `ZGR2`, transactions, doctor, kernelcap | Done | Landed across `0e10f94624`, `4002691029`, `37700fbd4a` |
+| BGP reactor, config, plugin wiring, and all VRF-aware BGP plugins | Done | Landed across `d73dbdb215..8f732d7b14` |
+| Security & service integration (`gtsm`, `copp`, `redistribute`, `connected`, `bfd`, `iface`) | Done | Landed across `4d62f58a7d..3bff0ad888` |
+| Tests, interop, docs, comparison & closure files | Done | Landed in `e32a49eb61`, `e490dcb3e1`, `002d526bb3`, `bb48df0b52`, plus Commit A closure files |
+
+### Audit Summary
+- **Total items:** 7 Task areas, 39 ACs, 30 TDD unit suites + 6 `.ci` suites + 1 interop scenario, 5 subsystem groups
+- **Done:** 100% of active scope (with `TestPendingPartsOfInstanceBGP` removed as planned per AC-49)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 planned adaptations (`CAND2_PREROUTING_FILTER_DROP` chosen by Phase 2 experiment; AC-49 temporary table deleted on completion)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Single-process multi-VRF BGP `Reactor` isolating overlapping VRFs on Linux | Functional & Interop | `test/plugin/ni-basic.ci` PASS (121.0s, Linux 7.4); `ni-bgp-frr` PASS (`INTEROP_EXIT=0`, 7/7 assertions vs FRR 10.7.1 including overlapping `192.0.2.2` MD5 + `10.0.0.0/8` distinct next hops in tables 1001/1002 and zero `main` leak); `TestDialAndListenDistinctMD5KeysAcrossVRFs` PASS (`-race`, Linux 7.4) |
+| Option B2 single-process BGP plugins (`bgp-rib`, `bgp-rpki`, `bgp-filter-irr`, `adj-rib-in`, `rs`, `rr`, `gr`, `role`, capabilities) scaling to 50 VRFs | Benchmark / Scale Unit | `TestBGP50VRFScaleFootprint` (`internal/component/bgp/plugin/vrf_scale_test.go`, `TestBGP50VRFScaleFootprint`) PASS (`-race`, Linux 7.4) asserting constant built-in BGP plugin process count, bounded goroutines, single `ROACache`/`aSPACache`, and single IRR dataset + interest key |
+| Mandatory `table-id` on `route-metrics` & `inject-wire-route` with fail-closed isolation | Functional & Unit | `test/plugin/ni-bgp-route-tables.ci` PASS (17.2s, Linux 7.4); `TestInjectWireRoutePerTable`, `TestRouteMetricsPerTable` |
+| Kernel protection & liveness per VRF (GTSM, CoPP, BFD, local-address lifecycle, `ZGR2` GR) | Functional, Unit & RFC | `test/plugin/ni-address-detection.ci` PASS (13.7s), `test/plugin/ni-address-lost.ci` PASS (21.1s), `test/reload/ni-address-move.ci` PASS (21.4s), `test/plugin/ni-bfd-clients.ci` PASS 3/3 runs at `8f732d7b14` (38.1s, 31.2s, 31.1s); `TestGTSMRulesJudgeOneInstance`, `TestGTSMLinkLocalPeersOfInstance`, `TestCoppJudgesOneInstance`; `RFC5882-4.4-1` (`partial` audit at `standards/rfc/audit/rfc5882/RFC5882-4.4-1.json`) and 4 `RFC9774-3-1` mutant records (`038b8bc852`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| — | All in-scope `4e-2` work is complete across `111277f068..bb48df0b52`; VPN/EVPN PE families and cross-VRF route leaking are separate phases by design | `plan/post-release/features/spec-vrf-8b-l3vpn-pe.md`, `plan/post-release/features/spec-vrf-6-redistribution.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-4e-2-bgp-vrf-engine-f17d96d4-2294-4771-89a6-1ab7dfb881e9.md` |
+| `./le spec review check` | `clean` (`530 code files, clean, hashes match`) |
+| Rounds | 1 |
+| Reviewer lenses used | Inline `/ze-review` + `/ze-review-spec` across `111277f068..bb48df0b52` and Commit A edits (logic+wiring, security+VRF-isolation, `ze-go-style`, Design documents departures, documentation & public pages, repo/weakened checks) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | 19 clean docs carried stale pre-`4e-2` anchor names (`*InInstance`, `outboundSnapshotForKey`, `parseRejectASNConfigByInstance`, `renderIRRStatusInInstance`, etc.) | 19 `docs/` files listed in Documentation Updates | Updated source anchors in Commit A (`./le doc check all` clean across all Commit A docs; concurrent dirty `docs/architecture/core-design.md` `sendRouteRefreshContext` anchor left untouched) |
+| repo-1 | ISSUE | `numberparse-allowlist.txt` retained deleted `loader_redistribute.go` and omitted `bgp_blocks.go`, `rib_inject.go`, `rib_vrf_runtime.go` `table-id` parsers | `internal/le/repo/numberparse-allowlist.txt` | Updated allowlist entries in Commit A (`./le repo check` clean on all `4e-2` files) |
+| site-1 | ISSUE | `website/compare/bgp.md`, `website/data/comparisons/{bgp,nos}.json`, and `features/network-instance.md` lagged `4e-2` VRF BGP status and promoted `.ci` tests | `website/compare/bgp.md`, `website/data/comparisons/{bgp,nos}.json`, `features/network-instance.md` | Updated comparison prose/cells, feature test list, and added `website/changes/fragments/vrf-4e-2-bgp-vrf-engine.md` in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/ni-basic.ci` | Yes | Verified on disk (lines 1-120 inspected; PASS 121.0s on Linux 7.4) |
+| `test/plugin/ni-bgp-route-tables.ci` | Yes | Verified on disk (lines 1-120 inspected; PASS 17.2s on Linux 7.4) |
+| `test/plugin/ni-address-detection.ci` | Yes | Verified on disk (lines 1-80 inspected; PASS 13.7s on Linux 7.4) |
+| `test/plugin/ni-address-lost.ci` | Yes | Verified on disk (lines 1-80 inspected; PASS 21.1s on Linux 7.4) |
+| `test/plugin/ni-bfd-clients.ci` | Yes | Verified on disk (lines 1-80 inspected; PASS 3/3 on Linux 7.4) |
+| `test/reload/ni-address-move.ci` | Yes | Verified on disk (lines 1-80 inspected; PASS 21.4s on Linux 7.4) |
+| `test/interop/scenarios/ni-bgp-frr/{ze.conf,frr.conf}` & `internal/le/interoplab/bgp/check_ni_bgp.go` | Yes | Verified on disk (`ni-bgp-frr` `INTEROP_EXIT=0`) |
+| `website/changes/fragments/vrf-4e-2-bgp-vrf-engine.md` | Yes | Created in Commit A (`spec: vrf-4e-2-bgp-vrf-engine`, `feature: network-instance`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-40, AC-50..AC-53 | Full VRF BGP isolation, `table-id` RPC enforcement, local-address lifecycle, DAD wait, BFD, GTSM, CoPP, CLI, metrics, `ZGR2`, mixed-instance ops | Direct `rg` confirmed every TDD unit test symbol in `internal/`; all 6 promoted `.ci` tests & `ni-bgp-frr` PASS on Linux 7.4 |
+| AC-41..AC-48, AC-54 | Per-table redistribution/origin AS, `import connected` auto-load, capture naming, router-global `as-notation`, default-byte parity, link-local GTSM (`CAND2_PREROUTING_FILTER_DROP`), 50-VRF scale | `rg` confirmed `TestAdmissionLookupServesEachConsumer`, `TestLocalOriginASPerTable`, `TestImportConnectedLoadsConnected`, `TestCaptureFileNamesInstance`, `TestASNotationRouterGlobalOnly`, `TestDefaultInstanceKeepsItsBytes`, `TestGTSMLinkLocalPeersOfInstance`, `TestBGP50VRFScaleFootprint` (`vrf_scale_test.go`, `TestBGP50VRFScaleFootprint`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `network { instance red/blue { bgp { ... } } }` | `test/plugin/ni-basic.ci` | Read `.ci` (verified two VRFs with identical neighbor/local/prefix, CLI, GTSM, CoPP, redistribution, GR, single-process invariant) |
+| External `inject-wire-route` & `route-metrics` with `table-id` | `test/plugin/ni-bgp-route-tables.ci` | Read `.ci` (verified per-table route isolation and cross-VRF table 254 refusal) |
+| Commit moving/deleting bound local IP in VRF | `test/reload/ni-address-move.ci` | Read `.ci` (verified commit refusal and move sequencing) |
+| Runtime `ip address del` & restore on VRF | `test/plugin/ni-address-lost.ci` | Read `.ci` (verified dormant recovery on address return) |
+| Startup with IPv6 DAD running in VRF | `test/plugin/ni-address-detection.ci` | Read `.ci` (verified per-instance listener wait until DAD clears) |
+| BFD liveness for peer inside a VRF | `test/plugin/ni-bfd-clients.ci` | Read `.ci` (verified BFD client teardown isolation) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | Confirmed | `4e-1` closed in `c5ae557255` delivering `ConfigSection.NetworkInstance`, wire carriers, `DirectBridge`, `DeliveryGraph`, YANG groupings, `bus endpoint` pinning |
+| A-2 | Confirmed | `internal/core/network/md5_vrf_linux.go` binds `TCP_MD5SIG` (`l3index=0`) on dedicated per-VRF `SO_BINDTODEVICE` sockets; `TestDialAndListenDistinctMD5KeysAcrossVRFs` + `ni-bgp-frr` PASS |
+| A-3 | Confirmed | Phase 2 experiment selected `CAND2_PREROUTING_FILTER_DROP`; `internal/component/gtsm/instance.go` + `TestGTSMLinkLocalPeersOfInstance` verified |
+| A-4 | Confirmed | `TestForwardingStatePerInstance` (`internal/component/iface/instance_startup_state_test.go`, `TestForwardingStatePerInstance`) + `ni-bgp-frr` `ZGR2` PASS |
+| A-5 | Confirmed | List-key `ConfigNeed` added for `import connected`; `TestImportConnectedLoadsConnected` (`internal/plugins/connected/import_connected_test.go`, `TestImportConnectedLoadsConnected`) + `ni-basic.ci` PASS |
+| A-6 | Confirmed | Single shared `ROACache`/`aSPACache`/RTR sessions verified by `TestRPKISharesCacheAcrossVRFs` & `TestBGP50VRFScaleFootprint` |
+| A-7 | Confirmed | Single `Reactor` clears `PublishLocalOriginAS(tableID, 0)` and replays table; `TestLocalOriginASPerTable` (`vrf_reactor_test.go` and `rpki_table_test.go`, `TestLocalOriginASPerTable`) PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture docs & guides (`19` repaired anchors + `docs/architecture/web-interface.md` + `e490dcb3e1` docs) | `./le doc check all` clean across all Commit A docs (`docs/guide/vrrp.md`, `bgp-peering.md`, `gtsm.md`, `peer-lifecycle.md`, `metrics.md`, etc.); `docs/architecture/web-interface.md` `serverStreamCommand` section directly verified | Yes |
+| Public comparison & feature pages (`website/compare/bgp.md`, `website/data/comparisons/{bgp,nos}.json`, `features/network-instance.md`) | Read `website/compare/bgp.md`, `website/data/comparisons/bgp.json`, `website/data/comparisons/nos.json`, `features/network-instance.md`; all updated in Commit A | Yes |
+| Unchanged owed pages (`checked:` in news fragment) | Directly verified `docs/guide/{policy-routing,graceful-restart,monitoring}.md`, `website/guides/index.md`, `website/use-cases/{as112,flowspec-injection,igp-edge,route-server,transit-edge-rpki}/index.md`, `website/developers/index.md`, and `website/project/first-release/index.html` remain accurate | Yes |
+| RFC proof ledger (`RFC5882-4.4-1`, `RFC5082-3-4`, `RFC4724-4.1-4`, `RFC4724-4.2-6`, `RFC9774-3-1`) | `./le rfc check` verified zero discrimination errors across all `4e-2` commits and zero stale/shifted errors on `RFC5882-4.4-1`, `RFC5082-3-4`, `RFC4724-4.1-4`, `RFC4724-4.2-6`, and `RFC9774-3-1`; 15 `gr` verdicts in `rfc4724`/`rfc9494` independently re-judged (`RFC4724-4-2` `weak` on pre-existing outbound-NOTIFICATION gap; other 14 `enforced`; zero `0dc0ccfc7c` defects), and 28 shifted verdicts resealed (`rfc1997`, `rfc5082`, `rfc4271`) in Commit A | Yes |
+
+## Core Insight
+- Keying one multi-VRF `Reactor`, one `bgp-rib` (`map[string]*RIBManager` over shared `attrpool`), one `bgp-rpki` (`ROACache`/`aSPACache`), and one `bgp-filter-irr` (`datasets` + single `statestore` key) by network instance preserves full control-plane, forwarding, security, and restart isolation across overlapping VRFs with constant ~13-process overhead at 50 VRFs while unlocking zero-copy Phase 8b L3VPN/EVPN Route-Target import/export.

@@ -6,8 +6,8 @@
     "internal/component/gtsm/rfc5082_listener_integration_linux_test.go::TestGTSMListenerSYNAtFloorAccepted": "b8ed637b721d81ba",
     "internal/component/gtsm/rfc5082_listener_integration_linux_test.go::TestGTSMListenerSYNAtFloorAcceptedIPv6": "b8ed637b721d81ba",
     "internal/component/gtsm/rfc5082_listener_integration_linux_test.go::TestGTSMListenerUnknownNotDropped": "b8ed637b721d81ba",
-    "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMFloorDeliversATrustedPacket": "de4805cee8f8997a",
-    "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMNoFloorDeliversAnUnknownPacket": "de4805cee8f8997a"
+    "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMFloorDeliversATrustedPacket": "99753926c26a7bbd",
+    "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMNoFloorDeliversAnUnknownPacket": "99753926c26a7bbd"
   },
   "units": {
     "internal/component/gtsm/rfc5082_gtsm_linux_test.go::TestGTSMDeliversAnICMPErrorNoSessionClaims": "293160c4147cda75",

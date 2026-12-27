@@ -2,8 +2,8 @@
   "note": "RFC 4271 Section 9.2 requires not advertising a single route that does not fit within the maximum UPDATE message size. TestRFC4271OversizeSingleRouteNotAdvertised and TestRFC4271FittingRouteIsAdvertised prove message.Splitter.Split returns an error with zero emissions when a single route's attributes exceed the ceiling and emits once with exact attributes/NLRI when it fits. TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld drives reactor.buildFwdBody with valid RFC 4271/1997 attributes: 900 communities (<=4096B) relay byte-identically (ok=true), while 1100 communities (>4096B) return ok=false with empty rawBodies and updates.",
   "requirement_sha": "17cf9a33430fda7d",
   "tests": {
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271FittingRouteIsAdvertised": "4a52fe47930aab88",
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271OversizeSingleRouteNotAdvertised": "4a52fe47930aab88",
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271FittingRouteIsAdvertised": "9f97701732d4448e",
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271OversizeSingleRouteNotAdvertised": "9f97701732d4448e",
     "internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go::TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld": "8f5d2dec463e29f0",
     "internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go::TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld#2": "8f5d2dec463e29f0"
   },

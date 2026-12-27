@@ -2,9 +2,9 @@
   "note": "Independent re-judgment 2026-12-23 against RFC 1997 Well-known Communities ('All routes received carrying a communities attribute containing this value MUST NOT be advertised outside a BGP confederation boundary (a stand-alone autonomous system that is not part of a confederation should be considered a confederation itself).'), over all tagged units. checkNoExportBoundary only lost its requirement for 172.30.0.0/24; its assertions are unchanged. Assertion 7 reads one FRR table that must hold the control 10.11.0.0/24 and must not hold NO_EXPORT 10.10.0.0/24; assertion 6 requires 10.10.0.0/24 at BIRD inside AS 65001. A recorded passing run on 172.30.1.0/24 shows the control at both peers and 10.10.0.0/24 at BIRD. TestForwardNoExportSkipsExternalPeerOnly and the two decision units pair the external refusal with an internal permit; wellknown-no-export-egress.ci rejects any announcement of the tagged route on the external session after a later fence arrives; wellknown-no-export-withdraw-egress.ci and TestForwardNoExportStillWithdrawsFromExternalPeer show that the withdrawal half of a mixed UPDATE is still sent.",
   "requirement_sha": "58d22b491a5fae2c",
   "tests": {
-    "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportSkipsExternalPeerOnly": "3a5d9380438cb774",
-    "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportStillWithdrawsFromExternalPeer": "3a5d9380438cb774",
-    "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardWithoutNoExportReachesExternalPeer": "3a5d9380438cb774",
+    "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportSkipsExternalPeerOnly": "ca2ce9d121d4b150",
+    "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportStillWithdrawsFromExternalPeer": "ca2ce9d121d4b150",
+    "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardWithoutNoExportReachesExternalPeer": "ca2ce9d121d4b150",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportAllowsInternalPeer": "dec76563936c7c9c",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportRefusesExternalPeer": "dec76563936c7c9c",
     "internal/le/interoplab/bgp/check_rfc.go::checkNoExportBoundary": "d2ce087ca86db220",

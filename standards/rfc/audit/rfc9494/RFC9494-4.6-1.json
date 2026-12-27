@@ -1,8 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "fb4fc74c3ace9c70"
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "d1b93fe004b6f484",
+    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.6 ('The neighbors MUST be internal (Internal BGP (IBGP) or Confederation) neighbors') after LLGREgressFilter added diagnostic code and fix fields to its latched nil-state warning. No decision logic changed: non-LLGR external neighbors are still withdrawn (mods.IsWithdraw) and only internal (dest.IsIBGP) neighbors enter the partial-deployment delivery branch. Both tagged tests (TestLLGREgressFilter_IBGPPartial positive, TestLLGREgressFilter_EBGPNonLLGR negative) are unchanged and assert the exact withdraw vs delivered+modified outcomes.",
+  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.6 (\"The neighbors MUST be internal (Internal BGP (IBGP) or Confederation) neighbors.\"). LLGREgressFilter now calls egressFilterState.hasLLGRInInstance(dest.NetworkInstance, dest.PeerOwner, dest.ConnectionID), which normalizes default/\"\" and looks up named VRFs inside *s.instances under s.mu without falling back to the default instance; TestGRIsolatesVRFs covers cross-VRF isolation. The dest.IsIBGP partial-deployment branch vs mods.SetWithdraw for non-LLGR external peers is unchanged. No compliance defect introduced by 0dc0ccfc7c. TestLLGREgressFilter_IBGPPartial (positive) and TestLLGREgressFilter_EBGPNonLLGR (negative) assert exact delivery+modification vs withdrawal. Note: Ze has no BGP confederation configuration surface (dest.IsIBGP covers IBGP and RFC 7705 AS migration, tested in gr_owner_egress_test.go); test doc comments still mention the superseded dest.PeerAS == dest.LocalAS check.",
   "requirement_sha": "e7ee81b6b57096e6",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_EBGPNonLLGR": "ae7137c4592b2dfc",

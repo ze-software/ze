@@ -1,13 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleEOREvent": "6709e652c0a673dc",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleEOREvent": "d427140cd84cc5a9",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onEORReceived": "ed64d7aed416a581",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onEORReceivedComplete": "f4bf2ade00fb4c52",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "8201b920393367fe",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "20c0cbeb4c64a358"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.2 (\"Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family.\"). Since 7250b99fe7 purgePhysicalSourceCommand uses removalPruneFamily, which deletes the family's stale routes as before and also prunes its RIB deadline, and releasePhysicalSourceCommand uses removalCompleteCycle (the former complete=true); removePhysicalSource is split into beginPhysicalRemoval and a join with the same removal. The tagged units are unchanged: one purge-stale for IPv4 on its EoR while IPv6 stays stale, no purge for an unretained family, and real-RIB deletion of every connection's stale routes.",
+  "note": "Re-judged after commit 0dc0ccfc7c against RFC 4724 Section 4.2 (\"Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family.\"). Commit 0dc0ccfc7c introduced no compliance defect in handleEOREvent: it calls stateManagerFor(source.networkInstance).onEORReceivedComplete(source, fam) while preserving per-family dispatchRetained purge-stale and completion release-routes plus forgetEarlierRetained(retainedSource). All five tagged tests enforce synchronous per-family purge without touching other families or unretained peers, and rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes verifies against the real RIB that EoR deletes stale routes across every earlier connection while keeping refreshed routes fresh (minor note: stateManagerFor lazily creates empty VRF state on an unknown instance's EoR, with no compliance effect).",
   "requirement_sha": "3a7dc061a2a9ae09",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerEORForNonGRPeer": "9f3429deeea442b3",

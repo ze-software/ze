@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "d109d15cc2cda90d",
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitWithoutTeardownSendsNoCease": "d109d15cc2cda90d",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop": "7203164076f6f879",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "7203164076f6f879"
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop": "f1b42b9ea9c48d33",
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "f1b42b9ea9c48d33"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "132a6b151f557edb",

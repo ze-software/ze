@@ -1,8 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "fb4fc74c3ace9c70"
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "d1b93fe004b6f484",
+    "internal/component/bgp/plugins/gr/gr_egress.go::egressFilterState.hasLLGRInInstance": "373035879baee69c"
   },
-  "note": "Independent re-audit against RFC 9494 Section 4.6 ('The NO_EXPORT community [RFC1997] MUST be attached to the stale routes') after LLGREgressFilter added diagnostic code and fix fields to its latched nil-state warning. No filter modification logic changed. All three tagged tests (TestLLGREgressFilter_IBGPPartial, TestLLGREgressFilter_NilStateDepreferencesIBGP positives; TestLLGREgressFilter_LLGRPeer negative) are unchanged and require exact 4-byte COMMUNITIES Add 0xffffff01 on internal non-LLGR delivery and zero mods for LLGR-capable peers.",
+  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.6 (\"The NO_EXPORT community [RFC1997] MUST be attached to the stale routes.\"). LLGREgressFilter only switched its capability lookup to hasLLGRInInstance (fail-closed per VRF, no default fallback); the internal non-LLGR branch still emits exact 4-byte COMMUNITIES AttrModAdd 0xFFFFFF01. No compliance defect introduced by 0dc0ccfc7c. TestLLGREgressFilter_IBGPPartial and TestLLGREgressFilter_NilStateDepreferencesIBGP (positives) assert exact 4-byte 0xFFFFFF01 addition, and TestLLGREgressFilter_LLGRPeer (negative) asserts zero mods. Notes: TestLLGREgressFilter_LLGRPeer uses an EBGP peer (PeerAS 65001, LocalAS 65000) rather than an IBGP peer, though mods.Len() == 0 still catches unconditional NO_EXPORT attachment; short/rfc9494.md already discloses the pre-existing explicit-config defect where session community send excluding standard communities strips NO_EXPORT downstream in filter_community/handler.go::genericCommunityHandler (default config complies).",
   "requirement_sha": "bc3c13cb72f95a87",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ae7137c4592b2dfc",

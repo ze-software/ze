@@ -1,13 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.forgetGRCapability": "881090e441f66c11",
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "9742dda7e52ec1de",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.forgetGRCapability": "3b2d442dfc97e143",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "27ae850dbda6ea47",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablished": "b7221332ee8e6135",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablishedComplete": "a77af624aec9ed68",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "8201b920393367fe",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "20c0cbeb4c64a358"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.2 (on re-establishment, stale routes of a family are removed at once when the F bit is clear, the family is absent from the new capability, or no GR capability is received). Producer changes since ab179d630c: handleStructuredState gained per-family marking for immediate-LLGR families on the DOWN branch, with the UP branch (onSessionReestablishedComplete, release-routes on completion) unchanged; purgePhysicalSourceCommand now passes removalPruneFamily, which still deletes the family's stale routes and also drops its deadline and re-arms the RIB timer; releasePhysicalSourceCommand passes removalCompleteCycle, the former complete=true. All tagged units are unchanged and assert the exact purges and release-routes of the old connection.",
+  "note": "Re-judged after commit 0dc0ccfc7c against RFC 4724 Section 4.2 (on re-establishment, stale routes for a family MUST be immediately removed if the F bit is clear, the family is omitted from the new GR capability, or no GR capability is received at all). Commit 0dc0ccfc7c introduced no compliance defect in forgetGRCapability or handleStructuredState: forgetGRCapability scopes deletion of peerCaps and peerLLGRCaps to stateForInstanceLocked(source.networkInstance) (returning early only when that VRF has no stored state), and the SessionStateUp branch reads st.peerCaps and st.state for source.networkInstance, purging omitted/F=0 families and releasing the cycle with forgetEarlierRetained(retainedSource) on completion. All five tagged tests enforce all three purge triggers across both handleEvent (JSON) and handleStructuredEvent (DirectBridge) paths with exact ElementsMatch/Empty assertions against F=1 negatives (minor coverage note: an explicit 0-tuple code-64 capability shares the family-absent branch and is not tested separately).",
   "requirement_sha": "53f5275147da817c",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectFBitZero": "9f3429deeea442b3",

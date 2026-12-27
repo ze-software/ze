@@ -560,7 +560,7 @@ answers it: the session is stopped and started as soon as any address is
 disturbed. Its two operations declare every disturbed address, so the ordering
 still holds. Ze binds specific addresses everywhere else, so the wildcard
 carve-out frees no BGP session.
-<!-- source: internal/component/bgp/plugin/operation.go -- peerAddressConsumes -->
+<!-- source: internal/component/bgp/plugin/operation.go -- peerAddressConsumesInInstance -->
 
 What phase 2 does NOT cover is in "What is not built" above: a binder nobody
 decomposes.

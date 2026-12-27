@@ -5,9 +5,9 @@
     "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes": "45328586af1e7a84",
     "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedRemotePublicationForwardableAtStableRevision": "45328586af1e7a84",
     "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss": "45328586af1e7a84",
-    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute": "ee2821a864cbd010",
-    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute#2": "ee2821a864cbd010",
-    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute": "ee2821a864cbd010"
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute": "ca1c6a72b87e494b",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute#2": "ca1c6a72b87e494b",
+    "internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute": "ca1c6a72b87e494b"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go::TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes": "8a4b92c11fb9a415",

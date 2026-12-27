@@ -1,11 +1,11 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "9742dda7e52ec1de",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "27ae850dbda6ea47",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished": "b7221332ee8e6135",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete": "a77af624aec9ed68",
     "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily": "566f92750e48fe40"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.2 (once the LLGR period has begun, retained stale routes of a family are removed at once on re-establishment when the new capability clears F, omits the family, or neither capability is received). grPlugin.handleStructuredState changed only its DOWN branch (per-family marks for immediate-LLGR families at Restart Time 0); the UP branch (onSessionReestablishedComplete, reconnectKeepsFamily, release-routes on completion) is unchanged. All tagged tests are unchanged.",
+  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.2 (once the LLGR Period begins, immediate removal on re-establishment when the new LLGR capability clears F, omits the family, or neither GR nor LLGR is received). handleStructuredState's SessionStateUp branch now resolves st and mgr for source.networkInstance and calls connectionCurrentLocked, exchangedLLGRLocked, mgr.onSessionReestablishedComplete, dispatchRetained(retainedSource, purge-stale/release-routes), and forgetEarlierRetained with no cross-VRF fallback. No compliance defect introduced by 0dc0ccfc7c. All 7 tagged tests prove all three bullets plus both negative boundaries (both F bits set; family still in conventional GR period). Note: all 7 tagged tests call grStateManager.onSessionReestablished directly rather than driving handleStructuredState -> dispatchRetained end-to-end.",
   "requirement_sha": "2136b71bc93919d1",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR": "9f3429deeea442b3",

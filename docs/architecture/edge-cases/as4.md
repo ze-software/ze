@@ -112,7 +112,7 @@ logs one warning per such peer, not per route, naming the fix: set the peer's
 real AS as `session asn remote` and `capability { asn4 enable; }` toward it, so
 the session confirms the neighbor on the reconstructed path.
 <!-- source: internal/component/bgp/plugins/rpki/aspa_verify.go -- aspaNeighbor, newASPANeighbor, verifyASPANeighbor -->
-<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleStructuredUpdate, aspaNeighborForPeer -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- handleStructuredUpdate, aspaNeighborForPeerInInstance -->
 
 ---
 

@@ -1346,9 +1346,9 @@ none of them. These closes write no such line:
 <!-- source: internal/component/bgp/reactor/reactor_api.go — reconcilePeersJournaled -->
 <!-- source: internal/component/bgp/reactor/operation.go — replacePeerForOperation -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go — tryCreateDynamicPeerEligible -->
-<!-- source: internal/component/bgp/reactor/peer_replacement_password.go — recordPasswordChangeLocked, acceptedUnderAnotherPassword, heldUnderAnotherPassword -->
-<!-- source: internal/component/bgp/reactor/peer_replacement_password.go — settleListenersLocked -->
-<!-- source: internal/component/bgp/reactor/reactor.go — listenSettingsLocked, reopenListenerLocked -->
+<!-- source: internal/component/bgp/reactor/peer_replacement_password.go — recordPasswordChangeInInstanceLocked, acceptedUnderAnotherPassword, heldUnderAnotherPassword -->
+<!-- source: internal/component/bgp/reactor/peer_replacement_password.go — settleListenersInInstanceLocked -->
+<!-- source: internal/component/bgp/reactor/reactor.go — listenSettingsLocked, reopenListenerInInstanceLocked -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go — AddDynamicPeerWithGrant -->
 <!-- test: internal/component/bgp/reactor/listener_password_test.go TestListenerKeepsThePasswordsOfThePeersBeingReplaced, TestEndedReplacementLeavesNoStalePassword, TestPeerThatMovedPortLeavesNoPasswordBehind, TestUnsignedConnectionIsDroppedWhileTwoPeersAreReplaced, TestCreatedPeerLeavesAReplacedAddressAlone -->
 <!-- source: internal/component/bgp/reactor/listener.go — SetHandlerSource -->
@@ -1406,10 +1406,10 @@ address that is on its way").
 (`docs/architecture/doctor-and-health-checks.md`, the `listeners` check).
 
 <!-- source: internal/core/network/listen_error.go — ListenError, ListenSite, UnprivilegedPortStart, permissionRefusal -->
-<!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusal, listenRefusalInInstance, listenOwner, listenOwnerInInstance, peerListenOwner, logListenRefusal -->
+<!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusalInInstance, listenOwner, listenOwnerInInstance, peerListenOwner, logListenRefusal -->
 <!-- source: internal/component/bgp/reactor/instance.go — vrfListenerFactory, vrfListenerWaitFindings -->
 <!-- test: internal/component/bgp/reactor/vrf_reactor_test.go TestClientSessionFollowsInstance, TestSingleReactorIsolatesOverlappingVRFs, TestPeerOfInstanceIsDormantWithoutItsAddress -->
-<!-- source: internal/component/bgp/reactor/listen_wait.go — listenerWaitFor, awaitAddressLocked -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go — listenerWaitForInInstance, awaitAddressInInstanceLocked -->
 <!-- test: internal/component/bgp/reactor/reactor_listener_owed_test.go TestListenerWaitsForOwedAddress, TestListenerRefusesUnownedAddress -->
 <!-- source: internal/component/bgp/reactor/reactor.go — startListenerForAddressPort -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- Reactor.addPeerLocked -->

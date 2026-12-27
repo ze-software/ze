@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-26",
+  "reviewed": "2026-12-27",
   "products": {
     "ze": {
       "name": "Ze",
@@ -3110,7 +3110,7 @@
         {
           "feature": "BGP peers inside a VRF",
           "cells": {
-            "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "BGP runs in the default routing table only. The BGP configuration has no VRF setting for a peer."},
+            "ze": {"status": "Yes", "qualification": "(unicast IPv4/IPv6 in named network instances on Linux)", "source": "ze-config", "reviewed": "2026-12-27", "explanation": "Named network instances run isolated unicast BGP engines, peers, filters, GTSM, CoPP, TCP-MD5, BFD, redistribution, and planned graceful restart inside one multi-VRF BGP process set."},
             "bird3": {"status": "Yes", "source": "bird3-bird-3-4-1-html-proto-vrf", "reviewed": "2026-12-26"},
             "bird2": {"status": "Yes", "source": "bird2-bird-2-20-1-html-proto-vrf", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "source": "frr-bgp-rst-l325", "reviewed": "2026-12-26"},
@@ -3126,7 +3126,7 @@
         {
           "feature": "Leak routes between VRFs",
           "cells": {
-            "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-26", "explanation": "BGP runs in the default routing table only, so it has no VRFs to connect."},
+            "ze": {"status": "No", "source": "ze-config", "reviewed": "2026-12-27", "explanation": "Each named VRF runs its own BGP instance and routing table, and cross-VRF route leaking is not implemented yet."},
             "bird3": {"status": "Yes", "qualification": "(pipe protocol, or L3VPN route targets)", "source": "bird3-bird-3-4-1-html-l3vpn", "reviewed": "2026-12-26"},
             "bird2": {"status": "Yes", "qualification": "(pipe protocol, or L3VPN route targets)", "source": "bird2-bird-2-20-1-html-l3vpn", "reviewed": "2026-12-26"},
             "frr": {"status": "Yes", "qualification": "(`import vrf`)", "source": "frr-bgp-rst-l3593-l3598", "reviewed": "2026-12-26"},

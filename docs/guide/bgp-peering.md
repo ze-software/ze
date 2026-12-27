@@ -457,7 +457,7 @@ configuration gives it to none, that listener cannot open:
 The error starts with `cannot listen on 192.0.2.1:179 for bgp peer edge1`. A peer that
 already runs and then loses its address waits, whatever `accept` says.
 <!-- source: internal/component/bgp/reactor/reactor.go -- startListenerForAddressPort -->
-<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitForInInstance -->
 
 `show bgp peer | limit name edge1` gives these fields for a peer that waits:
 

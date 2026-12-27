@@ -2066,7 +2066,7 @@ the retained listener key or group declaration. The same identity is used when
 a peer is added and when its final removal selects the socket, so a canonical
 replacement does not try a second bind or leave a historical entry open.
 <!-- source: internal/component/bgp/reactor/transport_scope.go -- newListenerBinding, listenerBindingForAddressPort, withStoredDeclaration -->
-<!-- source: internal/component/bgp/reactor/reactor_connection.go -- listenerClaimantsForBinding, handleConnectionWithContext -->
+<!-- source: internal/component/bgp/reactor/reactor_connection.go -- listenerClaimantsForBindingInInstance, handleConnectionWithContext -->
 
 Dynamic groups first qualify the accepted socket's actual local address and
 listen port, then choose the longest matching remote prefix among those groups.

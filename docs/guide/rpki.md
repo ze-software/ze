@@ -496,7 +496,7 @@ separate process (`process separate`), it handles the change and its UPDATEs
 one after another, so they wait for both. The two waits share one limit of 30
 seconds. If the change is refused, `bgp-rpki` puts the previous policy back
 without repeating the first wait.
-<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, restoreConfig, awaitStoreAnswer, awaitDeliveredStored, reportStoreBehind -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, restoreConfig, awaitStoreAnswer, awaitDeliveredStoredInInstance, reportStoreBehind -->
 
 This matters most when UPDATEs arrive before the first sync completes. Those
 routes validate NotFound against an empty VRP set, and the default

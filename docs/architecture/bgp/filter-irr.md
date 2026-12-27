@@ -160,7 +160,7 @@ A row that the bus hides from the plugin reads as a session that ended. An opera
 who narrows the `send > to` of the endpoint `bgp-filter-irr`, or the `receive` of a
 group, so that it no longer covers `cli:show bgp peer` for a member, makes the filter
 drop that member each minute, and follow it again at its next UPDATE.
-<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- memberMark, memberWatch.sweep, dropEnded -->
+<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- memberMark, memberWatch.sweep, dropEndedInInstance -->
 <!-- source: internal/component/bgp/plugins/filter_irr/readmit.go -- hold, mark, dropEndedMembers -->
 <!-- test: internal/component/bgp/plugins/filter_irr/departed_test.go TestATickReleasesAMemberThatLeft -->
 
@@ -214,9 +214,9 @@ peer at most the 10 seconds to the next question.
 A session that is up is never stopped for a missing list. A commit that adds the
 filter or names another set, and `clear irr`, leave it running, and its UPDATEs are
 rejected and held as below.
-<!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- answerPeerReady, readinessOf, readyUnder, explainWait, explainMissing -->
+<!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- answerPeerReady, readinessOf, readyUnder, explainWait, explainMissingInInstance -->
 <!-- source: internal/component/bgp/plugins/filter_irr/peer_waits.go -- peerWaits.record, peerWaits.forget, peerWaits.run, peerWaits.settle, peerWaits.announce -->
-<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- askMember, recordMemberInInstance, memberUnusedMax -->
+<!-- source: internal/component/bgp/plugins/filter_irr/members.go -- askMemberInInstance, recordMemberInInstance, memberUnusedMax -->
 <!-- test: internal/component/bgp/plugins/filter_irr/readiness_test.go TestPeerReadyAnswers -->
 <!-- test: internal/component/bgp/plugins/filter_irr/peer_waits_test.go TestPeerReadyWithdrawnByCommit, TestPeerReadyForgetsReadyPeer, TestPeerReadyNoNoticeDuringRestore, TestPeerReadyNoticeAfterPeerLeft, TestPeerReadyNoticeAfterQuestionWithNoASNumber -->
 <!-- source: internal/component/bgp/plugins/filter_irr/members.go -- meetSession, queueMember, memberWatch.promote, memberWatch.sweep, keepMembersLocked -->
@@ -487,7 +487,7 @@ its snapshot and before it held what it refused. The wake of that publish then f
 nothing held. So a verdict that held a prefix wakes the worker itself when another
 snapshot replaced the one it read. Without that wake, the prefix would wait for the
 worker's timer.
-<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- readmitIfRepublished -->
+<!-- source: internal/component/bgp/plugins/filter_irr/filter_irr.go -- readmitIfRepublishedInInstance -->
 <!-- test: internal/component/bgp/plugins/filter_irr/members_test.go TestAListPublishedDuringTheVerdictStillWakesTheWorker -->
 
 A whole reject is the one verdict that can make that a loop. The admitted

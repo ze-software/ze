@@ -639,7 +639,7 @@ Such a peer needs two settings on both routers:
 
 [A peer whose local address is absent](bgp-peering.md#a-peer-whose-local-address-is-absent)
 has an example and the output.
-<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitForInInstance -->
 <!-- source: internal/plugins/vrrp/acceptfilter.go -- acceptFilterTables -->
 
 **Moving a virtual address between groups does not restart a BGP session.** Ze

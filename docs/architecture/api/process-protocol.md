@@ -7678,7 +7678,7 @@ whole call settled; it does not grant send or retained-source authority.
 <!-- source: internal/component/bgp/reactor/relay_bound.go -- ForwardUpdatesBound, boundForwardStage.flush -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- tryDispatchBound, reserveBoundOverflow, requeueForwardHold, takeOverflowReleased -->
 <!-- source: internal/component/bgp/reactor/peer_up_delivery.go -- noteInitialGateWaiter, awaitInitialSyncStart -->
-<!-- source: internal/component/bgp/reactor/reactor_api_forward_batch.go -- forwardUpdates -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward_batch.go -- forwardUpdatesInInstance -->
 
 
 ### Original destination readiness
@@ -7735,7 +7735,7 @@ checks the original tuple under that final write lock and joins the flush; it
 never queues refresh for a successor session. The explicit unbound form keeps
 its existing operator behavior.
 <!-- source: internal/component/bgp/plugins/route_refresh/handler/refresh.go -- handleRefresh -->
-<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- SendRefreshBound, sendRouteRefreshContext -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- SendRefreshBound, sendRouteRefreshContextInInstance -->
 
 The RIB's `clear bgp rib out-excluding-owner owner <id> [family <afi/safi>]`
 consumer preserves this destination constraint for every output operation.

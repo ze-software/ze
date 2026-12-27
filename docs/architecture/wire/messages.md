@@ -480,7 +480,7 @@ read as a success. A peer without the capability is skipped in silence.
 
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- handleRouteRefresh -->
 <!-- source: internal/core/bgp/capability/negotiated.go -- LocalAdvertised -->
-<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContext -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContextInInstance -->
 <!-- source: internal/component/bgp/reactor/refresh_targets.go -- refreshFamilyRefused -->
 
 ### Reserved Field Values (RFC 7313)

@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "881090e441f66c11",
-    "internal/component/bgp/plugins/gr/gr.go::handleOpenEvent": "54bf4e9041d29360"
+    "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "3b2d442dfc97e143",
+    "internal/component/bgp/plugins/gr/gr.go::handleOpenEvent": "91042c48298ac455"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.5 (\"If the LLGR Capability is received without an accompanying GR Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST behave as though no LLGR Capability has been received\"). TestHandleEventOpenLLGR_NoGR (positive) and TestHandleEventOpenLLGR (negative) only call grEventFixture with its new signature; their JSON OPEN events and assertions are unchanged. handleOpenEvent still calls forgetGRCapability when no code 64 is found.",
+  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.5 (\"If the LLGR Capability is received without an accompanying GR Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST behave as though no LLGR Capability has been received.\"). handleOpenEvent and forgetGRCapability now scope peerCaps and peerLLGRCaps by normalizeGRInstance(source.networkInstance) via ensureStateForInstanceLocked and stateForInstanceLocked with no cross-VRF fallback. TestHandleEventOpenLLGR_NoGR (positive) and TestHandleEventOpenLLGR (negative) still prove the JSON event returns no error, discards LLGR when code 64 is absent, and stores both capabilities with exact Restart Time and LLST when code 64 is present. No compliance defect introduced by 0dc0ccfc7c. Pre-existing notes: case 71 briefly inserts st.peerLLGRCaps under gp.mu before forgetGRCapability deletes it; test doc comments cite stale gr.go line numbers; tests start from empty maps and place code 64 before code 71.",
   "requirement_sha": "cbb5de307607c9dd",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR": "a40755dee0b7eb81",

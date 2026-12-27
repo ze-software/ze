@@ -344,7 +344,7 @@ handlers and the config schema. Each answers structured data, so `| json`,
 The command process requests both the `policy` and `bgp` roots at Stage 1.
 Its config transaction installs the lists and their peer attachment counts
 together, including when the plugin runs as an external process.
-<!-- source: internal/component/bgp/plugins/filter_path_asn/filter_path_asn.go -- runFilterPathASN, parseRejectASNConfig -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/filter_path_asn.go -- runFilterPathASN, parseRejectASNConfigByInstance -->
 
 | Command | Answers |
 |---------|---------|

@@ -1,11 +1,11 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr.go::extractGRCaps": "1cc6f74cfe899fb2",
-    "internal/component/bgp/plugins/gr/gr.go::extractGRCapsWithStatus": "a794df6d486cd536",
-    "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "881090e441f66c11",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredOpen": "ed458a01707b5a0b"
+    "internal/component/bgp/plugins/gr/gr.go::extractGRCapsWithStatus": "22af62073f89fda6",
+    "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "3b2d442dfc97e143",
+    "internal/component/bgp/plugins/gr/gr.go::handleStructuredOpen": "f61cd3100c7e72ff"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 9494 Section 4.1 (\"If it is not so advertised, the LLGR Capability MUST be disregarded\"). TestHandleStructuredOpenLLGRNoGR (positive) and TestHandleStructuredOpenGRPlusLLGR (negative) only call grEventFixture with its new signature (address alone); their OPEN bytes and assertions are unchanged: no GR or LLGR entry without code 64, and exact families, F bits, Restart Time 240 and LLST 7200/3600 when 64 and 71 are both present. handleStructuredOpen still calls forgetGRCapability when no code 64 is found.",
+  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.1 (\"If it is not so advertised, the LLGR Capability MUST be disregarded.\"). extractGRCapsWithStatus, forgetGRCapability, and handleStructuredOpen now scope peerCaps and peerLLGRCaps by normalizeGRInstance(source.networkInstance) via ensureStateForInstanceLocked and stateForInstanceLocked with no cross-VRF fallback; TestGRIsolatesVRFs verifies isolation across default/red/blue. TestHandleStructuredOpenLLGRNoGR (positive) and TestHandleStructuredOpenGRPlusLLGR (negative) still prove LLGR is dropped when code 64 is absent and retained with exact families, F bits, Restart Time 240, and LLST 7200/3600 when code 64 is present. No compliance defect introduced by 0dc0ccfc7c. Pre-existing notes: extractGRCapsWithStatus briefly writes st.peerLLGRCaps under gp.mu before handleStructuredOpen calls forgetGRCapability; test doc comments cite stale gr.go line numbers; tests start from empty maps and place code 64 before code 71 rather than exercising replacement, 71-before-64 order, or Restart Time 0 / empty GR tuples.",
   "requirement_sha": "c9df9da8f9bbf93f",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleStructuredOpenGRPlusLLGR": "a40755dee0b7eb81",
