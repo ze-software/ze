@@ -364,6 +364,13 @@ func TestPlanLGEndpointsRefusesPlaintextInCredentialMode(t *testing.T) {
 		wan4 = "192.0.2.1:8443"
 	)
 
+	mustDefaultBinding := func(addr string, tls bool) lgBinding {
+		t.Helper()
+		ep, err := vrfnet.NewEndpoint(networkinstance.DefaultScope(), addr)
+		require.NoError(t, err)
+		return lgBinding{addr: addr, endpoint: ep, tls: tls}
+	}
+
 	for _, mode := range []string{zeconfig.LGAuthModeSecret, zeconfig.LGAuthModeUser} {
 		t.Run(mode+"/explicit tls false off loopback refused while loopback serves", func(t *testing.T) {
 			listeners := []lgListener{
@@ -374,7 +381,7 @@ func TestPlanLGEndpointsRefusesPlaintextInCredentialMode(t *testing.T) {
 				{addr: wan4, tls: zeconfig.LGServerTLSOff},
 			}
 			plan := planLGEndpoints(mode, listeners, "", nil, true)
-			require.Equal(t, []lgBinding{{addr: lo4, tls: false}, {addr: lo6, tls: false}}, plan.bindings)
+			require.Equal(t, []lgBinding{mustDefaultBinding(lo4, false), mustDefaultBinding(lo6, false)}, plan.bindings)
 			require.Len(t, plan.unservable, 3)
 			for i, wantAddr := range []string{any4, any6, wan4} {
 				require.Equal(t, wantAddr, plan.unservable[i].addr)
@@ -389,7 +396,7 @@ func TestPlanLGEndpointsRefusesPlaintextInCredentialMode(t *testing.T) {
 				{addr: any4, tls: zeconfig.LGServerTLSInherited},
 			}
 			plan := planLGEndpoints(mode, listeners, "", nil, false)
-			require.Equal(t, []lgBinding{{addr: lo4, tls: false}}, plan.bindings)
+			require.Equal(t, []lgBinding{mustDefaultBinding(lo4, false)}, plan.bindings)
 			require.Equal(t, []string{lo4}, plan.downgraded)
 			require.Len(t, plan.unservable, 1)
 			require.Equal(t, any4, plan.unservable[0].addr)
@@ -401,11 +408,11 @@ func TestPlanLGEndpointsRefusesPlaintextInCredentialMode(t *testing.T) {
 			listeners := []lgListener{{addr: any4, tls: zeconfig.LGServerTLSInherited}}
 			withStore := planLGEndpoints(mode, listeners, "", nil, true)
 			require.Empty(t, withStore.unservable)
-			require.Equal(t, []lgBinding{{addr: any4, tls: true}}, withStore.bindings)
+			require.Equal(t, []lgBinding{mustDefaultBinding(any4, true)}, withStore.bindings)
 
 			withCert := planLGEndpoints(mode, listeners, "lg-cert", nil, false)
 			require.Empty(t, withCert.unservable)
-			require.Equal(t, []lgBinding{{addr: any4, tls: true}}, withCert.bindings)
+			require.Equal(t, []lgBinding{mustDefaultBinding(any4, true)}, withCert.bindings)
 		})
 
 		t.Run(mode+"/unusable named cert never falls back to self-signed or HTTP", func(t *testing.T) {
@@ -433,7 +440,7 @@ func TestPlanLGEndpointsRefusesPlaintextInCredentialMode(t *testing.T) {
 		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, listeners, "", nil, false)
 		require.Empty(t, plan.unservable)
 		require.Equal(t, []string{wan4}, plan.downgraded)
-		require.Equal(t, []lgBinding{{addr: any4, tls: false}, {addr: wan4, tls: false}}, plan.bindings)
+		require.Equal(t, []lgBinding{mustDefaultBinding(any4, false), mustDefaultBinding(wan4, false)}, plan.bindings)
 	})
 
 	t.Run("reportLGServerDown logs the refusal's own code", func(t *testing.T) {
