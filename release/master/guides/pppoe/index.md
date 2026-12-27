@@ -148,6 +148,17 @@ upload policer of the new rate too.
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- applyInterface -->
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
 
+With `firewall { backend vpp; }`, PPP negotiation completes as usual, while
+subscriber data traffic starts only after the firewall backend binds ACLs to the
+new session interface (no commit is needed). Until those ACLs are bound, the
+session stays admin down with its IPv4 and IPv6 receive gates closed. Do not
+configure `limit-rate` in the VPP firewall beside a PPPoE server on VPP: the VPP
+firewall backend refuses rate limits when VPP holds a session interface, which
+keeps new PPPoE sessions closed and reports them under
+`doctor-firewall-reapply`.
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/link_hold.go -- raisePPPoESession -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/session.go -- session.Connect, session.SetAdminUp -->
+
 ### Changing the configuration
 
 A committed change to the `pppoe` block applies to the running access

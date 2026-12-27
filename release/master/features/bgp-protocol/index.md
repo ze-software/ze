@@ -246,7 +246,7 @@ as a source, and may send it UPDATEs as a destination. The
 lists the messages.
 
 <!-- source: internal/component/bgp/plugins/rib/rib_dissemination.go -- disseminationDecls -->
-<!-- source: internal/component/plugin/server/dissemination_validate.go -- validateDisseminationProcess -->
+<!-- source: internal/component/plugin/busgraph/dissemination_validate.go -- validateDisseminationProcess -->
 
 Ze advertises the selected learned route when the destination's configured
 export policy accepts it. This applies to internal and external peers. A new

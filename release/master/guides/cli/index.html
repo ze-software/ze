@@ -296,7 +296,7 @@ show bfd | limit address 192.0.2.2
 show ospf database | limit type router
 show rib isis | limit family ipv6/unicast
 show vpn ipsec | limit peer responder
-show log recent | limit level warn | limit component bgp.reactor | first 20
+show log recent | limit level warn | limit component bgp | first 20
 show audit | limit actor alice | limit since 2026-05-24T10:00:00Z
 </code></pre>
 <p>The value is one argument. Quote a value that holds spaces:
@@ -1006,7 +1006,6 @@ over ssh, and NOT inside <code>ze cli</code> with no command argument
 </tr>
 </tbody>
 </table>
-<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- show > resolve > rir, update > resolve > rir -->
 <p>The lookup reads a table the binary ships as embedded data, so it answers with
 no network. <code>update resolve rir</code> stores a fresh table under
 <code>meta/rir/delegation</code>, and the lookup prefers that copy while its generation
@@ -1289,7 +1288,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

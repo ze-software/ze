@@ -433,10 +433,12 @@ interface name. No silent truncation -- two distinct classes must never
 produce the same stored policer name.</p>
 <h2 id="vpp-backend-operational-notes">VPP Backend: Operational Notes</h2>
 <ul>
-<li><strong>VPP must be running when traffic-control config applies.</strong> If VPP is not
-reachable, <code>Apply</code> waits up to 5 seconds for the GoVPP connection and then
-returns <code>vpp not connected after 5s</code>. The commit fails and the operator is
-expected to start VPP and retry. There is no silent fallback.</li>
+<li><strong>Commits while VPP is disconnected are recorded, not refused.</strong> If VPP is not
+connected when <code>Apply</code> runs, the VPP backend returns <code>traffic.ErrBackendNotReady</code>
+immediately without waiting. Ze records the desired configuration, raises
+<code>doctor-traffic-pending</code>, and applies it automatically once VPP connects (via
+<code>iface.FollowDataplaneRestored</code>). There is no silent fallback to the kernel
+backend. Verify still runs at commit time while VPP is disconnected.</li>
 <li><strong>Rates round up.</strong> Ze uses bps internally; VPP uses kbps. <code>1500 bps</code>
 becomes <code>2 kbps</code> at the VPP layer. Rates above approximately 4.3 Tbps
 overflow VPP's <code>uint32</code> kbps and are rejected explicitly.</li>
@@ -505,9 +507,9 @@ default and range.</p>
 <td>Change the qdisc/filter to one from the accepted list, or switch to <code>backend kernel</code></td>
 </tr>
 <tr>
-<td>Commit fails with <code>vpp not connected after 5s</code></td>
-<td>VPP daemon not running or unreachable</td>
-<td>Start VPP, wait for its API socket to be ready, retry commit</td>
+<td><code>ze show doctor</code> reports <code>doctor-traffic-pending</code></td>
+<td>VPP daemon is not connected yet; Ze recorded the configuration and will apply it when VPP connects</td>
+<td>Check the VPP findings in <code>ze show doctor</code> and start the VPP service if using <code>vpp external true</code></td>
 </tr>
 <tr>
 <td>Commit fails with <code>interface "&lt;name&gt;" not present in vpp</code></td>
@@ -584,7 +586,7 @@ default and range.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

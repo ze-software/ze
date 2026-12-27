@@ -10,8 +10,8 @@ Figures as of the last build, read from [data/rfc/profiles/route-server.json](..
 
 ## Figures
 
-- **MUST bar**: Ze verified 349, Tests awaiting verification 21, Not built 28
-- **Overview bar**: Ze MUST verified 349, SHOULD verified 27, Not owed 8, Tests awaiting verification 27, Not assessed 205, Not built 32
+- **MUST bar**: Ze verified 348, Tests awaiting verification 21, Not built 29
+- **Overview bar**: Ze MUST verified 348, SHOULD verified 27, Not owed 8, Tests awaiting verification 27, Not assessed 205, Not built 33
 
 | Figure | Rows |
 |---|---|
@@ -20,13 +20,13 @@ Figures as of the last build, read from [data/rfc/profiles/route-server.json](..
 | Mandatory requirements complete | not complete |
 | MUST rows | 405 |
 | MUST rows kept (the MUST bar) | 398 |
-| Ze verified | 349 |
+| Ze verified | 348 |
 | OS verified | 0 |
 | Tests awaiting verification | 21 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 28 |
+| Not built | 29 |
 | MUST rows not owed | 7 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -99,7 +99,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 | route-server: required by standards/rfc/short/rfc7999.md |
 | [RFC 8092](../../rfc8092/) | BGP Large Communities Attribute | Ze verified 7 | Ze MUST verified 7, Not assessed 4 | route-server: required by standards/rfc/short/rfc8092.md |
 | [RFC 8893](../../rfc8893/) | Resource Public Key Infrastructure (RPKI) Origin Validation for BGP Export | Ze verified 4 | Ze MUST verified 4, Not assessed 2 | route-server: required by standards/rfc/short/rfc8893.md |
-| [RFC 9234](../../rfc9234/) | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | Ze verified 16, Not built 2 | Ze MUST verified 16, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 2 | route-server: required by standards/rfc/short/rfc9234.md |
+| [RFC 9234](../../rfc9234/) | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | Ze verified 15, Not built 3 | Ze MUST verified 15, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 3 | route-server: required by standards/rfc/short/rfc9234.md |
 | [RFC 9774](../../rfc9774/) | Deprecation of AS_SET and AS_CONFED_SET in BGP | Ze verified 3 | Ze MUST verified 3, SHOULD verified 2, Tests awaiting verification 1 | route-server: required by standards/rfc/short/rfc9774.md |
 
 ### Level 9
@@ -113,7 +113,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 RFCs this use case lists as optional, each declared by the Optional use cases row of its own summary. They count in none of the figures above until the owner brings one into scope by moving it to the Use cases row. Their own bars and figures follow.
 
 - **MUST bar**: Ze verified 91, Not built 21
-- **Overview bar**: Ze MUST verified 91, SHOULD verified 6, Not owed 5, Tests awaiting verification 3, Not assessed 50, Not built 26
+- **Overview bar**: Ze MUST verified 91, SHOULD verified 7, Not owed 5, Tests awaiting verification 2, Not assessed 50, Not built 26
 
 | Figure | Rows |
 |---|---|
@@ -134,14 +134,14 @@ RFCs this use case lists as optional, each declared by the Optional use cases ro
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 3 |
 | SHOULD / MAY rows | 66 |
-| SHOULD verified | 6 |
+| SHOULD verified | 7 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 2 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 2 |
-| SHOULD tests awaiting verification | 3 |
+| SHOULD tests awaiting verification | 2 |
 | SHOULD exclusion unchecked | 0 |
 | SHOULD not assessed | 50 |
 | SHOULD not built | 5 |
@@ -156,7 +156,7 @@ The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and S
 | [RFC 4360](../../rfc4360/) | BGP Extended Communities Attribute | Ze verified 3 | Ze MUST verified 3, Not owed 2, Tests awaiting verification 1, Not assessed 2, Not built 1 | route-server: optional in standards/rfc/short/rfc4360.md |
 | [RFC 5082](../../rfc5082/) | The Generalized TTL Security Mechanism (GTSM) | Ze verified 4 | Ze MUST verified 4, SHOULD verified 1, Not assessed 5 | route-server: optional in standards/rfc/short/rfc5082.md |
 | [RFC 2918](../../rfc2918/) | Route Refresh Capability for BGP-4 | Ze verified 5, Not built 1 | Ze MUST verified 5, SHOULD verified 1, Tests awaiting verification 1, Not assessed 3, Not built 1 | route-server: optional in standards/rfc/short/rfc2918.md |
-| [RFC 4486](../../rfc4486/) | Subcodes for BGP Cease NOTIFICATION Message | Ze verified 1 | Ze MUST verified 1, SHOULD verified 1, Tests awaiting verification 1, Not assessed 8 | route-server: optional in standards/rfc/short/rfc4486.md |
+| [RFC 4486](../../rfc4486/) | Subcodes for BGP Cease NOTIFICATION Message | Ze verified 1 | Ze MUST verified 1, SHOULD verified 2, Not assessed 8 | route-server: optional in standards/rfc/short/rfc4486.md |
 | [RFC 4724](../../rfc4724/) | Graceful Restart Mechanism for BGP | Ze verified 26 | Ze MUST verified 26, SHOULD verified 1, Not assessed 4 | route-server: optional in standards/rfc/short/rfc4724.md |
 | [RFC 8203](../../rfc8203/) | BGP Administrative Shutdown Communication | Ze verified 5 | Ze MUST verified 5, Not assessed 4 | route-server: optional in standards/rfc/short/rfc8203.md |
 | [RFC 8950](../../rfc8950/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc7606, rfc8277) | Advertising IPv4 Network Layer Reachability Information (NLRI) with an IPv6 Next Hop | Ze verified 8 | Ze MUST verified 8, Not assessed 2 | route-server: optional in standards/rfc/short/rfc8950.md |

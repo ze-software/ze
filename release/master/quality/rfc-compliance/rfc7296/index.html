@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 236 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 236 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 236 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>580</strong><b>580 of 758 tests linked to requirements, 174 with no fault record, 0 with a recorded reason for having no fault test and 4 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>584</strong><b>584 of 758 tests linked to requirements, 174 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -463,8 +463,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L88" title="internal/component/ike/engine/rfc7296_esn_test.go" target="_blank" rel="noopener"><code>TestEsnResponderAnswersOnlyAValueTheOfferCarried</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L63" title="internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go" target="_blank" rel="noopener"><code>TestProposalNegotiationNoMatch</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L137" title="internal/component/ike/engine/rfc7296_none_answer_test.go" target="_blank" rel="noopener"><code>TestRFC7296AnswerCarriesEachTypeOfferedAsNone</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1612" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1581" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1613" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1582" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-3.3-1">RFC7296-3.3-1</code></td><td colspan="3"><span class="rfc-subject">If an initiator wants to propose both combined- mode ciphers and normal ciphers, it must include two proposals: one will have all the combined-mode ciphers, and the other will have all the normal ciphers with the integrity algorithms. (§3.3)</span></td></tr>
@@ -699,7 +699,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.23</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.23-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L290" title="internal/component/ike/engine/child_test.go" target="_blank" rel="noopener"><code>TestChildSANATTEncapPorts</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L292" title="internal/component/ike/engine/child_test.go" target="_blank" rel="noopener"><code>TestChildSANATTEncapPorts</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L276" title="internal/component/ike/engine/rfc7296_test.go" target="_blank" rel="noopener"><code>TestChildSANoNATNoEncap</code></a></span></div>
 </div></td>
 </tr>
@@ -1137,9 +1137,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.24</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.24-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_ecn_kernel_state_linux_test.go#L88" title="internal/component/ike/dataplane/rfc7296_ecn_kernel_state_linux_test.go" target="_blank" rel="noopener"><code>TestEcnKernelStoresTunnelSAWithoutNoECN</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1123" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1298" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go#L1057" title="internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1147" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1322" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.24-2">RFC7296-2.24-2</code></td><td colspan="3"><span class="rfc-subject">MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications. (§2.24)</span></td></tr>
@@ -1148,9 +1148,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.24</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7296-2.24-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go#L1055" title="internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1127" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1302" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go#L1058" title="internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1151" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1326" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7296-2.16-12">RFC7296-2.16-12</code></td><td colspan="3"><span class="rfc-subject">For EAP methods that create a shared key as a side effect of authentication, that shared key MUST be used by both the initiator and responder to generate AUTH payloads in messages 7 and 8 using the syntax for shared secrets specified in Section 2.15 (§2.16)</span></td></tr>
@@ -3027,7 +3027,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1581" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1582" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNExtendedOnlyRefused</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -3047,7 +3047,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1612" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1613" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkESNBothOffered</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -3691,7 +3691,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.23-2"><code>RFC7296-2.23-2</code></a></h3>
 <p>However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP. (§2.23)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-15 after b457ba88cf rewrote TestChildSANATTEncapPorts. RFC 7296 Section 2.23: &#39;However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP.&#39; With NATDetected and the IKE SA floated to its NAT-T socket, the test runs createFirstChildSA and requires exactly two installed states, inbound and outbound, each with UDPEncap true, so a NAT-detected Child SA installed without UDP encapsulation on either direction fails. The rewrite added port assertions (the IKE SA&#39;s ports, both fixtures off 4500) that serve RFC 3948 Section 2.1 and do not weaken the UDPEncap assertion. No receive-side refusal is legitimate (RFC7296-2.23-10 requires plain ESP to stay accepted), so TestChildSANoNATNoEncap stays a supplementary no-NAT guard. Rekey still carries NATDetected and UDPEncap from the old child (rekey.go newRekeyedChild), asserted by the untagged TestRekeyKeepsBothESPFormAcceptance outside this fingerprint.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/child_test.go::TestChildSANATTEncapPorts moved. Re-judged 2026-10-15 after b457ba88cf rewrote TestChildSANATTEncapPorts. RFC 7296 Section 2.23: &#39;However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP.&#39; With NATDetected and the IKE SA floated to its NAT-T socket, the test runs createFirstChildSA and requires exactly two installed states, inbound and outbound, each with UDPEncap true, so a NAT-detected Child SA installed without UDP encapsulation on either direction fails. The rewrite added port assertions (the IKE SA&#39;s ports, both fixtures off 4500) that serve RFC 3948 Section 2.1 and do not weaken the UDPEncap assertion. No receive-side refusal is legitimate (RFC7296-2.23-10 requires plain ESP to stay accepted), so TestChildSANoNATNoEncap stays a supplementary no-NAT guard. Rekey still carries NATDetected and UDPEncap from the old child (rekey.go newRekeyedChild), asserted by the untagged TestRekeyKeepsBothESPFormAcceptance outside this fingerprint.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3702,7 +3702,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L290" title="internal/component/ike/engine/child_test.go" target="_blank" rel="noopener"><code>TestChildSANATTEncapPorts</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L292" title="internal/component/ike/engine/child_test.go" target="_blank" rel="noopener"><code>TestChildSANATTEncapPorts</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -4769,13 +4769,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.24-1"><code>RFC7296-2.24-1</code></a></h3>
 <p>tunnel encapsulators and decapsulators for all tunnel mode SAs created by IKEv2 MUST support the ECN full-functionality option for tunnels specified in [ECN] (§2.24)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone, rfc7296_ecn_linux_test.go is untagged, and the row is now carried by TestEcnKernelStoresTunnelSAWithoutNoECN, TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE and the VPP message units. RFC 7296 Section 2.24: &#34;tunnel encapsulators and decapsulators for all tunnel mode SAs created by IKEv2 MUST support the ECN full-functionality option for tunnels specified in [ECN]&#34;. The positive installs a tunnel ESP state through xfrmBackend.InstallSA in a private namespace, dumps the SAD over raw netlink and decodes the stored xfrm_usersa_info: mode tunnel, XFRM_STATE_AF_UNSPEC set (proving the octet is Ze&#39;s) and XFRM_STATE_NOECN clear, the flag under which Linux skips the ECN step on encapsulation and decapsulation; its documented mutant sets NOECN in the serializer and goes red. The VPP positive asserts ENCAP_COPY_ECN and DECAP_COPY_ECN in the SAD message sent. The negative is on the decapsulated packet: a fragmented bare ESP datagram with outer ECT(0) around an ECN-capable inner packet arrives with inner TOS 0x02, so the CE the positive row of the same test delivers comes from the outer header and is not set unconditionally; the VPP negative shows a refused SA sends no message. Verdict stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSACopiesECN, internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSAECNIsOnTheSAZeInstalls, internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go::TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE moved. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone, rfc7296_ecn_linux_test.go is untagged, and the row is now carried by TestEcnKernelStoresTunnelSAWithoutNoECN, TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE and the VPP message units. RFC 7296 Section 2.24: &#34;tunnel encapsulators and decapsulators for all tunnel mode SAs created by IKEv2 MUST support the ECN full-functionality option for tunnels specified in [ECN]&#34;. The positive installs a tunnel ESP state through xfrmBackend.InstallSA in a private namespace, dumps the SAD over raw netlink and decodes the stored xfrm_usersa_info: mode tunnel, XFRM_STATE_AF_UNSPEC set (proving the octet is Ze&#39;s) and XFRM_STATE_NOECN clear, the flag under which Linux skips the ECN step on encapsulation and decapsulation; its documented mutant sets NOECN in the serializer and goes red. The VPP positive asserts ENCAP_COPY_ECN and DECAP_COPY_ECN in the SAD message sent. The negative is on the decapsulated packet: a fragmented bare ESP datagram with outer ECT(0) around an ECN-capable inner packet arrives with inner TOS 0x02, so the CE the positive row of the same test delivers comes from the outer header and is not set unconditionally; the VPP negative shows a refused SA sends no message. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1147" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1322" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -4790,7 +4790,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1123" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1298" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -4799,13 +4799,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7296-2.24-2"><code>RFC7296-2.24-2</code></a></h3>
 <p>MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications. (§2.24)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone and rfc7296_ecn_linux_test.go is untagged. RFC 7296 Section 2.24: &#34;MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications.&#34; TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE, on a Child SA from createFirstChildSA under the first-apply SPD, sends bare ESP with outer CE around an ECT(0) inner packet: whole, it must be rewritten once by the fast path and delivered with inner TOS 0x03; fragmented past the link MTU, it must move ReasmOKs, not touch the fast path and also arrive as 0x03. Its negative row sends the fragmented datagram with outer ECT(0) and requires inner 0x02, so the complete path copies the outer indication rather than marking every packet. The VPP units assert both COPY_ECN flags in the SAD message and no message for a refused SA. Each receive path that could drop CE is observed on the packet Ze delivers. Verdict stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSACopiesECN, internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSAECNIsOnTheSAZeInstalls, internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go::TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE, internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go::TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE#2 moved. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone and rfc7296_ecn_linux_test.go is untagged. RFC 7296 Section 2.24: &#34;MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications.&#34; TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE, on a Child SA from createFirstChildSA under the first-apply SPD, sends bare ESP with outer CE around an ECT(0) inner packet: whole, it must be rewritten once by the fast path and delivered with inner TOS 0x03; fragmented past the link MTU, it must move ReasmOKs, not touch the fast path and also arrive as 0x03. Its negative row sends the fragmented datagram with outer ECT(0) and requires inner 0x02, so the complete path copies the outer indication rather than marking every packet. The VPP units assert both COPY_ECN flags in the SAD message and no message for a refused SA. Each receive path that could drop CE is observed on the packet Ze delivers. Verdict stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1151" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1326" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSAECNIsOnTheSAZeInstalls</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -4815,7 +4815,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1127" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_vpp_message_test.go#L1302" title="internal/component/ike/dataplane/rfc7296_vpp_message_test.go" target="_blank" rel="noopener"><code>TestVPPInstallSACopiesECN</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -5637,7 +5637,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L276" title="internal/component/ike/engine/rfc7296_msgid_test.go" target="_blank" rel="noopener"><code>TestMidTemporaryFailureDefersTheRetry</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L390" title="internal/component/ike/engine/rfc7296_msgid_test.go" target="_blank" rel="noopener"><code>TestMidTemporaryFailureDefersTheIKERekey</code></a></td>
@@ -5647,7 +5647,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L268" title="internal/component/ike/engine/rfc7296_msgid_test.go" target="_blank" rel="noopener"><code>TestMidTemporaryFailureDefersTheRetry</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7762,7 +7762,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L140" title="internal/component/ike/engine/rfc7296_unknown_transform_test.go" target="_blank" rel="noopener"><code>TestRFC7296UnacceptableTransformAloneRefusesTheProposal</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L287" title="internal/component/ike/crypto/rfc7296_proposal_test.go" target="_blank" rel="noopener"><code>TestPropUnknownTransformIDMakesTransformUnacceptable</code></a></td>
@@ -7777,7 +7777,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L91" title="internal/component/ike/engine/rfc7296_unknown_transform_test.go" target="_blank" rel="noopener"><code>TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 </tbody>
 </table>
@@ -9956,7 +9956,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 24 December 2026 22:20 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

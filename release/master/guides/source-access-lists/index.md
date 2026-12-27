@@ -66,7 +66,9 @@ service {
         listener lan { ip 192.0.2.1; }
         allow-from [ @lan ];
         deny-from [ 192.0.2.9 ];
-        forward { server 198.51.100.53; }
+        forward {
+            server 198.51.100.53 { source-address auto; }
+        }
     }
 }
 ```
@@ -74,7 +76,8 @@ service {
 
 A query from `192.0.2.8` resolves normally. A query from `192.0.2.9` or
 `198.51.100.9` receives `RCODE REFUSED` before cache lookup or upstream
-forwarding.
+forwarding. The required `source-address` of the upstream server is the address
+Ze sends its own queries from, and `auto` lets the operating system choose it.
 
 ### Restrict WireGuard Handshakes Without Writing a Firewall Table
 
@@ -135,10 +138,12 @@ LDP, BFD, RSVP-TE), DHCP server, and the NTP client are outside this mechanism.
 Ze compiles `allow-from` and `deny-from` into a per-family prefix trie when a
 configuration is verified and swaps the immutable policy atomically on apply:
 
-1. **Dual-stack unmapping:** IPv4-mapped IPv6 peer addresses (`::ffff:a.b.c.d`)
+1. **Dual-stack unmapping and network instances:** IPv4-mapped IPv6 peer addresses (`::ffff:a.b.c.d`)
    on a dual-stack `::` listener are unmapped to IPv4 before lookup. Address
    families never cross: an IPv6 prefix never matches an IPv4 source and vice
-   versa.
+   versa. The service's `allow-from` and `deny-from` lists apply to every
+   listener of that service across all network instances (the default instance
+   and any named VRF).
 2. **Always-admitted sets and mandatory base filters:** Service-specific
    always-admitted prefixes (AS112 on-box healthcheck addresses and the plugin
    hub's forked-plugin loopback addresses) are admitted first. For RADIUS CoA,
@@ -212,10 +217,18 @@ committing session's trusted transport surface and peer address against the
 resolved candidate policy for that surface (including edits made only under
 `policy address-group`):
 
-- **Plain commit refused:** If a plain `commit` over SSH, web, REST, gRPC,
-  gNMI, or MCP would refuse the committing session's own address on that
-  surface, Ze refuses the commit with the exact command to keep the address
-  admitted or to use a confirmed commit.
+- **Plain commit refused on source-list lockout:** If a plain `commit` over
+  SSH, web, REST, gRPC, gNMI, or MCP would refuse the committing session's own
+  address on that surface, Ze refuses the commit with the exact command to keep
+  the address admitted or to use a confirmed commit.
+- **Plain commit refused on own-listener removal or move:** If a plain `commit`
+  over SSH, web, REST, gRPC, or MCP deletes the `server` entry that accepted
+  the session, moves it to another address or network instance, or sets
+  `enabled false` so no remaining listener accepts the session's address in its
+  network instance, Ze refuses the commit, names where the service would answer
+  after the change, and requires `commit confirmed` (or, for non-confirmable
+  surfaces when neither SSH nor web remains listening, adding a keeping
+  listener first or using the local console). Port-only changes are allowed.
 - **Confirmed commit allowed:** Running `commit confirmed <seconds>` on a
   confirm-capable surface (SSH or web) applies the change with automatic
   rollback so you can test reachability safely before confirming. Because
@@ -228,6 +241,8 @@ resolved candidate policy for that surface (including edits made only under
 - **Reload is not judged:** The guard judges a commit. A reload by signal and
   `request reload` apply the config file with no check of your session.
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout, RemoteCommitOrigin, LocalCommitOrigin -->
+<!-- source: internal/core/sourceaccess/commit_instance.go -- WithNetworkInstance, AddrNetworkInstance, HTTPNetworkInstance -->
+<!-- source: cmd/ze/hub/listener_lockout.go -- judgeSessionListenerCommit -->
 
 ## Startup Behavior When a List Cannot Be Built
 

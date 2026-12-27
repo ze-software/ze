@@ -137,7 +137,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
 </tr>
 <tr>
 <td>VPP FIB</td>
-<td>Single-Service-SID encapsulation policy, distinct local BSID, and per-prefix/table steering; shared policies are removed after their last reference</td>
+<td>Single-Service-SID encapsulation policy, deterministic local BSID allocated from a configured <code>segment-routing srv6 locator</code> prefix (fail-closed when unset, ambiguous, or exhausted), and per-prefix/table steering; shared policies are removed after their last reference</td>
 </tr>
 </tbody>
 </table>
@@ -192,11 +192,40 @@ Set neither on an IBGP peer: the section governs propagation to other ASes, so
 it does not reach a peer in this one.</p>
 <p>No additional configuration is needed for IBGP sessions or Linux FIB
 programming. A resolvable best-path Service SID selects ingress encapsulation.
-VPP still requires an IPv6 underlay route, encapsulation source, and the
-relevant tables. <code>fib vpp table-id</code> selects the policy and outer IPv6 lookup
-table for every route. A main route is steered in that VPP table, and a route of
-a network instance in the VPP table of the instance's number. Ze refuses an SRv6
-route whose VPP table does not exist.</p>
+VPP requires <code>interface backend vpp</code> and a local SRv6 locator prefix under top-level
+<code>segment-routing { srv6 { locator &lt;name&gt; { prefix &lt;ipv6-prefix&gt;; } } }</code>, plus
+an IPv6 underlay route, encapsulation source, and the relevant tables:</p>
+<pre><code class="language-ze">vpp { enabled true; }
+interface { backend vpp; }
+
+segment-routing {
+    srv6 {
+        locator local {
+            prefix 2001:db8:96::/64;
+        }
+    }
+}
+
+fib {
+    vpp {
+        srv6 {
+            locator local;
+        }
+    }
+}
+</code></pre>
+<p>When one locator is configured, <code>fib vpp srv6 locator</code> is optional and Ze
+selects that sole locator automatically. When multiple locators are configured,
+set <code>fib vpp srv6 locator &lt;name&gt;</code> explicitly. With zero locators, multiple
+locators and no selector, or an exhausted locator prefix, <code>fib-vpp</code> fails closed
+before writing durable state or calling VPP and reports the exact <code>set ...</code> fix
+under <code>doctor-fib-vpp-srv6-refused</code>. <code>fib vpp table-id</code> selects the policy and
+outer IPv6 lookup table for every route. A main route is steered in that VPP
+table, and a route of a network instance in the VPP table of the instance's
+number. Ze refuses an SRv6 route whose VPP table does not exist. Changing the
+active locator live keeps existing confirmed policies forwarding and warns under
+<code>doctor-fib-vpp-srv6-former-locator</code> until their routes refresh (migrating
+make-before-break onto the new locator) or withdraw.</p>
 <p>VPP ownership is durable in daemon state. Restore checks confirmed policy
 contents and steering references before mutation; foreign or ambiguous live
 resources fail closed rather than being adopted or deleted. Managed-VPP
@@ -458,9 +487,14 @@ prefix, the missing option, and <code>ze doctor</code>.</p>
 <h3 id="vpp">VPP</h3>
 <p>VPP works, but it is not supported in the first release.</p>
 <p>Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
-policy for each service SID, under a local binding SID (BSID) that Ze picks at
-random from <code>fd00::/8</code>. It then steers each prefix to that BSID. The BSID is
-never the service SID:</p>
+policy for each service SID, under a deterministic local binding SID (BSID)
+allocated sequentially from the active configured
+<code>segment-routing srv6 locator</code> prefix starting at host offset <code>1</code> (reserving
+host offset <code>0</code> and skipping the remote Service SID, owned policies, and live
+VPP policies). It then steers each prefix to that BSID. The BSID is never the
+service SID, and Ze never falls back to a random address when no locator is
+configured, when multiple locators are ambiguous, or when the prefix is
+exhausted (refusing under <code>doctor-fib-vpp-srv6-refused</code> instead):</p>
 <pre><code>sr_policy_add bsid=&lt;local BSID&gt; segments=[&lt;SID&gt;] encap
 sr_steering_add_del bsid=&lt;local BSID&gt; prefix=&lt;prefix&gt; traffic_type=IPv4|IPv6
 </code></pre>
@@ -667,7 +701,7 @@ propagates without negotiation. Ze does not signal SRv6 support via capabilities
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

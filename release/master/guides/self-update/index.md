@@ -63,7 +63,11 @@ Endpoints:
 The server reads and validates the signed statement and SHA-256 at startup. If
 the archive changes on disk (rebuild), re-sign it and restart the server.
 
-<!-- source: internal/plugins/update-cmd/cmd/serve.go -- runUpdateServe, the foreground server -->
+`--listen` accepts an IP address (`192.0.2.1:8080`, `[2001:db8::1]:8080`), an
+empty host (`:8080`), or `localhost:<port>`. Any other hostname is refused
+without performing a DNS lookup, because a listener binds a local address.
+
+<!-- source: internal/plugins/update-cmd/cmd/serve.go -- runUpdateServe, validateUpdateServeListenFor -->
 <!-- source: internal/plugins/update-cmd/cmd/serve_daemon.go -- updateServeOwner, the server under the daemon -->
 
 ### Under the daemon
@@ -80,7 +84,9 @@ update serve stop                                                           # an
 
 `update serve` alone answers the status of the daemon's server: whether it
 runs and, while it does, the address it listens on and whether it is paused.
-It starts nothing. Without `listen`, the server listens on `:8080`. Port 0 picks a free port, and
+It starts nothing. Without `listen`, the server listens on `:8080`. As with
+`ze update serve --listen`, `listen` accepts only an IP address, `:port`, or
+`localhost:<port>` and refuses any other hostname. Port 0 picks a free port, and
 the answer names it. A daemon runs one update server at a time: a second
 `update serve start` is refused until `update serve stop`. A signal sent to the
 daemon reaches the daemon, not its server, so `update serve pause` takes the

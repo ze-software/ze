@@ -93,6 +93,10 @@ kill -HUP $(pidof ze)               # Direct signal
 <td>Session torn down with NOTIFICATION</td>
 </tr>
 <tr>
+<td>BGP peer, policy, or interface address changed inside a <code>network instance &lt;name&gt;</code></td>
+<td>Isolated to that network instance: disturbed-address ordering, BGP peer operations, GTSM/CoPP updates, and plugin config delivery affect only that VRF, leaving the default instance and other VRFs running undisturbed. Adding or removing a named instance's <code>bgp</code> block starts or drains only that instance's BGP engine and routes</td>
+</tr>
+<tr>
 <td>A commit supplies a required field that was missing at startup</td>
 <td>Ze starts the completed peer with its inherited group and BGP settings</td>
 </tr>
@@ -252,12 +256,18 @@ with no branch of its own. Every load that hashes a leaf warns that the file sti
 holds the plaintext. Refer to
 <a href="../authentication/#passwords-in-a-config-file">Passwords in a config file</a>.</p>
 <h2 id="moving-a-management-listener">Moving a Management Listener</h2>
-<p>A reload moves the web server, the looking glass and the MCP server to a new
-address or port with no restart. Change the <code>ip</code> or <code>port</code> of a <code>server</code> entry
-under <code>environment { web }</code>, <code>environment { looking-glass }</code> or
-<code>environment { mcp }</code>, then commit or reload. The REST and gRPC listeners of
-<code>api-server</code> move the same way, and so do the SSH server's <code>server</code> entries
-under <code>environment { ssh }</code>.</p>
+<p>A reload moves the web server, the looking glass, the MCP server, the gNMI server,
+and the Prometheus exporter to a new address, port, or network instance with no
+restart. Change the <code>ip</code>, <code>port</code>, or <code>network-instance</code> of a <code>server</code> entry
+under <code>environment { web }</code>, <code>environment { looking-glass }</code>, <code>environment { mcp }</code>,
+<code>environment { gnmi }</code>, or <code>telemetry { prometheus }</code>, then commit or reload. The
+REST and gRPC listeners of <code>api-server</code> move the same way (with <code>network-instance</code>
+supported on gRPC), and so do the SSH server's <code>server</code> entries under
+<code>environment { ssh }</code>. Removing a <code>server</code> entry, setting <code>enabled false</code>, or
+removing the service block closes every listener that a fresh start with that
+configuration would not open, prints each closed listener, and keeps the server
+alive with zero listeners so a later commit or confirmed-commit rollback reopens
+it without a restart.</p>
 <pre><code class="language-ze">environment {
     web {
         enabled true;
@@ -285,12 +295,20 @@ under <code>environment { ssh }</code>.</p>
 <td>It stops accepting new connections. A connection it already accepted stays open and is served to its end</td>
 </tr>
 <tr>
+<td>Removed entry, <code>enabled false</code>, or removed block</td>
+<td>Ze closes every listener that a fresh start with that configuration, environment variables, and CLI options would not open, prints each closed listener, and keeps the server alive with no listener so a later commit or rollback can reopen it</td>
+</tr>
+<tr>
 <td>An address that is already in use</td>
 <td>The bind fails, the reload fails, and the service keeps every listener it had</td>
 </tr>
 <tr>
+<td>Another <code>network-instance</code> for a VRF-capable management listener</td>
+<td>The listener moves to that <a href="../configuration-model/#network-instance-of-a-listener">network instance</a> (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus), also when the address and the port stay the same. If the VRF device of the instance does not exist, the reload fails and the service keeps every listener it had</td>
+</tr>
+<tr>
 <td>One service fails after another moved</td>
-<td>Ze moves the services that already moved back to their old addresses, and the whole reload fails</td>
+<td>Ze moves the services that already moved back to their old addresses (with waiting-for-device fallback on named instances so a lost VRF device never blocks rollback), and the whole reload fails</td>
 </tr>
 <tr>
 <td>One service takes an address another gives up</td>
@@ -298,7 +316,7 @@ under <code>environment { ssh }</code>.</p>
 </tr>
 <tr>
 <td>The reload leaves a running MCP, REST or gRPC server without a credential to check</td>
-<td>The reload is refused on any address, loopback included</td>
+<td>The reload is refused on any address, loopback included (a closed service with zero listeners is not refused for a missing login)</td>
 </tr>
 <tr>
 <td>A web server in insecure mode</td>
@@ -339,11 +357,11 @@ warnings. A reload that fails restores the previous values.</p>
 </tr>
 <tr>
 <td>The web or MCP authentication MODE</td>
-<td>Both choose it once, when they are built. A reload that asks for a different mode fails the whole commit before anything is applied</td>
+<td>Both choose it once, when they are built. A reload that asks for a different mode fails the whole commit before anything is applied (<code>enabled</code> on a running MCP server can be toggled live)</td>
 </tr>
 <tr>
-<td>Running gNMI <code>auth-mode</code>, <code>secret</code>, <code>tls.cert</code>, <code>tls.key</code>, or config-driven <code>enabled</code> state</td>
-<td>A running gNMI server keeps its boot authentication, TLS, and enabled settings until <code>ze</code> restarts. A reload that changes any of them is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (<code>cmd/ze/hub/mgmt_auth_reload.go</code> <code>checkGNMIAuthReload</code>)</td>
+<td>Running gNMI <code>auth-mode</code>, <code>secret</code>, <code>tls.cert</code>, or <code>tls.key</code></td>
+<td>A running gNMI server keeps its boot authentication and TLS settings until <code>ze</code> restarts. A reload that changes any of them is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (<code>cmd/ze/hub/mgmt_auth_reload.go</code> <code>checkGNMIAuthReload</code>). Listen addresses, <code>network-instance</code>, and config-driven <code>enabled</code> state reload live</td>
 </tr>
 <tr>
 <td>Running looking-glass <code>auth-mode</code> or <code>secret</code></td>
@@ -477,7 +495,9 @@ commit here, and nothing on the host changes.</li>
 <p>Steps 2 to 5 hold because a session declares the local address it binds. Ze
 keeps an address on the host until the last session bound to it is stopped. Ze
 puts a new address on the host before it starts a session that binds it.</p>
-<p>Any interruption is bounded by the commit. The sessions stop, the addresses
+<p>The commit bounds the interruption, with one exception:
+<a href="../policy-routing/#a-commit-that-moves-an-interface">a policy drop that stays after a failed move</a>.
+The sessions stop, the addresses
 change, and the sessions come back.</p>
 <h3 id="which-changes-interrupt-a-session">Which Changes Interrupt a Session</h3>
 <table>
@@ -511,6 +531,10 @@ change, and the sessions come back.</p>
 <tr>
 <td>The address moves to another interface, or its prefix length changes</td>
 <td>The BGP sessions bound to it stop in step 2 and start again in step 5, in one commit</td>
+</tr>
+<tr>
+<td>The interface moves to another <a href="../network-instances/">network instance</a>, or the <code>table</code> of its instance changes</td>
+<td>Ze removes the addresses, moves the interface and adds the addresses again. The VLAN units on the same card can stop too, and a <a href="../policy-routing/#a-commit-that-moves-an-interface">policy route</a> on it drops the packets it matches meanwhile. A session or a service that works in the default instance only cannot use the interface afterwards</td>
 </tr>
 </tbody>
 </table>
@@ -626,7 +650,7 @@ is accepted, and the warning is in the log with the code <code>config-plugin-ver
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -647,7 +647,7 @@ advertised RIB, OSPF routes, system-RIB candidates and metrics. The reads share
 an independent 15-second deadline and retain query errors alongside the
 original assertion failure. The recorder keeps full query answers; the error
 report carries bounded excerpts.
-<!-- source: test/interop/scenarios/bgp-ospf-redistribute-default-frr/ze.conf -- environment log -->
+<!-- source: test/interop/scenarios/bgp-ospf-redistribute-default-frr/ze.conf -- system log -->
 <!-- source: internal/le/interoplab/bgp/check_ospf_redistribute_default_diagnostics.go -- ospfRedistributeDefaultDiagnostics -->
 
 The FRR readiness producers are
@@ -876,23 +876,33 @@ runs their real container and packet probes rather than substituting guest mocks
 <!-- source: internal/le/test/deployment/vppiface.go -- newVPPIface, containerSpec -->
 
 The compiled peer sends IPv4/unicast MP_REACH with an IPv6 next hop and an
-RFC 9252 L3 Service TLV through a real BGP session. Only Ze installs service
-policies and steering. The probe reads VPP's policy and steering dumps and CLI
-output. It requires an encapsulation policy whose single segment is the received
-SID, a distinct local BSID, and matching prefix steering in table zero. Two
-prefixes share a policy. A normal Ze restart against the still-running external
-VPP must retain the confirmed BSID identity without duplicates and resume packet
-forwarding. Withdrawal of one, replacement of one SID, last-user withdrawal,
-and reinstallation each have state and packet assertions.
-<!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- TestVPPSRv6ServiceRouteProbe, vppSRv6StateMatches -->
+RFC 9252 L3 Service TLV through a real BGP session. Both the external and
+managed phases configure `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`
+(disjoint from the `2001:db8:94::/64` link network and `2001:db8:95::/64`
+remote SID network). Only Ze installs service policies and steering. The probe
+reads VPP's live `sr_policies_dump` and `sr_steering_pol_dump` and CLI output.
+It requires an encapsulation policy whose single segment is the received SID,
+matching prefix steering in table zero, and on every installed policy and
+steering entry a local BSID inside the configured locator prefix
+(`locatorPrefix.Contains(bsid)`), never equal to the locator network address
+(`bsid != locatorPrefix.Addr()`), and distinct from the received SID
+(`bsid != sid`). Two prefixes share a policy. A normal Ze restart against the
+still-running external VPP must retain the confirmed BSID identity without
+duplicates and resume packet forwarding. Withdrawal of one, replacement of one
+SID, last-user withdrawal, and reinstallation each have state and packet
+assertions.
+<!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- TestVPPSRv6ServiceRouteProbe, vppSRv6StateMatches, vppSRv6RoutesMatch -->
 
 The same harness then switches to Ze-managed VPP. A test-only external plugin
 uses the existing `sdk.Plugin.EmitEvent` ingress to publish best-change entries
 for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
 This is a separate producer contract from the BGP/sysrib path above, not a claim
-of BGP VRF configuration. Ze runs with `fib vpp table-id 7`, so VPP must steer the
-prefix in its tables 7, 1001 and 1002, and every policy must look its outer packet
-up in table 7. Only table 7 has a route to the SIDs, and the probe checks that
+of BGP VRF configuration. Ze runs with `fib vpp table-id 7` and the same
+`2001:db8:96::/64` `segment-routing srv6 locator`, so VPP must steer the
+prefix in its tables 7, 1001 and 1002, every policy must look its outer packet
+up in table 7, and every policy and steering BSID in VPP's live dumps must
+satisfy `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and
+`bsid != sid`. Only table 7 has a route to the SIDs, and the probe checks that
 table 0 has none. Table 0 is VPP's own default, so a lookup there would lose the
 packet, and each packet that leaves proves the lookup in table 7. A route of table
 1003, which VPP does not hold, must steer nothing, and Ze must log its refusal.
@@ -961,7 +971,8 @@ reachability validation, remote decapsulation, or external-VPP reconnect support
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6Underlay -->
 <!-- source: internal/le/test/deployment/vpp_srv6_pg_integration_linux_test.go -- vppSRv6PGUnderlay, vppSRv6PGPacket, vppSRv6PGGenerated -->
 
-Synthetic oracle tests check rejection of wrong policy bindings, tables, SIDs,
+Synthetic oracle tests check rejection of wrong policy bindings, BSIDs outside
+the configured locator or at host offset 0, reused Service SIDs, tables, SIDs,
 and packet fields. They are not dataplane evidence. A real proof requires an
 executed, non-skipped `TestVPPSRv6ServiceRoute` result. For discrimination, omit
 policy creation in `(*govppSRv6Backend).acquirePolicy`, rerun the command above
@@ -972,7 +983,7 @@ and require the packet proof to pass before claiming closure.
 
 ## Real VPP label pop, ECMP, stale-sweep and route-table proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`, `fib-vrf-table`)
 
-`./le test deployment vpp` runs twelve scenarios in order against one VPP
+`./le test deployment vpp` runs thirteen scenarios in order against one VPP
 container, or a chosen subset in declaration order when repeatable
 `scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
 `vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
@@ -1070,77 +1081,228 @@ rerunning `./le test deployment vpp` is enough to show it.
 <!-- source: internal/le/test/deployment/vppevidence.go -- VPP, selectedScenarioRuns -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- vppMPLSLabelPopConfig, vppStaticFIBConfig -->
 
-## Real VPP cleartext proof (part of `ipsec`)
+## Real VPP NAT44-ED proof (`firewall-nat44`)
 
-The `ipsec` scenario of `./le test deployment vpp` ends with a proof of what
-VPP does with an unprotected packet on an interface whose SPD holds inbound
-entries. RFC 4301 Section 5.2 step 3b: "If there is a match and the packet is
-to be discarded or bypassed, do so." A cleartext packet whose selectors match
-a PROTECT entry arrived without the protection it was owed, so it is
-discarded too. This is AC-8 of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
+`firewall-nat44` is the thirteenth scenario of `./le test deployment vpp`
+(run alone with `./le test deployment vpp scenario firewall-nat44`). It places
+two VPP TAP interfaces in separate Linux network namespaces (`nat-in` and
+`nat-out`) and pairs the outside interface with an LCP host device. Linux
+sockets on inside, outside, and router hosts then send and receive real TCP,
+UDP, and ICMP traffic through VPP v26.06 (`TestVPPNAT44SocketProbe`). Every
+traffic check runs first without the NAT term as a control so passing proves
+address translation rather than reachability alone.
 
-Upstream VPP does not do it. In `ipsec4-input-feature`
-(`src/vnet/ipsec/ipsec_input.c`, identical in FDio/vpp v26.06 and master) the
-IPv4 loop looks a packet up in the SPD only when it is ESP, AH, or UDP to port
-500 or 4500. Every other packet takes `counters.unprocessed += 1` and keeps the
-feature arc's next node, so it is forwarded. The IPv6 loop does the same. So
-the run boots VPP v26.06 with Ze's patch
-(`third_party/vpp-patches-v26.06/README.md`): the policy-mode decrypt nodes
-mark the packet they decrypted, and the input nodes judge an unmarked
-unprotected packet against the SPD, dropping on PROTECT or DISCARD and passing
-on BYPASS. The image is built by `./le build vpp deployment` and loaded from
-the persistent image cache; the run never builds it, and on a cold cache it
-refuses and names that command. A run with `ZE_VPP_DOCKER_IMAGE` set to an
-upstream image fails the proof at `probe-cleartext-protect`.
+Fourteen checks cover translation, interface events, failure rollback, and
+restart lifecycle:
 
-The harness creates `pg1` with `100.64.45.1/24`. `TestVPPRealCleartextProbe`
-(`internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`)
-installs through the VPP backend one inbound tunnel-mode AES-256-GCM SA
-(SPI `0x45450001`, from `100.64.46.1`) and three inbound entries toward
-`100.64.45.0/24`: PROTECT from `100.64.46.0/24`, DISCARD from
-`100.64.47.0/24` and BYPASS from `100.64.48.0/24`. The harness then sends one
-frame per check through the packet generator and reads `show errors` and
-`show trace`:
+- **Translation and router reachability:** `masquerade-reply` (TCP, UDP, and
+  ICMP echo translated to the outside interface address), `router-reachable`
+  (outside ping, TCP, and UDP to the router and router-initiated TCP with
+  default TTL and TTL 2, plus control showing TTL 1 reaches the router only
+  without NAT), `dnat-reply` (outside TCP to public address and port forwarded
+  to the inside server), `recommit-keeps-session` (open translated session
+  survives an unrelated ACL commit), `snat-reply` (inside and router-initiated
+  TCP translated to the `snat` pool), and `range-shrunk` (shrinking an `snat`
+  pool updates VPP's address list cleanly).
+- **Interface events and offline address move:** `late-interface` (outside GRE
+  tunnel created after the firewall commit triggers reapply),
+  `interface-remade` (changing GRE tunnel endpoints with no firewall edit
+  reapplies NAT to the recreated tunnel), and `address-follow`
+  (changing the outside interface IPv4 address both by live commit and offline
+  while Ze is stopped with `flush-on-shutdown false`, exercising the `-6`
+  interface-binding delete re-dump path).
+- **Lifecycle, rollback, and removal:** `failed-apply` (a foreign VPP pool
+  address refuses the commit before any write and keeps the active connection
+  and prior pool), `snat-masquerade-swap` (swapping between `snat` holding the
+  interface address and `masquerade` preserves an open `dnat` session),
+  `ze-restart` (orderly SIGTERM with default `flush-on-shutdown` removes Ze
+  NAT, while `flush-on-shutdown false` and SIGKILL keep connections alive
+  across restart with single listings), `vpp-restart` (restarting VPP restores
+  NAT with no commit), and `removed` (deleting the last NAT chain leaves zero
+  Ze NAT objects and passes traffic untranslated).
+<!-- source: internal/le/test/deployment/vppevidencenat44.go -- runFirewallNAT44, vppNAT44Config -->
+<!-- source: internal/le/test/deployment/vppevidencenat44_events.go -- runNAT44EventChecks, checkNAT44LateInterface, checkNAT44InterfaceRemade, checkNAT44AddressFollow -->
+<!-- source: internal/le/test/deployment/vppevidencenat44_lifecycle.go -- runNAT44LifecycleChecks, checkNAT44FailedApply, checkNAT44Swap, checkNAT44ZeRestart, checkNAT44VPPRestart -->
+<!-- source: internal/le/test/deployment/vppevidencenat44_probe_integration_linux_test.go -- TestVPPNAT44SocketProbe -->
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioFirewallNAT44 -->
 
-| Check | Frame | Owed fate | Owed `ipsec4-input-feature` count |
-|-------|-------|-----------|-----------------------------------|
-| `probe-install` | none: `show ipsec all` holds the SPD bound to `pg1` with all three entries | | |
-| `probe-cleartext-protect` | ICMP echo from `100.64.46.10` | dropped | `IPSec cleartext matched protect` 1 |
-| `probe-cleartext-discard` | ICMP echo from `100.64.47.10` | dropped | `IPSec policy discard` 1 |
-| `probe-cleartext-bypass` | ICMP echo from `100.64.48.10` | forwarded | `IPSec policy bypass` 1 |
-| `probe-esp-discard` | ESP with an unknown SPI from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1 |
+## Real VPP IPsec, cleartext, and AC-10 inbound proof (`ipsec`)
+
+The `ipsec` scenario of `./le test deployment vpp` runs two live GoVPP probes
+against the running VPP container, both passing only the logical WAN interface
+name via `ZE_VPP_IPSEC_INTERFACE` (never a hand-set `sw_if_index`) and
+programming every policy with `IfIndex: 0` (IKE-shaped). Each probe starts an
+external `vpp.VPPManager`, loads the real `"vpp"` `iface` backend
+(`internal/plugins/iface/vpp`), constructs the shipped `vppBackend` via
+`newVPPBackend`, resolves the named interface through live
+`iface.ResolveVPPIndex` in `SetPolicyInterface`, and verifies the binding via
+VPP's `IpsecSpdInterfaceDump` as well as `vppctl show ipsec all`.
+
+### Named WAN SPD bind, operator entries, rebind, and make-before-break rekey
+
+`runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) assigns
+`192.0.2.1/24` to the container loopback (`loop0`), creates a temporary second
+loopback (`loop1`, `100.64.44.1/24`), and runs `TestVPPRealDataplaneInstalls`
+(`internal/component/ike/dataplane/vpp_real_integration_test.go`). The first
+half proves against live VPP binary API dumps and then tears down cleanly via
+`Close()`:
+
+- **AC-1 & AC-4:** `SetPolicyInterface` resolves the named WAN interface to its
+  live `sw_if_index`, verified by `IpsecSpdInterfaceDump` and cross-checked
+  against `show interface`.
+- **AC-6:** Before any PROTECT entry exists, `IpsecSpdDump` already contains
+  all four IKE UDP 500/4500 BYPASS entries for `192.0.2.1`, and operator
+  outbound `BYPASS` and inbound `DISCARD` entries installed with `IfIndex: 0`
+  land in that same bound WAN SPD.
+- **AC-7:** `SetPolicyInterface` rebinds Ze's SPD from `loop0` to `loop1` and
+  back; `IpsecSpdInterfaceDump` confirms the previous interface is unbound each
+  time.
+- **AC-5:** Make-before-break Child SA rekey installs Child SA #1 (`inSA1`,
+  `outSA1`) + PROTECT policies (`IfIndex: 0`), installs Child SA #2 (`inSA2`,
+  `outSA2`) + PROTECT policies (`IfIndex: 0`) confirming outbound PROTECT
+  upserted to `outSA2` while both inbound PROTECT entries coexist
+  (`RFC7296-2.8.1-1`), and retires SA #1 via `RemoveSA` alone (without
+  `RemovePolicyParams`), confirming VPP's SPD holds one PROTECT per direction
+  naming SA #2 and VPP's SA dump no longer holds SA #1.
+- **Close teardown:** `Close()` leaves zero Ze SAs, zero Ze SPD entries, no
+  SPD, and an unbound WAN interface.
+
+The second half leaves persistent AEAD SAs and outbound PROTECT/BYPASS policies
+installed on `loop0` (`IfIndex: 0`) for `vppctl` verification of AEAD salt, ECN
+copy flags, and outbound IKE BYPASS priority ordering.
+<!-- source: internal/le/test/deployment/vppevidencerun.go -- runIPsec, prepareIPsecInterfaces, parseIPsecProbe, parseIPsecProbeExtended, outboundSPDFault -->
+<!-- source: internal/component/ike/dataplane/vpp_real_integration_test.go -- TestVPPRealDataplaneInstalls, realVPPCloseRemovesWhatItInstalled, setupRealVPPContext -->
+
+### Cleartext and AC-10 inbound L4 / UDP 4500 proof
+
+The `ipsec` scenario then runs the inbound packet proof on `pg1`
+(`100.64.45.1/24`), holding VPP to RFC 4301 Section 5.2 (AC-8), RFC 3948
+Sections 2.1–2.3, and RFC 7296 Section 2.23 (AC-10). RFC 4301 Section 5.2 step
+3b: "If there is a match and the packet is to be discarded or bypassed, do so."
+A cleartext packet whose selectors match a PROTECT entry arrived without the
+protection it was owed, so it is discarded too. SA-less ESP and AH addressed to
+the local tunnel end must never match Ze's UDP 500/4500 IKE BYPASS entries,
+while UDP 500 IKE, RFC 3948 UDP 4500 NAT-T keepalives (len 9, payload `0xff`),
+and UDP 4500 IKE (zero 4-octet non-ESP marker) pass, SA-less ESP-in-UDP drops,
+and transit ESP matches operator BYPASS/DISCARD in priority order with DISCARD
+winning equal-priority ties.
+
+Upstream VPP fails both AC-8 and AC-10. In `ipsec4-input-feature`
+(`src/vnet/ipsec/ipsec_input.c`, FDio/vpp v26.06), upstream inspects only ESP,
+AH, and UDP ports 500/4500 (forwarding all other cleartext unjudged), matches
+inbound BYPASS/DISCARD by address ranges alone ignoring protocol and L4 ports,
+and evaluates BYPASS ahead of DISCARD regardless of priority. The deployment
+image boots VPP v26.06 with Ze's patches `0106` and `0109`
+(`third_party/vpp-patches-v26.06/README.md`), built by `./le build vpp
+deployment` and loaded from the persistent image cache; on a cold cache the run
+refuses and names that command. A run with `ZE_VPP_DOCKER_IMAGE` set to
+upstream `ligato/vpp-base:26.06-release` fails at `probe-cleartext-protect`
+(AC-8) and on the SA-less ESP / AH / UDP 4500 / priority-tie checks (AC-10).
+
+`runCleartextProbe` creates `pg1` with `100.64.45.1/24` and passes
+`ZE_VPP_IPSEC_INTERFACE=pg1` to `TestVPPRealCleartextProbe`
+(`internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`),
+which resolves `pg1` via `SetPolicyInterface` (`iface.ResolveVPPIndex`),
+verifies `IpsecSpdInterfaceDump`, and installs with `IfIndex: 0`: two inbound
+tunnel-mode AES-256-GCM SAs with `AcceptBothESPForms: true`—SA #1
+(`UDPEncap: false`, SPI `0x45450001`, from `100.64.46.1`, PROTECT
+`100.64.46.0/24`) and SA #2 (`UDPEncap: true`, UDP ports 4500/4500, SPI
+`0x45450002`, from `100.64.52.1`, PROTECT `100.64.52.0/24`)—two inbound entries
+toward `100.64.45.0/24` (DISCARD `100.64.47.0/24`, BYPASS `100.64.48.0/24`),
+and two overlapping equal-priority inbound transit entries toward
+`100.64.50.0/24` (BYPASS `100.64.49.0/24`, DISCARD `100.64.49.128/25`). The
+harness resolves both SA runtime indices from `show ipsec sa`, asserts zero
+initial counters before injecting traffic, injects one frame per check through
+VPP's packet generator, and verifies `show errors`, `show trace`, and per-SA
+`show ipsec sa <index>` counters:
+
+| Check | Frame | Owed fate | Owed `ipsec4-input-feature` count and SA counters |
+|-------|-------|-----------|---------------------------------------------------|
+| `probe-install` | none: `show ipsec all` holds SPD bound to named `pg1` with resolved `sw_if_index` and both SAs at zero initial counters | | |
+| `probe-cleartext-protect` | ICMP echo from `100.64.46.10` to `100.64.45.1` | dropped | `IPSec cleartext matched protect` 1 |
+| `probe-cleartext-discard` | ICMP echo from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1 |
+| `probe-cleartext-bypass` | ICMP echo from `100.64.48.10` to `100.64.45.1` | forwarded | `IPSec policy bypass` 1 |
+| `probe-esp-discard` | SA-less ESP from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1, `bypass` 0 |
 | `probe-esp-discard-reversed` | the same ESP with source and destination exchanged | dropped | `IPSec policy discard` 0, `not matched` 1 |
-| `probe-esp-decrypted` | ESP from `100.64.46.1` the SA decrypts, carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1 |
+| `probe-esp-decrypted` | Bare ESP (seq 1) from `100.64.46.1` decrypted by SA #1 (`UDPEncap: false`), carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #1 `packets` 0->1, `inbound seq` 0->1, SA #2 unchanged |
+| `probe-esp-udp4500-decrypted` | UDP 4500 ESP (non-zero UDP checksum, NAT source port `54321`, seq 2) from `100.64.46.1` decrypted by SA #1 (`UDPEncap: false`), carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #1 `packets` 1->2, `inbound seq` 1->2, SA #2 unchanged |
+| `probe-esp-udp4500-zero-csum` | UDP 4500 ESP (zero UDP checksum, source port `4500`, seq 3) from `100.64.46.1` decrypted by SA #1 (`UDPEncap: false`), carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #1 `packets` 2->3, `inbound seq` 2->3, SA #2 unchanged |
+| `probe-esp-cross-form-replay` | UDP 4500 ESP (NAT source port `54321`, seq 1 replaying bare ESP seq 1) from `100.64.46.1` on SA #1 (`UDPEncap: false`) | dropped | `IPSec policy match` 1, `IPSec decrypted packet` 0; SA #1 `replayed` 0->1, `packets` 3, `inbound seq` 3, SA #2 unchanged |
+| `probe-esp-udpencap-udp4500` | UDP 4500 ESP (non-zero UDP checksum, seq 1) from `100.64.52.1` decrypted by SA #2 (`UDPEncap: true`), carrying an echo from `100.64.52.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #2 `packets` 0->1, `inbound seq` 0->1, SA #1 unchanged |
+| `probe-esp-udpencap-bare` | Bare ESP (seq 2) from `100.64.52.1` decrypted by SA #2 (`UDPEncap: true`), carrying an echo from `100.64.52.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1; SA #2 `packets` 1->2, `inbound seq` 1->2, SA #1 unchanged |
+| `probe-esp-unmatched` | SA-less ESP from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
+| `probe-ah-unmatched` | SA-less AH from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0 |
+| `probe-ike-udp500` | UDP 500 IKE from `100.64.51.10` to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-ike-udp4500-keepalive` | RFC 3948 UDP 4500 keepalive (len 9, `0xff`) to `100.64.45.1` (with SA #2 `UDPEncap: true` installed) | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-ike-udp4500-nonesp` | RFC 7296 UDP 4500 IKE (zero 4-octet non-ESP marker) to `100.64.45.1` (with SA #2 `UDPEncap: true` installed) | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
+| `probe-transit-esp-bypass` | Transit SA-less ESP from `100.64.49.10` to `100.64.50.10` | forwarded | `IPSec policy bypass` 1, `discard` 0 |
+| `probe-transit-esp-discard-tie` | Transit SA-less ESP from `100.64.49.130` to `100.64.50.10` (equal-priority BYPASS + DISCARD) | dropped | `IPSec policy discard` 1, `bypass` 0 |
+| `probe-readback` | none: `TestVPPRealReadbackProbe` runs `ListSAs` and `ListPolicies` against live VPP and `/run/vpp/stats.sock` | verified | `ListSAs(1)` returns `ErrNotSupported`. `ListSAs(0)` matches `vppctl` counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. `ListPolicies` returns Ze's WAN SPD and foreign SPD `999` (IPv4/IPv6 ranges, port range, PROTECT) |
 
 A frame check fails when the generator sent no frame, when
 `ipsec4-input-feature` did not count the frame's `IPSec pkts received` (one,
-two for the decrypted frame, whose inner datagram re-enters the node), when the
-trace shows neither `ip4-lookup` nor `error-drop` after `ip4-input`, when VPP
-gave the frame another fate, or when a count that names the deciding rule
-differs. A fate alone settles nothing: an unprotected packet the patch did not
-judge is forwarded too, and a drop of the decrypted frame for a bad key reads
-as a drop. The detail says what VPP did, every count, and what the RFC
-requires. The two ESP discard checks show which address pair VPP compares
-against an inbound entry. VPP's inbound lookup compares the packet's
-destination with the local range, so the backend writes an inbound policy's
-`SPParams.Dst` into the local range and its `Src` into the remote range
-(`vppSPDSelector`). The decrypted frame is built with the SA's key
-(`decryptedProbePacket`, RFC 4106 nonce and AAD, RFC 4303 trailer). The proof
-carries no RFC tag yet: a tag needs `./le rfc record`.
-
-The run of 2026-11-20 on upstream VPP v26.06 (commit `aba3cec65b`) measured all five
-frames. The three cleartext frames were forwarded, each counted `IPSec policy
-match` 0, `bypass` 0, `discard` 0 and `not matched` 1: VPP's inbound SPD does
-not judge cleartext. The backend then still wrote `SPParams.Src` into the local
-range for both directions, and the ESP checks showed it: `probe-esp-discard`
-was dropped with `discard` 0 and `not matched` 1, and
-`probe-esp-discard-reversed` with `discard` 1. With the inbound mapping fixed,
-the expected run shows `probe-esp-discard` with `discard` 1 and the reversed
-frame with `discard` 0. That run predates the proof's verdicts and the
-decrypted frame; the patched image has not been run yet.
-<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, judgeCleartextFrame, decryptedProbePacket, traceFate, vppErrorCount -->
+two for a decrypted frame whose inner datagram re-enters the node, and one for
+`probe-esp-cross-form-replay` because `esp4-decrypt` drops it before inner
+re-injection), when the trace shows neither `ip4-lookup` nor `error-drop` after
+`ip4-input`, when VPP gave the frame another fate, when a count that names the
+deciding rule differs, or when per-SA `show ipsec sa <index>` counters
+(`parseVPPSACounters`, `judgeTwoSACounters`) do not match the expected
+`tx/rx:[packets:N]`, `inbound seq S`, and `"SA replayed packet":[packets:R]`
+deltas on the targeted SA and zero delta on the non-targeted SA (and zero delta
+on both SAs for `probe-esp-unmatched` and `probe-esp-udp4500-unmatched`). VPP's
+inbound lookup compares the packet's destination with the local range, so the
+backend writes an inbound policy's `SPParams.Dst` into the local range and its
+`Src` into the remote range (`vppSPDSelector`). Decrypted bare ESP and UDP-4500
+ESP frames are built with the SA's key (`decryptedProbePacket`, RFC 4106 nonce
+and AAD, RFC 4303 trailer, optional RFC 3948 UDP 4500 header with computed or
+zero IPv4 UDP checksum).
+<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, runReadbackProbe, parseReadbackProbe, judgeCleartextFrame, cleartextProbePacket, decryptedProbePacket, traceFate, vppErrorCount, vppDualFormProbeFrames, vppAC10ProbeFrames, findVPPSAIndexBySPI, parseVPPSACounters, judgeTwoSACounters -->
+<!-- source: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go -- TestVPPRealCleartextProbe -->
+<!-- source: internal/component/ike/dataplane/vpp_real_readback_integration_test.go -- TestVPPRealReadbackProbe -->
+<!-- source: internal/test/vppcleartext/vppcleartext.go -- SPI, UDPEncapSPI -->
 <!-- source: internal/le/test/deployment/vppiface.go -- readyImage -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDSelector -->
+
+### End-to-end VPP IPsec tunnel proof (`ipsec-vpp-tunnel`)
+
+`runIPsecVPPTunnel` (`internal/le/test/deployment/vppevidenceipsec_tunnel.go`,
+`VPPScenarioIPsecVPPTunnel = "ipsec-vpp-tunnel"`) is an opt-in scenario in
+`VPP.optInScenarioRuns()`. Select it with `./le test deployment vpp scenario
+ipsec-vpp-tunnel`. Keeping it opt-in leaves the 16 default `VPP.scenarioRuns()`
+pure-VPP on `KernelCapabilitiesNone()`, so stock Linux runs them with no host
+kernel probe. When `ipsec-vpp-tunnel` is selected,
+`evidenceKernelCapabilities(steps)` checks
+`interoplab.KernelCapabilitiesRequired("ipsec", "ipsec-esp-*",
+"ipsec-transform-*")` at pre-flight. `needsNetns(steps)` adds `CAP_SYS_ADMIN`
+(never `--privileged`) to the single patched VPP v26.06 container
+(`ze-vpp-deployment`, patches `0106`, `0109`, and `0110`).
+
+The scenario runs two unmodified `ze` daemons in that one container with zero
+`ze.test.ike.*` overrides:
+
+- **Ze #1 (VPP gateway initiator, root netns):** runs `interface backend vpp`
+  and `vpn ipsec backend vpp` with `interface tap52`. It connects to GoVPP at
+  `/run/vpp/api.sock` and `/run/vpp/stats.sock`. LCP mirror `ipsec-rtr0`
+  (`192.0.2.1/24`) backs WAN `tap52`, LAN `tap51` (`10.151.1.1/24`) faces netns
+  `ipsec-lan` (`10.151.1.2/24`), and ephemeral SSH serves CLI readback.
+- **Ze #2 (Linux kernel XFRM responder, netns `ipsec-peer`):** runs `interface
+  backend kernel` and `vpn ipsec backend kernel` on `ipsec-wan0` (`192.0.2.2/24`)
+  and dummy `ipsec-dst0` (`10.151.2.2/24`). It requires Ze's `XFRMA_ZE_CAPS`
+  runtime kernel.
+
+| Check | What it proves |
+|-------|----------------|
+| `ikev2-vpp-sa-install` | Real IKEv2 PSK + COOKIE negotiation establishes `branch-1` with non-zero SPIs. `show ipsec sa` resolves both SPIs via `findVPPSAIndexBySPI`. `show ipsec all` holds `tap52` SPD PROTECT, IKE UDP 500/4500 BYPASS, and outbound ESP `tunnel-encap-bypass` policies. |
+| `zero-kernel-xfrm` | Ze #1's default netns holds zero Linux XFRM states and zero Linux XFRM SPD policies. `defaultNetnsXFRMFault` permits only wildcard per-socket `socket in`/`socket out` entries from `BypassIKESocket`. |
+| `vpp-esp-traffic` | `ping -c 5` from `10.151.1.2` to `10.151.2.2` gets 5/5 replies. VPP outbound SA (`readVPPOutboundSACounters`), VPP inbound SA (`readVPPSACounters`), and both `ipsec-peer` XFRM states match both SPIs with `packets >= 5` and `bytes > 0`. |
+| `cli-dataplane-readback` | `show vpn ipsec \| json` reports `counters-known: true` with `packets-in/out >= 5`. `dataplane sa` reports both VPP SAs with `if-id: 0`, null hard limits, `packets >= 5`, and `bytes > 0`. `dataplane policy` reports `spd: "tap52"`, `if-index`, `child-sa`, `ike-bypass`, and outbound `tunnel-encap-bypass`. `dataplane drift` is empty. |
+| `teardown-clean` | Stopping Ze #1 removes every VPP SA and every SPD binding and entry on `tap52` (`vppIPsecCleanFault`). |
+
+<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
+<!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
+<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- findVPPSAIndexBySPI, parseVPPSACounters, parseVPPOutboundSACounters -->
 
 ## Live Interop Tests (`test/interop/`)
 
@@ -1668,7 +1830,11 @@ namespace-wide `net/ipv4/conf/all/rp_filter` and
 `net/ipv4/icmp_errors_use_inbound_ifaddr` (`applyDataplaneSysctls`,
 `internal/plugins/vrrp/dataplane_linux.go`), and
 `TestVRRPWritesOnlyLabGrantedSysctls` records every write it makes and checks
-the profile grants each. In the IPsec lab the NAT box, strongSwan and ze hold
+the profile grants each. The ze of a scenario whose `ze.conf` has a
+network instance takes the same grant
+(`zeWritesNetSysctls`, `internal/le/interoplab/bgp/prepare.go`): Ze holds
+`raw_l3mdev_accept`, `tcp_l3mdev_accept` and `udp_l3mdev_accept` at 0 and refuses
+to start when it cannot. In the IPsec lab the NAT box, strongSwan and ze hold
 `NET_ADMIN`, and ze also holds `BPF`, because `vpn ipsec application-override
 deny` (the default) loads and attaches its setsockopt guard and fails the apply
 without it (`capabilityBPF`, `internal/le/interoplab/ipsec/ipsec.go`). In every
@@ -1746,33 +1912,56 @@ L2TP and PPPoE suites, so they reach the same check. A suite with no kernel
 module of its own, such as the FreeRADIUS admin-login suite, is checked too:
 the owner's rule is about the host, not about the scenario.
 
-The `vpp-iface` VLAN QoS scenario keeps one Ze daemon running through three
-SIGHUP reloads, on a VLAN created with no map. A successful empty-map preflight
-establishes a fresh pool. VPP's own `show qos egress map` output must contain
-exactly one map, whose external ID is the VLAN index and whose mark refers to
-the first pool entry. The first reload adds priorities 3 and 5 mapped to
-themselves, and the second leaves only priority 3: after each, the output must
-contain the full VLAN row and `show qos record` must name the VLAN. The third
-reload removes the map from config, and VPP must then report no record, map or
-mark on the same existing VLAN interface. The scenario reads VPP's state and
-captures no frame. A failed CLI query, a changed interface index or an exited
-daemon cannot satisfy the proof. The signal targets the exact daemon command in
-the proof's private container, as the other VPP deployment scenarios do.
-<!-- source: internal/le/test/deployment/vppifaceqos.go -- proveVLANQoSReload, awaitVLANQoS, qosVLANRow -->
+The `vpp-iface` VLAN QoS scenario (`vlan-qos-reload`) runs in its own VPP and
+two peer containers connected by moved veth pairs (`NET_ADMIN` only, attached to
+VPP via `af_packet_plugin.so`) with a cross-compiled Linux AF_PACKET raw-socket
+probe (`TestVPPIfaceWireProbe`). It first verifies a directly created control
+VLAN pair (`v101`/`v201` with `ingress-qos-map 5 -> 5` and `egress-qos-map 5 ->
+3`) rewrites an injected IPv4 802.1Q frame (`VID=101, PCP=5`) to raw captured
+wire bytes `VID=201, PCP=3` (`decodeVLAN8021Q`, decoding TPID `0x8100` and
+`PCP = TCI >> 13` directly rather than parsing `tcpdump` text). It then reloads
+to create `in.100` and `out.200` without QoS maps (clearing the control maps so
+VPP's egress map pool starts empty), confirms baseline wire forwarding leaves
+`PCP=0`, reloads to attach `ingress-qos-map 5 -> 5` on `in.100` and
+`egress-qos-map 5 -> 3` on `out.200` on unchanged sub-interface indexes, and
+asserts both VPP's record/mark/egress-map state and raw wire capture
+(`VID=200, PCP=3` matching the control pair). A final reload removes both maps
+and proves VPP reports no record, mark or egress map on `in.100`/`out.200` and
+an injected `VID=100, PCP=5` frame leaves with `VID=200, PCP=0`.
+<!-- source: internal/le/test/deployment/vppifaceqos.go -- standaloneLab.proveVLANQoSReload, buildVLANQoSFrame, decodeVLAN8021Q, qosVLANRow -->
+<!-- source: internal/le/test/deployment/vppifacestandalone.go -- standaloneLab.plan, standaloneLab.captureAndSendWireFrame -->
 
-The `vpp-iface` deletion scenario (`interface-delete`) also keeps one Ze daemon
-running through three reloads. It starts with a dummy that accepts labeled
-frames, checks source addresses and carries a VLAN. The first reload removes the
-VLAN, and the dummy must keep its interface index. The second removes the dummy,
-and its TAP and LCP pair must go with it. The third adds a new dummy, which must
-take the index the deleted one released, accept labeled frames and check source
-addresses. After every step, a dummy the reloads do not name must still accept
-labeled frames on its interface and on its TAP. The scenario reads the features
-VPP runs on each interface (`show interface features`), because the enable count
-`show mpls interface` prints is the value that outlives a deleted interface. If
-VPP hands the new dummy another index, the run fails and says that it proved
-nothing.
-<!-- source: internal/le/test/deployment/vppifacedelete.go -- proveInterfaceDelete, keptUnchanged, indexReused -->
+The `vpp-iface` deletion scenario (`interface-delete`) keeps one Ze daemon
+running in the shared VPP container through three reloads. It starts with dummy
+`gone0` carrying `10.97.1.1/24`, strict IPv4 uRPF, MPLS input, and two VLANs
+(`v200` and `v201`, each with its own LCP pair). The first reload removes `v200`
+alone: `gone0` must keep its exact VPP index and `10.97.1.1/24` (verified via
+`show interface addr`), sibling `v201` must keep its exact VPP index and LCP
+pair, and `v200` plus its LCP pair must be absent. The second reload removes
+`gone0` while `v201` is still configured (`pruneOrder`), and `gone0`, `v201`,
+and both their LCP pairs and TAPs must be absent from `show interface` and
+`show lcp`. The third reload adds `added0`, which must take the index `gone0`
+released, accept labeled frames, and check source addresses. After every step,
+`kept0` (untouched by the reloads) must still accept labeled frames on its
+interface and on its TAP. The scenario reads `show interface features` (because
+`show mpls interface`'s enable count outlives a deleted interface), and fails
+explicitly if VPP hands `added0` any other index.
+<!-- source: internal/le/test/deployment/vppifacedelete.go -- vppIface.proveInterfaceDelete, deleteProof.keptUnchanged, deleteProof.indexReused, vppInterfaceAddrs -->
+
+The `vpp-iface` MPLS TAP-reuse scenario (`mpls-tap-reuse`) runs in its own VPP
+and two peer containers connected by moved veth pairs (`NET_ADMIN` only,
+`af_packet_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`). It
+starts with `keep0` (AF_PACKET + LCP TAP + `mpls { enabled true }`) and `gone0`
+(dummy + LCP TAP + `mpls { enabled true }`), recording `gone0.tap`'s
+`sw_if_index` (`oldGoneTapIndex`). It injects raw `0x8847` frames from Linux
+through `keep0`'s LCP TAP and captures them on `keep0`'s peer veth before and
+after two commits that modify and delete `gone0` while leaving `keep0` untouched
+(proving `ReplaceMPLSInput` leaves LCP host TAPs alone). After `gone0` is
+deleted, it creates `host-veth-new` accounting for VPP's LIFO free-index pool,
+strictly asserts `new.sw_if_index == oldGoneTapIndex` (`verifyReusedTAPIndex`),
+enables MPLS on `new0` via Ze, injects a raw `0x8847` frame on `new0`'s peer
+veth, and captures the label-swapped `0x8847` frame on `keep0`'s peer veth.
+<!-- source: internal/le/test/deployment/vppifacempls.go -- standaloneLab.proveMPLSTAPReuse, buildMPLSFrame, decodeMPLSFrame, verifyReusedTAPIndex -->
 
 The `ze-restart` scenario stops Ze while VPP keeps running. The first Ze makes a
 dummy, a VLAN on it, a GRE, two IPIP and two VXLAN tunnels, and a WireGuard
@@ -1803,12 +1992,20 @@ moves the Linux end of the TAP into the container at the other end. That needs
 | `bgp-named-netns` | A port gets its Linux side in a named namespace on the first commit after that namespace exists, and learns nothing from router advertisements there |
 | `bgp-over-tunnel` | BGP over GRE, IPIP, VXLAN and WireGuard, with a TTL of 1. VPP forwards to the WireGuard peer by the routes Ze keeps, for each form of `allowed-ips`, through commits and a restart of Ze, and with `lcp { enabled false; }` |
 | `bgp-far-neighbor` | Ze reports a neighbor that VPP has a route to and Linux has not, and the session comes up with `fib vpp` and `fib kernel` both set |
-| `bgp-srv6-change` | No packet is lost while Ze changes a prefix from IP to SRv6 and back, and SRv6 is used after a Ze that was killed left the IP route in VPP. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
+| `bgp-srv6-change` | Ze configures `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live `show sr policies` and `show sr steering-policies` output so every policy and steering BSID satisfies `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and `bsid != sid`. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
+| `vpp-slaac-tap` | With `accept_ra=2`, `autoconf=1`, and `disable_ipv6=0` verified before and after on both parent `port0` and VLAN `port0.100`, FRR transmits IPv6 Router Advertisements and VPP counts them on both `tap2` and `tap2.100` while Linux `Icmp6InRouterAdvertisements` stays 0 and neither LCP tap learns a SLAAC address. In Phase B inside the same `l.ze` container, direct kernel control devices `ctl1` and `ctl1.100` learn global SLAAC addresses from the same FRR sender |
 <!-- source: internal/le/test/deployment/vppifacebgp.go -- bgpScenarios -->
 <!-- source: internal/le/test/deployment/vppifacebgpnetns.go -- proveSettingRefused, proveNamedNetns -->
 <!-- source: internal/le/test/deployment/vppifacebgptunnel.go -- proveOverTunnel, proveFarNeighbor -->
-<!-- source: internal/le/test/deployment/vppifacebgpsrv6.go -- proveSRv6Change, measureTable -->
+<!-- source: internal/le/test/deployment/vppifacebgpsrv6.go -- proveSRv6Change, checkVPPSRv6CLIState, measureTable -->
+<!-- source: internal/le/test/deployment/vpp_srv6_cli_test.go -- TestCheckVPPSRv6CLIState -->
 <!-- source: internal/le/test/deployment/vppifacebgpproofs.go -- proveRouteWins, proveSession, provePortWithoutPair, provePairLate, proveBondMove, proveVPPElsewhere -->
+<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->
+
+The `vpp-slaac-tap` scenario runs in the same lab to verify IPv6 Router
+Advertisement delivery on parent and VLAN LCP taps beside a same-container
+kernel control.
+<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->
 
 The run stops at the first scenario that fails. To run only some, name them,
 separated by commas. The names of the shared table work too, and an unknown name
@@ -1829,8 +2026,9 @@ and VXLAN in the kernel of the Docker host, and `bgp-srv6-change` needs
 <!-- source: internal/le/test/deployment/vppifacebgplab.go -- router -->
 
 The `l2tp` and `vpp` deployment proofs run no suite. Nor does `vpp-iface`,
-except for its eleven BGP scenarios, which run one suite each after its daemon is
-built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
+except for its two standalone veth/AF_PACKET scenarios (`vlan-qos-reload` and
+`mpls-tap-reuse`) and its eleven BGP scenarios, which run one suite each after
+its daemon is built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
 prepares its daemon through the step `vpp-iface` uses. Each cross-compiles its own daemon to `tmp/evidence/bin/ze-linux-<arch>`, and
 `buildCheckedDaemon` runs the same check with that binary right after the build,
 before the proof inspects or pulls its peer image and before its first
@@ -3687,6 +3885,15 @@ run first, naming `ipsec-mobike (CONFIG_XFRM_MIGRATE)`.
 
 <!-- source: internal/le/interoplab/ipsec/mobike.go -- checkMOBIKEInitiator, checkMOBIKEResponder -->
 
+### `local-address auto` with `interface`
+
+| Scenario | Proves |
+|----------|--------|
+| `local-address-auto-uses-interface` | AC-4: Ze sets both `vpn ipsec interface eth0` and `local-address auto` with `mobike = no` and `encap = no` on strongSwan. After establishing from `172.28.0.2[4500]` (Ze offers MOBIKE in `IKE_AUTH`, floating to UDP 4500 even when strongSwan disables MOBIKE), the checker adds secondary `172.28.0.8/24` on `eth0`, replaces the route to `172.28.0.3/32` with `src 172.28.0.8`, confirms `ip route get 172.28.0.3` prefers `src 172.28.0.8`, clears Ze's SAs, waits for a new IKE SA initiator SPI on strongSwan, and requires strongSwan to report Ze at `172.28.0.2[4500]` (refusing `172.28.0.8`) |
+
+<!-- source: internal/le/interoplab/ipsec/local_address_auto.go -- checkLocalAddressAutoUsesInterface, preferSecondaryRouteSource, parseLocalAddressAutoSwanSA, swanSAHasNewInitiatorSPI, requireSwanRemoteEndpoint, routeGetPrefersSource -->
+<!-- test: internal/le/interoplab/ipsec/local_address_auto_test.go TestLocalAddressAutoUsesInterfacePasses, TestLocalAddressAutoUsesInterfaceRejectsRouteSource, TestLocalAddressAutoUsesInterfaceRejectsUnpreferredRoute, TestLocalAddressAutoUsesInterfaceRejectsUnchangedSPI -->
+
 ### The IPsec NAT box
 
 A scenario that carries `nat.conf` starts a third container, `nat`, at
@@ -3868,21 +4075,29 @@ Two choices are load-bearing:
   `--host-record` per line, no upstream and no hosts file, then waits until
   `nslookup` over the lab network returns every record. So a scenario can boot Ze
   while DNS is down and bring it up later, the home CPE's "boot before DNS" case.
-- **Ze asks this server and nothing else.** The lab mounts a `resolv.conf` naming
-  172.28.0.8 alone (`options timeout:1 attempts:1`) over Ze's `/etc/resolv.conf`,
-  which replaces Docker's own file and its embedded resolver. While dnsmasq is down a
-  query is refused at once, so the DNS-down phase measures Ze's backoff rather than a
-  resolver timeout.
+- **Ze asks this server and nothing else.** Each DNS scenario's `ze.conf`
+  configures `system { name-server 172.28.0.8 { source-address auto; } dns { timeout 1; } }`,
+  so Ze resolves `vpn.example.net` strictly through its own DNS client and never
+  reads `/etc/resolv.conf`. The lab mounts a decoy `resolv.conf` naming
+  `172.28.0.9` alone over Ze's `/etc/resolv.conf` (replacing Docker's embedded
+  resolver) and starts a decoy dnsmasq listener on `172.28.0.9` verified live by
+  a canary query (`canary.decoy.invalid`) and answering `vpn.example.net` with a
+  wrong address (`172.28.0.99`). While dnsmasq on `172.28.0.8` is down a query is
+  refused at once, so the DNS-down phase measures Ze's backoff rather than a
+  resolver timeout, and the checker verifies at the end that the decoy received
+  zero queries from Ze.
 
 Ze's SPD catch-all DISCARD (`vpn ipsec unmatched discard`, the default) drops Ze's own
 DNS query like any other clear traffic, so each scenario's `ze.conf` carries a
-`policy lab-dns` bypass to 172.28.0.8 at order 1000, ahead of the tunnel's 2000. An
+`policy lab-dns` bypass to `172.28.0.8/32` at order 1000 (and a `policy lab-dns-decoy`
+bypass to `172.28.0.9/32` at order 1001 so any regression reading `/etc/resolv.conf`
+reaches the decoy instead of being silently dropped), ahead of the tunnel's 2000. An
 operator with a DNS-named peer writes the same entry for their resolver
 (`docs/guide/ipsec.md`, "The catch-all entry").
 
 | Scenario | Proves |
 |----------|--------|
-| `fqdn-remote-dynamic-local` | Ze names no `interface` and no `local-address` (the route-chosen source) and dials `vpn.example.net`. With DNS down, Ze logs `ike: connect cycle cannot start` naming the name and "does not resolve", logs it again (the retry), and charon parses no IKE_SA_INIT. Once `startDNS` runs, the SA establishes; charon's parsed IKE_SA_INIT request and its generated response both carry `N(NATD_S_IP)` and `N(NATD_D_IP)`; charon logs no NAT condition and Ze reports `nat-detected` false; charon received the request from 172.28.0.2 port 500, and the IKE SA sits on Ze's port 4500 (MOBIKE, RFC 4555); both ends hold the Child SA between 172.28.0.2 and 172.28.0.3, and traffic crosses it |
+| `fqdn-remote-dynamic-local` | Ze writes `local-address auto` with no `interface` (the route-chosen source) and dials `vpn.example.net`. With DNS down, Ze logs `ike: connect cycle cannot start` naming the name and "does not resolve", logs it again (the retry), and charon parses no IKE_SA_INIT. Once `startDNS` runs, the SA establishes; charon's parsed IKE_SA_INIT request and its generated response both carry `N(NATD_S_IP)` and `N(NATD_D_IP)`; charon logs no NAT condition and Ze reports `nat-detected` false; charon received the request from 172.28.0.2 port 500, and the IKE SA sits on Ze's port 4500 (MOBIKE, RFC 4555); both ends hold the Child SA between 172.28.0.2 and 172.28.0.3, and traffic crosses it |
 | `fqdn-remote-real-nat` | `real-nat-tunnel-control` with `remote-address vpn.example.net`, answered with strongSwan's public 172.28.0.7. charon logs "local host is behind NAT" and "remote host is behind NAT", Ze reports the NAT verdict, the IKE SA sits on Ze's public 172.28.0.6 port 4500, Ze's inbound state carries `encap type espinudp`, and ESP crosses the box in all four directions |
 
 charon answers NAT detection only when the request carried both payloads (strongSwan
@@ -3895,7 +4110,7 @@ only when `remote-address` parsed as an IP, so a named remote sent none: the fir
 scenario goes red on the parsed request and the second on charon's NAT lines and Ze's
 verdict.
 
-<!-- source: internal/le/interoplab/ipsec/dns.go -- readDNSConfig, dnsPeerConfig, zeResolvConf, dnsmasqCommand, startDNS, nslookupAnswers -->
+<!-- source: internal/le/interoplab/ipsec/dns.go -- readDNSConfig, dnsPeerConfig, zeResolvConf, dnsmasqCommand, decoyDNSMasqCommand, startDNS, startDecoyDNS, requireDecoyUntouched, decoyLogVerdict, nslookupAnswers -->
 <!-- source: internal/le/interoplab/ipsec/fqdn.go -- checkFQDNRemoteDynamicLocal, checkFQDNRemoteRealNAT, requireUnresolvedRetries, requireNATDetectionExchanged -->
 <!-- source: internal/le/interoplab/ipsec/register_dns.go -- the dns image and both checkers -->
 <!-- source: test/interop-ipsec/Dockerfile.dns -- dnsmasq -->
@@ -5058,14 +5273,14 @@ the CPE mounts the rendered file, so no scenario carries a CPE file of its
 own: the access chain's scenarios below run it too. A scenario that needs a case the VyOS source cannot state inserts lab-only text into the rendered file at an anchor the file holds once (`cpeAddition`, `home_lab_render.go`), so `ze-cpe.conf` and its record stay the conversion: `access-up` adds a subnet left on the `dns-source` default, because a VyOS subnet with no `option name-server` converts to `source configured`. The lab adds a `lan` link (VLAN 194, no prefix: the CPE numbers it,
 `br0` on `eth2`) and an `internet` link (VLAN 196, `198.51.100.0/24`) the LNS
 routes, beside the access chain's `access` (VLAN 193) and `core` (VLAN 195);
-`dns` (Knot, `192.0.2.53`) answers `vpn.example.net`. The prepare step also
-writes a `resolv.conf` naming the converted configuration's static
-`system name-server`, which the CPE mounts at `/etc/resolv.conf`: on the
-appliance that path links to `/tmp/resolv.conf`, the file Ze writes, so Go's
-resolver (the one IKE uses for the remote-address name) asks the configured
-server, while Docker's own file names only `127.0.0.11`, and Ze's write by
-rename cannot be followed by a bind mount. `access-up` proves Ze's own file
-names the same single server. The converted configuration sets
+`dns` (Knot, `192.0.2.53`) answers `vpn.example.net`. Ze resolves
+`vpn.example.net` exclusively through the converted configuration's
+`system name-server 192.0.2.53 { source-address auto; }` and never reads
+`/etc/resolv.conf`; the prepare step mounts a decoy `resolv.conf` naming
+`192.0.2.253` at `/etc/resolv.conf` (replacing Docker's `127.0.0.11`) so a
+regression reading `/etc/resolv.conf` cannot resolve `vpn.example.net`.
+`access-up` configures `resolv-conf-path /tmp/resolv.conf` and proves Ze's
+opt-in output writer writes `192.0.2.53` alone. The converted configuration sets
 `vpn ipsec unmatched bypass`, because VyOS installs no SPD catch-all and Ze's
 defaults to discard, which would drop the CPE's own DNS and ping in the
 clear. It names no `application-override`, so the default deny attaches
@@ -6028,7 +6243,7 @@ is not packet-forwarding evidence.
 | 38 | bgp-vpn-addpath-frr | Ze, FRR | ipv4/mpls-vpn over ADD-PATH with no path-information: FRR holds the exact RD, prefix and label, so ze wrote Path Identifier 0 (RFC 7911 Section 3) |
 | 39 | ldp-keepalive-expiry-frr | Ze, FRR ldpd | ze's LDP KeepAlive Timer expires after an `ldplab` nft table in ze's container rewrites the TCP window ze advertises on the session to zero, so FRR can send ze no PDU while its kernel still acknowledges ze's segments (a drop of FRR's segments would also drop the ACKs they carry and stall ze's own stream); FRR logs `msg[in]: notification: ... status KeepAlive Timer Expired (fatal error)` (RFC 5036 Section 3.5.1.2.3) and leaves OPERATIONAL. Red with the send reverted: FRR logs only `connection closed by remote end`. Ships its own `daemons` (`ldpd=yes`) and gives ze transport address 172.30.0.250 so ze is the active LSR |
 | 53 | ldp-init-unknown-tlv-frr | Ze, FRR ldpd | RFC 5036 Section 3.3 on ze's receive side: "if U is clear (=0), a notification MUST be returned to the message originator and the entire message MUST be ignored". FRR cannot send an unknown TLV, so an `ldplab` nft rule in ze's container rewrites the type of the first Capability TLV in FRR's real Initialization (0x8506, the Dynamic Capability Announcement ldpd's `send_init` writes at LDP offset 36) to 0x3f00, U and F clear, and counts each match. FRR, the originator, logs `msg[in]: notification: ... status Unknown TLV`, and stays short of OPERATIONAL for 10 s because ze never answers the ignored Initialization with a KeepAlive. With the rule removed the same peers reach OPERATIONAL, the positive control. FRR proves the Notification reached the originator and decodes as Unknown TLV; the rule's counter proves ze was shown the TLV. Red with `skipTLV` returning nil for every TLV: FRR logs no received `status Unknown TLV` Notification. Shares the `daemons` and the 172.30.0.250 transport address of `ldp-keepalive-expiry-frr` |
-| 66 | ldp-backoff-clear-frr | Ze, FRR ldpd | A session that reached OPERATIONAL leaves no setup backoff when it ends (RFC 5036 Section 2.5.3, "After such a configuration action, there is no further need to throttle subsequent session establishment attempts"). Once FRR has reported the session OPERATIONAL for 3 s, FRR runs `clear mpls ldp neighbor <ze's transport address>`: ldpd's `nbr_clear_ctl` calls `session_shutdown` with S_SHUTDOWN, so FRR sends a Shutdown Notification and closes the TCP connection while the adjacency stays. FRR holds the passive role and ze dials on each Hello FRR sends (`processDiscoveryPacket`, `startSessionForAdj`), every 1 s by `discovery hello interval 1`. FRR's `show mpls ldp neighbor json` must report ze OPERATIONAL again with an `upTime` no older than the clear (`nbr_to_ctl` restarts it on each entry to OPERATIONAL) within 8 s of the clear: the released backoff lands near 2 s, a recorded one forbids the dial for 15 s. ze's own log, read at info (`environment { log { ldp info } }`), must carry a new fatal Notification and a new session end (the WARN under `code=doctor-ldp-session-ended`), the proof that the clear reached ze, at least one `ldp: session operational`, the proof that info lines are read, and no new `ldp: session setup failed, next attempt delayed`. Red with the operational arm of `startSessionForAdj`'s session-end callback recording a setup failure (one line changed in the working tree for the run, because the ze image builds from the tree; image `sha256:3c4dee38ac2e` between greens `sha256:a218f6cd97d5` and `sha256:c58b3f2734ff`, 2026-11-13): `ze logged "ldp: session setup failed, next attempt delayed" 1 time(s) after FRR cleared a session that had reached OPERATIONAL: its end recorded a setup backoff, which delays the redial by 15 s or more (the probes ended 15.454s after the clear)`. Shares the `daemons` of `ldp-keepalive-expiry-frr`. The lab adds ze's 172.30.0.250 transport address in ze's prestart (`scenarioHostAddresses`), because ze dials from it on FRR's first Hello: added by the checker, the address could arrive after that dial, and each dial that fails to bind costs a backoff step of 15 s or more |
+| 66 | ldp-backoff-clear-frr | Ze, FRR ldpd | A session that reached OPERATIONAL leaves no setup backoff when it ends (RFC 5036 Section 2.5.3, "After such a configuration action, there is no further need to throttle subsequent session establishment attempts"). Once FRR has reported the session OPERATIONAL for 3 s, FRR runs `clear mpls ldp neighbor <ze's transport address>`: ldpd's `nbr_clear_ctl` calls `session_shutdown` with S_SHUTDOWN, so FRR sends a Shutdown Notification and closes the TCP connection while the adjacency stays. FRR holds the passive role and ze dials on each Hello FRR sends (`processDiscoveryPacket`, `startSessionForAdj`), every 1 s by `discovery hello interval 1`. FRR's `show mpls ldp neighbor json` must report ze OPERATIONAL again with an `upTime` no older than the clear (`nbr_to_ctl` restarts it on each entry to OPERATIONAL) within 8 s of the clear: the released backoff lands near 2 s, a recorded one forbids the dial for 15 s. ze's own log, read at info (`system { log { subsystem { ldp info; } } }`), must carry a new fatal Notification and a new session end (the WARN under `code=doctor-ldp-session-ended`), the proof that the clear reached ze, at least one `ldp: session operational`, the proof that info lines are read, and no new `ldp: session setup failed, next attempt delayed`. Red with the operational arm of `startSessionForAdj`'s session-end callback recording a setup failure (one line changed in the working tree for the run, because the ze image builds from the tree; image `sha256:3c4dee38ac2e` between greens `sha256:a218f6cd97d5` and `sha256:c58b3f2734ff`, 2026-11-13): `ze logged "ldp: session setup failed, next attempt delayed" 1 time(s) after FRR cleared a session that had reached OPERATIONAL: its end recorded a setup backoff, which delays the redial by 15 s or more (the probes ended 15.454s after the clear)`. Shares the `daemons` of `ldp-keepalive-expiry-frr`. The lab adds ze's 172.30.0.250 transport address in ze's prestart (`scenarioHostAddresses`), because ze dials from it on FRR's first Hello: added by the checker, the address could arrive after that dial, and each dial that fails to bind costs a backoff step of 15 s or more |
 | 40 | bgp-attr-flags-low-nibble-gobgp | Ze, GoBGP, raw injector | RFC 4271 Section 4.3: attribute 241 sent to Ze at flags 0xCF reaches GoBGP at 0xE0 (low nibble cleared, Partial stamped by Section 5), never 0xEF. Results on 2026-11-14 (arm64, QEMU docker-lab guest): with `attrs[pos] &^= attrFlagsUnusedMask` deleted from `normalizeTransmittedUpdate`, FAIL after 2m41s at assertion 3, the route never reaching GoBGP; the real build passes (1m5s) |
 | 41 | bgp-large-community-no-repeat-gobgp | Ze, GoBGP, raw injector, native speaker | RFC 8092 Section 3: an export policy adding values the route already carries leaves GoBGP with each Large Community once, and the native speaker's `no-repeated-large-community` oracle finds no value sent twice on the wire. GoBGP alone cannot go red: it removes repeats on receipt, as the same section requires of a receiver (v4.10.0 decodes every value, then `ValidateAttribute` in `pkg/packet/bgp/validate.go` drops each repeat). Its `ze.conf` lists `bgp-filter-community:egress` in the export chain, which Ze requires since a965ee38fb. Results on 2026-11-14 (arm64, QEMU docker-lab guest): with the `AttrLargeCommunity` branch of `normalizeTransmittedUpdate` disabled, FAIL after 3m8s at assertion 6, the oracle reporting "LARGE_COMMUNITY value 0000fde80000000100000001 transmitted twice in one UPDATE" and the same for 65000:2:2, while GoBGP's own view (assertion 4) still passed; the real build passes (1m42s) | <!-- doc-links: ignore (GoBGP v4.10.0 source in github.com/osrg/gobgp, outside this repository) -->
 | 42 | bgp-mup-malformed-t1st-withdraw-gobgp | Ze, GoBGP, raw injector | draft-ietf-bess-mup-safi Section 3.1.3.1: a malformed T1ST withdraws the earlier generation at GoBGP, a well-formed sibling stays, the session stays up. Results on 2026-11-14 (arm64, QEMU docker-lab guest): with `recognizerFor` returning `nlritype.Keep` where it returned `Withdraw`, FAIL after 3m4s at assertion 4, the wait for the valid route sharing the UPDATE timing out; the real build passes (2m2s) |
@@ -6058,7 +6273,7 @@ is not packet-forwarding evidence.
 | 64 | isis-export-policy-frr | Ze, FRR 10.7.1 | `isis filter export` decides what enters Ze's LSP and at what metric: FRR installs the tagged /32 at its link metric plus the 77 the modify set, the untagged /32 at the link metric plus Ze's default 100, and no route for the /24 the prefix-list rejects ("IGP export-policy scenarios"). Results on 2026-10-31 at 697dc6a618, each image built by the harness: unmodified, pass; `exportVerdict` answering accepted at `DefaultRedistMetric`, assertion 2 red with "FRR's IS-IS route for 10.66.0.1/32 has metric 110, want 87"; restored, pass (`sha256:310feaf0c24f`) |
 | 65 | ospf-export-policy-frr | Ze, FRR 10.7.1 | `ospf filter export` decides which AS-External-LSAs Ze originates and what they carry: FRR holds the tagged route's LSA at metric 50, E1, tag 200, the untagged one at metric 20, E2, tag 0, and none for the rejected route ("IGP export-policy scenarios"). Results on 2026-10-31 at 697dc6a618, each image built by the harness: unmodified, pass (`sha256:7459d9f4deca`); `applyExportSets` returning its input, assertion 2 red with "FRR's AS-External-LSA for 10.67.1.0/24 has metric 20, want 50" (`sha256:49ebad4b55cc`); restored, pass (`sha256:8cfc88af0ea1`). The first run found FRR 10.7.1 writing "E2 (Larger than any link state path)" for type 2, which the checker now reads by its first word (697dc6a618) |
 | 67 | bgp-rapid-reconnect-initial-sync-frr | Ze, FRR 10.7.1 | A session's initial sync ends with its session: FRR runs `clear bgp <ze>` three times, each on the first probe (every 100 ms) that shows the next session Established by its `connectionsEstablished` count, so each clear lands inside ze's initial sync. On the fourth session FRR's `show bgp neighbor <ze> json` must count four establishments and three drops, report `gracefulRestartInfo.endOfRibRecv` for `ipv4Unicast` and `ipv6Unicast` and no other family, and, in that same answer, an `acceptedPrefixCounter` equal to the prefixes ze.conf originates in each family (three IPv4, two IPv6). `show bgp <afi> unicast neighbors <ze> routes json` must then hold each of those prefixes with exactly one path from ze and nothing else, and a last read of the neighbor must still pass. ze advertises Graceful Restart because FRR prints End-of-RIB received only for a peer whose Graceful Restart capability it received (`bgp_show_peer_gr_extra_info`), and FRR clears those flags when a session stops (`bgp_stop`), so the flags read belong to the fourth session. Claimed for the positive outcome only (spec R-9). Results, 2026-11-14, QEMU docker-lab on arm64: pass with ze image `sha256:5f80bd3c10b4`. Revert run with the join of the initial sync removed from the `runOnce` session-end defer through a build overlay, ze image `sha256:484c9683e046`: also pass, so the scenario does not discriminate the fix; the unit test `TestPredecessorSyncWritesNothingOnSuccessor` does |
-| 68 | peer-stops-reading-bird | Ze, BIRD 3.4.1 | RFC 4271 Section 8.2.2, Event 10, when the peer has stopped reading and ze still has routes to write to it: the hold timer must drop the TCP connection behind the blocked writer. A frozen BIRD and an idle ze cannot show that, because with nothing to write no writer holds ze's write path and the close succeeds on any build (`bgp-holdtime-deadpeer-frr` is that case). So the checker first requires the session up with two routes held on each side, freezes BIRD's container, and reloads ze with `ze-reload.conf`, which adds 131072 routes to the peer (two /8 split into /24, one UPDATE of 451 octets each, about 56 MiB). The reload delivers them on the running session and is not waited for: it is the writer that blocks. Ze must log `session closed` for BIRD (`Peer.sessionDown`, logged once `Session.Run` has returned) between 5 s and 20.5 s after the freeze. The hold time is 9 s and BIRD's last KEEPALIVE is at most 3 s old at the freeze, so the timer expires 6 s to 9 s after it and the close may take two more; a close that waits for the blocked write instead comes no sooner than the 30 s write budget (`ze.fwd.write.deadline`, which the lab leaves at its default), and 20.5 s is halfway between the two. Two readings then prove the writer was blocked, because without one the timing proves nothing: `/proc/net/tcp` in ze's container showed at least 16 KiB unsent toward BIRD, and ze logged no delivered Hold Timer Expired NOTIFICATION, which it can write only on a free write path. The checker thaws BIRD on every exit path. After the thaw BIRD must log `ze_peer: State changed to up` once more, ze must report the peer Established, BIRD must hold exactly 131074 routes from ze (`show route protocol ze_peer count`), and a last count of both logs must show exactly one session ended and one returned. The scenario's `ze.conf` logs `bgp.reactor.peer` at info for the two lines the checker counts |
+| 68 | peer-stops-reading-bird | Ze, BIRD 3.4.1 | RFC 4271 Section 8.2.2, Event 10, when the peer has stopped reading and ze still has routes to write to it: the hold timer must drop the TCP connection behind the blocked writer. A frozen BIRD and an idle ze cannot show that, because with nothing to write no writer holds ze's write path and the close succeeds on any build (`bgp-holdtime-deadpeer-frr` is that case). So the checker first requires the session up with two routes held on each side, freezes BIRD's container, and reloads ze with `ze-reload.conf`, which adds 131072 routes to the peer (two /8 split into /24, one UPDATE of 451 octets each, about 56 MiB). The reload delivers them on the running session and is not waited for: it is the writer that blocks. Ze must log `session closed` for BIRD (`Peer.sessionDown`, logged once `Session.Run` has returned) between 5 s and 20.5 s after the freeze. The hold time is 9 s and BIRD's last KEEPALIVE is at most 3 s old at the freeze, so the timer expires 6 s to 9 s after it and the close may take two more; a close that waits for the blocked write instead comes no sooner than the 30 s write budget (`ze.fwd.write.deadline`, which the lab leaves at its default), and 20.5 s is halfway between the two. Two readings then prove the writer was blocked, because without one the timing proves nothing: `/proc/net/tcp` in ze's container showed at least 16 KiB unsent toward BIRD, and ze logged no delivered Hold Timer Expired NOTIFICATION, which it can write only on a free write path. The checker thaws BIRD on every exit path. After the thaw BIRD must log `ze_peer: State changed to up` once more, ze must report the peer Established, BIRD must hold exactly 131074 routes from ze (`show route protocol ze_peer count`), and a last count of both logs must show exactly one session ended and one returned. The scenario's `ze.conf` logs `bgp.peer` at info for the two lines the checker counts |
 | 69 | bgp-manual-eor-requested-frr | Ze, FRR 10.7.1 | On a `behavior { manual-eor true; }` peer, Ze sends no End-of-RIB nobody asked for, and sends the one a process asks for from inside the initial sync after the route that process announced first. Session 1: the process announces `10.84.1.0/24` inside its peer-UP handler and asks for nothing; FRR's log must hold the route decode and no `bgp_update_receive_eor` line through a 10 s hold. After `clear bgp <ze>`, session 2: the process announces `10.84.2.0/24` and asks for the IPv4 unicast End-of-RIB inside its peer-UP handler; the log written after the clear must hold the route decode, then exactly one marker through a 10 s hold. FRR's `connectionsEstablished` must read 1, then 2, and the process's records must show each session's requests answered within 4 s. Recorded 2026-11-14 in the Docker lab, each run with the Ze image rebuilt from the tree under test: green on the fix (ze image `sha256:4da4a47314f2...`); red with the requested form suppressed during the sync again in `announceEOR` (assertion 7: FRR never logged the End-of-RIB after the second route; image `sha256:883e8bd4bf3b...`); red with the sync's marker forced on the `manual-eor` peer in `sendInitialRoutes` (assertion 3: FRR decoded 1 End-of-RIB on the first session, where nothing asked for one; image `sha256:fe2dd16c5cfc...`) |
 | 70 | bgp-recursive-nh-frr | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, GoBGP 4.11.0 | Recursive iBGP next-hop resolution and covering-route withdrawal cascade (`spec-fib-depth` AC-2, AC-12): Ze (`.2`), FRR (`.3`, `no ip nht resolve-via-default`), and GoBGP (`.5`) peer in iBGP AS 65001; Ze and FRR hold static `10.250.0.0/24` via on-link `.15`. GoBGP injects `10.200.0.0/24` (`NEXT_HOP 10.250.0.1`), unresolvable control `10.200.1.0/24` (`NEXT_HOP 10.252.0.1`), and direct control `10.200.2.0/24` (`NEXT_HOP .5`). Both FRR and Ze kernel FIBs (proto 250 on Ze) must install `10.200.0.0/24` via `{.15}` and `10.200.2.0/24` via `{.5}`, omit `10.200.1.0/24`, and Ze `show rib nexthop` must resolve `10.250.0.1` to `.15`. Removing `10.250.0.0/24` (SIGHUP `ze-reload.conf` on Ze; `no ip route` on FRR) must withdraw `10.200.0.0/24` from both kernel FIBs while `10.200.2.0/24` and Ze's iBGP session stay up. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): discriminated RED when `nhResolver.Resolve` stops after one lookup (`sha256:cf06dbced06a`, assertion 5: `10.200.0.0/24` absent from Ze kernel FIB, `network is unreachable`); restored PASS (4m51s, ze image `sha256:23b371c72889`) |
 | 71 | bgp-igp-cost-bird | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, BIRD 3.4.1, GoBGP 4.11.0 | iBGP IGP-cost best-path selection and cost-change reselection (`spec-fib-depth` AC-1, AC-13, RFC 4271 Section 9.1.2.2(e)): all four peers run iBGP AS 65001. FRR (`.3`, lower Router ID and Peer IP) advertises `10.210.0.0/24` with `NEXT_HOP 10.221.0.1` (IGP cost 20); GoBGP (`.5`) advertises `10.210.0.0/24` with `NEXT_HOP 10.222.0.1` (initial IGP cost 10), tying on LOCAL_PREF 100, empty AS_PATH, ORIGIN igp, and MED 0. Phase 1 requires both candidates in Ze's received RIB, Ze `show rib bgp \| limit prefix 10.210.0.0/24 \| best \| reason` selecting `.5` at step `igp-cost`, Ze kernel FIB (proto 250) via `.5`, and BIRD (`show route for 10.210.0.0/24 all`) holding both `peer_a` and `peer_b` with `*`-selected `peer_b` (`via .5`, `bgp_next_hop: 10.222.0.1`). Phase 2 reloads Ze (`ze-reload.conf`, metric 10 -> 30) and flips BIRD (`igp_cost_b_expensive` on, `igp_cost_b_cheap` off), requiring both Ze (reason + kernel FIB proto 250) and BIRD (`*`-selected `peer_a`, `via .3`, `bgp_next_hop: 10.221.0.1`) to flip to `.3` with no BGP session drops. Results, 2026-11-25, Docker lab on amd64 (`7.3.0-ze`): discriminated RED when `compareAfterMED` disables step 6 `IGPCost` (`sha256:d174370bd0ea`, assertion 7: fell through to `winner-peer "172.30.1.3"` at step `"router-id"`); restored PASS (5m15s, ze image `sha256:c64e290d2920`) |
@@ -6080,7 +6295,11 @@ is not packet-forwarding evidence.
 | 87 | bgp-ipv6-ebgp-teraplane | Ze, Teraplane | The same exchange over an IPv6 session, with IPv6 routes |
 | 88 | bgp-aggregate-withheld-from-contributor-frr | Ze (bgp-rib, rib, fib-kernel, connected), FRR 10.7.1 twice (A in AS 65001, B in AS 65002) | `bgp aggregate 10.246.0.0/16` with no `brief-origin-as`, while A announces 10.246.1.0/24 (RFC 9774 Sections 5.2, 6.2 and 6.3). Assertions 3 to 5: B holds the aggregate with AS_PATH `65000`, `atomicAggregate`, and Ze's AS and router ID as aggregator, and it holds A's own routes. Assertion 6: Ze's kernel discards 10.246.0.0/16 and forwards 10.246.1.0/24 to A. Assertions 7 and 8: B announces a control route after it holds the aggregate. A receives the control, and neither A's table nor its dump of the UPDATEs it received names the aggregate. Ze's export filter sets `next-hop:self`, because without it the aggregate's next hop is A's own address and RFC 4271 Section 5.1.3 alone keeps the route from A. Assertions 9 to 11: A withdraws 10.246.1.0/24. That route and the aggregate leave B's table and Ze's kernel, a second route of A's stays in both, and A is still sent no aggregate. Not yet run |
 | 89 | bgp-labeled-implicit-null-frr | Ze (bgp-rib, rib, fib-kernel, connected, static), FRR 10.7.1, raw injector | FRR originates 10.203.0.0/24 and 2001:db8:203::/48 in `ipv4 labeled-unicast` and `ipv6 labeled-unicast`, so it sends both with label 3, Implicit NULL (RFC 3032 Section 2.1). The injector announces 10.204.0.0/24 with label 100 and 2001:db8:204::/48 with label 300, the control. Assertions 3 and 4: `show rib` lists the label each peer sent. Assertion 5: one read of Ze's kernel table per family holds FRR's prefix through FRR with no encapsulation, and the control with `encap mpls` and its label. Assertion 6: Ze pings an address of each FRR prefix. Assertion 7: `show errors` lists no `fib-sync-failure`. The scenario needs `mpls` of the Docker host's kernel, which the suite checks before it starts a container. Not yet run |
-| 90 | bfd-network-instance-auth-bird | Ze (bfd, iface, network-instance), BIRD 3.4.1 | An authenticated BFD session (Meticulous Keyed SHA1) in the network instance `red` outlives its VRF device. Assertion 1: the session is up at both ends. Assertions 2 to 4: the checker deletes the device `red`, and for 16 readings one second apart the session of Ze stays, is down and sends no packet. BIRD then shows its session not Up. Assertions 5 and 6: the checker makes `red` again and puts eth0 back. With no command to either daemon the session of Ze comes up with the local discriminator it had and receives new packets, and BIRD shows its session Up (RFC 5880 Section 6.8.1: `bfd.AuthSeqKnown` is zero after a silence of twice the Detection Time). The scenario needs `iface-vrf` of the Docker host's kernel, which the suite checks before it starts a container. Not yet run |
+| 90 | bfd-network-instance-auth-bird | Ze (bfd, iface, network-instance), BIRD 3.4.1 | An authenticated BFD session (Meticulous Keyed SHA1) in the network instance `red` outlives its VRF device. Assertion 1: the session is up at both ends. Assertions 2 to 4: the checker deletes the device `red`, and for 16 readings one second apart the session of Ze stays, is down and sends no packet. BIRD then shows its session not Up. Assertions 5 and 6: the checker makes `red` again and puts eth0 back. With no command to either daemon the session of Ze comes up with the local discriminator it had and receives new packets, and BIRD shows its session Up (RFC 5880 Section 6.8.1: `bfd.AuthSeqKnown` is zero after a silence of twice the Detection Time). The scenario needs `iface-vrf` of the Docker host's kernel, which the suite checks before it starts a container. |
+| 91 | bgp-local-address-dormant-frr | Ze (bgp-rib, `accept false`, explicit local IP), FRR 10.7.1 (`passive`, `timers 1 4`) | Dormant BGP peer lifecycle on local address loss and return (`spec-bgp-local-address-lifecycle`). Assertions 1 to 4: Ze and FRR establish BGP with a 4-second hold timer and Ze receives `10.249.1.0/24` in `show rib bgp \| received`. Assertions 5 to 7: the checker removes Ze's peering IP from `eth0` while `ze cli` continues over `127.0.0.1:2222`; the session ends by Hold Timer Expired (`4/0`, no administrative shutdown), Ze parks the peer in `state: idle`, `peer-state: idle-hold`, `state-reason: address-wait` with the detail naming its local address, FRR leaves Established, and Ze's RIB drops the route (`running: true`, `routes-in: 0`). Assertions 8 to 10: the checker re-adds Ze's peering IP to `eth0` with no operator command on either daemon; Ze wakes and re-establishes BGP with FRR (`connections-established >= 2`) and receives `10.249.1.0/24` again. With the address-wait gate reverted, Ze reports a connect failure instead of `address-wait` and fails assertion 5. Verified 2026-12-25 on amd64 Linux (`claude`): PASS (`1 passed, 0 failed`, 2m26s). |
+<!-- source: internal/le/interoplab/bgp/register_local_address_dormant_frr.go -- init -->
+<!-- source: internal/le/interoplab/bgp/check_local_address_dormant_frr.go -- checkLocalAddressDormantFRR -->
+<!-- source: internal/le/interoplab/bgp/check_local_address_dormant_frr_predicate.go -- decodeLocalAddressDormantZePeer, requireLocalAddressDormantZeUp, requireLocalAddressDormantZeWaiting, requireLocalAddressDormantFRRUp, requireLocalAddressDormantFRRDown, requireLocalAddressDormantZeRoute, requireLocalAddressDormantZeRIBEmpty -->
 <!-- source: internal/le/interoplab/bgp/register_bfd_network_instance_auth.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_bfd_network_instance_auth.go -- checkBFDNetworkInstanceAuth, holdBFDInstanceQuiet, requireBFDInstanceBack -->
 <!-- source: internal/le/interoplab/bgp/register_labeled_implicit_null.go -- init -->
@@ -6540,7 +6759,7 @@ must carry positive proof that its query mechanism ran.
 `bus { endpoint rib { internal bgp-rib; } }` loads `bgp-rib`, and by its
 registered participant defaults `bgp-rib` receives `bgp:update`, `bgp:state`,
 and `bgp:refresh` from every peer (`Server.PeerScopedProcs`,
-`internal/component/plugin/server/delivery_graph.go`) with nothing extra written
+`internal/component/plugin/busgraph/delivery_graph.go`) with nothing extra written
 on the peers. If a scenario needs to narrow which peers feed the RIB, it writes
 a `bus` override on the endpoint or peer, for example:
 

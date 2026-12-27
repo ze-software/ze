@@ -18,7 +18,7 @@ Network instance names, kernel tables and interfaces
 ## Dependencies
 
 - Required: [`interface`](../interface/index.md)
-- Optional: [`redistribute-orchestrator`](../redistribute-orchestrator/index.md), [`static`](../static/index.md)
+- Optional: [`bgp`](../bgp/index.md), [`bgp-adj-rib-in`](../bgp-adj-rib-in/index.md), [`bgp-filter-community`](../bgp-filter-community/index.md), [`bgp-filter-irr`](../bgp-filter-irr/index.md), [`bgp-gr`](../bgp-gr/index.md), [`bgp-hostname`](../bgp-hostname/index.md), [`bgp-llnh`](../bgp-llnh/index.md), [`bgp-rib`](../bgp-rib/index.md), [`bgp-role`](../bgp-role/index.md), [`bgp-route-refresh`](../bgp-route-refresh/index.md), [`bgp-rpki`](../bgp-rpki/index.md), [`bgp-rs`](../bgp-rs/index.md), [`bgp-softver`](../bgp-softver/index.md), [`isis`](../isis/index.md), [`ospf`](../ospf/index.md), [`redistribute-orchestrator`](../redistribute-orchestrator/index.md), [`static`](../static/index.md)
 
 ## Used by
 

@@ -81666,7 +81666,7 @@
         ]
       }
     ],
-    "description": "Resolves <hostname> using the daemon's DNS resolver (falls back to the system\nresolver if no DNS component is configured). Default type is A. Returns\nrecords, TTL, and query time. Supports A, AAAA, MX, NS, TXT, CNAME, and PTR.",
+    "description": "Resolves <hostname> using the daemon's DNS resolver (or the registered\nnetwork DNS client; refuses with a configuration fix when no DNS client is available).\nDefault type is A. Returns records, TTL, and query time. Supports A, AAAA, MX, NS,\nTXT, CNAME, and PTR.",
     "grammar": [
       {
         "kind": "keyword",
@@ -100144,6 +100144,7 @@
     "column-orders": [
       [
         "levels",
+        "descriptions",
         "count"
       ]
     ],
@@ -100324,7 +100325,7 @@
         "attributes"
       ]
     ],
-    "description": "Returns newest log entries first from the in-memory ring. Narrow with\n'| limit level <lvl>', '| limit component <name>', '| limit plugin <name>',\n'| limit operation <id>', and '| first <N>'. Useful when you cannot access\nthe log file directly.",
+    "description": "Returns newest log entries first from the in-memory ring. Narrow with\n'| limit level <lvl>', '| limit component <name>', '| limit plugin <name>',\n'| limit operation <id>', '| limit state pending', '| limit host <addr>',\nand '| first <N>'. Includes pending-count and dropped-count when syslog\ntargets are configured or pending state is requested.",
     "grammar": [
       {
         "kind": "keyword",
@@ -100576,12 +100577,14 @@
       {
         "argument": "text",
         "available": "always",
-        "description": "Narrow recent log entries by level, component, plugin endpoint (its own process log), or operation ID",
+        "description": "Narrow recent log entries by level, component, plugin endpoint, operation ID, pending syslog state, or syslog target host",
         "keys": [
           "level",
           "component",
           "plugin",
-          "operation"
+          "operation",
+          "state",
+          "host"
         ],
         "name": "limit",
         "source": "command"
@@ -122621,6 +122624,329 @@
     "wire-method": "ze-cmd:show-system-goroutines"
   },
   {
+    "answer-shape": "doc",
+    "column-orders": [
+      [
+        "installation-mode",
+        "runtime",
+        "provenance",
+        "verification",
+        "unavailable"
+      ],
+      [
+        "installation-mode",
+        "release",
+        "architecture",
+        "machine",
+        "provenance",
+        "build-id",
+        "upstream-version",
+        "source-revision",
+        "status",
+        "checks",
+        "discrepancies",
+        "unavailable"
+      ],
+      [
+        "release",
+        "architecture",
+        "machine",
+        "build-id",
+        "build-date",
+        "compiler",
+        "config-sha256",
+        "tainted",
+        "microcode-revision",
+        "command-line",
+        "command-line-redacted",
+        "version",
+        "security-flags",
+        "mitigations"
+      ],
+      [
+        "status",
+        "manifest-path",
+        "reason",
+        "schema-version",
+        "kernel-release",
+        "architecture",
+        "upstream-version",
+        "source-revision",
+        "build-id",
+        "build-date",
+        "compiler",
+        "config-sha256",
+        "vmlinuz-sha256",
+        "source-url",
+        "source-sha256",
+        "builder",
+        "profile",
+        "patches",
+        "security-backports"
+      ],
+      [
+        "name",
+        "status",
+        "detail"
+      ],
+      [
+        "name",
+        "sha256",
+        "subject",
+        "security-backports"
+      ],
+      [
+        "id",
+        "patch",
+        "upstream-commit",
+        "description"
+      ],
+      [
+        "status",
+        "checks",
+        "discrepancies"
+      ],
+      [
+        "name",
+        "status",
+        "runtime",
+        "expected",
+        "detail"
+      ],
+      [
+        "field",
+        "runtime",
+        "expected",
+        "detail"
+      ],
+      [
+        "item",
+        "reason"
+      ]
+    ],
+    "description": "Returns running Linux kernel identity, vulnerability mitigations, redacted command line, appliance build provenance from /etc/ze/kernel-manifest.json, running-versus-installed verification checks, and explicit unavailable items. Use '| status' or '| summary' for compact views, '| depth <n>' or '| recursive' to expand nested branches, or a branch pipe ('| runtime', '| provenance', '| mitigations', '| patches', '| verification', '| get <branch>') to project one section.",
+    "examples": [
+      {
+        "command": "show system kernel",
+        "summary": "Show running kernel metadata, mitigations, provenance, and verification"
+      },
+      {
+        "command": "show system kernel | status",
+        "summary": "Show kernel installation mode, provenance, and verification status"
+      },
+      {
+        "command": "show system kernel | mitigations",
+        "summary": "Show CPU vulnerability mitigations reported by sysfs"
+      },
+      {
+        "command": "show system kernel | provenance",
+        "summary": "Show appliance kernel build provenance manifest"
+      },
+      {
+        "command": "show system kernel | json",
+        "summary": "Show the full kernel audit document as JSON"
+      }
+    ],
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "system"
+      },
+      {
+        "kind": "keyword",
+        "text": "kernel"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show system kernel",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show kernel installation mode, provenance, and verification status",
+        "name": "status",
+        "source": "override"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact running kernel and provenance summary",
+        "name": "summary",
+        "source": "override"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a single kernel audit branch or nested field",
+        "name": "get",
+        "source": "override"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand kernel audit branches up to depth N",
+        "name": "depth",
+        "source": "override"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand every nested kernel audit branch",
+        "name": "recursive",
+        "source": "override"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Show CPU vulnerability mitigations reported by sysfs",
+        "expansion": "get runtime.mitigations",
+        "name": "mitigations",
+        "source": "alias"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Show ordered kernel patches from build provenance",
+        "expansion": "get provenance.patches",
+        "name": "patches",
+        "source": "alias"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Show appliance kernel build provenance manifest",
+        "expansion": "get provenance",
+        "name": "provenance",
+        "source": "alias"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Show live running kernel metadata and mitigations",
+        "expansion": "get runtime",
+        "name": "runtime",
+        "source": "alias"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Show running-versus-installed kernel verification checks",
+        "expansion": "get verification",
+        "name": "verification",
+        "source": "alias"
+      }
+    ],
+    "short-help": "Show running Linux kernel metadata, mitigations, and provenance.",
+    "usage": "show system kernel",
+    "wire-method": "ze-host:show-system-kernel"
+  },
+  {
     "answer-shape": "tab",
     "column-orders": [
       [
@@ -129083,6 +129409,214 @@
     "short-help": "Show the Security Association Database the kernel holds.",
     "usage": "show vpn ipsec dataplane sa",
     "wire-method": "ze-ike:show-vpn-ipsec-dataplane-sa"
+  },
+  {
+    "answer-shape": "doc",
+    "backend": [
+      "vpp"
+    ],
+    "column-orders": [
+      [
+        "enabled",
+        "external",
+        "connected",
+        "api-socket",
+        "telemetry"
+      ],
+      [
+        "name",
+        "enabled",
+        "state",
+        "last-poll",
+        "last-error"
+      ]
+    ],
+    "description": "Show VPP lifecycle state, API socket connectivity, and stats-segment\ntelemetry status including per-group health. Use `show vpp | telemetry`\n(or `show vpp telemetry`) to inspect the telemetry subtree alone.",
+    "examples": [
+      {
+        "command": "show vpp",
+        "summary": "Show VPP lifecycle state and stats-segment telemetry health."
+      },
+      {
+        "command": "show vpp | telemetry",
+        "summary": "Show VPP stats-segment telemetry connectivity and per-group status."
+      },
+      {
+        "command": "show vpp | json",
+        "summary": "Show VPP lifecycle and telemetry status as JSON."
+      }
+    ],
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "vpp"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show vpp",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "description": "Show VPP stats-segment telemetry status and groups",
+        "expansion": "get telemetry",
+        "name": "telemetry",
+        "source": "alias"
+      }
+    ],
+    "short-help": "Show VPP lifecycle and stats-segment telemetry status.",
+    "subcommands": [
+      "runtime",
+      "trace"
+    ],
+    "usage": "show vpp",
+    "wire-method": "ze-vpp:show-vpp"
   },
   {
     "answer-shape": "doc",
@@ -136388,9 +136922,9 @@
   {
     "args": [
       {
-        "description": "The address the server listens on, as host:port, an IPv6 host in brackets.\nAn empty host listens on every address. Without it, the server listens on :8080.",
+        "description": "The TCP address the server listens on: an empty host (such as :8080) to listen on\nevery address, an IPv4 or bracketed IPv6 address (such as 192.0.2.1:8080 or [::1]:8080),\nor localhost:port. Never a hostname: Ze resolves no DNS name for a listener. Without it,\nthe server listens on :8080.",
         "name": "listen",
-        "short-help": "Listen on this host:port (default :8080).",
+        "short-help": "Listen on this address:port (:8080, 192.0.2.1:8080, or localhost:8080; never a hostname).",
         "type": "string"
       },
       {

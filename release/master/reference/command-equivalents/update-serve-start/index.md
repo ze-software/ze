@@ -29,7 +29,7 @@ The answer names the address the server listens on\, the bound port included whe
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `listen` | string | no | any value of this type | Listen on this host\:port \(default \:8080\)\. | The address the server listens on\, as host\:port\, an IPv6 host in brackets\. An empty host listens on every address\. Without it\, the server listens on \:8080\. |
+| `listen` | string | no | any value of this type | Listen on this address\:port \(\:8080\, 192\.0\.2\.1\:8080\, or localhost\:8080\; never a hostname\)\. | The TCP address the server listens on\: an empty host \(such as \:8080\) to listen on every address\, an IPv4 or bracketed IPv6 address \(such as 192\.0\.2\.1\:8080 or \[\:\:1\]\:8080\)\, or localhost\:port\. Never a hostname\: Ze resolves no DNS name for a listener\. Without it\, the server listens on \:8080\. |
 | `archive` | string | no | any value of this type | Serve this signed release archive path\. | Path to a signed release archive \(\.tar\.gz\) to serve together with its \<archive\>\.statement and \<archive\>\.statement\.sig sidecars\. When omitted\, update serve looks for \<executable\>\.tar\.gz and falls back to the running executable\. |
 
 ## Mapping intents

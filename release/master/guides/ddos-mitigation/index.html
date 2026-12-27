@@ -351,7 +351,6 @@ traffic-rate of <code>rate-limit-bytes</code> bytes/sec (preserving legitimate t
 that rate), while <code>discard</code> drops the whole characterized flow. A <code>rate-limit-bytes</code>
 of <code>0</code> is valid and is equivalent to <code>discard</code>; <code>action rate-limit</code> without a
 <code>rate-limit-bytes</code> is a configuration error (no rate is fabricated).</p>
-<!-- source: internal/plugins/ddos/flowspec/responder.go -- renderFlowspecCommand emits update text extended-community [rate-limit:<bps>] mp <fam> add <components> -->
 <p><strong>Blackhole fallback.</strong> With <code>blackhole-fallback true</code>, a <code>critical</code>-severity
 attack (peak &gt;= 5x threshold) engages an immediate upstream <code>discard</code> on the fast
 signal without waiting for characterization -- the escape hatch when local
@@ -432,6 +431,8 @@ announced.</p>
 <pre><code class="language-ze">ddos {
     flowtriq {
         enabled true
+        api-base "https://flowtriq.com/api/v1"
+        source-address auto
         api-key YOUR_API_KEY
         node-uuid YOUR_NODE_UUID
     }
@@ -589,7 +590,6 @@ fires when the observed bandwidth exceeds <code>max(bps_p99 * bps-threshold-mult
 (expressed in bits/s for operator convenience) keeps it inert below that bandwidth
 so legitimate high-throughput bursts are not flagged. Set <code>bps-trigger-enable false</code>
 to disable just the bandwidth path.</p>
-<!-- source: internal/plugins/ddos/detect/detector.go -- applyTick: bpsAbove = enable && baselineBps.Ready() && maxBps > baselineBps.Threshold() -->
 <p><strong>Baseline persistence:</strong> the detector saves both baselines in the shared zefs
 state store on shutdown/reconfigure and periodically, then restores them on startup.
 A full restored bandwidth window arms the BPS trigger at the first evaluation.
@@ -743,21 +743,27 @@ duration is not a factor.</p>
 </tr>
 <tr>
 <td><code>api-key</code></td>
-<td>(required)</td>
+<td>(required when enabled)</td>
 <td>1-512 chars</td>
 <td>Flowtriq API bearer token</td>
 </tr>
 <tr>
 <td><code>node-uuid</code></td>
-<td>(required)</td>
+<td>(required when enabled)</td>
 <td>1-128 chars</td>
 <td>Node UUID from Flowtriq setup</td>
 </tr>
 <tr>
 <td><code>api-base</code></td>
-<td><span class="ev-src"><span class="ev-ref"><code>https://flowtriq.com/api/v1</code></span></span></td>
+<td>(none; required when enabled or when <code>source-address</code> is set)</td>
 <td>https URL</td>
-<td>API base URL. Ze refuses an <code>http</code> URL, a loopback one included, because each request carries the bearer token. Ze follows no redirect: a 3xx answer is a failure that names the Location, so configure the final URL</td>
+<td>API base URL (for example <code>https://flowtriq.com/api/v1</code>). Ze carries no built-in endpoint default, refuses an <code>http</code> URL (loopback included) because each request carries the bearer token, and follows no redirect: a 3xx answer is a failure naming the Location so you configure the final URL</td>
+</tr>
+<tr>
+<td><code>source-address</code></td>
+<td>(none; required when enabled or when <code>api-base</code> is set)</td>
+<td><code>auto</code> or local IP</td>
+<td>Outbound source address for Flowtriq HTTPS requests. At <code>ze start</code>, missing <code>api-base</code> or <code>source-address</code> leaves Flowtriq quiet while detection and local mitigation run, and <code>ze doctor</code> reports <code>doctor-service-not-started</code> with both <code>set ddos flowtriq</code> commands</td>
 </tr>
 </tbody>
 </table>
@@ -1491,7 +1497,7 @@ silences it, because a disabled detector subscribes to no feed.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

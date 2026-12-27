@@ -1,6 +1,6 @@
 # Configuration Reference
 
-The complete Ze configuration as one tree: 37 top-level sections (26 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
+The complete Ze configuration as one tree: 38 top-level sections (26 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
 
 ## anomaly
 
@@ -353,8 +353,8 @@ A peer inherits from its group defaults. A group inherits from this global level
       'rotate' renames the file to <file>.1, which replaces any earlier rotation, and starts a fresh file. Capture continues, and the newest events are kept. 'stop' closes the file and captures nothing more, so the oldest events are kept. Either value leaves the daemon unaffected, and the file ends with a capture-stop record.
       - `rotate`: Rename the full file to <file>.1 and start a fresh one, keeping the newest events.
       - `stop`: Close the full file and capture nothing more, keeping the oldest events.
-  - **connection** `container`: Transport-level connection settings
-    The container holds the local endpoint, the remote endpoint, the TCP MD5 key, the TTL controls, and the BFD opt-in. connect and accept cannot both be false, and Ze refuses that config.
+  - **connection** `container`: Transport-level connection settings.
+    The container holds the local endpoint, the remote endpoint, the TCP MD5 key, and the TTL controls. connect and accept cannot both be false, and Ze refuses that config.
     - **bfd** `container`: Bidirectional Forwarding Detection options for this peer (RFC 5880).
       When the container is present, the BGP reactor calls the Service interface of the BFD plugin at session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is absent or sets enabled false is refused, naming the peer.
       - **enabled** `boolean`: Master switch for the BFD session of this peer.
@@ -406,7 +406,7 @@ A peer inherits from its group defaults. A group inherits from this global level
       max is the hop-count form of RFC 5082 GTSM. set and min are the two raw values. Ze refuses max together with set, and max together with min.
       - **max** `uint8`: TTL security / GTSM (RFC 5082)
         The value is a hop count. Ze sends every packet with TTL 255, and the kernel refuses a packet that arrives with less than 256 minus the value. max 1 therefore accepts a directly connected peer alone.
-      - **min** `uint8`: Minimum incoming TTL
+      - **min** `uint8`: Minimum incoming TTL.
         0 installs no receive-side gate in the kernel. A value makes the kernel refuse a packet whose IP TTL, or IPv6 Hop Limit, is less than it.
       - **set** `uint8`: Outgoing TTL value
         0 leaves the operating system default in place. A value sets the IP TTL, or the IPv6 Hop Limit, on every packet Ze sends to this peer.
@@ -524,8 +524,8 @@ A peer inherits from its group defaults. A group inherits from this global level
         'rotate' renames the file to <file>.1, which replaces any earlier rotation, and starts a fresh file. Capture continues, and the newest events are kept. 'stop' closes the file and captures nothing more, so the oldest events are kept. Either value leaves the daemon unaffected, and the file ends with a capture-stop record.
         - `rotate`: Rename the full file to <file>.1 and start a fresh one, keeping the newest events.
         - `stop`: Close the full file and capture nothing more, keeping the oldest events.
-    - **connection** `container`: Transport-level connection settings
-      The container holds the local endpoint, the remote endpoint, the TCP MD5 key, the TTL controls, and the BFD opt-in. connect and accept cannot both be false, and Ze refuses that config.
+    - **connection** `container`: Transport-level connection settings.
+      The container holds the local endpoint, the remote endpoint, the TCP MD5 key, and the TTL controls. connect and accept cannot both be false, and Ze refuses that config.
       - **bfd** `container`: Bidirectional Forwarding Detection options for this peer (RFC 5880).
         When the container is present, the BGP reactor calls the Service interface of the BFD plugin at session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is absent or sets enabled false is refused, naming the peer.
         - **enabled** `boolean`: Master switch for the BFD session of this peer.
@@ -577,7 +577,7 @@ A peer inherits from its group defaults. A group inherits from this global level
         max is the hop-count form of RFC 5082 GTSM. set and min are the two raw values. Ze refuses max together with set, and max together with min.
         - **max** `uint8`: TTL security / GTSM (RFC 5082)
           The value is a hop count. Ze sends every packet with TTL 255, and the kernel refuses a packet that arrives with less than 256 minus the value. max 1 therefore accepts a directly connected peer alone.
-        - **min** `uint8`: Minimum incoming TTL
+        - **min** `uint8`: Minimum incoming TTL.
           0 installs no receive-side gate in the kernel. A value makes the kernel refuse a packet whose IP TTL, or IPv6 Hop Limit, is less than it.
         - **set** `uint8`: Outgoing TTL value
           0 leaves the operating system default in place. A value sets the IP TTL, or the IPv6 Hop Limit, on every packet Ze sends to this peer.
@@ -1911,8 +1911,8 @@ A peer inherits from its group defaults. A group inherits from this global level
       'rotate' renames the file to <file>.1, which replaces any earlier rotation, and starts a fresh file. Capture continues, and the newest events are kept. 'stop' closes the file and captures nothing more, so the oldest events are kept. Either value leaves the daemon unaffected, and the file ends with a capture-stop record.
       - `rotate`: Rename the full file to <file>.1 and start a fresh one, keeping the newest events.
       - `stop`: Close the full file and capture nothing more, keeping the oldest events.
-  - **connection** `container`: Transport-level connection settings
-    The container holds the local endpoint, the remote endpoint, the TCP MD5 key, the TTL controls, and the BFD opt-in. connect and accept cannot both be false, and Ze refuses that config.
+  - **connection** `container`: Transport-level connection settings.
+    The container holds the local endpoint, the remote endpoint, the TCP MD5 key, and the TTL controls. connect and accept cannot both be false, and Ze refuses that config.
     - **bfd** `container`: Bidirectional Forwarding Detection options for this peer (RFC 5880).
       When the container is present, the BGP reactor calls the Service interface of the BFD plugin at session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is absent or sets enabled false is refused, naming the peer.
       - **enabled** `boolean`: Master switch for the BFD session of this peer.
@@ -1964,7 +1964,7 @@ A peer inherits from its group defaults. A group inherits from this global level
       max is the hop-count form of RFC 5082 GTSM. set and min are the two raw values. Ze refuses max together with set, and max together with min.
       - **max** `uint8`: TTL security / GTSM (RFC 5082)
         The value is a hop count. Ze sends every packet with TTL 255, and the kernel refuses a packet that arrives with less than 256 minus the value. max 1 therefore accepts a directly connected peer alone.
-      - **min** `uint8`: Minimum incoming TTL
+      - **min** `uint8`: Minimum incoming TTL.
         0 installs no receive-side gate in the kernel. A value makes the kernel refuse a packet whose IP TTL, or IPv6 Hop Limit, is less than it.
       - **set** `uint8`: Outgoing TTL value
         0 leaves the operating system default in place. A value sets the IP TTL, or the IPv6 Hop Limit, on every packet Ze sends to this peer.
@@ -3048,6 +3048,8 @@ Declares message bus endpoints, central participant filters, and the hub transpo
       Bounds a stall in the startup handshake across endpoints starting together in one tier. Write a duration with a unit, such as 10s or 1m; a value with no unit or a negative value is refused. When absent, Ze uses the ze.plugin.stage.timeout environment variable (default 5s).
   - **internal** `string`: Registered name of a compiled-in plugin.
     Registry name of a compiled-in plugin shipped inside the ze binary. The endpoint keeps the compiled registration's identity, state grants, and defaults regardless of endpoint name or process mode. Mutually exclusive with external.
+  - **network-instance** `network-instance-name`: Pin this external endpoint to one network instance (refused on internal endpoints).
+    Pins an external endpoint to a single named network instance (VRF) or default. The daemon delivers only events of that network instance with the network-instance field omitted so unmodified external plugins and ExaBGP scripts operate unchanged, stamps absent network-instance on inbound requests with this VRF, and refuses cross-VRF requests fail-closed. Refused on internal endpoints because built-in plugins serve all configured network instances in one process.
   - **process** `enumeration`: Process execution mode for an internal endpoint (in-daemon or separate).
     Execution mode for a compiled-in plugin (valid with internal only). in-daemon runs the plugin as a goroutine of the ze daemon with no fork. separate forks the running ze binary for that plugin over TLS connect-back while keeping the same registration identity and grants. Refused for plugins that declare RunsInProcessOnly.
     - `in-daemon`: Run the compiled-in plugin inside the ze daemon over an in-memory pipe.
@@ -3159,6 +3161,8 @@ Declares message bus endpoints, central participant filters, and the hub transpo
         The token this named client presents at authentication. It holds at least 32 characters, and the config is refused below that length with the client name in the error. An entry with no secret is refused as well. Write the same value in the secret leaf of the client block on the remote daemon. This per-client token is checked before the block secret. The CLI masks the value on display, and the committed config file holds it in the clear.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
     - **secret** `string`: Auth token for plugin connections (min 32 chars)
@@ -3415,7 +3419,7 @@ A container is a workload Ze starts from an image and confines: its own namespac
   - **prefix** `ip-prefix[]`: Address range of the network, one per address family.
     At most one prefix per address family. An IPv4 prefix has a length of 1 to 30 and an IPv6 prefix 1 to 126, and two networks must not overlap.
 - **registry <name>** `list`: Settings for one image registry.
-  One entry holds the settings of one image registry. A registry with no entry is reached over HTTPS, verified through the system roots, with no credentials and no mirror. The public hub needs no entry; an entry named docker.io gives it a mirror or credentials like any other registry. A change applies to the next fetch.
+  One entry holds the settings of one image registry. Ze contacts no registry that has no entry: fetching or updating an image whose registry has no entry is refused with the statement to add it. An entry named docker.io covers short image names. A change applies to the next fetch.
   - **authentication** `container`: Credentials Ze presents to the registry.
     The credentials are sent to the registry or to the token realm it names, and never to the mirror. Both leaves are mandatory.
     - **password** `string`: Password or access token on the registry.
@@ -3424,7 +3428,7 @@ A container is a workload Ze starts from an image and confines: its own namespac
       The user name of the account on the registry.
   - **description** `string`: Free text shown with the registry.
     Free text for the operator. Ze does not interpret it.
-  - **mirror** `container`: Server Ze asks first; the registry is asked when it fails.
+  - **mirror** `container`: Mirror server Ze asks before falling back to the registry.
     One mirror for the registry. Every manifest and blob is asked of the mirror first, once and with no credentials, and of the registry when the mirror fails in any way. What the mirror serves passes the same digest and size checks.
     - **address** `string`: IP address or host name of the mirror.
       An IP address or a host name in lower case. A loopback address is accepted.
@@ -3432,6 +3436,12 @@ A container is a workload Ze starts from an image and confines: its own namespac
       The path the mirror serves the registry protocol under. It starts with one slash, never two, holds no backslash, and is placed before the /v2/ path of every request to the mirror.
     - **port** `port`: Port of the mirror.
       The default is 443 whatever the transport, so a mirror reached over http names its port.
+    - **source-address** `source-address-value`: Source IP address or auto for outbound requests to this mirror.
+      Source IP address or auto for outbound requests to this mirror. Required when mirror is configured.
+      - `auto`: Let the operating system choose the source address.
+  - **source-address** `source-address-value`: Source IP address or auto for outbound requests to this registry.
+    Source IP address or auto for outbound requests to this registry, including any token realm or blob download host the registry names in its answer.
+    - `auto`: Let the operating system choose the source address.
   - **transport** `enumeration`: Protocol Ze speaks to the registry and to its mirror.
     The protocol applies to the registry and to its mirror. Over https the server's certificate is always verified: there is no unverified form.
     - `http`
@@ -3572,13 +3582,16 @@ Distributed denial-of-service detection and mitigation subsystem. This module de
   *Provided by `ddos-flowtriq` ([ze-ddos-flowtriq-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/ddos/flowtriq/yang/ze-ddos-flowtriq-conf.yang))*
   It reports and mitigates nothing on its own. The traffic still needs a responder under flowspec or local to be stopped.
   - **api-base** `string`: Flowtriq API base URL.
-    Ze appends a path to this value, so a trailing slash gives a double slash in the request. /agent/incidents opens and closes an incident, and /agent/heartbeat reports the baseline. The value must be an https URL that names a host, because each request carries api-key as a bearer token. Ze refuses an http URL, a loopback one included, when enabled is true. Ze follows no redirect: a 3xx answer is a failure, and its error names the Location the server answered with, so configure the final URL here. Only a 2xx answer is success. Each request has a timeout of 10 seconds. After 5 failures, redirects included, Ze stops posting for 60 seconds, then tries again.
+    Ze posts incidents only to the address configured here; there is no built-in default. Ze appends a path to this value, so a trailing slash gives a double slash in the request. /agent/incidents opens and closes an incident, and /agent/heartbeat reports the baseline. The value must be an https URL that names a host, because each request carries api-key as a bearer token. Ze refuses an http URL, a loopback one included, when enabled is true. Ze follows no redirect: a 3xx answer is a failure, and its error names the Location the server answered with, so configure the final URL here. Only a 2xx answer is success. Each request has a timeout of 10 seconds. After 5 failures, redirects included, Ze stops posting for 60 seconds, then tries again.
   - **api-key** `string`: Flowtriq API bearer token.
     Ze sends the value in the Authorization header of each request, as a Bearer token. The length is 1 to 512 characters. The leaf is required when enabled is true, and Ze refuses the config without it. The leaf is marked sensitive, so every display path prints a placeholder in place of the token. A $9$-encoded value written by hand is decoded on read. Ze does not encode it for you, so a token typed into the editor is written to the config file as you typed it.
   - **enabled** `boolean`: Enable reporting DDoS incidents to the Flowtriq cloud API.
-    false is the default, and the reporter then posts nothing. true makes api-key and node-uuid required, and Ze refuses the config when either one is empty. The reporter answers an attack with one HTTP POST, and it stops no traffic.
+    false is the default, and the reporter then posts nothing. true makes api-key, node-uuid, api-base, and source-address required, and Ze refuses the config when any one is empty. The reporter answers an attack with one HTTP POST, and it stops no traffic.
   - **node-uuid** `string`: Node UUID for Flowtriq agent identification.
     Ze sends the value in the X-Node-UUID header of each request, which is how the service tells this router from another. The length is 1 to 128 characters. The leaf is required when enabled is true.
+  - **source-address** `source-address-value`: Source IP address or auto for outbound Flowtriq API requests.
+    Source IP address or auto for outbound HTTPS requests to the Flowtriq API. Required whenever enabled is true or api-base is set.
+    - `auto`: Let the operating system choose the source address.
 - **local** `container`: Answer a detected attack with a firewall rule on this router.
   *Provided by `ddos-local` ([ze-ddos-local-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/ddos/local/yang/ze-ddos-local-conf.yang))*
   The rule drops the traffic where it arrives, so the link into this router still carries the attack. Announce a FlowSpec rule instead to have it dropped upstream.
@@ -3602,7 +3615,7 @@ Distributed denial-of-service detection and mitigation subsystem. This module de
 
 ## environment
 
-Daemon runtime, logging, CLI, and management service environment settings.
+Daemon runtime, CLI, and management service environment settings.
 
 Ze copies the ordinary environment settings in this block into environment variables at config load. The OS environment wins: a variable already set there keeps its value, and the leaf is ignored. Ze also refuses to overwrite a variable it set itself. A changed leaf therefore reaches the runtime at the next daemon start, and not at a reload. The backup directory is an exception: it is prepared and selected through successful configuration commits, without being copied into the OS environment.
 
@@ -3622,6 +3635,8 @@ Ze copies the ordinary environment settings in this block into environment varia
       The ze:listener extension marks this list, so config validation collects each endpoint and refuses a second listener that binds the same protocol, port and address. An empty list still binds one endpoint, 127.0.0.1 port 50051, from the refine defaults under it.
       - **ip** `ip-address`: Listen IP address
         The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+      - **network-instance** `network-instance-name`: Network instance this listener answers in.
+        The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
       - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
         The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
     - **tls-cert** `string`: Path to TLS certificate file for gRPC
@@ -3644,6 +3659,8 @@ Ze copies the ordinary environment settings in this block into environment varia
       The ze:listener extension marks this list, so config validation collects each endpoint and refuses a second listener that binds the same protocol, port and address. An empty list still binds one endpoint, 127.0.0.1 port 8081, from the refine defaults under it.
       - **ip** `ip-address`: Listen IP address
         The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+      - **network-instance** `network-instance-name`: Network instance this listener answers in.
+        The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
       - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
         The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **token** `string`: Bearer token for API authentication.
@@ -3678,6 +3695,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     The ze:listener extension marks this list, so config validation refuses a second listener that binds the same protocol, port and address. Ze binds every added listener before removing any old listener. If a bind fails, startup or reload fails, added sockets close, and the listeners and session limit active before the attempt stay unchanged. An empty list binds nothing, because the receiver has no default endpoint.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
 - **chaos** `container`: Chaos fault injection settings
@@ -3742,6 +3761,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     Each entry binds one address and one port. The address defaults to 0.0.0.0 and the port defaults to 9339.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **tls** `container`: TLS certificate of the gNMI gRPC transport.
@@ -3764,51 +3785,10 @@ Ze copies the ordinary environment settings in this block into environment varia
     Each entry is one UDP socket Ze binds for L2TPv2, and RFC 2661 assigns port 1701. Config validation refuses two listeners that share a protocol and a port where their addresses overlap. `ze doctor` tries to bind each entry and names the one the host refuses.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
-- **log** `container`: Logging settings
-  A name this container does not declare becomes a subsystem level: bgp.routes debug sets the level of the bgp.routes subsystem alone. Ze reads a subsystem level from the longest matching name to the shortest, so bgp covers bgp.fsm until bgp.fsm is set too.
-  - **backend** `enumeration`: Log output backend (default: stderr)
-    syslog uses the address in the destination leaf. kmsg writes to /dev/kmsg. Ze writes to stderr if the syslog connection fails, if it cannot open /dev/kmsg, or if no backend is configured.
-    - `kmsg`: Linux kernel log
-    - `stderr`: Standard error output
-    - `stdout`: Standard output
-    - `syslog`: Syslog daemon
-  - **color** `boolean`: Force color log output on (true) or off (false). When unset, auto-detected from terminal.
-    NO_COLOR and TERM=dumb win over this leaf, and each one removes color whatever the leaf holds. While neither is set and the leaf is absent, Ze writes color only when the log writer is a terminal.
-  - **destination** `string`: Syslog address when backend is syslog: empty, socket path, or host:port.
-    An empty value reaches the local syslog daemon. A value that starts with / names a Unix socket. stdout, stderr, and syslog open no network socket. Any other value is a host UDP address (such as 127.0.0.1:514) and requires source-address. Ze writes to stderr when the dial fails or when a host destination lacks a usable source-address. The crash log reads the same address once at startup.
-  - **level** `string`: Base log level for all subsystems: disabled, debug, info, warn, or err (case-insensitive)
-    warn is the level Ze uses while no config leaf and no environment variable set one. warning, error and err name the same two levels, and disabled silences every subsystem. Ze refuses any other word with a warning on stderr and keeps the level it already has. A subsystem name written beside this leaf overrides it for that subsystem alone.
-  - **relay** `string`: Plugin stderr relay level: disabled, debug, info, warn, or err (case-insensitive)
-    A plugin runs as its own process and writes to its own stderr. Ze relays a line at this level or above into its own log, and drops the rest. warn is the level Ze uses while the leaf is absent, and disabled silences a plugin's stderr completely.
-  - **source-address** `source-address-value`: Source address for host syslog destinations (IP address or auto).
-    Outbound source address for a host syslog destination (an IP address or auto). Required when destination names a host (anything other than empty, a path starting with /, stdout, stderr, or syslog). Ignored for a local daemon, a Unix socket, or stdout, stderr, and syslog. The ze.log.source-address environment variable overrides this leaf, and the crash log reads it alongside destination once at startup.
-    - `auto`: Let the operating system choose the source address.
-  - **syslog** `container`: Syslog facility of each subsystem: <subsystem> <facility>, such as bgp local7
-    Read only while backend is syslog. A name this container does not declare is a subsystem, and its value is the facility that subsystem and its children go out on: bgp local7 sends every bgp subsystem on local7. The name facility is the leaf, so a subsystem with that name cannot be mapped. Ze reads the longest matching name first, as it does for levels. Each record carries the severity of its level, so a collector can select by facility and severity. The level of a facility is the level of the subsystems it carries. The environment variable ze.log.syslog.<subsystem> overrides a name here.
-    - **facility** `enumeration`: Syslog facility of every subsystem not named in this container (default: daemon)
-      Every subsystem that no name in this container maps goes out on this facility. daemon is the facility Ze uses while the leaf is absent. The environment variable ze.log.syslog.facility overrides it.
-      - `auth`: Security and authorization messages
-      - `authpriv`: Private security and authorization messages
-      - `cron`: Clock daemon
-      - `daemon`: System daemons
-      - `ftp`: FTP daemon
-      - `kern`: Kernel messages
-      - `local0`: Local use 0
-      - `local1`: Local use 1
-      - `local2`: Local use 2
-      - `local3`: Local use 3
-      - `local4`: Local use 4
-      - `local5`: Local use 5
-      - `local6`: Local use 6
-      - `local7`: Local use 7
-      - `lpr`: Line printer subsystem
-      - `mail`: Mail system
-      - `news`: Network news subsystem
-      - `syslog`: Messages the syslog daemon generates
-      - `user`: User-level messages
-      - `uucp`: UUCP subsystem
 - **looking-glass** `container`: Looking glass HTTP server settings.
   The container holds the enable switch, the authentication mode, the listen endpoints (each with its own tls leaf), the certificate, the shared secret and the named next-hop ranges.
   - **allow-from** `address-member[]`: Source addresses, prefixes or @groups to allow
@@ -3836,6 +3816,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     Each entry names one listen endpoint and says, in its tls leaf, whether that endpoint serves HTTPS or plain HTTP, so one looking glass serves both at once on two entries. The default endpoint is 0.0.0.0 on port 8443, over HTTPS.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
     - **tls** `boolean`: Serve HTTPS on this endpoint (default); false serves plain HTTP where permitted.
@@ -3883,6 +3865,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     Each entry binds one address and one port. The address defaults to 127.0.0.1 and the port defaults to 8080. The bind-remote leaf decides whether an address other than loopback is kept.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **tls** `container`: TLS certificate that serves the MCP endpoint over HTTPS.
@@ -3965,6 +3949,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     Each entry names one listen endpoint. The default endpoint is 0.0.0.0 on port 2222.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
 - **web** `container`: Web interface settings.
@@ -3985,6 +3971,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     Each entry names one listen endpoint. The default endpoint is 0.0.0.0 on port 3443.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **ui-mode** `enumeration`: Web UI mode.
@@ -4020,10 +4008,14 @@ The FIB is where Ze sends the best routes the system RIB chose. Each container u
 - **vpp** `container`: VPP FIB programming via GoVPP binary API.
   *Provided by `fib-vpp` ([ze-fib-vpp-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/yang/ze-fib-vpp-cmd.yang), [ze-fib-vpp-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang))*
   Ze writes each best route from the system RIB into the VPP FIB with the GoVPP call IPRouteAddDel. The container is the switch: Ze programs the VPP FIB while it is present, and it has no enabled leaf. A route producer on `interface backend vpp` loads the same writer without it. The plugin needs a live VPP connector. With none it programs no route and logs an error. Ze asks the system RIB to replay the whole table each time VPP connects, so a VPP restart reprograms every route.
-  - **batch-interval-ms** `uint16`: Not implemented: a configuration that writes it is refused.
-    The leaf declares how long a partial batch would wait before dispatch, in milliseconds, and the plugin implements no batching. A configuration that writes this leaf is refused by `ze config validate`, at commit and at start, with an error that names batch-interval-ms as not implemented, so the default 10 never applies. The leaf batch-size is refused for the same reason.
-  - **batch-size** `uint16`: Not implemented: a configuration that writes it is refused.
-    The leaf declares how many routes one batch dispatch would carry, and the plugin implements no batching. A configuration that writes this leaf is refused by `ze config validate`, at commit and at start, with an error that names batch-size as not implemented, so the default 256 never applies. The system RIB already delivers one batch per address family, and the VPP call IPRouteAddDel programs one route per call. The plugin programs each route as it arrives.
+  - **batch-interval-ms** `uint16`: Maximum milliseconds to coalesce partial route batches before dispatch (1..60000).
+    Maximum time in milliseconds to coalesce incoming route changes before dispatching a partial batch to VPP. The timer starts when the batch queue becomes non-empty and never resets on later arrivals, preventing starvation under continuous route updates. Ignored when batch-size is 1 and the queue is empty. Changes apply live on commit without restarting VPP.
+  - **batch-size** `uint16`: Maximum routes dispatched per lock hold (1..65535; 1 disables accumulation).
+    Maximum number of coalesced routes dispatched to VPP per writer lock hold. Rapid updates to the same prefix and table collapse within batch-interval-ms, and chunks of up to batch-size routes release the lock between chunks so show fib vpp, doctor checks, and synchronous MPLS label entries do not starve. Setting 1 dispatches each change immediately with no cross-emission accumulation. Changes apply live on commit without restarting VPP.
+  - **srv6** `container`: SRv6 service-policy settings for VPP FIB.
+    SRv6 service-policy settings for the VPP FIB writer, selecting which configured local SRv6 locator prefix supplies local binding SIDs when more than one locator is defined.
+    - **locator** `leafref`: Local SRv6 locator name for VPP binding SID allocation.
+      Name of a locator under segment-routing srv6 locator used for local VPP binding SID allocation. Optional when only one locator is configured; required when multiple locators are configured.
   - **table-id** `uint32`: VPP table of the main table's routes. 0 is the default VRF; 1000 to 1999 are refused.
     The value names the VPP table that holds the routes of the main table, and the default 0 is the default VRF. Ze keeps the routes of a network instance in the VPP table of the instance's number, so a value from 1000 to 1999, the range of instance tables, is refused. Ze gives the value to the IP backend and to the MPLS and SRv6 backends at the moment it builds them. A commit stores a new value and moves no route. The value takes effect when VPP next connects or Ze restarts. Until then `ze show doctor` reports the two tables under doctor-fib-vpp-table-id-pending. Deleting the vpp container sets the table back to 0 in the same way.
 
@@ -4508,7 +4500,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv4, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so (VRRPv3 with checksum rfc5798-compatible). This container inherits its parent interface list's backend gate. A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -4621,7 +4613,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through the interface it arrived on.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv6, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. This container inherits its parent interface list's backend gate.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -4752,7 +4744,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv4, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so (VRRPv3 with checksum rfc5798-compatible). This container inherits its parent interface list's backend gate. A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -4865,7 +4857,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through the interface it arrived on.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv6, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. This container inherits its parent interface list's backend gate.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -5134,7 +5126,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv4, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so (VRRPv3 with checksum rfc5798-compatible). This container inherits its parent interface list's backend gate. A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -5247,7 +5239,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through the interface it arrived on.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv6, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. This container inherits its parent interface list's backend gate.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -5372,7 +5364,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv4, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so (VRRPv3 with checksum rfc5798-compatible). This container inherits its parent interface list's backend gate. A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -5485,7 +5477,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through the interface it arrived on.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv6, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. This container inherits its parent interface list's backend gate.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -6164,7 +6156,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       - **unnumbered-source** `ipv4-address`: Which donor IPv4 address an unnumbered unit borrows
         Ze installs this address of the donor as the unit's /32. The donor must hold it. When the leaf is omitted, ze takes the donor's first IPv4 address, in unit name order and then in address order (Junos preferred-source-address).
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv4 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv4 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend". A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv4, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so (VRRPv3 with checksum rfc5798-compatible). This container inherits its parent interface list's backend gate. A VRID is unique for one unit and one family, so the same VRID CAN run on the IPv6 unit beside it.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Sections 6.1 and 6.4.3).
@@ -6277,7 +6269,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
         - `loose`: Drop a packet whose source address has no route at all.
         - `strict`: Drop a packet whose source address does not route back through the interface it arrived on.
       - **vrrp** `container`: VRRP virtual routers hosted on this IPv6 unit.
-        Ze runs each group as its own state machine, on a macvlan device that carries the group's virtual MAC. The device name starts with zv6 and takes the parent ifindex and the VRID, inside the 15-character kernel limit. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. The container carries ze:backend kernel, so a tree with interface backend vpp is refused at verify with "VRRP requires the kernel interface backend".
+        On the kernel backend, Ze runs each group as its own state machine on a macvlan device carrying the group's virtual MAC (named with prefix zv6, the parent ifindex, and the VRID within the 15-character kernel limit). On the VPP backend, Ze programs VPP's vrrp_plugin.so. Every group here is VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no version leaf. This container inherits its parent interface list's backend gate.
         - **group <name>** `list`: One virtual router, identified by an operator-assigned name.
           The name is a config label only, and Ze never sends it on the wire. The VRID leaf carries the protocol identity.
           - **accept-mode** `boolean`: Accept_Mode (RFC 9568 Section 6.1/6.4.3), v3 semantics.
@@ -6318,7 +6310,7 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       The range is 1 to 4094, which is what IEEE 802.1Q allows. Ze creates a kernel 802.1Q subinterface named <parent>.<vlan-id>. An L3 tunnel refuses a unit that carries this leaf, because only gretap and ip6gretap carry Ethernet frames.
 - **wireguard <name>** `list`: WireGuard interface, configured declaratively.
   *Provided by `firewall-wireguard` ([ze-firewall-wireguard-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/firewall/plugins/wireguard/yang/ze-firewall-wireguard-conf.yang))*
-  The interface level carries listen-port, source-address, fwmark and private-key, and a nested peer list. Each peer carries public-key, endpoint, allowed-ips, preshared-key and persistent-keepalive. WireGuard is an L3 kind with no MAC address, so it uses interface-common rather than interface-l2. Ze reconciles each peer in place, through the wgctrl ConfigureDevice call. Adding a peer, removing one, or rekeying one does not disturb the netdev or any other peer.
+  The interface level carries listen-port, fwmark and private-key, and a nested peer list. Each peer carries public-key, endpoint, allowed-ips, preshared-key and persistent-keepalive. WireGuard is an L3 kind with no MAC address, so it uses interface-common rather than interface-l2. Ze reconciles each peer in place, through the wgctrl ConfigureDevice call. Adding a peer, removing one, or rekeying one does not disturb the netdev or any other peer.
   - **allow-from** `address-member[]`: Source addresses, prefixes or @groups to allow
     Allow these hosts, prefixes or @groups. Write none alone to admit nobody. Without this list, a source is allowed unless it matches a deny rule. The longest prefix wins. A tie denies access.
     - `none`: Match nobody. Use this value alone.
@@ -6659,7 +6651,7 @@ The presence of this container starts the IS-IS component. At least one `net` le
   When non-zero, before Ze stops or restarts, IS-IS sets the overload bit in its own LSP number zero (RFC 3787 section 4) to move transit traffic off this router, raises every advertised IP reachability prefix metric in the originated LSPs (0x7f000000 / 2130706432 for wide TLV 135 and TLV 236, half of MAX_PATH_METRIC so prefixes stay routable while losing to alternates; 63 for narrow TLV 128 and TLV 130), floods the updated LSPs, and waits up to this many seconds before tearing down adjacencies. Zero disables the shutdown drain. Commit verification refuses values above the IS-IS drain budget (60 seconds).
 - **filter** `container`: Route filter chains into the Loc-RIB and out of redistribution.
   A name references a filter instance defined under the top-level policy root. The import chain judges routes as they enter the Loc-RIB, and the export chain judges redistributed routes before the IGP advertises them; the IGP's own database (an IS-IS LSDB, an OSPF LSDB) is never filtered.
-  - **export** `container`: Export policy over redistributed routes
+  - **export** `container`: Export policy over redistributed routes.
     Runs on every route the redistribute import rules hand this protocol, before it enters the IGP database. A rejected route is not advertised; the sets of an accepting chain (the metric, and on ospf the metric type and tag) shape what is.
     - **filters** `string[]`: Ordered filter instance references
       Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
@@ -7159,9 +7151,3687 @@ Network instances (VRFs) of this router.
 A router with no network block runs one network instance, default, in the kernel main table. Each entry here adds one more instance. Ze makes it with a Linux VRF device, so it needs Linux, a kernel with VRF support and the kernel data plane, and Ze refuses it elsewhere.
 
 - **instance <name>** `list`: Named network instance (VRF).
-  One entry gives a set of interfaces a routing table of its own, apart from the default instance. Routing protocols and the services of Ze run in the default instance only, so Ze refuses one that uses an interface of a named instance.
+  One entry gives a set of interfaces a routing table of its own, apart from the default instance. SSH can listen in it. Routing protocols and the other services of Ze run in the default instance only, so Ze refuses one that uses an interface of a named instance.
+  - **bgp** `container`: BGP routing configuration for this network instance.
+    *Provided by `bgp` ([ze-bgp-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/yang/ze-bgp-api.yang), [ze-bgp-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/yang/ze-bgp-conf.yang)); `bgp-filter-community` ([ze-filter-community.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang)); `bgp-filter-irr` ([ze-filter-irr-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr-cmd.yang), [ze-filter-irr.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr.yang)); `bgp-gr` ([ze-graceful-restart.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang)); `bgp-hostname` ([ze-hostname.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/hostname/yang/ze-hostname.yang)); `bgp-llnh` ([ze-link-local-nexthop.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/llnh/yang/ze-link-local-nexthop.yang)); `bgp-rib` ([ze-rib-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/yang/ze-rib-api.yang), [ze-rib.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/yang/ze-rib.yang)); `bgp-role` ([ze-role-asn-set.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/yang/ze-role-asn-set.yang), [ze-role.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/yang/ze-role.yang)); `bgp-route-refresh` ([ze-refresh-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang), [ze-route-refresh-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/route_refresh/yang/ze-route-refresh-api.yang)); `bgp-rpki` ([ze-rpki-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang), [ze-rpki.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/yang/ze-rpki.yang)); `bgp-rs` ([ze-rs-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang), [ze-rs-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang)); `bgp-softver` ([ze-softver.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/yang/ze-softver.yang))*
+    BGP routing configuration scoped to this network instance. A peer inherits from its group defaults and a group inherits from this network-instance BGP block, isolated from the default instance and from other network instances.
+    - **accept-own** `boolean`: Enable RFC 7611 ACCEPT_OWN community handling (disabled by default).
+      RFC 7611 Section 2.3: controls BGP ACCEPT_OWN (65535:1, 0xFFFF0001) handling and the Section 3 VPN-IP best-path preference step. Defaults to false (disabled) per RFC 7611 Section 2.3. When disabled, no special acceptance or decision-process step is applied; Section 2.2 non-RD receive discard still applies.
+    - **aggregate <prefix>** `list`: Synthesize an aggregate BGP route from more-specific selected routes.
+      Configured BGP route aggregation (RFC 4271 Section 9.2.2.2 and RFC 9774 Section 5.2). When one or more more-specific selected BGP routes exist in Loc-RIB under this prefix, Ze synthesizes a single aggregate route according to RFC 4271 Section 9.2.2.2: routes with different MULTI_EXIT_DISC attributes are not aggregated; ORIGIN takes the worst of INCOMPLETE, EGP, then IGP; differing NEXT_HOPs resolve to a local speaker interface address; ATOMIC_AGGREGATE is inherited from any contributor or attached when brief aggregation omits AS numbers; contributing AGGREGATOR attributes are discarded; and AGGREGATOR, when enabled, carries this speaker's own local AS and BGP Router ID (RFC 4271 Section 5.1.7). Brief aggregation omits AS_SETs per RFC 9774 Section 3, and the aggregate is originated from the local AS unless brief-origin-as names another origin (RFC 9774 Section 5.2). On this router the aggregate is a discard route: traffic it covers and no more-specific route covers is dropped (RFC 9774 Section 6.3). Ze does not announce it to a peer whose AS contributed to it, which is every AS in a contributing route's AS_PATH and the AS of the external peer that route came from (RFC 9774 Section 6.2). Internal peers are always sent it.
+      - **aggregator** `boolean`: Attach this speaker's AGGREGATOR attribute (default true).
+        Attach the AGGREGATOR attribute (RFC 4271 Section 5.1.7) containing this speaker's own local AS number and BGP Router ID. Set false to omit AGGREGATOR.
+      - **brief-origin-as** `asn`: AS the aggregate is originated from (absent: the local AS).
+        The AS the aggregate is originated from (RFC 9774 Section 5.2). When the leaf is absent, the origin is the local AS (bgp session asn local), and the AS_PATH is empty before Ze adds the local AS for an external peer. Set the leaf to announce another origin. Ze then keeps the AS_PATH that all contributing routes share, up to the last instance of this AS. When that AS_PATH does not hold this AS, Ze does not create the aggregate and logs a warning that names the prefix. The origin stays the same when contributing routes come and go.
+      - **next-hop** `ip-address`: Local interface next-hop for the aggregate when contributors differ.
+        Local speaker interface address used as NEXT_HOP when contributing routes carry different NEXT_HOP attributes (RFC 4271 Section 9.2.2.2). Must match an interface address on this BGP speaker; when omitted, Ze selects a local session or interface address for the family. Contributing routes that share one NEXT_HOP keep it and this leaf is not read. When the address here is not local, or Ze finds none to select, Ze does not create the aggregate and logs a warning that names the prefix.
+    - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
+      The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
+      - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
+        Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
+      - **prefixes** `address-member[]`: Prefixes, hosts, @address-group references, or none this peer may blackhole.
+        The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. Each member is a canonical CIDR prefix, a bare host address (normalized to /32 or /128), an @address-group reference, or none standing alone. Prefixes with host bits set are refused. Each cumulative level resolves before merging, so explicit none adds no authorization without erasing outer grants. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+        - `none`: Match nobody. Use this value alone.
+    - **community** `container`: Named community definitions referenced by filter rules.
+      A filter rule names a set from this container rather than repeating the community values. The three lists hold standard, large and extended communities.
+      - **extended <name>** `list`: Named sets of extended communities a tag or a strip list names.
+        Each entry holds one or more extended community values under one name. An ingress or egress tag or strip list names the entry in place of the values. Ze refuses a set that holds no value. It refuses a name a second entry of the standard, large or extended list already holds. It refuses a tag or a strip list that names a set no entry declares.
+        - **value** `string[]`: Extended community values.
+          An extended community is eight octets, and its type decides how Ze reads the value (RFC 4360).
+      - **large <name>** `list`: Named sets of large communities a tag or a strip list names.
+        Each entry holds one or more GA:LD1:LD2 triples under one name. An ingress or egress tag or strip list names the entry in place of the values. Ze refuses a set that holds no value. It refuses a name a second entry of the standard, large or extended list already holds. It refuses a tag or a strip list that names a set no entry declares.
+        - **value** `string[]`: Large community values, in GA:LD1:LD2 format.
+          A large community is three 32-bit numbers, written GA:LD1:LD2 (RFC 8092).
+      - **standard <name>** `list`: Named sets of standard communities a tag or a strip list names.
+        Each entry holds one or more ASN:value pairs under one name. An ingress or egress tag or strip list names the entry in place of the values. Ze refuses a set that holds no value. It refuses a name a second entry of the standard, large or extended list already holds. It refuses a tag or a strip list that names a set no entry declares.
+        - **value** `string[]`: Standard community values, in ASN:value format.
+          A standard community is two 16-bit numbers, written ASN:value (RFC 1997).
+    - **defaults** `container`: Values ze supplies when a route carries no such attribute.
+      The container holds attribute alone today. A default that is not an attribute value gets its own container beside it, so an operator's existing leaves never move.
+      - **attribute** `container`: The value policy arithmetic starts from when the route carries no such attribute.
+        The leaves govern the arithmetic in policy { statement NAME { rule R { increment } } } and its decrement sibling alone. They do NOT move the Decision Process: RFC 4271 Section 9.1.2.2 compares an absent MULTI_EXIT_DISC as 0 whatever med says here. There is deliberately no aigp leaf. RFC 7311 Section 4.1 removes a route with no AIGP TLV from consideration rather than scoring it, so no number stands in for the absence. Section 3.4.1 forbids ze to add the attribute to a route whose path leads outside the AIGP administrative domain.
+        - **local-preference** `uint32`: The LOCAL_PREF value policy arithmetic starts from when the route carries none.
+          RFC 4271 Section 9.1.1 supplies no number: "The exact nature of this policy information, and the computation involved, is a local matter." 100 is the value FRR (BGP_DEFAULT_LOCAL_PREF) and BIRD (default_local_pref) use, and it is the default here for that reason alone. The leaf governs the modifier arithmetic. It does NOT supply the LOCAL_PREF an eBGP-learned route carries into iBGP readvertisement, which ze does not do.
+        - **med** `uint32`: The MULTI_EXIT_DISC value policy arithmetic starts from when the route carries none.
+          RFC 4271 Section 9.1.2.2 supplies this number: "Routes that do not have the MULTI_EXIT_DISC attribute are considered to have the lowest possible MULTI_EXIT_DISC value." A larger value makes an increment write a larger metric onto a route that arrived without one, and the speaker that receives it reads a larger metric as a worse path. The Decision Process comparison stays at 0 whatever this leaf holds.
+    - **filter** `container`: Route filter chains for import and export.
+      A name references a filter instance under the top-level policy root. Ze runs global filters first, then group filters and then peer filters. The most specific policy supplies the final decision.
+      - **egress** `container`: Egress direction filters.
+        The container holds the filters Ze runs over a route it sends to this peer.
+        - **community** `container`: Community filter for egress.
+          The container holds the tag list and the strip list.
+          - **strip** `string[]`: Named communities to remove on egress.
+            Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+          - **tag** `string[]`: Named communities to add on egress.
+            Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+      - **export** `container`: Export policy
+        Append these filters to inherited filters and use this policy's explicit final decision.
+        - **filters** `string[]`: Ordered filter instance references
+          Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+        - **final** `filter-decision`: Decision after every filter passes
+          Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+          - `accept`: Accept a route that passes every filter
+          - `deny`: Deny a route that passes every filter
+      - **import** `container`: Import policy
+        Append these filters to inherited filters and use this policy's explicit final decision.
+        - **filters** `string[]`: Ordered filter instance references
+          Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+        - **final** `filter-decision`: Decision after every filter passes
+          Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+          - `accept`: Accept a route that passes every filter
+          - `deny`: Deny a route that passes every filter
+      - **ingress** `container`: Ingress direction filters.
+        The container holds the filters Ze runs over a route it receives from this peer.
+        - **community** `container`: Community filter for ingress.
+          The container holds the tag list, the strip list, and the RFC 8195, RFC 7454 and RFC 7999 leaves.
+          - **blackhole-propagation** `enumeration`: Community to add to a route that carries BLACKHOLE (65535:666).
+            The community stops the prefix propagating outside the local AS, which RFC 7999 Section 3.2 asks for. The choice between the two values is the operator routing policy, so neither is forced. This leaf adds the community. It does not discard traffic.
+            - `no-advertise`: Add NO_ADVERTISE (65535:65282).
+            - `no-export`: Add NO_EXPORT (65535:65281).
+            - `none`: Add nothing. RFC 7999 Section 3.1 makes ignoring the community conformant.
+          - **relation-function** `uint32`: Function number of the relation tag.
+            RFC 8195 Section 3.2 leaves this number to each AS and gives 3 as its example. The number is a local convention, not a protocol constant. Change it here when the AS already uses 3 for something else.
+          - **relation-tag** `boolean`: Write the relation-to-origin large community of RFC 8195 on each route from this peer.
+            RFC 8195 Section 3.2 defines the community. The Global Administrator is the session local AS. The parameter comes from what the peer IS to us: 2 for a customer, 3 for a peer, 4 for a provider. A route-server session and a route-server-client session write nothing, because RFC 7947 requires transparency there. An iBGP session writes nothing. Its sender is inside the local AS and has no such relation.
+          - **scrub-keep-function** `uint32[]`: Function numbers a peer can send with the local AS as the Global Administrator.
+            The list is RFC 7454 Section 11's exception for what customers and peers use to signal. An empty list keeps nothing. The relation-tag function number is never kept, whatever this list says: a kept relation function would let a peer state its own relation to this AS.
+          - **scrub-own-ga** `boolean`: Remove inbound communities whose Global Administrator is the local AS.
+            Only the function numbers listed in scrub-keep-function survive. RFC 7454 Section 11 asks for the scrub. It covers standard and large communities. It runs on eBGP sessions only. On an iBGP session an own-AS value is this network's own signal to itself. Well-known communities are never reached, so NO_EXPORT, NO_ADVERTISE and BLACKHOLE always survive.
+          - **strip** `string[]`: Named communities to remove on ingress.
+            Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+          - **tag** `string[]`: Named communities to add on ingress.
+            Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+    - **flowspec-redirect-check** `container`: FlowSpec redirect-to-IP origin check on this EBGP session.
+      The check Ze applies to each FlowSpec rule received from an EBGP peer whose redirect-to-IP extended community (0x0800) names next hop X. Ze finds the longest unicast match for X in the rule's own domain, the Route Distinguisher of a flow-vpn rule, and in X's address family. When the last AS of its AS_PATH, the origin AS, is not the peer's AS, or no route matches, Ze discards the redirect action of that rule alone: the rule is still installed and forwarded, without the 0x0800 community and with a zero next-hop length. draft-simpson-idr-flowspec-redirect-02 Section 3 requires the check by default. It also requires that the check can be turned off for one EBGP session, which is what this container is for. A route from an IBGP peer, whose AS is the local AS, is never checked; a session whose local AS is unknown is checked.
+      - **enabled** `boolean`: Check a FlowSpec redirect-to-IP next hop against the peer's AS.
+        true runs the check on this session and false turns it off. The leaf has no YANG default so that a peer inherits its group's value and a group the bgp level's. When no level states the leaf, the check runs.
+    - **group <name>** `list`: Peer group - defines shared defaults for member peers
+      A member peer inherits every leaf of the group, and its own value overrides the inherited one. Routes and filter chains accumulate instead of overriding: the group entries run before the peer entries.
+      - **behavior** `container`: Controls how the reactor processes and forwards an UPDATE for this peer.
+        Most operators can keep the defaults.
+        - **group-updates** `boolean`: Pack several NLRI into one UPDATE message when they share the same path attributes.
+          Packing reduces the number of UPDATE messages from O(routes) to O(unique-attribute-sets). Disable it for a peer that requires one prefix per UPDATE.
+        - **manual-eor** `boolean`: Do not send End-of-RIB automatically after the initial route advertisement.
+          When the leaf is enabled, End-of-RIB must be triggered from outside, through the process API. Use the leaf when an external controller manages the convergence signaling.
+        - **op-queue-size** `uint32`: Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.
+          Maximum number of operations held until this peer can send them. With no explicit limit, Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000. On a running peer a smaller limit preserves queued operations and refuses new ones until the backlog falls below the limit.
+        - **rs-fast-path** `boolean`: Forward an RS-client UPDATE inside the reactor. Needs the route server's update grants.
+          Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's compiled bus filter: it forwards only from a peer whose bus rules deliver received bgp:update messages to this route server, and only to a peer whose bus rules accept bgp:update from this route server (both are enabled by default when no bus restriction removes them).
+      - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
+        The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
+        - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
+          Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
+        - **prefixes** `address-member[]`: Prefixes, hosts, @address-group references, or none this peer may blackhole.
+          The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. Each member is a canonical CIDR prefix, a bare host address (normalized to /32 or /128), an @address-group reference, or none standing alone. Prefixes with host bits set are refused. Each cumulative level resolves before merging, so explicit none adds no authorization without erasing outer grants. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+          - `none`: Match nobody. Use this value alone.
+      - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+        Message bus delivery and filtering rules for this participant.
+        - **receive** `container`: Inbound message bus delivery and filtering rules.
+          Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+          - **allow** `string[]`: Allowed message names, or 'none' to block all messages in this direction.
+            Message names allowed in the direction of the enclosing receive or send block. Absent allows every message the participant kind declared for that direction. A listed set narrows to those message names only. Writing 'none' allows no message and cannot be combined with other names.
+          - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+            Participant paths (short form) allowed to address this participant. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths. Under receive it covers every message, and absent allows every sender. Under one message it covers that message alone and overrides the receive list.
+          - **message <name>** `list`: Per-message inbound sender and tag filters.
+            Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+            - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+              Participant paths (short form) allowed to address this participant. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths. Under receive it covers every message, and absent allows every sender. Under one message it covers that message alone and overrides the receive list.
+            - **tag <name>** `list`: Tag filter narrowing which messages of this name pass.
+              Tag filters for this message, in the direction of the enclosing receive or send block. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+              - **value** `string[]`: Allowed tag values.
+                Allowed values for this tag. The bus passes the message only when it carries one of the listed values.
+        - **send** `container`: Outbound message bus delivery and filtering rules.
+          Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+          - **allow** `string[]`: Allowed message names, or 'none' to block all messages in this direction.
+            Message names allowed in the direction of the enclosing receive or send block. Absent allows every message the participant kind declared for that direction. A listed set narrows to those message names only. Writing 'none' allows no message and cannot be combined with other names.
+          - **message <name>** `list`: Per-message outbound destination and tag filters.
+            Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+            - **tag <name>** `list`: Tag filter narrowing which messages of this name pass.
+              Tag filters for this message, in the direction of the enclosing receive or send block. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+              - **value** `string[]`: Allowed tag values.
+                Allowed values for this tag. The bus passes the message only when it carries one of the listed values.
+            - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+              Destination participant paths (short form). A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths. Under send it covers every message this participant sends, and absent uses the destinations registered by the participant kind. Under one message it covers that message alone and overrides the send list.
+          - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+            Destination participant paths (short form). A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths. Under send it covers every message this participant sends, and absent uses the destinations registered by the participant kind. Under one message it covers that message alone and overrides the send list.
+      - **capture** `container`: Protocol event capture for this peer.
+        When capture is enabled, Ze writes every message the peer sends to a JSONL file, as raw wire bytes with arrival metadata. The file also carries the config operations applied while the capture runs. Replay the file on a developer machine with 'le test replay <file>', which drives the same state machine over the same input. Capture is a diagnostic aid, so leave it off in steady state. The file holds the routing data of the peer: prefixes, AS paths, communities, and next hops. It holds no local secret, because a TCP-MD5 key never appears on the wire, and a captured config payload is redacted. Handle a capture file the way you handle a routing-table dump.
+        - **directory** `string`: Directory that holds the capture files of this peer.
+          Ze creates the directory when it is absent. Ze writes one file per peer, named bgp-<peer-address>.jsonl. Choose a filesystem with room for the configured maximum-size, and with twice that room when on-limit is rotate. 'ze doctor' reports whether the directory is writable.
+        - **enabled** `boolean`: Capture this peer's inbound protocol events to a file. Off by default.
+          When the leaf is true, Ze refuses the config if the directory is empty, and it refuses the config if maximum-size is zero. Both refusals happen at config load, before the peer starts.
+        - **maximum-size** `uint32`: Hard cap on the size of one capture file.
+          The writer refuses a record that would cross the cap, and it never writes part of a record, so a file never exceeds this value. With on-limit rotate, a peer uses at most twice this value on disk. With on-limit stop, a peer uses at most this value.
+        - **on-limit** `enumeration`: What happens when a capture file reaches maximum-size.
+          'rotate' renames the file to <file>.1, which replaces any earlier rotation, and starts a fresh file. Capture continues, and the newest events are kept. 'stop' closes the file and captures nothing more, so the oldest events are kept. Either value leaves the daemon unaffected, and the file ends with a capture-stop record.
+          - `rotate`: Rename the full file to <file>.1 and start a fresh one, keeping the newest events.
+          - `stop`: Close the full file and capture nothing more, keeping the oldest events.
+      - **connection** `container`: Transport-level connection settings.
+        The container holds the local endpoint, the remote endpoint, the TCP MD5 key, and the TTL controls. connect and accept cannot both be false, and Ze refuses that config.
+        - **bfd** `container`: Bidirectional Forwarding Detection options for this peer (RFC 5880).
+          When the container is present, the BGP reactor calls the Service interface of the BFD plugin at session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is absent or sets enabled false is refused, naming the peer.
+          - **enabled** `boolean`: Master switch for the BFD session of this peer.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **hold-down** `uint32`: BFD hold-down interval for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 10).
+            How long the BFD session must stay Up before Ze lets the BGP session establish. It acts only when both ends use strict mode. Zero, the default, establishes on the first Up. A non-zero value keeps BGP off a link that goes up and down: when the link fails inside the interval, Ze closes the BGP session and the next attempt waits again. Keep the value shorter than the negotiated BGP hold time. Ze sends KEEPALIVEs while it waits, but it leaves an UPDATE from the peer unread, and the KEEPALIVEs behind it too, so Ze's own hold timer can end the session. Ze refuses a value that is not shorter than receive-hold-time, unless receive-hold-time is 0.
+          - **hold-time** `uint16`: BfdHoldTime for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 3).
+            The maximum time Ze waits for BFD to come Up after the peer's OPEN, and only when the negotiated BGP hold time is zero. A non-zero BGP hold time bounds the wait already, so this timer does not run. On expiry Ze sends a NOTIFICATION with Cease and subcode BFD Down, and the peer returns to Idle.
+          - **interface** `string`: Single-hop egress interface for the BFD session.
+            The leaf is optional. When the leaf is absent, the BFD plugin derives the interface from the local address of the peer. Ze ignores the leaf for multi-hop.
+          - **min-ttl** `uint8`: Multi-hop minimum acceptable TTL (RFC 5883 Section 5).
+            Ze ignores the leaf for single-hop. Zero selects the plugin default, which is 254.
+          - **mode** `enumeration`: BFD hop mode for this peer: single-hop or multi-hop.
+            Single-hop is the common case for an eBGP peer on a direct link. Multi-hop is for iBGP over an IGP, and for any peering that crosses more than one IP hop.
+            - `multi-hop`: RFC 5883 multi-hop BFD on UDP 4784 with min-TTL.
+            - `single-hop`: RFC 5881 single-hop BFD on UDP 3784 with GTSM.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, passive role, authentication and echo interval, and replaces whatever the peer would otherwise use. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The running daemon also refuses to start, and refuses a commit or a SIGHUP reload, when the profile sets passive on a single-hop peer (RFC 5881 Section 3), or when it enables echo on a multi-hop peer (RFC 5883 Section 3); ze config validate does not run that check. Without this leaf the session takes the BFD plugin defaults.
+          - **strict** `boolean`: BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode).
+            Ze advertises BGP capability 74 in its OPEN and does not let the BGP session go past OpenSent until the BFD session is Up. Both speakers must advertise the capability: against a peer that does not, Ze establishes the session on the normal path and BFD stays a failure detector. Ze opens the BFD session before it starts the BGP FSM, and keeps it open while the BGP session is down.
+        - **local** `container`: Local endpoint for the TCP session.
+          The container controls the bind address, the port, and whether Ze accepts an inbound connection.
+          - **accept** `boolean`: Accept inbound TCP connections at this local endpoint (RFC 4271 Section 8.1.1)
+            The default is true. Set the leaf false for a peer Ze dials and never answers. accept and connect cannot both be false, and Ze refuses that config.
+          - **ip** `source-address-value`: Local address for connection (use IP address or 'auto').
+            auto leaves the source address to the operating system. An address binds the outbound connection to it. A scoped IPv6 link-local address retains its interface zone for TCP. Next-hop self uses the connected local endpoint. The route's next-hop encoding and negotiated capabilities decide whether that address can be advertised.
+            - `auto`: Let the operating system choose the source address.
+          - **port** `port`: Local listen port
+            Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
+        - **md5** `container`: TCP MD5 authentication (RFC 2385)
+          Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
+          - **password** `string`: MD5 authentication password
+            The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option. Ze refuses a password of more than 80 octets. A character outside ASCII takes more than one octet.
+        - **remote** `container`: Remote endpoint for the TCP session.
+          The container controls the peer address, the port, the outbound connection, and the dynamic peer ranges.
+          - **connect** `boolean`: Initiate outbound TCP connections to this remote endpoint (RFC 4271 Section 8.1.1)
+            The default is true. Set the leaf false for a passive peer that Ze answers and never dials. connect and accept cannot both be false, and Ze refuses that config.
+          - **ip** `union`: Peer IP address or 'dynamic' for dynamic peer groups
+            dynamic is valid at the group level alone. Ze then creates a peer when a connection arrives from an address inside one of the ranges, up to max-peers. The address must be unique over every peer.
+            - `dynamic`: Accept BGP sessions from any IP in the group's range.
+          - **max-peers** `uint32`: Maximum number of dynamic peers for this group
+            The default is 1000, and the range is 1 to 100000. The leaf has a meaning when ip is dynamic alone. Ze refuses a connection that would take the group past the value.
+          - **port** `port`: Remote connection port
+            The default is 179. Ze dials the peer at this port. Set the leaf for a peer that listens on another port, and for a test peer on one host. connection > local > port is the port Ze listens on, and the two are independent.
+          - **range** `address-member[]`: IP prefix ranges or @group references for a dynamic peer group.
+            The list has a meaning when ip is 'dynamic' alone. A connection from an IP address inside one of these ranges creates a dynamic peer. Accepts canonical prefixes, bare hosts (normalized to /32 or /128), @<name> references to policy address-group definitions, or lone none (admitting no peer).
+            - `none`: Match nobody. Use this value alone.
+        - **ttl** `container`: TTL settings for BGP sessions
+          max is the hop-count form of RFC 5082 GTSM. set and min are the two raw values. Ze refuses max together with set, and max together with min.
+          - **max** `uint8`: TTL security / GTSM (RFC 5082)
+            The value is a hop count. Ze sends every packet with TTL 255, and the kernel refuses a packet that arrives with less than 256 minus the value. max 1 therefore accepts a directly connected peer alone.
+          - **min** `uint8`: Minimum incoming TTL.
+            0 installs no receive-side gate in the kernel. A value makes the kernel refuse a packet whose IP TTL, or IPv6 Hop Limit, is less than it.
+          - **set** `uint8`: Outgoing TTL value
+            0 leaves the operating system default in place. A value sets the IP TTL, or the IPv6 Hop Limit, on every packet Ze sends to this peer.
+      - **description** `string`: Free-text label for this peer.
+        The CLI, the web UI, and the logs show the label. It usually names the role or the location of the peer, for example 'upstream-transit-provider'.
+      - **filter** `container`: Route filter chains for import and export.
+        A name references a filter instance under the top-level policy root. Ze runs global filters first, then group filters and then peer filters. The most specific policy supplies the final decision.
+        - **egress** `container`: Egress direction filters.
+          The container holds the filters Ze runs over a route it sends to this peer.
+          - **community** `container`: Community filter for egress.
+            The container holds the tag list and the strip list.
+            - **strip** `string[]`: Named communities to remove on egress.
+              Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+            - **tag** `string[]`: Named communities to add on egress.
+              Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+        - **export** `container`: Export policy
+          Append these filters to inherited filters and use this policy's explicit final decision.
+          - **filters** `string[]`: Ordered filter instance references
+            Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+          - **final** `filter-decision`: Decision after every filter passes
+            Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+            - `accept`: Accept a route that passes every filter
+            - `deny`: Deny a route that passes every filter
+        - **import** `container`: Import policy
+          Append these filters to inherited filters and use this policy's explicit final decision.
+          - **filters** `string[]`: Ordered filter instance references
+            Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+          - **final** `filter-decision`: Decision after every filter passes
+            Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+            - `accept`: Accept a route that passes every filter
+            - `deny`: Deny a route that passes every filter
+        - **ingress** `container`: Ingress direction filters.
+          The container holds the filters Ze runs over a route it receives from this peer.
+          - **community** `container`: Community filter for ingress.
+            The container holds the tag list, the strip list, and the RFC 8195, RFC 7454 and RFC 7999 leaves.
+            - **blackhole-propagation** `enumeration`: Community to add to a route that carries BLACKHOLE (65535:666).
+              The community stops the prefix propagating outside the local AS, which RFC 7999 Section 3.2 asks for. The choice between the two values is the operator routing policy, so neither is forced. This leaf adds the community. It does not discard traffic.
+              - `no-advertise`: Add NO_ADVERTISE (65535:65282).
+              - `no-export`: Add NO_EXPORT (65535:65281).
+              - `none`: Add nothing. RFC 7999 Section 3.1 makes ignoring the community conformant.
+            - **relation-function** `uint32`: Function number of the relation tag.
+              RFC 8195 Section 3.2 leaves this number to each AS and gives 3 as its example. The number is a local convention, not a protocol constant. Change it here when the AS already uses 3 for something else.
+            - **relation-tag** `boolean`: Write the relation-to-origin large community of RFC 8195 on each route from this peer.
+              RFC 8195 Section 3.2 defines the community. The Global Administrator is the session local AS. The parameter comes from what the peer IS to us: 2 for a customer, 3 for a peer, 4 for a provider. A route-server session and a route-server-client session write nothing, because RFC 7947 requires transparency there. An iBGP session writes nothing. Its sender is inside the local AS and has no such relation.
+            - **scrub-keep-function** `uint32[]`: Function numbers a peer can send with the local AS as the Global Administrator.
+              The list is RFC 7454 Section 11's exception for what customers and peers use to signal. An empty list keeps nothing. The relation-tag function number is never kept, whatever this list says: a kept relation function would let a peer state its own relation to this AS.
+            - **scrub-own-ga** `boolean`: Remove inbound communities whose Global Administrator is the local AS.
+              Only the function numbers listed in scrub-keep-function survive. RFC 7454 Section 11 asks for the scrub. It covers standard and large communities. It runs on eBGP sessions only. On an iBGP session an own-AS value is this network's own signal to itself. Well-known communities are never reached, so NO_EXPORT, NO_ADVERTISE and BLACKHOLE always survive.
+            - **strip** `string[]`: Named communities to remove on ingress.
+              Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+            - **tag** `string[]`: Named communities to add on ingress.
+              Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+      - **flowspec-redirect-check** `container`: FlowSpec redirect-to-IP origin check on this EBGP session.
+        The check Ze applies to each FlowSpec rule received from an EBGP peer whose redirect-to-IP extended community (0x0800) names next hop X. Ze finds the longest unicast match for X in the rule's own domain, the Route Distinguisher of a flow-vpn rule, and in X's address family. When the last AS of its AS_PATH, the origin AS, is not the peer's AS, or no route matches, Ze discards the redirect action of that rule alone: the rule is still installed and forwarded, without the 0x0800 community and with a zero next-hop length. draft-simpson-idr-flowspec-redirect-02 Section 3 requires the check by default. It also requires that the check can be turned off for one EBGP session, which is what this container is for. A route from an IBGP peer, whose AS is the local AS, is never checked; a session whose local AS is unknown is checked.
+        - **enabled** `boolean`: Check a FlowSpec redirect-to-IP next hop against the peer's AS.
+          true runs the check on this session and false turns it off. The leaf has no YANG default so that a peer inherits its group's value and a group the bgp level's. When no level states the leaf, the check runs.
+      - **peer <name>** `list`: BGP peer in this group
+        The list key is the peer name. connection/remote/ip must be unique over every peer, and Ze refuses the config when that address, session/asn/local or session/asn/remote is absent.
+        - **behavior** `container`: Controls how the reactor processes and forwards an UPDATE for this peer.
+          Most operators can keep the defaults.
+          - **group-updates** `boolean`: Pack several NLRI into one UPDATE message when they share the same path attributes.
+            Packing reduces the number of UPDATE messages from O(routes) to O(unique-attribute-sets). Disable it for a peer that requires one prefix per UPDATE.
+          - **manual-eor** `boolean`: Do not send End-of-RIB automatically after the initial route advertisement.
+            When the leaf is enabled, End-of-RIB must be triggered from outside, through the process API. Use the leaf when an external controller manages the convergence signaling.
+          - **op-queue-size** `uint32`: Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.
+            Maximum number of operations held until this peer can send them. With no explicit limit, Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000. On a running peer a smaller limit preserves queued operations and refuses new ones until the backlog falls below the limit.
+          - **rs-fast-path** `boolean`: Forward an RS-client UPDATE inside the reactor. Needs the route server's update grants.
+            Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's compiled bus filter: it forwards only from a peer whose bus rules deliver received bgp:update messages to this route server, and only to a peer whose bus rules accept bgp:update from this route server (both are enabled by default when no bus restriction removes them).
+        - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
+          The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
+          - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
+            Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
+          - **prefixes** `address-member[]`: Prefixes, hosts, @address-group references, or none this peer may blackhole.
+            The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. Each member is a canonical CIDR prefix, a bare host address (normalized to /32 or /128), an @address-group reference, or none standing alone. Prefixes with host bits set are refused. Each cumulative level resolves before merging, so explicit none adds no authorization without erasing outer grants. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+            - `none`: Match nobody. Use this value alone.
+        - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+          Message bus delivery and filtering rules for this participant.
+          - **receive** `container`: Inbound message bus delivery and filtering rules.
+            Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+            - **allow** `string[]`: Allowed message names, or 'none' to block all messages in this direction.
+              Message names allowed in the direction of the enclosing receive or send block. Absent allows every message the participant kind declared for that direction. A listed set narrows to those message names only. Writing 'none' allows no message and cannot be combined with other names.
+            - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+              Participant paths (short form) allowed to address this participant. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths. Under receive it covers every message, and absent allows every sender. Under one message it covers that message alone and overrides the receive list.
+            - **message <name>** `list`: Per-message inbound sender and tag filters.
+              Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+              - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+                Participant paths (short form) allowed to address this participant. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths. Under receive it covers every message, and absent allows every sender. Under one message it covers that message alone and overrides the receive list.
+              - **tag <name>** `list`: Tag filter narrowing which messages of this name pass.
+                Tag filters for this message, in the direction of the enclosing receive or send block. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+                - **value** `string[]`: Allowed tag values.
+                  Allowed values for this tag. The bus passes the message only when it carries one of the listed values.
+          - **send** `container`: Outbound message bus delivery and filtering rules.
+            Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+            - **allow** `string[]`: Allowed message names, or 'none' to block all messages in this direction.
+              Message names allowed in the direction of the enclosing receive or send block. Absent allows every message the participant kind declared for that direction. A listed set narrows to those message names only. Writing 'none' allows no message and cannot be combined with other names.
+            - **message <name>** `list`: Per-message outbound destination and tag filters.
+              Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+              - **tag <name>** `list`: Tag filter narrowing which messages of this name pass.
+                Tag filters for this message, in the direction of the enclosing receive or send block. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+                - **value** `string[]`: Allowed tag values.
+                  Allowed values for this tag. The bus passes the message only when it carries one of the listed values.
+              - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+                Destination participant paths (short form). A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths. Under send it covers every message this participant sends, and absent uses the destinations registered by the participant kind. Under one message it covers that message alone and overrides the send list.
+            - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+              Destination participant paths (short form). A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths. Under send it covers every message this participant sends, and absent uses the destinations registered by the participant kind. Under one message it covers that message alone and overrides the send list.
+        - **capture** `container`: Protocol event capture for this peer.
+          When capture is enabled, Ze writes every message the peer sends to a JSONL file, as raw wire bytes with arrival metadata. The file also carries the config operations applied while the capture runs. Replay the file on a developer machine with 'le test replay <file>', which drives the same state machine over the same input. Capture is a diagnostic aid, so leave it off in steady state. The file holds the routing data of the peer: prefixes, AS paths, communities, and next hops. It holds no local secret, because a TCP-MD5 key never appears on the wire, and a captured config payload is redacted. Handle a capture file the way you handle a routing-table dump.
+          - **directory** `string`: Directory that holds the capture files of this peer.
+            Ze creates the directory when it is absent. Ze writes one file per peer, named bgp-<peer-address>.jsonl. Choose a filesystem with room for the configured maximum-size, and with twice that room when on-limit is rotate. 'ze doctor' reports whether the directory is writable.
+          - **enabled** `boolean`: Capture this peer's inbound protocol events to a file. Off by default.
+            When the leaf is true, Ze refuses the config if the directory is empty, and it refuses the config if maximum-size is zero. Both refusals happen at config load, before the peer starts.
+          - **maximum-size** `uint32`: Hard cap on the size of one capture file.
+            The writer refuses a record that would cross the cap, and it never writes part of a record, so a file never exceeds this value. With on-limit rotate, a peer uses at most twice this value on disk. With on-limit stop, a peer uses at most this value.
+          - **on-limit** `enumeration`: What happens when a capture file reaches maximum-size.
+            'rotate' renames the file to <file>.1, which replaces any earlier rotation, and starts a fresh file. Capture continues, and the newest events are kept. 'stop' closes the file and captures nothing more, so the oldest events are kept. Either value leaves the daemon unaffected, and the file ends with a capture-stop record.
+            - `rotate`: Rename the full file to <file>.1 and start a fresh one, keeping the newest events.
+            - `stop`: Close the full file and capture nothing more, keeping the oldest events.
+        - **connection** `container`: Transport-level connection settings.
+          The container holds the local endpoint, the remote endpoint, the TCP MD5 key, and the TTL controls. connect and accept cannot both be false, and Ze refuses that config.
+          - **bfd** `container`: Bidirectional Forwarding Detection options for this peer (RFC 5880).
+            When the container is present, the BGP reactor calls the Service interface of the BFD plugin at session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is absent or sets enabled false is refused, naming the peer.
+            - **enabled** `boolean`: Master switch for the BFD session of this peer.
+              Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+            - **hold-down** `uint32`: BFD hold-down interval for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 10).
+              How long the BFD session must stay Up before Ze lets the BGP session establish. It acts only when both ends use strict mode. Zero, the default, establishes on the first Up. A non-zero value keeps BGP off a link that goes up and down: when the link fails inside the interval, Ze closes the BGP session and the next attempt waits again. Keep the value shorter than the negotiated BGP hold time. Ze sends KEEPALIVEs while it waits, but it leaves an UPDATE from the peer unread, and the KEEPALIVEs behind it too, so Ze's own hold timer can end the session. Ze refuses a value that is not shorter than receive-hold-time, unless receive-hold-time is 0.
+            - **hold-time** `uint16`: BfdHoldTime for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 3).
+              The maximum time Ze waits for BFD to come Up after the peer's OPEN, and only when the negotiated BGP hold time is zero. A non-zero BGP hold time bounds the wait already, so this timer does not run. On expiry Ze sends a NOTIFICATION with Cease and subcode BFD Down, and the peer returns to Idle.
+            - **interface** `string`: Single-hop egress interface for the BFD session.
+              The leaf is optional. When the leaf is absent, the BFD plugin derives the interface from the local address of the peer. Ze ignores the leaf for multi-hop.
+            - **min-ttl** `uint8`: Multi-hop minimum acceptable TTL (RFC 5883 Section 5).
+              Ze ignores the leaf for single-hop. Zero selects the plugin default, which is 254.
+            - **mode** `enumeration`: BFD hop mode for this peer: single-hop or multi-hop.
+              Single-hop is the common case for an eBGP peer on a direct link. Multi-hop is for iBGP over an IGP, and for any peering that crosses more than one IP hop.
+              - `multi-hop`: RFC 5883 multi-hop BFD on UDP 4784 with min-TTL.
+              - `single-hop`: RFC 5881 single-hop BFD on UDP 3784 with GTSM.
+            - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+              The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, passive role, authentication and echo interval, and replaces whatever the peer would otherwise use. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The running daemon also refuses to start, and refuses a commit or a SIGHUP reload, when the profile sets passive on a single-hop peer (RFC 5881 Section 3), or when it enables echo on a multi-hop peer (RFC 5883 Section 3); ze config validate does not run that check. Without this leaf the session takes the BFD plugin defaults.
+            - **strict** `boolean`: BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode).
+              Ze advertises BGP capability 74 in its OPEN and does not let the BGP session go past OpenSent until the BFD session is Up. Both speakers must advertise the capability: against a peer that does not, Ze establishes the session on the normal path and BFD stays a failure detector. Ze opens the BFD session before it starts the BGP FSM, and keeps it open while the BGP session is down.
+          - **local** `container`: Local endpoint for the TCP session.
+            The container controls the bind address, the port, and whether Ze accepts an inbound connection.
+            - **accept** `boolean`: Accept inbound TCP connections at this local endpoint (RFC 4271 Section 8.1.1)
+              The default is true. Set the leaf false for a peer Ze dials and never answers. accept and connect cannot both be false, and Ze refuses that config.
+            - **ip** `source-address-value`: Local address for connection (use IP address or 'auto').
+              auto leaves the source address to the operating system. An address binds the outbound connection to it. A scoped IPv6 link-local address retains its interface zone for TCP. Next-hop self uses the connected local endpoint. The route's next-hop encoding and negotiated capabilities decide whether that address can be advertised.
+              - `auto`: Let the operating system choose the source address.
+            - **port** `port`: Local listen port
+              Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
+          - **md5** `container`: TCP MD5 authentication (RFC 2385)
+            Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
+            - **password** `string`: MD5 authentication password
+              The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option. Ze refuses a password of more than 80 octets. A character outside ASCII takes more than one octet.
+          - **remote** `container`: Remote endpoint for the TCP session.
+            The container controls the peer address, the port, the outbound connection, and the dynamic peer ranges.
+            - **connect** `boolean`: Initiate outbound TCP connections to this remote endpoint (RFC 4271 Section 8.1.1)
+              The default is true. Set the leaf false for a passive peer that Ze answers and never dials. connect and accept cannot both be false, and Ze refuses that config.
+            - **ip** `union`: Peer IP address or 'dynamic' for dynamic peer groups
+              dynamic is valid at the group level alone. Ze then creates a peer when a connection arrives from an address inside one of the ranges, up to max-peers. The address must be unique over every peer.
+              - `dynamic`: Accept BGP sessions from any IP in the group's range.
+            - **max-peers** `uint32`: Maximum number of dynamic peers for this group
+              The default is 1000, and the range is 1 to 100000. The leaf has a meaning when ip is dynamic alone. Ze refuses a connection that would take the group past the value.
+            - **port** `port`: Remote connection port
+              The default is 179. Ze dials the peer at this port. Set the leaf for a peer that listens on another port, and for a test peer on one host. connection > local > port is the port Ze listens on, and the two are independent.
+            - **range** `address-member[]`: IP prefix ranges or @group references for a dynamic peer group.
+              The list has a meaning when ip is 'dynamic' alone. A connection from an IP address inside one of these ranges creates a dynamic peer. Accepts canonical prefixes, bare hosts (normalized to /32 or /128), @<name> references to policy address-group definitions, or lone none (admitting no peer).
+              - `none`: Match nobody. Use this value alone.
+          - **ttl** `container`: TTL settings for BGP sessions
+            max is the hop-count form of RFC 5082 GTSM. set and min are the two raw values. Ze refuses max together with set, and max together with min.
+            - **max** `uint8`: TTL security / GTSM (RFC 5082)
+              The value is a hop count. Ze sends every packet with TTL 255, and the kernel refuses a packet that arrives with less than 256 minus the value. max 1 therefore accepts a directly connected peer alone.
+            - **min** `uint8`: Minimum incoming TTL.
+              0 installs no receive-side gate in the kernel. A value makes the kernel refuse a packet whose IP TTL, or IPv6 Hop Limit, is less than it.
+            - **set** `uint8`: Outgoing TTL value
+              0 leaves the operating system default in place. A value sets the IP TTL, or the IPv6 Hop Limit, on every packet Ze sends to this peer.
+        - **description** `string`: Free-text label for this peer.
+          The CLI, the web UI, and the logs show the label. It usually names the role or the location of the peer, for example 'upstream-transit-provider'.
+        - **filter** `container`: Route filter chains for import and export.
+          A name references a filter instance under the top-level policy root. Ze runs global filters first, then group filters and then peer filters. The most specific policy supplies the final decision.
+          - **egress** `container`: Egress direction filters.
+            The container holds the filters Ze runs over a route it sends to this peer.
+            - **community** `container`: Community filter for egress.
+              The container holds the tag list and the strip list.
+              - **strip** `string[]`: Named communities to remove on egress.
+                Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+              - **tag** `string[]`: Named communities to add on egress.
+                Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+          - **export** `container`: Export policy
+            Append these filters to inherited filters and use this policy's explicit final decision.
+            - **filters** `string[]`: Ordered filter instance references
+              Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+            - **final** `filter-decision`: Decision after every filter passes
+              Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+              - `accept`: Accept a route that passes every filter
+              - `deny`: Deny a route that passes every filter
+          - **import** `container`: Import policy
+            Append these filters to inherited filters and use this policy's explicit final decision.
+            - **filters** `string[]`: Ordered filter instance references
+              Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+            - **final** `filter-decision`: Decision after every filter passes
+              Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+              - `accept`: Accept a route that passes every filter
+              - `deny`: Deny a route that passes every filter
+          - **ingress** `container`: Ingress direction filters.
+            The container holds the filters Ze runs over a route it receives from this peer.
+            - **community** `container`: Community filter for ingress.
+              The container holds the tag list, the strip list, and the RFC 8195, RFC 7454 and RFC 7999 leaves.
+              - **blackhole-propagation** `enumeration`: Community to add to a route that carries BLACKHOLE (65535:666).
+                The community stops the prefix propagating outside the local AS, which RFC 7999 Section 3.2 asks for. The choice between the two values is the operator routing policy, so neither is forced. This leaf adds the community. It does not discard traffic.
+                - `no-advertise`: Add NO_ADVERTISE (65535:65282).
+                - `no-export`: Add NO_EXPORT (65535:65281).
+                - `none`: Add nothing. RFC 7999 Section 3.1 makes ignoring the community conformant.
+              - **relation-function** `uint32`: Function number of the relation tag.
+                RFC 8195 Section 3.2 leaves this number to each AS and gives 3 as its example. The number is a local convention, not a protocol constant. Change it here when the AS already uses 3 for something else.
+              - **relation-tag** `boolean`: Write the relation-to-origin large community of RFC 8195 on each route from this peer.
+                RFC 8195 Section 3.2 defines the community. The Global Administrator is the session local AS. The parameter comes from what the peer IS to us: 2 for a customer, 3 for a peer, 4 for a provider. A route-server session and a route-server-client session write nothing, because RFC 7947 requires transparency there. An iBGP session writes nothing. Its sender is inside the local AS and has no such relation.
+              - **scrub-keep-function** `uint32[]`: Function numbers a peer can send with the local AS as the Global Administrator.
+                The list is RFC 7454 Section 11's exception for what customers and peers use to signal. An empty list keeps nothing. The relation-tag function number is never kept, whatever this list says: a kept relation function would let a peer state its own relation to this AS.
+              - **scrub-own-ga** `boolean`: Remove inbound communities whose Global Administrator is the local AS.
+                Only the function numbers listed in scrub-keep-function survive. RFC 7454 Section 11 asks for the scrub. It covers standard and large communities. It runs on eBGP sessions only. On an iBGP session an own-AS value is this network's own signal to itself. Well-known communities are never reached, so NO_EXPORT, NO_ADVERTISE and BLACKHOLE always survive.
+              - **strip** `string[]`: Named communities to remove on ingress.
+                Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+              - **tag** `string[]`: Named communities to add on ingress.
+                Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+        - **flowspec-redirect-check** `container`: FlowSpec redirect-to-IP origin check on this EBGP session.
+          The check Ze applies to each FlowSpec rule received from an EBGP peer whose redirect-to-IP extended community (0x0800) names next hop X. Ze finds the longest unicast match for X in the rule's own domain, the Route Distinguisher of a flow-vpn rule, and in X's address family. When the last AS of its AS_PATH, the origin AS, is not the peer's AS, or no route matches, Ze discards the redirect action of that rule alone: the rule is still installed and forwarded, without the 0x0800 community and with a zero next-hop length. draft-simpson-idr-flowspec-redirect-02 Section 3 requires the check by default. It also requires that the check can be turned off for one EBGP session, which is what this container is for. A route from an IBGP peer, whose AS is the local AS, is never checked; a session whose local AS is unknown is checked.
+          - **enabled** `boolean`: Check a FlowSpec redirect-to-IP next hop against the peer's AS.
+            true runs the check on this session and false turns it off. The leaf has no YANG default so that a peer inherits its group's value and a group the bgp level's. When no level states the leaf, the check runs.
+        - **rib** `container`: Route Information Base settings for this peer.
+          The container controls which RIB tables Ze maintains, and how the outbound route batching works.
+          - **adj** `container`: Adjacency RIB storage for this peer.
+            These tables hold the raw routes before policy and after policy. They make route-refresh and soft-reconfiguration possible.
+            - **in** `boolean`: Store received routes in Adj-RIB-In, before policy.
+              The table makes inbound soft reconfiguration possible, which re-applies the import filters without a session reset. It uses more memory, in proportion to the number of received routes.
+            - **out** `boolean`: Store advertised routes in Adj-RIB-Out, after policy.
+              Route-refresh (RFC 2918) needs the table to re-send the routes at the request of the peer. It uses more memory, in proportion to the number of advertised routes.
+          - **out** `container`: Outbound RIB batching: how route changes are grouped and flushed to the peer.
+            The three leaves act on the Adj-RIB-Out of this peer alone. They trade the number of UPDATE messages and the CPU cost against the convergence latency.
+            - **auto-commit-delay** `uint32`: Milliseconds to wait before Ze flushes pending route changes to the peer.
+              The delay batches rapid successive changes into fewer UPDATE messages. 0 flushes immediately on each change.
+            - **group-updates** `boolean`: Pack routes with identical attributes into one UPDATE.
+              The leaf does what the behavior-level group-updates does, for the Adj-RIB-Out of this peer alone.
+            - **max-batch-size** `int32`: Maximum number of route changes in one flush cycle.
+              0 means no limit, so Ze flushes every pending change at once. A limit reduces the CPU cost of one cycle, and raises the convergence latency.
+        - **role** `container`: RFC 9234 BGP Role configuration
+          The container turns on the role rules for this peer. A peer with no role container sends no Role capability, and Ze accepts whatever role the peer declares. RFC 9234 Section 6: Roles MUST NOT be configured on an eBGP session with a Complex peering relationship; omit the role container on a Complex peering session or segregate it into multiple eBGP sessions with normal relationships.
+          - **export** `export-token[]`: Controls which destination peer roles may receive routes from this peer
+            An empty list filters nothing, and the ingress and egress rules of RFC 9234 Section 5 still run. default expands to the set RFC 9234 Section 5 gives the local role. provider sends to customer and rs-client. customer sends to provider, rs and peer. rs sends to rs-client, rs-client sends to rs and provider, and peer sends to customer and rs-client. unknown matches a peer that sent no Role capability, and a peer whose OPEN Ze never recorded.
+            - `customer`: RFC 9234: Customer (3)
+            - `default`: RFC 9234 Section 5 default egress rules for the declared role
+            - `peer`: RFC 9234: Peer (4)
+            - `provider`: RFC 9234: Provider (0)
+            - `rs`: RFC 9234: Route Server (1)
+            - `rs-client`: RFC 9234: RS-Client (2)
+            - `unknown`: Also send to peers with no role configured
+          - **import** `role-type`: Declares local role and enables RFC 9234 ingress rules (replaces Phase 1 name keyword)
+            Ze sends the role in the Role capability, code 9, and it is the only leaf that makes Ze send it. RFC 9234 Section 4.2 Table 2 permits provider with customer, rs with rs-client, and peer with peer. Ze rejects any other pair with a NOTIFICATION of code 2 and subcode 11.
+            - `customer`: RFC 9234: Customer (3)
+            - `peer`: RFC 9234: Peer (4)
+            - `provider`: RFC 9234: Provider (0)
+            - `rs`: RFC 9234: Route Server (1)
+            - `rs-client`: RFC 9234: RS-Client (2)
+          - **strict** `boolean`: Require peer to send Role capability
+            The default false accepts a peer that sends no Role capability, which RFC 9234 Section 4.2 asks for. true rejects that session with a NOTIFICATION of code 2 and subcode 11. The leaf needs import beside it, because Ze validates no OPEN for a peer that declares no local role.
+          - **transit-asns** `string`: asn-set of transit providers this router does not peer with
+            Names a policy asn-set holding the ASNs of transit providers this router does not peer with, for example a provider reached through another router of the network. It is optional: the provider set is derived from the config, as the remote ASN of every peer whose role import is customer (RFC 9234 Section 3.1: the remote AS is then Ze's provider), and the upstream check uses the union of that derived set and every asn-set a transit-asns leaf names, on any peer or group. RFC 7454 Section 9: the check rejects a route whose AS path carries one of those ASNs, on import from a customer, a peer or an RS-client, and on export to a peer or a route server; the session to a provider never compares its own ASN.
+        - **rpki** `container`: RPKI action overrides of this peer or group.
+          Ze resolves every leaf on its own. A leaf set on the peer wins. A leaf that is unset falls through to the group value, then to the global value.
+          - **action** `container`: Origin-validation action overrides of this peer or group.
+            A leaf here carries no default, so an unset leaf falls through to the group value and then to the global value.
+            - **invalid** `validation-action`: Action Ze applies to a route in the Invalid validation state.
+              An unset leaf inherits the group value, then the global value.
+              - `accept`: Keep the route and write no log line.
+              - `log-only`: Keep the route, marked with its state, and write a log line.
+              - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+            - **not-found** `validation-action`: Action Ze applies to a route in the NotFound validation state.
+              An unset leaf inherits the group value, then the global value.
+              - `accept`: Keep the route and write no log line.
+              - `log-only`: Keep the route, marked with its state, and write a log line.
+              - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+          - **aspa** `container`: ASPA action overrides for this peer or group.
+            These overrides apply only when ASPA validation is enabled globally.
+            - **action** `container`: ASPA path-state action overrides of this peer or group.
+              invalid names the action of an ASPA Invalid path and unknown that of an ASPA Unknown path. Neither leaf carries a default, so an unset leaf falls through to the group value and then to the global value.
+              - **invalid** `validation-action`: Action Ze applies to a route in the ASPA Invalid path state.
+                An unset leaf inherits the group value, then the global value.
+                - `accept`: Keep the route and write no log line.
+                - `log-only`: Keep the route, marked with its state, and write a log line.
+                - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+              - **unknown** `validation-action`: Action Ze applies to a route in the ASPA Unknown path state.
+                An unset leaf inherits the group value, then the global value.
+                - `accept`: Keep the route and write no log line.
+                - `log-only`: Keep the route, marked with its state, and write a log line.
+                - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+          - **blackhole-exempt** `boolean`: Keep a BLACKHOLE route when its only origin-validation fault is the prefix length.
+            The route carries the RFC 7999 BLACKHOLE community, and a covering VRP allows a shorter prefix than the route announces. RFC 7999 Section 3.3 states that an operator MUST ensure origin validation does not inadvertently block legitimate announcements carrying BLACKHOLE. A blackhole prefix is as long as possible, usually a /32 or a /128. A ROA for the covering block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid, and a session running action invalid reject drops the route before anything can honor it. The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and disagrees on nothing but the length. A wrong origin AS stays Invalid, which is the hijack RFC 6811 exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption never reaches it. The default is false. Enable it together with the blackhole honor leaf of the peer, on the same session. On its own it accepts a route it would have rejected, and it discards nothing.
+        - **session** `container`: BGP session parameters for this peer or group.
+          The container holds the ASN, the capabilities, the address families, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
+          - **accept-origin-validation-state** `boolean`: Accept RFC 8097 Origin Validation State extended community from this EBGP peer.
+            RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
+          - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
+            RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+          - **aigp** `container`: Accumulated IGP metric policy for this session.
+            RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
+            - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
+              External ASes inside the AIGP administrative domain. A newly originated attribute cannot accompany a path containing any other external AS.
+            - **enabled** `boolean`: Accept and send AIGP on this session.
+              Overrides AIGP_SESSION. Without this leaf, internal sessions enable AIGP and external sessions disable it.
+            - **link-metric** `uint64`: Non-zero metric for a link without an IGP.
+              Distance to this peer when no IGP provides one. Use units comparable to the administrative domain's IGP metrics.
+            - **originate** `boolean`: Permit AIGP attribute origination.
+              Permit explicitly supplied AIGP metrics only on domain-local routes advertised with this speaker as next hop.
+          - **as-override** `boolean`: Replace the ASN of the peer with the local ASN in the outbound AS_PATH.
+            Use the leaf in a VPN design, or in a multi-site design, where the same customer ASN appears at more than one site.
+          - **as-set** `enumeration`: Received AS_SET handling; accept keeps such a route, as the operator configured.
+            RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator. accept is that operator configuration: the operator sets it on a peer that must keep such routes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set accept. Every other check of the path still runs, and Ze still never advertises a set to this peer except for routes originated by a migrated ExaBGP script running through ze exabgp plugin.
+            - `accept`: Keep a received AS_SET or AS_CONFED_SET, as ExaBGP as-set accept did
+            - `withdraw`: Treat a received AS_SET or AS_CONFED_SET as withdrawn (RFC 9774)
+          - **asn** `container`: AS number configuration
+            local overrides the global ASN for this session. remote names the peer ASN. Ze compares the two to decide whether the session is eBGP or iBGP. migration names a second local ASN this iBGP session also accepts while the router moves from one ASN to another.
+            - **local** `asn`: Local AS (overrides global)
+              Ze sends this value in OPEN in place of the global ASN. Ze keeps the global ASN too, and local-options decides how the two appear in AS_PATH.
+            - **local-options** `enumeration[]`: Modifiers for the local-as behavior of this peer.
+              The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer, and pairing it with an active import statement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
+              - `no-prepend`: Do not add local-as inbound; refused alongside import as-path-prepend.
+              - `replace-as`: Send the local-as alone toward this peer, without the global ASN.
+            - **migration** `asn`: Second local AS this iBGP session accepts and sends during an AS migration.
+              RFC 7705 Section 4.2 'Internal BGP AS Migration'. Set the leaf to the other ASN of the pair the router runs while it moves from one ASN to another: the local ASN is one of the two and this leaf is the other. Ze then accepts an OPEN whose My Autonomous System carries either ASN, and treats the session as native iBGP whichever ASN won. Ze sends the local ASN first and falls back to this one only after the peer answers Bad Peer AS, which is what keeps two speakers that both run the mechanism from deadlocking. remote must name one of the two ASNs, and Ze refuses a config where it names a third. Remove the leaf when the migration ends.
+            - **remote** `asn`: Peer Autonomous System Number
+              Ze compares the value with the local ASN. A different value makes the session eBGP, and an equal value makes it iBGP. That verdict decides the AS_PATH prepend, the auto next-hop rewrite, and whether Ze sends LOCAL_PREF.
+          - **capability** `container`: BGP capability negotiation
+            Every capability here takes four modes. enable advertises it. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. refuse does not advertise it and refuses the session when the peer offers it.
+            - **add-path** `container`: ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.
+              PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every negotiated multiprotocol family. A per-family entry overrides the default direction.
+              - **direction** `add-path-direction`: ADD-PATH direction.
+                Send offers multiple paths to the peer. Receive accepts them. A direction set for one family overrides the ADD-PATH default.
+                - `receive`: Receive multiple paths
+                - `send`: Send multiple paths
+                - `send/receive`: Both send and receive multiple paths
+              - **family <name>** `list`: Per-family ADD-PATH overrides with an optional path count limit.
+                The list key is the family name. An entry with no direction takes the container direction. Ze skips an entry whose family name is not registered.
+                - **direction** `add-path-direction`: ADD-PATH direction.
+                  Send offers multiple paths to the peer. Receive accepts them. A direction set for one family overrides the ADD-PATH default.
+                  - `receive`: Receive multiple paths
+                  - `send`: Send multiple paths
+                  - `send/receive`: Both send and receive multiple paths
+                - **limit** `container`: PATHS-LIMIT path counts per prefix, by direction.
+                  A per-family limit overrides the default path count for that family.
+                  - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT).
+                    Ze advertises the limit for each enabled ADD-PATH family whose direction includes receive. It drops excess paths for a prefix on arrival and installs the rest of the UPDATE.
+                - **mode** `capability-mode`: ADD-PATH negotiation mode for this family.
+                  enable and disable act on this family alone. require refuses the session when the peer does not offer ADD-PATH. refuse refuses the session when the peer offers it. Ze takes the most restrictive mode over the whole list.
+                  - `disable`: Do not advertise the capability; no enforcement
+                  - `enable`: Advertise the capability; no enforcement
+                  - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+                  - `require`: Advertise the capability; refuse the session when the peer does not offer it
+              - **limit** `container`: PATHS-LIMIT path counts per prefix, by direction.
+                A per-family limit overrides the default path count for that family.
+                - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT).
+                  Ze advertises the limit for each enabled ADD-PATH family whose direction includes receive. It drops excess paths for a prefix on arrival and installs the rest of the UPDATE.
+            - **asn4** `capability-mode`: 4-byte ASN capability mode (RFC 6793): enable, disable, require or refuse.
+              The capability is required for an ASN of more than 65535. Disable it only for a peer that runs a legacy implementation, which speaks 2-byte ASNs alone. require refuses the session when the peer does not offer it, and refuse refuses the session when the peer offers it.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **extended-message** `capability-mode`: Extended Message capability mode (RFC 8654): enable, disable, require or refuse.
+              The capability raises the BGP message size limit from 4096 bytes to 65535 bytes. A large UPDATE that carries many attributes needs it. Absent means not advertised.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
+              The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+              - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
+                Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
+                - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
+                  Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
+                  - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+                    Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
+              - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
+                Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+                - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
+                  Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
+                - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
+                  The value is what Ze advertises to the peer. It does not set the timer Ze runs when the peer restarts: that timer takes the Restart Time the peer itself advertised. Ze deletes every stale route of the peer when that timer expires, unless the peer also negotiated LLGR.
+            - **hostname** `container`: FQDN capability configuration.
+              Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze sends no capability when host and domain are both empty. A container on the peer replaces the container on the group rather than adding to it.
+              - **domain** `hostname-field`: Domain name (max 255 bytes).
+                The capability carries host and domain as two separate strings, and Ze joins neither. Ze writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the limit.
+              - **host** `hostname-field`: System hostname (max 255 bytes).
+                Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.
+            - **link-local-nexthop** `enumeration`: Link-local next-hop capability: enable or disable.
+              The capability advertises that ze accepts IPv6 link-local next-hops in MP_REACH_NLRI (RFC 2545 Section 3). Requires session link-local on the peer or its group: the configuration is refused without it, because ze must send its own link-local address once the capability is negotiated (draft-ietf-idr-linklocal-capability Section 4). Only enable and disable: the plugin enforces neither require nor refuse, so the schema does not offer them. A peer's value overrides its group's; absent on both means not advertised.
+              - `disable`: Do not advertise the capability, overriding the group
+              - `enable`: Advertise the capability
+            - **nexthop <family>** `list`: Extended Next Hop capability (RFC 8950)
+              The list key is the NLRI family, and nhafi is the next-hop AFI. The pair lets an IPv4 route carry an IPv6 next hop, so an IPv6-only session can hold IPv4 reachability.
+              - **mode** `capability-mode`: Extended next hop negotiation mode
+                Ze takes the most restrictive mode over the whole list, where require wins against refuse, and refuse wins against enable. enable and require both advertise the family.
+                - `disable`: Do not advertise the capability; no enforcement
+                - `enable`: Advertise the capability; no enforcement
+                - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+                - `require`: Advertise the capability; refuse the session when the peer does not offer it
+              - **nhafi** `afi`: Next-hop AFI (e.g. ipv6)
+                Ze reads ipv4 and ipv6 alone, and it skips an entry that names another value.
+                - `ipv4`: IPv4 (AFI 1)
+                - `ipv6`: IPv6 (AFI 2)
+            - **route-refresh** `capability-mode`: Route Refresh capability mode (RFC 2918): enable, disable, require or refuse.
+              The capability lets the peer request a full re-advertisement of the routes, without a session teardown. enable also advertises Enhanced Route Refresh (RFC 7313). Absent means not advertised.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **software-version** `container`: Software Version capability (code 75).
+              The container carries presence, so writing it makes Ze send the capability of draft-abraitis-bgp-version-capability to this peer. The version is the fixed string Ze/0.1.0, and the encoding leaf chooses how it is framed. A container on the peer replaces the container on the group rather than adding to it.
+              - **encoding** `enumeration`: Capability Value framing: draft, or legacy for FRR and ExaBGP.
+                How Ze frames the version in the Capability Value it sends. draft, the default, sends the string alone, as draft-abraitis-bgp-version-capability Section 3 defines. legacy puts one length octet before the string, which is what FRR and ExaBGP send and expect. A peer running FRR or ExaBGP needs legacy: FRR 10.3.1 reads the first octet of the value as a length, and for the draft form that length exceeds the octets that follow, so FRR sends a NOTIFICATION and closes the session. legacy is a deviation from the draft, kept for those peers. Ze reads either form it receives, whatever this leaf says.
+                - `draft`: The version string alone, as the draft defines it.
+                - `legacy`: A length octet, then the version string, as FRR and ExaBGP send it.
+              - **mode** `capability-mode`: Capability negotiation mode.
+                enable is the default, and Ze sends the capability. disable sends none. Ze treats require as enable and refuse as disable: the plugin decides only whether to send code 75, and it holds the peer to nothing. So a peer that sends no Software Version stays up under require, and a peer that sends one stays up under refuse. Set the leaf on the peer to override the group value.
+                - `disable`: Do not advertise the capability; no enforcement
+                - `enable`: Advertise the capability; no enforcement
+                - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+                - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **cluster-id** `ipv4-address`: Override the cluster ID for route reflection (RFC 4456 Section 7).
+            The default is the router-id. Ze prepends the cluster ID to CLUSTER_LIST on a reflected route.
+          - **community** `container`: Community attribute control for this session
+            The container holds the send leaf-list alone. send names the community types Ze puts in an outbound UPDATE, and it acts on no inbound message.
+            - **send** `enumeration[]`: Community types Ze includes in an outbound UPDATE.
+              The default is all, which sends every community type. Name an individual type to control the set. none suppresses every community attribute.
+              - `all`: Send all community types (default)
+              - `extended`: Send extended communities (type 16, RFC 4360)
+              - `large`: Send large communities (type 32, RFC 8092)
+              - `none`: Suppress all community attributes
+              - `standard`: Send standard communities (type 8, RFC 1997)
+          - **enforce-first-as** `boolean`: Withdraw a route whose first AS_PATH AS is not this EBGP peer's AS.
+            RFC 4271 Section 6.3 lets a speaker check that the leftmost AS in the AS_PATH an EBGP peer sends is that peer's own AS, and RFC 7606 Section 7.2 handles a route that fails the check as treat-as-withdraw. Ze runs the check by default. RFC 7947 Section 2.2.2.2 requires that the check can be disabled, per peer, because a route server that does not prepend its own AS sends paths whose leftmost AS is the route server client that originated them: set the leaf to false on the session toward such a route server. The leaf has no effect on IBGP, where Ze never runs the check, and a peer configured with role import rs-client skips the check whatever the leaf says. A change restarts the session, so every route the peer sent is judged again.
+          - **family <name>** `list`: Address families to negotiate
+            Ze advertises one Multiprotocol Extensions capability per entry (RFC 4760). A list with no entry sends no such capability. Each entry also carries the prefix limit and the default-originate switch of that family.
+            - **default-originate** `boolean`: Originate the default route to this peer for this address family.
+              The default route is 0.0.0.0/0 for IPv4, and ::/0 for IPv6.
+            - **default-originate-filter** `string`: Named filter that must accept before Ze originates the default route.
+              When the filter rejects, Ze does not send the default route. An empty value, or an absent leaf, originates the default route without a condition.
+            - **mode** `enumeration`: Address family negotiation mode
+              enable advertises the family. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. ignore advertises the family and relaxes the UPDATE check. Ze then drops an UPDATE that names a family the two peers did not negotiate, and the session stays up.
+              - `disable`: Disable this address family
+              - `enable`: Enable this address family
+              - `ignore`: Ignore this address family
+              - `require`: Require this address family
+            - **prefix** `container`: Prefix limit configuration for this address family
+              The limit is the defense against a peer that floods the RIB. When the count crosses maximum, Ze sends a Cease NOTIFICATION with subcode 1, Maximum Number of Prefixes Reached (RFC 4486).
+              - **count** `enumeration`: Which prefixes the count compared against maximum holds.
+                offered counts wire events. Every announcement raises the count, and every withdrawal lowers it. A peer that re-announces a prefix to change an attribute raises the count again, although it holds the same route. The count can therefore be more than the maximum. Ze then drops every later announce of this family, until the peer withdraws enough prefixes. installed counts the set of prefixes Ze currently holds for this family, which no re-announcement and no unmatched withdrawal can move. installed keeps one entry per prefix for this family, so its memory is the size of what the peer sends, up to the maximum. Neither value is the size of the RIB, because import policy can reject a counted prefix.
+                - `installed`: Count the prefixes this family holds now.
+                - `offered`: Count every announcement the peer sends, repeats included.
+              - **idle-timeout** `uint16`: Seconds to wait before reconnect after this family stopped the session.
+                The wait doubles on each repeat teardown, up to one hour. 0 keeps the peer down. See the reconnect leaf.
+              - **maximum** `uint32`: Hard maximum number of prefixes accepted
+                The NOTIFICATION data carries the AFI, the SAFI, and this value as the upper bound (RFC 4486 Section 4). The count leaf decides which prefixes the count holds.
+              - **reconnect** `enumeration`: What the peer does after this family stopped the session.
+                No value means timer when idle-timeout is more than 0, and never when idle-timeout is 0.
+                - `backoff`: Reconnect on the usual connect backoff of the peer.
+                - `never`: Keep the peer down. An operator restarts it.
+                - `timer`: Reconnect after idle-timeout seconds.
+              - **teardown** `boolean`: Tear down session when prefix maximum exceeded (false = warn only)
+                The default is true, and an absent value also reads as true. With false Ze keeps the session up and drops the UPDATE that crossed the maximum.
+              - **updated** `string`: ISO date (YYYY-MM-DD) when prefix maximum was last updated from PeeringDB. Hidden leaf.
+                ze:hidden keeps the leaf out of the CLI completion. The peer command reports the date, and it marks the peer prefix-stale when the date is more than 180 days old.
+              - **warning** `uint32`: Warning threshold. Defaults to 90% of maximum when not set.
+                Crossing the threshold raises a metric and a login-banner warning, and it leaves the session up. Ze refuses a warning value that is not less than maximum.
+          - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
+            RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
+          - **irr** `container`: Per-peer IRR filter settings.
+            Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins over the value on its group. A configured peer that states no remote ASN has no list.
+            - **as-set** `irr-as-set`: Explicit AS-SET name for the IRR prefix lookup.
+              The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a group it applies to each peer and listen-range member that states none of its own. The irr plugin fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does not read this leaf.
+            - **enabled** `boolean`: Enable or disable IRR filtering for this peer.
+              false takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, still applies to the peer.
+          - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
+            The address goes in the MP_REACH Next Hop field. The leaf supplies the address, and it does not decide that the address is sent. Ze appends the address only when this speaker shares a locally connected subnet with the peer, and with the entity that the global next hop names. That is the 'if and only if' condition of Section 3. In every other case the field carries the global address alone. Set the leaf on a session that faces a peer on a shared link. It has no effect on any other session.
+          - **propagate-srv6-prefix-sid** `boolean`: Advertise the BGP Prefix-SID attribute (code 40) to this EBGP peer.
+            RFC 8669 Section 8 states that the propagation to another AS MUST be configured explicitly. Ze therefore removes the attribute from every UPDATE sent to an EBGP peer that does not set this leaf. Set the leaf on an EBGP peer inside the same SR domain. An SR domain can span more than one AS, and Ze cannot derive that membership from the ASN. The leaf has no effect on IBGP, where Ze always advertises the attribute.
+          - **route-reflector-client** `boolean`: Mark this peer as a route reflector client (RFC 4456).
+            Ze forwards a route from a client to every client and to every non-client. Ze forwards a route from a non-client to the clients alone.
+          - **router-id** `ipv4-address`: Override the router ID for this peer.
+            RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer, so Ze rejects 0.0.0.0. The same section says the identifier is the same for every BGP peer; this override departs from that, by owner decision: a peer or group that sets it sends its own identifier in its OPEN instead of the global router-id.
+          - **rs-client** `boolean`: Mark this peer as an RS-client for transparent AS-path forwarding.
+            Mark this peer as an RS-client for transparent AS-path forwarding. RFC 7947 Section 2.2.2: the route server MUST NOT modify AS_PATH or any other transitive attribute. When this leaf is true, the reactor skips AS-path prepending for this peer on the forwarding path.
+          - **send-origin-validation-state** `boolean`: Send RFC 8097 Origin Validation State extended community to this EBGP peer.
+            RFC 8097 Section 2 recommends not sending the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) to an EBGP peer by default. Ze therefore strips type 0x43/0x00 from every UPDATE sent to an EBGP peer that does not set this leaf. Set this leaf to true only for a trusted EBGP peer (such as an IXP route-server client or adjacent AS under common administration) to send the community. Has no effect on IBGP sessions, where the community is always sent.
+        - **shutdown** `container`: Hold the peer administratively down.
+          While the container is present Ze opens no session with the peer and answers an inbound connection with Cease subcode 5, Connection Rejected (RFC 4486 Section 4). 'request peer <selector> enable' releases the hold until a commit adds or removes the container, and 'request peer <selector> disable' sets it again. A commit that adds the container to a peer whose session is up closes it with Cease subcode 2, Administrative Shutdown, carrying the message (RFC 9003 Section 2). A commit that removes it lets the peer connect.
+          - **message** `string`: Shutdown communication sent with the Cease.
+            The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the container to a peer whose session is up. Ze sends at most 128 octets of it, because it cannot know that the peer accepts more (RFC 9003 Section 3). Ze cuts a longer text at a character boundary.
+        - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+          Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+          - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+            Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+            - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+              true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+          - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+            true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
+        - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
+          The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
+          - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
+            Ze removes a disconnected dynamic peer after this delay when no connection comes back and Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
+          - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
+            RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
+          - **keepalive** `uint16`: Keepalive interval in seconds (RFC 4271 Section 10). 0 = auto: hold-time/3.
+            Ze refuses a value that is not less than receive-hold-time, because the hold timer must be able to detect a lost KEEPALIVE. 0 derives the interval from the negotiated hold time.
+          - **receive-hold-time** `uint16`: Receive hold time in seconds (RFC 4271: 0 or >= 3). Proposed in OPEN.
+            Ze puts the value in the Hold Time field of OPEN. The two peers then hold the lower of the two values (RFC 4271 Section 4.2). Ze refuses 1 and 2, because the RFC permits 0, or 3 seconds and more.
+          - **send-hold-time** `uint16`: Send hold time in seconds (RFC 9687). 0 = auto: max(480, 2x negotiated hold time).
+            0 is the default, and Ze then uses the larger of 480 seconds and twice the negotiated hold time. RFC 9687 Section 4.4 requires a non-zero Send Hold Time to be more than the negotiated hold time. Ze therefore refuses a value that is not more than receive-hold-time. Ze also refuses a non-zero value of less than 480 seconds. That minimum is Ze's own limit, not a limit of the RFC.
+        - **update** `list`: Native Ze route announcements
+          Ze announces every route of the block to the peers the block applies to. The block is written at the global level, the group level, and the peer level, and the three accumulate.
+          - **attribute** `container`: Path attributes for routes in this block
+            Every NLRI of the block takes the same attributes. To announce two prefixes that carry different attributes, write two update blocks.
+            - **aggregator** `string`: Aggregator attribute
+              The AGGREGATOR attribute (RFC 4271 Section 5.1.7), written as asn:address. It names the AS and the router that formed the aggregate.
+            - **as-path** `string[]`: AS path (ordered sequence; duplicate ASNs are meaningful prepends, not deduplicated)
+              The AS_PATH attribute (RFC 4271 Section 5.1.2). Each value is an ASN, and the order is the order on the wire. The same ASN written twice is sent twice, because a prepend is a meaningful repeat.
+            - **atomic-aggregate** `boolean`: ATOMIC_AGGREGATE flag (RFC 4271 Section 5.1.6).
+              The flag signals that aggregation formed the route, and that AS_PATH information was lost.
+            - **attribute** `string[]`: Generic attributes
+              Write [ 0x<code> 0x<flags> 0x<value> ] for an attribute without a named field. Give the type code, flags and value in hexadecimal.
+            - **bgp-prefix-sid** `container`: Prefix-SID attribute (RFC 8669).
+              The attribute carries an MPLS label index for Segment Routing. A node can therefore advertise its SID without a per-prefix label allocation.
+            - **bgp-prefix-sid-srv6** `container`: SRv6 Prefix-SID attribute (RFC 9252).
+              The attribute carries SRv6 SID information for IPv6 Segment Routing, and it includes the SRv6 L3 Service TLVs.
+            - **cluster-list** `ipv4-address[]`: CLUSTER_LIST for route reflection (RFC 4456).
+              Each reflector prepends its cluster ID. The list detects a loop between reflectors.
+            - **community** `string[]`: Standard BGP communities (RFC 1997).
+              The format is AS:value, for example 65000:100. A well-known name is also accepted, such as no-export or no-advertise.
+            - **extended-community** `string[]`: Extended communities
+              Each value is an extended community (RFC 4360), written as its type keyword followed by the two fields, for example target:64500:100.
+            - **label** `string`: MPLS label
+              One MPLS label for a labeled route (RFC 8277), as a decimal integer. Use labels when the route carries a stack of more than one.
+            - **labels** `string[]`: MPLS labels (RFC 8277; ordered label stack, duplicates preserved)
+              The label stack of a labeled route (RFC 8277), as decimal integers in the order written. A label written twice is sent twice.
+            - **large-community** `string[]`: Large communities
+              Each value is a large community (RFC 8092), written as three 32-bit integers separated by colons, for example 64500:1:2.
+            - **local-preference** `uint32`: Local preference
+              The LOCAL_PREF attribute (RFC 4271 Section 5.1.5), an integer that iBGP peers compare first. A higher value is preferred.
+            - **med** `uint32`: Multi-Exit Discriminator
+              The MULTI_EXIT_DISC attribute (RFC 4271 Section 5.1.4), an integer that tells an eBGP neighbor which entry point is preferred. A lower value wins.
+            - **next-hop** `union`: Next hop address or 'self'
+              self resolves at send time to the local address of the session, so each peer reads its own next hop. An IP address reaches every peer of the block unchanged. Ze refuses an IPv6 link-local address here, because RFC 2545 Section 3 puts the global address in that field.
+              - `self`: Resolve the next hop at send time to the local address of each session.
+            - **origin** `bgp-origin`: ORIGIN attribute (RFC 4271 Section 4.3)
+              RFC 4271 Section 4.3 gives three values. igp is reachability interior to the originating AS. egp is reachability learned through the EGP protocol. incomplete is reachability learned by some other means, for example a redistributed static route.
+              - `egp`: Exterior Gateway Protocol
+              - `igp`: Interior Gateway Protocol
+              - `incomplete`: Incomplete origin
+            - **originator-id** `ipv4-address`: ORIGINATOR_ID for route reflection (RFC 4456).
+              The reflector sets the attribute to the router ID of the originating router. The attribute prevents a loop.
+            - **path-information** `string`: Path information
+              The ADD-PATH path identifier (RFC 7911), a 32-bit integer that tells two routes to the same prefix apart.
+            - **rd** `route-distinguisher`: Route Distinguisher (RFC 4364). The format is ASN:nn or IP:nn.
+              Ze prepends the Route Distinguisher to the prefix, which makes a unique VPN route.
+            - **split** `string`: Split a prefix into more-specific prefixes for announcement.
+              A prefix length, written as /24 or 24. The route is cut into every prefix of that length that the announced prefix covers, and each one is announced with the same attributes.
+          - **name** `string`: Optional label for this update block (display only)
+            The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
+          - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+            Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+            - **label** `mpls-label`: MPLS label for these prefixes
+              This MPLS label applies to every prefix on the row.
+            - **operation** `enumeration`: Operation for this row
+              Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+              - `add`: Announce these routes
+              - `del`: Identify routes to withdraw
+              - `eor`: Mark the end of the routing information for this family
+            - **payload** `choice`: Fields that describe the routes
+              The address family selects one route shape. Family plugins add their own cases.
+              - **evpn** `case`: EVPN route.
+                The EVPN family defines the fields of this update.
+                - **evpn** `container`: EVPN route fields
+                  Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+                  - **esi** `string`: Ethernet segment identifier
+                    Identify the attachment shared by provider edges for a multihomed site.
+                  - **ethernet-tag** `uint32`: Ethernet tag identifier
+                    Select the broadcast domain within the Ethernet VPN.
+                  - **extended-community** `string[]`: Extended community
+                    Attach a route-specific extended community. Repeat the field for additional communities.
+                  - **gateway** `ip-address`: Gateway address
+                    Supply the gateway address for a prefix route resolved through a gateway.
+                  - **ip** `ip-address`: Advertised IP address
+                    Supply the IP address associated with the host, or the originating router address for a multicast route.
+                  - **label** `mpls-label`: First forwarding label
+                    Specify the label or virtual network identifier for this advertisement.
+                  - **label2** `mpls-label`: Second forwarding label
+                    Supply the second label when a MAC/IP advertisement carries one.
+                  - **mac** `string`: Advertised MAC address
+                    Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+                  - **next-hop** `ip-address`: Route next hop
+                    Supply a next hop for this route when the update has none.
+                  - **overlay-index** `enumeration`: Prefix route overlay index
+                    Select how a receiving edge resolves the IP prefix route.
+                    - `esi`: Resolve the Ethernet segment identifier
+                    - `gateway-ip`: Resolve the gateway address
+                    - `none`: Use the BGP next hop
+                  - **prefix** `ip-prefix`: Advertised IP prefix
+                    Give the network in CIDR notation for an IP prefix route.
+                  - **rd** `route-distinguisher`: Route distinguisher
+                    Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+                  - **redundancy-mode** `enumeration`: Multihoming mode
+                    Select the forwarding mode used on this Ethernet segment.
+                    - `all-active`: All provider edges may forward traffic
+                    - `single-active`: One provider edge forwards traffic
+                  - **route-type** `enumeration`: EVPN route type
+                    Select the advertisement carried by this route. The route type comes before the named fields.
+                    - `ethernet-ad`: Advertise Ethernet auto-discovery
+                    - `ethernet-segment`: Advertise an Ethernet segment
+                    - `ip-prefix`: Advertise an IP prefix
+                    - `mac-ip`: Advertise a MAC address and optional IP address
+                    - `multicast`: Advertise inclusive multicast membership
+              - **flowspec** `case`: FlowSpec route.
+                The FlowSpec family defines the fields of this update.
+                - **flowspec** `container`: FlowSpec route fields
+                  Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+                  - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+                    Match packets addressed to a host in this IPv4 network.
+                  - **destination-ipv6** `ipv6-prefix-offset`: Destination IPv6 prefix
+                    Match this IPv6 destination prefix, optionally starting at a bit offset.
+                  - **destination-port** `match-term[]`: Match the destination transport port
+                    Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+                  - **dscp** `match-term[]`: Match the differentiated services code point
+                    Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+                  - **flow-label** `match-term[]`: Match the IPv6 flow label
+                    Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+                  - **fragment** `match-term[]`: Match the packet fragmentation flags
+                    Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+                  - **icmp-code** `match-term[]`: Match the ICMP message code
+                    Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+                  - **icmp-type** `match-term[]`: Match the ICMP message type
+                    Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+                  - **next-header** `match-term[]`: Match the IPv6 next header value
+                    Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+                  - **packet-length** `match-term[]`: Match the packet length in octets
+                    Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+                  - **port** `match-term[]`: Match either transport port
+                    Test either transport port against one term or a bracketed sequence of terms in the order written.
+                  - **protocol** `match-term[]`: Match the IPv4 protocol number
+                    Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+                  - **rd** `route-distinguisher`: VPN route distinguisher
+                    Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+                  - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+                    Match packets sent by a host in this IPv4 network.
+                  - **source-ipv6** `ipv6-prefix-offset`: Source IPv6 prefix
+                    Match this IPv6 source prefix, optionally starting at a bit offset.
+                  - **source-port** `match-term[]`: Match the source transport port
+                    Test the source transport port against one term or a bracketed sequence of terms in the order written.
+                  - **tcp-flags** `match-term[]`: Match the TCP flags
+                    Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+                  - **traffic-class** `match-term[]`: Match the traffic class
+                    Test the traffic class against one term or a bracketed sequence of terms in the order written.
+              - **ipv4** `case`: IPv4 routes
+                IPv4 routes with a common set of attributes.
+                - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+                  Each member is an IPv4 prefix. A host address without a length means /32.
+              - **ipv6** `case`: IPv6 routes
+                IPv6 routes with a common set of attributes.
+                - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+                  Each member is an IPv6 prefix. A host address without a length means /128.
+              - **mup** `case`: MUP route.
+                The MUP family defines the fields of this update.
+                - **mup** `container`: MUP route fields
+                  Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+                  - **destination** `choice`: Destination for this route
+                    Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+                    - **address** `case`
+                      - **address** `ip-address`: Direct or type 2 address
+                        Give the host address immediately after mup-dsd or mup-t2st.
+                    - **prefix** `case`
+                      - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                        Give the network immediately after mup-isd or mup-t1st.
+                  - **endpoint** `ip-address`: Tunnel endpoint address
+                    Set the destination address of the user plane tunnel.
+                  - **qfi** `uint8`: QoS flow identifier
+                    Identify the quality of service flow for this session.
+                  - **rd** `route-distinguisher`: Route distinguisher
+                    Distinguish routes carrying the same address in different mobile networks.
+                  - **route-type** `enumeration`: Mobile user plane route type
+                    Select the discovery or session format of this advertisement.
+                    - `mup-dsd`: Direct segment discovery
+                    - `mup-isd`: Interwork segment discovery
+                    - `mup-t1st`: Type 1 session transformed route
+                    - `mup-t2st`: Type 2 session transformed route
+                  - **source** `ip-address`: Source address
+                    Set the optional source address of the user plane tunnel.
+                  - **teid** `uint32`: Tunnel endpoint identifier
+                    Supply the tunnel identifier. A type 1 session requires a nonzero value.
+                  - **teid-length** `uint8`: Tunnel identifier length in bits
+                    Set the optional bit length written after the slash of the tunnel identifier.
+              - **mvpn** `case`: MVPN route.
+                The MVPN family defines the fields of this update.
+                - **mvpn** `container`: MVPN route fields
+                  Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+                  - **group** `ip-address`: Multicast group
+                    Select the group address for the multicast VPN route.
+                  - **rd** `route-distinguisher`: Route distinguisher
+                    Identify the multicast VPN carrying this source or join.
+                  - **route-type** `enumeration`: Multicast VPN route type
+                    Select an active source advertisement or a join for the shared or source tree.
+                    - `shared-join`: Join a shared tree
+                    - `source-ad`: Advertise an active source
+                    - `source-join`: Join a source tree
+                  - **source-address** `choice`: Multicast source or rendezvous point
+                    Specify either a multicast source address or a rendezvous point address.
+                    - **rp** `case`: Rendezvous point
+                      Name the root of the shared multicast tree.
+                      - **rp** `ip-address`: Rendezvous point
+                        Name the root of the shared multicast tree.
+                    - **source** `case`: Multicast source
+                      Identify the sender of packets addressed to the multicast group.
+                      - **source** `ip-address`: Multicast source
+                        Identify the sender of packets addressed to the multicast group.
+                  - **source-as** `asn-notated`: Source autonomous system
+                    Identify the autonomous system containing the upstream multicast hop.
+              - **sr-policy** `case`: SR Policy route.
+                The SR Policy family defines the fields of this update.
+                - **sr-policy** `container`: SR Policy route fields
+                  Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+                  - **binding-sid** `choice`: Binding SID for this policy
+                    Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+                    - **mpls** `case`: MPLS binding SID
+                      Bind this policy to a nonreserved MPLS label.
+                      - **binding-label** `unreserved-mpls-label`: MPLS binding label
+                        Bind this policy to the specified nonreserved MPLS label.
+                    - **null** `case`: Null binding SID
+                      Mark this policy as carrying an explicit null binding SID.
+                      - **binding-null** `empty`: Null binding SID
+                        Mark this policy as carrying an explicit null binding SID.
+                    - **srv6** `case`: SRv6 binding SID
+                      Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                      - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                        Carry this IPv6 segment identifier using the binding-sid srv6 form.
+                  - **candidate-path-name** `string`: Candidate path name
+                    Identify this candidate path by a name on the headend.
+                  - **color** `uint32`: Policy color
+                    Select the steering color of traffic that uses this policy.
+                  - **distinguisher** `uint32`: Policy distinguisher
+                    Separate advertisements sharing the same color and endpoint.
+                  - **endpoint** `ip-address`: Policy endpoint
+                    Name the destination of the segment routing policy.
+                  - **policy-name** `string`: Policy name
+                    Give the policy a name for displaying it on the headend.
+                  - **preference** `uint32`: Candidate path preference
+                    Set the preference used to select between candidate paths.
+                  - **priority** `uint8`: Policy priority
+                    Set the priority carried in the candidate path attributes.
+                  - **segment-list <index>** `list`: Ordered segment lists
+                    Each list describes one path. The weight controls how traffic is divided among paths.
+                    - **segment <index>** `list`: Ordered segments
+                      Forward traffic through the segments in the order written.
+                      - **argument-length** `uint8`: Argument length in bits
+                        Give the width of the argument field of the SID.
+                      - **block-length** `uint8`: Locator block length in bits
+                        Give the number of bits in the common prefix of the locator.
+                      - **destination** `choice`: Forwarding identifier for this hop
+                        Each hop uses an MPLS label or an IPv6 segment identifier.
+                        - **mpls** `case`
+                          - **mpls** `mpls-label`: Type A segment label
+                            Forward using the MPLS label of this segment.
+                        - **srv6** `case`
+                          - **srv6** `ipv6-address`: Type B segment address
+                            Forward using the IPv6 segment identifier.
+                      - **endpoint-behavior** `uint16`: Endpoint behavior code
+                        Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                      - **function-length** `uint8`: Function length in bits
+                        Give the width of the function field of the SID.
+                      - **node-length** `uint8`: Locator node length in bits
+                        Give the number of bits identifying the node within its locator block.
+                    - **weight** `uint32`: Relative path weight
+                      Set the share of traffic that follows this path.
+                  - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+                    Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+              - **vpls** `case`: VPLS route.
+                The VPLS family defines the fields of this update.
+                - **vpls** `container`: VPLS route fields
+                  Advertise a virtual private LAN service site and its label block.
+                  - **label-base** `mpls-label`: First label
+                    Assign the first label in the block to the site at the configured offset.
+                  - **rd** `route-distinguisher`: Route distinguisher
+                    Identify the service whose site and label block this route advertises.
+                  - **ve-block-offset** `uint16`: First site in the block
+                    Identify the first remote edge served by the label block.
+                  - **ve-block-size** `uint16`: Label block size
+                    Give the number of consecutive site identifiers in this block.
+                  - **ve-id** `uint16`: Site identifier
+                    Identify the VPLS edge device advertising the block.
+            - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+              The distinguisher separates overlapping VPN prefixes.
+          - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
+            The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
+            - **name** `string`: Watchdog group name
+              request bgp watchdog announce <name> announces every route that carries the name, and request bgp watchdog withdraw <name> withdraws them. Ze skips a block whose name is empty.
+            - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
+              With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
+      - **rib** `container`: Route Information Base settings for this peer.
+        The container controls which RIB tables Ze maintains, and how the outbound route batching works.
+        - **adj** `container`: Adjacency RIB storage for this peer.
+          These tables hold the raw routes before policy and after policy. They make route-refresh and soft-reconfiguration possible.
+          - **in** `boolean`: Store received routes in Adj-RIB-In, before policy.
+            The table makes inbound soft reconfiguration possible, which re-applies the import filters without a session reset. It uses more memory, in proportion to the number of received routes.
+          - **out** `boolean`: Store advertised routes in Adj-RIB-Out, after policy.
+            Route-refresh (RFC 2918) needs the table to re-send the routes at the request of the peer. It uses more memory, in proportion to the number of advertised routes.
+        - **out** `container`: Outbound RIB batching: how route changes are grouped and flushed to the peer.
+          The three leaves act on the Adj-RIB-Out of this peer alone. They trade the number of UPDATE messages and the CPU cost against the convergence latency.
+          - **auto-commit-delay** `uint32`: Milliseconds to wait before Ze flushes pending route changes to the peer.
+            The delay batches rapid successive changes into fewer UPDATE messages. 0 flushes immediately on each change.
+          - **group-updates** `boolean`: Pack routes with identical attributes into one UPDATE.
+            The leaf does what the behavior-level group-updates does, for the Adj-RIB-Out of this peer alone.
+          - **max-batch-size** `int32`: Maximum number of route changes in one flush cycle.
+            0 means no limit, so Ze flushes every pending change at once. A limit reduces the CPU cost of one cycle, and raises the convergence latency.
+      - **role** `container`: RFC 9234 BGP Role configuration
+        The container turns on the role rules for this peer. A peer with no role container sends no Role capability, and Ze accepts whatever role the peer declares. RFC 9234 Section 6: Roles MUST NOT be configured on an eBGP session with a Complex peering relationship; omit the role container on a Complex peering session or segregate it into multiple eBGP sessions with normal relationships.
+        - **export** `export-token[]`: Controls which destination peer roles may receive routes from this peer
+          An empty list filters nothing, and the ingress and egress rules of RFC 9234 Section 5 still run. default expands to the set RFC 9234 Section 5 gives the local role. provider sends to customer and rs-client. customer sends to provider, rs and peer. rs sends to rs-client, rs-client sends to rs and provider, and peer sends to customer and rs-client. unknown matches a peer that sent no Role capability, and a peer whose OPEN Ze never recorded.
+          - `customer`: RFC 9234: Customer (3)
+          - `default`: RFC 9234 Section 5 default egress rules for the declared role
+          - `peer`: RFC 9234: Peer (4)
+          - `provider`: RFC 9234: Provider (0)
+          - `rs`: RFC 9234: Route Server (1)
+          - `rs-client`: RFC 9234: RS-Client (2)
+          - `unknown`: Also send to peers with no role configured
+        - **import** `role-type`: Declares local role and enables RFC 9234 ingress rules (replaces Phase 1 name keyword)
+          Ze sends the role in the Role capability, code 9, and it is the only leaf that makes Ze send it. RFC 9234 Section 4.2 Table 2 permits provider with customer, rs with rs-client, and peer with peer. Ze rejects any other pair with a NOTIFICATION of code 2 and subcode 11.
+          - `customer`: RFC 9234: Customer (3)
+          - `peer`: RFC 9234: Peer (4)
+          - `provider`: RFC 9234: Provider (0)
+          - `rs`: RFC 9234: Route Server (1)
+          - `rs-client`: RFC 9234: RS-Client (2)
+        - **strict** `boolean`: Require peer to send Role capability
+          The default false accepts a peer that sends no Role capability, which RFC 9234 Section 4.2 asks for. true rejects that session with a NOTIFICATION of code 2 and subcode 11. The leaf needs import beside it, because Ze validates no OPEN for a peer that declares no local role.
+        - **transit-asns** `string`: asn-set of transit providers this router does not peer with
+          Names a policy asn-set holding the ASNs of transit providers this router does not peer with, for example a provider reached through another router of the network. It is optional: the provider set is derived from the config, as the remote ASN of every peer whose role import is customer (RFC 9234 Section 3.1: the remote AS is then Ze's provider), and the upstream check uses the union of that derived set and every asn-set a transit-asns leaf names, on any peer or group. RFC 7454 Section 9: the check rejects a route whose AS path carries one of those ASNs, on import from a customer, a peer or an RS-client, and on export to a peer or a route server; the session to a provider never compares its own ASN.
+      - **rpki** `container`: RPKI action overrides of this peer or group.
+        Ze resolves every leaf on its own. A leaf set on the peer wins. A leaf that is unset falls through to the group value, then to the global value.
+        - **action** `container`: Origin-validation action overrides of this peer or group.
+          A leaf here carries no default, so an unset leaf falls through to the group value and then to the global value.
+          - **invalid** `validation-action`: Action Ze applies to a route in the Invalid validation state.
+            An unset leaf inherits the group value, then the global value.
+            - `accept`: Keep the route and write no log line.
+            - `log-only`: Keep the route, marked with its state, and write a log line.
+            - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+          - **not-found** `validation-action`: Action Ze applies to a route in the NotFound validation state.
+            An unset leaf inherits the group value, then the global value.
+            - `accept`: Keep the route and write no log line.
+            - `log-only`: Keep the route, marked with its state, and write a log line.
+            - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+        - **aspa** `container`: ASPA action overrides for this peer or group.
+          These overrides apply only when ASPA validation is enabled globally.
+          - **action** `container`: ASPA path-state action overrides of this peer or group.
+            invalid names the action of an ASPA Invalid path and unknown that of an ASPA Unknown path. Neither leaf carries a default, so an unset leaf falls through to the group value and then to the global value.
+            - **invalid** `validation-action`: Action Ze applies to a route in the ASPA Invalid path state.
+              An unset leaf inherits the group value, then the global value.
+              - `accept`: Keep the route and write no log line.
+              - `log-only`: Keep the route, marked with its state, and write a log line.
+              - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+            - **unknown** `validation-action`: Action Ze applies to a route in the ASPA Unknown path state.
+              An unset leaf inherits the group value, then the global value.
+              - `accept`: Keep the route and write no log line.
+              - `log-only`: Keep the route, marked with its state, and write a log line.
+              - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+        - **blackhole-exempt** `boolean`: Keep a BLACKHOLE route when its only origin-validation fault is the prefix length.
+          The route carries the RFC 7999 BLACKHOLE community, and a covering VRP allows a shorter prefix than the route announces. RFC 7999 Section 3.3 states that an operator MUST ensure origin validation does not inadvertently block legitimate announcements carrying BLACKHOLE. A blackhole prefix is as long as possible, usually a /32 or a /128. A ROA for the covering block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid, and a session running action invalid reject drops the route before anything can honor it. The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and disagrees on nothing but the length. A wrong origin AS stays Invalid, which is the hijack RFC 6811 exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption never reaches it. The default is false. Enable it together with the blackhole honor leaf of the peer, on the same session. On its own it accepts a route it would have rejected, and it discards nothing.
+      - **session** `container`: BGP session parameters for this peer or group.
+        The container holds the ASN, the capabilities, the address families, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
+        - **accept-origin-validation-state** `boolean`: Accept RFC 8097 Origin Validation State extended community from this EBGP peer.
+          RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
+        - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
+          RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+        - **aigp** `container`: Accumulated IGP metric policy for this session.
+          RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
+          - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
+            External ASes inside the AIGP administrative domain. A newly originated attribute cannot accompany a path containing any other external AS.
+          - **enabled** `boolean`: Accept and send AIGP on this session.
+            Overrides AIGP_SESSION. Without this leaf, internal sessions enable AIGP and external sessions disable it.
+          - **link-metric** `uint64`: Non-zero metric for a link without an IGP.
+            Distance to this peer when no IGP provides one. Use units comparable to the administrative domain's IGP metrics.
+          - **originate** `boolean`: Permit AIGP attribute origination.
+            Permit explicitly supplied AIGP metrics only on domain-local routes advertised with this speaker as next hop.
+        - **as-override** `boolean`: Replace the ASN of the peer with the local ASN in the outbound AS_PATH.
+          Use the leaf in a VPN design, or in a multi-site design, where the same customer ASN appears at more than one site.
+        - **as-set** `enumeration`: Received AS_SET handling; accept keeps such a route, as the operator configured.
+          RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator. accept is that operator configuration: the operator sets it on a peer that must keep such routes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set accept. Every other check of the path still runs, and Ze still never advertises a set to this peer except for routes originated by a migrated ExaBGP script running through ze exabgp plugin.
+          - `accept`: Keep a received AS_SET or AS_CONFED_SET, as ExaBGP as-set accept did
+          - `withdraw`: Treat a received AS_SET or AS_CONFED_SET as withdrawn (RFC 9774)
+        - **asn** `container`: AS number configuration
+          local overrides the global ASN for this session. remote names the peer ASN. Ze compares the two to decide whether the session is eBGP or iBGP. migration names a second local ASN this iBGP session also accepts while the router moves from one ASN to another.
+          - **local** `asn`: Local AS (overrides global)
+            Ze sends this value in OPEN in place of the global ASN. Ze keeps the global ASN too, and local-options decides how the two appear in AS_PATH.
+          - **local-options** `enumeration[]`: Modifiers for the local-as behavior of this peer.
+            The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer, and pairing it with an active import statement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
+            - `no-prepend`: Do not add local-as inbound; refused alongside import as-path-prepend.
+            - `replace-as`: Send the local-as alone toward this peer, without the global ASN.
+          - **migration** `asn`: Second local AS this iBGP session accepts and sends during an AS migration.
+            RFC 7705 Section 4.2 'Internal BGP AS Migration'. Set the leaf to the other ASN of the pair the router runs while it moves from one ASN to another: the local ASN is one of the two and this leaf is the other. Ze then accepts an OPEN whose My Autonomous System carries either ASN, and treats the session as native iBGP whichever ASN won. Ze sends the local ASN first and falls back to this one only after the peer answers Bad Peer AS, which is what keeps two speakers that both run the mechanism from deadlocking. remote must name one of the two ASNs, and Ze refuses a config where it names a third. Remove the leaf when the migration ends.
+          - **remote** `asn`: Peer Autonomous System Number
+            Ze compares the value with the local ASN. A different value makes the session eBGP, and an equal value makes it iBGP. That verdict decides the AS_PATH prepend, the auto next-hop rewrite, and whether Ze sends LOCAL_PREF.
+        - **capability** `container`: BGP capability negotiation
+          Every capability here takes four modes. enable advertises it. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. refuse does not advertise it and refuses the session when the peer offers it.
+          - **add-path** `container`: ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.
+            PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every negotiated multiprotocol family. A per-family entry overrides the default direction.
+            - **direction** `add-path-direction`: ADD-PATH direction.
+              Send offers multiple paths to the peer. Receive accepts them. A direction set for one family overrides the ADD-PATH default.
+              - `receive`: Receive multiple paths
+              - `send`: Send multiple paths
+              - `send/receive`: Both send and receive multiple paths
+            - **family <name>** `list`: Per-family ADD-PATH overrides with an optional path count limit.
+              The list key is the family name. An entry with no direction takes the container direction. Ze skips an entry whose family name is not registered.
+              - **direction** `add-path-direction`: ADD-PATH direction.
+                Send offers multiple paths to the peer. Receive accepts them. A direction set for one family overrides the ADD-PATH default.
+                - `receive`: Receive multiple paths
+                - `send`: Send multiple paths
+                - `send/receive`: Both send and receive multiple paths
+              - **limit** `container`: PATHS-LIMIT path counts per prefix, by direction.
+                A per-family limit overrides the default path count for that family.
+                - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT).
+                  Ze advertises the limit for each enabled ADD-PATH family whose direction includes receive. It drops excess paths for a prefix on arrival and installs the rest of the UPDATE.
+              - **mode** `capability-mode`: ADD-PATH negotiation mode for this family.
+                enable and disable act on this family alone. require refuses the session when the peer does not offer ADD-PATH. refuse refuses the session when the peer offers it. Ze takes the most restrictive mode over the whole list.
+                - `disable`: Do not advertise the capability; no enforcement
+                - `enable`: Advertise the capability; no enforcement
+                - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+                - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **limit** `container`: PATHS-LIMIT path counts per prefix, by direction.
+              A per-family limit overrides the default path count for that family.
+              - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT).
+                Ze advertises the limit for each enabled ADD-PATH family whose direction includes receive. It drops excess paths for a prefix on arrival and installs the rest of the UPDATE.
+          - **asn4** `capability-mode`: 4-byte ASN capability mode (RFC 6793): enable, disable, require or refuse.
+            The capability is required for an ASN of more than 65535. Disable it only for a peer that runs a legacy implementation, which speaks 2-byte ASNs alone. require refuses the session when the peer does not offer it, and refuse refuses the session when the peer offers it.
+            - `disable`: Do not advertise the capability; no enforcement
+            - `enable`: Advertise the capability; no enforcement
+            - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+            - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **extended-message** `capability-mode`: Extended Message capability mode (RFC 8654): enable, disable, require or refuse.
+            The capability raises the BGP message size limit from 4096 bytes to 65535 bytes. A large UPDATE that carries many attributes needs it. Absent means not advertised.
+            - `disable`: Do not advertise the capability; no enforcement
+            - `enable`: Advertise the capability; no enforcement
+            - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+            - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
+            The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+            - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
+              Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
+              - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
+                Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
+                - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+                  Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
+            - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
+              Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+              - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
+                Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
+              - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
+                The value is what Ze advertises to the peer. It does not set the timer Ze runs when the peer restarts: that timer takes the Restart Time the peer itself advertised. Ze deletes every stale route of the peer when that timer expires, unless the peer also negotiated LLGR.
+          - **hostname** `container`: FQDN capability configuration.
+            Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze sends no capability when host and domain are both empty. A container on the peer replaces the container on the group rather than adding to it.
+            - **domain** `hostname-field`: Domain name (max 255 bytes).
+              The capability carries host and domain as two separate strings, and Ze joins neither. Ze writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the limit.
+            - **host** `hostname-field`: System hostname (max 255 bytes).
+              Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.
+          - **link-local-nexthop** `enumeration`: Link-local next-hop capability: enable or disable.
+            The capability advertises that ze accepts IPv6 link-local next-hops in MP_REACH_NLRI (RFC 2545 Section 3). Requires session link-local on the peer or its group: the configuration is refused without it, because ze must send its own link-local address once the capability is negotiated (draft-ietf-idr-linklocal-capability Section 4). Only enable and disable: the plugin enforces neither require nor refuse, so the schema does not offer them. A peer's value overrides its group's; absent on both means not advertised.
+            - `disable`: Do not advertise the capability, overriding the group
+            - `enable`: Advertise the capability
+          - **nexthop <family>** `list`: Extended Next Hop capability (RFC 8950)
+            The list key is the NLRI family, and nhafi is the next-hop AFI. The pair lets an IPv4 route carry an IPv6 next hop, so an IPv6-only session can hold IPv4 reachability.
+            - **mode** `capability-mode`: Extended next hop negotiation mode
+              Ze takes the most restrictive mode over the whole list, where require wins against refuse, and refuse wins against enable. enable and require both advertise the family.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **nhafi** `afi`: Next-hop AFI (e.g. ipv6)
+              Ze reads ipv4 and ipv6 alone, and it skips an entry that names another value.
+              - `ipv4`: IPv4 (AFI 1)
+              - `ipv6`: IPv6 (AFI 2)
+          - **route-refresh** `capability-mode`: Route Refresh capability mode (RFC 2918): enable, disable, require or refuse.
+            The capability lets the peer request a full re-advertisement of the routes, without a session teardown. enable also advertises Enhanced Route Refresh (RFC 7313). Absent means not advertised.
+            - `disable`: Do not advertise the capability; no enforcement
+            - `enable`: Advertise the capability; no enforcement
+            - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+            - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **software-version** `container`: Software Version capability (code 75).
+            The container carries presence, so writing it makes Ze send the capability of draft-abraitis-bgp-version-capability to this peer. The version is the fixed string Ze/0.1.0, and the encoding leaf chooses how it is framed. A container on the peer replaces the container on the group rather than adding to it.
+            - **encoding** `enumeration`: Capability Value framing: draft, or legacy for FRR and ExaBGP.
+              How Ze frames the version in the Capability Value it sends. draft, the default, sends the string alone, as draft-abraitis-bgp-version-capability Section 3 defines. legacy puts one length octet before the string, which is what FRR and ExaBGP send and expect. A peer running FRR or ExaBGP needs legacy: FRR 10.3.1 reads the first octet of the value as a length, and for the draft form that length exceeds the octets that follow, so FRR sends a NOTIFICATION and closes the session. legacy is a deviation from the draft, kept for those peers. Ze reads either form it receives, whatever this leaf says.
+              - `draft`: The version string alone, as the draft defines it.
+              - `legacy`: A length octet, then the version string, as FRR and ExaBGP send it.
+            - **mode** `capability-mode`: Capability negotiation mode.
+              enable is the default, and Ze sends the capability. disable sends none. Ze treats require as enable and refuse as disable: the plugin decides only whether to send code 75, and it holds the peer to nothing. So a peer that sends no Software Version stays up under require, and a peer that sends one stays up under refuse. Set the leaf on the peer to override the group value.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+        - **cluster-id** `ipv4-address`: Override the cluster ID for route reflection (RFC 4456 Section 7).
+          The default is the router-id. Ze prepends the cluster ID to CLUSTER_LIST on a reflected route.
+        - **community** `container`: Community attribute control for this session
+          The container holds the send leaf-list alone. send names the community types Ze puts in an outbound UPDATE, and it acts on no inbound message.
+          - **send** `enumeration[]`: Community types Ze includes in an outbound UPDATE.
+            The default is all, which sends every community type. Name an individual type to control the set. none suppresses every community attribute.
+            - `all`: Send all community types (default)
+            - `extended`: Send extended communities (type 16, RFC 4360)
+            - `large`: Send large communities (type 32, RFC 8092)
+            - `none`: Suppress all community attributes
+            - `standard`: Send standard communities (type 8, RFC 1997)
+        - **enforce-first-as** `boolean`: Withdraw a route whose first AS_PATH AS is not this EBGP peer's AS.
+          RFC 4271 Section 6.3 lets a speaker check that the leftmost AS in the AS_PATH an EBGP peer sends is that peer's own AS, and RFC 7606 Section 7.2 handles a route that fails the check as treat-as-withdraw. Ze runs the check by default. RFC 7947 Section 2.2.2.2 requires that the check can be disabled, per peer, because a route server that does not prepend its own AS sends paths whose leftmost AS is the route server client that originated them: set the leaf to false on the session toward such a route server. The leaf has no effect on IBGP, where Ze never runs the check, and a peer configured with role import rs-client skips the check whatever the leaf says. A change restarts the session, so every route the peer sent is judged again.
+        - **family <name>** `list`: Address families to negotiate
+          Ze advertises one Multiprotocol Extensions capability per entry (RFC 4760). A list with no entry sends no such capability. Each entry also carries the prefix limit and the default-originate switch of that family.
+          - **default-originate** `boolean`: Originate the default route to this peer for this address family.
+            The default route is 0.0.0.0/0 for IPv4, and ::/0 for IPv6.
+          - **default-originate-filter** `string`: Named filter that must accept before Ze originates the default route.
+            When the filter rejects, Ze does not send the default route. An empty value, or an absent leaf, originates the default route without a condition.
+          - **mode** `enumeration`: Address family negotiation mode
+            enable advertises the family. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. ignore advertises the family and relaxes the UPDATE check. Ze then drops an UPDATE that names a family the two peers did not negotiate, and the session stays up.
+            - `disable`: Disable this address family
+            - `enable`: Enable this address family
+            - `ignore`: Ignore this address family
+            - `require`: Require this address family
+          - **prefix** `container`: Prefix limit configuration for this address family
+            The limit is the defense against a peer that floods the RIB. When the count crosses maximum, Ze sends a Cease NOTIFICATION with subcode 1, Maximum Number of Prefixes Reached (RFC 4486).
+            - **count** `enumeration`: Which prefixes the count compared against maximum holds.
+              offered counts wire events. Every announcement raises the count, and every withdrawal lowers it. A peer that re-announces a prefix to change an attribute raises the count again, although it holds the same route. The count can therefore be more than the maximum. Ze then drops every later announce of this family, until the peer withdraws enough prefixes. installed counts the set of prefixes Ze currently holds for this family, which no re-announcement and no unmatched withdrawal can move. installed keeps one entry per prefix for this family, so its memory is the size of what the peer sends, up to the maximum. Neither value is the size of the RIB, because import policy can reject a counted prefix.
+              - `installed`: Count the prefixes this family holds now.
+              - `offered`: Count every announcement the peer sends, repeats included.
+            - **idle-timeout** `uint16`: Seconds to wait before reconnect after this family stopped the session.
+              The wait doubles on each repeat teardown, up to one hour. 0 keeps the peer down. See the reconnect leaf.
+            - **maximum** `uint32`: Hard maximum number of prefixes accepted
+              The NOTIFICATION data carries the AFI, the SAFI, and this value as the upper bound (RFC 4486 Section 4). The count leaf decides which prefixes the count holds.
+            - **reconnect** `enumeration`: What the peer does after this family stopped the session.
+              No value means timer when idle-timeout is more than 0, and never when idle-timeout is 0.
+              - `backoff`: Reconnect on the usual connect backoff of the peer.
+              - `never`: Keep the peer down. An operator restarts it.
+              - `timer`: Reconnect after idle-timeout seconds.
+            - **teardown** `boolean`: Tear down session when prefix maximum exceeded (false = warn only)
+              The default is true, and an absent value also reads as true. With false Ze keeps the session up and drops the UPDATE that crossed the maximum.
+            - **updated** `string`: ISO date (YYYY-MM-DD) when prefix maximum was last updated from PeeringDB. Hidden leaf.
+              ze:hidden keeps the leaf out of the CLI completion. The peer command reports the date, and it marks the peer prefix-stale when the date is more than 180 days old.
+            - **warning** `uint32`: Warning threshold. Defaults to 90% of maximum when not set.
+              Crossing the threshold raises a metric and a login-banner warning, and it leaves the session up. Ze refuses a warning value that is not less than maximum.
+        - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
+          RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
+        - **irr** `container`: Per-peer IRR filter settings.
+          Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins over the value on its group. A configured peer that states no remote ASN has no list.
+          - **as-set** `irr-as-set`: Explicit AS-SET name for the IRR prefix lookup.
+            The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a group it applies to each peer and listen-range member that states none of its own. The irr plugin fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does not read this leaf.
+          - **enabled** `boolean`: Enable or disable IRR filtering for this peer.
+            false takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, still applies to the peer.
+        - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
+          The address goes in the MP_REACH Next Hop field. The leaf supplies the address, and it does not decide that the address is sent. Ze appends the address only when this speaker shares a locally connected subnet with the peer, and with the entity that the global next hop names. That is the 'if and only if' condition of Section 3. In every other case the field carries the global address alone. Set the leaf on a session that faces a peer on a shared link. It has no effect on any other session.
+        - **propagate-srv6-prefix-sid** `boolean`: Advertise the BGP Prefix-SID attribute (code 40) to this EBGP peer.
+          RFC 8669 Section 8 states that the propagation to another AS MUST be configured explicitly. Ze therefore removes the attribute from every UPDATE sent to an EBGP peer that does not set this leaf. Set the leaf on an EBGP peer inside the same SR domain. An SR domain can span more than one AS, and Ze cannot derive that membership from the ASN. The leaf has no effect on IBGP, where Ze always advertises the attribute.
+        - **route-reflector-client** `boolean`: Mark this peer as a route reflector client (RFC 4456).
+          Ze forwards a route from a client to every client and to every non-client. Ze forwards a route from a non-client to the clients alone.
+        - **router-id** `ipv4-address`: Override the router ID for this peer.
+          RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer, so Ze rejects 0.0.0.0. The same section says the identifier is the same for every BGP peer; this override departs from that, by owner decision: a peer or group that sets it sends its own identifier in its OPEN instead of the global router-id.
+        - **rs-client** `boolean`: Mark this peer as an RS-client for transparent AS-path forwarding.
+          Mark this peer as an RS-client for transparent AS-path forwarding. RFC 7947 Section 2.2.2: the route server MUST NOT modify AS_PATH or any other transitive attribute. When this leaf is true, the reactor skips AS-path prepending for this peer on the forwarding path.
+        - **send-origin-validation-state** `boolean`: Send RFC 8097 Origin Validation State extended community to this EBGP peer.
+          RFC 8097 Section 2 recommends not sending the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) to an EBGP peer by default. Ze therefore strips type 0x43/0x00 from every UPDATE sent to an EBGP peer that does not set this leaf. Set this leaf to true only for a trusted EBGP peer (such as an IXP route-server client or adjacent AS under common administration) to send the community. Has no effect on IBGP sessions, where the community is always sent.
+      - **shutdown** `container`: Hold the peer administratively down.
+        While the container is present Ze opens no session with the peer and answers an inbound connection with Cease subcode 5, Connection Rejected (RFC 4486 Section 4). 'request peer <selector> enable' releases the hold until a commit adds or removes the container, and 'request peer <selector> disable' sets it again. A commit that adds the container to a peer whose session is up closes it with Cease subcode 2, Administrative Shutdown, carrying the message (RFC 9003 Section 2). A commit that removes it lets the peer connect.
+        - **message** `string`: Shutdown communication sent with the Cease.
+          The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the container to a peer whose session is up. Ze sends at most 128 octets of it, because it cannot know that the peer accepts more (RFC 9003 Section 3). Ze cuts a longer text at a character boundary.
+      - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+        Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+        - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+          Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+          - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+            true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+        - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+          true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
+      - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
+        The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
+        - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
+          Ze removes a disconnected dynamic peer after this delay when no connection comes back and Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
+        - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
+          RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
+        - **keepalive** `uint16`: Keepalive interval in seconds (RFC 4271 Section 10). 0 = auto: hold-time/3.
+          Ze refuses a value that is not less than receive-hold-time, because the hold timer must be able to detect a lost KEEPALIVE. 0 derives the interval from the negotiated hold time.
+        - **receive-hold-time** `uint16`: Receive hold time in seconds (RFC 4271: 0 or >= 3). Proposed in OPEN.
+          Ze puts the value in the Hold Time field of OPEN. The two peers then hold the lower of the two values (RFC 4271 Section 4.2). Ze refuses 1 and 2, because the RFC permits 0, or 3 seconds and more.
+        - **send-hold-time** `uint16`: Send hold time in seconds (RFC 9687). 0 = auto: max(480, 2x negotiated hold time).
+          0 is the default, and Ze then uses the larger of 480 seconds and twice the negotiated hold time. RFC 9687 Section 4.4 requires a non-zero Send Hold Time to be more than the negotiated hold time. Ze therefore refuses a value that is not more than receive-hold-time. Ze also refuses a non-zero value of less than 480 seconds. That minimum is Ze's own limit, not a limit of the RFC.
+      - **update** `list`: Native Ze route announcements
+        Ze announces every route of the block to the peers the block applies to. The block is written at the global level, the group level, and the peer level, and the three accumulate.
+        - **attribute** `container`: Path attributes for routes in this block
+          Every NLRI of the block takes the same attributes. To announce two prefixes that carry different attributes, write two update blocks.
+          - **aggregator** `string`: Aggregator attribute
+            The AGGREGATOR attribute (RFC 4271 Section 5.1.7), written as asn:address. It names the AS and the router that formed the aggregate.
+          - **as-path** `string[]`: AS path (ordered sequence; duplicate ASNs are meaningful prepends, not deduplicated)
+            The AS_PATH attribute (RFC 4271 Section 5.1.2). Each value is an ASN, and the order is the order on the wire. The same ASN written twice is sent twice, because a prepend is a meaningful repeat.
+          - **atomic-aggregate** `boolean`: ATOMIC_AGGREGATE flag (RFC 4271 Section 5.1.6).
+            The flag signals that aggregation formed the route, and that AS_PATH information was lost.
+          - **attribute** `string[]`: Generic attributes
+            Write [ 0x<code> 0x<flags> 0x<value> ] for an attribute without a named field. Give the type code, flags and value in hexadecimal.
+          - **bgp-prefix-sid** `container`: Prefix-SID attribute (RFC 8669).
+            The attribute carries an MPLS label index for Segment Routing. A node can therefore advertise its SID without a per-prefix label allocation.
+          - **bgp-prefix-sid-srv6** `container`: SRv6 Prefix-SID attribute (RFC 9252).
+            The attribute carries SRv6 SID information for IPv6 Segment Routing, and it includes the SRv6 L3 Service TLVs.
+          - **cluster-list** `ipv4-address[]`: CLUSTER_LIST for route reflection (RFC 4456).
+            Each reflector prepends its cluster ID. The list detects a loop between reflectors.
+          - **community** `string[]`: Standard BGP communities (RFC 1997).
+            The format is AS:value, for example 65000:100. A well-known name is also accepted, such as no-export or no-advertise.
+          - **extended-community** `string[]`: Extended communities
+            Each value is an extended community (RFC 4360), written as its type keyword followed by the two fields, for example target:64500:100.
+          - **label** `string`: MPLS label
+            One MPLS label for a labeled route (RFC 8277), as a decimal integer. Use labels when the route carries a stack of more than one.
+          - **labels** `string[]`: MPLS labels (RFC 8277; ordered label stack, duplicates preserved)
+            The label stack of a labeled route (RFC 8277), as decimal integers in the order written. A label written twice is sent twice.
+          - **large-community** `string[]`: Large communities
+            Each value is a large community (RFC 8092), written as three 32-bit integers separated by colons, for example 64500:1:2.
+          - **local-preference** `uint32`: Local preference
+            The LOCAL_PREF attribute (RFC 4271 Section 5.1.5), an integer that iBGP peers compare first. A higher value is preferred.
+          - **med** `uint32`: Multi-Exit Discriminator
+            The MULTI_EXIT_DISC attribute (RFC 4271 Section 5.1.4), an integer that tells an eBGP neighbor which entry point is preferred. A lower value wins.
+          - **next-hop** `union`: Next hop address or 'self'
+            self resolves at send time to the local address of the session, so each peer reads its own next hop. An IP address reaches every peer of the block unchanged. Ze refuses an IPv6 link-local address here, because RFC 2545 Section 3 puts the global address in that field.
+            - `self`: Resolve the next hop at send time to the local address of each session.
+          - **origin** `bgp-origin`: ORIGIN attribute (RFC 4271 Section 4.3)
+            RFC 4271 Section 4.3 gives three values. igp is reachability interior to the originating AS. egp is reachability learned through the EGP protocol. incomplete is reachability learned by some other means, for example a redistributed static route.
+            - `egp`: Exterior Gateway Protocol
+            - `igp`: Interior Gateway Protocol
+            - `incomplete`: Incomplete origin
+          - **originator-id** `ipv4-address`: ORIGINATOR_ID for route reflection (RFC 4456).
+            The reflector sets the attribute to the router ID of the originating router. The attribute prevents a loop.
+          - **path-information** `string`: Path information
+            The ADD-PATH path identifier (RFC 7911), a 32-bit integer that tells two routes to the same prefix apart.
+          - **rd** `route-distinguisher`: Route Distinguisher (RFC 4364). The format is ASN:nn or IP:nn.
+            Ze prepends the Route Distinguisher to the prefix, which makes a unique VPN route.
+          - **split** `string`: Split a prefix into more-specific prefixes for announcement.
+            A prefix length, written as /24 or 24. The route is cut into every prefix of that length that the announced prefix covers, and each one is announced with the same attributes.
+        - **name** `string`: Optional label for this update block (display only)
+          The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
+        - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+          Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+          - **label** `mpls-label`: MPLS label for these prefixes
+            This MPLS label applies to every prefix on the row.
+          - **operation** `enumeration`: Operation for this row
+            Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+            - `add`: Announce these routes
+            - `del`: Identify routes to withdraw
+            - `eor`: Mark the end of the routing information for this family
+          - **payload** `choice`: Fields that describe the routes
+            The address family selects one route shape. Family plugins add their own cases.
+            - **evpn** `case`: EVPN route.
+              The EVPN family defines the fields of this update.
+              - **evpn** `container`: EVPN route fields
+                Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+                - **esi** `string`: Ethernet segment identifier
+                  Identify the attachment shared by provider edges for a multihomed site.
+                - **ethernet-tag** `uint32`: Ethernet tag identifier
+                  Select the broadcast domain within the Ethernet VPN.
+                - **extended-community** `string[]`: Extended community
+                  Attach a route-specific extended community. Repeat the field for additional communities.
+                - **gateway** `ip-address`: Gateway address
+                  Supply the gateway address for a prefix route resolved through a gateway.
+                - **ip** `ip-address`: Advertised IP address
+                  Supply the IP address associated with the host, or the originating router address for a multicast route.
+                - **label** `mpls-label`: First forwarding label
+                  Specify the label or virtual network identifier for this advertisement.
+                - **label2** `mpls-label`: Second forwarding label
+                  Supply the second label when a MAC/IP advertisement carries one.
+                - **mac** `string`: Advertised MAC address
+                  Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+                - **next-hop** `ip-address`: Route next hop
+                  Supply a next hop for this route when the update has none.
+                - **overlay-index** `enumeration`: Prefix route overlay index
+                  Select how a receiving edge resolves the IP prefix route.
+                  - `esi`: Resolve the Ethernet segment identifier
+                  - `gateway-ip`: Resolve the gateway address
+                  - `none`: Use the BGP next hop
+                - **prefix** `ip-prefix`: Advertised IP prefix
+                  Give the network in CIDR notation for an IP prefix route.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+                - **redundancy-mode** `enumeration`: Multihoming mode
+                  Select the forwarding mode used on this Ethernet segment.
+                  - `all-active`: All provider edges may forward traffic
+                  - `single-active`: One provider edge forwards traffic
+                - **route-type** `enumeration`: EVPN route type
+                  Select the advertisement carried by this route. The route type comes before the named fields.
+                  - `ethernet-ad`: Advertise Ethernet auto-discovery
+                  - `ethernet-segment`: Advertise an Ethernet segment
+                  - `ip-prefix`: Advertise an IP prefix
+                  - `mac-ip`: Advertise a MAC address and optional IP address
+                  - `multicast`: Advertise inclusive multicast membership
+            - **flowspec** `case`: FlowSpec route.
+              The FlowSpec family defines the fields of this update.
+              - **flowspec** `container`: FlowSpec route fields
+                Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+                - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+                  Match packets addressed to a host in this IPv4 network.
+                - **destination-ipv6** `ipv6-prefix-offset`: Destination IPv6 prefix
+                  Match this IPv6 destination prefix, optionally starting at a bit offset.
+                - **destination-port** `match-term[]`: Match the destination transport port
+                  Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+                - **dscp** `match-term[]`: Match the differentiated services code point
+                  Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+                - **flow-label** `match-term[]`: Match the IPv6 flow label
+                  Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+                - **fragment** `match-term[]`: Match the packet fragmentation flags
+                  Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+                - **icmp-code** `match-term[]`: Match the ICMP message code
+                  Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+                - **icmp-type** `match-term[]`: Match the ICMP message type
+                  Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+                - **next-header** `match-term[]`: Match the IPv6 next header value
+                  Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+                - **packet-length** `match-term[]`: Match the packet length in octets
+                  Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+                - **port** `match-term[]`: Match either transport port
+                  Test either transport port against one term or a bracketed sequence of terms in the order written.
+                - **protocol** `match-term[]`: Match the IPv4 protocol number
+                  Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+                - **rd** `route-distinguisher`: VPN route distinguisher
+                  Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+                - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+                  Match packets sent by a host in this IPv4 network.
+                - **source-ipv6** `ipv6-prefix-offset`: Source IPv6 prefix
+                  Match this IPv6 source prefix, optionally starting at a bit offset.
+                - **source-port** `match-term[]`: Match the source transport port
+                  Test the source transport port against one term or a bracketed sequence of terms in the order written.
+                - **tcp-flags** `match-term[]`: Match the TCP flags
+                  Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+                - **traffic-class** `match-term[]`: Match the traffic class
+                  Test the traffic class against one term or a bracketed sequence of terms in the order written.
+            - **ipv4** `case`: IPv4 routes
+              IPv4 routes with a common set of attributes.
+              - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+                Each member is an IPv4 prefix. A host address without a length means /32.
+            - **ipv6** `case`: IPv6 routes
+              IPv6 routes with a common set of attributes.
+              - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+                Each member is an IPv6 prefix. A host address without a length means /128.
+            - **mup** `case`: MUP route.
+              The MUP family defines the fields of this update.
+              - **mup** `container`: MUP route fields
+                Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+                - **destination** `choice`: Destination for this route
+                  Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+                  - **address** `case`
+                    - **address** `ip-address`: Direct or type 2 address
+                      Give the host address immediately after mup-dsd or mup-t2st.
+                  - **prefix** `case`
+                    - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                      Give the network immediately after mup-isd or mup-t1st.
+                - **endpoint** `ip-address`: Tunnel endpoint address
+                  Set the destination address of the user plane tunnel.
+                - **qfi** `uint8`: QoS flow identifier
+                  Identify the quality of service flow for this session.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Distinguish routes carrying the same address in different mobile networks.
+                - **route-type** `enumeration`: Mobile user plane route type
+                  Select the discovery or session format of this advertisement.
+                  - `mup-dsd`: Direct segment discovery
+                  - `mup-isd`: Interwork segment discovery
+                  - `mup-t1st`: Type 1 session transformed route
+                  - `mup-t2st`: Type 2 session transformed route
+                - **source** `ip-address`: Source address
+                  Set the optional source address of the user plane tunnel.
+                - **teid** `uint32`: Tunnel endpoint identifier
+                  Supply the tunnel identifier. A type 1 session requires a nonzero value.
+                - **teid-length** `uint8`: Tunnel identifier length in bits
+                  Set the optional bit length written after the slash of the tunnel identifier.
+            - **mvpn** `case`: MVPN route.
+              The MVPN family defines the fields of this update.
+              - **mvpn** `container`: MVPN route fields
+                Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+                - **group** `ip-address`: Multicast group
+                  Select the group address for the multicast VPN route.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Identify the multicast VPN carrying this source or join.
+                - **route-type** `enumeration`: Multicast VPN route type
+                  Select an active source advertisement or a join for the shared or source tree.
+                  - `shared-join`: Join a shared tree
+                  - `source-ad`: Advertise an active source
+                  - `source-join`: Join a source tree
+                - **source-address** `choice`: Multicast source or rendezvous point
+                  Specify either a multicast source address or a rendezvous point address.
+                  - **rp** `case`: Rendezvous point
+                    Name the root of the shared multicast tree.
+                    - **rp** `ip-address`: Rendezvous point
+                      Name the root of the shared multicast tree.
+                  - **source** `case`: Multicast source
+                    Identify the sender of packets addressed to the multicast group.
+                    - **source** `ip-address`: Multicast source
+                      Identify the sender of packets addressed to the multicast group.
+                - **source-as** `asn-notated`: Source autonomous system
+                  Identify the autonomous system containing the upstream multicast hop.
+            - **sr-policy** `case`: SR Policy route.
+              The SR Policy family defines the fields of this update.
+              - **sr-policy** `container`: SR Policy route fields
+                Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+                - **binding-sid** `choice`: Binding SID for this policy
+                  Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+                  - **mpls** `case`: MPLS binding SID
+                    Bind this policy to a nonreserved MPLS label.
+                    - **binding-label** `unreserved-mpls-label`: MPLS binding label
+                      Bind this policy to the specified nonreserved MPLS label.
+                  - **null** `case`: Null binding SID
+                    Mark this policy as carrying an explicit null binding SID.
+                    - **binding-null** `empty`: Null binding SID
+                      Mark this policy as carrying an explicit null binding SID.
+                  - **srv6** `case`: SRv6 binding SID
+                    Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                    - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                      Carry this IPv6 segment identifier using the binding-sid srv6 form.
+                - **candidate-path-name** `string`: Candidate path name
+                  Identify this candidate path by a name on the headend.
+                - **color** `uint32`: Policy color
+                  Select the steering color of traffic that uses this policy.
+                - **distinguisher** `uint32`: Policy distinguisher
+                  Separate advertisements sharing the same color and endpoint.
+                - **endpoint** `ip-address`: Policy endpoint
+                  Name the destination of the segment routing policy.
+                - **policy-name** `string`: Policy name
+                  Give the policy a name for displaying it on the headend.
+                - **preference** `uint32`: Candidate path preference
+                  Set the preference used to select between candidate paths.
+                - **priority** `uint8`: Policy priority
+                  Set the priority carried in the candidate path attributes.
+                - **segment-list <index>** `list`: Ordered segment lists
+                  Each list describes one path. The weight controls how traffic is divided among paths.
+                  - **segment <index>** `list`: Ordered segments
+                    Forward traffic through the segments in the order written.
+                    - **argument-length** `uint8`: Argument length in bits
+                      Give the width of the argument field of the SID.
+                    - **block-length** `uint8`: Locator block length in bits
+                      Give the number of bits in the common prefix of the locator.
+                    - **destination** `choice`: Forwarding identifier for this hop
+                      Each hop uses an MPLS label or an IPv6 segment identifier.
+                      - **mpls** `case`
+                        - **mpls** `mpls-label`: Type A segment label
+                          Forward using the MPLS label of this segment.
+                      - **srv6** `case`
+                        - **srv6** `ipv6-address`: Type B segment address
+                          Forward using the IPv6 segment identifier.
+                    - **endpoint-behavior** `uint16`: Endpoint behavior code
+                      Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                    - **function-length** `uint8`: Function length in bits
+                      Give the width of the function field of the SID.
+                    - **node-length** `uint8`: Locator node length in bits
+                      Give the number of bits identifying the node within its locator block.
+                  - **weight** `uint32`: Relative path weight
+                    Set the share of traffic that follows this path.
+                - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+                  Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+            - **vpls** `case`: VPLS route.
+              The VPLS family defines the fields of this update.
+              - **vpls** `container`: VPLS route fields
+                Advertise a virtual private LAN service site and its label block.
+                - **label-base** `mpls-label`: First label
+                  Assign the first label in the block to the site at the configured offset.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Identify the service whose site and label block this route advertises.
+                - **ve-block-offset** `uint16`: First site in the block
+                  Identify the first remote edge served by the label block.
+                - **ve-block-size** `uint16`: Label block size
+                  Give the number of consecutive site identifiers in this block.
+                - **ve-id** `uint16`: Site identifier
+                  Identify the VPLS edge device advertising the block.
+          - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+            The distinguisher separates overlapping VPN prefixes.
+        - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
+          The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
+          - **name** `string`: Watchdog group name
+            request bgp watchdog announce <name> announces every route that carries the name, and request bgp watchdog withdraw <name> withdraws them. Ze skips a block whose name is empty.
+          - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
+            With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
+    - **multipath** `container`: BGP multipath / ECMP configuration
+      The container holds maximum-paths and relax-as-path. When maximum-paths is more than 1, Ze mirrors the equal-cost siblings of the best path into the shared Loc-RIB. The sysrib component expands that set into one ECMP entry in the FIB.
+      - **maximum-paths** `uint16`: Maximum number of equal-cost paths Ze installs per prefix.
+        1 is the default, and it selects the single best path (RFC 4271 Section 9.1.2). A value of more than 1 enables ECMP with N-way load balancing.
+      - **relax-as-path** `boolean`: Treat paths with different AS-paths as equal-cost.
+        When false, multipath requires an identical AS-path length and identical AS-path content. When true, the AS-path length alone must match, and the content can differ. Other vendors spell this option 'bgp bestpath as-path multipath-relax'.
+    - **peer <name>** `list`: BGP peer configuration (standalone, no group)
+      A standalone peer takes the global level and its own level, so no group value reaches it. The list key is the peer name, and connection/remote/ip must be unique over every peer.
+      - **behavior** `container`: Controls how the reactor processes and forwards an UPDATE for this peer.
+        Most operators can keep the defaults.
+        - **group-updates** `boolean`: Pack several NLRI into one UPDATE message when they share the same path attributes.
+          Packing reduces the number of UPDATE messages from O(routes) to O(unique-attribute-sets). Disable it for a peer that requires one prefix per UPDATE.
+        - **manual-eor** `boolean`: Do not send End-of-RIB automatically after the initial route advertisement.
+          When the leaf is enabled, End-of-RIB must be triggered from outside, through the process API. Use the leaf when an external controller manages the convergence signaling.
+        - **op-queue-size** `uint32`: Limit outstanding announces, withdrawals, refresh markers, and teardowns for this peer.
+          Maximum number of operations held until this peer can send them. With no explicit limit, Ze uses the greater of 10000 and the largest configured family prefix maximum, up to 2000000. On a running peer a smaller limit preserves queued operations and refuses new ones until the backlog falls below the limit.
+        - **rs-fast-path** `boolean`: Forward an RS-client UPDATE inside the reactor. Needs the route server's update grants.
+          Forward received UPDATEs directly inside the reactor for RS-client peers, and bypass the plugin dispatch chain. This path gives lower latency for route server forwarding. A peer with an export filter is excluded and uses the normal path. The fast path obeys the route server's compiled bus filter: it forwards only from a peer whose bus rules deliver received bgp:update messages to this route server, and only to a peer whose bus rules accept bgp:update from this route server (both are enabled by default when no bus restriction removes them).
+      - **blackhole** `container`: RFC 7999 blackhole agreement on this BGP session, in both directions.
+        The RFC 7999 agreement on this BGP session, in both directions. It states what this speaker does with a received route carrying the BLACKHOLE community, 65535:666. It also states whether this speaker CAN advertise that community to this peer. Section 4 uses the suggested shorthand keyword for the value. A later revision adds an as-sets leaf-list here. It answers a DIFFERENT question from session/irr/as-set. That one states what the peer CAN advertise at all. This one would state what the peer CAN blackhole within. Whether one deployment puts the same set in both is the operator's business, not this model's.
+        - **communities** `string[]`: Communities that make Ze discard traffic toward a prefix this peer announces.
+          Discard traffic sent toward a prefix this peer announces carrying one of these communities. Ze installs that prefix as a discard route directly. There is no next-hop to allocate and no static route to pre-create. Write ASN:VAL, for example 65001:666, or a well-known name. blackhole and 65535:666 are one value, the one RFC 7999 registers. Section 4 suggests that keyword. An operator's own community is the common case, which is why this is a list. A listed community IS the agreement RFC 7999 Section 3.3 requires the receiving party to make 'on that particular BGP session'. An empty list beside a set prefixes list means the well-known value alone. Stating the prefixes a peer CAN blackhole within IS the explicit configuration directive Section 4 asks for. The same act is Section 3.3's agreement on that session, so standard RTBH takes one line. Section 4's default holds: a container with neither list discards nothing, and so does a peer with no container. A STATED list is taken exactly. The well-known value is NOT added to it. An operator who names 65001:666 and not 65535:666 means it, and Section 3.1 makes that their choice. The parser applies that default, not a YANG default statement. The default is conditional on a SIBLING leaf, which a leaf-list default cannot express. A value materialised into the schema would also make every peer read as having agreed to 65535:666 on the send side. One community is not enough on its own. RFC 7999 Section 3.3 states two conditions, and the prefixes list is the other. A peer with a community and no covering prefix blackholes nothing. The list governs the SEND side too. RFC 7999 Section 3.1 requires the two networks to agree on use of the BLACKHOLE community before a speaker advertises it. Naming it here is this speaker's half. `send bgp <selector> blackhole` reaches only the sessions that hold 65535:666, under either spelling. A session that named its own value alone is left out of the announcement, and is not sent the prefix untagged.
+        - **prefixes** `address-member[]`: Prefixes, hosts, @address-group references, or none this peer may blackhole.
+          The prefixes this PEER is authorized to advertise. Ze honors a received blackhole announcement only when one of them covers it and is equal or shorter. That is RFC 7999 Section 3.3's first condition, in the RFC's own words. The announced prefix is 'covered by an equal or shorter IP prefix that the neighboring network is authorized to advertise'. Each member is a canonical CIDR prefix, a bare host address (normalized to /32 or /128), an @address-group reference, or none standing alone. Prefixes with host bits set are refused. Each cumulative level resolves before merging, so explicit none adds no authorization without erasing outer grants. The container already says blackhole, so the leaf does not repeat it. Coverage is not prefix-list membership. A list entry 192.0.2.0/24 authorizes a 192.0.2.1/32 blackhole inside it, because the /24 is a shorter covering prefix the neighbor may advertise. That is the RFC test, and it does not depend on any ge or le bound. An empty list authorizes nothing, so honoring never happens. That is the closed state on purpose: RFC 7999 Section 6 names unauthorized addition of BLACKHOLE as a denial-of-reachability vector, and an open default would let any peer discard traffic for any prefix it names.
+          - `none`: Match nobody. Use this value alone.
+      - **bus** `container`: Configure message bus delivery and filtering rules for this participant.
+        Message bus delivery and filtering rules for this participant.
+        - **receive** `container`: Inbound message bus delivery and filtering rules.
+          Inbound bus delivery rules controlling which messages this participant may receive, which senders may address it, and optional per-message sender or tag filters.
+          - **allow** `string[]`: Allowed message names, or 'none' to block all messages in this direction.
+            Message names allowed in the direction of the enclosing receive or send block. Absent allows every message the participant kind declared for that direction. A listed set narrows to those message names only. Writing 'none' allows no message and cannot be combined with other names.
+          - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+            Participant paths (short form) allowed to address this participant. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths. Under receive it covers every message, and absent allows every sender. Under one message it covers that message alone and overrides the receive list.
+          - **message <name>** `list`: Per-message inbound sender and tag filters.
+            Per-message inbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+            - **from** `string[]`: Allowed sender participant paths, or 'none' to accept from nobody.
+              Participant paths (short form) allowed to address this participant. A listed set narrows to those senders and their descendants. Writing 'none' allows nobody and cannot be combined with other paths. Under receive it covers every message, and absent allows every sender. Under one message it covers that message alone and overrides the receive list.
+            - **tag <name>** `list`: Tag filter narrowing which messages of this name pass.
+              Tag filters for this message, in the direction of the enclosing receive or send block. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+              - **value** `string[]`: Allowed tag values.
+                Allowed values for this tag. The bus passes the message only when it carries one of the listed values.
+        - **send** `container`: Outbound message bus delivery and filtering rules.
+          Outbound bus delivery rules controlling which messages this participant may send, where its messages go, and optional per-message destination or tag filters.
+          - **allow** `string[]`: Allowed message names, or 'none' to block all messages in this direction.
+            Message names allowed in the direction of the enclosing receive or send block. Absent allows every message the participant kind declared for that direction. A listed set narrows to those message names only. Writing 'none' allows no message and cannot be combined with other names.
+          - **message <name>** `list`: Per-message outbound destination and tag filters.
+            Per-message outbound overrides. Each entry replaces an inherited entry for the same message name whole while sibling message entries remain inherited.
+            - **tag <name>** `list`: Tag filter narrowing which messages of this name pass.
+              Tag filters for this message, in the direction of the enclosing receive or send block. Multiple tag entries must all match. Writing a tag entry replaces an inherited entry for the same tag name whole.
+              - **value** `string[]`: Allowed tag values.
+                Allowed values for this tag. The bus passes the message only when it carries one of the listed values.
+            - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+              Destination participant paths (short form). A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths. Under send it covers every message this participant sends, and absent uses the destinations registered by the participant kind. Under one message it covers that message alone and overrides the send list.
+          - **to** `string[]`: Destination participant paths replacing defaults, or 'none' to send to nobody.
+            Destination participant paths (short form). A listed set replaces the registered destinations entirely. Writing 'none' sends to nobody and cannot be combined with other paths. Under send it covers every message this participant sends, and absent uses the destinations registered by the participant kind. Under one message it covers that message alone and overrides the send list.
+      - **capture** `container`: Protocol event capture for this peer.
+        When capture is enabled, Ze writes every message the peer sends to a JSONL file, as raw wire bytes with arrival metadata. The file also carries the config operations applied while the capture runs. Replay the file on a developer machine with 'le test replay <file>', which drives the same state machine over the same input. Capture is a diagnostic aid, so leave it off in steady state. The file holds the routing data of the peer: prefixes, AS paths, communities, and next hops. It holds no local secret, because a TCP-MD5 key never appears on the wire, and a captured config payload is redacted. Handle a capture file the way you handle a routing-table dump.
+        - **directory** `string`: Directory that holds the capture files of this peer.
+          Ze creates the directory when it is absent. Ze writes one file per peer, named bgp-<peer-address>.jsonl. Choose a filesystem with room for the configured maximum-size, and with twice that room when on-limit is rotate. 'ze doctor' reports whether the directory is writable.
+        - **enabled** `boolean`: Capture this peer's inbound protocol events to a file. Off by default.
+          When the leaf is true, Ze refuses the config if the directory is empty, and it refuses the config if maximum-size is zero. Both refusals happen at config load, before the peer starts.
+        - **maximum-size** `uint32`: Hard cap on the size of one capture file.
+          The writer refuses a record that would cross the cap, and it never writes part of a record, so a file never exceeds this value. With on-limit rotate, a peer uses at most twice this value on disk. With on-limit stop, a peer uses at most this value.
+        - **on-limit** `enumeration`: What happens when a capture file reaches maximum-size.
+          'rotate' renames the file to <file>.1, which replaces any earlier rotation, and starts a fresh file. Capture continues, and the newest events are kept. 'stop' closes the file and captures nothing more, so the oldest events are kept. Either value leaves the daemon unaffected, and the file ends with a capture-stop record.
+          - `rotate`: Rename the full file to <file>.1 and start a fresh one, keeping the newest events.
+          - `stop`: Close the full file and capture nothing more, keeping the oldest events.
+      - **connection** `container`: Transport-level connection settings.
+        The container holds the local endpoint, the remote endpoint, the TCP MD5 key, and the TTL controls. connect and accept cannot both be false, and Ze refuses that config.
+        - **bfd** `container`: Bidirectional Forwarding Detection options for this peer (RFC 5880).
+          When the container is present, the BGP reactor calls the Service interface of the BFD plugin at session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is absent or sets enabled false is refused, naming the peer.
+          - **enabled** `boolean`: Master switch for the BFD session of this peer.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **hold-down** `uint32`: BFD hold-down interval for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 10).
+            How long the BFD session must stay Up before Ze lets the BGP session establish. It acts only when both ends use strict mode. Zero, the default, establishes on the first Up. A non-zero value keeps BGP off a link that goes up and down: when the link fails inside the interval, Ze closes the BGP session and the next attempt waits again. Keep the value shorter than the negotiated BGP hold time. Ze sends KEEPALIVEs while it waits, but it leaves an UPDATE from the peer unread, and the KEEPALIVEs behind it too, so Ze's own hold timer can end the session. Ze refuses a value that is not shorter than receive-hold-time, unless receive-hold-time is 0.
+          - **hold-time** `uint16`: BfdHoldTime for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 3).
+            The maximum time Ze waits for BFD to come Up after the peer's OPEN, and only when the negotiated BGP hold time is zero. A non-zero BGP hold time bounds the wait already, so this timer does not run. On expiry Ze sends a NOTIFICATION with Cease and subcode BFD Down, and the peer returns to Idle.
+          - **interface** `string`: Single-hop egress interface for the BFD session.
+            The leaf is optional. When the leaf is absent, the BFD plugin derives the interface from the local address of the peer. Ze ignores the leaf for multi-hop.
+          - **min-ttl** `uint8`: Multi-hop minimum acceptable TTL (RFC 5883 Section 5).
+            Ze ignores the leaf for single-hop. Zero selects the plugin default, which is 254.
+          - **mode** `enumeration`: BFD hop mode for this peer: single-hop or multi-hop.
+            Single-hop is the common case for an eBGP peer on a direct link. Multi-hop is for iBGP over an IGP, and for any peering that crosses more than one IP hop.
+            - `multi-hop`: RFC 5883 multi-hop BFD on UDP 4784 with min-TTL.
+            - `single-hop`: RFC 5881 single-hop BFD on UDP 3784 with GTSM.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, passive role, authentication and echo interval, and replaces whatever the peer would otherwise use. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The running daemon also refuses to start, and refuses a commit or a SIGHUP reload, when the profile sets passive on a single-hop peer (RFC 5881 Section 3), or when it enables echo on a multi-hop peer (RFC 5883 Section 3); ze config validate does not run that check. Without this leaf the session takes the BFD plugin defaults.
+          - **strict** `boolean`: BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode).
+            Ze advertises BGP capability 74 in its OPEN and does not let the BGP session go past OpenSent until the BFD session is Up. Both speakers must advertise the capability: against a peer that does not, Ze establishes the session on the normal path and BFD stays a failure detector. Ze opens the BFD session before it starts the BGP FSM, and keeps it open while the BGP session is down.
+        - **local** `container`: Local endpoint for the TCP session.
+          The container controls the bind address, the port, and whether Ze accepts an inbound connection.
+          - **accept** `boolean`: Accept inbound TCP connections at this local endpoint (RFC 4271 Section 8.1.1)
+            The default is true. Set the leaf false for a peer Ze dials and never answers. accept and connect cannot both be false, and Ze refuses that config.
+          - **ip** `source-address-value`: Local address for connection (use IP address or 'auto').
+            auto leaves the source address to the operating system. An address binds the outbound connection to it. A scoped IPv6 link-local address retains its interface zone for TCP. Next-hop self uses the connected local endpoint. The route's next-hop encoding and negotiated capabilities decide whether that address can be advertised.
+            - `auto`: Let the operating system choose the source address.
+          - **port** `port`: Local listen port
+            Ze opens a listener of its own for this peer on the local address and this port, and answers an inbound connection there. The default is 179, and a peer at 179 shares the global listener. The range is 1 to 65535, and Ze refuses a config outside it. Ze binds no local source port on an outbound connection, so the value applies to the listener alone. connection > remote > port is the port Ze dials, and the two are independent.
+        - **md5** `container`: TCP MD5 authentication (RFC 2385)
+          Ze applies TCP_MD5SIG to the dialing socket and to the listening socket. A peer with no matching key cannot open the TCP connection, so the session never reaches OPEN.
+          - **password** `string`: MD5 authentication password
+            The leaf is marked sensitive, so the CLI and the web UI hide the value. The key never reaches the wire, because RFC 2385 carries a digest in a TCP option. Ze refuses a password of more than 80 octets. A character outside ASCII takes more than one octet.
+        - **remote** `container`: Remote endpoint for the TCP session.
+          The container controls the peer address, the port, the outbound connection, and the dynamic peer ranges.
+          - **connect** `boolean`: Initiate outbound TCP connections to this remote endpoint (RFC 4271 Section 8.1.1)
+            The default is true. Set the leaf false for a passive peer that Ze answers and never dials. connect and accept cannot both be false, and Ze refuses that config.
+          - **ip** `union`: Peer IP address or 'dynamic' for dynamic peer groups
+            dynamic is valid at the group level alone. Ze then creates a peer when a connection arrives from an address inside one of the ranges, up to max-peers. The address must be unique over every peer.
+            - `dynamic`: Accept BGP sessions from any IP in the group's range.
+          - **max-peers** `uint32`: Maximum number of dynamic peers for this group
+            The default is 1000, and the range is 1 to 100000. The leaf has a meaning when ip is dynamic alone. Ze refuses a connection that would take the group past the value.
+          - **port** `port`: Remote connection port
+            The default is 179. Ze dials the peer at this port. Set the leaf for a peer that listens on another port, and for a test peer on one host. connection > local > port is the port Ze listens on, and the two are independent.
+          - **range** `address-member[]`: IP prefix ranges or @group references for a dynamic peer group.
+            The list has a meaning when ip is 'dynamic' alone. A connection from an IP address inside one of these ranges creates a dynamic peer. Accepts canonical prefixes, bare hosts (normalized to /32 or /128), @<name> references to policy address-group definitions, or lone none (admitting no peer).
+            - `none`: Match nobody. Use this value alone.
+        - **ttl** `container`: TTL settings for BGP sessions
+          max is the hop-count form of RFC 5082 GTSM. set and min are the two raw values. Ze refuses max together with set, and max together with min.
+          - **max** `uint8`: TTL security / GTSM (RFC 5082)
+            The value is a hop count. Ze sends every packet with TTL 255, and the kernel refuses a packet that arrives with less than 256 minus the value. max 1 therefore accepts a directly connected peer alone.
+          - **min** `uint8`: Minimum incoming TTL.
+            0 installs no receive-side gate in the kernel. A value makes the kernel refuse a packet whose IP TTL, or IPv6 Hop Limit, is less than it.
+          - **set** `uint8`: Outgoing TTL value
+            0 leaves the operating system default in place. A value sets the IP TTL, or the IPv6 Hop Limit, on every packet Ze sends to this peer.
+      - **description** `string`: Free-text label for this peer.
+        The CLI, the web UI, and the logs show the label. It usually names the role or the location of the peer, for example 'upstream-transit-provider'.
+      - **filter** `container`: Route filter chains for import and export.
+        A name references a filter instance under the top-level policy root. Ze runs global filters first, then group filters and then peer filters. The most specific policy supplies the final decision.
+        - **egress** `container`: Egress direction filters.
+          The container holds the filters Ze runs over a route it sends to this peer.
+          - **community** `container`: Community filter for egress.
+            The container holds the tag list and the strip list.
+            - **strip** `string[]`: Named communities to remove on egress.
+              Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+            - **tag** `string[]`: Named communities to add on egress.
+              Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+        - **export** `container`: Export policy
+          Append these filters to inherited filters and use this policy's explicit final decision.
+          - **filters** `string[]`: Ordered filter instance references
+            Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+          - **final** `filter-decision`: Decision after every filter passes
+            Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+            - `accept`: Accept a route that passes every filter
+            - `deny`: Deny a route that passes every filter
+        - **import** `container`: Import policy
+          Append these filters to inherited filters and use this policy's explicit final decision.
+          - **filters** `string[]`: Ordered filter instance references
+            Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+          - **final** `filter-decision`: Decision after every filter passes
+            Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+            - `accept`: Accept a route that passes every filter
+            - `deny`: Deny a route that passes every filter
+        - **ingress** `container`: Ingress direction filters.
+          The container holds the filters Ze runs over a route it receives from this peer.
+          - **community** `container`: Community filter for ingress.
+            The container holds the tag list, the strip list, and the RFC 8195, RFC 7454 and RFC 7999 leaves.
+            - **blackhole-propagation** `enumeration`: Community to add to a route that carries BLACKHOLE (65535:666).
+              The community stops the prefix propagating outside the local AS, which RFC 7999 Section 3.2 asks for. The choice between the two values is the operator routing policy, so neither is forced. This leaf adds the community. It does not discard traffic.
+              - `no-advertise`: Add NO_ADVERTISE (65535:65282).
+              - `no-export`: Add NO_EXPORT (65535:65281).
+              - `none`: Add nothing. RFC 7999 Section 3.1 makes ignoring the community conformant.
+            - **relation-function** `uint32`: Function number of the relation tag.
+              RFC 8195 Section 3.2 leaves this number to each AS and gives 3 as its example. The number is a local convention, not a protocol constant. Change it here when the AS already uses 3 for something else.
+            - **relation-tag** `boolean`: Write the relation-to-origin large community of RFC 8195 on each route from this peer.
+              RFC 8195 Section 3.2 defines the community. The Global Administrator is the session local AS. The parameter comes from what the peer IS to us: 2 for a customer, 3 for a peer, 4 for a provider. A route-server session and a route-server-client session write nothing, because RFC 7947 requires transparency there. An iBGP session writes nothing. Its sender is inside the local AS and has no such relation.
+            - **scrub-keep-function** `uint32[]`: Function numbers a peer can send with the local AS as the Global Administrator.
+              The list is RFC 7454 Section 11's exception for what customers and peers use to signal. An empty list keeps nothing. The relation-tag function number is never kept, whatever this list says: a kept relation function would let a peer state its own relation to this AS.
+            - **scrub-own-ga** `boolean`: Remove inbound communities whose Global Administrator is the local AS.
+              Only the function numbers listed in scrub-keep-function survive. RFC 7454 Section 11 asks for the scrub. It covers standard and large communities. It runs on eBGP sessions only. On an iBGP session an own-AS value is this network's own signal to itself. Well-known communities are never reached, so NO_EXPORT, NO_ADVERTISE and BLACKHOLE always survive.
+            - **strip** `string[]`: Named communities to remove on ingress.
+              Each value names a set in the bgp community container. Ze removes every community of that set from the route.
+            - **tag** `string[]`: Named communities to add on ingress.
+              Each value names a set in the bgp community container. Ze adds every community of that set to the route.
+      - **flowspec-redirect-check** `container`: FlowSpec redirect-to-IP origin check on this EBGP session.
+        The check Ze applies to each FlowSpec rule received from an EBGP peer whose redirect-to-IP extended community (0x0800) names next hop X. Ze finds the longest unicast match for X in the rule's own domain, the Route Distinguisher of a flow-vpn rule, and in X's address family. When the last AS of its AS_PATH, the origin AS, is not the peer's AS, or no route matches, Ze discards the redirect action of that rule alone: the rule is still installed and forwarded, without the 0x0800 community and with a zero next-hop length. draft-simpson-idr-flowspec-redirect-02 Section 3 requires the check by default. It also requires that the check can be turned off for one EBGP session, which is what this container is for. A route from an IBGP peer, whose AS is the local AS, is never checked; a session whose local AS is unknown is checked.
+        - **enabled** `boolean`: Check a FlowSpec redirect-to-IP next hop against the peer's AS.
+          true runs the check on this session and false turns it off. The leaf has no YANG default so that a peer inherits its group's value and a group the bgp level's. When no level states the leaf, the check runs.
+      - **rib** `container`: Route Information Base settings for this peer.
+        The container controls which RIB tables Ze maintains, and how the outbound route batching works.
+        - **adj** `container`: Adjacency RIB storage for this peer.
+          These tables hold the raw routes before policy and after policy. They make route-refresh and soft-reconfiguration possible.
+          - **in** `boolean`: Store received routes in Adj-RIB-In, before policy.
+            The table makes inbound soft reconfiguration possible, which re-applies the import filters without a session reset. It uses more memory, in proportion to the number of received routes.
+          - **out** `boolean`: Store advertised routes in Adj-RIB-Out, after policy.
+            Route-refresh (RFC 2918) needs the table to re-send the routes at the request of the peer. It uses more memory, in proportion to the number of advertised routes.
+        - **out** `container`: Outbound RIB batching: how route changes are grouped and flushed to the peer.
+          The three leaves act on the Adj-RIB-Out of this peer alone. They trade the number of UPDATE messages and the CPU cost against the convergence latency.
+          - **auto-commit-delay** `uint32`: Milliseconds to wait before Ze flushes pending route changes to the peer.
+            The delay batches rapid successive changes into fewer UPDATE messages. 0 flushes immediately on each change.
+          - **group-updates** `boolean`: Pack routes with identical attributes into one UPDATE.
+            The leaf does what the behavior-level group-updates does, for the Adj-RIB-Out of this peer alone.
+          - **max-batch-size** `int32`: Maximum number of route changes in one flush cycle.
+            0 means no limit, so Ze flushes every pending change at once. A limit reduces the CPU cost of one cycle, and raises the convergence latency.
+      - **role** `container`: RFC 9234 BGP Role configuration
+        The container turns on the role rules for this peer. A peer with no role container sends no Role capability, and Ze accepts whatever role the peer declares. RFC 9234 Section 6: Roles MUST NOT be configured on an eBGP session with a Complex peering relationship; omit the role container on a Complex peering session or segregate it into multiple eBGP sessions with normal relationships.
+        - **export** `export-token[]`: Controls which destination peer roles may receive routes from this peer
+          An empty list filters nothing, and the ingress and egress rules of RFC 9234 Section 5 still run. default expands to the set RFC 9234 Section 5 gives the local role. provider sends to customer and rs-client. customer sends to provider, rs and peer. rs sends to rs-client, rs-client sends to rs and provider, and peer sends to customer and rs-client. unknown matches a peer that sent no Role capability, and a peer whose OPEN Ze never recorded.
+          - `customer`: RFC 9234: Customer (3)
+          - `default`: RFC 9234 Section 5 default egress rules for the declared role
+          - `peer`: RFC 9234: Peer (4)
+          - `provider`: RFC 9234: Provider (0)
+          - `rs`: RFC 9234: Route Server (1)
+          - `rs-client`: RFC 9234: RS-Client (2)
+          - `unknown`: Also send to peers with no role configured
+        - **import** `role-type`: Declares local role and enables RFC 9234 ingress rules (replaces Phase 1 name keyword)
+          Ze sends the role in the Role capability, code 9, and it is the only leaf that makes Ze send it. RFC 9234 Section 4.2 Table 2 permits provider with customer, rs with rs-client, and peer with peer. Ze rejects any other pair with a NOTIFICATION of code 2 and subcode 11.
+          - `customer`: RFC 9234: Customer (3)
+          - `peer`: RFC 9234: Peer (4)
+          - `provider`: RFC 9234: Provider (0)
+          - `rs`: RFC 9234: Route Server (1)
+          - `rs-client`: RFC 9234: RS-Client (2)
+        - **strict** `boolean`: Require peer to send Role capability
+          The default false accepts a peer that sends no Role capability, which RFC 9234 Section 4.2 asks for. true rejects that session with a NOTIFICATION of code 2 and subcode 11. The leaf needs import beside it, because Ze validates no OPEN for a peer that declares no local role.
+        - **transit-asns** `string`: asn-set of transit providers this router does not peer with
+          Names a policy asn-set holding the ASNs of transit providers this router does not peer with, for example a provider reached through another router of the network. It is optional: the provider set is derived from the config, as the remote ASN of every peer whose role import is customer (RFC 9234 Section 3.1: the remote AS is then Ze's provider), and the upstream check uses the union of that derived set and every asn-set a transit-asns leaf names, on any peer or group. RFC 7454 Section 9: the check rejects a route whose AS path carries one of those ASNs, on import from a customer, a peer or an RS-client, and on export to a peer or a route server; the session to a provider never compares its own ASN.
+      - **rpki** `container`: RPKI action overrides of this peer or group.
+        Ze resolves every leaf on its own. A leaf set on the peer wins. A leaf that is unset falls through to the group value, then to the global value.
+        - **action** `container`: Origin-validation action overrides of this peer or group.
+          A leaf here carries no default, so an unset leaf falls through to the group value and then to the global value.
+          - **invalid** `validation-action`: Action Ze applies to a route in the Invalid validation state.
+            An unset leaf inherits the group value, then the global value.
+            - `accept`: Keep the route and write no log line.
+            - `log-only`: Keep the route, marked with its state, and write a log line.
+            - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+          - **not-found** `validation-action`: Action Ze applies to a route in the NotFound validation state.
+            An unset leaf inherits the group value, then the global value.
+            - `accept`: Keep the route and write no log line.
+            - `log-only`: Keep the route, marked with its state, and write a log line.
+            - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+        - **aspa** `container`: ASPA action overrides for this peer or group.
+          These overrides apply only when ASPA validation is enabled globally.
+          - **action** `container`: ASPA path-state action overrides of this peer or group.
+            invalid names the action of an ASPA Invalid path and unknown that of an ASPA Unknown path. Neither leaf carries a default, so an unset leaf falls through to the group value and then to the global value.
+            - **invalid** `validation-action`: Action Ze applies to a route in the ASPA Invalid path state.
+              An unset leaf inherits the group value, then the global value.
+              - `accept`: Keep the route and write no log line.
+              - `log-only`: Keep the route, marked with its state, and write a log line.
+              - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+            - **unknown** `validation-action`: Action Ze applies to a route in the ASPA Unknown path state.
+              An unset leaf inherits the group value, then the global value.
+              - `accept`: Keep the route and write no log line.
+              - `log-only`: Keep the route, marked with its state, and write a log line.
+              - `reject`: Keep the route in the Adj-RIB-In, marked ineligible, so the decision process never selects it.
+        - **blackhole-exempt** `boolean`: Keep a BLACKHOLE route when its only origin-validation fault is the prefix length.
+          The route carries the RFC 7999 BLACKHOLE community, and a covering VRP allows a shorter prefix than the route announces. RFC 7999 Section 3.3 states that an operator MUST ensure origin validation does not inadvertently block legitimate announcements carrying BLACKHOLE. A blackhole prefix is as long as possible, usually a /32 or a /128. A ROA for the covering block carries its maxLength at the aggregate. RFC 6811 then makes the announcement Invalid, and a session running action invalid reject drops the route before anything can honor it. The exemption is narrow. It applies only when a covering VRP names the route's own origin AS and disagrees on nothing but the length. A wrong origin AS stays Invalid, which is the hijack RFC 6811 exists to catch. A prefix with no covering VRP is NotFound rather than Invalid, so the exemption never reaches it. The default is false. Enable it together with the blackhole honor leaf of the peer, on the same session. On its own it accepts a route it would have rejected, and it discards nothing.
+      - **session** `container`: BGP session parameters for this peer or group.
+        The container holds the ASN, the capabilities, the address families, and the community control. A peer inherits these from its group, and a peer value overrides the group value.
+        - **accept-origin-validation-state** `boolean`: Accept RFC 8097 Origin Validation State extended community from this EBGP peer.
+          RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
+        - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
+          RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+        - **aigp** `container`: Accumulated IGP metric policy for this session.
+          RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
+          - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
+            External ASes inside the AIGP administrative domain. A newly originated attribute cannot accompany a path containing any other external AS.
+          - **enabled** `boolean`: Accept and send AIGP on this session.
+            Overrides AIGP_SESSION. Without this leaf, internal sessions enable AIGP and external sessions disable it.
+          - **link-metric** `uint64`: Non-zero metric for a link without an IGP.
+            Distance to this peer when no IGP provides one. Use units comparable to the administrative domain's IGP metrics.
+          - **originate** `boolean`: Permit AIGP attribute origination.
+            Permit explicitly supplied AIGP metrics only on domain-local routes advertised with this speaker as next hop.
+        - **as-override** `boolean`: Replace the ASN of the peer with the local ASN in the outbound AS_PATH.
+          Use the leaf in a VPN design, or in a multi-site design, where the same customer ASN appears at more than one site.
+        - **as-set** `enumeration`: Received AS_SET handling; accept keeps such a route, as the operator configured.
+          RFC 9774 Section 3 treats an UPDATE whose AS_PATH or AS4_PATH holds an AS_SET or AS_CONFED_SET as withdrawn, unless explicitly configured otherwise by a network operator. accept is that operator configuration: the operator sets it on a peer that must keep such routes, and ze exabgp migrate writes it for a neighbor whose ExaBGP config said as-set accept. Every other check of the path still runs, and Ze still never advertises a set to this peer except for routes originated by a migrated ExaBGP script running through ze exabgp plugin.
+          - `accept`: Keep a received AS_SET or AS_CONFED_SET, as ExaBGP as-set accept did
+          - `withdraw`: Treat a received AS_SET or AS_CONFED_SET as withdrawn (RFC 9774)
+        - **asn** `container`: AS number configuration
+          local overrides the global ASN for this session. remote names the peer ASN. Ze compares the two to decide whether the session is eBGP or iBGP. migration names a second local ASN this iBGP session also accepts while the router moves from one ASN to another.
+          - **local** `asn`: Local AS (overrides global)
+            Ze sends this value in OPEN in place of the global ASN. Ze keeps the global ASN too, and local-options decides how the two appear in AS_PATH.
+          - **local-options** `enumeration[]`: Modifiers for the local-as behavior of this peer.
+            The two options act in different directions, so each one is set on its own. no-prepend acts inbound: the local-as is not added to a route received from this peer, and pairing it with an active import statement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer sees the local-as alone instead of the local-as followed by the globally configured ASN. With neither option, this peer sees the local-as followed by the globally configured ASN.
+            - `no-prepend`: Do not add local-as inbound; refused alongside import as-path-prepend.
+            - `replace-as`: Send the local-as alone toward this peer, without the global ASN.
+          - **migration** `asn`: Second local AS this iBGP session accepts and sends during an AS migration.
+            RFC 7705 Section 4.2 'Internal BGP AS Migration'. Set the leaf to the other ASN of the pair the router runs while it moves from one ASN to another: the local ASN is one of the two and this leaf is the other. Ze then accepts an OPEN whose My Autonomous System carries either ASN, and treats the session as native iBGP whichever ASN won. Ze sends the local ASN first and falls back to this one only after the peer answers Bad Peer AS, which is what keeps two speakers that both run the mechanism from deadlocking. remote must name one of the two ASNs, and Ze refuses a config where it names a third. Remove the leaf when the migration ends.
+          - **remote** `asn`: Peer Autonomous System Number
+            Ze compares the value with the local ASN. A different value makes the session eBGP, and an equal value makes it iBGP. That verdict decides the AS_PATH prepend, the auto next-hop rewrite, and whether Ze sends LOCAL_PREF.
+        - **capability** `container`: BGP capability negotiation
+          Every capability here takes four modes. enable advertises it. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. refuse does not advertise it and refuses the session when the peer offers it.
+          - **add-path** `container`: ADD-PATH capability (RFC 7911), with an optional PATHS-LIMIT.
+            PATHS-LIMIT is draft-abraitis-idr-addpath-paths-limit. The default direction applies to every negotiated multiprotocol family. A per-family entry overrides the default direction.
+            - **direction** `add-path-direction`: ADD-PATH direction.
+              Send offers multiple paths to the peer. Receive accepts them. A direction set for one family overrides the ADD-PATH default.
+              - `receive`: Receive multiple paths
+              - `send`: Send multiple paths
+              - `send/receive`: Both send and receive multiple paths
+            - **family <name>** `list`: Per-family ADD-PATH overrides with an optional path count limit.
+              The list key is the family name. An entry with no direction takes the container direction. Ze skips an entry whose family name is not registered.
+              - **direction** `add-path-direction`: ADD-PATH direction.
+                Send offers multiple paths to the peer. Receive accepts them. A direction set for one family overrides the ADD-PATH default.
+                - `receive`: Receive multiple paths
+                - `send`: Send multiple paths
+                - `send/receive`: Both send and receive multiple paths
+              - **limit** `container`: PATHS-LIMIT path counts per prefix, by direction.
+                A per-family limit overrides the default path count for that family.
+                - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT).
+                  Ze advertises the limit for each enabled ADD-PATH family whose direction includes receive. It drops excess paths for a prefix on arrival and installs the rest of the UPDATE.
+              - **mode** `capability-mode`: ADD-PATH negotiation mode for this family.
+                enable and disable act on this family alone. require refuses the session when the peer does not offer ADD-PATH. refuse refuses the session when the peer offers it. Ze takes the most restrictive mode over the whole list.
+                - `disable`: Do not advertise the capability; no enforcement
+                - `enable`: Advertise the capability; no enforcement
+                - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+                - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **limit** `container`: PATHS-LIMIT path counts per prefix, by direction.
+              A per-family limit overrides the default path count for that family.
+              - **receive** `uint16`: Maximum paths per prefix requested from the peer (PATHS-LIMIT).
+                Ze advertises the limit for each enabled ADD-PATH family whose direction includes receive. It drops excess paths for a prefix on arrival and installs the rest of the UPDATE.
+          - **asn4** `capability-mode`: 4-byte ASN capability mode (RFC 6793): enable, disable, require or refuse.
+            The capability is required for an ASN of more than 65535. Disable it only for a peer that runs a legacy implementation, which speaks 2-byte ASNs alone. require refuses the session when the peer does not offer it, and refuse refuses the session when the peer offers it.
+            - `disable`: Do not advertise the capability; no enforcement
+            - `enable`: Advertise the capability; no enforcement
+            - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+            - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **extended-message** `capability-mode`: Extended Message capability mode (RFC 8654): enable, disable, require or refuse.
+            The capability raises the BGP message size limit from 4096 bytes to 65535 bytes. A large UPDATE that carries many attributes needs it. Absent means not advertised.
+            - `disable`: Do not advertise the capability; no enforcement
+            - `enable`: Advertise the capability; no enforcement
+            - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+            - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
+            The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+            - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
+              Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
+              - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
+                Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
+                - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+                  Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
+            - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
+              Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+              - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
+                Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
+              - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
+                The value is what Ze advertises to the peer. It does not set the timer Ze runs when the peer restarts: that timer takes the Restart Time the peer itself advertised. Ze deletes every stale route of the peer when that timer expires, unless the peer also negotiated LLGR.
+          - **hostname** `container`: FQDN capability configuration.
+            Ze sends the FQDN capability, code 73 of draft-walton-bgp-hostname, in the OPEN message. Ze sends no capability when host and domain are both empty. A container on the peer replaces the container on the group rather than adding to it.
+            - **domain** `hostname-field`: Domain name (max 255 bytes).
+              The capability carries host and domain as two separate strings, and Ze joins neither. Ze writes the domain after the host, with its own 1-byte length, which is why 255 bytes is the limit.
+            - **host** `hostname-field`: System hostname (max 255 bytes).
+              Ze writes the value with a 1-byte length in front of it, which is why 255 bytes is the limit. Ze does not read the hostname of the box, so an empty leaf sends an empty string.
+          - **link-local-nexthop** `enumeration`: Link-local next-hop capability: enable or disable.
+            The capability advertises that ze accepts IPv6 link-local next-hops in MP_REACH_NLRI (RFC 2545 Section 3). Requires session link-local on the peer or its group: the configuration is refused without it, because ze must send its own link-local address once the capability is negotiated (draft-ietf-idr-linklocal-capability Section 4). Only enable and disable: the plugin enforces neither require nor refuse, so the schema does not offer them. A peer's value overrides its group's; absent on both means not advertised.
+            - `disable`: Do not advertise the capability, overriding the group
+            - `enable`: Advertise the capability
+          - **nexthop <family>** `list`: Extended Next Hop capability (RFC 8950)
+            The list key is the NLRI family, and nhafi is the next-hop AFI. The pair lets an IPv4 route carry an IPv6 next hop, so an IPv6-only session can hold IPv4 reachability.
+            - **mode** `capability-mode`: Extended next hop negotiation mode
+              Ze takes the most restrictive mode over the whole list, where require wins against refuse, and refuse wins against enable. enable and require both advertise the family.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+            - **nhafi** `afi`: Next-hop AFI (e.g. ipv6)
+              Ze reads ipv4 and ipv6 alone, and it skips an entry that names another value.
+              - `ipv4`: IPv4 (AFI 1)
+              - `ipv6`: IPv6 (AFI 2)
+          - **route-refresh** `capability-mode`: Route Refresh capability mode (RFC 2918): enable, disable, require or refuse.
+            The capability lets the peer request a full re-advertisement of the routes, without a session teardown. enable also advertises Enhanced Route Refresh (RFC 7313). Absent means not advertised.
+            - `disable`: Do not advertise the capability; no enforcement
+            - `enable`: Advertise the capability; no enforcement
+            - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+            - `require`: Advertise the capability; refuse the session when the peer does not offer it
+          - **software-version** `container`: Software Version capability (code 75).
+            The container carries presence, so writing it makes Ze send the capability of draft-abraitis-bgp-version-capability to this peer. The version is the fixed string Ze/0.1.0, and the encoding leaf chooses how it is framed. A container on the peer replaces the container on the group rather than adding to it.
+            - **encoding** `enumeration`: Capability Value framing: draft, or legacy for FRR and ExaBGP.
+              How Ze frames the version in the Capability Value it sends. draft, the default, sends the string alone, as draft-abraitis-bgp-version-capability Section 3 defines. legacy puts one length octet before the string, which is what FRR and ExaBGP send and expect. A peer running FRR or ExaBGP needs legacy: FRR 10.3.1 reads the first octet of the value as a length, and for the draft form that length exceeds the octets that follow, so FRR sends a NOTIFICATION and closes the session. legacy is a deviation from the draft, kept for those peers. Ze reads either form it receives, whatever this leaf says.
+              - `draft`: The version string alone, as the draft defines it.
+              - `legacy`: A length octet, then the version string, as FRR and ExaBGP send it.
+            - **mode** `capability-mode`: Capability negotiation mode.
+              enable is the default, and Ze sends the capability. disable sends none. Ze treats require as enable and refuse as disable: the plugin decides only whether to send code 75, and it holds the peer to nothing. So a peer that sends no Software Version stays up under require, and a peer that sends one stays up under refuse. Set the leaf on the peer to override the group value.
+              - `disable`: Do not advertise the capability; no enforcement
+              - `enable`: Advertise the capability; no enforcement
+              - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
+              - `require`: Advertise the capability; refuse the session when the peer does not offer it
+        - **cluster-id** `ipv4-address`: Override the cluster ID for route reflection (RFC 4456 Section 7).
+          The default is the router-id. Ze prepends the cluster ID to CLUSTER_LIST on a reflected route.
+        - **community** `container`: Community attribute control for this session
+          The container holds the send leaf-list alone. send names the community types Ze puts in an outbound UPDATE, and it acts on no inbound message.
+          - **send** `enumeration[]`: Community types Ze includes in an outbound UPDATE.
+            The default is all, which sends every community type. Name an individual type to control the set. none suppresses every community attribute.
+            - `all`: Send all community types (default)
+            - `extended`: Send extended communities (type 16, RFC 4360)
+            - `large`: Send large communities (type 32, RFC 8092)
+            - `none`: Suppress all community attributes
+            - `standard`: Send standard communities (type 8, RFC 1997)
+        - **enforce-first-as** `boolean`: Withdraw a route whose first AS_PATH AS is not this EBGP peer's AS.
+          RFC 4271 Section 6.3 lets a speaker check that the leftmost AS in the AS_PATH an EBGP peer sends is that peer's own AS, and RFC 7606 Section 7.2 handles a route that fails the check as treat-as-withdraw. Ze runs the check by default. RFC 7947 Section 2.2.2.2 requires that the check can be disabled, per peer, because a route server that does not prepend its own AS sends paths whose leftmost AS is the route server client that originated them: set the leaf to false on the session toward such a route server. The leaf has no effect on IBGP, where Ze never runs the check, and a peer configured with role import rs-client skips the check whatever the leaf says. A change restarts the session, so every route the peer sent is judged again.
+        - **family <name>** `list`: Address families to negotiate
+          Ze advertises one Multiprotocol Extensions capability per entry (RFC 4760). A list with no entry sends no such capability. Each entry also carries the prefix limit and the default-originate switch of that family.
+          - **default-originate** `boolean`: Originate the default route to this peer for this address family.
+            The default route is 0.0.0.0/0 for IPv4, and ::/0 for IPv6.
+          - **default-originate-filter** `string`: Named filter that must accept before Ze originates the default route.
+            When the filter rejects, Ze does not send the default route. An empty value, or an absent leaf, originates the default route without a condition.
+          - **mode** `enumeration`: Address family negotiation mode
+            enable advertises the family. disable does not advertise it. require advertises it and refuses the session when the peer does not offer it. ignore advertises the family and relaxes the UPDATE check. Ze then drops an UPDATE that names a family the two peers did not negotiate, and the session stays up.
+            - `disable`: Disable this address family
+            - `enable`: Enable this address family
+            - `ignore`: Ignore this address family
+            - `require`: Require this address family
+          - **prefix** `container`: Prefix limit configuration for this address family
+            The limit is the defense against a peer that floods the RIB. When the count crosses maximum, Ze sends a Cease NOTIFICATION with subcode 1, Maximum Number of Prefixes Reached (RFC 4486).
+            - **count** `enumeration`: Which prefixes the count compared against maximum holds.
+              offered counts wire events. Every announcement raises the count, and every withdrawal lowers it. A peer that re-announces a prefix to change an attribute raises the count again, although it holds the same route. The count can therefore be more than the maximum. Ze then drops every later announce of this family, until the peer withdraws enough prefixes. installed counts the set of prefixes Ze currently holds for this family, which no re-announcement and no unmatched withdrawal can move. installed keeps one entry per prefix for this family, so its memory is the size of what the peer sends, up to the maximum. Neither value is the size of the RIB, because import policy can reject a counted prefix.
+              - `installed`: Count the prefixes this family holds now.
+              - `offered`: Count every announcement the peer sends, repeats included.
+            - **idle-timeout** `uint16`: Seconds to wait before reconnect after this family stopped the session.
+              The wait doubles on each repeat teardown, up to one hour. 0 keeps the peer down. See the reconnect leaf.
+            - **maximum** `uint32`: Hard maximum number of prefixes accepted
+              The NOTIFICATION data carries the AFI, the SAFI, and this value as the upper bound (RFC 4486 Section 4). The count leaf decides which prefixes the count holds.
+            - **reconnect** `enumeration`: What the peer does after this family stopped the session.
+              No value means timer when idle-timeout is more than 0, and never when idle-timeout is 0.
+              - `backoff`: Reconnect on the usual connect backoff of the peer.
+              - `never`: Keep the peer down. An operator restarts it.
+              - `timer`: Reconnect after idle-timeout seconds.
+            - **teardown** `boolean`: Tear down session when prefix maximum exceeded (false = warn only)
+              The default is true, and an absent value also reads as true. With false Ze keeps the session up and drops the UPDATE that crossed the maximum.
+            - **updated** `string`: ISO date (YYYY-MM-DD) when prefix maximum was last updated from PeeringDB. Hidden leaf.
+              ze:hidden keeps the leaf out of the CLI completion. The peer command reports the date, and it marks the peer prefix-stale when the date is more than 180 days old.
+            - **warning** `uint32`: Warning threshold. Defaults to 90% of maximum when not set.
+              Crossing the threshold raises a metric and a login-banner warning, and it leaves the session up. Ze refuses a warning value that is not less than maximum.
+        - **flowspec-redirect-next-hop** `boolean`: Carry MP_REACH next hop for 0x0800 FlowSpec redirect (draft-simpson).
+          RFC 8955 Section 4 requires the MP_REACH_NLRI Next-Hop Network Address Length of every advertised Flow Specification to be 0. When false (the default), Ze emits a zero-length next hop on every FlowSpec route, including one carrying the 0x0800 redirect-to-IP-next-hop extended community. Set this leaf to true on a peer that needs the draft-simpson-idr-flowspec-redirect-02 Section 3 extension, where a 0x0800 FlowSpec route carries its redirect target in the MP_REACH_NLRI next-hop field on origination and forwarding. ze exabgp migrate sets this leaf when a migrated neighbor uses a Simpson redirect action or serves an API process on a FlowSpec family.
+        - **irr** `container`: Per-peer IRR filter settings.
+          Which AS-SET filters the sessions below this point. Ze fetches a prefix list for a session only when its import filters name bgp-filter-irr, or when an as-set is written here. A value on a peer wins over the value on its group. A configured peer that states no remote ASN has no list.
+          - **as-set** `irr-as-set`: Explicit AS-SET name for the IRR prefix lookup.
+            The AS-SET whose prefixes the filter bgp-filter-irr accepts on the session. On a group it applies to each peer and listen-range member that states none of its own. The irr plugin fetches and stores the prefix list, and the filter reads the stored copy. With no as-set, the irr plugin asks PeeringDB which AS-SET the remote ASN registers, and uses the prefixes registered to the ASN itself when there is none. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, does not read this leaf.
+          - **enabled** `boolean`: Enable or disable IRR filtering for this peer.
+            false takes the peer out of the filter bgp-filter-irr: its routes pass to the rest of the filter chain, and the filter does not ask the irr plugin to fetch a list for it. The other peers of the same remote ASN keep their list. A filter that names its AS-SET, such as bgp-filter-irr:AS-TEST, still applies to the peer.
+        - **link-local** `ipv6-address`: IPv6 link-local address advertised after the global next hop (RFC 2545 Section 3).
+          The address goes in the MP_REACH Next Hop field. The leaf supplies the address, and it does not decide that the address is sent. Ze appends the address only when this speaker shares a locally connected subnet with the peer, and with the entity that the global next hop names. That is the 'if and only if' condition of Section 3. In every other case the field carries the global address alone. Set the leaf on a session that faces a peer on a shared link. It has no effect on any other session.
+        - **propagate-srv6-prefix-sid** `boolean`: Advertise the BGP Prefix-SID attribute (code 40) to this EBGP peer.
+          RFC 8669 Section 8 states that the propagation to another AS MUST be configured explicitly. Ze therefore removes the attribute from every UPDATE sent to an EBGP peer that does not set this leaf. Set the leaf on an EBGP peer inside the same SR domain. An SR domain can span more than one AS, and Ze cannot derive that membership from the ASN. The leaf has no effect on IBGP, where Ze always advertises the attribute.
+        - **route-reflector-client** `boolean`: Mark this peer as a route reflector client (RFC 4456).
+          Ze forwards a route from a client to every client and to every non-client. Ze forwards a route from a non-client to the clients alone.
+        - **router-id** `ipv4-address`: Override the router ID for this peer.
+          RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer, so Ze rejects 0.0.0.0. The same section says the identifier is the same for every BGP peer; this override departs from that, by owner decision: a peer or group that sets it sends its own identifier in its OPEN instead of the global router-id.
+        - **rs-client** `boolean`: Mark this peer as an RS-client for transparent AS-path forwarding.
+          Mark this peer as an RS-client for transparent AS-path forwarding. RFC 7947 Section 2.2.2: the route server MUST NOT modify AS_PATH or any other transitive attribute. When this leaf is true, the reactor skips AS-path prepending for this peer on the forwarding path.
+        - **send-origin-validation-state** `boolean`: Send RFC 8097 Origin Validation State extended community to this EBGP peer.
+          RFC 8097 Section 2 recommends not sending the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) to an EBGP peer by default. Ze therefore strips type 0x43/0x00 from every UPDATE sent to an EBGP peer that does not set this leaf. Set this leaf to true only for a trusted EBGP peer (such as an IXP route-server client or adjacent AS under common administration) to send the community. Has no effect on IBGP sessions, where the community is always sent.
+      - **shutdown** `container`: Hold the peer administratively down.
+        While the container is present Ze opens no session with the peer and answers an inbound connection with Cease subcode 5, Connection Rejected (RFC 4486 Section 4). 'request peer <selector> enable' releases the hold until a commit adds or removes the container, and 'request peer <selector> disable' sets it again. A commit that adds the container to a peer whose session is up closes it with Cease subcode 2, Administrative Shutdown, carrying the message (RFC 9003 Section 2). A commit that removes it lets the peer connect.
+        - **message** `string`: Shutdown communication sent with the Cease.
+          The RFC 9003 Shutdown Communication of the Cease a commit sends when it adds the container to a peer whose session is up. Ze sends at most 128 octets of it, because it cannot know that the peer accepts more (RFC 9003 Section 3). Ze cuts a longer text at a character boundary.
+      - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+        Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+        - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+          Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+          - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+            true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+        - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+          true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
+      - **timer** `container`: BGP session timers: hold time, keepalive interval, and connect retry delay.
+        The speaker proposes the hold time in OPEN. The two peers negotiate it to the lower of their two values.
+        - **connect-retry** `uint16`: Connect retry interval in seconds. Ze reads it for a dynamic peer alone.
+          Ze removes a disconnected dynamic peer after this delay when no connection comes back and Graceful Restart retains none of its routes. While it retains some, Ze waits for this delay again. A static peer reconnects on an exponential backoff from 5 seconds to 60 seconds, and this leaf does not change that backoff.
+        - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
+          RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
+        - **keepalive** `uint16`: Keepalive interval in seconds (RFC 4271 Section 10). 0 = auto: hold-time/3.
+          Ze refuses a value that is not less than receive-hold-time, because the hold timer must be able to detect a lost KEEPALIVE. 0 derives the interval from the negotiated hold time.
+        - **receive-hold-time** `uint16`: Receive hold time in seconds (RFC 4271: 0 or >= 3). Proposed in OPEN.
+          Ze puts the value in the Hold Time field of OPEN. The two peers then hold the lower of the two values (RFC 4271 Section 4.2). Ze refuses 1 and 2, because the RFC permits 0, or 3 seconds and more.
+        - **send-hold-time** `uint16`: Send hold time in seconds (RFC 9687). 0 = auto: max(480, 2x negotiated hold time).
+          0 is the default, and Ze then uses the larger of 480 seconds and twice the negotiated hold time. RFC 9687 Section 4.4 requires a non-zero Send Hold Time to be more than the negotiated hold time. Ze therefore refuses a value that is not more than receive-hold-time. Ze also refuses a non-zero value of less than 480 seconds. That minimum is Ze's own limit, not a limit of the RFC.
+      - **update** `list`: Native Ze route announcements
+        Ze announces every route of the block to the peers the block applies to. The block is written at the global level, the group level, and the peer level, and the three accumulate.
+        - **attribute** `container`: Path attributes for routes in this block
+          Every NLRI of the block takes the same attributes. To announce two prefixes that carry different attributes, write two update blocks.
+          - **aggregator** `string`: Aggregator attribute
+            The AGGREGATOR attribute (RFC 4271 Section 5.1.7), written as asn:address. It names the AS and the router that formed the aggregate.
+          - **as-path** `string[]`: AS path (ordered sequence; duplicate ASNs are meaningful prepends, not deduplicated)
+            The AS_PATH attribute (RFC 4271 Section 5.1.2). Each value is an ASN, and the order is the order on the wire. The same ASN written twice is sent twice, because a prepend is a meaningful repeat.
+          - **atomic-aggregate** `boolean`: ATOMIC_AGGREGATE flag (RFC 4271 Section 5.1.6).
+            The flag signals that aggregation formed the route, and that AS_PATH information was lost.
+          - **attribute** `string[]`: Generic attributes
+            Write [ 0x<code> 0x<flags> 0x<value> ] for an attribute without a named field. Give the type code, flags and value in hexadecimal.
+          - **bgp-prefix-sid** `container`: Prefix-SID attribute (RFC 8669).
+            The attribute carries an MPLS label index for Segment Routing. A node can therefore advertise its SID without a per-prefix label allocation.
+          - **bgp-prefix-sid-srv6** `container`: SRv6 Prefix-SID attribute (RFC 9252).
+            The attribute carries SRv6 SID information for IPv6 Segment Routing, and it includes the SRv6 L3 Service TLVs.
+          - **cluster-list** `ipv4-address[]`: CLUSTER_LIST for route reflection (RFC 4456).
+            Each reflector prepends its cluster ID. The list detects a loop between reflectors.
+          - **community** `string[]`: Standard BGP communities (RFC 1997).
+            The format is AS:value, for example 65000:100. A well-known name is also accepted, such as no-export or no-advertise.
+          - **extended-community** `string[]`: Extended communities
+            Each value is an extended community (RFC 4360), written as its type keyword followed by the two fields, for example target:64500:100.
+          - **label** `string`: MPLS label
+            One MPLS label for a labeled route (RFC 8277), as a decimal integer. Use labels when the route carries a stack of more than one.
+          - **labels** `string[]`: MPLS labels (RFC 8277; ordered label stack, duplicates preserved)
+            The label stack of a labeled route (RFC 8277), as decimal integers in the order written. A label written twice is sent twice.
+          - **large-community** `string[]`: Large communities
+            Each value is a large community (RFC 8092), written as three 32-bit integers separated by colons, for example 64500:1:2.
+          - **local-preference** `uint32`: Local preference
+            The LOCAL_PREF attribute (RFC 4271 Section 5.1.5), an integer that iBGP peers compare first. A higher value is preferred.
+          - **med** `uint32`: Multi-Exit Discriminator
+            The MULTI_EXIT_DISC attribute (RFC 4271 Section 5.1.4), an integer that tells an eBGP neighbor which entry point is preferred. A lower value wins.
+          - **next-hop** `union`: Next hop address or 'self'
+            self resolves at send time to the local address of the session, so each peer reads its own next hop. An IP address reaches every peer of the block unchanged. Ze refuses an IPv6 link-local address here, because RFC 2545 Section 3 puts the global address in that field.
+            - `self`: Resolve the next hop at send time to the local address of each session.
+          - **origin** `bgp-origin`: ORIGIN attribute (RFC 4271 Section 4.3)
+            RFC 4271 Section 4.3 gives three values. igp is reachability interior to the originating AS. egp is reachability learned through the EGP protocol. incomplete is reachability learned by some other means, for example a redistributed static route.
+            - `egp`: Exterior Gateway Protocol
+            - `igp`: Interior Gateway Protocol
+            - `incomplete`: Incomplete origin
+          - **originator-id** `ipv4-address`: ORIGINATOR_ID for route reflection (RFC 4456).
+            The reflector sets the attribute to the router ID of the originating router. The attribute prevents a loop.
+          - **path-information** `string`: Path information
+            The ADD-PATH path identifier (RFC 7911), a 32-bit integer that tells two routes to the same prefix apart.
+          - **rd** `route-distinguisher`: Route Distinguisher (RFC 4364). The format is ASN:nn or IP:nn.
+            Ze prepends the Route Distinguisher to the prefix, which makes a unique VPN route.
+          - **split** `string`: Split a prefix into more-specific prefixes for announcement.
+            A prefix length, written as /24 or 24. The route is cut into every prefix of that length that the announced prefix covers, and each one is announced with the same attributes.
+        - **name** `string`: Optional label for this update block (display only)
+          The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
+        - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+          Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+          - **label** `mpls-label`: MPLS label for these prefixes
+            This MPLS label applies to every prefix on the row.
+          - **operation** `enumeration`: Operation for this row
+            Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+            - `add`: Announce these routes
+            - `del`: Identify routes to withdraw
+            - `eor`: Mark the end of the routing information for this family
+          - **payload** `choice`: Fields that describe the routes
+            The address family selects one route shape. Family plugins add their own cases.
+            - **evpn** `case`: EVPN route.
+              The EVPN family defines the fields of this update.
+              - **evpn** `container`: EVPN route fields
+                Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+                - **esi** `string`: Ethernet segment identifier
+                  Identify the attachment shared by provider edges for a multihomed site.
+                - **ethernet-tag** `uint32`: Ethernet tag identifier
+                  Select the broadcast domain within the Ethernet VPN.
+                - **extended-community** `string[]`: Extended community
+                  Attach a route-specific extended community. Repeat the field for additional communities.
+                - **gateway** `ip-address`: Gateway address
+                  Supply the gateway address for a prefix route resolved through a gateway.
+                - **ip** `ip-address`: Advertised IP address
+                  Supply the IP address associated with the host, or the originating router address for a multicast route.
+                - **label** `mpls-label`: First forwarding label
+                  Specify the label or virtual network identifier for this advertisement.
+                - **label2** `mpls-label`: Second forwarding label
+                  Supply the second label when a MAC/IP advertisement carries one.
+                - **mac** `string`: Advertised MAC address
+                  Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+                - **next-hop** `ip-address`: Route next hop
+                  Supply a next hop for this route when the update has none.
+                - **overlay-index** `enumeration`: Prefix route overlay index
+                  Select how a receiving edge resolves the IP prefix route.
+                  - `esi`: Resolve the Ethernet segment identifier
+                  - `gateway-ip`: Resolve the gateway address
+                  - `none`: Use the BGP next hop
+                - **prefix** `ip-prefix`: Advertised IP prefix
+                  Give the network in CIDR notation for an IP prefix route.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+                - **redundancy-mode** `enumeration`: Multihoming mode
+                  Select the forwarding mode used on this Ethernet segment.
+                  - `all-active`: All provider edges may forward traffic
+                  - `single-active`: One provider edge forwards traffic
+                - **route-type** `enumeration`: EVPN route type
+                  Select the advertisement carried by this route. The route type comes before the named fields.
+                  - `ethernet-ad`: Advertise Ethernet auto-discovery
+                  - `ethernet-segment`: Advertise an Ethernet segment
+                  - `ip-prefix`: Advertise an IP prefix
+                  - `mac-ip`: Advertise a MAC address and optional IP address
+                  - `multicast`: Advertise inclusive multicast membership
+            - **flowspec** `case`: FlowSpec route.
+              The FlowSpec family defines the fields of this update.
+              - **flowspec** `container`: FlowSpec route fields
+                Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+                - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+                  Match packets addressed to a host in this IPv4 network.
+                - **destination-ipv6** `ipv6-prefix-offset`: Destination IPv6 prefix
+                  Match this IPv6 destination prefix, optionally starting at a bit offset.
+                - **destination-port** `match-term[]`: Match the destination transport port
+                  Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+                - **dscp** `match-term[]`: Match the differentiated services code point
+                  Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+                - **flow-label** `match-term[]`: Match the IPv6 flow label
+                  Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+                - **fragment** `match-term[]`: Match the packet fragmentation flags
+                  Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+                - **icmp-code** `match-term[]`: Match the ICMP message code
+                  Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+                - **icmp-type** `match-term[]`: Match the ICMP message type
+                  Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+                - **next-header** `match-term[]`: Match the IPv6 next header value
+                  Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+                - **packet-length** `match-term[]`: Match the packet length in octets
+                  Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+                - **port** `match-term[]`: Match either transport port
+                  Test either transport port against one term or a bracketed sequence of terms in the order written.
+                - **protocol** `match-term[]`: Match the IPv4 protocol number
+                  Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+                - **rd** `route-distinguisher`: VPN route distinguisher
+                  Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+                - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+                  Match packets sent by a host in this IPv4 network.
+                - **source-ipv6** `ipv6-prefix-offset`: Source IPv6 prefix
+                  Match this IPv6 source prefix, optionally starting at a bit offset.
+                - **source-port** `match-term[]`: Match the source transport port
+                  Test the source transport port against one term or a bracketed sequence of terms in the order written.
+                - **tcp-flags** `match-term[]`: Match the TCP flags
+                  Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+                - **traffic-class** `match-term[]`: Match the traffic class
+                  Test the traffic class against one term or a bracketed sequence of terms in the order written.
+            - **ipv4** `case`: IPv4 routes
+              IPv4 routes with a common set of attributes.
+              - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+                Each member is an IPv4 prefix. A host address without a length means /32.
+            - **ipv6** `case`: IPv6 routes
+              IPv6 routes with a common set of attributes.
+              - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+                Each member is an IPv6 prefix. A host address without a length means /128.
+            - **mup** `case`: MUP route.
+              The MUP family defines the fields of this update.
+              - **mup** `container`: MUP route fields
+                Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+                - **destination** `choice`: Destination for this route
+                  Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+                  - **address** `case`
+                    - **address** `ip-address`: Direct or type 2 address
+                      Give the host address immediately after mup-dsd or mup-t2st.
+                  - **prefix** `case`
+                    - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                      Give the network immediately after mup-isd or mup-t1st.
+                - **endpoint** `ip-address`: Tunnel endpoint address
+                  Set the destination address of the user plane tunnel.
+                - **qfi** `uint8`: QoS flow identifier
+                  Identify the quality of service flow for this session.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Distinguish routes carrying the same address in different mobile networks.
+                - **route-type** `enumeration`: Mobile user plane route type
+                  Select the discovery or session format of this advertisement.
+                  - `mup-dsd`: Direct segment discovery
+                  - `mup-isd`: Interwork segment discovery
+                  - `mup-t1st`: Type 1 session transformed route
+                  - `mup-t2st`: Type 2 session transformed route
+                - **source** `ip-address`: Source address
+                  Set the optional source address of the user plane tunnel.
+                - **teid** `uint32`: Tunnel endpoint identifier
+                  Supply the tunnel identifier. A type 1 session requires a nonzero value.
+                - **teid-length** `uint8`: Tunnel identifier length in bits
+                  Set the optional bit length written after the slash of the tunnel identifier.
+            - **mvpn** `case`: MVPN route.
+              The MVPN family defines the fields of this update.
+              - **mvpn** `container`: MVPN route fields
+                Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+                - **group** `ip-address`: Multicast group
+                  Select the group address for the multicast VPN route.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Identify the multicast VPN carrying this source or join.
+                - **route-type** `enumeration`: Multicast VPN route type
+                  Select an active source advertisement or a join for the shared or source tree.
+                  - `shared-join`: Join a shared tree
+                  - `source-ad`: Advertise an active source
+                  - `source-join`: Join a source tree
+                - **source-address** `choice`: Multicast source or rendezvous point
+                  Specify either a multicast source address or a rendezvous point address.
+                  - **rp** `case`: Rendezvous point
+                    Name the root of the shared multicast tree.
+                    - **rp** `ip-address`: Rendezvous point
+                      Name the root of the shared multicast tree.
+                  - **source** `case`: Multicast source
+                    Identify the sender of packets addressed to the multicast group.
+                    - **source** `ip-address`: Multicast source
+                      Identify the sender of packets addressed to the multicast group.
+                - **source-as** `asn-notated`: Source autonomous system
+                  Identify the autonomous system containing the upstream multicast hop.
+            - **sr-policy** `case`: SR Policy route.
+              The SR Policy family defines the fields of this update.
+              - **sr-policy** `container`: SR Policy route fields
+                Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+                - **binding-sid** `choice`: Binding SID for this policy
+                  Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+                  - **mpls** `case`: MPLS binding SID
+                    Bind this policy to a nonreserved MPLS label.
+                    - **binding-label** `unreserved-mpls-label`: MPLS binding label
+                      Bind this policy to the specified nonreserved MPLS label.
+                  - **null** `case`: Null binding SID
+                    Mark this policy as carrying an explicit null binding SID.
+                    - **binding-null** `empty`: Null binding SID
+                      Mark this policy as carrying an explicit null binding SID.
+                  - **srv6** `case`: SRv6 binding SID
+                    Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                    - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                      Carry this IPv6 segment identifier using the binding-sid srv6 form.
+                - **candidate-path-name** `string`: Candidate path name
+                  Identify this candidate path by a name on the headend.
+                - **color** `uint32`: Policy color
+                  Select the steering color of traffic that uses this policy.
+                - **distinguisher** `uint32`: Policy distinguisher
+                  Separate advertisements sharing the same color and endpoint.
+                - **endpoint** `ip-address`: Policy endpoint
+                  Name the destination of the segment routing policy.
+                - **policy-name** `string`: Policy name
+                  Give the policy a name for displaying it on the headend.
+                - **preference** `uint32`: Candidate path preference
+                  Set the preference used to select between candidate paths.
+                - **priority** `uint8`: Policy priority
+                  Set the priority carried in the candidate path attributes.
+                - **segment-list <index>** `list`: Ordered segment lists
+                  Each list describes one path. The weight controls how traffic is divided among paths.
+                  - **segment <index>** `list`: Ordered segments
+                    Forward traffic through the segments in the order written.
+                    - **argument-length** `uint8`: Argument length in bits
+                      Give the width of the argument field of the SID.
+                    - **block-length** `uint8`: Locator block length in bits
+                      Give the number of bits in the common prefix of the locator.
+                    - **destination** `choice`: Forwarding identifier for this hop
+                      Each hop uses an MPLS label or an IPv6 segment identifier.
+                      - **mpls** `case`
+                        - **mpls** `mpls-label`: Type A segment label
+                          Forward using the MPLS label of this segment.
+                      - **srv6** `case`
+                        - **srv6** `ipv6-address`: Type B segment address
+                          Forward using the IPv6 segment identifier.
+                    - **endpoint-behavior** `uint16`: Endpoint behavior code
+                      Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                    - **function-length** `uint8`: Function length in bits
+                      Give the width of the function field of the SID.
+                    - **node-length** `uint8`: Locator node length in bits
+                      Give the number of bits identifying the node within its locator block.
+                  - **weight** `uint32`: Relative path weight
+                    Set the share of traffic that follows this path.
+                - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+                  Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+            - **vpls** `case`: VPLS route.
+              The VPLS family defines the fields of this update.
+              - **vpls** `container`: VPLS route fields
+                Advertise a virtual private LAN service site and its label block.
+                - **label-base** `mpls-label`: First label
+                  Assign the first label in the block to the site at the configured offset.
+                - **rd** `route-distinguisher`: Route distinguisher
+                  Identify the service whose site and label block this route advertises.
+                - **ve-block-offset** `uint16`: First site in the block
+                  Identify the first remote edge served by the label block.
+                - **ve-block-size** `uint16`: Label block size
+                  Give the number of consecutive site identifiers in this block.
+                - **ve-id** `uint16`: Site identifier
+                  Identify the VPLS edge device advertising the block.
+          - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+            The distinguisher separates overlapping VPN prefixes.
+        - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
+          The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
+          - **name** `string`: Watchdog group name
+            request bgp watchdog announce <name> announces every route that carries the name, and request bgp watchdog withdraw <name> withdraws them. Ze skips a block whose name is empty.
+          - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
+            With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
+    - **pre-policy-rib** `container`: Retain original BGP routes for selected peers.
+      *Provided by `bgp-adj-rib-in` ([ze-bgp-adj-rib-in-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang))*
+      Shows received paths before any import filter changes or rejects them. The view retains an independent copy and cannot install or advertise routes. The pool is shared by the listed peers and families. When it cannot record a path, the view reports incomplete coverage until a complete new exchange.
+      - **maximum-paths** `uint32`: Limit the total number of retained paths.
+        Counts paths across all watched peers and families. Multiple ADD-PATH paths for a destination each count once.
+      - **maximum-wire-bytes** `uint32`: Limit the octets retained for received path contents.
+        Counts the retained NLRI, attributes, next-hop and route identity bytes together. A separate limit bounds the number of path records and their indexing overhead.
+      - **peer <name>** `list`: Keep received paths for a named peer or peer address.
+        Select one peer by its exact name or address and list the address families whose incoming routes to retain.
+        - **family** `address-family[]`: Address family to observe.
+          Only routes in the selected AFI/SAFI are copied to the pre-policy view.
+    - **router-id** `ipv4-address`: BGP Router ID for this speaker. Required unless every peer or its group sets one.
+      RFC 6286 Section 2.1 defines the BGP Identifier as a 4-octet, unsigned, non-zero integer. Ze therefore rejects 0.0.0.0. A peer that implements RFC 6286 Section 2.2 answers an OPEN that carries 0.0.0.0 with Bad BGP Identifier. The leaf is mandatory, and a config without it loads only when every peer sets session router-id itself or inherits it from its group; a dynamic group must set its own.
+    - **session** `container`: Global BGP session defaults
+      A group value overrides this global value, and a peer value overrides the group value. The container holds the local ASN and the shared-router-id switch.
+      - **allow-shared-router-id** `boolean`: Accept two neighbors in one AS with one router-id (absent: accept and warn).
+        One router uses one router-id on every session, so a neighbor that peers over both IPv4 and IPv6 presents it twice. When the leaf is absent, Ze accepts the second session and warns, because two different routers must not share a router-id. Set true to accept it with no warning. Set false to refuse the second session with Bad BGP Identifier. RFC 6286 Section 2.1 says that the identifier should be unique within an AS, and does not require it. Under every value Ze refuses a zero identifier, and refuses this router's own identifier from an internal peer (RFC 6286 Section 2.2). A change applies to the next OPEN and leaves running sessions up.
+      - **asn** `container`: AS number configuration
+        At this global level the container holds the local ASN alone. The same container under a group or a peer also holds remote and local-options.
+        - **local** `asn`: Local Autonomous System Number (required)
+          Ze sends the value as My Autonomous System in OPEN. A group or a peer can override it. Ze keeps this global value for the local-as modifiers, which need the real AS number.
+    - **srv6-sid-resolvability** `container`: RFC 9252 SRv6 Service SID resolvability policy before BGP best-path.
+      Local policy for RFC 9252 Section 5 and Section 6 SRv6 Service SID resolvability before BGP best-path selection. By default Ze requires every received path carrying an SRv6 Service SID to resolve that SID in the Loc-RIB before competing for best-path, excluding unreachable paths while keeping them retained in Adj-RIB-In. Enabling ignore admits paths into BGP best-path without a covering Loc-RIB route (for example when an alternate steering policy reaches the egress PE or on a transit route reflector); sysrib still guards single-SID FIB installation. This never bypasses RFC 9252 Section 7 SID validity or RFC 4271 NEXT_HOP resolvability.
+      - **family <name>** `list`: Per-address-family SRv6 Service SID resolvability overrides.
+        Per-address-family overrides for SRv6 Service SID resolvability at this scope. Most-specific scope wins: peer family beats peer, which beats group family, which beats group, which beats bgp family, which beats bgp, defaulting to strict resolvability (false).
+        - **ignore** `boolean`: Bypass SRv6 Service SID reachability check for this family.
+          true bypasses SRv6 Service SID reachability checking for this address family at this scope; false enforces strict resolvability even when an enclosing scope enables ignore.
+      - **ignore** `boolean`: Bypass SRv6 Service SID reachability check before best-path.
+        true bypasses SRv6 Service SID reachability checking before BGP best-path selection at this scope; false enforces strict resolvability. The leaf carries no YANG default so that a peer inherits its group's setting and a group inherits the bgp level's. When omitted at every level, strict resolvability is enforced.
+    - **timer** `container`: Session timer defaults inherited by groups and peers.
+      BGP timer defaults inherited by groups and peers.
+      - **delay-open** `uint16`: Delay OPEN by 0..240 seconds; 0 disables DelayOpen.
+        RFC 4271 DelayOpen: hold a connected socket without sending OPEN until the peer sends OPEN or this timer expires. Zero sends OPEN immediately.
+    - **update** `list`: Native Ze route announcements
+      Ze announces every route of the block to the peers the block applies to. The block is written at the global level, the group level, and the peer level, and the three accumulate.
+      - **attribute** `container`: Path attributes for routes in this block
+        Every NLRI of the block takes the same attributes. To announce two prefixes that carry different attributes, write two update blocks.
+        - **aggregator** `string`: Aggregator attribute
+          The AGGREGATOR attribute (RFC 4271 Section 5.1.7), written as asn:address. It names the AS and the router that formed the aggregate.
+        - **as-path** `string[]`: AS path (ordered sequence; duplicate ASNs are meaningful prepends, not deduplicated)
+          The AS_PATH attribute (RFC 4271 Section 5.1.2). Each value is an ASN, and the order is the order on the wire. The same ASN written twice is sent twice, because a prepend is a meaningful repeat.
+        - **atomic-aggregate** `boolean`: ATOMIC_AGGREGATE flag (RFC 4271 Section 5.1.6).
+          The flag signals that aggregation formed the route, and that AS_PATH information was lost.
+        - **attribute** `string[]`: Generic attributes
+          Write [ 0x<code> 0x<flags> 0x<value> ] for an attribute without a named field. Give the type code, flags and value in hexadecimal.
+        - **bgp-prefix-sid** `container`: Prefix-SID attribute (RFC 8669).
+          The attribute carries an MPLS label index for Segment Routing. A node can therefore advertise its SID without a per-prefix label allocation.
+        - **bgp-prefix-sid-srv6** `container`: SRv6 Prefix-SID attribute (RFC 9252).
+          The attribute carries SRv6 SID information for IPv6 Segment Routing, and it includes the SRv6 L3 Service TLVs.
+        - **cluster-list** `ipv4-address[]`: CLUSTER_LIST for route reflection (RFC 4456).
+          Each reflector prepends its cluster ID. The list detects a loop between reflectors.
+        - **community** `string[]`: Standard BGP communities (RFC 1997).
+          The format is AS:value, for example 65000:100. A well-known name is also accepted, such as no-export or no-advertise.
+        - **extended-community** `string[]`: Extended communities
+          Each value is an extended community (RFC 4360), written as its type keyword followed by the two fields, for example target:64500:100.
+        - **label** `string`: MPLS label
+          One MPLS label for a labeled route (RFC 8277), as a decimal integer. Use labels when the route carries a stack of more than one.
+        - **labels** `string[]`: MPLS labels (RFC 8277; ordered label stack, duplicates preserved)
+          The label stack of a labeled route (RFC 8277), as decimal integers in the order written. A label written twice is sent twice.
+        - **large-community** `string[]`: Large communities
+          Each value is a large community (RFC 8092), written as three 32-bit integers separated by colons, for example 64500:1:2.
+        - **local-preference** `uint32`: Local preference
+          The LOCAL_PREF attribute (RFC 4271 Section 5.1.5), an integer that iBGP peers compare first. A higher value is preferred.
+        - **med** `uint32`: Multi-Exit Discriminator
+          The MULTI_EXIT_DISC attribute (RFC 4271 Section 5.1.4), an integer that tells an eBGP neighbor which entry point is preferred. A lower value wins.
+        - **next-hop** `union`: Next hop address or 'self'
+          self resolves at send time to the local address of the session, so each peer reads its own next hop. An IP address reaches every peer of the block unchanged. Ze refuses an IPv6 link-local address here, because RFC 2545 Section 3 puts the global address in that field.
+          - `self`: Resolve the next hop at send time to the local address of each session.
+        - **origin** `bgp-origin`: ORIGIN attribute (RFC 4271 Section 4.3)
+          RFC 4271 Section 4.3 gives three values. igp is reachability interior to the originating AS. egp is reachability learned through the EGP protocol. incomplete is reachability learned by some other means, for example a redistributed static route.
+          - `egp`: Exterior Gateway Protocol
+          - `igp`: Interior Gateway Protocol
+          - `incomplete`: Incomplete origin
+        - **originator-id** `ipv4-address`: ORIGINATOR_ID for route reflection (RFC 4456).
+          The reflector sets the attribute to the router ID of the originating router. The attribute prevents a loop.
+        - **path-information** `string`: Path information
+          The ADD-PATH path identifier (RFC 7911), a 32-bit integer that tells two routes to the same prefix apart.
+        - **rd** `route-distinguisher`: Route Distinguisher (RFC 4364). The format is ASN:nn or IP:nn.
+          Ze prepends the Route Distinguisher to the prefix, which makes a unique VPN route.
+        - **split** `string`: Split a prefix into more-specific prefixes for announcement.
+          A prefix length, written as /24 or 24. The route is cut into every prefix of that length that the announced prefix covers, and each one is announced with the same attributes.
+      - **name** `string`: Optional label for this update block (display only)
+        The list carries no key, so the CLI and the web UI show this label in place of one. The label reaches no BGP message.
+      - **nlri <name>** `list`: Routes and end-of-rib markers in this update
+        Each row takes the attributes of this update. Several rows can name the same family. Write the family, the operation and the fields that describe its routes.
+        - **label** `mpls-label`: MPLS label for these prefixes
+          This MPLS label applies to every prefix on the row.
+        - **operation** `enumeration`: Operation for this row
+          Only add installs static announcements at load. A withdrawal names its routes. An end-of-rib marker carries no route.
+          - `add`: Announce these routes
+          - `del`: Identify routes to withdraw
+          - `eor`: Mark the end of the routing information for this family
+        - **payload** `choice`: Fields that describe the routes
+          The address family selects one route shape. Family plugins add their own cases.
+          - **evpn** `case`: EVPN route.
+            The EVPN family defines the fields of this update.
+            - **evpn** `container`: EVPN route fields
+              Advertise an Ethernet VPN route. Its route type determines which addressing and forwarding fields apply.
+              - **esi** `string`: Ethernet segment identifier
+                Identify the attachment shared by provider edges for a multihomed site.
+              - **ethernet-tag** `uint32`: Ethernet tag identifier
+                Select the broadcast domain within the Ethernet VPN.
+              - **extended-community** `string[]`: Extended community
+                Attach a route-specific extended community. Repeat the field for additional communities.
+              - **gateway** `ip-address`: Gateway address
+                Supply the gateway address for a prefix route resolved through a gateway.
+              - **ip** `ip-address`: Advertised IP address
+                Supply the IP address associated with the host, or the originating router address for a multicast route.
+              - **label** `mpls-label`: First forwarding label
+                Specify the label or virtual network identifier for this advertisement.
+              - **label2** `mpls-label`: Second forwarding label
+                Supply the second label when a MAC/IP advertisement carries one.
+              - **mac** `string`: Advertised MAC address
+                Name the host address for a MAC/IP advertisement, for example 02:00:00:00:00:01.
+              - **next-hop** `ip-address`: Route next hop
+                Supply a next hop for this route when the update has none.
+              - **overlay-index** `enumeration`: Prefix route overlay index
+                Select how a receiving edge resolves the IP prefix route.
+                - `esi`: Resolve the Ethernet segment identifier
+                - `gateway-ip`: Resolve the gateway address
+                - `none`: Use the BGP next hop
+              - **prefix** `ip-prefix`: Advertised IP prefix
+                Give the network in CIDR notation for an IP prefix route.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Distinguish routes with otherwise identical addresses in different Ethernet VPNs.
+              - **redundancy-mode** `enumeration`: Multihoming mode
+                Select the forwarding mode used on this Ethernet segment.
+                - `all-active`: All provider edges may forward traffic
+                - `single-active`: One provider edge forwards traffic
+              - **route-type** `enumeration`: EVPN route type
+                Select the advertisement carried by this route. The route type comes before the named fields.
+                - `ethernet-ad`: Advertise Ethernet auto-discovery
+                - `ethernet-segment`: Advertise an Ethernet segment
+                - `ip-prefix`: Advertise an IP prefix
+                - `mac-ip`: Advertise a MAC address and optional IP address
+                - `multicast`: Advertise inclusive multicast membership
+          - **flowspec** `case`: FlowSpec route.
+            The FlowSpec family defines the fields of this update.
+            - **flowspec** `container`: FlowSpec route fields
+              Match traffic by address, protocol and packet fields. The extended communities on this update specify the action.
+              - **destination-ipv4** `prefix-ipv4`: Destination IPv4 prefix
+                Match packets addressed to a host in this IPv4 network.
+              - **destination-ipv6** `ipv6-prefix-offset`: Destination IPv6 prefix
+                Match this IPv6 destination prefix, optionally starting at a bit offset.
+              - **destination-port** `match-term[]`: Match the destination transport port
+                Test the destination transport port against one term or a bracketed sequence of terms in the order written.
+              - **dscp** `match-term[]`: Match the differentiated services code point
+                Test the differentiated services code point against one term or a bracketed sequence of terms in the order written.
+              - **flow-label** `match-term[]`: Match the IPv6 flow label
+                Test the IPv6 flow label against one term or a bracketed sequence of terms in the order written.
+              - **fragment** `match-term[]`: Match the packet fragmentation flags
+                Test the packet fragmentation flags against one term or a bracketed sequence of terms in the order written.
+              - **icmp-code** `match-term[]`: Match the ICMP message code
+                Test the ICMP message code against one term or a bracketed sequence of terms in the order written.
+              - **icmp-type** `match-term[]`: Match the ICMP message type
+                Test the ICMP message type against one term or a bracketed sequence of terms in the order written.
+              - **next-header** `match-term[]`: Match the IPv6 next header value
+                Test the IPv6 next header value against one term or a bracketed sequence of terms in the order written.
+              - **packet-length** `match-term[]`: Match the packet length in octets
+                Test the packet length in octets against one term or a bracketed sequence of terms in the order written.
+              - **port** `match-term[]`: Match either transport port
+                Test either transport port against one term or a bracketed sequence of terms in the order written.
+              - **protocol** `match-term[]`: Match the IPv4 protocol number
+                Test the IPv4 protocol number against one term or a bracketed sequence of terms in the order written.
+              - **rd** `route-distinguisher`: VPN route distinguisher
+                Identify the VPN for flow-vpn routes. Omit this field for global FlowSpec routes.
+              - **source-ipv4** `prefix-ipv4`: Source IPv4 prefix
+                Match packets sent by a host in this IPv4 network.
+              - **source-ipv6** `ipv6-prefix-offset`: Source IPv6 prefix
+                Match this IPv6 source prefix, optionally starting at a bit offset.
+              - **source-port** `match-term[]`: Match the source transport port
+                Test the source transport port against one term or a bracketed sequence of terms in the order written.
+              - **tcp-flags** `match-term[]`: Match the TCP flags
+                Test the TCP flags against one term or a bracketed sequence of terms in the order written.
+              - **traffic-class** `match-term[]`: Match the traffic class
+                Test the traffic class against one term or a bracketed sequence of terms in the order written.
+          - **ipv4** `case`: IPv4 routes
+            IPv4 routes with a common set of attributes.
+            - **ipv4-prefix** `union[]`: IPv4 prefixes or host addresses
+              Each member is an IPv4 prefix. A host address without a length means /32.
+          - **ipv6** `case`: IPv6 routes
+            IPv6 routes with a common set of attributes.
+            - **ipv6-prefix** `union[]`: IPv6 prefixes or host addresses
+              Each member is an IPv6 prefix. A host address without a length means /128.
+          - **mup** `case`: MUP route.
+            The MUP family defines the fields of this update.
+            - **mup** `container`: MUP route fields
+              Advertise a mobile user plane discovery or session route. The type selects a prefix or a host address.
+              - **destination** `choice`: Destination for this route
+                Interwork and type 1 routes identify a prefix. Direct and type 2 routes identify an address.
+                - **address** `case`
+                  - **address** `ip-address`: Direct or type 2 address
+                    Give the host address immediately after mup-dsd or mup-t2st.
+                - **prefix** `case`
+                  - **prefix** `ip-prefix`: Interwork or type 1 prefix
+                    Give the network immediately after mup-isd or mup-t1st.
+              - **endpoint** `ip-address`: Tunnel endpoint address
+                Set the destination address of the user plane tunnel.
+              - **qfi** `uint8`: QoS flow identifier
+                Identify the quality of service flow for this session.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Distinguish routes carrying the same address in different mobile networks.
+              - **route-type** `enumeration`: Mobile user plane route type
+                Select the discovery or session format of this advertisement.
+                - `mup-dsd`: Direct segment discovery
+                - `mup-isd`: Interwork segment discovery
+                - `mup-t1st`: Type 1 session transformed route
+                - `mup-t2st`: Type 2 session transformed route
+              - **source** `ip-address`: Source address
+                Set the optional source address of the user plane tunnel.
+              - **teid** `uint32`: Tunnel endpoint identifier
+                Supply the tunnel identifier. A type 1 session requires a nonzero value.
+              - **teid-length** `uint8`: Tunnel identifier length in bits
+                Set the optional bit length written after the slash of the tunnel identifier.
+          - **mvpn** `case`: MVPN route.
+            The MVPN family defines the fields of this update.
+            - **mvpn** `container`: MVPN route fields
+              Advertise a multicast VPN source or join, identifying the multicast group and the VPN that carries it.
+              - **group** `ip-address`: Multicast group
+                Select the group address for the multicast VPN route.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Identify the multicast VPN carrying this source or join.
+              - **route-type** `enumeration`: Multicast VPN route type
+                Select an active source advertisement or a join for the shared or source tree.
+                - `shared-join`: Join a shared tree
+                - `source-ad`: Advertise an active source
+                - `source-join`: Join a source tree
+              - **source-address** `choice`: Multicast source or rendezvous point
+                Specify either a multicast source address or a rendezvous point address.
+                - **rp** `case`: Rendezvous point
+                  Name the root of the shared multicast tree.
+                  - **rp** `ip-address`: Rendezvous point
+                    Name the root of the shared multicast tree.
+                - **source** `case`: Multicast source
+                  Identify the sender of packets addressed to the multicast group.
+                  - **source** `ip-address`: Multicast source
+                    Identify the sender of packets addressed to the multicast group.
+              - **source-as** `asn-notated`: Source autonomous system
+                Identify the autonomous system containing the upstream multicast hop.
+          - **sr-policy** `case`: SR Policy route.
+            The SR Policy family defines the fields of this update.
+            - **sr-policy** `container`: SR Policy route fields
+              Advertise a segment routing policy for a destination and color, with its candidate path and ordered segment lists.
+              - **binding-sid** `choice`: Binding SID for this policy
+                Bind this policy to at most one binding SID in the binding SID sub-TLV (RFC 9830 Section 2.4.2).
+                - **mpls** `case`: MPLS binding SID
+                  Bind this policy to a nonreserved MPLS label.
+                  - **binding-label** `unreserved-mpls-label`: MPLS binding label
+                    Bind this policy to the specified nonreserved MPLS label.
+                - **null** `case`: Null binding SID
+                  Mark this policy as carrying an explicit null binding SID.
+                  - **binding-null** `empty`: Null binding SID
+                    Mark this policy as carrying an explicit null binding SID.
+                - **srv6** `case`: SRv6 binding SID
+                  Bind this policy to an IPv6 SID using the binding-sid srv6 sub-TLV.
+                  - **binding-address** `ipv6-address`: SRv6 binding SID in the binding SID attribute
+                    Carry this IPv6 segment identifier using the binding-sid srv6 form.
+              - **candidate-path-name** `string`: Candidate path name
+                Identify this candidate path by a name on the headend.
+              - **color** `uint32`: Policy color
+                Select the steering color of traffic that uses this policy.
+              - **distinguisher** `uint32`: Policy distinguisher
+                Separate advertisements sharing the same color and endpoint.
+              - **endpoint** `ip-address`: Policy endpoint
+                Name the destination of the segment routing policy.
+              - **policy-name** `string`: Policy name
+                Give the policy a name for displaying it on the headend.
+              - **preference** `uint32`: Candidate path preference
+                Set the preference used to select between candidate paths.
+              - **priority** `uint8`: Policy priority
+                Set the priority carried in the candidate path attributes.
+              - **segment-list <index>** `list`: Ordered segment lists
+                Each list describes one path. The weight controls how traffic is divided among paths.
+                - **segment <index>** `list`: Ordered segments
+                  Forward traffic through the segments in the order written.
+                  - **argument-length** `uint8`: Argument length in bits
+                    Give the width of the argument field of the SID.
+                  - **block-length** `uint8`: Locator block length in bits
+                    Give the number of bits in the common prefix of the locator.
+                  - **destination** `choice`: Forwarding identifier for this hop
+                    Each hop uses an MPLS label or an IPv6 segment identifier.
+                    - **mpls** `case`
+                      - **mpls** `mpls-label`: Type A segment label
+                        Forward using the MPLS label of this segment.
+                    - **srv6** `case`
+                      - **srv6** `ipv6-address`: Type B segment address
+                        Forward using the IPv6 segment identifier.
+                  - **endpoint-behavior** `uint16`: Endpoint behavior code
+                    Specify the behavior of an SRv6 endpoint and supply the lengths of the four SID fields.
+                  - **function-length** `uint8`: Function length in bits
+                    Give the width of the function field of the SID.
+                  - **node-length** `uint8`: Locator node length in bits
+                    Give the number of bits identifying the node within its locator block.
+                - **weight** `uint32`: Relative path weight
+                  Set the share of traffic that follows this path.
+              - **srv6-binding-sid** `ipv6-address`: SRv6 binding segment identifier
+                Bind this policy to an IPv6 SID in the SRv6 binding attribute.
+          - **vpls** `case`: VPLS route.
+            The VPLS family defines the fields of this update.
+            - **vpls** `container`: VPLS route fields
+              Advertise a virtual private LAN service site and its label block.
+              - **label-base** `mpls-label`: First label
+                Assign the first label in the block to the site at the configured offset.
+              - **rd** `route-distinguisher`: Route distinguisher
+                Identify the service whose site and label block this route advertises.
+              - **ve-block-offset** `uint16`: First site in the block
+                Identify the first remote edge served by the label block.
+              - **ve-block-size** `uint16`: Label block size
+                Give the number of consecutive site identifiers in this block.
+              - **ve-id** `uint16`: Site identifier
+                Identify the VPLS edge device advertising the block.
+        - **rd** `route-distinguisher`: Route distinguisher for a VPN prefix
+          The distinguisher separates overlapping VPN prefixes.
+      - **watchdog** `container`: Watchdog-controlled route with an optional initial hold
+        The bgp-watchdog plugin owns every route of the block, so the BGP engine holds none of them as a static route. The plugin sends a route that is not withdrawn when the session reaches Established.
+        - **name** `string`: Watchdog group name
+          request bgp watchdog announce <name> announces every route that carries the name, and request bgp watchdog withdraw <name> withdraws them. Ze skips a block whose name is empty.
+        - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
+          With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
+    - **update-delay** `container`: Hold the first advertisement at startup until the RIB settles.
+      An absent container is the default, and it keeps the behavior Ze had before the container existed: each peer advertises as soon as it reaches Established. The container holds max-delay, which enables the feature and bounds the wait, and establish-wait, which can end the wait early. While Ze holds, sessions negotiate, reach Established and receive UPDATE messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that restarts, and requires the configurable upper bound max-delay supplies. The hold applies at startup alone: a reload validates a changed value and Ze keeps the hold it already armed, or none, so a new value takes effect at the next restart. Some neighbors also limit how long they keep stale routes after the session is back (RFC 4724 Section 4.2 allows such a limit, RFC 8538 Section 4.1 requires one). Stale routes are the routes a neighbor kept while Ze restarted. Keep max-delay below that limit, or the neighbor removes them before Ze sends them again. Read `show bgp update-delay` to see whether a speaker is holding and what it waits for.
+      - **establish-wait** `uint16`: Seconds after which the peers that are held end the hold. Must not exceed max-delay.
+        The leaf is optional, and an absent leaf lets only max-delay and full convergence end the hold. When these seconds elapse and one or more peers are held, Ze ends the hold and advertises to them, whether or not they sent an End-of-RIB marker. When no peer is held, Ze keeps waiting until max-delay, because there is no peer to advertise to yet. Ze refuses a configuration where this value is more than max-delay.
+      - **max-delay** `uint16`: Seconds to hold the first advertisement. 0 disables the hold.
+        0 is the default and disables the feature. A value of more than 0 arms the hold when the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes first. Ze waits for the marker and not for Established, because Established says only that the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no graceful-restart capability and a peer that is itself restarting, and Ze excludes the same two. A peer that never comes up cannot extend the wait past this number.
   - **interface** `configured-interface[]`: Interfaces that belong to this network instance.
     Each value names an interface this config declares, or a VLAN unit written <interface>.<vlan-id>. An interface belongs to one instance, and an interface no entry lists stays in the default instance.
+  - **isis** `container`: IS-IS routing configuration for this network instance.
+    *Provided by `isis` ([ze-isis-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/yang/ze-isis-cmd.yang), [ze-isis-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/yang/ze-isis-conf.yang))*
+    The presence of this container starts an IS-IS engine for this network instance. At least one `net` leaf MUST be set for the engine to run. Interfaces named here MUST belong to this network instance, and computed routes are installed into this instance's routing table.
+    - **drain-on-shutdown** `uint32`: Seconds to drain traffic (overload bit and raised prefix metrics) before stopping.
+      When non-zero, before Ze stops or restarts, IS-IS sets the overload bit in its own LSP number zero (RFC 3787 section 4) to move transit traffic off this router, raises every advertised IP reachability prefix metric in the originated LSPs (0x7f000000 / 2130706432 for wide TLV 135 and TLV 236, half of MAX_PATH_METRIC so prefixes stay routable while losing to alternates; 63 for narrow TLV 128 and TLV 130), floods the updated LSPs, and waits up to this many seconds before tearing down adjacencies. Zero disables the shutdown drain. Commit verification refuses values above the IS-IS drain budget (60 seconds).
+    - **filter** `container`: Route filter chain over redistributed routes.
+      A name references a filter instance defined under the top-level policy root. The export chain judges redistributed routes before the IGP advertises them; the IGP's own database (an IS-IS LSDB, an OSPF LSDB) is never filtered.
+      - **export** `container`: Export policy over redistributed routes.
+        Runs on every route the redistribute import rules hand this protocol, before it enters the IGP database. A rejected route is not advertised; the sets of an accepting chain (the metric, and on ospf the metric type and tag) shape what is.
+        - **filters** `string[]`: Ordered filter instance references
+          Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+        - **final** `filter-decision`: Decision after every filter passes
+          Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+          - `accept`: Accept a route that passes every filter
+          - `deny`: Deny a route that passes every filter
+    - **hostname** `string`: Dynamic hostname this IS-IS instance advertises (RFC 5301 section 3).
+      Dynamic hostname to advertise (RFC 5301 section 3). Printable 7-bit ASCII only, from space (0x20) to tilde (0x7e). Each dot-separated label is 1 to 63 octets and the whole name is at most 255 octets, including the separators (RFC 2181 section 11). One trailing dot is permitted. A non-ASCII name is refused, not converted.
+    - **interfaces** `container`: IS-IS-enabled interfaces.
+      Only an interface with an entry here runs IS-IS. Ze opens no circuit on an interface that this list omits, so no adjacency forms on it and its connected prefixes reach no LSP.
+      - **interface <name>** `list`: Per-interface IS-IS configuration.
+        Ze opens one circuit for each entry that is enabled and not passive. A link that comes up after start opens its circuit at that moment, and a link that goes down closes it. The connected prefixes of an enabled entry become TLV 135 and TLV 236 reachability in the node's own LSP.
+        - **address-family <af>** `list`: Enable address families on this interface.
+          An ipv6-unicast entry enables the interface's IPv6 addresses and prefixes. On any enabled interface it also adds IPv6 to the node-wide Protocols Supported set in every Hello and LSP. IPv4 is always supported. Both families use one SPF tree.
+        - **circuit-type** `enumeration`: Circuit type.
+          broadcast, the default, runs the DIS election and sources a pseudo-node LSP when this IS wins. It advertises the LAN as one TLV 22 entry that points at the pseudo-node. It also sources a periodic CSNP while this IS is DIS. point-to-point runs no election and no pseudo-node. It sends a point-to-point hello with TLV 240 and one initial CSNP when the adjacency reaches Up.
+          - `broadcast`: LAN broadcast circuit (DIS election).
+          - `point-to-point`: Point-to-point circuit.
+        - **enabled** `boolean`: IS-IS enabled on this interface.
+          The default is true, so an entry runs IS-IS without this leaf. A false value keeps the entry in the configuration and opens no circuit. It also stops the connected prefixes of the interface from reaching the node's own LSP, which a passive interface still advertises.
+        - **hello-interval** `hello-period`: Hello interval.
+          Ze sends an IIH on this circuit at this period. The IIH carries a holding time of this value multiplied by `hold-multiplier`, clamped into 1 to 65535 seconds. A neighbor drops the adjacency when no IIH arrives inside the holding time it was told. A shorter interval detects a dead neighbor faster and costs more packets on the link. `level-1/hello-interval` and `level-2/hello-interval` replace it at one level.
+        - **hold-multiplier** `holding-time-multiplier`: Hold time = hello-interval * hold-multiplier.
+          Ze advertises `hello-interval` multiplied by this value as the holding time in each IIH, clamped into 1 to 65535 seconds. The default of 3 lets two hellos be lost before a neighbor drops the adjacency. The clamp means that no configuration can advertise a holding time of 0, which would time the adjacency out at once. `level-1/hold-multiplier` and `level-2/hold-multiplier` replace it at one level.
+        - **level** `routing-level`: Per-interface level override.
+          This narrows the instance `level` for one circuit. l1 forms only a Level-1 adjacency on the circuit, l2 only a Level-2 adjacency, and l1-l2 forms both. The circuit floods LSPs and advertises its reachability only at the levels it forms. A level the instance `level` does not hold stays off whatever this leaf says.
+          - `l1`: Level-1 (intra-area) only.
+          - `l1-l2`: Both Level-1 and Level-2.
+          - `l2`: Level-2 (backbone) only.
+        - **level-1** `container`: Level-1 per-interface overrides.
+          The leaves here replace the circuit-wide value for Level-1 only. One circuit can then carry a different cost, a different DIS preference, a different Hello period or a different holding time at each level. A leaf that is not set keeps the circuit-wide value. A circuit that does not form Level-1 ignores the whole container.
+          - **hello-interval** `hello-period`: Hello interval for this level.
+            A broadcast circuit sends a separate Hello at each level. A point-to-point circuit sends one Hello for both levels. It uses the Level-1 interval and multiplier if it forms Level-1, otherwise it uses Level-2. Omit this leaf to keep the circuit interval.
+          - **hold-multiplier** `holding-time-multiplier`: Holding time multiplier for this level.
+            Ze multiplies the Hello interval for this level by this value and limits the advertised holding time to 65535 seconds. Omit it to keep the circuit multiplier.
+          - **key-chain** `leafref`: Key chain for packet authentication.
+            Name a key chain in this protocol instance. The chain selects the keys used to sign and verify packets.
+          - **metric** `circuit-metric`: Circuit metric for this level.
+            This cost replaces the circuit metric for this level in the LSP and for connected prefixes. In narrow or transition mode, the maximum is 63.
+          - **priority** `dis-priority`: DIS election priority for this level.
+            A positive value replaces the circuit priority in the DIS election for this level. Zero keeps the circuit priority. Set the circuit priority to 0 for the lowest preference.
+        - **level-2** `container`: Level-2 per-interface overrides.
+          The leaves here replace the circuit-wide value for Level-2 only. One circuit can then carry a different cost, a different DIS preference, a different Hello period or a different holding time at each level. A leaf that is not set keeps the circuit-wide value. A circuit that does not form Level-2 ignores the whole container.
+          - **hello-interval** `hello-period`: Hello interval for this level.
+            A broadcast circuit sends a separate Hello at each level. A point-to-point circuit sends one Hello for both levels. It uses the Level-1 interval and multiplier if it forms Level-1, otherwise it uses Level-2. Omit this leaf to keep the circuit interval.
+          - **hold-multiplier** `holding-time-multiplier`: Holding time multiplier for this level.
+            Ze multiplies the Hello interval for this level by this value and limits the advertised holding time to 65535 seconds. Omit it to keep the circuit multiplier.
+          - **key-chain** `leafref`: Key chain for packet authentication.
+            Name a key chain in this protocol instance. The chain selects the keys used to sign and verify packets.
+          - **metric** `circuit-metric`: Circuit metric for this level.
+            This cost replaces the circuit metric for this level in the LSP and for connected prefixes. In narrow or transition mode, the maximum is 63.
+          - **priority** `dis-priority`: DIS election priority for this level.
+            A positive value replaces the circuit priority in the DIS election for this level. Zero keeps the circuit priority. Set the circuit priority to 0 for the lowest preference.
+        - **metric** `circuit-metric`: Circuit metric (RFC 5305 wide, 1 to 63 when narrow).
+          The circuit advertises this cost in TLV 22, and its connected prefixes advertise it in TLV 135 and TLV 236. RFC 5305 section 3 states that 'The metric octets are encoded as a 24-bit unsigned integer', which is the 1 to 16777215 range here. Under the narrow and transition `metric-style` the cost also goes into TLV 2 and TLV 128, whose metric is 6 bits, so a value above 63 is refused there. SPF adds the value once for each hop, so a lower value makes the circuit preferred. `level-1/metric` and `level-2/metric` replace it at one level.
+        - **passive** `boolean`: Advertise the interface but form no adjacencies.
+          Ze opens no circuit for a passive interface, so it sends no hello and forms no adjacency. The connected prefixes of the interface still become TLV 135 and TLV 236 entries in the node's own LSP, at the metric `metric` sets. Use it on a loopback and on a customer LAN, where the prefix MUST be reachable and no IS-IS neighbor exists.
+        - **priority** `dis-priority`: DIS election priority (broadcast circuits).
+          The value rides in each LAN hello and decides the DIS election on a broadcast circuit. The highest priority wins, and the highest SNPA MAC address breaks a tie. A priority of 0 is valid and only lowers the preference, so it does not stop this IS from winning an election it is alone in. The leaf changes nothing on a point-to-point circuit.
+    - **key-chains <name>** `list`: Named authentication key chains for hitless key rotation.
+      Ze starts authentication when a key-chain leaf names this chain. At the circuit level the chain signs and verifies Hellos (RFC 5304 section 2). At the instance level it signs and verifies LSPs, CSNPs and PSNPs. Commit refuses a name that does not exist and lists the available chains. When a level or an interface uses the chain, Ze refuses a chain with no key, a key with no secret, and a secret that cannot be decoded. A commit, a reload, `ze config validate` and a start all refuse them.
+      - **key <key-id>** `list`: Keys in this chain.
+        Ze signs with the first key whose send-lifetime includes the current time. On receive, Ze tries up to 16 keys whose accept-lifetime includes the current time. When no key is valid, Ze sends and accepts no PDU that needs this chain, and the adjacencies go down. An omitted bound is open. Commit refuses a value that is not an RFC 3339 timestamp, an end that is not after its start, and a cleartext password longer than 254 octets. When a level or an interface uses the chain, commit also refuses a time between two send-lifetime windows in which no key can sign, unless that time is over. Open the new accept window before the send window so all neighbors can verify the new key before it signs. Use the same secret and key-id at both ends. Ze masks the secret and stores it in $9$ form.
+        - **accept-lifetime** `container`: Set the verification window.
+          The interval during which this key can verify incoming packets. Allow overlap during key rotation.
+          - **end** `key-timestamp`: End time in RFC 3339 format.
+            Give the end of the window in RFC 3339 format. Omit it for no upper bound.
+          - **start** `key-timestamp`: Start time in RFC 3339 format.
+            Give the first time this key can be used, for example 2026-01-01T00:00:00Z. Omit it for no lower bound.
+        - **algorithm** `enumeration`: Authentication algorithm.
+          cleartext sends the secret in the PDU as auth type 1, so it detects a misconfiguration and stops no attacker. hmac-md5, the default, is auth type 54 (RFC 5304). The five SHA choices are auth type 3 (RFC 5310) and range from HMAC-SHA-1 to HMAC-SHA-512. When a level or an interface uses the chain, Ze refuses an algorithm that is not in this list.
+          - `cleartext`: Cleartext password (auth type 1).
+          - `hmac-md5`: HMAC-MD5 (auth type 54, RFC 5304).
+          - `hmac-sha-1`: HMAC-SHA-1 (auth type 3, RFC 5310).
+          - `hmac-sha-224`: HMAC-SHA-224 (auth type 3, RFC 5310).
+          - `hmac-sha-256`: HMAC-SHA-256 (auth type 3, RFC 5310).
+          - `hmac-sha-384`: HMAC-SHA-384 (auth type 3, RFC 5310).
+          - `hmac-sha-512`: HMAC-SHA-512 (auth type 3, RFC 5310).
+        - **secret** `string`: Shared secret for this key.
+          Both ends use the same secret for a key. The selected algorithm can limit its length.
+        - **send-lifetime** `container`: Set the signing window.
+          The interval during which this key can sign outgoing packets.
+          - **end** `key-timestamp`: End time in RFC 3339 format.
+            Give the end of the window in RFC 3339 format. Omit it for no upper bound.
+          - **start** `key-timestamp`: Start time in RFC 3339 format.
+            Give the first time this key can be used, for example 2026-01-01T00:00:00Z. Omit it for no lower bound.
+    - **level** `routing-level`: Routing level of this Intermediate System.
+      l1 holds only the Level-1 database and keeps this IS inside its own area. l2 holds only the Level-2 database and makes this IS a backbone router. l1-l2, the default, holds both databases and originates one LSP set at each level. A circuit forms an adjacency only at a level this leaf keeps.
+      - `l1`: Level-1 (intra-area) only.
+      - `l1-l2`: Both Level-1 and Level-2.
+      - `l2`: Level-2 (backbone) only.
+    - **level-1** `container`: Level-1 (area) per-level configuration.
+      The leaves here apply to Level-1 across the whole instance, and not to one circuit. RFC 5304 section 2 calls the key they select the Area Authentication string.
+      - **key-chain** `leafref`: Key chain for link state and sequence number PDUs at this level.
+        Ze signs and verifies LSPs, CSNPs and PSNPs with this chain. RFC 5304 section 2 uses the area key for Level-1 and the domain key for Level-2. Each circuit selects its own Hello chain.
+    - **level-2** `container`: Level-2 (domain) per-level configuration.
+      The leaves here apply to Level-2 across the whole instance, and not to one circuit. RFC 5304 section 2 calls the key they select the domain authentication string.
+      - **key-chain** `leafref`: Key chain for link state and sequence number PDUs at this level.
+        Ze signs and verifies LSPs, CSNPs and PSNPs with this chain. RFC 5304 section 2 uses the area key for Level-1 and the domain key for Level-2. Each circuit selects its own Hello chain.
+    - **lsp-lifetime** `uint16`: Maximum LSP remaining lifetime.
+      The value stamps the Remaining Lifetime of every LSP this IS originates. A neighbor purges the LSP when that field reaches 0, so a refresh MUST land first. The default of 1200 seconds pairs with the 900-second refresh default. This value also bounds the refresh. A refresh of 0, or one that is not less than this value, falls back to half of it.
+    - **lsp-refresh-interval** `uint16`: LSP refresh interval.
+      Ze re-originates its own LSP set at this period, which bumps the sequence number and resets the Remaining Lifetime to `lsp-lifetime`. Without the refresh a quiet node ages out of every neighbor's database and disappears from the topology. A value of 0, or a value that is not less than `lsp-lifetime`, falls back to half of `lsp-lifetime`. A refresh then always lands before the purge.
+    - **metric-style** `enumeration`: Metric style of the originated LSPs (RFC 3787 section 5).
+      The style picks the reachability TLVs of every LSP this IS originates, its pseudo-node LSPs included. wide, the default, writes the RFC 5305 TLV 22 and TLV 135 with their 24-bit and 32-bit metrics. narrow writes the TLV 2 and TLV 128 of ISO 10589 and RFC 1195, whose metric is 6 bits. transition writes both. RFC 3787 section 5 states that 'If not all devices in the IS-IS domain support wide metrics, narrow metrics MUST continue to be used', so set narrow while any router in the domain is narrow-only, and transition while the domain migrates. Under narrow and transition a circuit `metric` above 63 is refused. A prefix metric above 63, such as a redistributed route's, is advertised as 63 in TLV 128. IPv6 reachability stays in TLV 236 in every style.
+      - `narrow`: Narrow 6-bit metrics only (TLV 2, TLV 128).
+      - `transition`: Both narrow and wide metrics, for the migration.
+      - `wide`: Wide metrics only (TLV 22, TLV 135).
+    - **net** `string[]`: Network Entity Title(s) of this IS-IS instance, at least one.
+      Network Entity Title(s), for example 49.0001.0000.0000.0001.00. At least one is required. The System ID is the 6 octets before the NSEL.
+    - **overload** `boolean`: Set the overload bit (RFC 3787).
+      The bit goes into the type block of this node's own LSP number zero. RFC 3787 section 4 states that 'Section 7.2.8.1 of ISO 10589 instructs other systems not to use the overloaded IS as a transit router'. Ze's own SPF obeys the bit the same way. It settles an overloaded node, so the prefixes that node advertises stay reachable. It expands none of that node's links, so no path runs through the node. Set the bit to hold transit traffic away while BGP converges after a restart.
+    - **system-id** `string`: 6-byte System ID (xxxx.xxxx.xxxx); derived from NET if unset.
+      When this leaf is not set, Ze takes the System ID from the 6 octets before the NSEL of the first `net`. When it is set, the value MUST equal that derived value. A mismatch refuses the commit with 'system-id does not match the system id derived from net'.
+  - **ospf** `container`: OSPFv2 and OSPFv3 routing configuration for this network instance.
+    *Provided by `ospf` ([ze-ospf-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/yang/ze-ospf-cmd.yang), [ze-ospf-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/yang/ze-ospf-conf.yang))*
+    The presence of this container starts OSPFv2 and configured OSPFv3 address families for this network instance. Interfaces named here MUST belong to this network instance, and computed routes are installed into this instance's routing table.
+    - **address-family** `container`: More OSPF address families.
+      The IPv6 family is OSPFv3 (RFC 5340). It runs as a second engine instance over the ospfv3 transport, which uses ff02::5 and ff02::6. It shares the FSM, the flooding and the SPF machinery with the IPv4 family.
+      - **ipv4-multicast** `container`: The IPv4-multicast address family over OSPFv3.
+        RFC 5838 §2.1 gives the Instance ID range as 96 to 127. Ze computes reachability in the unicast shape. Ze does not implement the MOSPF tree computation.
+        - **areas** `container`: OSPFv3 areas for this address family.
+          RFC 5838 section 1 maps each address family to a separate Instance ID and a separate OSPFv3 instance. Ze starts one engine instance for each configured family. An area declared here belongs to that instance alone.
+          - **area <area-id>** `list`: Per-area OSPFv3 configuration.
+            The list is keyed by area-id. All routers in an area MUST agree on the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an adjacency from forming between two routers.
+            - **area-type** `enumeration`: Area type.
+              A stub area and an NSSA both exclude AS-external LSAs. The backbone must be a normal area. A virtual link must cross a normal area outside the backbone.
+              - `normal`: Flood AS-external-LSAs into this area.
+              - `nssa`: Keep AS-external-LSAs out and import external routes as Type 7 LSAs.
+              - `stub`: Keep AS-external-LSAs out and reach external destinations through the default route.
+            - **virtual-link <remote-router-id>** `list`: Virtual link across this transit area to a backbone area-border router.
+              The virtual link belongs to the backbone. Ze computes its cost from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2). Set retransmit-interval above the round-trip delay across the area.
+              - **dead-interval** `link-interval`: Router-dead interval.
+                Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+              - **hello-interval** `link-interval`: Hello interval.
+                RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+              - **retransmit-interval** `link-interval`: LSA retransmit interval.
+                RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+              - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+                RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+        - **instance-id** `uint8`: OSPFv3 Instance ID of this address family.
+          RFC 5838 §2.1 gives the IPv4-multicast range as 96 to 127.
+        - **interfaces** `container`: OSPFv3-enabled interfaces for this address family.
+          RFC 5838 section 2.4 requires a router that takes part in an address family to discard a Hello whose AF-bit is clear. The base IPv6-unicast family is the one exception. An interface listed here takes part in this family only.
+          - **interface <name>** `list`: Per-interface OSPFv3 configuration.
+            The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
+            - **area** `ospf-id`: Declared area this interface belongs to.
+              Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
+            - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+              RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+              - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+                Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+              - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
+            - **cost** `uint16`: Interface output cost.
+              An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
+            - **dead-interval** `link-interval`: Router-dead interval.
+              Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+            - **enabled** `boolean`: OSPF enabled on this interface.
+              A false value drops the interface from the OSPF instance. Ze then sends no Hello on the link, and this router advertises no link for it.
+            - **hello-interval** `link-interval`: Hello interval.
+              RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+            - **ipsec** `container`: Manual IPsec that protects the OSPFv3 packets of this interface.
+              RFC 4552 defines manual IPsec, with AH or with ESP, for an OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel Security Association and a proto-89 policy. The kernel applies AH or ESP below the socket. It discards an unprotected OSPF packet, and one whose integrity check fails, with no message (RFC 4552 §3 and §4). This authentication path is distinct from the RFC 7166 authentication trailer, and it is mutually exclusive with a per-interface authentication key-chain. RFC 4552 §7 permits manual keying only, because IKE cannot key the multicast group. The inbound SA and the outbound SA share one key.
+              - **algorithm** `enumeration`: HMAC-SHA integrity algorithm.
+                The value sets the length the key leaf takes: 40 hex characters for sha1, 64 for sha256, 96 for sha384, and 128 for sha512. Both routers MUST configure the same algorithm. RFC 4552 section 3 requires the receiver to discard a packet that fails the check, with no message.
+                - `sha1`: HMAC-SHA-1 with a 40 hex character key.
+                - `sha256`: HMAC-SHA-256 with a 64 hex character key.
+                - `sha384`: HMAC-SHA-384 with a 96 hex character key.
+                - `sha512`: HMAC-SHA-512 with a 128 hex character key.
+              - **encryption-algorithm** `enumeration`: ESP confidentiality algorithm.
+                RFC 4552 §4 offers confidentiality with ESP only, never with AH. Leave this leaf absent, or set it to null, for an ESP that authenticates the packet and does not encrypt it.
+                - `aes128`: Encrypt with AES and a 128-bit key.
+                - `aes256`: Encrypt with AES and a 256-bit key.
+                - `null`: Authenticate the packet and do not encrypt it.
+              - **encryption-key** `string`: ESP encryption key, written in hex characters.
+                The length MUST match the encryption-algorithm leaf. aes128 takes 32 hex characters, and aes256 takes 64.
+              - **key** `string`: Integrity key, written in hex characters.
+                The length MUST match the algorithm. sha1 takes 40 hex characters, sha256 takes 64, sha384 takes 96, and sha512 takes 128.
+              - **protocol** `enumeration`: IPsec protocol that protects the OSPFv3 packets.
+                esp is RFC 4303, and an implementation MUST support authentication with it. ah is RFC 4302, and an implementation MAY support it.
+                - `ah`: Authentication Header (RFC 4302): integrity with no encryption.
+                - `esp`: Encapsulating Security Payload (RFC 4303): integrity, with optional encryption.
+              - **replay-window** `uint8`: Anti-replay window, counted in packets.
+                The window applies to ah and to esp alike. RFC 4302 §3.4.3 and RFC 4303 §3.4.3 let the receiver enable or disable anti-replay for each SA, and this leaf is that switch. The value 0 disables it. 0 is the default because every OSPFv3 SA is manually keyed (RFC 4552 §7), and RFC 4302 §5 says that a compliant implementation SHOULD NOT provide anti-replay with a manually keyed SA. A non-zero window is 32 or more, which is the minimum RFC 4302 §3.4.3 requires. That section prefers 64.
+              - **spi** `uint32`: Security Parameters Index (RFC 4303 §2.1 reserves 0..255).
+                RFC 4552 section 7 gives the inbound SA and the outbound SA the same SPI, because a manually keyed group negotiates nothing. Two interfaces with the same spi and protocol share one Security Association (RFC 4552 section 8), so Ze refuses them when the rest of their ipsec blocks differs, or when their replay-window is not 0. An interface with its own SPI has its own Security Association.
+            - **ldp-sync** `container`: LDP-IGP synchronization of this interface.
+              RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds a point-to-point link at maximum cost, and withholds the transit link of a broadcast link that is not a cut edge, until LDP is synchronized. Transit traffic is then not black-holed before the label bindings exist.
+              - **enabled** `boolean`: Enable LDP-IGP synchronization on this interface.
+                RFC 5443 section 1 states that a blackhole exists when one link on the shortest path carries no LDP session. A false value leaves the cost of the link unchanged while LDP converges. Traffic can then be lost on a link whose label bindings do not exist yet.
+              - **holddown** `uint16`: Seconds Ze waits before it declares the link synchronized.
+                The wait starts when the LDP session is established. RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines no universal default. The value 0 restores the cost as soon as the session is up, which is permitted and not advised.
+            - **nbma-neighbor <router-id>** `list`: A statically configured NBMA neighbor.
+              RFC 2328 Appendix C.6 defines the neighbor list. The list is required for network-type nbma and for the non-broadcast point-to-multipoint variant. Ze keys an IPv6 neighbor by Router ID.
+              - **link-local** `string`: IPv6 link-local address of the neighbor.
+                The address is the unicast Hello destination. Ze learns it from the first Hello of the neighbor when this leaf is absent.
+              - **priority** `uint8`: Eligibility of this neighbor in the DR election and the BDR election.
+                The value 0 makes the neighbor ineligible, so Ze polls it and never elects it.
+            - **network-type** `enumeration`: Network type of this interface.
+              broadcast and point-to-point are the two common types. nbma elects a DR and a BDR over a configured neighbor list, with unicast Hellos and poll Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-point links, with one /128 host route for each neighbor and no DR.
+              - `broadcast`: Multi-access link that elects a DR and a BDR with multicast Hellos.
+              - `nbma`: Non-broadcast multi-access link that elects a DR over a configured neighbor list.
+              - `point-to-multipoint`: Set of point-to-point links with no DR election.
+              - `point-to-point`: Link with one neighbor and no DR election.
+            - **passive** `boolean`: Advertise the interface but form no adjacency.
+              Ze gives a passive interface no sender, so it sends no Hello and forms no adjacency. The interface stays enrolled in its area, so this router keeps advertising the link.
+            - **poll-interval** `link-interval`: NBMA poll interval.
+              Ze sends a Hello at this slower rate to a configured neighbor that stays silent (RFC 2328 Appendix C.5).
+            - **priority** `uint8`: Priority of this interface in the DR election and the BDR election.
+              The value 0 makes the interface ineligible.
+        - **segment-routing** `container`: Segment Routing over the MPLS dataplane.
+          RFC 8665 defines Segment Routing for OSPFv2, and RFC 8666 for OSPFv3. Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and one Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the shared mpls-fib. Segment Routing is off by default.
+          - **enabled** `boolean`: Enable Segment Routing for this address family.
+            When this leaf is true, the RI LSA advertises SR-Algorithm 0, the configured SRGB and the configured SRLB.
+          - **prefix-sid <prefix>** `list`: Prefix-SIDs Ze advertises for the local prefixes.
+            The local prefix is usually the loopback. Each Prefix-SID carries a SID index into the SRGB of this node (RFC 8665 section 5).
+            - **explicit-null** `boolean`: Set the E-Flag on the Prefix-SID.
+              The upstream neighbor then uses the Explicit NULL label, which is 0 for IPv4 and 2 for IPv6. This leaf needs no-php.
+            - **index** `uint32`: SID index into the SRGB.
+              The MPLS label is the SRGB base plus this index. The index MUST be less than the total size of the SRGB.
+            - **no-php** `boolean`: Set the NP-Flag on the Prefix-SID.
+              The penultimate hop then keeps the label rather than popping it, so no penultimate-hop-popping happens.
+            - **node-sid** `boolean`: Mark this as a node Prefix-SID (sets the N-Flag on the Extended Prefix TLV).
+              RFC 7684 section 2.1 sets the N-Flag when the prefix identifies the advertising router, which is usually a loopback host address. A receiver MUST ignore the flag when the prefix length is not a host prefix.
+          - **srgb** `container`: Segment Routing Global Block of this node.
+            The SRGB is the contiguous global MPLS label range this node owns, which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the SRLB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srlb** `container`: Segment Routing Local Block of this node.
+            The SRLB is the local MPLS label range that Ze allocates an Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srms-preference** `uint8`: SR Mapping-Server preference of this node.
+            Ze advertises the value in the SRMS-Preference TLV (RFC 8665 section 3.4). An unset leaf advertises no TLV.
+      - **ipv4-unicast** `container`: The IPv4-unicast address family over OSPFv3.
+        RFC 5838 §2.1 and §2.7 give the Instance ID range as 64 to 95. The family carries IPv4 prefixes in the address-free OSPFv3 LSA model, and Ze installs its routes into the IPv4 RIB.
+        - **areas** `container`: OSPFv3 areas for this address family.
+          RFC 5838 section 1 maps each address family to a separate Instance ID and a separate OSPFv3 instance. Ze starts one engine instance for each configured family. An area declared here belongs to that instance alone.
+          - **area <area-id>** `list`: Per-area OSPFv3 configuration.
+            The list is keyed by area-id. All routers in an area MUST agree on the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an adjacency from forming between two routers.
+            - **area-type** `enumeration`: Area type.
+              A stub area and an NSSA both exclude AS-external LSAs. The backbone must be a normal area. A virtual link must cross a normal area outside the backbone.
+              - `normal`: Flood AS-external-LSAs into this area.
+              - `nssa`: Keep AS-external-LSAs out and import external routes as Type 7 LSAs.
+              - `stub`: Keep AS-external-LSAs out and reach external destinations through the default route.
+            - **virtual-link <remote-router-id>** `list`: Virtual link across this transit area to a backbone area-border router.
+              The virtual link belongs to the backbone. Ze computes its cost from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2). Set retransmit-interval above the round-trip delay across the area.
+              - **dead-interval** `link-interval`: Router-dead interval.
+                Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+              - **hello-interval** `link-interval`: Hello interval.
+                RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+              - **retransmit-interval** `link-interval`: LSA retransmit interval.
+                RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+              - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+                RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+        - **instance-id** `uint8`: OSPFv3 Instance ID of this address family.
+          RFC 5838 §2.1 gives the IPv4-unicast range as 64 to 95.
+        - **interfaces** `container`: OSPFv3-enabled interfaces for this address family.
+          RFC 5838 section 2.4 requires a router that takes part in an address family to discard a Hello whose AF-bit is clear. The base IPv6-unicast family is the one exception. An interface listed here takes part in this family only.
+          - **interface <name>** `list`: Per-interface OSPFv3 configuration.
+            The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
+            - **area** `ospf-id`: Declared area this interface belongs to.
+              Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
+            - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+              RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+              - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+                Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+              - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
+            - **cost** `uint16`: Interface output cost.
+              An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
+            - **dead-interval** `link-interval`: Router-dead interval.
+              Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+            - **enabled** `boolean`: OSPF enabled on this interface.
+              A false value drops the interface from the OSPF instance. Ze then sends no Hello on the link, and this router advertises no link for it.
+            - **hello-interval** `link-interval`: Hello interval.
+              RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+            - **ipsec** `container`: Manual IPsec that protects the OSPFv3 packets of this interface.
+              RFC 4552 defines manual IPsec, with AH or with ESP, for an OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel Security Association and a proto-89 policy. The kernel applies AH or ESP below the socket. It discards an unprotected OSPF packet, and one whose integrity check fails, with no message (RFC 4552 §3 and §4). This authentication path is distinct from the RFC 7166 authentication trailer, and it is mutually exclusive with a per-interface authentication key-chain. RFC 4552 §7 permits manual keying only, because IKE cannot key the multicast group. The inbound SA and the outbound SA share one key.
+              - **algorithm** `enumeration`: HMAC-SHA integrity algorithm.
+                The value sets the length the key leaf takes: 40 hex characters for sha1, 64 for sha256, 96 for sha384, and 128 for sha512. Both routers MUST configure the same algorithm. RFC 4552 section 3 requires the receiver to discard a packet that fails the check, with no message.
+                - `sha1`: HMAC-SHA-1 with a 40 hex character key.
+                - `sha256`: HMAC-SHA-256 with a 64 hex character key.
+                - `sha384`: HMAC-SHA-384 with a 96 hex character key.
+                - `sha512`: HMAC-SHA-512 with a 128 hex character key.
+              - **encryption-algorithm** `enumeration`: ESP confidentiality algorithm.
+                RFC 4552 §4 offers confidentiality with ESP only, never with AH. Leave this leaf absent, or set it to null, for an ESP that authenticates the packet and does not encrypt it.
+                - `aes128`: Encrypt with AES and a 128-bit key.
+                - `aes256`: Encrypt with AES and a 256-bit key.
+                - `null`: Authenticate the packet and do not encrypt it.
+              - **encryption-key** `string`: ESP encryption key, written in hex characters.
+                The length MUST match the encryption-algorithm leaf. aes128 takes 32 hex characters, and aes256 takes 64.
+              - **key** `string`: Integrity key, written in hex characters.
+                The length MUST match the algorithm. sha1 takes 40 hex characters, sha256 takes 64, sha384 takes 96, and sha512 takes 128.
+              - **protocol** `enumeration`: IPsec protocol that protects the OSPFv3 packets.
+                esp is RFC 4303, and an implementation MUST support authentication with it. ah is RFC 4302, and an implementation MAY support it.
+                - `ah`: Authentication Header (RFC 4302): integrity with no encryption.
+                - `esp`: Encapsulating Security Payload (RFC 4303): integrity, with optional encryption.
+              - **replay-window** `uint8`: Anti-replay window, counted in packets.
+                The window applies to ah and to esp alike. RFC 4302 §3.4.3 and RFC 4303 §3.4.3 let the receiver enable or disable anti-replay for each SA, and this leaf is that switch. The value 0 disables it. 0 is the default because every OSPFv3 SA is manually keyed (RFC 4552 §7), and RFC 4302 §5 says that a compliant implementation SHOULD NOT provide anti-replay with a manually keyed SA. A non-zero window is 32 or more, which is the minimum RFC 4302 §3.4.3 requires. That section prefers 64.
+              - **spi** `uint32`: Security Parameters Index (RFC 4303 §2.1 reserves 0..255).
+                RFC 4552 section 7 gives the inbound SA and the outbound SA the same SPI, because a manually keyed group negotiates nothing. Two interfaces with the same spi and protocol share one Security Association (RFC 4552 section 8), so Ze refuses them when the rest of their ipsec blocks differs, or when their replay-window is not 0. An interface with its own SPI has its own Security Association.
+            - **ldp-sync** `container`: LDP-IGP synchronization of this interface.
+              RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds a point-to-point link at maximum cost, and withholds the transit link of a broadcast link that is not a cut edge, until LDP is synchronized. Transit traffic is then not black-holed before the label bindings exist.
+              - **enabled** `boolean`: Enable LDP-IGP synchronization on this interface.
+                RFC 5443 section 1 states that a blackhole exists when one link on the shortest path carries no LDP session. A false value leaves the cost of the link unchanged while LDP converges. Traffic can then be lost on a link whose label bindings do not exist yet.
+              - **holddown** `uint16`: Seconds Ze waits before it declares the link synchronized.
+                The wait starts when the LDP session is established. RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines no universal default. The value 0 restores the cost as soon as the session is up, which is permitted and not advised.
+            - **nbma-neighbor <router-id>** `list`: A statically configured NBMA neighbor.
+              RFC 2328 Appendix C.6 defines the neighbor list. The list is required for network-type nbma and for the non-broadcast point-to-multipoint variant. Ze keys an IPv6 neighbor by Router ID.
+              - **link-local** `string`: IPv6 link-local address of the neighbor.
+                The address is the unicast Hello destination. Ze learns it from the first Hello of the neighbor when this leaf is absent.
+              - **priority** `uint8`: Eligibility of this neighbor in the DR election and the BDR election.
+                The value 0 makes the neighbor ineligible, so Ze polls it and never elects it.
+            - **network-type** `enumeration`: Network type of this interface.
+              broadcast and point-to-point are the two common types. nbma elects a DR and a BDR over a configured neighbor list, with unicast Hellos and poll Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-point links, with one /128 host route for each neighbor and no DR.
+              - `broadcast`: Multi-access link that elects a DR and a BDR with multicast Hellos.
+              - `nbma`: Non-broadcast multi-access link that elects a DR over a configured neighbor list.
+              - `point-to-multipoint`: Set of point-to-point links with no DR election.
+              - `point-to-point`: Link with one neighbor and no DR election.
+            - **passive** `boolean`: Advertise the interface but form no adjacency.
+              Ze gives a passive interface no sender, so it sends no Hello and forms no adjacency. The interface stays enrolled in its area, so this router keeps advertising the link.
+            - **poll-interval** `link-interval`: NBMA poll interval.
+              Ze sends a Hello at this slower rate to a configured neighbor that stays silent (RFC 2328 Appendix C.5).
+            - **priority** `uint8`: Priority of this interface in the DR election and the BDR election.
+              The value 0 makes the interface ineligible.
+        - **segment-routing** `container`: Segment Routing over the MPLS dataplane.
+          RFC 8665 defines Segment Routing for OSPFv2, and RFC 8666 for OSPFv3. Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and one Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the shared mpls-fib. Segment Routing is off by default.
+          - **enabled** `boolean`: Enable Segment Routing for this address family.
+            When this leaf is true, the RI LSA advertises SR-Algorithm 0, the configured SRGB and the configured SRLB.
+          - **prefix-sid <prefix>** `list`: Prefix-SIDs Ze advertises for the local prefixes.
+            The local prefix is usually the loopback. Each Prefix-SID carries a SID index into the SRGB of this node (RFC 8665 section 5).
+            - **explicit-null** `boolean`: Set the E-Flag on the Prefix-SID.
+              The upstream neighbor then uses the Explicit NULL label, which is 0 for IPv4 and 2 for IPv6. This leaf needs no-php.
+            - **index** `uint32`: SID index into the SRGB.
+              The MPLS label is the SRGB base plus this index. The index MUST be less than the total size of the SRGB.
+            - **no-php** `boolean`: Set the NP-Flag on the Prefix-SID.
+              The penultimate hop then keeps the label rather than popping it, so no penultimate-hop-popping happens.
+            - **node-sid** `boolean`: Mark this as a node Prefix-SID (sets the N-Flag on the Extended Prefix TLV).
+              RFC 7684 section 2.1 sets the N-Flag when the prefix identifies the advertising router, which is usually a loopback host address. A receiver MUST ignore the flag when the prefix length is not a host prefix.
+          - **srgb** `container`: Segment Routing Global Block of this node.
+            The SRGB is the contiguous global MPLS label range this node owns, which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the SRLB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srlb** `container`: Segment Routing Local Block of this node.
+            The SRLB is the local MPLS label range that Ze allocates an Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srms-preference** `uint8`: SR Mapping-Server preference of this node.
+            Ze advertises the value in the SRMS-Preference TLV (RFC 8665 section 3.4). An unset leaf advertises no TLV.
+      - **ipv6** `container`: The default IPv6-unicast OSPFv3 address family.
+        RFC 5340 defines OSPFv3. The bare ipv6 spelling names the IPv6-unicast address family. The presence of this container starts the IPv6 instance.
+        - **areas** `container`: OSPFv3 areas for this address family.
+          RFC 5838 section 1 maps each address family to a separate Instance ID and a separate OSPFv3 instance. Ze starts one engine instance for each configured family. An area declared here belongs to that instance alone.
+          - **area <area-id>** `list`: Per-area OSPFv3 configuration.
+            The list is keyed by area-id. All routers in an area MUST agree on the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an adjacency from forming between two routers.
+            - **area-type** `enumeration`: Area type.
+              A stub area and an NSSA both exclude AS-external LSAs. The backbone must be a normal area. A virtual link must cross a normal area outside the backbone.
+              - `normal`: Flood AS-external-LSAs into this area.
+              - `nssa`: Keep AS-external-LSAs out and import external routes as Type 7 LSAs.
+              - `stub`: Keep AS-external-LSAs out and reach external destinations through the default route.
+            - **virtual-link <remote-router-id>** `list`: Virtual link across this transit area to a backbone area-border router.
+              The virtual link belongs to the backbone. Ze computes its cost from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2). Set retransmit-interval above the round-trip delay across the area.
+              - **dead-interval** `link-interval`: Router-dead interval.
+                Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+              - **hello-interval** `link-interval`: Hello interval.
+                RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+              - **retransmit-interval** `link-interval`: LSA retransmit interval.
+                RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+              - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+                RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+        - **instance-id** `uint8`: OSPFv3 Instance ID of this address family.
+          RFC 5340 §2.5 defines the Instance ID. RFC 5838 §2.1 gives the IPv6-unicast range as 0 to 31.
+        - **interfaces** `container`: OSPFv3-enabled interfaces for this address family.
+          RFC 5838 section 2.4 requires a router that takes part in an address family to discard a Hello whose AF-bit is clear. The base IPv6-unicast family is the one exception. An interface listed here takes part in this family only.
+          - **interface <name>** `list`: Per-interface OSPFv3 configuration.
+            The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
+            - **area** `ospf-id`: Declared area this interface belongs to.
+              Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
+            - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+              RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+              - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+                Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+              - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
+            - **cost** `uint16`: Interface output cost.
+              An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
+            - **dead-interval** `link-interval`: Router-dead interval.
+              Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+            - **enabled** `boolean`: OSPF enabled on this interface.
+              A false value drops the interface from the OSPF instance. Ze then sends no Hello on the link, and this router advertises no link for it.
+            - **hello-interval** `link-interval`: Hello interval.
+              RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+            - **ipsec** `container`: Manual IPsec that protects the OSPFv3 packets of this interface.
+              RFC 4552 defines manual IPsec, with AH or with ESP, for an OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel Security Association and a proto-89 policy. The kernel applies AH or ESP below the socket. It discards an unprotected OSPF packet, and one whose integrity check fails, with no message (RFC 4552 §3 and §4). This authentication path is distinct from the RFC 7166 authentication trailer, and it is mutually exclusive with a per-interface authentication key-chain. RFC 4552 §7 permits manual keying only, because IKE cannot key the multicast group. The inbound SA and the outbound SA share one key.
+              - **algorithm** `enumeration`: HMAC-SHA integrity algorithm.
+                The value sets the length the key leaf takes: 40 hex characters for sha1, 64 for sha256, 96 for sha384, and 128 for sha512. Both routers MUST configure the same algorithm. RFC 4552 section 3 requires the receiver to discard a packet that fails the check, with no message.
+                - `sha1`: HMAC-SHA-1 with a 40 hex character key.
+                - `sha256`: HMAC-SHA-256 with a 64 hex character key.
+                - `sha384`: HMAC-SHA-384 with a 96 hex character key.
+                - `sha512`: HMAC-SHA-512 with a 128 hex character key.
+              - **encryption-algorithm** `enumeration`: ESP confidentiality algorithm.
+                RFC 4552 §4 offers confidentiality with ESP only, never with AH. Leave this leaf absent, or set it to null, for an ESP that authenticates the packet and does not encrypt it.
+                - `aes128`: Encrypt with AES and a 128-bit key.
+                - `aes256`: Encrypt with AES and a 256-bit key.
+                - `null`: Authenticate the packet and do not encrypt it.
+              - **encryption-key** `string`: ESP encryption key, written in hex characters.
+                The length MUST match the encryption-algorithm leaf. aes128 takes 32 hex characters, and aes256 takes 64.
+              - **key** `string`: Integrity key, written in hex characters.
+                The length MUST match the algorithm. sha1 takes 40 hex characters, sha256 takes 64, sha384 takes 96, and sha512 takes 128.
+              - **protocol** `enumeration`: IPsec protocol that protects the OSPFv3 packets.
+                esp is RFC 4303, and an implementation MUST support authentication with it. ah is RFC 4302, and an implementation MAY support it.
+                - `ah`: Authentication Header (RFC 4302): integrity with no encryption.
+                - `esp`: Encapsulating Security Payload (RFC 4303): integrity, with optional encryption.
+              - **replay-window** `uint8`: Anti-replay window, counted in packets.
+                The window applies to ah and to esp alike. RFC 4302 §3.4.3 and RFC 4303 §3.4.3 let the receiver enable or disable anti-replay for each SA, and this leaf is that switch. The value 0 disables it. 0 is the default because every OSPFv3 SA is manually keyed (RFC 4552 §7), and RFC 4302 §5 says that a compliant implementation SHOULD NOT provide anti-replay with a manually keyed SA. A non-zero window is 32 or more, which is the minimum RFC 4302 §3.4.3 requires. That section prefers 64.
+              - **spi** `uint32`: Security Parameters Index (RFC 4303 §2.1 reserves 0..255).
+                RFC 4552 section 7 gives the inbound SA and the outbound SA the same SPI, because a manually keyed group negotiates nothing. Two interfaces with the same spi and protocol share one Security Association (RFC 4552 section 8), so Ze refuses them when the rest of their ipsec blocks differs, or when their replay-window is not 0. An interface with its own SPI has its own Security Association.
+            - **ldp-sync** `container`: LDP-IGP synchronization of this interface.
+              RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds a point-to-point link at maximum cost, and withholds the transit link of a broadcast link that is not a cut edge, until LDP is synchronized. Transit traffic is then not black-holed before the label bindings exist.
+              - **enabled** `boolean`: Enable LDP-IGP synchronization on this interface.
+                RFC 5443 section 1 states that a blackhole exists when one link on the shortest path carries no LDP session. A false value leaves the cost of the link unchanged while LDP converges. Traffic can then be lost on a link whose label bindings do not exist yet.
+              - **holddown** `uint16`: Seconds Ze waits before it declares the link synchronized.
+                The wait starts when the LDP session is established. RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines no universal default. The value 0 restores the cost as soon as the session is up, which is permitted and not advised.
+            - **nbma-neighbor <router-id>** `list`: A statically configured NBMA neighbor.
+              RFC 2328 Appendix C.6 defines the neighbor list. The list is required for network-type nbma and for the non-broadcast point-to-multipoint variant. Ze keys an IPv6 neighbor by Router ID.
+              - **link-local** `string`: IPv6 link-local address of the neighbor.
+                The address is the unicast Hello destination. Ze learns it from the first Hello of the neighbor when this leaf is absent.
+              - **priority** `uint8`: Eligibility of this neighbor in the DR election and the BDR election.
+                The value 0 makes the neighbor ineligible, so Ze polls it and never elects it.
+            - **network-type** `enumeration`: Network type of this interface.
+              broadcast and point-to-point are the two common types. nbma elects a DR and a BDR over a configured neighbor list, with unicast Hellos and poll Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-point links, with one /128 host route for each neighbor and no DR.
+              - `broadcast`: Multi-access link that elects a DR and a BDR with multicast Hellos.
+              - `nbma`: Non-broadcast multi-access link that elects a DR over a configured neighbor list.
+              - `point-to-multipoint`: Set of point-to-point links with no DR election.
+              - `point-to-point`: Link with one neighbor and no DR election.
+            - **passive** `boolean`: Advertise the interface but form no adjacency.
+              Ze gives a passive interface no sender, so it sends no Hello and forms no adjacency. The interface stays enrolled in its area, so this router keeps advertising the link.
+            - **poll-interval** `link-interval`: NBMA poll interval.
+              Ze sends a Hello at this slower rate to a configured neighbor that stays silent (RFC 2328 Appendix C.5).
+            - **priority** `uint8`: Priority of this interface in the DR election and the BDR election.
+              The value 0 makes the interface ineligible.
+        - **segment-routing** `container`: Segment Routing over the MPLS dataplane.
+          RFC 8665 defines Segment Routing for OSPFv2, and RFC 8666 for OSPFv3. Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and one Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the shared mpls-fib. Segment Routing is off by default.
+          - **enabled** `boolean`: Enable Segment Routing for this address family.
+            When this leaf is true, the RI LSA advertises SR-Algorithm 0, the configured SRGB and the configured SRLB.
+          - **prefix-sid <prefix>** `list`: Prefix-SIDs Ze advertises for the local prefixes.
+            The local prefix is usually the loopback. Each Prefix-SID carries a SID index into the SRGB of this node (RFC 8665 section 5).
+            - **explicit-null** `boolean`: Set the E-Flag on the Prefix-SID.
+              The upstream neighbor then uses the Explicit NULL label, which is 0 for IPv4 and 2 for IPv6. This leaf needs no-php.
+            - **index** `uint32`: SID index into the SRGB.
+              The MPLS label is the SRGB base plus this index. The index MUST be less than the total size of the SRGB.
+            - **no-php** `boolean`: Set the NP-Flag on the Prefix-SID.
+              The penultimate hop then keeps the label rather than popping it, so no penultimate-hop-popping happens.
+            - **node-sid** `boolean`: Mark this as a node Prefix-SID (sets the N-Flag on the Extended Prefix TLV).
+              RFC 7684 section 2.1 sets the N-Flag when the prefix identifies the advertising router, which is usually a loopback host address. A receiver MUST ignore the flag when the prefix length is not a host prefix.
+          - **srgb** `container`: Segment Routing Global Block of this node.
+            The SRGB is the contiguous global MPLS label range this node owns, which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the SRLB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srlb** `container`: Segment Routing Local Block of this node.
+            The SRLB is the local MPLS label range that Ze allocates an Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srms-preference** `uint8`: SR Mapping-Server preference of this node.
+            Ze advertises the value in the SRMS-Preference TLV (RFC 8665 section 3.4). An unset leaf advertises no TLV.
+      - **ipv6-multicast** `container`: The IPv6-multicast OSPFv3 address family.
+        RFC 5838 §2.1 gives the Instance ID range as 32 to 63. Ze computes reachability in the unicast shape. Ze does not implement the MOSPF tree computation.
+        - **areas** `container`: OSPFv3 areas for this address family.
+          RFC 5838 section 1 maps each address family to a separate Instance ID and a separate OSPFv3 instance. Ze starts one engine instance for each configured family. An area declared here belongs to that instance alone.
+          - **area <area-id>** `list`: Per-area OSPFv3 configuration.
+            The list is keyed by area-id. All routers in an area MUST agree on the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an adjacency from forming between two routers.
+            - **area-type** `enumeration`: Area type.
+              A stub area and an NSSA both exclude AS-external LSAs. The backbone must be a normal area. A virtual link must cross a normal area outside the backbone.
+              - `normal`: Flood AS-external-LSAs into this area.
+              - `nssa`: Keep AS-external-LSAs out and import external routes as Type 7 LSAs.
+              - `stub`: Keep AS-external-LSAs out and reach external destinations through the default route.
+            - **virtual-link <remote-router-id>** `list`: Virtual link across this transit area to a backbone area-border router.
+              The virtual link belongs to the backbone. Ze computes its cost from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2). Set retransmit-interval above the round-trip delay across the area.
+              - **dead-interval** `link-interval`: Router-dead interval.
+                Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+              - **hello-interval** `link-interval`: Hello interval.
+                RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+              - **retransmit-interval** `link-interval`: LSA retransmit interval.
+                RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+              - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+                RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+        - **instance-id** `uint8`: OSPFv3 Instance ID of this address family.
+          RFC 5838 §2.1 gives the IPv6-multicast range as 32 to 63.
+        - **interfaces** `container`: OSPFv3-enabled interfaces for this address family.
+          RFC 5838 section 2.4 requires a router that takes part in an address family to discard a Hello whose AF-bit is clear. The base IPv6-unicast family is the one exception. An interface listed here takes part in this family only.
+          - **interface <name>** `list`: Per-interface OSPFv3 configuration.
+            The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
+            - **area** `ospf-id`: Declared area this interface belongs to.
+              Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
+            - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+              RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+              - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+                Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+              - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
+            - **cost** `uint16`: Interface output cost.
+              An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
+            - **dead-interval** `link-interval`: Router-dead interval.
+              Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+            - **enabled** `boolean`: OSPF enabled on this interface.
+              A false value drops the interface from the OSPF instance. Ze then sends no Hello on the link, and this router advertises no link for it.
+            - **hello-interval** `link-interval`: Hello interval.
+              RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+            - **ipsec** `container`: Manual IPsec that protects the OSPFv3 packets of this interface.
+              RFC 4552 defines manual IPsec, with AH or with ESP, for an OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel Security Association and a proto-89 policy. The kernel applies AH or ESP below the socket. It discards an unprotected OSPF packet, and one whose integrity check fails, with no message (RFC 4552 §3 and §4). This authentication path is distinct from the RFC 7166 authentication trailer, and it is mutually exclusive with a per-interface authentication key-chain. RFC 4552 §7 permits manual keying only, because IKE cannot key the multicast group. The inbound SA and the outbound SA share one key.
+              - **algorithm** `enumeration`: HMAC-SHA integrity algorithm.
+                The value sets the length the key leaf takes: 40 hex characters for sha1, 64 for sha256, 96 for sha384, and 128 for sha512. Both routers MUST configure the same algorithm. RFC 4552 section 3 requires the receiver to discard a packet that fails the check, with no message.
+                - `sha1`: HMAC-SHA-1 with a 40 hex character key.
+                - `sha256`: HMAC-SHA-256 with a 64 hex character key.
+                - `sha384`: HMAC-SHA-384 with a 96 hex character key.
+                - `sha512`: HMAC-SHA-512 with a 128 hex character key.
+              - **encryption-algorithm** `enumeration`: ESP confidentiality algorithm.
+                RFC 4552 §4 offers confidentiality with ESP only, never with AH. Leave this leaf absent, or set it to null, for an ESP that authenticates the packet and does not encrypt it.
+                - `aes128`: Encrypt with AES and a 128-bit key.
+                - `aes256`: Encrypt with AES and a 256-bit key.
+                - `null`: Authenticate the packet and do not encrypt it.
+              - **encryption-key** `string`: ESP encryption key, written in hex characters.
+                The length MUST match the encryption-algorithm leaf. aes128 takes 32 hex characters, and aes256 takes 64.
+              - **key** `string`: Integrity key, written in hex characters.
+                The length MUST match the algorithm. sha1 takes 40 hex characters, sha256 takes 64, sha384 takes 96, and sha512 takes 128.
+              - **protocol** `enumeration`: IPsec protocol that protects the OSPFv3 packets.
+                esp is RFC 4303, and an implementation MUST support authentication with it. ah is RFC 4302, and an implementation MAY support it.
+                - `ah`: Authentication Header (RFC 4302): integrity with no encryption.
+                - `esp`: Encapsulating Security Payload (RFC 4303): integrity, with optional encryption.
+              - **replay-window** `uint8`: Anti-replay window, counted in packets.
+                The window applies to ah and to esp alike. RFC 4302 §3.4.3 and RFC 4303 §3.4.3 let the receiver enable or disable anti-replay for each SA, and this leaf is that switch. The value 0 disables it. 0 is the default because every OSPFv3 SA is manually keyed (RFC 4552 §7), and RFC 4302 §5 says that a compliant implementation SHOULD NOT provide anti-replay with a manually keyed SA. A non-zero window is 32 or more, which is the minimum RFC 4302 §3.4.3 requires. That section prefers 64.
+              - **spi** `uint32`: Security Parameters Index (RFC 4303 §2.1 reserves 0..255).
+                RFC 4552 section 7 gives the inbound SA and the outbound SA the same SPI, because a manually keyed group negotiates nothing. Two interfaces with the same spi and protocol share one Security Association (RFC 4552 section 8), so Ze refuses them when the rest of their ipsec blocks differs, or when their replay-window is not 0. An interface with its own SPI has its own Security Association.
+            - **ldp-sync** `container`: LDP-IGP synchronization of this interface.
+              RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds a point-to-point link at maximum cost, and withholds the transit link of a broadcast link that is not a cut edge, until LDP is synchronized. Transit traffic is then not black-holed before the label bindings exist.
+              - **enabled** `boolean`: Enable LDP-IGP synchronization on this interface.
+                RFC 5443 section 1 states that a blackhole exists when one link on the shortest path carries no LDP session. A false value leaves the cost of the link unchanged while LDP converges. Traffic can then be lost on a link whose label bindings do not exist yet.
+              - **holddown** `uint16`: Seconds Ze waits before it declares the link synchronized.
+                The wait starts when the LDP session is established. RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines no universal default. The value 0 restores the cost as soon as the session is up, which is permitted and not advised.
+            - **nbma-neighbor <router-id>** `list`: A statically configured NBMA neighbor.
+              RFC 2328 Appendix C.6 defines the neighbor list. The list is required for network-type nbma and for the non-broadcast point-to-multipoint variant. Ze keys an IPv6 neighbor by Router ID.
+              - **link-local** `string`: IPv6 link-local address of the neighbor.
+                The address is the unicast Hello destination. Ze learns it from the first Hello of the neighbor when this leaf is absent.
+              - **priority** `uint8`: Eligibility of this neighbor in the DR election and the BDR election.
+                The value 0 makes the neighbor ineligible, so Ze polls it and never elects it.
+            - **network-type** `enumeration`: Network type of this interface.
+              broadcast and point-to-point are the two common types. nbma elects a DR and a BDR over a configured neighbor list, with unicast Hellos and poll Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-point links, with one /128 host route for each neighbor and no DR.
+              - `broadcast`: Multi-access link that elects a DR and a BDR with multicast Hellos.
+              - `nbma`: Non-broadcast multi-access link that elects a DR over a configured neighbor list.
+              - `point-to-multipoint`: Set of point-to-point links with no DR election.
+              - `point-to-point`: Link with one neighbor and no DR election.
+            - **passive** `boolean`: Advertise the interface but form no adjacency.
+              Ze gives a passive interface no sender, so it sends no Hello and forms no adjacency. The interface stays enrolled in its area, so this router keeps advertising the link.
+            - **poll-interval** `link-interval`: NBMA poll interval.
+              Ze sends a Hello at this slower rate to a configured neighbor that stays silent (RFC 2328 Appendix C.5).
+            - **priority** `uint8`: Priority of this interface in the DR election and the BDR election.
+              The value 0 makes the interface ineligible.
+        - **segment-routing** `container`: Segment Routing over the MPLS dataplane.
+          RFC 8665 defines Segment Routing for OSPFv2, and RFC 8666 for OSPFv3. Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and one Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the shared mpls-fib. Segment Routing is off by default.
+          - **enabled** `boolean`: Enable Segment Routing for this address family.
+            When this leaf is true, the RI LSA advertises SR-Algorithm 0, the configured SRGB and the configured SRLB.
+          - **prefix-sid <prefix>** `list`: Prefix-SIDs Ze advertises for the local prefixes.
+            The local prefix is usually the loopback. Each Prefix-SID carries a SID index into the SRGB of this node (RFC 8665 section 5).
+            - **explicit-null** `boolean`: Set the E-Flag on the Prefix-SID.
+              The upstream neighbor then uses the Explicit NULL label, which is 0 for IPv4 and 2 for IPv6. This leaf needs no-php.
+            - **index** `uint32`: SID index into the SRGB.
+              The MPLS label is the SRGB base plus this index. The index MUST be less than the total size of the SRGB.
+            - **no-php** `boolean`: Set the NP-Flag on the Prefix-SID.
+              The penultimate hop then keeps the label rather than popping it, so no penultimate-hop-popping happens.
+            - **node-sid** `boolean`: Mark this as a node Prefix-SID (sets the N-Flag on the Extended Prefix TLV).
+              RFC 7684 section 2.1 sets the N-Flag when the prefix identifies the advertising router, which is usually a loopback host address. A receiver MUST ignore the flag when the prefix length is not a host prefix.
+          - **srgb** `container`: Segment Routing Global Block of this node.
+            The SRGB is the contiguous global MPLS label range this node owns, which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the SRLB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srlb** `container`: Segment Routing Local Block of this node.
+            The SRLB is the local MPLS label range that Ze allocates an Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srms-preference** `uint8`: SR Mapping-Server preference of this node.
+            Ze advertises the value in the SRMS-Preference TLV (RFC 8665 section 3.4). An unset leaf advertises no TLV.
+      - **ipv6-unicast** `container`: IPv6-unicast OSPFv3 address family (RFC 5838 §2.1: Instance ID 0-31).
+        The ipv6 container is the bare spelling of this same family. Ze maps both names to the IPv6-unicast family, so configure one of the two.
+        - **areas** `container`: OSPFv3 areas for this address family.
+          RFC 5838 section 1 maps each address family to a separate Instance ID and a separate OSPFv3 instance. Ze starts one engine instance for each configured family. An area declared here belongs to that instance alone.
+          - **area <area-id>** `list`: Per-area OSPFv3 configuration.
+            The list is keyed by area-id. All routers in an area MUST agree on the configuration of that area. RFC 2328 Appendix C.2 states that a disagreement stops an adjacency from forming between two routers.
+            - **area-type** `enumeration`: Area type.
+              A stub area and an NSSA both exclude AS-external LSAs. The backbone must be a normal area. A virtual link must cross a normal area outside the backbone.
+              - `normal`: Flood AS-external-LSAs into this area.
+              - `nssa`: Keep AS-external-LSAs out and import external routes as Type 7 LSAs.
+              - `stub`: Keep AS-external-LSAs out and reach external destinations through the default route.
+            - **virtual-link <remote-router-id>** `list`: Virtual link across this transit area to a backbone area-border router.
+              The virtual link belongs to the backbone. Ze computes its cost from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2). Set retransmit-interval above the round-trip delay across the area.
+              - **dead-interval** `link-interval`: Router-dead interval.
+                Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+              - **hello-interval** `link-interval`: Hello interval.
+                RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+              - **retransmit-interval** `link-interval`: LSA retransmit interval.
+                RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+              - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+                RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+        - **instance-id** `uint8`: OSPFv3 Instance ID of this address family.
+          RFC 5340 §2.5 defines the Instance ID. RFC 5838 §2.1 gives the IPv6-unicast range as 0 to 31.
+        - **interfaces** `container`: OSPFv3-enabled interfaces for this address family.
+          RFC 5838 section 2.4 requires a router that takes part in an address family to discard a Hello whose AF-bit is clear. The base IPv6-unicast family is the one exception. An interface listed here takes part in this family only.
+          - **interface <name>** `list`: Per-interface OSPFv3 configuration.
+            The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
+            - **area** `ospf-id`: Declared area this interface belongs to.
+              Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
+            - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+              RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+              - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+                Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+              - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
+            - **cost** `uint16`: Interface output cost.
+              An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
+            - **dead-interval** `link-interval`: Router-dead interval.
+              Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+            - **enabled** `boolean`: OSPF enabled on this interface.
+              A false value drops the interface from the OSPF instance. Ze then sends no Hello on the link, and this router advertises no link for it.
+            - **hello-interval** `link-interval`: Hello interval.
+              RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+            - **ipsec** `container`: Manual IPsec that protects the OSPFv3 packets of this interface.
+              RFC 4552 defines manual IPsec, with AH or with ESP, for an OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel Security Association and a proto-89 policy. The kernel applies AH or ESP below the socket. It discards an unprotected OSPF packet, and one whose integrity check fails, with no message (RFC 4552 §3 and §4). This authentication path is distinct from the RFC 7166 authentication trailer, and it is mutually exclusive with a per-interface authentication key-chain. RFC 4552 §7 permits manual keying only, because IKE cannot key the multicast group. The inbound SA and the outbound SA share one key.
+              - **algorithm** `enumeration`: HMAC-SHA integrity algorithm.
+                The value sets the length the key leaf takes: 40 hex characters for sha1, 64 for sha256, 96 for sha384, and 128 for sha512. Both routers MUST configure the same algorithm. RFC 4552 section 3 requires the receiver to discard a packet that fails the check, with no message.
+                - `sha1`: HMAC-SHA-1 with a 40 hex character key.
+                - `sha256`: HMAC-SHA-256 with a 64 hex character key.
+                - `sha384`: HMAC-SHA-384 with a 96 hex character key.
+                - `sha512`: HMAC-SHA-512 with a 128 hex character key.
+              - **encryption-algorithm** `enumeration`: ESP confidentiality algorithm.
+                RFC 4552 §4 offers confidentiality with ESP only, never with AH. Leave this leaf absent, or set it to null, for an ESP that authenticates the packet and does not encrypt it.
+                - `aes128`: Encrypt with AES and a 128-bit key.
+                - `aes256`: Encrypt with AES and a 256-bit key.
+                - `null`: Authenticate the packet and do not encrypt it.
+              - **encryption-key** `string`: ESP encryption key, written in hex characters.
+                The length MUST match the encryption-algorithm leaf. aes128 takes 32 hex characters, and aes256 takes 64.
+              - **key** `string`: Integrity key, written in hex characters.
+                The length MUST match the algorithm. sha1 takes 40 hex characters, sha256 takes 64, sha384 takes 96, and sha512 takes 128.
+              - **protocol** `enumeration`: IPsec protocol that protects the OSPFv3 packets.
+                esp is RFC 4303, and an implementation MUST support authentication with it. ah is RFC 4302, and an implementation MAY support it.
+                - `ah`: Authentication Header (RFC 4302): integrity with no encryption.
+                - `esp`: Encapsulating Security Payload (RFC 4303): integrity, with optional encryption.
+              - **replay-window** `uint8`: Anti-replay window, counted in packets.
+                The window applies to ah and to esp alike. RFC 4302 §3.4.3 and RFC 4303 §3.4.3 let the receiver enable or disable anti-replay for each SA, and this leaf is that switch. The value 0 disables it. 0 is the default because every OSPFv3 SA is manually keyed (RFC 4552 §7), and RFC 4302 §5 says that a compliant implementation SHOULD NOT provide anti-replay with a manually keyed SA. A non-zero window is 32 or more, which is the minimum RFC 4302 §3.4.3 requires. That section prefers 64.
+              - **spi** `uint32`: Security Parameters Index (RFC 4303 §2.1 reserves 0..255).
+                RFC 4552 section 7 gives the inbound SA and the outbound SA the same SPI, because a manually keyed group negotiates nothing. Two interfaces with the same spi and protocol share one Security Association (RFC 4552 section 8), so Ze refuses them when the rest of their ipsec blocks differs, or when their replay-window is not 0. An interface with its own SPI has its own Security Association.
+            - **ldp-sync** `container`: LDP-IGP synchronization of this interface.
+              RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds a point-to-point link at maximum cost, and withholds the transit link of a broadcast link that is not a cut edge, until LDP is synchronized. Transit traffic is then not black-holed before the label bindings exist.
+              - **enabled** `boolean`: Enable LDP-IGP synchronization on this interface.
+                RFC 5443 section 1 states that a blackhole exists when one link on the shortest path carries no LDP session. A false value leaves the cost of the link unchanged while LDP converges. Traffic can then be lost on a link whose label bindings do not exist yet.
+              - **holddown** `uint16`: Seconds Ze waits before it declares the link synchronized.
+                The wait starts when the LDP session is established. RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines no universal default. The value 0 restores the cost as soon as the session is up, which is permitted and not advised.
+            - **nbma-neighbor <router-id>** `list`: A statically configured NBMA neighbor.
+              RFC 2328 Appendix C.6 defines the neighbor list. The list is required for network-type nbma and for the non-broadcast point-to-multipoint variant. Ze keys an IPv6 neighbor by Router ID.
+              - **link-local** `string`: IPv6 link-local address of the neighbor.
+                The address is the unicast Hello destination. Ze learns it from the first Hello of the neighbor when this leaf is absent.
+              - **priority** `uint8`: Eligibility of this neighbor in the DR election and the BDR election.
+                The value 0 makes the neighbor ineligible, so Ze polls it and never elects it.
+            - **network-type** `enumeration`: Network type of this interface.
+              broadcast and point-to-point are the two common types. nbma elects a DR and a BDR over a configured neighbor list, with unicast Hellos and poll Hellos (RFC 5340). point-to-multipoint treats the link as a set of point-to-point links, with one /128 host route for each neighbor and no DR.
+              - `broadcast`: Multi-access link that elects a DR and a BDR with multicast Hellos.
+              - `nbma`: Non-broadcast multi-access link that elects a DR over a configured neighbor list.
+              - `point-to-multipoint`: Set of point-to-point links with no DR election.
+              - `point-to-point`: Link with one neighbor and no DR election.
+            - **passive** `boolean`: Advertise the interface but form no adjacency.
+              Ze gives a passive interface no sender, so it sends no Hello and forms no adjacency. The interface stays enrolled in its area, so this router keeps advertising the link.
+            - **poll-interval** `link-interval`: NBMA poll interval.
+              Ze sends a Hello at this slower rate to a configured neighbor that stays silent (RFC 2328 Appendix C.5).
+            - **priority** `uint8`: Priority of this interface in the DR election and the BDR election.
+              The value 0 makes the interface ineligible.
+        - **segment-routing** `container`: Segment Routing over the MPLS dataplane.
+          RFC 8665 defines Segment Routing for OSPFv2, and RFC 8666 for OSPFv3. Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and one Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the shared mpls-fib. Segment Routing is off by default.
+          - **enabled** `boolean`: Enable Segment Routing for this address family.
+            When this leaf is true, the RI LSA advertises SR-Algorithm 0, the configured SRGB and the configured SRLB.
+          - **prefix-sid <prefix>** `list`: Prefix-SIDs Ze advertises for the local prefixes.
+            The local prefix is usually the loopback. Each Prefix-SID carries a SID index into the SRGB of this node (RFC 8665 section 5).
+            - **explicit-null** `boolean`: Set the E-Flag on the Prefix-SID.
+              The upstream neighbor then uses the Explicit NULL label, which is 0 for IPv4 and 2 for IPv6. This leaf needs no-php.
+            - **index** `uint32`: SID index into the SRGB.
+              The MPLS label is the SRGB base plus this index. The index MUST be less than the total size of the SRGB.
+            - **no-php** `boolean`: Set the NP-Flag on the Prefix-SID.
+              The penultimate hop then keeps the label rather than popping it, so no penultimate-hop-popping happens.
+            - **node-sid** `boolean`: Mark this as a node Prefix-SID (sets the N-Flag on the Extended Prefix TLV).
+              RFC 7684 section 2.1 sets the N-Flag when the prefix identifies the advertising router, which is usually a loopback host address. A receiver MUST ignore the flag when the prefix length is not a host prefix.
+          - **srgb** `container`: Segment Routing Global Block of this node.
+            The SRGB is the contiguous global MPLS label range this node owns, which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the SRLB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srlb** `container`: Segment Routing Local Block of this node.
+            The SRLB is the local MPLS label range that Ze allocates an Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP label space, or the RSVP-TE label space.
+            - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+              Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+            - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+              The value must be at least lower-bound.
+          - **srms-preference** `uint8`: SR Mapping-Server preference of this node.
+            Ze advertises the value in the SRMS-Preference TLV (RFC 8665 section 3.4). An unset leaf advertises no TLV.
+    - **areas** `container`: OSPF areas.
+      RFC 2328 section 3 states that each area runs a separate copy of the link-state algorithm, so each area holds its own link-state database. A router connected to two or more areas is an area border router.
+      - **area <area-id>** `list`: Per-area configuration.
+        The list is keyed by area-id. Ze holds one link-state database for each area this router joins. An interface joins the area that its area leaf names.
+        - **area-type** `enumeration`: Area type.
+          A stub area and an NSSA both exclude AS-external LSAs. The backbone must be a normal area. A virtual link must cross a normal area outside the backbone.
+          - `normal`: Flood AS-external-LSAs into this area.
+          - `nssa`: Keep AS-external-LSAs out and import external routes as Type 7 LSAs.
+          - `stub`: Keep AS-external-LSAs out and reach external destinations through the default route.
+        - **authentication** `container`: Area-level authentication defaults.
+          An interface in inherit mode takes the key chain of its area. The chain must exist in key-chains. Commit refuses an unknown name and lists the available chains.
+          - **key-chain** `leafref`: Key chain for packet authentication.
+            Name a key chain in this protocol instance. The chain selects the keys used to sign and verify packets.
+        - **default-cost** `uint32`: Default summary metric for stub/NSSA areas.
+          RFC 2328 Appendix C.2 names the value StubDefaultCost. It is the cost of the default summary-LSA this router advertises into the area. The value applies only when this router is an area border router of a stub area or an NSSA.
+        - **no-summary** `boolean`: Suppress the Type 3 summaries of a totally-stubby or totally-NSSA area.
+          Ze keeps the default summary the area requires, and suppresses every other Type 3 summary.
+        - **nssa** `container`: NSSA-specific configuration (applies when area-type is nssa).
+          RFC 3101 section 1.3 lets an NSSA import an external route in a limited fashion, which a stub area cannot do. The area carries such a route as a Type 7 LSA, and the elected translator rewrites it into a Type 5 LSA.
+          - **default-originate** `boolean`: Originate a Type 7 default route into the NSSA.
+            This leaf applies to an internal NSSA router that has a usable forwarding address. An NSSA border router always originates the required default route, so the leaf changes nothing there. It is also inert when the area sets no-summary true: RFC 3101 section 1.3 makes an internal router's Type 7 default and the no-summary option mutually exclusive.
+          - **stability-interval** `uint16`: Hysteresis before a translator that lost the role stops translating.
+            RFC 3101 section 3.5 defines the interval. A newly elected translator keeps translating for this long after it loses the role.
+          - **translate-role** `enumeration`: Role of this router in the Type 7 to Type 5 translation.
+            RFC 3101 section 3.1 election. candidate translates unless another border router of the NSSA, reachable over the NSSA and as an ASBR over the backbone or a regular area, has a higher router-id or sets the Nt-bit. always translates whatever the election decides and sets the Nt-bit. never does no translation, and a never router with the highest router-id leaves the NSSA with no translator.
+            - `always`: Translate Type 7 LSAs whatever the election decides, and set the Nt-bit.
+            - `candidate`: Translate unless another border router has a higher Router ID or is an always translator.
+            - `never`: Do no Type 7 to Type 5 translation; the Router ID still counts in the election.
+        - **ranges** `container`: Inter-area summary ranges.
+          RFC 2328 Appendix C.2 advertises at most one summary-LSA for each address range outside the area. A network that no range covers keeps its own summary-LSA.
+          - **range <prefix>** `list`: One area summary range.
+            The list is keyed by the prefix. Ze advertises one Type 3 summary-LSA for the range, and it suppresses the summary-LSA of every network the range covers.
+            - **advertise** `enumeration`: Advertise the aggregate or suppress specifics.
+              RFC 2328 section 12.4.3 suppresses the Type 3 summary-LSA when the status is DoNotAdvertise, and the component networks then stay hidden from the other areas. The value advertise sends one summary-LSA for the range instead.
+              - `advertise`: Send one summary-LSA for the whole range.
+              - `not-advertise`: Send no summary-LSA and hide the component networks from other areas.
+            - **cost** `uint32`: Override cost for the aggregate Type 3 LSA.
+              RFC 2328 section 12.4.3 gives the range the largest cost of any component network. This leaf replaces that cost with a fixed value.
+        - **virtual-link <remote-router-id>** `list`: Virtual link across this transit area to a backbone area-border router.
+          The virtual link belongs to the backbone. Ze computes its cost from the SPF path across this transit area (RFC 2328 section 15 and RFC 5340 section 4.2). Set retransmit-interval above the round-trip delay across the area.
+          - **dead-interval** `link-interval`: Router-dead interval.
+            Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+          - **hello-interval** `link-interval`: Hello interval.
+            RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+          - **retransmit-interval** `link-interval`: LSA retransmit interval.
+            RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+          - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+            RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+    - **default-information** `container`: Default-route origination as an AS-external LSA.
+      Ze originates one Type 5 AS-external LSA for 0.0.0.0/0 (RFC 2328 section 12.4.4). The origination makes this router an AS boundary router, which sets the E-bit in its Router-LSA.
+      - **always** `boolean`: Originate even without a default in the RIB.
+        Ze then originates the default LSA whatever the Loc-RIB holds. A false value needs a non-OSPF default in the Loc-RIB first.
+      - **metric** `uint32`: Default LSA metric.
+        The value is the metric of the Type 5 default LSA, and the field is 24 bits wide. With metric-type type-2, the router that advertises the smallest metric attracts the traffic of the whole AS.
+      - **metric-type** `ospf-external-metric-type`: External metric type for the default route.
+        RFC 2328 section 2.3 adds the distance to the ASBR for a Type 1 metric. A Type 2 metric is compared alone, and the internal distance only breaks a tie.
+        - `type-1`: Add the internal distance to the ASBR to the external metric.
+        - `type-2`: Compare the external metric alone and break a tie on the internal distance.
+      - **originate** `boolean`: Originate a default Type 5 LSA.
+        Ze originates the LSA only while the Loc-RIB holds a default route that OSPF did not learn. Ze purges the LSA when that route goes away. The always leaf removes the condition.
+    - **drain-on-shutdown** `uint32`: Advertise max-metric and raised injected-prefix costs for N seconds before stop (0 disables).
+      The unit is seconds, and 0 disables the stop drain. Before the daemon stops, OSPF originates its Router-LSA with MaxLinkMetric (0xffff, RFC 6987) across OSPFv2 and OSPFv3, raises OSPFv2 stub links and OSPFv3 Router-referencing Intra-Area-Prefix-LSA prefixes to 0xffff, and raises injected external LSAs (Type 5 and Type 7, including defaults) to 0xfffffe for type 2 and 0x7fffff for type 1, then waits this many seconds (bounded by the daemon drain ceiling) so neighbors move transit and injected traffic away before adjacencies drop. Values above the OSPF drain budget are refused at commit. A value above 0 also raises the stub-router bit in the Router Information LSA of RFC 7770 and is reported as `drain-on-shutdown-seconds` in `show ospf`.
+    - **extended-link** `boolean`: Originate Extended Link Opaque LSAs for the local links.
+      RFC 7684 defines the Extended Link Opaque LSA, which is Opaque Type 8. The LSA associates attributes with the links of this router, one LSA for each point-to-point link and each transit link, which mirrors the Router-LSA link. The leaf needs opaque true. The LSA is a container that a link-attribute application fills with sub-TLVs, for example Segment Routing. It is off by default until such a producer needs it. Ze decodes and shows a received Extended Link LSA whatever this leaf holds.
+    - **extended-prefix** `boolean`: Originate Extended Prefix Opaque LSAs for the local prefixes.
+      RFC 7684 defines the Extended Prefix Opaque LSA, which is Opaque Type 7. The LSA associates attributes with the prefixes this router advertises. The leaf needs opaque true. The LSA is a container that a prefix-attribute application fills with sub-TLVs, for example Segment Routing. It is off by default until such a producer needs it. Ze decodes and shows a received Extended Prefix LSA whatever this leaf holds.
+    - **fast-reroute** `container`: Loop-Free Alternate and TI-LFA IP fast reroute.
+      RFC 5286 defines the Loop-Free Alternate. When this container enables fast reroute, SPF pre-computes a loop-free backup next-hop beside each primary next-hop and programs it into the FIB. Ze then repairs a single local link failure, or a single node failure, before the IGP reconverges. TI-LFA mode adds a Segment-Routing repair-list fallback where no directly connected LFA exists, and it needs segment-routing. The container applies to OSPFv2 and to OSPFv3. OSPFv3 gets base-LFA next-hop selection only, because an SR repair label is IPv4 only.
+      - **enabled** `boolean`: Enable LFA / TI-LFA fast-reroute backup computation and install.
+        RFC 5286 section 3.6 selects at most one alternate next-hop for each primary next-hop. A false leaf computes no alternate, so a link failure waits for the SPF run and the FIB update.
+      - **mode** `enumeration`: Backup computation mode: base LFA, or LFA with a TI-LFA SR-repair fallback.
+        ti-lfa builds a repair list from the Prefix-SID and the Adjacency-SID of the repair path, so it needs segment-routing. lfa uses a directly connected loop-free neighbor alone, and it protects no prefix that has none.
+        - `lfa`: Base loop-free alternates only (RFC 5286).
+        - `ti-lfa`: Add the Segment-Routing repair-list fallback (TI-LFA).
+      - **node-protection** `boolean`: Prefer node-protecting alternates over link-only alternates (RFC 5286 Section 3.6).
+        RFC 5286 section 3.2 gives Inequality 3 for a node-protecting alternate N against a primary neighbor E for destination D. Distance_opt(N, D) MUST be less than Distance_opt(N, E) plus Distance_opt(E, D). Section 3.6 takes a link-protecting alternate when no node-protecting one exists.
+    - **filter** `container`: Route filter chain over redistributed routes.
+      A name references a filter instance defined under the top-level policy root. The export chain judges redistributed routes before the IGP advertises them; the IGP's own database (an IS-IS LSDB, an OSPF LSDB) is never filtered.
+      - **export** `container`: Export policy over redistributed routes.
+        Runs on every route the redistribute import rules hand this protocol, before it enters the IGP database. A rejected route is not advertised; the sets of an accepting chain (the metric, and on ospf the metric type and tag) shape what is.
+        - **filters** `string[]`: Ordered filter instance references
+          Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+        - **final** `filter-decision`: Decision after every filter passes
+          Set final accept or final deny even when the chain has no filters. A rule that says continue leaves the decision to the rest of the chain.
+          - `accept`: Accept a route that passes every filter
+          - `deny`: Deny a route that passes every filter
+    - **graceful-restart** `container`: Graceful Restart, which keeps forwarding across a control-plane restart.
+      RFC 3623 defines Graceful Restart for OSPFv2, and RFC 5187 for OSPFv3. The container is family-neutral and drives both address families. The OSPFv3 family inherits it unless that family configures its own.
+      - **helper** `container`: Helper role of this router.
+        In this role Ze holds the adjacency to a restarting neighbor and stops LSDB churn for the grace period of that neighbor.
+        - **strict-lsa-checking** `boolean`: Stop helper mode when a changed topology LSA would flood to the restarting router.
+          RFC 3623 Appendix B.2 names this value RestartHelperStrictLSAChecking, and section 3.2 states the rule. Ze stops helper mode when it installs a changed topology LSA that would flood to the restarting router. A topology LSA has LS type 1 to 5 or 7, or is an OSPFv3 LSA of area or AS scope.
+        - **support** `boolean`: RFC 3623 Appendix B.2 RestartHelperSupport: act as a helper for a restarting neighbor.
+          RFC 3623 section 3.1 enters helper mode on two conditions. This router MUST hold a Full adjacency with the restarting router. The database MUST NOT have changed since that router restarted. A false value refuses helper mode, so the restart drops the adjacency.
+      - **restarter** `container`: Restarting-router role of this router.
+        In this role Ze originates a Grace-LSA and keeps the FIB across a restart.
+        - **restart-interval** `uint16`: Grace period during which a neighbor advertises this router as fully adjacent.
+          RFC 3623 Appendix B.1 names this value RestartInterval. Keep it at or under LSRefreshTime, which is 1800 seconds. A longer interval lets the LSAs of this router age out during the restart.
+        - **support** `enumeration`: RFC 3623 Appendix B.1 RestartSupport.
+          planned names a restart the operator triggered. planned-and-unplanned covers a cold restart too (RFC 3623 section 5), and Ze restricts the unplanned reason to unknown and to redundant-cp.
+          - `disabled`: Never originate a Grace-LSA, and restart normally.
+          - `planned`: Originate a Grace-LSA on a planned restart only.
+          - `planned-and-unplanned`: Originate a Grace-LSA on a planned restart and on an unplanned restart.
+    - **interfaces** `container`: OSPF-enabled interfaces.
+      RFC 2328 Appendix C.3 states that some of these parameters describe the attached network, so they MUST be consistent across every router on that network. The hello-interval, the dead-interval and the authentication are the three that stop an adjacency when they differ.
+      - **interface <name>** `list`: Per-interface OSPF configuration.
+        The list is keyed by the interface name. Ze enrolls an entry only when its enabled leaf is true and the areas container declares its area.
+        - **area** `ospf-id`: Declared area this interface belongs to.
+          Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
+        - **authentication** `container`: Per-interface authentication settings.
+          RFC 2328 Appendix C.3 states that the AuType MUST be the same for all routers attached to the network. Ze takes the AuType from the algorithm of the keys in the resolved chain. A key-chain reference must resolve even in inherit mode, when the area chain takes precedence.
+          - **key-chain** `leafref`: Key chain for packet authentication.
+            Name a key chain in this protocol instance. The chain selects the keys used to sign and verify packets.
+          - **mode** `enumeration`: Authentication mode of this interface.
+            The value inherit takes the key chain of the area. It does not read the key-chain leaf of this interface. The value none turns authentication off on this interface, also when the area names a key chain. Ze refuses the value none together with a key-chain on this interface. Ze refuses an interface that asks for authentication and gets no usable key. A commit, a reload and a start all refuse such a configuration.
+            - `hmac-sha-1`: HMAC-SHA-1 digest (AuType 2).
+            - `hmac-sha-256`: HMAC-SHA-256 digest (AuType 2).
+            - `hmac-sha-384`: HMAC-SHA-384 digest (AuType 2).
+            - `hmac-sha-512`: HMAC-SHA-512 digest (AuType 2).
+            - `inherit`: Take the authentication key chain of the area.
+            - `md5`: Keyed MD5 digest (AuType 2).
+            - `none`: No authentication (AuType 0).
+            - `simple`: Cleartext password (AuType 1).
+        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+          RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+          - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
+        - **cost** `uint16`: Interface output cost.
+          An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
+        - **dead-interval** `link-interval`: Router-dead interval.
+          Ze declares the neighbor dead after this long with no Hello. RFC 2328 Section 10.5 drops a received Hello whose RouterDeadInterval does not match. Appendix C.3 gives 4 times the hello-interval as the sample value.
+        - **enabled** `boolean`: OSPF enabled on this interface.
+          A false value drops the interface from the OSPF instance. Ze then sends no Hello on the link, and this router advertises no link for it.
+        - **hello-interval** `link-interval`: Hello interval.
+          RFC 2328 Section 10.5 drops a received Hello whose HelloInterval does not match the configured value, so every router on the link MUST hold the same value. A smaller value detects a failure faster and sends more protocol traffic.
+        - **instance-id** `uint8[]`: Multi-Instance Instance IDs this interface takes part in.
+          RFC 6549 section 3 defines OSPFv2 Multi-Instance. An absent leaf-list runs the base instance 0 only, which is bit-for-bit compatible with base OSPFv2. Each listed value runs a separate OSPFv2 instance, which Ze demultiplexes on this subnet. Ze discards a received packet whose Instance ID matches none of the listed values (RFC 6549 sections 2 and 3.1).
+        - **ldp-sync** `container`: LDP-IGP synchronization of this interface.
+          RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds a point-to-point link at maximum cost, and withholds the transit link of a broadcast link that is not a cut edge, until LDP is synchronized. Transit traffic is then not black-holed before the label bindings exist.
+          - **enabled** `boolean`: Enable LDP-IGP synchronization on this interface.
+            RFC 5443 section 1 states that a blackhole exists when one link on the shortest path carries no LDP session. A false value leaves the cost of the link unchanged while LDP converges. Traffic can then be lost on a link whose label bindings do not exist yet.
+          - **holddown** `uint16`: Seconds Ze waits before it declares the link synchronized.
+            The wait starts when the LDP session is established. RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines no universal default. The value 0 restores the cost as soon as the session is up, which is permitted and not advised.
+        - **mtu-ignore** `boolean`: Skip DD MTU mismatch rejection.
+          RFC 2328 Section 10.6 rejects a Database Description packet whose Interface MTU is larger than the receiving interface accepts without fragmentation. A true value skips that check, so the adjacency reaches Full across an MTU mismatch.
+        - **nbma-neighbor <address>** `list`: A statically configured NBMA neighbor.
+          RFC 2328 Appendix C.6 defines the neighbor list. The list is required for network-type nbma and for the non-broadcast point-to-multipoint variant.
+          - **priority** `uint8`: Eligibility of this neighbor in the DR election and the BDR election.
+            The value 0 makes the neighbor ineligible, so Ze polls it and never elects it.
+        - **network-type** `enumeration`: Network type of this interface.
+          broadcast and point-to-point are the two common types. nbma elects a DR and a BDR over a configured neighbor list, with unicast Hellos and poll Hellos (RFC 2328). point-to-multipoint treats the link as a set of point-to-point links, with one host route for each neighbor and no DR.
+          - `broadcast`: Multi-access link that elects a DR and a BDR with multicast Hellos.
+          - `loopback`: Send no Hellos and advertise the interface address as a host route.
+          - `nbma`: Non-broadcast multi-access link that elects a DR over a configured neighbor list.
+          - `point-to-multipoint`: Set of point-to-point links with no DR election.
+          - `point-to-point`: Link with one neighbor and no DR election.
+        - **passive** `boolean`: Advertise the interface but form no adjacency.
+          Ze gives a passive interface no sender, so it sends no Hello and forms no adjacency. The interface stays enrolled in its area, so this router keeps advertising the link.
+        - **poll-interval** `link-interval`: NBMA poll interval.
+          Ze sends a Hello at this slower rate to a configured neighbor that stays silent (RFC 2328 Appendix C.5).
+        - **priority** `uint8`: Priority of this interface in the DR election and the BDR election.
+          The value 0 makes the interface ineligible.
+        - **retransmit-interval** `link-interval`: LSA retransmit interval.
+          RFC 2328 Appendix C.3 names the value RxmtInterval, and it also paces the retransmission of a Database Description packet and a Link State Request. Set it well over the round-trip delay on the link, or needless retransmissions result.
+        - **traffic-engineering** `container`: Traffic Engineering link attributes of this interface.
+          RFC 3630 and RFC 5392 define the attributes. Ze advertises them in a Type 10 opaque TE LSA, and in a Type 10 or a Type 11 LSA for an inter-as link. The container needs the top-level opaque leaf. The TE metric is independent of the cost.
+          - **admin-group** `uint32`: Administrative Group mask of this link.
+            RFC 3630 section 2.5.9 defines the Administrative Group, which is also named Resource Class or Color. The mask is 32 bits wide, and the least significant bit is group 0.
+          - **enabled** `boolean`: Advertise a TE Link LSA for this interface.
+            Ze originates one Type 10 opaque LSA for each active TE link, and that LSA carries one Link TLV (RFC 3630 section 2.4.2). Ze skips a link with no usable Link Type and Link ID, for example a broadcast link with no DR yet.
+          - **inter-as** `container`: Inter-AS Traffic Engineering link.
+            RFC 5392 defines the inter-AS TE link. Ze forms no OSPF adjacency on the link (RFC 5392 section 4), and the ASBR proxies the link into its own AS. The container needs remote-as, and at least one remote-asbr address.
+            - **remote-as** `asn`: RFC 5392 sec 3.3.1 Remote AS Number of the neighboring AS the link connects to.
+              RFC 5392 section 3.3.1 makes the Remote AS Number sub-TLV REQUIRED in a Link TLV that advertises an inter-AS TE link. The sub-TLV is type 21 and four octets wide, so it carries a 4-byte AS number.
+            - **remote-asbr-ipv4** `ipv4-address`: IPv4 Remote ASBR ID of the inter-AS link.
+              RFC 5392 section 3.3.2 defines the value, which travels in sub-TLV 22. The RFC recommends the remote TE Router ID.
+            - **remote-asbr-ipv6** `ipv6-address`: IPv6 Remote ASBR ID of the inter-AS link.
+              RFC 5392 section 3.3.3 defines the value, which travels in sub-TLV 24 and not in sub-TLV 23. Use a stable global IPv6 address.
+            - **scope** `enumeration`: Flooding scope of the inter-AS TE LSA.
+              RFC 5392 section 3.1.1 defines the policy. area is a Type 10 LSA, held inside the area of the ASBR. as is a Type 11 LSA, flooded across the AS.
+              - `area`: Type 10 LSA, held inside the area of the ASBR.
+              - `as`: Type 11 LSA, flooded across the AS.
+          - **max-bandwidth** `uint64`: RFC 3630 sec 2.5.6 Maximum Bandwidth (true link capacity) in bytes/second.
+            RFC 3630 section 2.5.6 carries the value in IEEE floating point form, in a four-octet sub-TLV of type 6. An unset max-reservable-bandwidth takes this value (section 2.5.7).
+          - **max-reservable-bandwidth** `uint64`: Maximum Reservable Bandwidth of this link.
+            RFC 3630 section 2.5.7 defines the value, in bytes per second. An unset leaf takes max-bandwidth.
+          - **te-metric** `uint32`: Traffic Engineering metric of this link.
+            RFC 3630 section 2.5.5 defines the metric. It is independent of the OSPF cost, and an unset leaf takes the cost.
+        - **transmit-delay** `uint16`: Estimated LSA transmission delay (RFC 2328 InfTransDelay must be > 0).
+          RFC 2328 Appendix C.3 defines InfTransDelay. Ze adds this value to the age of every LSA in a Link State Update before it sends the packet on this link.
+    - **key-chains <name>** `list`: Named authentication key chains for hitless rotation.
+      A chain rotates the signing key and the adjacency stays up. Ze refuses a chain whose send-lifetime windows leave a gap, because the signing coverage would then lapse.
+      - **extended-sequence** `boolean`: Use AuType 3 rather than AuType 2 for this key chain.
+        RFC 7474 defines AuType 3, which carries an extended cryptographic sequence number of 64 bits. The leaf applies to the HMAC-SHA algorithms.
+      - **key <key-id>** `list`: Keys in this chain.
+        Ze signs with the active key whose send-lifetime started most recently. Ze checks received packets against keys whose accept-lifetime includes the current time. An omitted bound is open. Ze refuses a timestamp that is not in RFC 3339 format. When an interface uses the chain, a commit also refuses a lifetime that ends at or before its start, and a key with no secret. Before the first send-lifetime starts, OSPF does not run on the interface. Keep the accept window open past the send window (RFC 5709 section 3.2). The last key is the one whose send-lifetime ends last. When all send windows have expired, Ze keeps using it to sign and to check. When only the accept windows have expired, Ze keeps using it to check. Ze reports the expiration in both cases. Ze masks the secret and stores it in $9$ form. A simple password can have at most 8 octets (RFC 2328 Appendix D). Ze uses the first 16 octets of an md5 secret. While a digest key signs, Ze accepts a simple password only when its accept-lifetime has an end, and only until that time.
+        - **accept-lifetime** `container`: Set the verification window.
+          The interval during which this key can verify incoming packets. Allow overlap during key rotation.
+          - **end** `key-timestamp`: End time in RFC 3339 format.
+            Give the end of the window in RFC 3339 format. Omit it for no upper bound.
+          - **start** `key-timestamp`: Start time in RFC 3339 format.
+            Give the first time this key can be used, for example 2026-01-01T00:00:00Z. Omit it for no lower bound.
+        - **algorithm** `enumeration`: Authentication algorithm.
+          simple is AuType 1, which sends a cleartext password. The md5 value and the hmac-sha values are AuType 2, which sends a digest. The extended-sequence leaf turns AuType 2 into AuType 3.
+          - `hmac-sha-1`: AuType 2, an HMAC-SHA-1 digest of 20 octets.
+          - `hmac-sha-256`: AuType 2, an HMAC-SHA-256 digest of 32 octets.
+          - `hmac-sha-384`: AuType 2, an HMAC-SHA-384 digest of 48 octets.
+          - `hmac-sha-512`: AuType 2, an HMAC-SHA-512 digest of 64 octets.
+          - `md5`: AuType 2, a keyed MD5 digest of 16 octets.
+          - `simple`: AuType 1, a cleartext password.
+        - **secret** `string`: Shared secret for this key.
+          Both ends use the same secret for a key. The selected algorithm can limit its length.
+        - **send-lifetime** `container`: Set the signing window.
+          The interval during which this key can sign outgoing packets.
+          - **end** `key-timestamp`: End time in RFC 3339 format.
+            Give the end of the window in RFC 3339 format. Omit it for no upper bound.
+          - **start** `key-timestamp`: Start time in RFC 3339 format.
+            Give the first time this key can be used, for example 2026-01-01T00:00:00Z. Omit it for no lower bound.
+    - **max-metric** `container`: Stub-router advertisement of this router.
+      RFC 6987 defines the stub router. Ze originates the Router-LSA with MaxLinkMetric, so transit traffic avoids this router.
+      - **router-lsa** `container`: Stub-router control of the Router-LSA link costs.
+        RFC 6987 section 2 has the stub router announce its Router-LSA with the cost of all non-stub links set to MaxLinkMetric. Section 3 defines MaxLinkMetric as the 16-bit value 0xffff. A stub link keeps its cost, so a directly connected prefix of this router stays reachable. The `always` leaf originates that Router-LSA. The `on-startup` leaf is stored and reported by `show ospf`, and it originates nothing. Either of the two set to a value other than the default, or `ospf drain-on-shutdown` above 0, raises the stub-router bit in the Router Information LSA of RFC 7770.
+        - **always** `boolean`: Always advertise as a stub router.
+          Ze sets every non-stub link of its Router-LSA to MaxLinkMetric, which RFC 6987 section 3 defines as 0xffff. A stub link keeps its cost, so a directly connected prefix of this router stays reachable.
+        - **on-startup** `uint32`: Advertise as a stub router for N seconds after startup (0 disables).
+          The unit is seconds, the range is 0 to 86400, and 0 is the default. RFC 6987 defines the MaxLinkMetric advertisement and defines no startup timer for it. Ze stores this value and reports it as `on-startup-seconds` in `show ospf`. Ze raises the stub-router bit in the Router Information LSA of RFC 7770 when the value is more than 0. Ze starts no timed window: only `always` makes Ze originate the Router-LSA with MaxLinkMetric.
+    - **maximum-paths** `uint8`: Maximum ECMP paths per prefix.
+      SPF keeps at most this many equal-cost next-hops for one prefix, and it drops the rest. Ze uses 8 when the leaf is absent.
+    - **opaque** `boolean`: Enable the opaque-LSA capability.
+      RFC 5250 defines the opaque LSA. When this leaf is true, the router sets the O-bit in its Database Description packets, which advertises that it will receive and forward an opaque LSA, and it originates an opaque LSA for each registered consumer. Ze stores a received opaque LSA and refloods it by its scope whatever this leaf holds. A false leaf stops the capability advertisement and the origination only.
+    - **redistribute <source>** `list`: Per-source NSSA propagation for redistribution into OSPF.
+      This list starts no import. The generic redistribute container enables the import, with a rule of the shape destination ospf import <source>. The metric, the metric type and the tag of a redistributed route are set by a modify filter on the ospf filter export chain; a route no filter sets takes metric 20 and metric-type type-2.
+      - **nssa-propagate** `boolean`: Permit translation of this source's NSSA routes into Type-5 LSAs.
+        RFC 3101 Appendix D requires configurable Type-7 propagation and defaults the P-bit to clear. Set the P-bit for this source when the router cannot originate a Type-5 directly. A P-set Type-7 requires a usable forwarding address in its NSSA; without one the LSA is withdrawn. A locally originated Type-5 always clears the P-bit.
+    - **reference-bandwidth** `uint32`: Auto-cost reference bandwidth in Mbps.
+      The unit is Mbps, the range is 1 to 4294967, and the default is 100000. Ze divides this bandwidth by the speed of a link to derive the cost of that link, so under the default a 10 Gbit/s link costs 10 and a 1 Gbit/s link costs 100. An interface that sets `interfaces/interface/cost` keeps that cost and is not derived. The quotient is clamped to the range a Router-LSA link metric carries, 1 to 65535, because RFC 2328 Appendix C.3 states that the interface output cost 'must always be greater than 0' and the wire field is two octets wide. A link whose speed the kernel does not report costs 1, which covers a loopback, a dummy, a tunnel and a link with no carrier; a veth reports 10000 and is derived like a real NIC. The speed is read again on each origination pass, so a link that renegotiates re-prices itself. The value is router-wide: every OSPFv3 address family prices a link exactly as the IPv4 family does. A change to this leaf drops no adjacency: Ze re-prices each interface in place and originates the new Router-LSA at the commit.
+    - **router-address** `ipv4-address`: Traffic Engineering Router Address of this router.
+      RFC 3630 section 2.4.1 defines the Router Address. The value is a stable IPv4 address that is always reachable, usually a loopback, and the router advertises it once in its Router-Address TE LSA. An unset leaf takes the Router ID. The leaf needs opaque, and at least one traffic-engineering interface, to take effect.
+    - **router-id** `dotted-router-id`: OSPF Router ID of this instance, in dotted-quad form.
+      Ze derives the Router ID when this leaf is absent. It reads the highest loopback IPv4 address first, then the highest interface IPv4 address.
+    - **router-information** `container`: Router Information LSA of this router.
+      RFC 7770 defines the Router Information LSA, which advertises the optional capabilities of this router. It is opaque type 4 in OSPFv2 and function code 12 in OSPFv3. The container applies to both address families. A top-level container drives the OSPFv3 family unless that family configures its own.
+      - **enabled** `boolean`: Originate the Router Information LSA.
+        The LSA advertises the informational capabilities of this router. OSPFv2 also needs opaque true, because the RI LSA is an opaque LSA.
+      - **scope** `enumeration[]`: Flooding scopes at which Ze advertises the RI LSA.
+        RFC 7770 section 2.7 defines the scopes. An enabled RI LSA with no scope listed takes area and as.
+        - `area`: Area (OSPFv2 opaque type 10, OSPFv3 0xA00C).
+        - `as`: AS-wide (OSPFv2 opaque type 11, OSPFv3 0xC00C).
+        - `link`: Link-local (OSPFv2 opaque type 9).
+    - **segment-routing** `container`: Segment Routing over the MPLS dataplane.
+      RFC 8665 defines Segment Routing for OSPFv2, and RFC 8666 for OSPFv3. Ze advertises SR-Algorithm 0, the SRGB label range, the SRLB label range, and one Prefix-SID for each configured prefix. Ze installs label-switched forwarding through the shared mpls-fib. Segment Routing is off by default.
+      - **enabled** `boolean`: Enable Segment Routing for this address family.
+        When this leaf is true, the RI LSA advertises SR-Algorithm 0, the configured SRGB and the configured SRLB.
+      - **prefix-sid <prefix>** `list`: Prefix-SIDs Ze advertises for the local prefixes.
+        The local prefix is usually the loopback. Each Prefix-SID carries a SID index into the SRGB of this node (RFC 8665 section 5).
+        - **explicit-null** `boolean`: Set the E-Flag on the Prefix-SID.
+          The upstream neighbor then uses the Explicit NULL label, which is 0 for IPv4 and 2 for IPv6. This leaf needs no-php.
+        - **index** `uint32`: SID index into the SRGB.
+          The MPLS label is the SRGB base plus this index. The index MUST be less than the total size of the SRGB.
+        - **no-php** `boolean`: Set the NP-Flag on the Prefix-SID.
+          The penultimate hop then keeps the label rather than popping it, so no penultimate-hop-popping happens.
+        - **node-sid** `boolean`: Mark this as a node Prefix-SID (sets the N-Flag on the Extended Prefix TLV).
+          RFC 7684 section 2.1 sets the N-Flag when the prefix identifies the advertising router, which is usually a loopback host address. A receiver MUST ignore the flag when the prefix length is not a host prefix.
+      - **srgb** `container`: Segment Routing Global Block of this node.
+        The SRGB is the contiguous global MPLS label range this node owns, which a Prefix-SID index maps into (RFC 8665 section 3.2). The SRGB MUST NOT overlap the SRLB, the LDP label space, or the RSVP-TE label space.
+        - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+          Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+        - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+          The value must be at least lower-bound.
+      - **srlb** `container`: Segment Routing Local Block of this node.
+        The SRLB is the local MPLS label range that Ze allocates an Adjacency-SID from (RFC 8665 section 3.3). The SRLB MUST NOT overlap the SRGB, the LDP label space, or the RSVP-TE label space.
+        - **lower-bound** `unreserved-mpls-label`: First MPLS label of this block, inclusive.
+          Ze uses the block when both bounds are set and upper-bound is at least lower-bound. The size is upper-bound minus lower-bound plus one.
+        - **upper-bound** `unreserved-mpls-label`: Last MPLS label of this block, inclusive.
+          The value must be at least lower-bound.
+      - **srms-preference** `uint8`: SR Mapping-Server preference of this node.
+        Ze advertises the value in the SRMS-Preference TLV (RFC 8665 section 3.4). An unset leaf advertises no TLV.
+    - **timers** `container`: SPF and LSA throttle timers.
+      Ze holds the SPF run back after a topology change, so one burst of LSAs costs one run. The three spf leaves shape that backoff. The two ls leaves bound how often one LSA is originated and accepted.
+      - **min-ls-arrival** `throttle-interval`: Minimum arrival interval for accepting a new LSA instance.
+        RFC 2328 Appendix B names the value MinLSArrival and sets it to 1 second. Ze discards a new instance of one LSA that arrives sooner than this after the last accepted instance.
+      - **min-ls-interval** `throttle-interval`: Minimum interval between LSA reoriginations.
+        RFC 2328 Appendix B names the value MinLSInterval and sets it to 5 seconds. It is the minimum time between two distinct originations of one LSA.
+      - **spf-delay** `throttle-interval`: Initial SPF delay.
+        Ze waits this long after the first change before it runs SPF. The delay returns to this value when no change arrived for spf-max-hold.
+      - **spf-hold** `throttle-interval`: SPF hold floor.
+        A second change inside the backoff window raises the delay to this floor. Each further change doubles the delay, up to spf-max-hold.
+      - **spf-max-hold** `throttle-interval`: SPF max hold.
+        The doubling stops at this value. A gap longer than this value between two changes resets the delay to spf-delay.
   - **redistribute** `container`: Route redistribution inside this network instance.
     *Provided by `redistribute-orchestrator`*
     A rule here moves only routes of this network instance, from its routing table to a protocol that runs in it. Ze refuses a source that has no route in an instance, and a destination with no block in this one.
@@ -7191,9 +10861,13 @@ A router with no network block runs one network instance, default, in the kernel
           - **next** `container`: Forward action. Contains gateway and interface next-hops that may be combined for ECMP.
             Ze reads the hop list and the interface list, and joins the two into one set of next hops. A route whose next container holds neither one stops the config load. One next hop becomes a plain route, and two or more become a multipath route.
             - **hop <address>** `list`: Forward via gateway. Multiple entries produce ECMP with traffic distributed by weight.
-              The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. An entry can name its own BFD profile, and a next hop whose BFD session goes down leaves the group.
-              - **bfd-profile** `string`: BFD profile name for this next-hop, from the bfd/profile list.
-                BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze removes the next-hop from the ECMP group. Ze then reprograms the route with the remaining active next-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). The session runs in the default network instance only, so Ze refuses the leaf on a route of a named one.
+              The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. When BFD monitors a next hop and its session goes down, that next hop leaves the group.
+              - **bfd** `container`: Single-hop BFD failure detection for this static next hop (RFC 5880, RFC 5881).
+                When this container is present and enabled, Ze opens a single-hop BFD session to this gateway next hop. When the BFD session goes down, Ze removes the next hop from the ECMP group and reprograms the route with the remaining active next hops. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a next hop in while that block is absent or sets enabled false is refused, naming the route and next hop. The session runs in the network instance of the route.
+                - **enabled** `boolean`: Master switch for the BFD session of this static next hop.
+                  Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+                - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                  The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
               - **interface** `string`: Outgoing interface. Required when the next-hop is a link-local IPv6 address.
                 Ze resolves the name to a kernel interface index and sets it on the route. A link-local IPv6 gateway needs it, because the same address can exist on every link. A name that resolves to no interface skips this one route, which show rib static | skipped then reports with its reason.
               - **weight** `uint16`: Relative weight of the next hop.
@@ -7256,16 +10930,12 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
         The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
         - **area** `ospf-id`: Declared area this interface belongs to.
           Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
-        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface.
-          RFC 5880 and RFC 5881 define single-hop BFD. When this container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the link-local addresses on the link. BFD can detect a failure before the router-dead interval expires.
-          - **enabled** `boolean`: Enable single-hop BFD failure detection on this interface.
-            A BFD session that goes Down or AdminDown declares the OSPF neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40 seconds by default.
-          - **min-rx** `bfd-interval`: Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).
-            The far system sends no faster than this value. RFC 5880 section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min TX Interval of the far system.
-          - **min-tx** `bfd-interval`: Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).
-            RFC 5880 section 6.8.4 takes the agreed transmit interval as the greater of this value and the Required Min RX Interval of the far system.
-          - **multiplier** `uint8`: BFD detection multiplier (RFC 5880 Detect Mult).
-            RFC 5880 section 6.8.4 states that Detect Mult is the number of packets that have to be missed in a row to declare the session down. The detection time is this value multiplied by the agreed transmit interval.
+        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+          RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+          - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
         - **cost** `uint16`: Interface output cost.
           An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
         - **dead-interval** `link-interval`: Router-dead interval.
@@ -7380,16 +11050,12 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
         The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
         - **area** `ospf-id`: Declared area this interface belongs to.
           Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
-        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface.
-          RFC 5880 and RFC 5881 define single-hop BFD. When this container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the link-local addresses on the link. BFD can detect a failure before the router-dead interval expires.
-          - **enabled** `boolean`: Enable single-hop BFD failure detection on this interface.
-            A BFD session that goes Down or AdminDown declares the OSPF neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40 seconds by default.
-          - **min-rx** `bfd-interval`: Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).
-            The far system sends no faster than this value. RFC 5880 section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min TX Interval of the far system.
-          - **min-tx** `bfd-interval`: Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).
-            RFC 5880 section 6.8.4 takes the agreed transmit interval as the greater of this value and the Required Min RX Interval of the far system.
-          - **multiplier** `uint8`: BFD detection multiplier (RFC 5880 Detect Mult).
-            RFC 5880 section 6.8.4 states that Detect Mult is the number of packets that have to be missed in a row to declare the session down. The detection time is this value multiplied by the agreed transmit interval.
+        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+          RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+          - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
         - **cost** `uint16`: Interface output cost.
           An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
         - **dead-interval** `link-interval`: Router-dead interval.
@@ -7504,16 +11170,12 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
         The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
         - **area** `ospf-id`: Declared area this interface belongs to.
           Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
-        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface.
-          RFC 5880 and RFC 5881 define single-hop BFD. When this container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the link-local addresses on the link. BFD can detect a failure before the router-dead interval expires.
-          - **enabled** `boolean`: Enable single-hop BFD failure detection on this interface.
-            A BFD session that goes Down or AdminDown declares the OSPF neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40 seconds by default.
-          - **min-rx** `bfd-interval`: Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).
-            The far system sends no faster than this value. RFC 5880 section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min TX Interval of the far system.
-          - **min-tx** `bfd-interval`: Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).
-            RFC 5880 section 6.8.4 takes the agreed transmit interval as the greater of this value and the Required Min RX Interval of the far system.
-          - **multiplier** `uint8`: BFD detection multiplier (RFC 5880 Detect Mult).
-            RFC 5880 section 6.8.4 states that Detect Mult is the number of packets that have to be missed in a row to declare the session down. The detection time is this value multiplied by the agreed transmit interval.
+        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+          RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+          - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
         - **cost** `uint16`: Interface output cost.
           An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
         - **dead-interval** `link-interval`: Router-dead interval.
@@ -7628,16 +11290,12 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
         The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
         - **area** `ospf-id`: Declared area this interface belongs to.
           Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
-        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface.
-          RFC 5880 and RFC 5881 define single-hop BFD. When this container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the link-local addresses on the link. BFD can detect a failure before the router-dead interval expires.
-          - **enabled** `boolean`: Enable single-hop BFD failure detection on this interface.
-            A BFD session that goes Down or AdminDown declares the OSPF neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40 seconds by default.
-          - **min-rx** `bfd-interval`: Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).
-            The far system sends no faster than this value. RFC 5880 section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min TX Interval of the far system.
-          - **min-tx** `bfd-interval`: Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).
-            RFC 5880 section 6.8.4 takes the agreed transmit interval as the greater of this value and the Required Min RX Interval of the far system.
-          - **multiplier** `uint8`: BFD detection multiplier (RFC 5880 Detect Mult).
-            RFC 5880 section 6.8.4 states that Detect Mult is the number of packets that have to be missed in a row to declare the session down. The detection time is this value multiplied by the agreed transmit interval.
+        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+          RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+          - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
         - **cost** `uint16`: Interface output cost.
           An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
         - **dead-interval** `link-interval`: Router-dead interval.
@@ -7752,16 +11410,12 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
         The list is keyed by the interface name. The same interface CAN appear in the list of another address family, with its own cost and its own adjacencies.
         - **area** `ospf-id`: Declared area this interface belongs to.
           Ze enrolls the interface only when the areas container declares this area-id. An interface belongs to one area, which RFC 2328 Appendix C.3 names Area ID.
-        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface.
-          RFC 5880 and RFC 5881 define single-hop BFD. When this container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the link-local addresses on the link. BFD can detect a failure before the router-dead interval expires.
-          - **enabled** `boolean`: Enable single-hop BFD failure detection on this interface.
-            A BFD session that goes Down or AdminDown declares the OSPF neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40 seconds by default.
-          - **min-rx** `bfd-interval`: Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).
-            The far system sends no faster than this value. RFC 5880 section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min TX Interval of the far system.
-          - **min-tx** `bfd-interval`: Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).
-            RFC 5880 section 6.8.4 takes the agreed transmit interval as the greater of this value and the Required Min RX Interval of the far system.
-          - **multiplier** `uint8`: BFD detection multiplier (RFC 5880 Detect Mult).
-            RFC 5880 section 6.8.4 states that Detect Mult is the number of packets that have to be missed in a row to declare the session down. The detection time is this value multiplied by the agreed transmit interval.
+        - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+          RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+          - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+            Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+          - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+            The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
         - **cost** `uint16`: Interface output cost.
           An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
         - **dead-interval** `link-interval`: Router-dead interval.
@@ -7925,7 +11579,7 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
     RFC 5286 section 3.2 gives Inequality 3 for a node-protecting alternate N against a primary neighbor E for destination D. Distance_opt(N, D) MUST be less than Distance_opt(N, E) plus Distance_opt(E, D). Section 3.6 takes a link-protecting alternate when no node-protecting one exists.
 - **filter** `container`: Route filter chains into the Loc-RIB and out of redistribution.
   A name references a filter instance defined under the top-level policy root. The import chain judges routes as they enter the Loc-RIB, and the export chain judges redistributed routes before the IGP advertises them; the IGP's own database (an IS-IS LSDB, an OSPF LSDB) is never filtered.
-  - **export** `container`: Export policy over redistributed routes
+  - **export** `container`: Export policy over redistributed routes.
     Runs on every route the redistribute import rules hand this protocol, before it enters the IGP database. A rejected route is not advertised; the sets of an accepting chain (the metric, and on ospf the metric type and tag) shape what is.
     - **filters** `string[]`: Ordered filter instance references
       Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
@@ -7978,16 +11632,12 @@ The presence of this container starts the OSPFv2 engine, which RFC 2328 defines.
         - `md5`: Keyed MD5 digest (AuType 2).
         - `none`: No authentication (AuType 0).
         - `simple`: Cleartext password (AuType 1).
-    - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface.
-      RFC 5880 and RFC 5881 define single-hop BFD. When this container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the link-local addresses on the link. BFD can detect a failure before the router-dead interval expires.
-      - **enabled** `boolean`: Enable single-hop BFD failure detection on this interface.
-        A BFD session that goes Down or AdminDown declares the OSPF neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40 seconds by default.
-      - **min-rx** `bfd-interval`: Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).
-        The far system sends no faster than this value. RFC 5880 section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min TX Interval of the far system.
-      - **min-tx** `bfd-interval`: Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).
-        RFC 5880 section 6.8.4 takes the agreed transmit interval as the greater of this value and the Required Min RX Interval of the far system.
-      - **multiplier** `uint8`: BFD detection multiplier (RFC 5880 Detect Mult).
-        RFC 5880 section 6.8.4 states that Detect Mult is the number of packets that have to be missed in a row to declare the session down. The detection time is this value multiplied by the agreed transmit interval.
+    - **bfd** `container`: Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).
+      RFC 5880 and RFC 5881 define single-hop BFD. When this container is present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3 uses the link-local addresses on the link. A BFD path failure declares the OSPF neighbor down at once instead of waiting for the router-dead interval. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts an interface in while that block is absent or sets enabled false is refused, naming the interface.
+      - **enabled** `boolean`: Master switch for the BFD session of this OSPF interface.
+        Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+      - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+        The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
     - **cost** `uint16`: Interface output cost.
       An explicit cost overrides the cost that Ze derives from reference-bandwidth and the link speed. Without a configured cost or a known speed, the cost is 1.
     - **dead-interval** `link-interval`: Router-dead interval.
@@ -8664,9 +12314,13 @@ Named kernel routing tables and standalone fwmark policy routing rules. Define n
           - **next** `container`: Forward action. Contains gateway and interface next-hops that may be combined for ECMP.
             Ze reads the hop list and the interface list, and joins the two into one set of next hops. A route whose next container holds neither one stops the config load. One next hop becomes a plain route, and two or more become a multipath route.
             - **hop <address>** `list`: Forward via gateway. Multiple entries produce ECMP with traffic distributed by weight.
-              The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. An entry can name its own BFD profile, and a next hop whose BFD session goes down leaves the group.
-              - **bfd-profile** `string`: BFD profile name for this next-hop, from the bfd/profile list.
-                BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze removes the next-hop from the ECMP group. Ze then reprograms the route with the remaining active next-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). The session runs in the default network instance only, so Ze refuses the leaf on a route of a named one.
+              The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. When BFD monitors a next hop and its session goes down, that next hop leaves the group.
+              - **bfd** `container`: Single-hop BFD failure detection for this static next hop (RFC 5880, RFC 5881).
+                When this container is present and enabled, Ze opens a single-hop BFD session to this gateway next hop. When the BFD session goes down, Ze removes the next hop from the ECMP group and reprograms the route with the remaining active next hops. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a next hop in while that block is absent or sets enabled false is refused, naming the route and next hop. The session runs in the network instance of the route.
+                - **enabled** `boolean`: Master switch for the BFD session of this static next hop.
+                  Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+                - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                  The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
               - **interface** `string`: Outgoing interface. Required when the next-hop is a link-local IPv6 address.
                 Ze resolves the name to a kernel interface index and sets it on the route. A link-local IPv6 gateway needs it, because the same address can exist on every link. A name that resolves to no interface skips this one route, which show rib static | skipped then reports with its reason.
               - **weight** `uint16`: Relative weight of the next hop.
@@ -8781,6 +12435,19 @@ RSVP-TE traffic engineering configuration. Signaling is IPv4 only. Without a rou
   - **tunnel-id** `uint16`: Tunnel identifier
     Tunnel identifier, the part of the SESSION that separates this LSP from another to the same endpoint. Ze reserves 61440 to 65535 for the bypass LSPs it derives from a bypass name, and a commit that puts a tunnel in that range is rejected.
 
+## segment-routing
+
+Segment Routing configuration.
+
+Top-level Segment Routing settings shared across forwarding backends and routing protocols.
+
+- **srv6** `container`: SRv6 settings and local locator prefixes.
+  Segment Routing over IPv6 (SRv6) settings, including local locator prefixes used to allocate local binding SIDs.
+  - **locator <name>** `list`: Named local SRv6 locator prefix.
+    Named local IPv6 prefixes from which Ze allocates local SRv6 binding SIDs. Each locator prefix must be a canonical masked IPv6 CIDR between /16 and /126, must not overlap ::/96, fe80::/10, or ff00::/8, and must not overlap any other configured locator prefix.
+    - **prefix** `prefix-ipv6`: Canonical IPv6 CIDR prefix (/16 to /126).
+      Canonical IPv6 CIDR prefix for this locator, from /16 to /126 with no host bits set. Host offset 0 is reserved as the prefix network address, and /127 or /128 prefixes are refused because make-before-break SID replacement requires at least two usable local binding SIDs.
+
 ## service
 
 *Provided by `as112` ([ze-as112-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/yang/ze-as112-cmd.yang), [ze-as112-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/yang/ze-as112-conf.yang)); `dhcpserver` ([ze-dhcp-server-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang)); `dnsresolver` ([ze-dns-resolver-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/yang/ze-dns-resolver-cmd.yang), [ze-dns-resolver-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang)); `geodns` ([ze-geodns-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/yang/ze-geodns-cmd.yang), [ze-geodns-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/yang/ze-geodns-conf.yang)); `imageserver` ([ze-image-server-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/imageserver/yang/ze-image-server-conf.yang)); `tftpserver` ([ze-tftp-server-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/yang/ze-tftp-server-conf.yang))*
@@ -8824,12 +12491,16 @@ The settings of the network services that Ze hosts. Each service module adds its
     as112 always occupies port 53 on its fixed IPv4 anycast addresses while it is enabled. No operator-facing command populates this list, so its defaults name one representative address and the port.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **ipv6-anycast-listener <name>** `list`: Presence-only anchor for port 53 on the fixed IPv6 anycast addresses.
     as112 always occupies port 53 on its fixed IPv6 anycast addresses while it is enabled.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **location** `string`: City and country in the HOSTNAME.AS112.NET/ARPA TXT answers.
@@ -8960,6 +12631,8 @@ The settings of the network services that Ze hosts. Each service module adds its
     UDP and TCP listen endpoints. Each named entry binds one LAN or loopback address and one port. A wildcard address (0.0.0.0 or ::) is refused, because it would also answer on the WAN side. Port 853 is refused, because the resolver answers cleartext DNS and RFC 7858 Section 3.1 reserves 853 for DNS over TLS. The ze:listener marking enables config-time port-conflict detection across services.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **mode** `enumeration`: Resolution mode
@@ -9019,6 +12692,8 @@ The settings of the network services that Ze hosts. Each service module adds its
     UDP+TCP listen endpoints. Each named entry binds one IP (IPv4 or IPv6) and one port. Repeat the same port for a dual-stack pair. Ze defaults to 127.0.0.1:5300 and ::1:5300 when no entry is configured. A listener speaks cleartext DNS, so a commit that puts one on port 853, the DNS over TLS port, is refused (RFC 7858 Section 3.1). The ze:listener marking enables config-time port-conflict detection across services.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
   - **nameserver** `ipv4-address[]`: Nameserver IPv4 addresses; ns1..nsN.<zone> A glue is synthesised (max 9)
@@ -9145,9 +12820,13 @@ Ze programs each route into the kernel through netlink, or into the VPP dataplan
         - **next** `container`: Forward action. Contains gateway and interface next-hops that may be combined for ECMP.
           Ze reads the hop list and the interface list, and joins the two into one set of next hops. A route whose next container holds neither one stops the config load. One next hop becomes a plain route, and two or more become a multipath route.
           - **hop <address>** `list`: Forward via gateway. Multiple entries produce ECMP with traffic distributed by weight.
-            The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. An entry can name its own BFD profile, and a next hop whose BFD session goes down leaves the group.
-            - **bfd-profile** `string`: BFD profile name for this next-hop, from the bfd/profile list.
-              BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze removes the next-hop from the ECMP group. Ze then reprograms the route with the remaining active next-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The leaf names a list of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). The session runs in the default network instance only, so Ze refuses the leaf on a route of a named one.
+            The gateway address is the key, so one route holds one entry for each gateway. Ze shares the traffic between the entries in proportion to their weights. When BFD monitors a next hop and its session goes down, that next hop leaves the group.
+            - **bfd** `container`: Single-hop BFD failure detection for this static next hop (RFC 5880, RFC 5881).
+              When this container is present and enabled, Ze opens a single-hop BFD session to this gateway next hop. When the BFD session goes down, Ze removes the next hop from the ECMP group and reprograms the route with the remaining active next hops. The BFD plugin must be loaded through a top-level bfd { ... } block. A config that opts a next hop in while that block is absent or sets enabled false is refused, naming the route and next hop. The session runs in the network instance of the route.
+              - **enabled** `boolean`: Master switch for the BFD session of this static next hop.
+                Set the leaf false to keep the config in place and suspend the BFD client. This is useful during maintenance.
+              - **profile** `string`: Name of a profile defined under the top-level bfd { profile ... } block.
+                The referenced profile supplies the session's detect-multiplier, desired-min-tx, required-min-rx, authentication and echo interval, and replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the profiles that exist; the editor completes those names. The session is single-hop, so a commit is also refused when the profile sets passive (RFC 5881 Section 3). Without this leaf the session takes the BFD plugin defaults.
             - **interface** `string`: Outgoing interface. Required when the next-hop is a link-local IPv6 address.
               Ze resolves the name to a kernel interface index and sets it on the route. A link-local IPv6 gateway needs it, because the same address can exist on every link. A name that resolves to no interface skips this one route, which show rib static | skipped then reports with its reason.
             - **weight** `uint16`: Relative weight of the next hop.
@@ -9270,6 +12949,10 @@ The container holds the host and domain names, authentication and authorization,
     - `manual`: Archive only on explicit request.
   - **username** `string`: HTTP Basic authentication username (stored and shown in clear).
     HTTP Basic authentication username sent on HTTP and HTTPS uploads (ignored for file:// destinations). Colons (:) and control characters are forbidden (RFC 7617 Section 2). This leaf is stored, shown, and archived in clear; put a single shared secret in password instead.
+- **asn-lookup** `container`: DNS-based AS name and origin lookup settings.
+  The container holds the DNS zone Ze queries for AS organization names and IP-to-ASN origins. Queries leave through the router's DNS servers, so this container has no source-address leaf. Without a configured zone, Ze sends no AS lookup queries and displays bare AS numbers.
+  - **zone** `string`: DNS zone for AS name and origin lookups.
+    DNS zone queried for AS organization names (AS<asn>.<zone>) and IP-to-ASN origins (<reversed-ip>.origin.<zone> and <reversed-ip>.origin6.<zone>). At most 181 characters so IPv6 origin queries stay within the 253-character DNS name limit.
 - **authentication** `container`: System authentication settings
   System authentication settings. The user list under it holds the local accounts, which the local AAA backend reads. That backend runs after TACACS+ in the chain, so it answers when the remote server is unreachable. A configuration with no user rejects every local login.
   - **radius** `container`: RADIUS servers for operator login over SSH, web, gNMI and the looking glass (RFC 2865).
@@ -9579,29 +13262,171 @@ The container holds the host and domain names, authentication and authorization,
   - **refresh-interval** `uint32`: Seconds between automatic IRR refreshes (0 = manual only).
     Each stored dataset is fetched again this long after the server last answered for it. 0 means manual only: no automatic refresh, while an AS-SET with nothing stored is still fetched once at once, and update irr fetches on demand. A failed fetch keeps the stored list and is retried every minute.
   - **server** `string`: IRR whois server hostname or host:port.
-    Ze speaks whois to the server and adds port 43 when the value carries no port. A dataset is stored per server, so changing the server fetches every referenced AS-SET from the new one, and the old server's list stays enforced until the new one is stored.
-  - **source-address** `source-address-value`: Source IP address for outbound IRR whois connections.
-    Ze binds the address on the whois connection only. When the leaf is absent, the kernel picks the source address of the route to the server.
+    Ze speaks whois to the server and adds port 43 when the value carries no port. Required when any BGP or firewall IRR filter names an AS-SET or AS number, or when source-address is set. A dataset is stored per server, so changing the server fetches every referenced AS-SET from the new one, and the old server's list stays enforced until the new one is stored.
+  - **source-address** `source-address-value`: Source IP address or auto for outbound IRR whois connections.
+    Ze binds the address on the whois connection only. Required when server is set or any IRR filter names an AS-SET or AS number. Write an address of this router or auto.
     - `auto`: Let the operating system choose the source address.
+- **log** `container`: System logging levels, output streams, ring buffer, and syslog forwarding.
+  Structured logging settings organized by output type, per-subsystem level overrides, in-memory ring buffer bounds, and multi-host syslog forwarding. CLI options override environment variables (ze.log.*, ze.system.log.*), which override this block.
+  - **buffer** `container`: In-memory log ring and pending-syslog buffer limits.
+    Bounds for the shared in-memory log ring backing show log recent and pending syslog delivery while collectors are offline. When a bound is exceeded, oldest debug/info records rotate out before warn/error faults.
+    - **max-entries** `uint32`: Maximum buffered log entries in memory (64..1048576, default: 4096).
+      Maximum total log entries retained across the general and fault sub-rings in memory. Overridden by ze.system.log.buffer.max-entries.
+    - **max-memory** `uint64`: Maximum memory in bytes for buffered log entries (default: 8388608).
+      Approximate byte budget across buffered log entries in memory. When exceeded while syslog is offline, oldest non-fault entries rotate before faults. Overridden by ze.system.log.buffer.max-memory.
+  - **kmsg** `container`: Linux kernel log (/dev/kmsg) output settings.
+    Linux kernel log (/dev/kmsg) output stream. Falls back to standard error with a warning when /dev/kmsg cannot be opened.
+    - **enabled** `boolean`: Emit log records to /dev/kmsg (default: false).
+      When true on Linux, write log records to /dev/kmsg. Overridden by ze.system.log.kmsg.enabled.
+  - **level** `log-level`: Base log level for all subsystems (default: warn).
+    Base minimum log level applied to every subsystem unless overridden by a subsystem entry, ze.log / ze.system.log.level, or a CLI option. Defaults to warn so warnings and errors are visible without debug noise.
+    - `debug`: Emit debug, info, warn, and error records.
+    - `disabled`: Silence logging completely.
+    - `err`: Emit error records only.
+    - `info`: Emit info, warn, and error records.
+    - `warn`: Emit warn and error records.
+  - **relay** `log-level`: Minimum log level relayed from forked plugins (default: warn).
+    Minimum severity relayed from forked plugin stderr into the daemon log. Overridden by ze.log.relay / ze.system.log.relay or --log-relay. Set to disabled to silence forked plugin stderr relay.
+    - `debug`: Emit debug, info, warn, and error records.
+    - `disabled`: Silence logging completely.
+    - `err`: Emit error records only.
+    - `info`: Emit info, warn, and error records.
+    - `warn`: Emit warn and error records.
+  - **stderr** `container`: Standard error log output settings.
+    Standard error console log output stream. Enabled by default so warnings and errors reach systemd or an attached terminal.
+    - **color** `log-color-mode`: Color mode for standard error output (default: auto).
+      ANSI color mode for standard error output. NO_COLOR and TERM=dumb always disable color; ze.log.color and --color/--no-color override.
+      - `auto`: Use ANSI color when writing to an interactive terminal.
+      - `false`: Disable ANSI color on this stream.
+      - `true`: Always emit ANSI color unless NO_COLOR or TERM=dumb is set.
+    - **enabled** `boolean`: Emit log records to standard error (default: true).
+      When true, write structured log records to standard error. Overridden by ze.system.log.stderr.enabled.
+  - **stdout** `container`: Standard output log stream settings.
+    Standard output console log stream. Disabled by default so CLI commands and pipeline protocols keep stdout clean.
+    - **color** `log-color-mode`: Color mode for standard output (default: auto).
+      ANSI color mode for standard output. NO_COLOR and TERM=dumb always disable color; ze.log.color and --color/--no-color override.
+      - `auto`: Use ANSI color when writing to an interactive terminal.
+      - `false`: Disable ANSI color on this stream.
+      - `true`: Always emit ANSI color unless NO_COLOR or TERM=dumb is set.
+    - **enabled** `boolean`: Emit log records to standard output (default: false).
+      When true, write structured log records to standard output. Overridden by ze.system.log.stdout.enabled.
+  - **subsystem <name>** `list`: Per-subsystem log level overrides.
+    Per-subsystem log level overrides matched from longest canonical name to shortest (for example bgp.peer overrides bgp, which overrides level). Overridden by ze.log.<subsystem> or ze.system.log.subsystem.<subsystem>.
+    - **level** `log-level`: Log level for this subsystem.
+      Minimum log level applied to this subsystem and its child loggers.
+      - `debug`: Emit debug, info, warn, and error records.
+      - `disabled`: Silence logging completely.
+      - `err`: Emit error records only.
+      - `info`: Emit info, warn, and error records.
+      - `warn`: Emit warn and error records.
+  - **syslog** `container`: Syslog forwarding outputs, facilities, and remote collectors.
+    Local, Unix-socket, and multi-host remote syslog forwarding. Records accumulate in the bounded memory buffer while a collector is offline and flush in chronological order once reachable.
+    - **enabled** `boolean`: Enable syslog forwarding (default: false).
+      When true, forward log records to configured local, socket, and host syslog outputs. Overridden by ze.system.log.syslog.enabled.
+    - **facility** `syslog-facility`: Default syslog facility (default: daemon).
+      Default syslog facility used for every subsystem and collector that does not set an explicit facility override. Overridden by ze.log.syslog.facility or ze.system.log.syslog.facility.
+      - `auth`: Security and authorization messages.
+      - `authpriv`: Private security and authorization messages.
+      - `cron`: Clock daemon.
+      - `daemon`: System daemons.
+      - `ftp`: FTP daemon.
+      - `kern`: Kernel messages.
+      - `local0`: Local use 0.
+      - `local1`: Local use 1.
+      - `local2`: Local use 2.
+      - `local3`: Local use 3.
+      - `local4`: Local use 4.
+      - `local5`: Local use 5.
+      - `local6`: Local use 6.
+      - `local7`: Local use 7.
+      - `lpr`: Line printer subsystem.
+      - `mail`: Mail system.
+      - `news`: Network news subsystem.
+      - `syslog`: Messages the syslog daemon generates.
+      - `user`: User-level messages.
+      - `uucp`: UUCP subsystem.
+    - **host <address>** `list`: Remote UDP syslog collector hosts.
+      Remote syslog collectors contacted over UDP. Multiple hosts are supported, each with its own port, mandatory outbound source-address, and optional facility override.
+      - **facility** `syslog-facility`: Optional per-host syslog facility override.
+        Optional syslog facility override for datagrams sent to this collector. When omitted, inherits system log syslog facility.
+        - `auth`: Security and authorization messages.
+        - `authpriv`: Private security and authorization messages.
+        - `cron`: Clock daemon.
+        - `daemon`: System daemons.
+        - `ftp`: FTP daemon.
+        - `kern`: Kernel messages.
+        - `local0`: Local use 0.
+        - `local1`: Local use 1.
+        - `local2`: Local use 2.
+        - `local3`: Local use 3.
+        - `local4`: Local use 4.
+        - `local5`: Local use 5.
+        - `local6`: Local use 6.
+        - `local7`: Local use 7.
+        - `lpr`: Line printer subsystem.
+        - `mail`: Mail system.
+        - `news`: Network news subsystem.
+        - `syslog`: Messages the syslog daemon generates.
+        - `user`: User-level messages.
+        - `uucp`: UUCP subsystem.
+      - **port** `port`: Collector UDP port (default: 514).
+        UDP port number of the remote syslog collector (1..65535, default 514).
+      - **source-address** `source-address-value`: Local source IP address or auto for this collector.
+        Outbound source IP address or auto for UDP datagrams sent to this syslog collector. Required on every host entry.
+        - `auto`: Let the operating system choose the source address.
+    - **local** `container`: Send logs to the local syslog daemon.
+      Send log records to the host's local syslog daemon over its default Unix socket (/dev/log or platform equivalent). Local delivery needs no source-address.
+    - **socket <path>** `list`: Unix domain socket syslog destinations.
+      Send log records to one or more explicit Unix domain socket paths. Unix socket delivery needs no source-address.
+    - **subsystem <name>** `list`: Per-subsystem syslog facility overrides.
+      Per-subsystem syslog facility overrides matched from longest canonical name to shortest. Overridden by ze.log.syslog.<subsystem> or ze.system.log.syslog.subsystem.<subsystem>.
+      - **facility** `syslog-facility`: Syslog facility for this subsystem.
+        Syslog facility applied to records emitted by this subsystem and its child loggers.
+        - `auth`: Security and authorization messages.
+        - `authpriv`: Private security and authorization messages.
+        - `cron`: Clock daemon.
+        - `daemon`: System daemons.
+        - `ftp`: FTP daemon.
+        - `kern`: Kernel messages.
+        - `local0`: Local use 0.
+        - `local1`: Local use 1.
+        - `local2`: Local use 2.
+        - `local3`: Local use 3.
+        - `local4`: Local use 4.
+        - `local5`: Local use 5.
+        - `local6`: Local use 6.
+        - `local7`: Local use 7.
+        - `lpr`: Line printer subsystem.
+        - `mail`: Mail system.
+        - `news`: Network news subsystem.
+        - `syslog`: Messages the syslog daemon generates.
+        - `user`: User-level messages.
+        - `uucp`: UUCP subsystem.
 - **name-server <address>** `list`: Static DNS name servers used by Ze's internal resolver and optional resolv.conf output.
   The configured source of the router's resolvers. Under the default dns-source list, Ze writes each address with a usable source-address to the resolv.conf file named by dns/resolv-conf-path, and its own resolver asks those servers in order, whenever any entry is present. When environment mtu reference-address is not set, show mtu measures the first server with a usable source-address as its reference address.
   - **source-address** `source-address-value`: Local source IP address or auto.
     Bind to this local IP address, or set auto to let the kernel choose the source.
     - `auto`: Let the operating system choose the source address.
-- **peeringdb** `container`: PeeringDB API configuration for prefix data lookups.
-  The container holds the API base URL and the prefix-limit margin. Ze asks PeeringDB for the prefix counts of a peer.
+- **peeringdb** `container`: PeeringDB API configuration for prefix data and AS-SET lookups.
+  The container holds the API base URL, outbound source address, and the prefix-limit margin. Ze asks PeeringDB for the prefix counts of a peer and for the AS-SET of a bare AS number.
   - **margin** `uint8`: Percentage margin above PeeringDB count for prefix maximum (0-100).
     Ze multiplies the PeeringDB prefix count by this margin, in percent, and uses the result as the prefix limit. The range is 0 to 100, and the default is 10.
+  - **source-address** `source-address-value`: Source IP address or auto for outbound PeeringDB connections.
+    Source IP address or auto for outbound PeeringDB API requests. Required whenever url is set or an IRR filter resolves a bare AS number.
+    - `auto`: Let the operating system choose the source address.
   - **url** `string`: PeeringDB-compatible API base URL.
-    Ze sends each query to this base URL. The default is https://www.peeringdb.com. Set another URL to reach a mirror or a test server.
+    Ze sends each query to this base URL. Required when an IRR filter names a bare AS number without an explicit AS-SET, or when source-address is set. Set another URL to reach a mirror or a test server.
 - **rir** `container`: Regional Internet Registry delegation table settings.
-  The container holds one delegation-source block per registry. `update resolve rir` reads the delegation file of every registry, and a block names where one of the five is read from.
+  The container holds one delegation-source block per registry. `update resolve rir` and `country` policy address groups read each registry only from the source configured here.
   - **delegation-source <registry>** `list`: Per-registry source of the delegation file.
-    One block names one registry and the URL its delegation file is read from. A registry with no block is read from the file that registry publishes, so mirroring one registry takes one block.
+    One block names one registry and where its delegation file is read from (a remote url with source-address, or a local file). Ze contacts no registry that the configuration does not name.
     - **file** `string`: Local filename under <config-dir>/rir-import/ (mutually exclusive with url).
       Single clean relative filename under <config-dir>/rir-import/ for local or air-gapped RIR delegated-extended statistics import. Path separators, dot-dot segments, leading dots, and symlinks are refused. Mutually exclusive with url.
+    - **source-address** `source-address-value`: Source IP address or auto for downloading this registry's delegation file.
+      Source IP address or auto for outbound HTTP/HTTPS requests to this registry's delegation file url. Required whenever url is set; unused for local file imports.
+      - `auto`: Let the operating system choose the source address.
     - **url** `string`: URL Ze reads this registry's delegation file from.
-      Ze reads the file with one GET, and the URL carries the scheme, the host and the path of that one file. A mirror publishes five files, so it takes five blocks.
+      Ze reads the file with one GET, and the URL carries the scheme, the host and the path of that one file. Requires source-address when set.
     - **verify-md5** `boolean`: Verify companion .md5 checksum for this registry file (default true).
       Verify the companion .md5 checksum (<url>.md5 or <file>.md5) for transfer consistency before accepting a registry delegated-extended statistics file. Defaults to true; set false only for a trusted mirror or local import that omits companion .md5 files.
 - **tuning** `container`: Runtime hardware tuning applied at startup and on config commit.
@@ -9703,6 +13528,8 @@ The container holds the Prometheus export settings and the Netdata- compatible c
     Each entry names one listen endpoint. The default endpoint is 127.0.0.1 on port 9273.
     - **ip** `ip-address`: Listen IP address
       The listener binds this address. 0.0.0.0 binds every IPv4 address of the host, and :: binds every IPv6 address. On most services :: is dual-stack: it also accepts IPv4 clients, so :: alone serves both families. Config validation refuses two listeners that share a protocol and a port when their addresses overlap. A wildcard address overlaps every address of its own family, and a dual-stack :: also overlaps every IPv4 address, so list :: alone rather than :: beside 0.0.0.0. A service whose IPv6 sockets are IPv6-only (L2TP, web) accepts :: beside an IPv4 address on the same port.
+    - **network-instance** `network-instance-name`: Network instance this listener answers in.
+      The listener accepts connections in this network instance only. default names the main router. Any other value names an entry of network { instance <name> { ... } }, and Ze refuses it for a service that listens in the default instance only.
     - **port** `listener-port`: Listen port. Set 0 for an OS-assigned port.
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
 
@@ -9782,11 +13609,13 @@ VPN subsystems.
 Ze declares one subsystem under it today, which is ipsec. That subsystem holds the ESP groups, the IKE groups and the site-to-site peers.
 
 - **ipsec** `container`: IPsec VPN configuration.
-  Ze speaks IKEv2 (RFC 7296) and installs each negotiated Child SA into the Linux XFRM stack. A peer references one ESP group and one IKE group, and those two carry the algorithms and the timers of the tunnel.
+  Ze speaks IKEv2 (RFC 7296) and installs each negotiated Child SA into the configured dataplane backend (Linux XFRM by default, or VPP under ze_vpp). A peer references one ESP group and one IKE group, and those two carry the algorithms and the timers of the tunnel.
   - **application-override** `enumeration`: Whether applications may override the SPD per socket: deny or allow.
     Whether a user or application may override this Security Policy Database. RFC 4301 Section 4.4.1: 'However, the system administrator MUST be able to specify whether or not a user or application can override (default) system policies.' On Linux an application overrides the SPD by setting a per-socket policy (IP_XFRM_POLICY, IPV6_XFRM_POLICY and the IPSEC_POLICY spellings), which outranks every SPD entry, the discard catch-all included. deny attaches a setsockopt guard to the cgroup2 root that refuses those four options with EPERM to every process in Ze's network namespace except Ze's own IPsec dataplane, so it needs ze to hold CAP_BPF and CAP_NET_ADMIN, a cgroup2 mount and Linux 6.10 or later; a guard that cannot attach fails the commit. allow attaches nothing, and Linux lets any process holding CAP_NET_ADMIN set one. A process holding CAP_NET_ADMIN can still write the SPD itself, which no setsockopt guard sees: ze doctor names every such process.
     - `allow`: Let any process holding CAP_NET_ADMIN set per-socket IPsec policies.
     - `deny`: Refuse every per-socket IPsec policy but Ze's own.
+  - **backend** `string`: IPsec dataplane backend: kernel or vpp.
+    IPsec dataplane backend that installs negotiated Child SAs and Security Policy Database entries. The default is kernel, which programs Linux XFRM via netlink. vpp programs VPP's IPsec dataplane and is linked in only under the ze_vpp build tag. Unknown or unbuilt backend names are refused at validate, commit, reload, and daemon start, and the selected plane must match interface backend.
   - **cookie-threshold** `uint32`: Number of half-open IKE SAs tolerated before a COOKIE challenge.
     Number of half-open IKE SAs tolerated before an inbound IKE_SA_INIT must answer a COOKIE challenge. RFC 7296 Section 2.6 makes the challenge the answer to state and CPU exhaustion from forged source addresses. The default of 0 challenges every inbound initiation, which costs one extra round trip and stops a single spoofed datagram taking a peer's only half-open handshake slot. Raise it to tolerate that many half-open handshakes before challenging.
   - **esp-group <name>** `list`: ESP (Encapsulating Security Payload) group.
@@ -9874,7 +13703,7 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
         - `sha384`: HMAC-SHA-384-192 (RFC 4868).
         - `sha512`: HMAC-SHA-512-256 (RFC 4868).
   - **interface** `string`: WAN interface for IPsec traffic.
-    Commit accepts a name no interface on the host carries yet, so a WAN created after Ze (a PPPoE unit) can be named; the doctor check ipsec-interface reports a name the host does not hold. The first IPv4 address of the interface fills the local-address of every peer that sets local-address auto (and every respond peer that leaves local-address out), and Ze follows it: when an address appears (a PPPoE or DHCP WAN that came up after Ze), those peers start; when it changes, they restart from the new address; when it leaves, they stop and remove their Child SAs, and wait. The IKE socket on port 500 binds there. The NAT-T socket on port 4500 also binds there unless live XFRM migration is available, when it listens on the wildcard and selects each SA's source address explicitly. A peer with its own local-address keeps its own socket and is never restarted by an interface address event. A reload whose interface holds no IPv4 address is refused, and the same case at startup runs, writes a warning, and the doctor check ipsec-interface-address names the waiting peers.
+    Commit accepts a name no interface on the host carries yet, so a WAN created after Ze (a PPPoE unit) can be named; the doctor check ipsec-interface reports a name the host does not hold. The first IPv4 address of the interface fills the local-address of every peer that sets local-address auto (and every respond peer that leaves local-address out), and Ze follows it: when an address appears (a PPPoE or DHCP WAN that came up after Ze), those peers start; when it changes, they restart from the new address; when it leaves, they stop and remove their Child SAs, and wait. The IKE socket on port 500 binds there. The NAT-T socket on port 4500 also binds there unless live XFRM migration is available, when it listens on the wildcard and selects each SA's source address explicitly. A peer with its own local-address keeps its own socket and is never restarted by an interface address event. A reload whose interface holds no IPv4 address is refused, and the same case at startup runs, writes a warning, and the doctor check ipsec-interface-address names the waiting peers. On the VPP dataplane this leaf also names the WAN interface the VPP SPD binds to (resolved through the VPP interface resolver); commit refuses a VPP configuration without it, while still accepting a name the host does not carry yet.
   - **policy <name>** `list`: Operator-authored Security Policy Database entry.
     An entry of the Security Policy Database that Ze installs directly, rather than one a Child SA negotiation produces. RFC 4301 Section 4.4.1 gives the database three dispositions: 'PROTECT, BYPASS, or DISCARD'. A peer under site-to-site produces the PROTECT entries, because those name a transform and a peer to negotiate it with. The other two name neither, so they are written here: BYPASS lets traffic cross the IPsec boundary in the clear, and DISCARD stops it at the boundary. Section 7.4 makes the discard disposition an obligation: 'All implementations MUST support DISCARDing of fragments using the normal SPD packet classification mechanisms.' This list is the management interface that Section 4.4.1 requires for it. Ze installs every entry when the configuration is applied and removes it when the entry leaves the configuration. An entry needs no peer, no key and no negotiation, so it is in force whether or not any tunnel is up.
     - **action** `enumeration`: What the entry does with the traffic its selector matches.
@@ -9890,7 +13719,7 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
       The ICMP code, one number or an inclusive range written start-end, such as 0-3. RFC 4301 Section 4.4.1.1 allows 'a single type and a range of codes, a single type and ANY code, and ANY type and ANY code', so a code needs icmp-type, and commit refuses a range whose start is above its end. The kernel selector matches a value under a mask, so Ze installs a code range as the fewest mask-aligned blocks that cover exactly that range, one kernel policy per block, all added and removed together. No code outside the range matches.
       - `any`: Every ICMP code of the type.
     - **icmp-type** `union`: ICMP message type the selector matches, or any.
-      The ICMP message type of RFC 4301 Section 4.4.1.1: 'If the Next Layer Protocol value is ICMP, then there is a 16-bit selector for the ICMP message type and code.' It needs protocol 1 (ICMP) or 58 (ICMPv6), and commit refuses it under any other protocol or beside a port other than any. An ICMP message has one type whichever way it travels, so a both entry installs the same type in each direction. With action discard and direction in, the entry rejects that type of ICMP arriving in the clear at this node from the remote prefix: the per-type control of RFC 4301 Sections 6.1.1 and 6.1.2. An ICMP message arriving on a Child SA is decided by that SA's peer on Linux. When its icmp-error-check is true (the default), the kernel delivers a message this entry refuses whenever the header the message carries after its ICMP header, with addresses and ports reversed, matches the SA it arrived on, whatever the ICMP type. So commit refuses a discard entry, in or both, matching ICMP in a family such a peer's selectors carry, whatever its type and prefixes. In the other direction the kernel sends an ICMP error this router generates into a Child SA of such a peer even where a bypass entry would carry it in clear, so commit refuses a bypass entry, out or both, with type any or an ICMP error type (IPv4 3, 4, 5, 11, 12; IPv6 1, 2, 3, 4: the types Linux 7.3 sends through its return-SA lookup, listed in icmp_overlap.go) and a remote prefix overlapping that peer's remote selectors. With icmp-error-check false on that peer, this entry decides. A peer with vti bind meets neither refusal: its Child SA policies carry the xfrm interface's if_id, which neither kernel path compares with this entry. The VPP dataplane installs no operator SPD entry: an entry names no interface, and VPP has no node-wide policy database. It also compares no ICMP type or code. Linux classifies every IP fragment as type 0 code 0, and it classifies forwarded traffic before reassembling it, so commit refuses type 0 with an icmp-code that includes 0 on an out or both entry: its outbound half would also take every forwarded ICMP fragment between the prefixes. Use direction in, or an icmp-code range starting at 1.
+      The ICMP message type of RFC 4301 Section 4.4.1.1: 'If the Next Layer Protocol value is ICMP, then there is a 16-bit selector for the ICMP message type and code.' It needs protocol 1 (ICMP) or 58 (ICMPv6), and commit refuses it under any other protocol or beside a port other than any. An ICMP message has one type whichever way it travels, so a both entry installs the same type in each direction. With action discard and direction in, the entry rejects that type of ICMP arriving in the clear at this node from the remote prefix: the per-type control of RFC 4301 Sections 6.1.1 and 6.1.2. An ICMP message arriving on a Child SA is decided by that SA's peer on Linux. When its icmp-error-check is true (the default), the kernel delivers a message this entry refuses whenever the header the message carries after its ICMP header, with addresses and ports reversed, matches the SA it arrived on, whatever the ICMP type. So commit refuses a discard entry, in or both, matching ICMP in a family such a peer's selectors carry, whatever its type and prefixes. In the other direction the kernel sends an ICMP error this router generates into a Child SA of such a peer even where a bypass entry would carry it in clear, so commit refuses a bypass entry, out or both, with type any or an ICMP error type (IPv4 3, 4, 5, 11, 12; IPv6 1, 2, 3, 4: the types Linux 7.3 sends through its return-SA lookup, listed in icmp_overlap.go) and a remote prefix overlapping that peer's remote selectors. With icmp-error-check false on that peer, this entry decides. A peer with vti bind meets neither refusal: its Child SA policies carry the xfrm interface's if_id, which neither kernel path compares with this entry. On the VPP dataplane, operator SPD entries are installed into the SPD bound to the configured vpn ipsec interface, but VPP compares ports only for TCP, UDP and SCTP and compares no ICMP type or code, so constrained ICMP type or code selectors are refused rather than installed wider than written. Linux classifies every IP fragment as type 0 code 0, and it classifies forwarded traffic before reassembling it, so commit refuses type 0 with an icmp-code that includes 0 on an out or both entry: its outbound half would also take every forwarded ICMP fragment between the prefixes. Use direction in, or an icmp-code range starting at 1.
       - `any`: Every ICMP message type.
     - **local** `container`: The local side of the selector.
       Local is Ze's own side of the IPsec boundary. It is the source of an outbound packet and the destination of an inbound one, which is the swap direction both performs. The prefix is a CIDR prefix, a host, an address group or none, and none makes the entry inert. Ze refuses a prefix with host bits set. The two sides must share an address family, and one entry holds at most 256 local and remote pairs of the same family. The port is one exact port or any. Ze refuses a port range, because a wider match would bypass or discard traffic the entry does not name. A port other than any needs the protocol leaf.
@@ -10064,7 +13893,7 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
       - **esp-group** `leafref`: Reference to an ESP group name.
         The group MUST be declared under vpn ipsec esp-group, and commit refuses a name no group carries. It supplies the ESP proposals Ze offers for this peer's Child SAs and the lifetime those SAs run under.
       - **icmp-error-check** `boolean`: Check the payload of an ICMP error a Child SA carries.
-        Whether this peer's Child SAs carry the ICMP error processing of RFC 4301 Section 6.2. When true, an ICMP error that arrives on a Child SA with IP and ICMP headers this peer's traffic selectors do not cover is checked against the header of the packet that triggered it, with source and destination addresses and ports reversed, and is dropped unless that header matches the selectors of the SA it arrived on. An outbound ICMP error that no SA and no Security Policy Database entry would carry is sent through the Child SA that carries the return traffic of the packet it reports. When false, neither happens: an ICMP error is carried only where a traffic selector or a Security Policy Database entry covers its own headers, and every other one is dropped unread. RFC 4301 Section 6.2 names that as the way to carry ICMP errors without inspecting their payload: configure an entry that explicitly carries them. The Linux XFRM dataplane performs both for an ICMP error addressed to Ze itself and for one Ze generates. For a forwarded ICMP error the kernel reaches the payload check only when no forward policy matches the error's own headers, and Ze's catch-all entry always does: a forwarded error that arrives on a Child SA with headers the selectors do not cover is dropped, whatever this leaf says. A forwarded error leaving towards a Child SA is mapped to the return SA only when the outbound lookup passes it untransformed: under `unmatched bypass` the catch-all lets it through and the kernel then maps it, while under `unmatched discard` the catch-all drops it first. Linux cannot tell a bypass entry from no entry here: an error that a vpn ipsec policy bypass entry, or the catch-all under `unmatched bypass`, would carry in clear is still mapped to the return SA, although Section 6.2 maps it only 'if no SPD entry would allow carriage of this outbound ICMP error message'. And an ICMP message arriving on a Child SA that an inbound discard entry refuses is delivered whenever its embedded header matches the SA. So while this leaf is true, commit refuses `unmatched bypass`, a bypass entry that would carry an ICMP error to this peer's remote selectors, and an inbound discard entry matching ICMP in a family the selectors carry, naming this leaf false as one fix; a configuration the daemon starts with logs the conflict at start instead. A peer with vti bind is exempt from these refusals: its Child SA policies carry the xfrm interface's if_id, which neither kernel path compares with an operator entry. The VPP dataplane, reached only through the test override ze.test.ike.dataplane, performs neither, so commit refuses this leaf true there and names icmp-error-check false as the fix.
+        Whether this peer's Child SAs carry the ICMP error processing of RFC 4301 Section 6.2. When true, an ICMP error that arrives on a Child SA with IP and ICMP headers this peer's traffic selectors do not cover is checked against the header of the packet that triggered it, with source and destination addresses and ports reversed, and is dropped unless that header matches the selectors of the SA it arrived on. An outbound ICMP error that no SA and no Security Policy Database entry would carry is sent through the Child SA that carries the return traffic of the packet it reports. When false, neither happens: an ICMP error is carried only where a traffic selector or a Security Policy Database entry covers its own headers, and every other one is dropped unread. RFC 4301 Section 6.2 names that as the way to carry ICMP errors without inspecting their payload: configure an entry that explicitly carries them. The Linux XFRM dataplane performs both for an ICMP error addressed to Ze itself and for one Ze generates. For a forwarded ICMP error the kernel reaches the payload check only when no forward policy matches the error's own headers, and Ze's catch-all entry always does: a forwarded error that arrives on a Child SA with headers the selectors do not cover is dropped, whatever this leaf says. A forwarded error leaving towards a Child SA is mapped to the return SA only when the outbound lookup passes it untransformed: under `unmatched bypass` the catch-all lets it through and the kernel then maps it, while under `unmatched discard` the catch-all drops it first. Linux cannot tell a bypass entry from no entry here: an error that a vpn ipsec policy bypass entry, or the catch-all under `unmatched bypass`, would carry in clear is still mapped to the return SA, although Section 6.2 maps it only 'if no SPD entry would allow carriage of this outbound ICMP error message'. And an ICMP message arriving on a Child SA that an inbound discard entry refuses is delivered whenever its embedded header matches the SA. So while this leaf is true, commit refuses `unmatched bypass`, a bypass entry that would carry an ICMP error to this peer's remote selectors, and an inbound discard entry matching ICMP in a family the selectors carry, naming this leaf false as one fix; a configuration the daemon starts with logs the conflict at start instead. A peer with vti bind is exempt from these refusals: its Child SA policies carry the xfrm interface's if_id, which neither kernel path compares with an operator entry. The VPP dataplane, selected with `vpn ipsec backend vpp` (or the private test override `ze.test.ike.dataplane`), performs neither. Commit refuses this leaf true on VPP and names icmp-error-check false as the fix.
       - **ike-group** `leafref`: Reference to an IKE group name.
         The group MUST be declared under vpn ipsec ike-group, and commit refuses a name no group carries. It supplies the IKE proposals, the IKE SA lifetime and the Dead Peer Detection timers of this peer.
       - **local-address** `source-address-value`: Local endpoint IP address, or auto.
@@ -10117,11 +13946,11 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
 
 ## vpp
 
-*Provided by `vpp` ([ze-vpp-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/vpp/yang/ze-vpp-conf.yang))*
+*Provided by `vpp` ([ze-vpp-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/vpp/yang/ze-vpp-conf.yang), [ze-vpp-status-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/vpp/yang/ze-vpp-status-cmd.yang))*
 
 VPP data plane configuration.
 
-Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes a leaf here stops VPP and starts it again with the new settings. VPP forwards no traffic until it is ready again. A commit elsewhere does the same when it changes which plugins VPP must load, as the first use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready with the new settings, Ze refuses the commit and starts VPP again with the previous ones. When external is true, Ze never stops or starts VPP: it only opens its connection again. The enabled leaf is false by default, so every other leaf here changes nothing until you set it to true.
+Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes startup settings here stops VPP and starts it again with the new settings, while changes limited to stats groups or stats poll-interval hot-reload telemetry in place without restarting VPP. VPP forwards no traffic until it is ready again. A commit elsewhere also restarts VPP when it changes which plugins VPP must load, as the first use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready with the new settings, Ze refuses the commit and starts VPP again with the previous ones. When external is true, Ze never stops or starts VPP: it only opens its connection again. The enabled leaf is false by default; explicit vpp stats settings are refused while enabled is false, and every other leaf here changes nothing until you set enabled to true.
 
 - **api-socket** `string`: GoVPP binary API Unix socket path.
   Ze writes this path into the socksvr section of startup.conf and then connects to it through GoVPP. The path MUST be absolute, MUST NOT contain "..", and MUST be 108 characters or less, which is the Unix socket path limit. Under external true Ze writes no startup.conf, so this leaf is the only setting Ze needs to reach a VPP process another supervisor started. Ze retries the connection 10 times, one second apart, inside a 30-second budget.
@@ -10183,9 +14012,20 @@ Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A c
 - **startup-cli-file** `string`: Original CLI command file to execute during managed VPP startup.
   Optional original VPP CLI command file. After the retained API Unix peer matches the supervised child's atomic process descriptor, Ze waits for synchronous native command completion on that same API generation before statistics and service readiness. The path must be absolute and contain no whitespace, control characters, braces, quotes, backslashes, comment or command separators. Managed startup refuses a missing, unreadable or nonregular file before starting the child; ze doctor names the original path and its repair. An empty or absent setting makes no request. The generated unix section omits asynchronous exec for this setting. Native command failure stops activation and kills and reaps the original child before runOnce returns. The independent retained process observer alone proves physical death. External supervision neither inspects nor executes this file. Native VPP owns its grammar.
 - **stats** `container`: VPP stats segment configuration.
-  The stats segment is the shared memory area VPP writes its counters into. Ze connects to it separately from the binary API and reads it for Prometheus metrics, at the interval poll-interval sets. A failed stats connection logs "vpp: stats connection failed, telemetry disabled" and leaves the rest of the VPP integration running.
+  The stats segment is the shared memory area VPP writes its counters into. Ze connects to it separately from the binary API and reads enabled stat groups into Prometheus metrics at the interval poll-interval sets. Explicit stats settings are refused while vpp enabled is false. A failed stats connection or group read warns under doctor-vpp-stats while leaving VPP forwarding and healthy groups running.
+  - **groups** `enumeration[]`: VPP stats-segment metric groups to export to Prometheus.
+    Stats-segment metric groups Ze polls into Prometheus. When omitted, Ze polls interfaces, nodes, system, errors, buffer-pools, and memory while leaving workers disabled. Setting any group replaces the default set with only the listed groups. Changing groups hot-reloads the telemetry poller without restarting VPP.
+    - `buffer-pools`: Buffer pool cached, used, and available buffer counts.
+    - `errors`: Per-node cumulative packet drop and error reason counters.
+    - `interfaces`: Per-interface packet, byte, drop, and error counters.
+    - `memory`: Main heap and stats-segment memory total, used, and free bytes.
+    - `nodes`: Per-graph-node clocks, vectors, and calls (requires per-node-counters).
+    - `system`: System-wide vector rate and input rate.
+    - `workers`: Opt-in per-worker thread vector rates (excluded by default).
+  - **per-node-counters** `boolean`: Enable VPP statseg per-node-counters in startup.conf, false by default.
+    Enable per-node graph counters in VPP's stats segment by writing per-node-counters on in the statseg section of startup.conf. When false or omitted, the directive is omitted and VPP publishes no /sys/node/ counters. Toggling this leaf changes startup.conf and restarts managed VPP. Selecting nodes explicitly while this leaf is false produces a commit and ze doctor warning.
   - **poll-interval** `uint16`: Stats polling interval in seconds.
-    Stats polling interval in seconds. The interval controls how often Ze reads VPP's stats segment for Prometheus metrics.
+    Stats polling interval in seconds. The interval controls how often Ze reads VPP's stats segment for Prometheus metrics. Changing this leaf hot-reloads the telemetry poller without restarting VPP.
   - **segment-size** `string`: Stats segment shared memory size.
     Ze writes this size into the statseg section of startup.conf as size. The value MUST be digits followed by M or G, so 512M and 1G are accepted and 512MB is refused at commit. The page size of the segment comes from memory hugepage-size and not from this leaf. The ze doctor check counts this size toward the reservation only when a hugepage mode is selected.
   - **socket-path** `string`: Stats segment Unix socket path.

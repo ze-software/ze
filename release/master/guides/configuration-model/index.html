@@ -92,6 +92,7 @@
 <li><a href="#protocol-event-capture">Protocol Event Capture</a></li>
 <li><a href="#peeringdb-prefix-data">PeeringDB Prefix Data</a></li>
 <li><a href="#rir-delegation-sources">RIR Delegation Sources</a></li>
+<li><a href="#as-name-lookup">AS Name Lookup</a></li>
 </ol></li>
 <li><a href="#hardware-tuning">Hardware Tuning</a></li>
 <li><a href="#kernel-crash-capture">Kernel Crash Capture</a></li>
@@ -113,6 +114,7 @@
 <ol>
 <li><a href="#dummy-fib-backend-fib-dummy">Dummy FIB Backend (fib dummy)</a></li>
 </ol></li>
+<li><a href="#segment-routing-segment-routing">Segment Routing (segment-routing)</a></li>
 <li><a href="#static-routes">Static Routes</a></li>
 <li><a href="#mpls">MPLS</a>
 <ol>
@@ -170,6 +172,8 @@
 <li><a href="#management-service-authentication-modes-gnmi-looking-glass-mcp">Management Service Authentication Modes (gnmi, looking-glass, mcp)</a></li>
 <li><a href="#named-listeners">Named Listeners</a>
 <ol>
+<li><a href="#network-instance-of-a-listener">Network Instance of a Listener</a></li>
+<li><a href="#a-listener-entry-that-ze-refuses">A Listener Entry That Ze Refuses</a></li>
 <li><a href="#port-conflict-detection">Port Conflict Detection</a></li>
 <li><a href="#environment-variable-override">Environment Variable Override</a></li>
 <li><a href="#beside-an-ipv4-address">:: beside an IPv4 address</a></li>
@@ -490,12 +494,35 @@ in it. You cannot invert an empty group or a group that holds <code>none</code>.
 <p>An address group can instead populate its members from a live HTTP/HTTPS list
 (<code>url</code>), from DNS names (<code>dns</code>), or from Regional Internet Registry (RIR)
 registration-country files (<code>country</code>), owned by the <code>address-group</code> plugin,
-with system-wide refresh and retry defaults under <code>system address-group</code>:</p>
+with system-wide refresh and retry defaults under <code>system address-group</code>. A
+<code>country</code> group also needs a source for all five registries under <code>system rir</code>:</p>
 <pre><code class="language-ze">system {
     address-group {
         refresh-interval 3600;
         country-refresh-interval 86400;
         retry-interval 60;
+    }
+    rir {
+        delegation-source afrinic {
+            url https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest;
+            source-address auto;
+        }
+        delegation-source apnic {
+            url https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest;
+            source-address auto;
+        }
+        delegation-source arin {
+            url https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest;
+            source-address auto;
+        }
+        delegation-source lacnic {
+            url https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest;
+            source-address auto;
+        }
+        delegation-source ripencc {
+            url https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest;
+            source-address auto;
+        }
     }
 }
 policy {
@@ -825,12 +852,15 @@ with no <code>final</code>, a <code>&lt;plugin&gt;:&lt;filter&gt;</code> referen
 run at the Loc-RIB is refused at load. See
 <a href="../route-policy/">Route Policy at the Loc-RIB</a>.</p>
 <h2 id="ospf">OSPF</h2>
-<p>The top-level <code>ospf</code> block enables Ze's native OSPF engine. The root container
-configures OSPFv2 for IPv4; <code>ospf { address-family ipv6 { ... } }</code> enables the
-OSPFv3 IPv6 instance on the same engine. Interface and neighbor state, LSDB
-flooding, SPF, inter-area logic, NSSA policy, redistribution, and route
-installation are shared. The wire codec, raw transport, and prefix strategy are
-address-family specific.</p>
+<p>The top-level <code>ospf</code> block enables Ze's native OSPF engine in the default
+instance; on Linux with the <code>kernel</code> backend, the same <code>ospf</code> block can also
+run inside any named network instance (<code>network { instance &lt;name&gt; { ospf { ... } } }</code>,
+see <a href="../ospf/#ospf-in-a-network-instance">OSPF in a network instance</a>). The root
+container configures OSPFv2 for IPv4; <code>ospf { address-family ipv6 { ... } }</code>
+enables the OSPFv3 IPv6 instance on the same engine. Interface and neighbor
+state, LSDB flooding, SPF, inter-area logic, NSSA policy, redistribution, and
+route installation are shared. The wire codec, raw transport, and prefix
+strategy are address-family specific.</p>
 <p>For IPv4, the engine opens active non-passive broadcast and point-to-point
 interfaces through the raw IPv4 transport. For IPv6, it uses the OSPFv3 raw IPv6
 transport (<code>ff02::5</code> / <code>ff02::6</code>) and the OSPFv3 prefix model
@@ -915,13 +945,16 @@ pre-computes a loop-free backup next-hop per primary. The backup is not yet
 programmed into the kernel FIB, so it is not used when the primary link fails
 (see the fast reroute section of the OSPF guide). <code>enabled</code> (default <code>false</code>) turns it on; <code>mode</code> selects
 <code>lfa</code> (default, base loop-free alternates only) or <code>ti-lfa</code> (adds a Segment-Routing
-repair-list fallback, which requires <code>segment-routing</code> and carries repair labels on
+repair-list fallback, which requires <code>segment-routing</code> with an <code>srgb</code> range and carries repair labels on
 IPv4 only); <code>node-protection</code> (default <code>true</code>) prefers node-protecting alternates.
 It is a router-wide policy that also drives the OSPFv3 family (base-LFA selection).</p>
 <pre><code class="language-ze">ospf {
     router-id 10.0.0.1;
     opaque true;
-    segment-routing { enabled true; }
+    segment-routing {
+        enabled true;
+        srgb { lower-bound 16000; upper-bound 23999; }
+    }
     fast-reroute {
         enabled true
         mode ti-lfa
@@ -2262,10 +2295,11 @@ next-hops. It holds no local secret. TCP-MD5 keys never travel on the wire, and
 captured config payloads are redacted. Handle the file like a routing-table
 dump.</p>
 <h3 id="peeringdb-prefix-data">PeeringDB Prefix Data</h3>
-<p>Ze can query PeeringDB to suggest prefix maximums. Configure the PeeringDB API URL and margin in the system block:</p>
+<p>Ze can query PeeringDB to suggest prefix maximums and resolve bare AS numbers to IRR AS-SETs. Ze has no built-in PeeringDB URL; configure <code>url</code> and <code>source-address</code> explicitly under <code>system peeringdb</code> (tab completion on <code>url</code> suggests <code>https://www.peeringdb.com</code> with a comment):</p>
 <pre><code class="language-ze">system {
     peeringdb {
         url "https://www.peeringdb.com"
+        source-address auto
         margin 10
     }
 }
@@ -2281,8 +2315,13 @@ dump.</p>
 <tbody>
 <tr>
 <td><code>url</code></td>
-<td><span class="ev-src"><span class="ev-ref"><code>https://www.peeringdb.com</code></span></span></td>
-<td>PeeringDB-compatible API base URL.</td>
+<td>(none)</td>
+<td>PeeringDB-compatible API base URL. Required (with <code>source-address</code>) when an IRR filter resolves a bare AS number, or before running <code>resolve peeringdb</code> or <code>update bgp peer &lt;selector&gt; prefix</code>. Tab completion offers <code>https://www.peeringdb.com</code>.</td>
+</tr>
+<tr>
+<td><code>source-address</code></td>
+<td>(none)</td>
+<td>Outbound source IP address or <code>auto</code>. Required whenever <code>url</code> is set; setting <code>source-address</code> without <code>url</code> is also refused at validate, commit, and reload.</td>
 </tr>
 <tr>
 <td><code>margin</code></td>
@@ -2295,17 +2334,34 @@ dump.</p>
 <h3 id="rir-delegation-sources">RIR Delegation Sources</h3>
 <p><code>update resolve rir</code> and <code>country</code>-sourced <code>policy address-group</code> definitions
 share the five Regional Internet Registry delegated-extended statistics files
-configured under <code>system rir</code>. Override any registry with a mirror URL or a
-local air-gapped file instead of its default published HTTPS URL:</p>
+configured under <code>system rir</code>. Ze contacts no registry that the configuration
+does not name: a <code>country</code> address group requires all five registries
+(<code>ripencc</code>, <code>arin</code>, <code>apnic</code>, <code>afrinic</code>, and <code>lacnic</code>), each configured with
+either <code>url</code> and <code>source-address</code> or a local <code>file</code>, and <code>update resolve rir</code>
+requires all five registries with <code>url</code> and <code>source-address</code>. Tab completion on
+<code>url</code> offers each registry's published HTTPS URL with a comment:</p>
 <pre><code class="language-ze">system {
     rir {
         delegation-source ripencc {
-            url "https://mirror.example.com/delegated-ripencc-extended-latest";
+            url "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest";
+            source-address auto;
             verify-md5 true;
         }
         delegation-source arin {
             file "delegated-arin-extended-latest";
             verify-md5 false;
+        }
+        delegation-source apnic {
+            url "https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest";
+            source-address auto;
+        }
+        delegation-source afrinic {
+            url "https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest";
+            source-address auto;
+        }
+        delegation-source lacnic {
+            url "https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest";
+            source-address auto;
         }
     }
 }
@@ -2321,18 +2377,23 @@ local air-gapped file instead of its default published HTTPS URL:</p>
 <tbody>
 <tr>
 <td><code>delegation-source &lt;registry&gt;</code></td>
-<td>the registry's published HTTPS URL</td>
+<td>(none)</td>
 <td>One block per registry, keyed by <code>ripencc</code>, <code>arin</code>, <code>apnic</code>, <code>afrinic</code> or <code>lacnic</code>.</td>
 </tr>
 <tr>
 <td><code>url</code></td>
-<td>none</td>
-<td>Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is loopback. Mutually exclusive with <code>file</code>.</td>
+<td>(none)</td>
+<td>Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is loopback. Mutually exclusive with <code>file</code>. Tab completion suggests the five published registry HTTPS URLs.</td>
+</tr>
+<tr>
+<td><code>source-address</code></td>
+<td>(none)</td>
+<td>Outbound source IP address or <code>auto</code>. Required when <code>url</code> is set; refused when <code>file</code> is set or <code>url</code> is absent.</td>
 </tr>
 <tr>
 <td><code>file</code></td>
-<td>none</td>
-<td>Single clean relative filename inside <code>&lt;config-dir&gt;/rir-import/</code> for local or air-gapped import (<code>address-group</code> plugin). Refuses path separators, <code>..</code>, leading <code>.</code>, and symlinks. Mutually exclusive with <code>url</code>.</td>
+<td>(none)</td>
+<td>Single clean relative filename inside <code>&lt;config-dir&gt;/rir-import/</code> for local or air-gapped import (<code>address-group</code> plugin). Refuses path separators, <code>..</code>, leading <code>.</code>, and symlinks. Mutually exclusive with <code>url</code> and needs no <code>source-address</code>.</td>
 </tr>
 <tr>
 <td><code>verify-md5</code></td>
@@ -2341,11 +2402,39 @@ local air-gapped file instead of its default published HTTPS URL:</p>
 </tr>
 </tbody>
 </table>
-<p>A registry with no block is read from the file it publishes, so mirroring one
-blocked registry takes one block rather than five. The sources are read when
-<code>update resolve rir</code> runs and on every <code>address-group</code> config reload, so a block
-committed after startup needs no restart. The stored ASN delegation table
-records the URLs that run read.</p>
+<p>A <code>country</code> address group missing any of the five registries is refused at
+validate, commit, and reload with the <code>set</code> lines for each missing registry. At
+<code>ze start</code>, the group stays defined, any previously stored list matching the
+written registries stays enforced without contacting any registry, and the
+missing registries are reported under <code>config-plugin-verify</code>. The sources are
+read when <code>update resolve rir</code> runs and on every <code>address-group</code> config reload,
+so a block committed after startup needs no restart. The stored ASN delegation
+table records the URLs that run read.</p>
+<h3 id="as-name-lookup">AS Name Lookup</h3>
+<p>Ze looks up AS organization names and IP origin ASNs only when <code>system asn-lookup zone</code> is configured. Tab completion offers <code>asn.cymru.com</code> with a comment:</p>
+<pre><code class="language-ze">system {
+    asn-lookup {
+        zone asn.cymru.com;
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>zone</code></td>
+<td>(none)</td>
+<td>DNS domain zone (1-181 characters) queried as <code>AS&lt;n&gt;.&lt;zone&gt;</code>, <code>&lt;reversed-v4&gt;.origin.&lt;zone&gt;</code>, and <code>&lt;reversed-v6&gt;.origin6.&lt;zone&gt;</code> through the router's configured DNS servers. No <code>source-address</code> is needed because queries leave through the router's DNS servers.</td>
+</tr>
+</tbody>
+</table>
+<p>When <code>zone</code> is absent, web UI and looking glass pages display bare AS numbers with no warning and send no DNS queries, while <code>resolve cymru</code> and the <code>| origin</code> pipe refuse with <code>fix: set system asn-lookup zone asn.cymru.com</code>. Committing or removing <code>zone</code> takes effect on live lookups without a daemon restart.</p>
 <h2 id="hardware-tuning">Hardware Tuning</h2>
 <p>Ze can apply hardware tuning at startup and on config commit. Tuning operations are Linux-only and require root or <code>CAP_SYS_ADMIN</code>.</p>
 <pre><code class="language-ze">system {
@@ -2795,15 +2884,22 @@ on BGP, Loc-RIB, IGP export, and <code>redistribute</code> chains alike.</p>
 <h3 id="irr-prefix-list-filter">IRR Prefix-List Filter</h3>
 <p>The <code>bgp-filter-irr</code> plugin generates prefix-list filters from IRR (Internet
 Routing Registry) data and applies them as import filters, replacing the
-external bgpq4 workflow. The <code>irr</code> plugin queries the whois server for each
-AS-SET's prefixes and stores them; the filter enforces what it stored.</p>
+external bgpq4 workflow. The <code>irr</code> plugin queries the configured whois server
+for each AS-SET's prefixes and stores them; the filter enforces what it stored.
+Ze carries no built-in whois or PeeringDB default: configure <code>system irr server</code>
+and <code>source-address</code> explicitly (and <code>system peeringdb url</code> and <code>source-address</code>
+when resolving bare AS numbers). Tab completion suggests <code>whois.radb.net</code>,
+<code>rr.ntt.net</code>, and <code>rr.arin.net</code> for <code>system irr server</code> and
+<code>https://www.peeringdb.com</code> for <code>system peeringdb url</code>, each with a comment.</p>
 <pre><code class="language-ze">system {
     irr {
-        server whois.radb.net    # IRR whois server (default)
+        server whois.radb.net    # IRR whois server (required for IRR filters)
+        source-address auto      # outbound source IP or auto (required with server)
         refresh-interval 3600    # seconds between re-queries: 0 (manual only) or 60-86400
     }
     peeringdb {
-        url https://www.peeringdb.com  # PeeringDB API base URL (default)
+        url https://www.peeringdb.com  # PeeringDB API base URL (required for bare ASNs)
+        source-address auto            # outbound source IP or auto (required with url)
     }
 }
 
@@ -3341,6 +3437,46 @@ added <code>fib-kernel</code> automatically) and commit.</li>
 <p>Inspect held routes with <code>show fib dummy</code> (every row carries <code>programmed</code> set to
 <code>no</code>) and cumulative totals with <code>show fib dummy | counters</code> (<code>forwarding</code> is
 always <code>none</code>).</p>
+<h2 id="segment-routing-segment-routing">Segment Routing (<code>segment-routing</code>)</h2>
+<p>Configure local SRv6 locator prefixes under the top-level <code>segment-routing</code>
+container:</p>
+<pre><code class="language-ze">segment-routing {
+    srv6 {
+        locator local {
+            prefix 2001:db8:96::/64;
+        }
+    }
+}
+</code></pre>
+<p>Each <code>locator</code> entry requires a canonical masked IPv6 CIDR <code>prefix</code> from <code>/16</code>
+to <code>/126</code> with no host bits set. Prefixes overlapping <code>::/96</code>,
+<code>::ffff:0:0/96</code>, <code>fe80::/10</code>, <code>ff00::/8</code>, or another configured locator are
+refused at validation and commit. Host offset <code>0</code> is reserved, and <code>/127</code> or
+<code>/128</code> prefixes are refused because make-before-break binding SID replacement
+holds two local binding SIDs simultaneously.</p>
+<p>On VPP deployments (post-release, built with <code>ze_vpp</code>), <code>fib { vpp { srv6 { locator &lt;name&gt;; } } }</code>
+optionally selects which configured locator <code>fib-vpp</code> uses when more than one
+locator is defined:</p>
+<pre><code class="language-ze">interface {
+    backend vpp;
+}
+segment-routing {
+    srv6 {
+        locator local {
+            prefix 2001:db8:96::/64;
+        }
+    }
+}
+fib {
+    vpp {
+        srv6 {
+            locator local;
+        }
+    }
+}
+</code></pre>
+<p>Configuring <code>segment-routing { srv6 { locator ... } }</code> alone does not load
+<code>fib-vpp</code> on kernel-dataplane routers.</p>
 <h2 id="static-routes">Static Routes</h2>
 <p>Routes can be configured directly per peer:</p>
 <pre><code class="language-ze-peer">peer transit-a {
@@ -3513,6 +3649,13 @@ originated LSPs (<code>0x7f000000</code> for wide TLV 135/236 and <code>63</code
 updated LSPs, and waits up to the configured seconds (bounded by the 60 s daemon
 drain ceiling). A commit, a reload, <code>ze config validate</code> and a start refuse a value
 above the IS-IS drain budget of 60 seconds.</p>
+<p>On Linux with the kernel backend, you can also configure <code>isis {}</code> inside a
+named network instance (<code>network { instance &lt;name&gt; { isis { ... } } }</code>) using
+the same settings, per-instance <code>key-chains</code>, and per-instance <code>filter { export { ... } }</code>.
+When several instances configure <code>drain-on-shutdown</code>, Ze drains every active
+instance concurrently within the shared stop deadline. See
+<a href="../isis/#is-is-in-a-named-network-instance">IS-IS in a named network instance</a>
+and <a href="../network-instances/">Network instances</a>.</p>
 <h2 id="pki-certificate-store">PKI Certificate Store</h2>
 <p>The <code>pki {}</code> top-level container holds CA and device certificates for IPsec,
 TLS, and other certificate-based features.</p>
@@ -4785,7 +4928,16 @@ for the send loop, the counters, and the RFC references.</p>
 <h2 id="network-instances">Network instances</h2>
 <p>A network instance, also called a VRF, is a set of interfaces with a routing table of its
 own. It needs Linux with VRF support and the <code>kernel</code> backend:</p>
-<pre><code class="language-ze">network {
+<pre><code class="language-ze">interface {
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
+network {
     instance red {
         table 1001
         interface [ eth1 ]
@@ -4793,8 +4945,18 @@ own. It needs Linux with VRF support and the <code>kernel</code> backend:</p>
 }
 </code></pre>
 <p><code>table</code> is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
-this configuration, and can be in one instance only. An interface that no instance lists is in
-the instance <code>default</code>, where BGP, the other protocols and the services of the router run.</p>
+this configuration, and can be in one instance only. An instance can hold static routes, BGP
+(<code>ipv4/unicast</code> and <code>ipv6/unicast</code>), IS-IS, and OSPF (each with per-instance redistribution and
+<code>filter export</code>), policy routing, and BFD sessions, and SSH can also
+<a href="#network-instance-of-a-listener">listen in another instance</a>.
+An external plugin or ExaBGP script can be pinned to a declared instance with
+<code>bus { endpoint &lt;name&gt; { network-instance &lt;vrf&gt;; external { ... } } }</code> (refused
+on <code>internal</code> endpoints and undeclared VRFs), and <code>network { instance &lt;vrf&gt; { bgp { ... } } }</code> shares BGP's YANG schema (<code>grouping bgp-instance-config</code> plus
+per-VRF sub-plugin settings) inside the single multi-VRF BGP engine and its
+built-in plugins (sharing one RPKI RTR cache and IRR datasets), while
+router-global settings (<code>as-notation</code>, <code>drain-on-shutdown</code>, RPKI RTR servers,
+BMP, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, and <code>route-server</code>) stay under top-level
+<code>bgp</code>. Firewall rules and the other services of the router still run in <code>default</code>.</p>
 <p><a href="../network-instances/">Network instances</a> has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.</p>
 <h2 id="storage-smart-management">Storage SMART Management</h2>
@@ -5441,10 +5603,6 @@ traffic). TCX requires Linux &gt;= 6.6 with <code>CAP_BPF</code> and <code>CAP_N
         load-kernel-modules true;  # load missing kernel modules on vendor kernels
     }
     hide-version true;     # keep X-Ze-Version off every HTTP response
-    log {
-        level warn;        # default log level
-        bgp.routes debug;  # per-subsystem override
-    }
     cli {
         format {
             default text;  # default output format: text, table, json, yaml, ndjson
@@ -5456,6 +5614,8 @@ traffic). TCX requires Linux &gt;= 6.6 with <code>CAP_BPF</code> and <code>CAP_N
     }
 }
 </code></pre>
+<p>Log levels and destinations are under <code>system { log { ... } }</code>. See
+<a href="../logging/">Logging</a>.</p>
 <p>The <code>daemon { load-kernel-modules }</code> leaf controls whether Ze runs <code>modprobe</code> at
 startup on a standard distribution kernel to load missing kernel modules
 declared by configured features. The default is <code>true</code>. On Ze's own <code>-ze</code> kernel
@@ -5785,7 +5945,7 @@ service. The same pattern applies to <code>environment.ssh</code>, <code>environ
 </tr>
 <tr>
 <td>Failure mode</td>
-<td>Bind is all-or-nothing: if any listener fails to bind, the already-bound listeners are closed and the service fails to start. Partial binding is never accepted.</td>
+<td>Bind is all-or-nothing: if any listener fails to bind, the already-bound listeners are closed and the service fails to start. Partial binding is never accepted. An SSH listener in a named network instance whose device does not exist is no failure: it <a href="#network-instance-of-a-listener">waits</a>.</td>
 </tr>
 <tr>
 <td>Shutdown</td>
@@ -5805,13 +5965,172 @@ service. The same pattern applies to <code>environment.ssh</code>, <code>environ
 </tr>
 </tbody>
 </table>
+<h4 id="network-instance-of-a-listener">Network Instance of a Listener</h4>
+<p>Each listener entry has the setting <code>network-instance</code>. It names the
+<a href="../network-instances/">network instance</a> in which the listener accepts connections. The
+default value is <code>default</code>, the main router.</p>
+<p>SSH can listen in a named instance. This example has one listener in the main router and one
+in the instance <code>mgmt</code>, on the same port:</p>
+<pre><code class="language-ze">interface {
+    backend kernel
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
+network {
+    instance mgmt {
+        table 1000
+        interface [ eth0 ]
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        server main {
+            ip 0.0.0.0;
+            port 22;
+        }
+        server oob {
+            ip 0.0.0.0;
+            port 22;
+            network-instance mgmt;
+        }
+    }
+}
+</code></pre>
+<p>The listener <code>oob</code> accepts connections through the interfaces of <code>mgmt</code> only, and never moves
+to another instance. It needs the Linux VRF device of <code>mgmt</code>:</p>
+<table>
+<thead>
+<tr>
+<th>When the device does not exist</th>
+<th>What Ze does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>At a start, or when Ze returns to the earlier configuration</td>
+<td>The listener waits, and the other listeners serve. It opens when the device is there</td>
+</tr>
+<tr>
+<td>At a commit that adds the listener or moves it into the instance</td>
+<td>Ze refuses the commit and keeps the listeners it had. The refusal names the entry, the address, the instance and the device</td>
+</tr>
+<tr>
+<td>While Ze runs, because somebody deleted the device</td>
+<td>The listener waits, and opens again when the device is back</td>
+</tr>
+</tbody>
+</table>
+<p>A listener that waits gives a warning in the log.</p>
+<p>No other service can listen in a named instance yet: not the web interface, the looking glass,
+MCP, REST, gRPC, gNMI or Prometheus. Ze refuses each of their entries that names one, also
+when the service is disabled. The refusal names the entry and says why the service cannot
+listen there. To correct the entry, delete the setting:</p>
+<pre><code>delete environment web server oob network-instance
+</code></pre>
+<p>If no instance has the name that you wrote, the refusal lists the instances of the
+configuration. Correct the name, or add the instance.</p>
+<p>If the configuration has a named instance, Ze also checks the <code>ip</code> of each entry against the
+addresses of the interfaces in the instance of that entry:</p>
+<table>
+<thead>
+<tr>
+<th>Address of the entry</th>
+<th>What Ze does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0.0.0.0</code> or <code>::</code></td>
+<td>Ze accepts it. The listener answers in its own instance only</td>
+</tr>
+<tr>
+<td>An interface of the same instance has the address</td>
+<td>Ze accepts it</td>
+</tr>
+<tr>
+<td>Only an interface of another instance has the address</td>
+<td>Ze refuses the entry. The refusal names the interface and its instance. For SSH, the fix is the <code>network-instance</code> that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance</td>
+</tr>
+<tr>
+<td>No interface in the configuration has the address</td>
+<td>Ze accepts it, because the address can come from DHCP</td>
+</tr>
+</tbody>
+</table>
+<p>For example, <code>eth0</code> belongs to the instance <code>mgmt</code> and has <code>192.0.2.1</code>. The SSH entry <code>oob</code> is
+in the main router and listens on <code>192.0.2.1</code>. Ze refuses it:</p>
+<pre><code>environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance mgmt
+</code></pre>
+<p>To correct it, enter <code>set environment ssh server oob network-instance mgmt</code>.</p>
+<p>Two more rules apply to an entry in a named instance. It cannot listen on a loopback address,
+because a named instance has none, and it cannot exist with <code>interface backend vpp</code>.</p>
+<h4 id="a-listener-entry-that-ze-refuses">A Listener Entry That Ze Refuses</h4>
+<p>A commit, a reload and <code>ze config validate</code> refuse a configuration with a bad listener entry.
+<code>ze start</code> reads the same configuration and does this:</p>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What <code>ze start</code> does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One entry has a bad value, for example a bad address, an address of another network instance, or an instance in which the service cannot listen</td>
+<td>Ze does not start this listener. The service listens on its other entries</td>
+</tr>
+<tr>
+<td>Every entry of the service has a bad value</td>
+<td>Ze does not start the service. It does not use the default address</td>
+</tr>
+<tr>
+<td>An entry names an instance that the configuration does not have</td>
+<td>Ze refuses the whole configuration, and runs the last configuration that ran on this router. If there is none, Ze does not start</td>
+</tr>
+</tbody>
+</table>
+<p>For a listener or a service that did not start, <code>ze show doctor</code> reports
+<code>doctor-service-not-started</code> with the reason and the fix. Correct the entry and commit. The
+listener then starts for SSH, the web interface, the looking glass, MCP, REST and gRPC, if
+the service runs with its other entries. The report of any other listener, and of a whole
+service that did not start, stays until you restart Ze.</p>
 <h4 id="port-conflict-detection">Port Conflict Detection</h4>
-<p><code>ze config validate</code> runs <code>CollectListeners</code> over every enabled service and
-rejects the config if two listeners would bind overlapping <code>ip:port</code> pairs.
-Wildcard addresses (<code>0.0.0.0</code>, <code>::</code>) conflict with any address in the same
-family; cross-family entries (<code>0.0.0.0</code> vs <code>::1</code>) never conflict. The check
-covers <code>web</code>, <code>ssh</code>, <code>mcp</code>, <code>looking-glass</code>, <code>prometheus</code>, <code>plugin.hub</code>,
-<code>api-server.rest</code>, and <code>api-server.grpc</code>.</p>
+<p><code>ze config validate</code>, commit, and reload run <code>CollectListenersWithDefaults</code> over
+every enabled service — including the default endpoint of every service that
+listens with an empty <code>server</code> list (<code>ssh</code>, <code>web</code>, <code>looking-glass</code>, <code>gnmi</code>,
+<code>mcp</code>, <code>api-server.rest</code>, <code>api-server.grpc</code>, <code>prometheus</code>, <code>as112</code>, and
+<code>geodns</code>) — and reject the config with <code>config-listener-conflict</code> if two
+listeners would bind overlapping <code>ip:port</code> pairs in the same network instance.
+When an address comes from an empty <code>server</code> list, the error states that fact
+explicitly. Wildcard addresses (<code>0.0.0.0</code>, <code>::</code>) conflict with any address in
+the same family; cross-family entries (<code>0.0.0.0</code> vs <code>::1</code>) never conflict.</p>
+<p>At daemon start, Ze does not refuse to start on an empty-list default conflict:
+the service that binds second stays down and reports the collision under
+<code>doctor-service-not-started</code> naming both listeners, noting which address came
+from an empty server list, and giving the fix, while the other service keeps
+serving. Subsequent commits and reloads are refused until the conflict is
+resolved.</p>
+<p>When a listen environment variable (<code>ze.web.listen</code>, <code>ze.looking-glass.listen</code>,
+<code>ze.mcp.listen</code>, <code>ze.api-server.rest.listen</code>, <code>ze.api-server.grpc.listen</code>,
+<code>ze.gnmi.listen</code>) or <code>ze.mcp.enabled</code> is set alongside configured <code>server</code>
+entries:</p>
+<ul>
+<li>If all configured entries belong to one <code>network-instance</code>, the variable
+replaces only the address/port and keeps that <code>network-instance</code> (logging an
+<code>INFO</code> line). If that produces a loopback address in a named instance, Ze
+refuses the commit/reload (and keeps the listener down at start) naming the
+variable and the fix.</li>
+<li>If configured entries span two or more network instances, Ze ignores the
+variable, keeps the configured entries, and logs a warning under
+<code>doctor-listen-variable-ignored</code> (also surfaced in <code>ze show doctor</code>).</li>
+</ul>
+<p>Listeners in two different network instances never conflict.</p>
 <p>An entry that omits <code>ip</code> or <code>port</code> is checked with the default the service
 binds. Two entries of one service that both omit <code>ip</code> and <code>port</code> therefore name
 one endpoint and are refused: give one of them its own address or port.</p>
@@ -5903,7 +6222,12 @@ one warn line names the value, the error and the fix, and <code>ze doctor</code>
 owns the host name: Ze never calls <code>sethostname</code>, and <code>system host</code> changes
 only Ze's own identity.</p>
 <h3 id="dns-name-servers">DNS Name Servers</h3>
-<p>Configure static DNS name servers and resolver tuning under <code>system {}</code>:</p>
+<p>Configure static DNS name servers and resolver tuning under <code>system {}</code>. No DNS
+server is built in as a default; tab completion on <code>system name-server</code>,
+<code>service dns-resolver forward server</code>, and <code>container instance name-server</code>
+offers 40 known public DNS servers (Google, Cloudflare, Quad9, Cisco OpenDNS,
+AdGuard, and DNS4EU) with comments describing who runs each and whether it
+filters:</p>
 <pre><code class="language-ze">system {
     name-server 8.8.8.8 { source-address auto; }
     name-server 1.1.1.1 { source-address auto; }
@@ -5978,9 +6302,16 @@ renewal omits DNS, a PPPoE renegotiation whose access concentrator offers none,
 or a lease or session that ends takes only its own servers out
 (<code>docs/features/dns-resolver.md</code>, "Where the router's servers come from").</p>
 <p>The internal resolver asks the servers in order, and passes a query to the
-next server when one gives no answer. It never falls back to a public
-recursive resolver: when no source supplies a server, DNS queries fail with
-<code>no DNS server configured</code> until a lease or the config provides one.</p>
+next server when one gives no answer. Every Ze name lookup routes through this
+client (never <code>/etc/resolv.conf</code> at runtime), after answering IP literals,
+<code>localhost</code>, and <code>/etc/hosts</code> directly. It never falls back to a public
+recursive resolver: when no source supplies a usable server, DNS queries fail
+closed (and the daemon raises <code>doctor-dns-no-server</code>) until a lease or the
+config provides one. Offline CLI commands read <code>system name-server</code> from
+standard local <code>ze.conf</code> under <code>--system-name-server</code> &gt; <code>ze.system.name-server</code>
+/ <code>ZE_SYSTEM_NAME_SERVER</code> &gt; <code>ze.conf</code>; run <code>ze config import-host-dns [--dry-run]</code>
+when you want to import host <code>/etc/resolv.conf</code> servers into local <code>ze.conf</code>
+once on demand.</p>
 <h3 id="firmware-update-check-and-self-update">Firmware Update Check and Self-Update</h3>
 <p>Configure periodic version checks and optional automated self-update under <code>system { update-check {} }</code>:</p>
 <p><strong>Check-only (default, existing behavior):</strong></p>
@@ -6232,7 +6563,7 @@ DNSSEC.</p>
 <td><code>server &lt;name&gt;.address</code></td>
 <td>string</td>
 <td>(none)</td>
-<td>NTP server hostname or IP address. Configured servers take priority over DHCP option 42 servers.</td>
+<td>NTP server hostname or IP address. No built-in NTP server is contacted by default; tab completion offers <code>pool.ntp.org</code> with a comment. Configured servers take priority over DHCP option 42 servers, and <code>ze doctor</code>'s <code>doctor-clock-skew</code> check queries only configured <code>environment ntp server</code> entries (even when <code>enabled false</code>), contacting nobody when none is configured.</td>
 </tr>
 <tr>
 <td><code>server &lt;name&gt;.source-address</code></td>
@@ -7352,15 +7683,39 @@ exact <code>set</code> line to fix it.</p>
 </tr>
 <tr>
 <td>Syslog / crashlog</td>
-<td><code>environment log</code> (host <code>destination</code>)</td>
+<td><code>system log syslog host &lt;addr&gt;</code> (and bootstrap <code>ze.log.destination</code>)</td>
 <td><code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>) / <code>ze.log.source-address</code></td>
 <td>UDP</td>
 </tr>
 <tr>
 <td>IRR (whois)</td>
 <td><code>system irr</code></td>
-<td><code>source-address</code> (optional until <code>spec-no-built-in-servers</code>)</td>
+<td><code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>, required when <code>server</code> is set)</td>
 <td>TCP</td>
+</tr>
+<tr>
+<td>PeeringDB</td>
+<td><code>system peeringdb</code></td>
+<td><code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>, required when <code>url</code> is set)</td>
+<td>HTTP/HTTPS</td>
+</tr>
+<tr>
+<td>RIR delegation files</td>
+<td><code>system rir delegation-source &lt;registry&gt;</code> (with <code>url</code>)</td>
+<td><code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>)</td>
+<td>HTTP/HTTPS</td>
+</tr>
+<tr>
+<td>Flowtriq (DDoS)</td>
+<td><code>ddos flowtriq</code> (when <code>enabled true</code> or <code>api-base</code> set)</td>
+<td><code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>)</td>
+<td>HTTPS</td>
+</tr>
+<tr>
+<td>Container registry</td>
+<td><code>container registry &lt;host&gt;</code> (and <code>mirror</code>)</td>
+<td><code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>)</td>
+<td>HTTP/HTTPS</td>
 </tr>
 <tr>
 <td>LDP</td>
@@ -7606,14 +7961,19 @@ Without them the container still runs with no cap, and <code>ze doctor</code> re
 <code>doctor-container-storage-quota-unavailable</code>. The
 networks and the published ports of a container are described in
 <code>docs/architecture/container/network.md</code>.</p>
-<p>A registry needs no statement: Ze reaches it over HTTPS, checks its
-certificate against the system roots, and sends no credentials. One
-<code>registry</code> entry changes how one registry is reached:</p>
+<p>Downloading an image requires an explicit <code>container registry &lt;host&gt;</code> entry
+with <code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>), including <code>docker.io</code> for short image
+names. Ze contacts no registry that the configuration does not name; naming an
+image in <code>container instance</code> contacts nobody, and containers whose images are
+already stored keep running without a registry entry. Tab completion on
+<code>container registry</code> offers <code>docker.io</code> with a comment:</p>
 <pre><code class="language-ze">container {
     registry docker.io {
+        source-address auto
         mirror {
             address mirror.example.net
             port 5000
+            source-address auto
         }
         authentication {
             username operator
@@ -7622,6 +7982,7 @@ certificate against the system roots, and sends no credentials. One
     }
     registry registry.lab.example:5000 {
         transport http
+        source-address auto
     }
 }
 </code></pre>
@@ -7635,7 +7996,11 @@ certificate against the system roots, and sends no credentials. One
 <tbody>
 <tr>
 <td><code>registry &lt;host&gt;</code></td>
-<td>Settings for one image registry. The name is the registry host, with its port when it has one, exactly as the image references write it. Docker Hub is <code>docker.io</code>, the registry a short name such as <code>redis</code> completes to. A name no reference can name is refused at the commit</td>
+<td>Settings for one image registry. The name is the registry host, with its port when it has one, exactly as the image references write it. Docker Hub is <code>docker.io</code>, the registry a short name such as <code>redis</code> completes to (tab completion suggests <code>docker.io</code>). A name no reference can name is refused at the commit</td>
+</tr>
+<tr>
+<td><code>source-address &lt;ip | auto&gt;</code></td>
+<td>Mandatory outbound source IP address or <code>auto</code> for requests to this registry (including bearer token and download redirects)</td>
 </tr>
 <tr>
 <td><code>transport &lt;protocol&gt;</code></td>
@@ -7647,7 +8012,7 @@ certificate against the system roots, and sends no credentials. One
 </tr>
 <tr>
 <td><code>mirror</code></td>
-<td>Server Ze asks first; the registry is asked when it fails. <code>address</code> is mandatory: an IP address or a host name in lower case, and a loopback address is accepted. <code>port</code> is 1 to 65535 and defaults to 443 whatever the transport. <code>path</code> starts with one slash, never two, holds no backslash, query, fragment or space, defaults to <code>/</code>, and is placed before the <code>/v2/</code> path of every request to the mirror. The mirror is asked with no credentials, and what it serves passes the same digest and size checks</td>
+<td>Server Ze asks first; the registry is asked when it fails. <code>address</code> and <code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>) are mandatory: <code>address</code> is an IP address or a host name in lower case, and a loopback address is accepted. <code>port</code> is 1 to 65535 and defaults to 443 whatever the transport. <code>path</code> starts with one slash, never two, holds no backslash, query, fragment or space, defaults to <code>/</code>, and is placed before the <code>/v2/</code> path of every request to the mirror. The mirror is asked from its own <code>source-address</code> with no credentials, and what it serves passes the same digest and size checks</td>
 </tr>
 <tr>
 <td><code>authentication</code></td>
@@ -8060,7 +8425,7 @@ switching the live sessions.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

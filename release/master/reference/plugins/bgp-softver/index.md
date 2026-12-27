@@ -13,7 +13,7 @@ Software Version capability (code 75)
 
 ## Configuration
 
-`bgp`
+`bgp`, `network/instance/*/bgp`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ Software Version capability (code 75)
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: None
+- Optional dependency for: [`network-instance`](../network-instance/index.md)
 
 ## Repository artifacts
 

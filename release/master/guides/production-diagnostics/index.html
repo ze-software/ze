@@ -107,6 +107,7 @@ first check according to what you can reach.</p>
 <li><a href="#heap-allocation-mutex-and-block-profiles">Heap, Allocation, Mutex, and Block Profiles</a></li>
 <li><a href="#concurrent-profiling">Concurrent Profiling</a></li>
 </ol></li>
+<li><a href="#kernel-audit-and-build-provenance">Kernel Audit and Build Provenance</a></li>
 <li><a href="#platform-detection">Platform Detection</a></li>
 <li><a href="#platform-notes">Platform Notes</a></li>
 </ol></details></nav><div class="doc-body">
@@ -263,6 +264,10 @@ angle brackets with your own. If you need help, <a href="#get-help">prepare a re
 <td><code>show system bad-packets</code></td>
 </tr>
 <tr>
+<td><a href="#kernel-audit-and-build-provenance">Kernel audit and build provenance</a></td>
+<td><code>show system kernel | status</code></td>
+</tr>
+<tr>
 <td><a href="#12-dns-resolution-failure">DNS failure</a></td>
 <td><code>show dns lookup &lt;name&gt; type A</code></td>
 </tr>
@@ -364,7 +369,10 @@ show capture raw action stop protocol bfd
 unavailable, the start command reports why it could not start the capture.</p>
 <h4 id="live-packet-capture">Live packet capture</h4>
 <p>Replace <code>eth0</code> and <code>179</code> with the interface and TCP port used by the peer.
-Choose the text summary for a quick look or a timed capture for later analysis.</p>
+Choose the text summary for a quick look or a timed capture for later analysis.
+Capture filters accept IPv4/IPv6 addresses, CIDR prefixes, port names (such as
+<code>bgp</code>), and hardware addresses, and refuse hostnames before BPF compilation so
+live capture never performs a DNS lookup.</p>
 <pre><code>show capture interface eth0 format text tcp port 179 | first 20
 show capture interface eth0 duration 10s format pcap tcp port 179
 </code></pre>
@@ -636,6 +644,10 @@ show interface pppoe-client
 show route lookup &lt;internet-ip&gt;
 show ping &lt;internet-ip&gt;
 </code></pre>
+<p>These commands test the default <a href="../network-instances/">network instance</a>. If the WAN
+interface is in the instance <code>red</code>, use
+<code>show network instance red route lookup &lt;internet-ip&gt;</code>. <code>show ping</code> cannot send from
+<code>red</code>, so test from a host on a network of <code>red</code>.</p>
 <ul>
 <li><strong>The WAN interface is down or has no address</strong>. Check the
 <a href="#10-interface-down-link-flap">link</a>. A working PPPoE client shows the state
@@ -705,6 +717,15 @@ of the addresses given since you raised the level.</p>
 <p>Confirm that the client has an address. Then restore the log level with
 <code>request log level dhcpserver warn</code>.</p>
 <h3 id="12-dns-resolution-failure">12. DNS Resolution Failure</h3>
+<p>Every Ze name lookup routes strictly through Ze's own DNS client (never
+<code>/etc/resolv.conf</code>). <code>show dns lookup</code> and <code>| resolve</code> refuse when no DNS
+client or usable server is configured rather than falling back to the host
+resolver. Inside the daemon, <code>show doctor</code> reports <code>doctor-dns-no-server</code> when
+one or more features need DNS with no usable server; <code>ze doctor</code> also probes
+each configured <code>system name-server</code> directly through Ze's DNS client
+(<code>doctor-dns-resolver</code>), and offline <code>ze doctor</code> reports hostname reachability
+targets as <code>"not checked, no DNS server in the configuration"</code> instead of
+unreachable when no usable DNS server is configured.</p>
 <p><strong>Test resolution directly:</strong></p>
 <pre><code>show dns lookup &lt;hostname&gt; type A
 </code></pre>
@@ -1015,7 +1036,9 @@ to measure, such as a configured peer. If the value is present locally,
 check the collector's target address, port, credentials and most recent
 scrape error. Confirm that a fresh sample arrives after the fix.</p>
 <h3 id="18-latency-and-reachability">18. Latency and Reachability</h3>
-<p>Choose one command at a time. Stop it before you try another.</p>
+<p>Choose one command at a time. Stop it before you try another. Both commands send from
+the default <a href="../network-instances/">network instance</a>. To test the path of another
+instance, use a host on its network.</p>
 <p><strong>Continuous ping to measure latency and loss:</strong></p>
 <pre><code>monitor ping &lt;destination&gt;
 monitor ping &lt;destination&gt; interval 500ms
@@ -1278,6 +1301,29 @@ show system profile block | summary
 <p>The <code>mutex</code> and <code>block</code> profiles include their active <code>sampling-rate</code> metadata. Decode base64 payloads and analyze them with <code>go tool pprof</code> when full call graphs are needed.</p>
 <h3 id="concurrent-profiling">Concurrent Profiling</h3>
 <p>CPU profiling is mutex-protected. A second concurrent request returns an error. This prevents resource contention from overlapping profiles.</p>
+<h2 id="kernel-audit-and-build-provenance">Kernel Audit and Build Provenance</h2>
+<p><code>show system kernel</code> is a strictly read-only audit command that needs no OS
+shell access. It separates live runtime facts read from <code>/proc</code> and <code>/sys</code>
+(<code>runtime</code>) from root-slot build provenance in <code>/etc/ze/kernel-manifest.json</code>
+(<code>provenance</code>) and running-versus-installed checks (<code>verification</code>).</p>
+<pre><code>show system kernel
+show system kernel | status
+show system kernel | mitigations
+show system kernel | mitigations | where status == vulnerable
+show system kernel | verification
+show system kernel | json
+</code></pre>
+<p>Every missing, unreadable, or unmounted source appears in <code>unavailable</code> with a
+reason. Sensitive <code>/proc/cmdline</code> parameters are replaced with <code>&lt;redacted&gt;</code>,
+and <code>provenance.security-backports</code> lists only explicit patch headers rather
+than inferring vulnerability resolution from a kernel version number.</p>
+<p>On Ze appliances, <code>ze doctor</code> and <code>show doctor</code> run the <code>host-kernel-audit</code>
+pre-config check. A corrupt or oversized manifest raises
+<code>doctor-host-kernel-manifest-malformed</code> (fix:
+<code>show system kernel | provenance</code>), and a running-versus-manifest or
+<code>/lib/modules</code> mismatch raises <code>doctor-host-kernel-discrepancy</code> (fix:
+<code>show system kernel | verification</code>). Verified appliances and externally
+managed Linux hosts (<code>host-managed</code>) emit no warning.</p>
 <h2 id="platform-detection">Platform Detection</h2>
 <p><code>show host | platform</code> reports the runtime platform type and capability flags:</p>
 <pre><code>show host | platform
@@ -1288,7 +1334,7 @@ show host | platform | json
 <p><code>persistent-storage-writable</code> says whether <code>/perm</code> is mounted read-write. The user that runs the command does not change it.</p>
 <p>Platform information is also included in <code>ze doctor</code> checks (for example, gokrazy <code>/perm</code> writability) and <code>request support archive</code> bundles (as the <code>platform</code> module).</p>
 <h2 id="platform-notes">Platform Notes</h2>
-<p>Commands that read <code>/proc</code> (<code>sockets</code>, <code>kernel-log</code>, <code>file-descriptors</code>, <code>memory</code>) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (<code>tcp-check</code>, <code>traceroute</code>, <code>goroutines</code>, <code>dns</code>, <code>profile</code>, <code>diagnostics</code>, <code>trace</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>firewall trace</code>) work on all platforms, though <code>traceroute</code> requires <code>CAP_NET_RAW</code> and Linux dataplane drift checkers require Linux.</p>
+<p>Commands that read <code>/proc</code> (<code>sockets</code>, <code>kernel</code>, <code>kernel-log</code>, <code>file-descriptors</code>, <code>memory</code>) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (<code>tcp-check</code>, <code>traceroute</code>, <code>goroutines</code>, <code>dns</code>, <code>profile</code>, <code>diagnostics</code>, <code>trace</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>firewall trace</code>) work on all platforms, though <code>traceroute</code> requires <code>CAP_NET_RAW</code> and Linux dataplane drift checkers require Linux.</p>
 </div>
 </div>
             </section>
@@ -1394,7 +1440,7 @@ show host | platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

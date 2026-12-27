@@ -112,6 +112,13 @@ fix is <code>ze show plugin list</code>, which lists the plugins the build carri
 <td><code>kernel</code></td>
 <td><code>kernel</code>, <code>vpp</code></td>
 </tr>
+<tr>
+<td><code>vpn ipsec backend</code></td>
+<td>Secondary</td>
+<td><code>vpn</code></td>
+<td><code>kernel</code></td>
+<td><code>kernel</code>, <code>vpp</code></td>
+</tr>
 </tbody>
 </table>
 <h2 id="fib-writers">FIB Writers</h2>
@@ -263,14 +270,6 @@ act only on packets punted to Linux, not on packets forwarded by VPP.</p>
 <td>GTSM programs Linux kernel host routes and a kernel nftables drop table</td>
 </tr>
 <tr>
-<td><code>ike</code></td>
-<td><code>vpn ipsec</code></td>
-<td><code>kernel</code></td>
-<td>no</td>
-<td>config root present</td>
-<td>IPsec programs kernel XFRM only, and VPP forwards the packets, so the tunnels would carry no traffic</td>
-</tr>
-<tr>
 <td><code>l2tp</code></td>
 <td><code>environment l2tp server</code></td>
 <td><code>kernel</code></td>
@@ -309,6 +308,14 @@ act only on packets punted to Linux, not on packets forwarded by VPP.</p>
 <td>yes</td>
 <td>config root present</td>
 <td>sysctl sets the Linux kernel's own tunables</td>
+</tr>
+<tr>
+<td><code>traffic-usage</code></td>
+<td><code>traffic usage</code></td>
+<td><code>kernel</code></td>
+<td>no</td>
+<td>predicate matches config</td>
+<td>traffic usage attaches Linux kernel eBPF TCX programs that see none of the traffic VPP forwards</td>
 </tr>
 </tbody>
 </table>
@@ -453,11 +460,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/bond/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/bond/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -513,11 +515,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/bridge/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/bridge/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -563,11 +560,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/cross-connect/port/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/cross-connect/port/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -604,11 +596,6 @@ annotation are not restricted by this walk.</p>
 </tr>
 <tr>
 <td><code>/interface/dummy/unit/ipv6/delegated-prefix</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/interface/dummy/unit/ipv6/dhcpv6</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -658,11 +645,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/ethernet/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/ethernet/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -703,11 +685,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/loopback/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/loopback/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -734,11 +711,6 @@ annotation are not restricted by this walk.</p>
 </tr>
 <tr>
 <td><code>/interface/pppoe-client/ipv6/autoconf</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/interface/pppoe-client/ipv6/dhcpv6</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -803,11 +775,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/tunnel/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/tunnel/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -853,11 +820,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/veth/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/veth/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -883,6 +845,11 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code>, <code>vpp</code></td>
 </tr>
 <tr>
+<td><code>/interface/wireguard/source-address</code></td>
+<td><code>interface backend</code></td>
+<td><code>vpp</code></td>
+</tr>
+<tr>
 <td><code>/interface/wireguard/unit/ipv4/dhcp</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -899,11 +866,6 @@ annotation are not restricted by this walk.</p>
 </tr>
 <tr>
 <td><code>/interface/wireguard/unit/ipv6/delegated-prefix</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/interface/wireguard/unit/ipv6/dhcpv6</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -948,11 +910,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/xfrm/unit/ipv6/dhcpv6</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/xfrm/unit/ipv6/router-advertisement</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -988,7 +945,7 @@ annotation are not restricted by this walk.</p>
 <p>Per-rule and per-qdisc compatibility limits are enforced in code by each VPP
 backend verifier and stay hand-written beside their source anchors:</p>
 <ul>
-<li><a href="../firewall/#vpp-backend-compatibility-and-limits">Firewall VPP compatibility and limits</a>: ACL and NAT44 filter/action limits, SNAT/masquerade source-match refusal, and commit-time verification of producer tables (<code>firewall-producer-tables</code>).</li>
+<li><a href="../firewall/#vpp-backend-compatibility-and-limits">Firewall VPP compatibility and limits</a>: ACL filter and action limits, single-outside-interface NAT44-ED (<code>masquerade</code>, <code>snat</code>, <code>dnat</code>), and commit-time verification of producer tables (<code>firewall-producer-tables</code>).</li>
 <li><a href="../traffic-control/#vpp-backend-compatibility-matrix">Traffic control VPP compatibility matrix</a>: supported qdisc types, multi-class steering filters, root rate, mark filter, and ingress policer refusals.</li>
 <li><a href="../vpp/">VPP deployment guide</a>: VPP daemon lifecycle, LCP pairing, WireGuard plugin requirement (<code>doctor-vpp-wireguard</code>), and dual-FIB host-side routing.</li>
 </ul>
@@ -1029,7 +986,7 @@ backend verifier and stay hand-written beside their source anchors:</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

@@ -417,7 +417,7 @@ End-of-RIB or readiness failure withholds completion and keeps its original
 output obligation named. The reactor rejects a late token from an old Session,
 so an old lifecycle cannot release a replacement Session's queued live work.
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- replayForPeer, signalSessionReady -->
-<!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReady -->
+<!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReadyContext -->
 
 If no other plugin owns replay for a particular peer, `bgp-adj-rib-in` obtains
 the same authorized FlowSpec snapshot from `bgp-rib` before reporting that its

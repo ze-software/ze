@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 1 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 1 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 1 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 3 | 3 of 5 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 7 | 7 of 9 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Neutral
 
@@ -70,10 +70,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 5 |
-| Tests linked to requirements | 5 |
+| Test tags | 9 |
+| Tests linked to requirements | 9 |
 | Recorded audit verdicts | 0 |
-| Fault test records | 3 |
+| Fault test records | 7 |
 | Summary | `standards/rfc/short/rfc4486.md` |
 | Requirement table | `standards/rfc/requirements/rfc4486.md` |
 | RFC text | `standards/rfc/full/rfc4486.txt` |
@@ -111,7 +111,7 @@ Included in automatic checks: Subcodes for BGP Cease NOTIFICATION Message: one M
 ## Figures
 
 - **MUST bar**: Ze verified 1
-- **Overview bar**: Ze MUST verified 1, SHOULD verified 1, Tests awaiting verification 1, Not assessed 8
+- **Overview bar**: Ze MUST verified 1, SHOULD verified 2, Not assessed 8
 
 | Figure | Rows |
 |---|---|
@@ -132,14 +132,14 @@ Included in automatic checks: Subcodes for BGP Cease NOTIFICATION Message: one M
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 10 |
-| SHOULD verified | 1 |
+| SHOULD verified | 2 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 0 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 0 |
-| SHOULD tests awaiting verification | 1 |
+| SHOULD tests awaiting verification | 0 |
 | SHOULD exclusion unchecked | 0 |
 | SHOULD not assessed | 8 |
 | SHOULD not built | 0 |
@@ -156,7 +156,7 @@ Source: [data/rfc/rfc4486.json](../../../../../data/rfc/rfc4486.json).
 | `RFC4486-4-2` | If a BGP speaker decides to administratively shut down its peering with a neighbor, then the speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Administrative Shutdown" (§4) | SHOULD | 4 - Subcode Usage | **positive:** no positive test. **negative:** no negative test |
 | `RFC4486-4-3` | If a BGP speaker decides to de-configure a peer, then the speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Peer De-configured" (§4) | SHOULD | 4 - Subcode Usage | **positive:** no positive test. **negative:** no negative test |
 | `RFC4486-4-4` | If a BGP speaker decides to administratively reset the peering with a neighbor, then the speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Administrative Reset" (§4) | SHOULD | 4 - Subcode Usage | **positive:** no positive test. **negative:** no negative test |
-| `RFC4486-4-5` | If a BGP speaker decides to disallow a BGP connection (e.g., the peer is not configured locally) after the speaker accepts a transport protocol connection, then the BGP speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Connection Rejected" (§4) | SHOULD | 4 - Subcode Usage | **positive:** `unit/verify` [`TestRFC4486PrefixHoldRejectsConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_held_inbound_test.go#L80). **negative:** no negative test |
+| `RFC4486-4-5` | If a BGP speaker decides to disallow a BGP connection (e.g., the peer is not configured locally) after the speaker accepts a transport protocol connection, then the BGP speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Connection Rejected" (§4) | SHOULD | 4 - Subcode Usage | **positive:** `unit/verify` [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L102). **positive:** `unit/verify` [`TestPasswordOnAnotherPortIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L143). **positive:** `unit/verify` [`TestRFC4486PrefixHoldRejectsConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_held_inbound_test.go#L80). **positive:** `unit/verify` [`TestUnknownSenderIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L181). **negative:** `unit/verify` [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L103) |
 | `RFC4486-4-6` | If a BGP speaker decides to administratively reset the peering with a neighbor due to a configuration change other than the ones described above, then the speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode "Other Configuration Change" (§4) | SHOULD | 4 - Subcode Usage | **positive:** no positive test. **negative:** no negative test |
 | `RFC4486-4-7` | If a BGP speaker decides to send a NOTIFICATION message with the Error Code Cease as a result of the collision resolution procedure (as described in [BGP-4]), then the subcode SHOULD be set to "Connection Collision Resolution" (§4) | SHOULD | 4 - Subcode Usage | **positive:** no positive test. **negative:** no negative test |
 | `RFC4486-4-8` | An implementation SHOULD impose an upper bound on the number of consecutive automatic retries. Once this bound is reached, the implementation would stop re-trying any BGP connections until some administrative intervention, i.e., set the AllowAutomaticStart attribute [BGP-4] to FALSE. (§4) | SHOULD | 4 - Subcode Usage | **positive:** no positive test. **negative:** no negative test |
@@ -192,7 +192,11 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
+| negative | [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L103) | unit/verify | revert, verified |
 | positive | [`TestRFC4486PrefixHoldRejectsConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_held_inbound_test.go#L80) | unit/verify | not verified |
+| positive | [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L102) | unit/verify | revert, verified |
+| positive | [`TestPasswordOnAnotherPortIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L143) | unit/verify | revert, verified |
+| positive | [`TestUnknownSenderIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L181) | unit/verify | revert, verified |
 
 ### [`RFC4486-4-10`](#rfc4486-4-10)
 

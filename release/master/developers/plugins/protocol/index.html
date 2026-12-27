@@ -78,6 +78,7 @@ plugins connect back via TLS.</p>
 </ol></li>
 <li><a href="#runtime-rpcs-plugin-to-engine">Runtime RPCs (Plugin to Engine)</a>
 <ol>
+<li><a href="#optional-network-instance-scoping-and-vrf-pinned-endpoints">Optional network-instance scoping and VRF-pinned endpoints</a></li>
 <li><a href="#batch-validation-decisions">Batch validation decisions</a></li>
 <li><a href="#applied-event-completion">Applied event completion</a></li>
 <li><a href="#selected-output-receipts">Selected output receipts</a></li>
@@ -1255,6 +1256,11 @@ the configuration and so never stops ze.</p>
 </thead>
 <tbody>
 <tr>
+<td><code>network-instance</code></td>
+<td><code>string</code></td>
+<td>Optional network instance label (<code>omitempty</code>, 1..15 bytes; absent means <code>default</code>; explicit <code>""</code> or <code>null</code> is refused)</td>
+</tr>
+<tr>
 <td><code>code</code></td>
 <td><code>uint8</code></td>
 <td>Capability code (e.g., 64 for Graceful Restart)</td>
@@ -1272,7 +1278,7 @@ the configuration and so never stops ze.</p>
 <tr>
 <td><code>peers</code></td>
 <td><code>[]string</code></td>
-<td>Peer addresses to inject into (empty = all peers)</td>
+<td>Peer addresses to inject into (empty = all peers in that network instance)</td>
 </tr>
 </tbody>
 </table>
@@ -1670,10 +1676,10 @@ each wire method to its registered handler.</p>
 </tr>
 <tr>
 <td><code>ze-plugin-callback:routing-activate</code></td>
-<td><code>OnRoutingActivate</code></td>
-<td><code>rpc.RoutingActivateInput</code> (empty)</td>
+<td><code>OnRoutingActivate</code>, <code>OnRoutingActivateInput</code></td>
+<td><code>rpc.RoutingActivateInput</code> (optional <code>network-instances</code>; <code>{}</code> when empty)</td>
 <td><code>rpc.RoutingActivateOutput</code> (empty)</td>
-<td>Activate a deferred routing protocol in ascending <code>rib distance</code> order after Stage 2 management and Stage 3 handshakes complete</td>
+<td>Activate a deferred routing protocol (or a <code>network-instances</code> bucket of a multi-VRF plugin) in ascending <code>rib distance</code> order after Stage 2 management and Stage 3 handshakes complete</td>
 </tr>
 <tr>
 <td><code>ze-plugin-callback:post-startup</code></td>
@@ -2266,6 +2272,30 @@ leaves as it is.</li>
 run, so it cannot count routes.</li>
 </ul>
 <h2 id="runtime-rpcs-plugin-to-engine">Runtime RPCs (Plugin to Engine)</h2>
+<h3 id="optional-network-instance-scoping-and-vrf-pinned-endpoints">Optional <code>network-instance</code> scoping and VRF-pinned endpoints</h3>
+<p>All 14 BGP engine RPCs and all 8 BGP callbacks carry an optional
+<code>network-instance</code> string (<code>json:"network-instance,omitempty"</code>, 1..15 bytes
+matching YANG <code>network-instance-label</code>). Omitting <code>network-instance</code> targets
+the <code>default</code> network instance so default-instance wire messages keep their
+exact bytes. Explicit <code>""</code>, <code>null</code>, non-string values, or invalid labels are
+refused on JSON decode by <code>checkWireNetworkInstance</code>. In BGP events delivered
+to VRF-aware plugins, non-default VRFs emit <code>"network-instance":"&lt;vrf&gt;"</code>
+immediately after <code>"peer"</code> in JSON and <code>network-instance &lt;vrf&gt;</code> before
+<code>peer-owner</code> in text; <code>default</code> omits the field.</p>
+<p>Unmodified external plugins and ExaBGP scripts run inside a named VRF without
+code changes when the operator pins their bus endpoint via
+<code>bus { endpoint &lt;name&gt; { network-instance &lt;vrf&gt;; external { ... } } }</code>: the
+daemon delivers only <code>&lt;vrf&gt;</code> events formatted with <code>omitInstance = true</code>
+(omitting <code>network-instance</code>), stamps absent <code>network-instance</code> on inbound RPCs
+with <code>&lt;vrf&gt;</code>, accepts explicit matching <code>"&lt;vrf&gt;"</code>, and refuses any other VRF
+fail-closed (<code>doctor-plugin-request-refused</code>). Go plugins targeting named VRFs
+directly use the <code>*InInstance</code> SDK methods (<code>UpdateRouteSelWithMetaResultInInstance</code>,
+<code>ReleaseCachedInInstance</code>, <code>RouteMetricsInInstance</code>,
+<code>RouteMetricsProspectiveInInstance</code>, <code>InjectWireRouteInInstance</code>,
+<code>DispatchCommandInInstance</code>, <code>DispatchCommandResultInInstance</code>,
+<code>DispatchCommandArgsInInstance</code>, <code>DispatchCommandArgsResultInInstance</code>,
+<code>EmitEventInInstance</code>, <code>EmitEventAppliedInInstance</code>, <code>ClearIssueInInstance</code>)
+and <code>sdk.Issue.NetworkInstance</code> / <code>rpc.*Input.NetworkInstance</code>.</p>
 <p>Full update-route result methods preserve explicit retained/suppressed admission
 with zero announced routes, warning reasons and partial failure counts. The
 legacy count methods keep their count/error answer. A missing receipt cannot
@@ -2348,11 +2378,18 @@ for the numeric result fields and the separation from selected-output authority.
 <td>Remove the plugin's own routes from the Loc-RIB of the table each entry names</td>
 </tr>
 <tr>
+<td><code>ze-plugin-engine:route-metrics</code></td>
+<td><code>RouteMetrics</code>, <code>RouteMetricsInInstance</code>, <code>RouteMetricsProspective</code>, <code>RouteMetricsProspectiveInInstance</code></td>
+<td><code>RouteMetricsInput</code> (mandatory <code>table-id</code>: <code>254</code> or <code>1000..1999</code>)</td>
+<td><code>RouteMetricsOutput</code></td>
+<td>Query recursive next-hop distances and Loc-RIB revision for the named <code>table-id</code></td>
+</tr>
+<tr>
 <td><code>ze-plugin-engine:inject-wire-route</code></td>
-<td><code>InjectWireRoute</code></td>
-<td><code>InjectWireRouteInput</code></td>
+<td><code>InjectWireRoute</code>, <code>InjectWireRouteInInstance</code></td>
+<td><code>InjectWireRouteInput</code> (mandatory <code>table-id</code>: <code>254</code> or <code>1000..1999</code>)</td>
 <td>None</td>
-<td>Inject a raw BGP UPDATE</td>
+<td>Inject a raw BGP UPDATE into the named <code>table-id</code> (VRF-pinned external endpoints are restricted to their pinned instance's table)</td>
 </tr>
 <tr>
 <td><code>ze-plugin-engine:batch-validate</code></td>
@@ -2976,7 +3013,7 @@ source provenance before Ze can advertise origin arbitration.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

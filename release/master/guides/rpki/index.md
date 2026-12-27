@@ -175,17 +175,29 @@ Multiple cache servers are supported for redundancy. Ze tries them in preference
 <!-- source: internal/component/bgp/plugins/rpki/rpki_config.go -- parseRPKIConfig, sortCachesByPreference -->
 <!-- source: internal/component/bgp/plugins/rpki/yang/ -- ze-rpki YANG schema -->
 
-RPKI runs in the default instance only. Each `cache-server` entry requires
-`source-address`: an IP address on the router, or `auto` to let the operating
-system choose (`0.0.0.0` and `::` are refused). Ze refuses a cache server whose
-`source-address` only an interface of a named [network instance](../network-instances/index.md)
-has, and one whose address names such an interface, as `fe80::1%eth1` does.
-At `ze start`, a cache server with no usable `source-address` stays in the
-configuration and is not contacted; origin validation stays on with the no-cache
-result when no cache is usable. `ze doctor` probes each cache from its written
-`source-address` and reports a missing or invalid source without sending a probe.
+RTR `cache-server` connections run in the default instance only and populate one
+shared VRP and ASPA cache inside the single `bgp-rpki` process. Named
+[network instances](../network-instances/index.md#bgp-in-a-network-instance) validate their
+own BGP peers against that shared cache without duplicating VRP memory, keeping
+per-instance validation trackers, retention verdicts, and per-peer or per-group
+actions (`network { instance <name> { bgp { rpki { action { ... } } } } }`).
+Per-instance validation counters (`ze_rpki_validation_outcomes_total`,
+`ze_rpki_aspa_outcomes_total`, and `ze_rpki_updates_refused_total`) carry the
+`network_instance` label (`"default"` on the default instance), while the shared
+cache gauges (`ze_rpki_vrps_cached`, `ze_rpki_sessions_active`) report the single
+cache. Each `cache-server` entry requires `source-address`: an IP address on the
+router, or `auto` to let the operating system choose (`0.0.0.0` and `::` are
+refused). Ze refuses a cache server whose `source-address` only an interface of a
+named network instance has, and one whose address names such an interface, as
+`fe80::1%eth1` does. At `ze start`, a cache server with no usable `source-address`
+stays in the configuration and is not contacted; origin validation stays on with
+the no-cache result when no cache is usable. `ze doctor` probes each cache from
+its written `source-address` and reports a missing or invalid source without
+sending a probe.
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/rpki/register_cache_zone.go -- init -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_instance.go -- rpkiInstanceState, metricInstanceLabel -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- SetMetricsRegistry -->
 
 #### Per-peer and per-group actions
 
@@ -552,7 +564,11 @@ The validation data stays as the last completed sync left it.
 
 ## CLI Commands
 
-Query RPKI status through the ze CLI:
+Query RPKI status through the ze CLI. Put `network instance <name>` after `show` or
+`request` (`show network instance red bgp rpki | status`,
+`show network instance red rib bgp | limit rpki invalid`,
+`request network instance red bgp rpki validate <prefix> <origin-asn>`) to inspect
+per-instance actions and validated routes for one named instance:
 
 | Command | Description |
 |---------|-------------|

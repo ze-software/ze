@@ -113,7 +113,7 @@ expect=stdout:contains=valid
 <h2 id="failure-reading">Failure reading</h2>
 <p>A good <code>.ci</code> failure tells you the file, step, line, assertion, process output, and rerun command. With <code>-v</code>, the runner keeps enough detail to see command stdout and stderr. BGP mismatches are decoded before display, which turns a wire failure into protocol fields.</p>
 <pre><code class="language-bash">./le test bgp plugin 42 -v
-ze.log.bgp.reactor.peer=debug ./le test bgp plugin 42 -v
+ze.log.bgp.peer=debug ./le test bgp plugin 42 -v
 </code></pre>
 <p>If the failure only reproduces under Linux, rerun it through <code>./le test qemu run</code> rather than adding sleeps or Darwin-only skips.</p>
 </div>
@@ -153,7 +153,7 @@ ze.log.bgp.reactor.peer=debug ./le test bgp plugin 42 -v
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
                 </div>
             </div>
         </footer>

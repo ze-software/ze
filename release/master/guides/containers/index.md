@@ -23,14 +23,20 @@ writable layers and persistent volumes are hard-capped with project quotas.
   no `start` or `stop` command. Use `set container instance <name> enabled false`
   to keep configuration while stopping the container, or
   `request container restart name <name>` to bounce it.
-- **Images are fetched explicitly.** Committing a container whose image is not
-  in the store succeeds and places the container in `waiting-image`. Run
-  `ze create container image reference <ref>` to pull it; waiting containers
+- **Images and registries stay explicit.** Committing a container whose image
+  is not in the store succeeds without any `container registry` entry and
+  places the container in `waiting-image`. Ze contacts no registry that the
+  configuration does not name: before fetching with
+  `ze create container image reference <ref>`, configure
+  `container registry <host> source-address <auto|ip>` for the resolved
+  registry host (including `docker.io` for short names). Waiting containers
   start automatically once the fetch completes.
 - **Short image names resolve once.** A name with no registry host resolves on
   `docker.io` (with `library/` for a single-word name), and no tag means
   `latest`. Listings always record the whole resolved reference and the
-  content-addressed `sha256` digest.
+  content-addressed `sha256` digest. A short name only completes the
+  reference string; fetching still requires a configured
+  `container registry docker.io` entry with `source-address`.
 - **Limits are mandatory with positive defaults.** No resource limit accepts
   `0` as "unlimited". Every container starts with `memory 512`,
   `shared-memory 64`, `cpu 100`, `process-limit 256`, `storage 256`, and
@@ -39,6 +45,15 @@ writable layers and persistent volumes are hard-capped with project quotas.
   `zcn-<name>` (up to 11 characters in `<name>`). Published ports add
   translation rules in Ze's own `ze_container` / `ze_container6` tables and
   still require an accepting rule in the operator's forward firewall policy.
+- **Containers inherit the router's DNS servers.** When
+  `container instance <name> name-server` is omitted, Ze populates the
+  container's `/etc/resolv.conf` from the router's selected DNS servers
+  (configured `system name-server` or learned via DHCP, PPPoE, or RA through
+  `dnssource.Follower`), deduplicated with loopback addresses stripped. Ze
+  never reads the host's `/etc/resolv.conf`. When no server is available, Ze
+  writes `# no resolvers configured` and raises
+  `doctor-container-resolver-empty`; a container started before a server is
+  learned picks it up on its next restart.
 - **Persistent volumes and writable layers are Ze-managed and capped.**
   Declared `volume` entries live under the store's `volumes/<instance>/<volume>/`
   directory (mode `0700`, default `size 64` MiB) and survive image updates.
@@ -55,7 +70,9 @@ writable layers and persistent volumes are hard-capped with project quotas.
 
 ## First container walkthrough
 
-1. Run Ze as root on the router. Fetch the image into the local store.
+1. Run Ze as root on the router. Configure the registry and its outbound
+   source address in `ze config edit` (`set container registry docker.io source-address auto`
+   and `commit`), then fetch the image into the local store:
 
 ```
 ze create container image reference redis:7
@@ -63,13 +80,15 @@ ze show container image list
 ```
 
 2. Enable the kernel interface backend so Ze can create the network bridge.
-   Configure the network, instance, published port and matching firewall rule
-   in `ze config edit`. **The forward chain below drops all other transit
-   traffic.** On a router that already forwards for a LAN, add a term that accepts
-   that traffic first, or add the `cache` term to your existing forward chain.
+   Configure the registry, network, instance, published port and matching
+   firewall rule in `ze config edit`. **The forward chain below drops all other
+   transit traffic.** On a router that already forwards for a LAN, add a term
+   that accepts that traffic first, or add the `cache` term to your existing
+   forward chain.
 
 ```ze-container-root
 set interface backend kernel
+set container registry docker.io source-address auto
 set container network lan prefix 10.200.0.0/24
 set container instance cache image redis:7
 set container instance cache network lan
@@ -291,7 +310,7 @@ and network (`798`–`805`) checks:
 
 | Check | Order | Code | Severity | Reported when | Fix |
 |-------|-------|------|----------|---------------|-----|
-| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | Container is in `waiting-image` | `ze create container image reference REFERENCE` |
+| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | Container is in `waiting-image` | `ze create container image reference REFERENCE` (or `set container registry HOST source-address auto` when no usable registry entry exists) |
 | `container-restarting` | 807 | `doctor-container-restarting` | warning | Container restarted 3 or more times since its last 60 s stable run | `ze show container log \| limit name NAME` |
 | `container-stopped` | 797 | `doctor-container-stopped` | warning | Container exited on its own with non-zero status and stays stopped | `ze request container restart name NAME` |
 | `container-failed` | 795 | `doctor-container-failed` | error | Container failed five consecutive starts and is in `failed` | Cause-specific command or `ze request container restart name NAME` |
@@ -301,6 +320,7 @@ and network (`798`–`805`) checks:
 | `container-unhealthy` | 811 | `doctor-container-unhealthy` | warning | Running container's `health-check` reached `retries` consecutive failures past `start-period` | `ze show container list \| limit name NAME \| extensive` |
 | `container-storage-usage` | 812 | `doctor-container-storage-full` | warning | Capped writable layer or persistent volume uses 90% or more of its storage cap. One large write to a very small cap can be refused below 90%, with no warning | Layer: `set container instance NAME storage MEBIBYTES` with the larger value the finding gives. A running container restarts and keeps its data. When the finding says a larger cap is already configured, `ze request container restart name NAME` applies it and keeps the data. When no larger cap helps, the finding says why and gives `ze clear container layer name NAME`, which deletes everything the container has written there. Volume: `set container instance NAME volume VOLUME size <SIZE>` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
+| `container-resolver-empty` | 805 | `doctor-container-resolver-empty` | warning | Container started with neither `container instance NAME name-server` nor any usable non-loopback router DNS server | `set container instance NAME name-server <ip>` or `set system name-server <ip> source-address auto` |
 | `container-quota` | 791 (post-config) | `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` | error / warning | Enabled container configured on a kernel without `CONFIG_QUOTA` (`/proc/sys/fs/quota`) or when `/proc/sys/fs` cannot be read | Run on a kernel built with `CONFIG_QUOTA` |
 | `container-storage-quota` | 792 (post-config) | `doctor-container-storage-quota-unavailable`, `doctor-container-storage-quota-unknown` | error / warning | Enabled container configured on a data directory that cannot enforce ext4 project quotas (or whose quota state could not be read) | `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 

@@ -13,7 +13,7 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-core.json](../../
 ## Figures
 
 - **MUST bar**: Ze verified 345, Tests awaiting verification 21, Not built 11
-- **Overview bar**: Ze MUST verified 345, SHOULD verified 18, Not owed 4, Tests awaiting verification 28, Not assessed 123, Not built 18
+- **Overview bar**: Ze MUST verified 345, SHOULD verified 19, Not owed 4, Tests awaiting verification 27, Not assessed 123, Not built 18
 
 | Figure | Rows |
 |---|---|
@@ -34,14 +34,14 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-core.json](../../
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 3 |
 | SHOULD / MAY rows | 156 |
-| SHOULD verified | 18 |
+| SHOULD verified | 19 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 1 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 1 |
-| SHOULD tests awaiting verification | 7 |
+| SHOULD tests awaiting verification | 6 |
 | SHOULD exclusion unchecked | 0 |
 | SHOULD not assessed | 123 |
 | SHOULD not built | 7 |
@@ -86,7 +86,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 2918](../../rfc2918/) | Route Refresh Capability for BGP-4 | Ze verified 5, Not built 1 | Ze MUST verified 5, SHOULD verified 1, Tests awaiting verification 1, Not assessed 3, Not built 1 |
-| [RFC 4486](../../rfc4486/) | Subcodes for BGP Cease NOTIFICATION Message | Ze verified 1 | Ze MUST verified 1, SHOULD verified 1, Tests awaiting verification 1, Not assessed 8 |
+| [RFC 4486](../../rfc4486/) | Subcodes for BGP Cease NOTIFICATION Message | Ze verified 1 | Ze MUST verified 1, SHOULD verified 2, Not assessed 8 |
 | [RFC 6793](../../rfc6793/) (cycle with rfc5668) | BGP Support for Four-Octet Autonomous System (AS) Number Space | Ze verified 29, Tests awaiting verification 1 | Ze MUST verified 29, Tests awaiting verification 3, Not assessed 4 |
 | [RFC 7311](../../rfc7311/) | The Accumulated IGP Metric Attribute for BGP | Ze verified 22 | Ze MUST verified 22, SHOULD verified 1, Not assessed 11, Not built 3 |
 | [RFC 7911](../../rfc7911/) | Advertisement of Multiple Paths in BGP | Ze verified 9 | Ze MUST verified 9, SHOULD verified 1, Not assessed 3 |

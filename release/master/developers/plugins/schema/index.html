@@ -547,7 +547,9 @@ and execute the same reference walk and host projection check
 <code>root</code>, <code>data</code> (the original configuration tokens unchanged), and optional
 <code>resolved</code> (<code>json:"resolved,omitempty"</code>). On reload <code>config-apply</code>, each
 <code>ConfigDiffSection</code> carries <code>root</code>, <code>added</code>, <code>removed</code>, <code>changed</code>, and the same
-optional <code>resolved</code> field. For any root with a projection contract, <code>resolved</code>
+optional <code>resolved</code> field. A section of a network instance also carries
+<code>network-instance</code>, <code>table</code> and <code>interface</code>. All these sections have the same
+<code>root</code>, so find a section by <code>root</code> and <code>network-instance</code> together. For any root with a projection contract, <code>resolved</code>
 is a JSON string containing a deterministic JSON array of records ordered by
 schema path and then instance order; an empty array (<code>"[]"</code>) clears all previous
 answers for that root, and roots with no projection contract omit <code>resolved</code>.</p>
@@ -602,7 +604,8 @@ answers for that root, and roots with no projection contract omit <code>resolved
 </tr>
 </tbody>
 </table>
-<p>Treat <code>resolved</code> as a complete replacement for the root's projected values.
+<p>Treat <code>resolved</code> as a complete replacement for the projected values of that
+section: of the root, or of the root in one network instance.
 Refuse the callback if a projected root arrives with a missing or malformed
 <code>resolved</code> payload; never fall back to interpreting <code>@name</code> tokens from <code>data</code>
 or granting access when resolution is absent. See
@@ -837,7 +840,7 @@ func main() {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

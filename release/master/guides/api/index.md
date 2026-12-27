@@ -294,7 +294,7 @@ route](#a-path-that-is-not-a-route)).
 | `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path, one URL segment per word (`%2F` keeps `/` inside a key) |
 | `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes |
 | `POST` | `/api/v1/config/sessions/{id}/verify` | Run static and live verify-only checks without applying or closing the session; returns `{"valid": true, "warnings": [...]}` |
-| `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes; accepts optional JSON body `{"force": bool}` to override non-lockout plugin `"risk"` warnings (empty body remains valid; client IP headers are ignored). Setting `confirmed: true` is refused with HTTP 400 because REST config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor for confirmed commits and direct ACL/VRF lockout changes |
+| `POST` | `/api/v1/config/sessions/{id}/commit` | Commit the session's recorded delta (auto-merging disjoint concurrent changes onto the latest committed configuration, or returning HTTP `409 Conflict` with a masked `conflicts` array on stale overlap); accepts optional JSON body `{"force": bool}` strictly to override non-lockout plugin `"risk"` warnings — `force: true` never bypasses stale conflicts (empty body remains valid; client IP headers are ignored). Setting `confirmed: true` is refused with HTTP 400 because REST config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor for confirmed commits and direct ACL/VRF lockout changes |
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard session |
 
 Sessions are owned by the authenticated user. Another user cannot access a
@@ -306,14 +306,52 @@ every user with the window's refusal naming its owner and the seconds left,
 and the session stays open for a retry once the window is accepted or
 aborted (`config-editor.md`, "Commit Confirmed").
 
-Session commits apply one at a time. A commit that arrives while another is
-being applied waits its turn, then applies as its own commit with its own
-version in the config history, so two commits land in arrival order and both
-answer `{"status":"committed"}`. Each session commits the whole candidate it
-built, so the later commit replaces what the earlier one changed wherever the
-two sessions edited the same value.
+Session commits apply one at a time in arrival order, and each session commits
+its recorded delta against the configuration that was committed when the
+session opened rather than a whole candidate snapshot. If another commit landed
+on disjoint keys or sections while this session was open, Ze merges the
+session's delta onto the latest committed configuration inside commit
+serialization, validates the merged candidate, runs the management commit
+lockout guard against the merged result, and applies it as its own revision in
+config history so both commits survive and both answer
+`{"status":"committed"}`.
 
-<!-- source: internal/component/api/config_session.go -- ConfigSessionManager -->
+If another commit changed or removed any key or section this session also
+edited, REST refuses the commit with HTTP `409 Conflict`, keeps the committed
+configuration intact, and leaves the session open so the client can inspect
+(`GET /api/v1/config/sessions/{id}/diff`) or discard
+(`DELETE /api/v1/config/sessions/{id}`) it. The JSON response carries
+`status: "error"`, a 3-part operator `error` naming the conflicting paths and
+recovery steps, and a `conflicts` array where each element names `path`,
+`type` (`"stale"`), `previous-value`, `committed-value`, and `your-value`
+(with secret leaves masked fail-closed):
+
+```json
+{
+  "status": "error",
+  "error": "configuration commit conflict on bgp peer peer1 description\nthe committed configuration changed since this REST session started, so applying the session delta would overwrite another commit\nfix: discard this session (DELETE /api/v1/config/sessions/{id}), read GET /api/v1/config/running, open a new session (POST /api/v1/config/sessions), and reapply your change",
+  "conflicts": [
+    {
+      "path": "bgp peer peer1 description",
+      "type": "stale",
+      "previous-value": "merged-from-b",
+      "committed-value": "winner-from-c",
+      "your-value": "stale-from-d"
+    }
+  ]
+}
+```
+
+Passing `{"force": true}` never bypasses stale conflicts on REST, gRPC, or
+gNMI — it applies only to non-lockout plugin `"risk"` warnings when no stale
+conflict exists. Uncommitted SSH or web drafts never block API commits, while
+interactive SSH and web sessions still detect stale conflicts against API
+commits at `commit now`, show the difference, and prompt the operator for
+confirmation.
+
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager, ConfigConflictError, ConfigConflictItem -->
+<!-- source: internal/component/cli/editor_delta.go -- StageDeltaCandidate, CommitDelta, ClearCandidate -->
+<!-- source: internal/component/api/rest/server.go -- RESTServer.handleConfigCommit, writeSessionError, configConflictResponse -->
 
 REST and gRPC name a configuration path as a list of words, one element per
 level or list key, so keys that hold dots (such as `192.0.2.53`) stay intact:
@@ -441,7 +479,7 @@ Generic command execution and discovery.
 
 <!-- source: api/proto/ze.proto -- rpc Execute, rpc Session, SessionClientMessage, SessionServerMessage, SessionOpened, SessionOutput, SessionExit -->
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Session, handleSessionClientMessage -->
-<!-- source: internal/component/plugin/server/interactive_bounded.go -- InteractiveBoundedResult, dispatchInteractiveBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, dispatchInteractiveBounded -->
 
 `DescribeCommand` answers a path that no command has with `NOT_FOUND`. Its
 message is an operator error, as REST's `404` for the same path: the path
@@ -471,8 +509,10 @@ Typed config session management (same semantics as REST config sessions).
 | `SetConfig` / `DeleteConfig` | Modify the candidate; `path` is `repeated string` (one word per element, keeping keys with dots intact) |
 | `DiffSession` | Preview pending changes |
 | `VerifySession` | Run static and live verify-only checks without applying or closing the session; returns `VerifyResponse` (`valid`, `warnings`) |
-| `CommitSession` | Apply changes; optional `force` plumbs into `CommitOrigin` to override non-lockout plugin `"risk"` warnings (peer socket address only). `confirmed = true` is refused with `INVALID_ARGUMENT` because gRPC config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor instead |
+| `CommitSession` | Commit the session's recorded delta (auto-merging disjoint concurrent changes onto the latest committed configuration, or returning `ABORTED` with a 3-part operator error naming the conflicting paths and recovery steps while keeping the session open on stale overlap); optional `force` plumbs into `CommitOrigin` strictly to override non-lockout plugin `"risk"` warnings (peer socket address only) and never bypasses stale conflicts. `confirmed = true` is refused with `INVALID_ARGUMENT` because gRPC config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor instead |
 | `DiscardSession` | Throw away changes |
+<!-- source: internal/component/api/grpc/server.go -- zeConfigServiceImpl.CommitSession, sessionStatusError -->
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager, ConfigConflictError -->
 
 ### gRPC authentication
 

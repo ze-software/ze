@@ -73,6 +73,11 @@
 <p>Both the top-level <code>bfd { enabled true; }</code> container and the per-interface <code>bfd</code> block under <code>ospf</code> are required so the BFD plugin starts and registers sessions (based on <code>test/interop/scenarios/ospf-bfd-frr/ze.conf</code>):</p>
 <pre><code class="language-ze">bfd {
     enabled true;
+    profile ospf-fast {
+        desired-min-tx 300000;
+        required-min-rx 300000;
+        detect-multiplier 3;
+    }
 }
 
 ospf {
@@ -90,10 +95,7 @@ ospf {
             dead-interval 40;
             cost 10;
             bfd {
-                enabled true;
-                min-tx 300;
-                min-rx 300;
-                multiplier 3;
+                profile ospf-fast;
             }
         }
         interface lo {
@@ -103,7 +105,8 @@ ospf {
     }
 }
 </code></pre>
-<p>Note the unit difference: inline <code>ospf ... bfd { min-tx; min-rx; }</code> timers are in <strong>milliseconds</strong>, while named profiles under <code>bfd { profile &lt;name&gt; { desired-min-tx; required-min-rx; } }</code> are in <strong>microseconds</strong>.</p>
+<p>OSPF interfaces use the same <code>bfd { profile &lt;name&gt;; }</code> block as BGP peers and static routes, referencing a profile under top-level <code>bfd { profile ... }</code> whose <code>desired-min-tx</code> and <code>required-min-rx</code> intervals are in <strong>microseconds</strong>.</p>
+<p>On Linux with the kernel data plane, the same <code>ospf {}</code> block (including single-hop BFD) can also run inside a named network instance (<code>network { instance &lt;name&gt; { ospf { ... } } }</code>), isolating adjacencies, link-state databases, BFD sessions, and routing tables per instance.</p>
 <h2 id="ze-configuration-dual-stack-is-is-alternative">Ze configuration: dual-stack IS-IS alternative</h2>
 <p>For IS-IS networks carrying IPv4 and IPv6 together on point-to-point links (based on <code>test/interop/scenarios/isis-dualstack-frr/ze.conf</code>):</p>
 <pre><code class="language-ze">isis {
@@ -126,6 +129,7 @@ ospf {
     }
 }
 </code></pre>
+<p>On Linux with the kernel data plane, the same <code>isis {}</code> block can also run inside a named network instance (<code>network { instance &lt;name&gt; { isis { ... } } }</code>), isolating adjacencies, link-state databases, and routing tables per instance.</p>
 <h2 id="ze-configuration-vrrpv3-with-uplink-tracking">Ze configuration: VRRPv3 with uplink tracking</h2>
 <p>VRRPv3 runs on the access-facing interface and decrements priority by <code>150</code> if uplink <code>eth1</code> goes down, triggering deterministic failover to the standby router (based on <code>test/interop/scenarios/vrrp-mastership-keepalived/ze.conf</code> and <code>docs/guide/vrrp.md</code>):</p>
 <pre><code class="language-ze">interface {
@@ -222,8 +226,8 @@ show vrrp | statistics
 </code></pre>
 <h2 id="lab-evidence">Lab evidence</h2>
 <ul>
-<li><strong>OSPF + BFD against FRR:</strong> <code>INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop</code> (also <code>ospfv3-bfd-frr</code>, <code>ospf-multiarea-frr</code>, <code>ospf-lfa-frr</code>, <code>ospf-gr-frr</code>)</li>
-<li><strong>Dual-stack IS-IS against FRR:</strong> <code>INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop</code> (also <code>isis-p2p-frr</code>, <code>isis-lan-dis-frr</code>, <code>isis-auth-frr</code>)</li>
+<li><strong>OSPF + BFD against FRR:</strong> <code>INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop</code> (also <code>ospfv3-bfd-frr</code>, <code>ospf-multiarea-frr</code>, <code>ospf-lfa-frr</code>, <code>ospf-gr-frr</code>, and <code>ni-ospf-frr</code> inside a Linux VRF)</li>
+<li><strong>Dual-stack IS-IS against FRR:</strong> <code>INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop</code> (also <code>isis-p2p-frr</code>, <code>isis-lan-dis-frr</code>, <code>isis-auth-frr</code>, and <code>ni-isis-frr</code> inside a Linux VRF)</li>
 <li><strong>BFD against FRR and BIRD:</strong> <code>INTEROP_SCENARIO=bfd-frr ./le test integration interop</code> and <code>bfd-simple-password-bird</code></li>
 <li><strong>VRRPv3 against keepalived:</strong> <code>INTEROP_SCENARIO=vrrp-mastership-keepalived ./le test integration interop</code> and QEMU lab <code>./le test qemu vrrp-keepalived</code></li>
 </ul>
@@ -277,7 +281,7 @@ show vrrp | statistics
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

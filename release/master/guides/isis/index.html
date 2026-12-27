@@ -55,6 +55,7 @@ user-facing behaviour; the wire format is documented in
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#is-is-in-a-network-instance">IS-IS in a network instance</a></li>
 <li><a href="#check-a-lab-adjacency">Check a lab adjacency</a></li>
 <li><a href="#routing-capabilities">Routing capabilities</a></li>
 <li><a href="#narrow-and-wide-metrics">Narrow and wide metrics</a></li>
@@ -81,8 +82,84 @@ the logical name equals the kernel device, but an interface configured with an
 the name to its kernel device through the shared iface resolver. See
 <a href="../configuration-model/#logical-name-and-the-os-name-selector">Logical Name and the <code>os-name</code> Selector</a>.</p>
 </blockquote>
-<p>IS-IS runs in the default instance only. Ze refuses an IS-IS interface that a named
-<a href="../network-instances/">network instance</a> lists.</p>
+<p>IS-IS runs in the default instance and inside any named
+<a href="../network-instances/">network instance</a> via <code>network { instance &lt;name&gt; { isis { ... } } }</code>.
+Each instance keeps its own circuits, LSDB, SPF computation, routing table, key chains,
+and <code>filter export</code> chain inside the single <code>isis</code> plugin process. Ze refuses a top-level
+<code>isis</code> circuit that names an interface belonging to a named instance (or a VRF device
+name), and refuses a named-instance <code>isis</code> circuit that names an interface outside that
+instance.</p>
+<h2 id="is-is-in-a-network-instance">IS-IS in a network instance</h2>
+<p>Configure IS-IS inside a named network instance by placing an <code>isis</code> block under
+<code>network { instance &lt;name&gt; }</code>:</p>
+<pre><code class="language-ze">interface {
+  ethernet eth1 {
+    unit 0 {
+      ipv4 { address [ 192.0.2.1/30 ] }
+      ipv6 { address [ 2001:db8:1::1/64 ] }
+    }
+  }
+}
+policy {
+  statement customer-export {
+    rule block-private {
+      when { prefix 10.0.0.0/8 { le 32; } }
+      action deny;
+    }
+  }
+}
+network {
+  instance red {
+    table 1001
+    interface [ eth1 ]
+    static {
+      route 198.51.100.0/24 { blackhole { } }
+    }
+    isis {
+      net [ 49.0001.0000.0000.0001.00 ]
+      level l1-l2
+      interfaces {
+        interface eth1 {
+          circuit-type point-to-point
+          address-family ipv6-unicast { }
+        }
+      }
+      filter {
+        export { filters [ customer-export ]; final accept; }
+      }
+    }
+    redistribute {
+      destination isis { import static; }
+    }
+  }
+}
+</code></pre>
+<p>Each instance declares its own <code>net</code> (and optional <code>system-id</code>); nothing is inherited
+from a top-level <code>isis</code> block, and two instances may reuse the same System ID because
+their Layer-2 links never overlap. Key chains stay scoped to their own instance.
+<code>filter { export { ... } }</code> compiles against top-level <code>policy { statement ... }</code> and
+applies only to that instance's redistribution consumer; <code>filter { import { ... } }</code>,
+SRv6 locator publication (<code>locator-origin</code>), and BGP-LS export remain default-instance-only.
+If the Linux VRF device of a named instance is deleted externally and recreated later,
+IS-IS detects the change and reopens that instance's circuits automatically without an
+operator commit or disrupting the default instance.</p>
+<p>Inspect or clear a named instance with the instance-first prefix:</p>
+<pre><code class="language-text">show network instance red isis
+show network instance red isis neighbor
+show network instance red isis database
+show network instance red isis interface
+show network instance red isis hostname
+show network instance red isis spf-log
+show network instance red rib isis
+clear network instance red isis adjacency all
+clear network instance red isis counters
+</code></pre>
+<p>Bare <code>show isis ...</code> and <code>clear isis ...</code> continue to act on the default instance.
+Bare <code>show rib isis</code> lists routes across all configured instances with <code>table</code> naming
+each instance (<code>default</code> or <code>&lt;name&gt;</code>, plus <code>attributes.table-id</code> for named instances),
+while <code>show network instance red rib isis</code> lists <code>red</code> alone. Querying a named instance
+that has no <code>isis</code> block configured is refused rather than answered from the default
+instance.</p>
 <h2 id="check-a-lab-adjacency">Check a lab adjacency</h2>
 <p>Connect two routers on the same Layer 2 link. Use distinct system IDs, a
 common level and, for Level 1, the same area. Check that the lab interface
@@ -331,8 +408,8 @@ pseudo-node. A router that loses the DIS role while still present withdraws
 node. Election is damped so a brief flap on the segment does not churn the
 pseudo-node.</p>
 <p><strong>Observability.</strong> Two Prometheus metrics track LAN DIS behaviour:
-<code>ze_isis_dis_elections_total{level}</code> (DIS elections that changed the elected DIS)
-and <code>ze_isis_pseudonode_lsps{level}</code> (pseudo-node LSPs this node currently
+<code>ze_isis_dis_elections_total{level,network_instance}</code> (DIS elections that changed the elected DIS)
+and <code>ze_isis_pseudonode_lsps{level,network_instance}</code> (pseudo-node LSPs this node currently
 originates as the DIS). The elected DIS and pseudo-node also appear in the
 link-state database (<code>show isis database</code>) as an LSP whose ID carries a non-zero
 pseudo-node number, e.g. <code>0000.0000.0001.07-00</code>.</p>
@@ -549,7 +626,7 @@ stays legitimate: that is how you run a circuit unauthenticated.</p>
 <p><strong>Enforcement.</strong> When a chain is configured for a PDU class, a PDU that arrives
 with no Authentication TLV, with the TLV not first, or with a digest no current key
 matches is <strong>rejected</strong> before it can form an adjacency, enter the database, or
-satisfy synchronisation, and <code>ze_isis_auth_failures_total{level,interface}</code> is
+satisfy synchronisation, and <code>ze_isis_auth_failures_total{level,interface,network_instance}</code> is
 incremented. Authenticated <strong>purges</strong> are enforced per RFC 5304: a zero-lifetime
 LSP that is unauthenticated, or that carries any TLV other than the Authentication
 TLV, is rejected, so a router without the key cannot spoof a purge by zeroing a
@@ -637,10 +714,10 @@ interface forms no adjacency but its prefix is still advertised, so loopbacks an
 edge networks are reachable without running the protocol on them. Loopback
 (127.0.0.0/8, <code>::1</code>), zero-network (0.0.0.0/8) and multicast addresses are
 never advertised, so a passive <code>lo</code> contributes only the addresses you add to it.</p>
-<p><strong>Counters.</strong> <code>ze_isis_redist_injected_total{source,afi}</code> and
-<code>ze_isis_redist_withdrawn_total{source,afi}</code> track imported routes;
-<code>ze_isis_redist_inject_failures_total{source}</code> counts failed re-originations; and
-<code>ze_isis_lsp_reoriginations_total{level}</code> counts the LSP re-originations
+<p><strong>Counters.</strong> <code>ze_isis_redist_injected_total{source,afi,network_instance}</code> and
+<code>ze_isis_redist_withdrawn_total{source,afi,network_instance}</code> track imported routes;
+<code>ze_isis_redist_inject_failures_total{source,network_instance}</code> counts failed re-originations; and
+<code>ze_isis_lsp_reoriginations_total{level,network_instance}</code> counts the LSP re-originations
 redistribution drives.</p>
 <p>Redistribution feeds the redistribute orchestrator only; the kernel FIB install of
 IS-IS SPF routes is the separate Loc-RIB path, ranked at the declared IS-IS
@@ -804,7 +881,7 @@ purges the LSP ID and suspends it for <code>MaxAge</code> plus the zero-age life
 restarting from 1. Clause 7.3.16.1 requires that, and a claim that arrives during
 the suspension changes nothing. The control against a hostile claim is IS-IS
 authentication.</p>
-<p>The regeneration counts on <code>ze_isis_lsp_originations_total{level}</code>, which counts
+<p>The regeneration counts on <code>ze_isis_lsp_originations_total{level,network_instance}</code>, which counts
 every own-LSP origination, refreshes and regenerations included.</p>
 <p>Every <code>show isis ...</code> command supports <code>| status</code> and <code>| summary</code>. Use
 <code>| json</code> or <code>| text</code> to choose the output format. For answers with rows,
@@ -821,20 +898,26 @@ monotonic process counters and are intentionally not reset).</p>
 <code>/isis/database</code>. Each page renders the current snapshot and refreshes live over
 Server-Sent Events as adjacencies and the LSDB change.</p>
 <h3 id="metrics">Metrics</h3>
-<p>Every IS-IS subsystem exports Prometheus series under the <code>ze_isis_*</code> prefix:
-adjacency gauges (<code>ze_isis_adjacencies_up{level,interface}</code>,
-<code>ze_isis_adjacencies_total{level}</code>), LSDB gauges/counters (<code>ze_isis_lsps</code>,
-<code>ze_isis_lsp_originations_total</code>, <code>ze_isis_purges_total</code>, ...), flooding/SNP
-counters (<code>ze_isis_lsps_received_total</code>, <code>ze_isis_csnp_sent_total</code>, ...), DIS
-(<code>ze_isis_dis_elections_total</code>, <code>ze_isis_pseudonode_lsps</code>), SPF
+<p>Every IS-IS subsystem exports Prometheus series under the <code>ze_isis_*</code> prefix,
+each carrying the <code>network_instance</code> label (<code>default</code> or the named VRF):
+adjacency gauges (<code>ze_isis_adjacencies_up{level,interface,network_instance}</code>,
+<code>ze_isis_adjacencies_total{level,network_instance}</code>), LSDB gauges/counters
+(<code>ze_isis_lsps</code>, <code>ze_isis_lsp_originations_total</code>, <code>ze_isis_purges_total</code>, ...),
+flooding/SNP counters (<code>ze_isis_lsps_received_total</code>, <code>ze_isis_csnp_sent_total</code>, ...),
+DIS (<code>ze_isis_dis_elections_total</code>, <code>ze_isis_pseudonode_lsps</code>), SPF
 (<code>ze_isis_spf_runs_total</code>, <code>ze_isis_spf_duration_seconds</code>,
-<code>ze_isis_routes_installed{level,afi}</code>), authentication
-(<code>ze_isis_auth_failures_total{level,interface}</code>), redistribution
-(<code>ze_isis_redist_injected_total{source,afi}</code>, ...), and the raw L2 transport
-(<code>ze_isis_frames_sent_total{interface}</code>, <code>ze_isis_sockets_open</code>). The full set
-with labels is listed in <code>docs/plugin-development/metrics.md</code>.</p>
+<code>ze_isis_routes_installed{level,afi,network_instance}</code>), authentication
+(<code>ze_isis_auth_failures_total{level,interface,network_instance}</code>), redistribution
+(<code>ze_isis_redist_injected_total{source,afi,network_instance}</code>, ...), and the raw
+L2 transport (<code>ze_isis_frames_sent_total{interface,network_instance}</code>,
+<code>ze_isis_sockets_open{network_instance}</code>). Removing a named instance zeroes and
+deletes its gauge series. The full set with labels is listed in
+<code>docs/plugin-development/metrics.md</code>.</p>
 <h3 id="readiness-checks">Readiness checks</h3>
-<p><code>ze doctor</code> reports IS-IS readiness problems before the engine starts:</p>
+<p><code>ze doctor</code> reports IS-IS readiness problems before the engine starts, checking
+both top-level <code>isis</code> and every <code>network { instance &lt;name&gt; { isis } }</code> block
+(emitting instance-scoped <code>set</code>/<code>delete network instance &lt;name&gt; isis ...</code> fixes
+for named instances):</p>
 <ul>
 <li><code>doctor-isis-raw-socket</code>: IS-IS is configured but a raw <code>AF_PACKET</code> socket
 cannot be opened (needs <code>CAP_NET_RAW</code>, and Linux: on any other host the check
@@ -924,7 +1007,7 @@ level or the interface is removed. Check the interface with
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

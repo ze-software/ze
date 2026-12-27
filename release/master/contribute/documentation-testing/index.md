@@ -330,7 +330,7 @@ scoped it is gone. There is no file to append a path to, and no scope line in
 the report: a summary with no long text beside it is refused wherever it sits.
 
 <!-- source: internal/le/doc/yangcontract/helpshape.go -- judgePair -->
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseNodeHelp -->
 
 The third corpus is read two ways, because Go forbids importing a main package.
 The registrations this binary links are read from the registry. The four

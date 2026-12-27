@@ -53,7 +53,7 @@ Ze logging is controlled per subsystem through environment variables. Enable the
 
 | Area | Example |
 | --- | --- |
-| BGP peer behavior | `ze.log.bgp.reactor.peer=debug ./le test bgp plugin NAME -v` |
+| BGP peer behavior | `ze.log.bgp.peer=debug ./le test bgp plugin NAME -v` |
 | Plugin server behavior | `ze.log.plugin.server=debug ./le test bgp plugin NAME -v` |
 | Config parsing | `ze.log.config=debug ./le test bgp parse NAME -v` |
 | Linux diagnosis | `./le test qemu run command '...' keep-alive`, then inspect `ip`, `nft`, `dmesg`, and temp files. |

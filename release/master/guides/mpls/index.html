@@ -214,7 +214,7 @@ triggers a Shutdown Notification and ends the transport session before its body
 is applied. The Initialization PDU's LSR ID and label-space ID must also match
 the Hello adjacency that opened the session; a mismatch receives Session
 Rejected/No Hello.</p>
-<p>With the LDP log at info (<code>environment { log { ldp info } }</code>), ze logs
+<p>With the LDP log at info (<code>system { log { subsystem { ldp info; } } }</code>), ze logs
 <code>ldp: session operational</code> with the peer address when a session reaches
 OPERATIONAL, so the log shows when each session came up.</p>
 <p>A session that ends without Ze stopping it (the neighbor closed the connection
@@ -241,7 +241,6 @@ FIB under <code>interface { backend kernel; }</code> and in VPP under <code>back
 <code>backend vpp</code> it lists the labels in VPP MPLS table 0 and VPP's labeled IP
 routes, in the same row format as the kernel table. When VPP does not answer,
 the command fails and names <code>ze doctor</code>. It does not answer an empty table.</p>
-<!-- source: internal/component/iface/config_sysctl.go -- net.mpls.conf.<iface>.input -->
 </div>
 </div>
             </section>
@@ -295,7 +294,7 @@ the command fails and names <code>ze doctor</code>. It does not answer an empty 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

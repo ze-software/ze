@@ -139,6 +139,9 @@ is missing, malformed, or does not match the payload's SHA-256, <code>ze update 
 </table>
 <p>The server reads and validates the signed statement and SHA-256 at startup. If
 the archive changes on disk (rebuild), re-sign it and restart the server.</p>
+<p><code>--listen</code> accepts an IP address (<code>192.0.2.1:8080</code>, <code>[2001:db8::1]:8080</code>), an
+empty host (<code>:8080</code>), or <code>localhost:&lt;port&gt;</code>. Any other hostname is refused
+without performing a DNS lookup, because a listener binds a local address.</p>
 <h3 id="under-the-daemon">Under the daemon</h3>
 <p>A running daemon can serve the same endpoints itself, from any command surface
 (<code>ze cli</code>, SSH, the web, REST, gRPC, MCP):</p>
@@ -149,7 +152,9 @@ update serve stop                                                           # an
 </code></pre>
 <p><code>update serve</code> alone answers the status of the daemon's server: whether it
 runs and, while it does, the address it listens on and whether it is paused.
-It starts nothing. Without <code>listen</code>, the server listens on <code>:8080</code>. Port 0 picks a free port, and
+It starts nothing. Without <code>listen</code>, the server listens on <code>:8080</code>. As with
+<code>ze update serve --listen</code>, <code>listen</code> accepts only an IP address, <code>:port</code>, or
+<code>localhost:&lt;port&gt;</code> and refuses any other hostname. Port 0 picks a free port, and
 the answer names it. A daemon runs one update server at a time: a second
 <code>update serve start</code> is refused until <code>update serve stop</code>. A signal sent to the
 daemon reaches the daemon, not its server, so <code>update serve pause</code> takes the
@@ -457,7 +462,7 @@ including failures with their reason. History survives restarts.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

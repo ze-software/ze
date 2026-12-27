@@ -55,15 +55,16 @@
 <li><a href="#configuration">Configuration</a>
 <ol>
 <li><a href="#config-file">Config File</a></li>
-<li><a href="#environment-variables">Environment Variables</a></li>
-<li><a href="#cli-flag">CLI Flag</a></li>
+<li><a href="#environment-variables-and-cli-options">Environment Variables and CLI Options</a></li>
+<li><a href="#cli-flags">CLI Flags</a></li>
 <li><a href="#runtime-change">Runtime Change</a></li>
 <li><a href="#recent-entries-show-log-recent">Recent Entries (show log recent)</a></li>
 <li><a href="#repeated-warning-and-error-backoff">Repeated Warning and Error Backoff</a></li>
 </ol></li>
 <li><a href="#priority-order">Priority Order</a></li>
-<li><a href="#backends">Backends</a>
+<li><a href="#outputs">Outputs</a>
 <ol>
+<li><a href="#restart-required-for-system-log-output-changes-doctor-log-syslog-restart">Restart Required for system log Output Changes (doctor-log-syslog-restart)</a></li>
 <li><a href="#syslog-facility-and-severity">Syslog facility and severity</a></li>
 </ol></li>
 <li><a href="#plugin-stderr-relay">Plugin Stderr Relay</a></li>
@@ -104,76 +105,121 @@
 </table>
 <h2 id="configuration">Configuration</h2>
 <h3 id="config-file">Config File</h3>
-<pre><code class="language-ze">environment {
+<p>Logging lives under <code>system { log { ... } }</code> with independent output sub-blocks
+(<code>stderr</code>, <code>stdout</code>, <code>kmsg</code>, <code>syslog</code>), keyed <code>subsystem</code> lists validated
+against Ze's logging catalog (refusing typos with a closest-match suggestion),
+and bounded <code>buffer</code> settings shared by <code>show log recent</code> and pending syslog
+delivery:</p>
+<pre><code class="language-ze">system {
     log {
-        level warn              # base level for all subsystems
-        backend stderr          # output destination
-        bgp.reactor debug      # subsystem-specific override
-        bgp.routes info        # another override
-        relay warn              # plugin stderr relay level
+        level warn;                 # base level for all subsystems
+        relay warn;                 # plugin stderr relay level
+        buffer {
+            max-entries 4096;       # 64..1048576 (default: 4096)
+            max-memory 8388608;     # 65536..268435456 bytes (default: 8 MiB)
+        }
+        subsystem {
+            bgp info;               # subsystem-specific override
+            bgp.peer debug;         # child override
+            bgp.routes info;
+        }
+        stderr {
+            enabled true;           # default: true
+            color auto;             # auto | true | false
+        }
+        stdout {
+            enabled false;          # default: false
+            color auto;
+        }
+        kmsg {
+            enabled false;          # /dev/kmsg on Linux; warns + stderr fallback if unopenable
+        }
     }
 }
 </code></pre>
-<h3 id="environment-variables">Environment Variables</h3>
-<p>Environment variables take precedence over the config file:</p>
-<pre><code class="language-bash"># Set base level
+<h3 id="environment-variables-and-cli-options">Environment Variables and CLI Options</h3>
+<p>CLI options take precedence over environment variables, which take precedence
+over the config file (<code>CLI &gt; env &gt; config &gt; default</code>):</p>
+<pre><code class="language-bash"># Set base level via env or matching CLI flag
 export ZE_LOG=debug
+ze --log info start ze.conf
 
-# Set per-subsystem level
-export ZE_LOG_BGP_REACTOR_PEER=debug
-export ZE_LOG_PLUGIN=info
+# Set per-subsystem level (env or dynamic CLI option)
+export ZE_LOG_BGP_PEER=debug
+ze --log-bgp-peer debug start ze.conf
 
-# All notation forms are equivalent:
-ze.log.bgp.reactor.peer    ZE_LOG_BGP_REACTOR_PEER    ze_log_bgp_reactor_peer
+# All env notation forms are equivalent (dot wins over underscore if both are set, with WARN):
+ze.log.bgp.peer    ZE_LOG_BGP_PEER    ze_log_bgp_peer
 </code></pre>
-<!-- source: internal/core/slogutil/slogutil.go -- ze.log, ze.log.<subsystem> env var registration -->
-<h3 id="cli-flag">CLI Flag</h3>
-<pre><code class="language-bash">ze -d example.conf             # shorthand for ze.log=debug + ze.log.relay=debug
+<h3 id="cli-flags">CLI Flags</h3>
+<pre><code class="language-bash">ze -d start example.conf                         # shorthand for ze.log=debug + ze.log.relay=debug
+ze --log-color=false start example.conf          # override stderr/stdout color (also --no-color)
+ze --log-destination 192.0.2.100:514 --log-source-address 192.0.2.1 start example.conf
 </code></pre>
 <h3 id="runtime-change">Runtime Change</h3>
 <p>Change log levels on a running daemon without restart:</p>
-<pre><code class="language-bash">ze cli -c "request log level bgp.reactor.peer debug"
-ze cli -c "request log level bgp.reactor info"
-ze cli -c "request log level bgp.reactor disabled"   # silence one subsystem
+<pre><code class="language-bash">ze cli -c "request log level bgp.peer debug"
+ze cli -c "request log level bgp info"
+ze cli -c "request log level bgp disabled"           # silence one subsystem
 ze cli -c "show log levels"                          # show current levels
 </code></pre>
 <p><code>disabled</code> silences the subsystem until a later <code>request log level</code> sets a
 level again. <code>show log levels</code> reports it as <code>disabled</code>, and a subsystem that
 started disabled through <code>ze.log.&lt;subsystem&gt;=disabled</code> is listed the same way,
-so the runtime command can enable it. A level set at runtime is lost on
-restart.</p>
+so the runtime command can enable it. A level set at runtime survives
+configuration commits and reloads, including when a commit changes that
+subsystem's configured level under <code>system { log { ... } }</code>, until another
+<code>request log level</code> changes it, a debug session clears it, or Ze restarts.</p>
 <p>A plugin's level also governs the ERROR line its panic guard writes when it
 contains a Ze defect, after every start of the plugin: <code>request log level ospf disabled</code> silences that line too. The crash record, the
 <code>ze_task_panics_total</code> count and the <code>show errors</code> event are kept whatever the
 level (<code>docs/architecture/diagnostics/crash-capture.md</code>, "Recovered panics").</p>
 <h3 id="recent-entries-show-log-recent">Recent Entries (<code>show log recent</code>)</h3>
-<p><code>show log recent</code> reads the daemon's in-memory severity-split log ring. Debug and info records rotate in a 512-entry general ring, and warning and error records rotate in a dedicated 256-entry fault ring. High-volume info or debug bursts cannot evict earlier warnings or errors, so <code>show log recent | limit level err</code> retains recent faults.</p>
+<p><code>show log recent</code> reads the daemon's shared in-memory severity-split log ring
+(<code>system { log { buffer { max-entries 4096; max-memory 8388608; } } }</code>). Debug
+and info records sit in the <code>general</code> sub-ring and warning and error records sit
+in the <code>faults</code> sub-ring. When either <code>max-entries</code> or <code>max-memory</code> is exceeded,
+oldest <code>debug</code>/<code>info</code> records rotate out before <code>warn</code>/<code>error</code> faults so
+high-volume info bursts cannot evict recent faults.</p>
+<p>When syslog targets are configured, the same ring tracks a per-target delivery
+cursor. While a collector is offline or waiting for DNS resolution, buffered
+records remain inspectable through <code>| limit state pending</code> and
+<code>| limit host &lt;address-or-socket&gt;</code>, and responses include <code>pending-count</code> and
+<code>dropped-count</code> summary fields. Once the collector comes online, buffered
+records flush in chronological order.</p>
 <pre><code class="language-bash">ze show log recent
 ze show log recent '|' limit level err '|' first 50
-ze show log recent '|' limit component bgp.reactor
+ze show log recent '|' limit component bgp
 ze show log recent '|' limit operation &lt;id&gt;
 ze show log recent '|' limit plugin &lt;name&gt;
+ze show log recent '|' limit state pending
+ze show log recent '|' limit state pending '|' limit host 192.0.2.100
 ze show log recent '|' limit level warn '|' limit plugin &lt;name&gt; '|' limit operation &lt;id&gt;
 </code></pre>
-<p>Narrow results with <code>| limit level &lt;debug|info|warn|err&gt;</code>, <code>| limit component &lt;name&gt;</code>, <code>| first &lt;N&gt;</code>, <code>| limit operation &lt;id&gt;</code>, and <code>| limit plugin &lt;name&gt;</code>. The <code>| limit plugin &lt;name&gt;</code> and <code>| limit operation &lt;id&gt;</code> pipes compose on the same command line. When an external plugin RPC fails or times out, <code>| limit plugin &lt;name&gt;</code> returns a non-lethal host snapshot (<code>fallback: true</code>, <code>fallback-reason</code>, Linux <code>/proc/&lt;pid&gt;</code> stats, and up to 32 <code>stderr-tail</code> lines) and sends no signal to the plugin process.</p>
+<p>Narrow results with <code>| limit level &lt;debug|info|warn|err&gt;</code>, <code>| limit component &lt;name&gt;</code>, <code>| first &lt;N&gt;</code>, <code>| limit operation &lt;id&gt;</code>, <code>| limit plugin &lt;name&gt;</code>, <code>| limit state pending</code>, and <code>| limit host &lt;address-or-socket&gt;</code>. The <code>| limit plugin &lt;name&gt;</code> and <code>| limit operation &lt;id&gt;</code> pipes compose on the same command line. When an external plugin RPC fails or times out, <code>| limit plugin &lt;name&gt;</code> returns a non-lethal host snapshot (<code>fallback: true</code>, <code>fallback-reason</code>, Linux <code>/proc/&lt;pid&gt;</code> stats, and up to 32 <code>stderr-tail</code> lines) and sends no signal to the plugin process.</p>
 <h3 id="repeated-warning-and-error-backoff">Repeated Warning and Error Backoff</h3>
 <p>Identical <code>warn</code> and <code>err</code> records match on level, message, and structured attributes. The first occurrence emits immediately. Later repeats back off exponentially so a fault does not flood the console or evict earlier entries from the fault ring. Each subsystem logger tracks up to 256 distinct recent messages, from a 2-second interval up to 15 minutes.</p>
 <p>When a message emits again after Ze suppresses repeats, it carries <code>suppressed=&lt;N&gt;</code> with the skipped repeat count. After a quiet period of one minute or twice the current interval, whichever is longer, the interval resets so a later outage logs immediately. <code>info</code> records are not throttled. The <code>debug</code> level (at startup or via <code>request log level &lt;subsystem&gt; debug</code>) bypasses backoff and clears prior suppression state. Multi-line plugin panic dumps relayed through <code>plugin.relay</code> bypass backoff so identical stack frames stay intact.</p>
 <h2 id="priority-order">Priority Order</h2>
-<p>Most specific wins, environment beats config:</p>
+<p>Strict <strong>CLI &gt; env &gt; config &gt; default</strong>, and most specific subsystem wins within
+each layer:</p>
 <ol>
-<li>Environment variable <code>ZE_LOG_BGP_REACTOR_PEER</code> (most specific)</li>
-<li>Environment variable <code>ZE_LOG_BGP_REACTOR</code>, then <code>ZE_LOG_BGP</code> (parents)</li>
-<li>Environment variable <code>ZE_LOG</code> (base)</li>
-<li>Config file <code>bgp.reactor.peer debug</code> (most specific)</li>
-<li>Config file <code>level warn</code> (base)</li>
+<li>Command-line option <code>--log-bgp-peer</code>, <code>--log-bgp</code>, <code>--log</code> (highest)</li>
+<li>Environment variable <code>ze.log.bgp.peer</code> / <code>ZE_LOG_BGP_PEER</code>, then parents, then <code>ze.log</code> (dot wins over underscore if both are set, with <code>WARN</code>)</li>
+<li>Config file <code>system { log { subsystem { bgp.peer debug; } } }</code>, then <code>system { log { level warn; } }</code></li>
 <li>Default: <code>warn</code></li>
 </ol>
-<h2 id="backends">Backends</h2>
+<p>Normal cross-layer overrides (<code>CLI &gt; env</code>, <code>CLI &gt; config</code>, <code>env &gt; config</code>) log
+an informational <code>INFO</code> line and raise no warning. At runtime, <code>request log level &lt;subsystem&gt; &lt;level&gt;</code> overrides the resolved level for that subsystem
+across commits and reloads until changed again, cleared by a debug session, or
+Ze restarts.</p>
+<h2 id="outputs">Outputs</h2>
+<p>Outputs are configured independently under <code>system { log { ... } }</code> and can be
+enabled simultaneously:</p>
 <table>
 <thead>
 <tr>
-<th>Backend</th>
+<th>Output block</th>
 <th>Config</th>
 <th>Description</th>
 </tr>
@@ -181,89 +227,151 @@ ze show log recent '|' limit level warn '|' limit plugin &lt;name&gt; '|' limit 
 <tbody>
 <tr>
 <td><code>stderr</code></td>
-<td><code>backend stderr</code></td>
-<td>Standard error (default). Color auto-detected on TTY.</td>
+<td><code>stderr { enabled true; color auto; }</code></td>
+<td>Standard error (enabled by default). <code>color</code> is <code>auto</code>, <code>true</code>, or <code>false</code> (<code>NO_COLOR</code>, <code>TERM=dumb</code>, and <code>ze.log.color</code> / <code>--color</code> / <code>--no-color</code> override).</td>
 </tr>
 <tr>
 <td><code>stdout</code></td>
-<td><code>backend stdout</code></td>
-<td>Standard output. Color auto-detected on TTY.</td>
-</tr>
-<tr>
-<td><code>syslog</code></td>
-<td><code>backend syslog</code></td>
-<td>Syslog: the local daemon, a Unix socket or a UDP collector, set with <code>destination</code>.</td>
+<td><code>stdout { enabled false; color auto; }</code></td>
+<td>Standard output (disabled by default). Independent color mode from <code>stderr</code>.</td>
 </tr>
 <tr>
 <td><code>kmsg</code></td>
-<td><code>backend kmsg</code></td>
-<td>Linux kernel log. Ze uses standard error if it cannot open <code>/dev/kmsg</code> for writing.</td>
+<td><code>kmsg { enabled false; }</code></td>
+<td>Linux <code>/dev/kmsg</code> kernel log. Falls back to <code>stderr</code> with a warning if <code>/dev/kmsg</code> cannot be opened for writing.</td>
+</tr>
+<tr>
+<td><code>syslog</code></td>
+<td><code>syslog { enabled true; ... }</code></td>
+<td>Local syslog daemon (<code>local;</code>), one or more Unix sockets (<code>socket "/dev/log";</code>), and one or more remote UDP collectors (<code>host &lt;addr&gt; { port 514; source-address &lt;ip | auto&gt;; facility ...; }</code>).</td>
 </tr>
 </tbody>
 </table>
-<p>Syslog example:</p>
-<pre><code class="language-ze">environment {
+<p>Multi-host syslog example:</p>
+<pre><code class="language-ze">system {
     log {
-        level info
-        backend syslog
-        destination 192.0.2.100:514
-        source-address auto
+        level info;
+        buffer {
+            max-entries 4096;
+            max-memory 8388608;
+        }
+        stderr {
+            enabled true;
+            color auto;
+        }
+        syslog {
+            enabled true;
+            facility daemon;
+            subsystem {
+                bgp local7;
+            }
+            socket "/dev/log";
+            host 192.0.2.100 {
+                port 514;
+                source-address 192.0.2.1;
+            }
+            host log.example.net {
+                port 514;
+                source-address auto;
+                facility local6;
+            }
+        }
     }
 }
 </code></pre>
-<p>A host <code>destination</code> (anything other than empty, a Unix socket path starting
-with <code>/</code>, <code>stdout</code>, <code>stderr</code>, or <code>syslog</code>) requires <code>source-address</code> (an IP
-address or <code>auto</code>). A local syslog daemon (empty <code>destination</code>) and a Unix
-socket need no <code>source-address</code>. The <code>stdout</code>, <code>stderr</code>, and <code>syslog</code>
-destination values open no network socket and fall back to stderr.</p>
-<p>The <code>ze.log.source-address</code> environment variable sets or overrides this value
-for both <code>slogutil</code> and <code>crashlog</code>, and an already-set OS environment variable
-wins on reload. With a host destination and an absent, <code>0.0.0.0</code>, <code>::</code>,
-invalid, or <code>listener</code> source, Ze opens no network socket and writes to stderr.</p>
+<p>Every <code>syslog host</code> entry requires an explicit <code>source-address</code> (an IP address
+or <code>auto</code>). <code>local</code> and <code>socket</code> entries need no <code>source-address</code>. Remote
+syslog hostnames resolve strictly through Ze's shared DNS client
+(<code>network/source.LookupHost</code> and <code>network/source.DialUDPContext</code>), never
+through <code>/etc/resolv.conf</code>. An unreachable or unresolved syslog host never
+stops <code>ze start</code>: records accumulate in the bounded <code>LogRing</code> (evicting
+<code>debug</code>/<code>info</code> before <code>warn</code>/<code>err</code> faults under <code>max-entries</code> and
+<code>max-memory</code>), raise <code>doctor-log-syslog-pending</code> on the report bus and in
+<code>ze show doctor</code> naming the host, whether it awaits DNS or connection, the
+buffered count, and the <code>system name-server</code> fix when no DNS server is
+configured or learned, and flush in chronological order with exponential
+backoff once the collector resolves and connects (automatically clearing
+<code>doctor-log-syslog-pending</code>).</p>
+<p>For early-boot <code>crashlog</code> and single-destination bootstrap overrides before
+config load, <code>ze.log.destination</code> (<code>--log-destination</code>) and
+<code>ze.log.source-address</code> (<code>--log-source-address</code>) obey <code>CLI &gt; env &gt; default</code>.
+With a host destination and an absent, <code>0.0.0.0</code>, <code>::</code>, invalid, or <code>listener</code>
+source, Ze opens no network socket and writes to stderr.</p>
+<h3 id="restart-required-for-system-log-output-changes-doctor-log-syslog-restart">Restart Required for <code>system log</code> Output Changes (<code>doctor-log-syslog-restart</code>)</h3>
+<p>The running daemon and its forked plugins keep the <code>system log</code> outputs (syslog
+collectors, local sockets, streams, and buffer settings) they opened at launch
+until Ze restarts; a live reload updates log levels and environment values
+without re-opening syslog sockets or replacing forked-plugin log destinations.</p>
+<p>After each accepted reload, Ze compares the boot-time active <code>system log</code>
+outputs against the newly committed configuration:</p>
+<ul>
+<li><strong>Unchanged (or unconfigured router):</strong> if the committed configuration matches
+the running outputs, or if neither the boot configuration nor the reloaded
+configuration sets <code>system log</code> (for example, logging set solely through
+environment variables), Ze emits no warning and clears any active
+<code>doctor-log-syslog-restart</code> finding.</li>
+<li><strong>Changed (added, edited, deleted, or overridden at start by env/CLI):</strong> Ze
+emits one <code>WARN</code> log line per new difference with
+<code>code=doctor-log-syslog-restart</code>, surfaces the finding in <code>ze show doctor</code>
+until Ze restarts or the configuration is reverted, and appends the advisory
+warning to both SSH (<code>commit now</code>, <code>commit confirmed</code>) and web commit
+answers. The warning names the running outputs, the configured outputs,
+<code>fix: run request restart</code>, and notes that a start-time <code>ze.system.log.*</code>
+(or <code>ze.log.destination</code> / <code>ze.log.source-address</code>) environment or CLI
+override wins over the configuration unless overridden on the CLI.</li>
+</ul>
 <h3 id="syslog-facility-and-severity">Syslog facility and severity</h3>
 <p>Each syslog record carries the severity of its level: <code>debug</code> is sent as
 debug, <code>info</code> as info, <code>warn</code> as warning and <code>err</code> as err. A collector can
 select records by facility and severity.</p>
-<p>Every subsystem goes out on the <code>daemon</code> facility unless the <code>syslog</code>
-container names another one. The <code>facility</code> leaf changes the facility for all
-subsystems. Any other name in the container is a subsystem, and its value is
-the facility that subsystem and its children go out on. Ze reads the longest
-matching name first, as it does for levels, so <code>bgp</code> covers <code>bgp.server</code> until
-<code>bgp.server</code> is named too. The name <code>facility</code> is reserved for the leaf, so a
-subsystem called <code>facility</code> cannot be mapped here. Facility names are <code>kern</code>, <code>user</code>, <code>mail</code>,
-<code>daemon</code>, <code>auth</code>, <code>syslog</code>, <code>lpr</code>, <code>news</code>, <code>uucp</code>, <code>cron</code>, <code>authpriv</code>, <code>ftp</code>
-and <code>local0</code> to <code>local7</code>.</p>
+<p>Every subsystem goes out on the <code>daemon</code> facility unless a per-subsystem
+override (<code>syslog/subsystem</code>), a per-host <code>facility</code> leaf, or <code>syslog/facility</code>
+names another one. Ze matches <code>syslog/subsystem</code> entries longest name first
+(for example <code>bgp</code> covers <code>bgp.server</code> until <code>bgp.server</code> is named too), then
+any per-host <code>facility</code> override, then <code>syslog/facility</code>, then <code>daemon</code>.
+Subsystem names are validated against Ze's logging catalog (unknown names are
+refused with a closest-match suggestion). Facility names are <code>kern</code>, <code>user</code>,
+<code>mail</code>, <code>daemon</code>, <code>auth</code>, <code>syslog</code>, <code>lpr</code>, <code>news</code>, <code>uucp</code>, <code>cron</code>, <code>authpriv</code>,
+<code>ftp</code> and <code>local0</code> to <code>local7</code>.</p>
 <p>The level of a facility is the level of the subsystems it carries. To send
 everything at <code>info</code> on <code>daemon</code>, and the BGP subsystems at <code>debug</code> on
 <code>local7</code>:</p>
-<pre><code class="language-ze">environment {
+<pre><code class="language-ze">system {
     log {
-        level info
-        bgp debug
-        backend syslog
-        destination 192.0.2.100:514
-        source-address auto
+        level info;
+        subsystem {
+            bgp debug;
+        }
         syslog {
-            bgp local7
+            enabled true;
+            facility daemon;
+            subsystem {
+                bgp local7;
+            }
+            host 192.0.2.100 {
+                source-address auto;
+            }
         }
     }
 }
 </code></pre>
 <p>To send everything on one facility, set only the leaf:</p>
-<pre><code class="language-ze">environment {
+<pre><code class="language-ze">system {
     log {
-        level info
-        backend syslog
+        level info;
         syslog {
-            facility local7
+            enabled true;
+            facility local7;
+            local;
         }
     }
 }
 </code></pre>
-<p>The environment variable <code>ze.log.syslog.facility</code> overrides the leaf, and
-<code>ze.log.syslog.&lt;subsystem&gt;</code> overrides a subsystem name (<code>ZE_LOG_SYSLOG_BGP=local7</code>).
-A word that names no facility is refused with a warning on stderr, and the
-subsystem keeps the facility of the next shorter name.</p>
+<p>The environment variable <code>ze.log.syslog.facility</code> (<code>--log-syslog-facility</code>)
+overrides <code>syslog/facility</code>, and <code>ze.log.syslog.&lt;subsystem&gt;</code> overrides a
+subsystem entry (<code>ZE_LOG_SYSLOG_BGP=local7</code>). A word that names no facility is
+refused with a warning on stderr, and the subsystem keeps the facility of the
+next shorter name.</p>
 <h2 id="plugin-stderr-relay">Plugin Stderr Relay</h2>
 <p>External plugins (forked processes) write to stderr. Ze captures this output and relays it through the logging system tagged with subsystem <code>plugin.relay</code>.</p>
 <pre><code class="language-bash"># See all plugin stderr: both levels must let debug through
@@ -301,7 +409,7 @@ the terminal.</p>
 <tbody>
 <tr>
 <td><code>bgp</code></td>
-<td>BGP protocol (config, filter, reactor, routes, server)</td>
+<td>BGP protocol (<code>bgp</code>, <code>bgp.session</code>, <code>bgp.peer</code>, <code>bgp.cache</code>, <code>bgp.forward</code>, <code>bgp.config</code>, <code>bgp.filter</code>, <code>bgp.routes</code>, <code>bgp.server</code>)</td>
 </tr>
 <tr>
 <td><code>chaos</code></td>
@@ -309,15 +417,31 @@ the terminal.</p>
 </tr>
 <tr>
 <td><code>cli</code></td>
-<td>CLI and editor</td>
+<td>CLI, SSH sessions (<code>cli.session</code>), and config editor</td>
 </tr>
 <tr>
-<td><code>hub</code></td>
-<td>Hub process management</td>
+<td><code>config</code></td>
+<td>Configuration loading, validation, overrides, and transactions</td>
+</tr>
+<tr>
+<td><code>daemon</code></td>
+<td>Daemon lifecycle (<code>daemon</code>, <code>daemon.startup</code>, <code>daemon.reload</code>, <code>daemon.services</code>, <code>daemon.managed</code>, <code>daemon.managed.server</code>)</td>
+</tr>
+<tr>
+<td><code>dns</code></td>
+<td>DNS stub resolver (<code>dns</code>), DNS server harness (<code>dns.server</code>), and resolv.conf / reverse lookup (<code>dns.resolv</code>)</td>
 </tr>
 <tr>
 <td><code>plugin</code></td>
 <td>Plugin infrastructure</td>
+</tr>
+<tr>
+<td><code>resolve</code></td>
+<td>Non-DNS resolution (<code>resolve.irr</code>, <code>resolve.irr.store</code>)</td>
+</tr>
+<tr>
+<td><code>update</code></td>
+<td>Release checks (<code>update.check</code>) and automated self-update (<code>update.apply</code>)</td>
 </tr>
 <tr>
 <td><code>web</code></td>
@@ -325,9 +449,14 @@ the terminal.</p>
 </tr>
 </tbody>
 </table>
-<p>Setting a parent level applies to all children. <code>ze.log.bgp=debug</code> enables debug for every <code>bgp.*</code> subsystem. <code>ze.log.plugin=info</code> enables info for every <code>plugin.*</code> subsystem.</p>
+<p>Setting a parent level applies to all children. <code>ze.log.bgp=debug</code> enables debug for every <code>bgp.*</code> subsystem. <code>ze.log.daemon=info</code> enables info for every <code>daemon.*</code> subsystem. <code>ze.log.dns=debug</code> covers <code>dns</code>, <code>dns.server</code>, and <code>dns.resolv</code>.</p>
 <h2 id="subsystems">Subsystems</h2>
-<p>Run <code>ze env</code> to see the full list with descriptions. The table below lists common subsystems:</p>
+<p>Subsystems self-register their canonical dot-separated name and one-line
+description at <code>init()</code> (<code>slogutil.RegisterSubsystem</code>, <code>LazyLoggerWithDesc</code>,
+<code>LoggerWithDesc</code>, and compiled-in plugin <code>registry.Register</code>). Hyphenated
+plugin registry names (<code>bgp-gr</code>, <code>rsvp-te</code>, <code>bgp-filter-community</code>) normalize
+to dot-separated names (<code>bgp.gr</code>, <code>rsvp.te</code>, <code>bgp.filter.community</code>) in both
+in-process and forked plugin execution. Run <code>ze env list</code> or <code>ze cli -c "show log levels"</code> to see the full catalog. The table below lists common subsystems:</p>
 <table>
 <thead>
 <tr>
@@ -337,48 +466,48 @@ the terminal.</p>
 </thead>
 <tbody>
 <tr>
+<td><code>bgp</code></td>
+<td>BGP protocol event loop and peer management</td>
+</tr>
+<tr>
+<td><code>bgp.cache</code></td>
+<td>BGP UPDATE cache gap-based eviction</td>
+</tr>
+<tr>
 <td><code>bgp.config</code></td>
-<td>Configuration parsing and loading</td>
+<td>BGP configuration parsing and loading</td>
 </tr>
 <tr>
 <td><code>bgp.filter</code></td>
-<td>Route filtering (AS loop, originator-ID)</td>
+<td>BGP route filtering and policy statements</td>
 </tr>
 <tr>
 <td><code>bgp.filter.community</code></td>
 <td>Community-based route filtering plugin</td>
 </tr>
 <tr>
+<td><code>bgp.forward</code></td>
+<td>BGP per-peer forward worker pool</td>
+</tr>
+<tr>
 <td><code>bgp.gr</code></td>
-<td>Graceful restart marker handling</td>
+<td>BGP graceful restart marker handling</td>
 </tr>
 <tr>
-<td><code>bgp.reactor</code></td>
-<td>Reactor event loop and peer management</td>
-</tr>
-<tr>
-<td><code>bgp.reactor.cache</code></td>
-<td>UPDATE cache gap-based eviction</td>
-</tr>
-<tr>
-<td><code>bgp.reactor.forward</code></td>
-<td>Per-peer forward worker pool</td>
-</tr>
-<tr>
-<td><code>bgp.reactor.peer</code></td>
-<td>Peer lifecycle and FSM transitions</td>
-</tr>
-<tr>
-<td><code>bgp.reactor.session</code></td>
-<td>Session wire protocol handling</td>
+<td><code>bgp.peer</code></td>
+<td>BGP peer lifecycle and FSM transitions</td>
 </tr>
 <tr>
 <td><code>bgp.routes</code></td>
-<td>Route processing and announcements</td>
+<td>BGP route processing and announcements</td>
 </tr>
 <tr>
 <td><code>bgp.server</code></td>
-<td>TCP server and connection handling</td>
+<td>BGP TCP server and connection handling</td>
+</tr>
+<tr>
+<td><code>bgp.session</code></td>
+<td>BGP session wire protocol handling</td>
 </tr>
 <tr>
 <td><code>bgp.watchdog</code></td>
@@ -389,20 +518,52 @@ the terminal.</p>
 <td>Chaos fault injection orchestration</td>
 </tr>
 <tr>
-<td><code>chaos.peer</code></td>
-<td>Chaos testing simulated peers</td>
-</tr>
-<tr>
 <td><code>cli.editor.draft</code></td>
 <td>Config editor draft persistence</td>
 </tr>
 <tr>
-<td><code>hub.managed</code></td>
-<td>Managed mode client connection</td>
+<td><code>cli.session</code></td>
+<td>Interactive SSH and CLI session lifecycle</td>
 </tr>
 <tr>
-<td><code>hub.reload</code></td>
-<td>Configuration reload handling</td>
+<td><code>config</code></td>
+<td>Configuration loading, validation, and overrides</td>
+</tr>
+<tr>
+<td><code>daemon</code></td>
+<td>Daemon lifecycle and startup management</td>
+</tr>
+<tr>
+<td><code>daemon.managed</code></td>
+<td>Managed-mode fleet client connection</td>
+</tr>
+<tr>
+<td><code>daemon.managed.server</code></td>
+<td>Managed-mode fleet hub server</td>
+</tr>
+<tr>
+<td><code>daemon.reload</code></td>
+<td>Live configuration reload and listener migration</td>
+</tr>
+<tr>
+<td><code>daemon.services</code></td>
+<td>Daemon service registry startup and shutdown</td>
+</tr>
+<tr>
+<td><code>daemon.startup</code></td>
+<td>Daemon startup schema evolution and infrastructure setup</td>
+</tr>
+<tr>
+<td><code>dns</code></td>
+<td>Built-in DNS stub resolver and TTL cache</td>
+</tr>
+<tr>
+<td><code>dns.resolv</code></td>
+<td>Router resolv.conf writer and reverse DNS lookups</td>
+</tr>
+<tr>
+<td><code>dns.server</code></td>
+<td>Authoritative and recursive DNS server harness</td>
 </tr>
 <tr>
 <td><code>plugin</code></td>
@@ -414,23 +575,39 @@ the terminal.</p>
 </tr>
 <tr>
 <td><code>plugin.manager</code></td>
-<td>Multi-plugin coordination and respawn</td>
+<td>Multi-plugin lifecycle coordination and respawn</td>
 </tr>
 <tr>
 <td><code>plugin.relay</code></td>
-<td>Plugin stderr relay to engine log</td>
+<td>Forked plugin stderr relay to daemon log</td>
 </tr>
 <tr>
 <td><code>plugin.server</code></td>
-<td>Plugin RPC server and stage protocol</td>
+<td>Plugin RPC server and five-stage handshake</td>
+</tr>
+<tr>
+<td><code>resolve.irr</code></td>
+<td>IRR AS-SET and prefix resolution</td>
+</tr>
+<tr>
+<td><code>resolve.irr.store</code></td>
+<td>In-memory IRR prefix store</td>
+</tr>
+<tr>
+<td><code>update.apply</code></td>
+<td>Automated self-update staging and restart</td>
+</tr>
+<tr>
+<td><code>update.check</code></td>
+<td>Release update manifest polling and verification</td>
 </tr>
 <tr>
 <td><code>web.auth</code></td>
-<td>Web UI authentication</td>
+<td>Web UI authentication and session cookies</td>
 </tr>
 <tr>
 <td><code>web.server</code></td>
-<td>Web UI HTTP server</td>
+<td>Web UI HTTP/TLS server and certificates</td>
 </tr>
 </tbody>
 </table>
@@ -493,7 +670,7 @@ ze cli -c "show log levels"    # show runtime log levels
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -171,14 +171,16 @@ skip. Otherwise update the metric.</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Raw cumulative OS/kernel counters (<code>GaugeVec</code> with <code>_total</code>):</strong> Counters read
-from the OS kernel (<code>ze_interface_*_total</code>, <code>ze_traffic_qdisc_*_total</code>, and
-<code>ze_traffic_class_*_total</code>) can reset to zero on link bounce or qdisc replace
-and can wrap at <code>uint32</code>. Prometheus <code>Counter</code> values must increase
-monotonically within a process. Ze therefore exports raw kernel counters as
-<code>GaugeVec</code> with the <code>_total</code> suffix so resets do not panic. Instantaneous queue
-depth and byte-backlog gauges (<code>qlen</code>, <code>backlog_bytes</code>) carry no <code>_total</code>
-suffix.</p>
+<p><strong>Raw cumulative OS/kernel and dataplane counters (<code>GaugeVec</code> with <code>_total</code>):</strong>
+Counters read from the OS kernel (<code>ze_interface_*_total</code>,
+<code>ze_traffic_qdisc_*_total</code>, and <code>ze_traffic_class_*_total</code>) or from VPP's
+shared-memory stats segment (<code>ze_vpp_error_count_total{node,reason}</code>) can reset
+to zero on link bounce, qdisc replace, or VPP restart and can wrap at <code>uint32</code>.
+Prometheus <code>Counter</code> values must increase monotonically within a process. Ze
+therefore exports raw kernel and VPP error counters as <code>GaugeVec</code> with the
+<code>_total</code> suffix so resets do not panic and exported values match the dataplane
+counters directly. Instantaneous queue depth and byte-backlog gauges (<code>qlen</code>,
+<code>backlog_bytes</code>) carry no <code>_total</code> suffix.</p>
 <p><strong>OS metrics Netdata naming contract:</strong> Host OS metrics exported by Ze follow
 Netdata's metric and label naming so dashboards built for Netdata work against
 Ze's Prometheus endpoint. No automated test compares Ze's exporter against a
@@ -239,12 +241,17 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>peer</code></td>
 <td>Per-peer breakdown</td>
-<td><code>ze_rib_routes_in{peer="10.0.0.1"}</code></td>
+<td><code>ze_rib_routes_in{peer="10.0.0.1",network_instance="default"}</code></td>
+</tr>
+<tr>
+<td><code>network_instance</code></td>
+<td>Per-network-instance (VRF) breakdown (<code>default</code> for the default instance, or the VRF name)</td>
+<td><code>ze_rib_routes_in_total{network_instance="red"}</code></td>
 </tr>
 <tr>
 <td><code>family</code></td>
 <td>Per-address-family breakdown</td>
-<td><code>ze_rib_route_inserts_total{family="ipv4/unicast"}</code></td>
+<td><code>ze_rib_route_inserts_total{family="ipv4/unicast",network_instance="default"}</code></td>
 </tr>
 <tr>
 <td><code>operation</code></td>
@@ -254,7 +261,7 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>result</code></td>
 <td>Outcome categorization</td>
-<td><code>ze_rpki_validation_outcomes_total{result="valid"}</code></td>
+<td><code>ze_rpki_validation_outcomes_total{result="valid",network_instance="default"}</code></td>
 </tr>
 </tbody>
 </table>
@@ -349,50 +356,50 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 </tr>
 <tr>
 <td><code>ze_rib_routes_in_total</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>bgp-rib</td>
 </tr>
 <tr>
 <td><code>ze_rib_routes_out_total</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>bgp-rib</td>
 </tr>
 <tr>
 <td><code>ze_rib_routes_in</code></td>
 <td>GaugeVec</td>
-<td>peer</td>
+<td>peer, network_instance</td>
 <td>bgp-rib</td>
 </tr>
 <tr>
 <td><code>ze_rib_routes_out</code></td>
 <td>GaugeVec</td>
-<td>peer</td>
+<td>peer, network_instance</td>
 <td>bgp-rib</td>
 </tr>
 <tr>
 <td><code>ze_rib_route_inserts_total</code></td>
 <td>CounterVec</td>
-<td>peer, family</td>
+<td>peer, family, network_instance</td>
 <td>bgp-rib</td>
 </tr>
 <tr>
 <td><code>ze_rib_route_withdrawals_total</code></td>
 <td>CounterVec</td>
-<td>peer, family</td>
+<td>peer, family, network_instance</td>
 <td>bgp-rib</td>
 </tr>
 <tr>
 <td><code>ze_adjribin_routes_filtered</code></td>
 <td>GaugeVec</td>
-<td>peer</td>
+<td>peer, network_instance</td>
 <td>bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1)</td>
 </tr>
 <tr>
 <td><code>ze_adjribin_nlri_key_errors_total</code></td>
 <td>CounterVec</td>
-<td>peer, family, operation</td>
+<td>peer, family, operation, network_instance</td>
 <td>bgp-adj-rib-in: complex NLRI announcements (<code>install</code>) or withdrawals (<code>remove</code>) whose route key failed. Warnings are rate-limited per peer, family, and operation under <code>doctor-bgp-adj-rib-in-nlri-key-failed</code></td>
 </tr>
 <tr>
@@ -428,25 +435,31 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>ze_peer_fsm_state</code></td>
 <td>GaugeVec</td>
-<td>peer</td>
-<td>bgp reactor: RFC 4273 <code>bgpPeerState</code> (1=idle, 2=connect, 3=active, 4=opensent, 5=openconfirm, 6=established), labeled by remote host and port</td>
+<td>peer, network_instance</td>
+<td>bgp reactor: RFC 4273 <code>bgpPeerState</code> (1=idle, 2=connect, 3=active, 4=opensent, 5=openconfirm, 6=established), labeled by remote host and port and network instance</td>
 </tr>
 <tr>
 <td><code>ze_peer_filter_data_wait</code></td>
 <td>GaugeVec</td>
-<td>peer</td>
-<td>bgp reactor: 1 while an import filter without its data keeps the peer from starting, before the dial or before Ze's OPEN, 0 otherwise, labeled by remote host and port</td>
+<td>peer, network_instance</td>
+<td>bgp reactor: 1 while an import filter without its data keeps the peer from starting, before the dial or before Ze's OPEN, 0 otherwise, labeled by remote host and port and network instance</td>
+</tr>
+<tr>
+<td><code>ze_peer_address_wait</code></td>
+<td>GaugeVec</td>
+<td>peer, network_instance</td>
+<td>bgp reactor: 1 while the peer does not start because no interface has its local address, 0 otherwise, labeled by remote host and port and network instance</td>
 </tr>
 <tr>
 <td><code>ze_bgp_paths_limit_refused_total</code></td>
 <td>CounterVec</td>
-<td>peer, family</td>
+<td>peer, family, network_instance</td>
 <td>bgp reactor (receive ceiling): one per received path refused over Ze's advertised PATHS-LIMIT</td>
 </tr>
 <tr>
 <td><code>ze_bgp_paths_limit_election_failed_total</code></td>
 <td>CounterVec</td>
-<td>peer, family</td>
+<td>peer, family, network_instance</td>
 <td>bgp reactor (send admission): one per contested prefix whose paths no RIB could rank under the peer's PATHS-LIMIT, so arrival order stood</td>
 </tr>
 <tr>
@@ -457,14 +470,14 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 </tr>
 <tr>
 <td><code>ze_bgp_rs_prepend_applied_total</code></td>
-<td>Counter</td>
-<td></td>
+<td>CounterVec</td>
+<td>network_instance</td>
 <td>bgp reactor (route-server forward)</td>
 </tr>
 <tr>
 <td><code>ze_bgp_rs_large_control_community_stripped_total</code></td>
-<td>Counter</td>
-<td></td>
+<td>CounterVec</td>
+<td>network_instance</td>
 <td>bgp reactor (route-server forward)</td>
 </tr>
 <tr>
@@ -500,25 +513,25 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>ze_bgp_redistribute_replay_total</code></td>
 <td>CounterVec</td>
-<td>source</td>
+<td>source, network_instance</td>
 <td>redistribute-orchestrator</td>
 </tr>
 <tr>
 <td><code>ze_gr_active_peers</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>bgp-gr</td>
 </tr>
 <tr>
 <td><code>ze_gr_stale_routes</code></td>
 <td>GaugeVec</td>
-<td>peer</td>
+<td>peer, network_instance</td>
 <td>bgp-gr</td>
 </tr>
 <tr>
 <td><code>ze_gr_timer_expired_total</code></td>
 <td>CounterVec</td>
-<td>peer</td>
+<td>peer, network_instance</td>
 <td>bgp-gr</td>
 </tr>
 <tr>
@@ -580,6 +593,138 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>Counter</td>
 <td></td>
 <td>fib-vpp: requests of the writer that VPP did not answer in time, for routes, labels, SRv6 and the sweeps; a request not sent because the connection is gone is not counted</td>
+</tr>
+<tr>
+<td><code>ze_vpp_stats_up</code></td>
+<td>Gauge</td>
+<td></td>
+<td>vpp: <code>1</code> while the stats segment is connected and at least one enabled stat group succeeded, <code>0</code> when disconnected or every enabled group failed</td>
+</tr>
+<tr>
+<td><code>ze_vpp_stats_group_up</code></td>
+<td>GaugeVec</td>
+<td>group</td>
+<td>vpp: per-group poll health (<code>1</code> on success, <code>0</code> on failure; deleted when the group is disabled)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_rx_packets</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface received packets</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_tx_packets</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface transmitted packets</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_rx_bytes</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface received bytes</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_tx_bytes</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface transmitted bytes</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_drops</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface dropped packets</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_rx_errors</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface receive errors</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_tx_errors</code></td>
+<td>CounterVec</td>
+<td>interface</td>
+<td>vpp (<code>interfaces</code> group): VPP interface transmit errors</td>
+</tr>
+<tr>
+<td><code>ze_vpp_node_clocks</code></td>
+<td>GaugeVec</td>
+<td>node</td>
+<td>vpp (<code>nodes</code> group): graph node clock cycles (populates when <code>vpp stats per-node-counters true</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_node_vectors</code></td>
+<td>GaugeVec</td>
+<td>node</td>
+<td>vpp (<code>nodes</code> group): graph node vectors processed (populates when <code>vpp stats per-node-counters true</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_node_calls</code></td>
+<td>GaugeVec</td>
+<td>node</td>
+<td>vpp (<code>nodes</code> group): graph node calls (populates when <code>vpp stats per-node-counters true</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_system_vector_rate</code></td>
+<td>Gauge</td>
+<td></td>
+<td>vpp (<code>system</code> group): system-wide vector rate</td>
+</tr>
+<tr>
+<td><code>ze_vpp_system_input_rate</code></td>
+<td>Gauge</td>
+<td></td>
+<td>vpp (<code>system</code> group): system-wide input rate</td>
+</tr>
+<tr>
+<td><code>ze_vpp_error_count_total</code></td>
+<td>GaugeVec</td>
+<td>node, reason</td>
+<td>vpp (<code>errors</code> group): raw cumulative <code>/err/&lt;node&gt;/&lt;reason&gt;</code> dataplane error counters summed across worker threads</td>
+</tr>
+<tr>
+<td><code>ze_vpp_buffer_pool_cached</code></td>
+<td>GaugeVec</td>
+<td>pool</td>
+<td>vpp (<code>buffer-pools</code> group): buffer pool cached buffers</td>
+</tr>
+<tr>
+<td><code>ze_vpp_buffer_pool_used</code></td>
+<td>GaugeVec</td>
+<td>pool</td>
+<td>vpp (<code>buffer-pools</code> group): buffer pool used buffers</td>
+</tr>
+<tr>
+<td><code>ze_vpp_buffer_pool_available</code></td>
+<td>GaugeVec</td>
+<td>pool</td>
+<td>vpp (<code>buffer-pools</code> group): buffer pool available buffers</td>
+</tr>
+<tr>
+<td><code>ze_vpp_memory_heap_total_bytes</code></td>
+<td>GaugeVec</td>
+<td>heap</td>
+<td>vpp (<code>memory</code> group): heap total size in bytes (<code>main</code>, <code>stat-segment</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_memory_heap_used_bytes</code></td>
+<td>GaugeVec</td>
+<td>heap</td>
+<td>vpp (<code>memory</code> group): heap used size in bytes (<code>main</code>, <code>stat-segment</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_memory_heap_free_bytes</code></td>
+<td>GaugeVec</td>
+<td>heap</td>
+<td>vpp (<code>memory</code> group): heap free size in bytes (<code>main</code>, <code>stat-segment</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_worker_vector_rate</code></td>
+<td>GaugeVec</td>
+<td>worker</td>
+<td>vpp (opt-in <code>workers</code> group): per-worker vector rate (<code>"0"</code> for main thread, <code>"1"</code>.. for worker threads)</td>
 </tr>
 <tr>
 <td><code>ze_fibdummy_routes_held</code></td>
@@ -662,13 +807,19 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>ze_rpki_validation_outcomes_total</code></td>
 <td>CounterVec</td>
-<td>result</td>
+<td>result, network_instance</td>
+<td>bgp-rpki</td>
+</tr>
+<tr>
+<td><code>ze_rpki_aspa_outcomes_total</code></td>
+<td>CounterVec</td>
+<td>result, network_instance</td>
 <td>bgp-rpki</td>
 </tr>
 <tr>
 <td><code>ze_rpki_updates_refused_total</code></td>
 <td>CounterVec</td>
-<td>reason</td>
+<td>reason, network_instance</td>
 <td>bgp-rpki: JSON UPDATEs refused before validation, with <code>unknown-peer-as</code> or <code>malformed-peer-as</code></td>
 </tr>
 <tr>
@@ -686,223 +837,223 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>ze_role_route_rejects_total</code></td>
 <td>CounterVec</td>
-<td>reason</td>
+<td>reason, network_instance</td>
 <td>bgp-role</td>
 </tr>
 <tr>
 <td><code>ze_role_route_suppressions_total</code></td>
 <td>CounterVec</td>
-<td>reason</td>
+<td>reason, network_instance</td>
 <td>bgp-role</td>
 </tr>
 <tr>
 <td><code>ze_filter_path_asn_rejects_total</code></td>
 <td>CounterVec</td>
-<td>direction, position, reason</td>
+<td>direction, position, reason, network_instance</td>
 <td>bgp-filter-path-asn</td>
 </tr>
 <tr>
 <td><code>ze_filter_community_value_scrubbed_total</code></td>
 <td>CounterVec</td>
-<td>width</td>
+<td>width, network_instance</td>
 <td>bgp-filter-community</td>
 </tr>
 <tr>
 <td><code>ze_filter_community_relation_tag_written_total</code></td>
-<td>Counter</td>
-<td></td>
+<td>CounterVec</td>
+<td>network_instance</td>
 <td>bgp-filter-community</td>
 </tr>
 <tr>
 <td><code>ze_filter_community_blackhole_guard_added_total</code></td>
 <td>CounterVec</td>
-<td>community</td>
+<td>community, network_instance</td>
 <td>bgp-filter-community</td>
 </tr>
 <tr>
 <td><code>ze_isis_adjacencies_up</code></td>
 <td>GaugeVec</td>
-<td>level, interface</td>
+<td>level, interface, network_instance</td>
 <td>isis</td>
 </tr>
 <tr>
 <td><code>ze_isis_adjacencies_total</code></td>
 <td>GaugeVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsp_change_events_refused_total</code></td>
-<td>Counter</td>
-<td></td>
+<td>CounterVec</td>
+<td>network_instance</td>
 <td>isis (events)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsps</code></td>
 <td>GaugeVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsp_fragments</code></td>
 <td>GaugeVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsp_originations_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_isis_sequence_wraps_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_isis_purges_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsps_received_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsps_transmitted_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_csnp_sent_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_csnp_received_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_psnp_sent_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_psnp_received_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_srm_resends_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsps_dropped_total</code></td>
 <td>CounterVec</td>
-<td>level, reason</td>
+<td>level, reason, network_instance</td>
 <td>isis (flooding)</td>
 </tr>
 <tr>
 <td><code>ze_isis_dis_elections_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (dis)</td>
 </tr>
 <tr>
 <td><code>ze_isis_pseudonode_lsps</code></td>
 <td>GaugeVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (dis)</td>
 </tr>
 <tr>
 <td><code>ze_isis_auth_failures_total</code></td>
 <td>CounterVec</td>
-<td>level, interface</td>
+<td>level, interface, network_instance</td>
 <td>isis (auth)</td>
 </tr>
 <tr>
 <td><code>ze_isis_redist_injected_total</code></td>
 <td>CounterVec</td>
-<td>source, afi</td>
+<td>source, afi, network_instance</td>
 <td>isis (redistribute)</td>
 </tr>
 <tr>
 <td><code>ze_isis_redist_withdrawn_total</code></td>
 <td>CounterVec</td>
-<td>source, afi</td>
+<td>source, afi, network_instance</td>
 <td>isis (redistribute)</td>
 </tr>
 <tr>
 <td><code>ze_isis_redist_inject_failures_total</code></td>
 <td>CounterVec</td>
-<td>source</td>
+<td>source, network_instance</td>
 <td>isis (redistribute)</td>
 </tr>
 <tr>
 <td><code>ze_isis_lsp_reoriginations_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (redistribute)</td>
 </tr>
 <tr>
 <td><code>ze_isis_spf_runs_total</code></td>
 <td>CounterVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (spf)</td>
 </tr>
 <tr>
 <td><code>ze_isis_spf_duration_seconds</code></td>
 <td>HistogramVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (spf)</td>
 </tr>
 <tr>
 <td><code>ze_isis_spf_nodes</code></td>
 <td>GaugeVec</td>
-<td>level</td>
+<td>level, network_instance</td>
 <td>isis (spf)</td>
 </tr>
 <tr>
 <td><code>ze_isis_routes_installed</code></td>
 <td>GaugeVec</td>
-<td>level, afi</td>
+<td>level, afi, network_instance</td>
 <td>isis (spf)</td>
 </tr>
 <tr>
 <td><code>ze_isis_frames_sent_total</code></td>
 <td>CounterVec</td>
-<td>interface</td>
+<td>interface, network_instance</td>
 <td>isis (transport)</td>
 </tr>
 <tr>
 <td><code>ze_isis_frames_received_total</code></td>
 <td>CounterVec</td>
-<td>interface</td>
+<td>interface, network_instance</td>
 <td>isis (transport)</td>
 </tr>
 <tr>
 <td><code>ze_isis_frames_dropped_total</code></td>
 <td>CounterVec</td>
-<td>interface, reason</td>
+<td>interface, reason, network_instance</td>
 <td>isis (transport)</td>
 </tr>
 <tr>
 <td><code>ze_isis_sockets_open</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>isis (transport)</td>
 </tr>
 <tr>
@@ -944,181 +1095,181 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <tr>
 <td><code>ze_ospf_packets_sent_total</code></td>
 <td>CounterVec</td>
-<td>interface, type</td>
+<td>interface, type, network_instance</td>
 <td>ospf, ospfv3 (transport)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_packets_received_total</code></td>
 <td>CounterVec</td>
-<td>interface, type</td>
+<td>interface, type, network_instance</td>
 <td>ospf, ospfv3 (transport)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_packets_dropped_total</code></td>
 <td>CounterVec</td>
-<td>interface, reason</td>
+<td>interface, reason, network_instance</td>
 <td>ospf, ospfv3 (transport)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_sockets_open</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>ospf, ospfv3 (transport)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_interface_up</code></td>
 <td>GaugeVec</td>
-<td>area, interface</td>
+<td>area, interface, network_instance</td>
 <td>ospf (iface)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_dr_elections_total</code></td>
 <td>CounterVec</td>
-<td>interface</td>
+<td>interface, network_instance</td>
 <td>ospf (iface)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_neighbors</code></td>
 <td>GaugeVec</td>
-<td>area, interface, state</td>
+<td>area, interface, state, network_instance</td>
 <td>ospf (neighbor)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_adjacencies_full</code></td>
 <td>GaugeVec</td>
-<td>area</td>
+<td>area, network_instance</td>
 <td>ospf (neighbor)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_nsm_events_total</code></td>
 <td>CounterVec</td>
-<td>event</td>
+<td>event, network_instance</td>
 <td>ospf (neighbor)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsdb_lsas</code></td>
 <td>GaugeVec</td>
-<td>area, type</td>
+<td>area, type, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsa_originations_total</code></td>
 <td>CounterVec</td>
-<td>type</td>
+<td>type, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsa_refreshes_total</code></td>
 <td>CounterVec</td>
-<td>type</td>
+<td>type, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsa_purges_total</code></td>
 <td>CounterVec</td>
-<td>type</td>
+<td>type, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsupdates_sent_total</code></td>
 <td>CounterVec</td>
-<td>interface</td>
+<td>interface, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsupdates_received_total</code></td>
 <td>CounterVec</td>
-<td>interface</td>
+<td>interface, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_lsacks_sent_total</code></td>
 <td>CounterVec</td>
-<td>interface</td>
+<td>interface, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_retransmissions_total</code></td>
 <td>CounterVec</td>
-<td>area</td>
+<td>area, network_instance</td>
 <td>ospf (lsdb)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_spf_runs_total</code></td>
 <td>CounterVec</td>
-<td>area</td>
+<td>area, network_instance</td>
 <td>ospf (spf)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_spf_duration_seconds</code></td>
 <td>HistogramVec</td>
-<td>area</td>
+<td>area, network_instance</td>
 <td>ospf (spf)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_routes_installed</code></td>
 <td>GaugeVec</td>
-<td>type, af</td>
+<td>type, af, network_instance</td>
 <td>ospf (spf)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_abr</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>ospf (spf)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_summary_lsas</code></td>
 <td>GaugeVec</td>
-<td>area</td>
+<td>area, network_instance</td>
 <td>ospf (spf)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_asbr</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>ospf (engine)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_external_lsas</code></td>
-<td>Gauge</td>
-<td></td>
+<td>GaugeVec</td>
+<td>network_instance</td>
 <td>ospf (engine)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_redist_injected_total</code></td>
 <td>CounterVec</td>
-<td>source</td>
+<td>source, network_instance</td>
 <td>ospf (redistribute)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_redist_withdrawn_total</code></td>
 <td>CounterVec</td>
-<td>source</td>
+<td>source, network_instance</td>
 <td>ospf (redistribute)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_nssa_translations_total</code></td>
 <td>CounterVec</td>
-<td>area</td>
+<td>area, network_instance</td>
 <td>ospf (engine)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_auth_failures_total</code></td>
 <td>CounterVec</td>
-<td>interface, reason</td>
+<td>interface, reason, network_instance</td>
 <td>ospf (engine)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_af_instances</code></td>
 <td>GaugeVec</td>
-<td>af</td>
+<td>af, network_instance</td>
 <td>ospf (RFC 5838 multi-AF)</td>
 </tr>
 <tr>
 <td><code>ze_ospf_af_bit_mismatch_total</code></td>
 <td>CounterVec</td>
-<td>af</td>
+<td>af, network_instance</td>
 <td>ospf (RFC 5838 multi-AF)</td>
 </tr>
 <tr>
@@ -1491,7 +1642,7 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td><code>ze_network_instance_interfaces</code></td>
 <td>GaugeVec</td>
 <td>instance</td>
-<td>iface (rate tracker): interfaces the kernel has in the VRF device of a named network instance; 0 while Ze's device is gone, no series on a router with no named instance<!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel --></td>
+<td>iface (rate tracker): interfaces the kernel has in the VRF device of a named network instance; 0 while Ze's device is gone, no series on a router with no named instance <!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel --></td>
 </tr>
 <tr>
 <td><code>ze_pppoe_client_renegotiations_total</code></td>
@@ -1676,57 +1827,79 @@ after a failed send. The Linux receive path currently emits reason
 <code>malformed-ipv4</code> when a raw datagram is too short for an IPv4 header or its IHL
 overruns the received bytes; <code>SendPacket</code> emits reason <code>send-error</code> when the
 backend transmit call fails.</p>
+<p>Every per-instance and per-peer BGP reactor, BGP RIB, Adj-RIB-In, RPKI
+validation, community-filter, and redistribute-replay series carries the
+<code>network_instance</code> label (<code>default</code> for the default instance, or the VRF name
+for a named network instance). When a named instance's <code>bgp</code> block is removed,
+the BGP reactor and <code>bgp-rib</code> delete its gauge label cells so removed VRFs
+leave no stale gauges behind. Shared process-wide cache gauges
+(<code>ze_attr_pool_*</code>, <code>ze_rpki_vrps_cached</code>, <code>ze_rpki_sessions_active</code>) omit
+<code>network_instance</code>.</p>
+<p>Every <code>ze_ospf_*</code> series carries the <code>network_instance</code> label (<code>default</code> for the
+default network instance, or the VRF name for a named network instance). When a
+named network instance is removed on reload or rollback, OSPF deletes its gauge
+label cells so removed VRFs leave no stale gauges behind.</p>
 <p>The two <code>ospf (iface)</code> series track the OSPFv2 Interface State Machine:
-<code>ze_ospf_interface_up{area,interface}</code> is 1 for active point-to-point or
-broadcast interfaces and 0 for Down, passive, or loopback records;
-<code>ze_ospf_dr_elections_total{interface}</code> increments when a broadcast interface's
-elected DR or BDR changes. The three <code>ospf (neighbor)</code> series track the Neighbor
-State Machine: <code>ze_ospf_neighbors{area,interface,state}</code> gauges neighbours by
-NSM state, <code>ze_ospf_adjacencies_full{area}</code> gauges Full adjacencies, and
-<code>ze_ospf_nsm_events_total{event}</code> counts state-machine events.</p>
+<code>ze_ospf_interface_up{area,interface,network_instance}</code> is 1 for active
+point-to-point or broadcast interfaces and 0 for Down, passive, or loopback
+records; <code>ze_ospf_dr_elections_total{interface,network_instance}</code> increments
+when a broadcast interface's elected DR or BDR changes. The three
+<code>ospf (neighbor)</code> series track the Neighbor State Machine:
+<code>ze_ospf_neighbors{area,interface,state,network_instance}</code> gauges neighbours by
+NSM state, <code>ze_ospf_adjacencies_full{area,network_instance}</code> gauges Full
+adjacencies, and <code>ze_ospf_nsm_events_total{event,network_instance}</code> counts
+state-machine events.</p>
 <p>The eight <code>ospf (lsdb)</code> series track the RFC 2328 Section 13 flooding and
-Section 14 aging machinery: <code>ze_ospf_lsdb_lsas{area,type}</code> gauges current LSDB
-entries, <code>ze_ospf_lsa_originations_total{type}</code>,
-<code>ze_ospf_lsa_refreshes_total{type}</code>, and <code>ze_ospf_lsa_purges_total{type}</code> count
-self-LSA lifecycle events, <code>ze_ospf_lsupdates_sent_total{interface}</code> and
-<code>ze_ospf_lsupdates_received_total{interface}</code> count flooding packets,
-<code>ze_ospf_lsacks_sent_total{interface}</code> counts explicit acknowledgements, and
-<code>ze_ospf_retransmissions_total{area}</code> counts retransmit-list resends.</p>
+Section 14 aging machinery: <code>ze_ospf_lsdb_lsas{area,type,network_instance}</code>
+gauges current LSDB entries, <code>ze_ospf_lsa_originations_total{type,network_instance}</code>,
+<code>ze_ospf_lsa_refreshes_total{type,network_instance}</code>, and
+<code>ze_ospf_lsa_purges_total{type,network_instance}</code> count self-LSA lifecycle
+events, <code>ze_ospf_lsupdates_sent_total{interface,network_instance}</code> and
+<code>ze_ospf_lsupdates_received_total{interface,network_instance}</code> count flooding
+packets, <code>ze_ospf_lsacks_sent_total{interface,network_instance}</code> counts explicit
+acknowledgements, and <code>ze_ospf_retransmissions_total{area,network_instance}</code>
+counts retransmit-list resends.</p>
 <p><code>ReceiveUpdate</code> increments the received-packet counter on entry, before interface
 lookup and per-LSA validation. A packet whose LSAs all fail checksum, opaque-body
 alignment, or the registered receive validator still increments this counter.
 Those LSAs are skipped before installation, acknowledgement, or reflooding, so
 the received count is not an accepted-LSA count.</p>
 <p>The five <code>ospf (spf)</code> series track route computation and install state:
-<code>ze_ospf_spf_runs_total{area}</code> and <code>ze_ospf_spf_duration_seconds{area}</code> report
-SPF scheduling and runtime, <code>ze_ospf_routes_installed{type,af}</code> reports the current
-Loc-RIB-owned route count by OSPF path type and address family (RFC 5838), <code>ze_ospf_abr</code> is 1 only while this
-router has an active backbone attachment and at least one other active area, and
-<code>ze_ospf_summary_lsas{area}</code> reports current self-originated Summary-LSA count by
-area.</p>
+<code>ze_ospf_spf_runs_total{area,network_instance}</code> and
+<code>ze_ospf_spf_duration_seconds{area,network_instance}</code> report SPF scheduling and
+runtime, <code>ze_ospf_routes_installed{type,af,network_instance}</code> reports the current
+Loc-RIB-owned route count by OSPF path type, address family (RFC 5838), and
+network instance, <code>ze_ospf_abr{network_instance}</code> is 1 only while this router
+has an active backbone attachment and at least one other active area in that
+instance, and <code>ze_ospf_summary_lsas{area,network_instance}</code> reports current
+self-originated Summary-LSA count by area and network instance.</p>
 <p>The two <code>isis (dis)</code> series are the Designated IS / pseudo-node metrics (broadcast
 LANs): <code>ze_isis_dis_elections_total</code> counts DIS elections that changed the elected
 DIS per level, and <code>ze_isis_pseudonode_lsps</code> gauges the pseudo-node LSPs this node
-currently originates as the elected DIS per level.</p>
-<p>The <code>isis (events)</code> series <code>ze_isis_lsp_change_events_refused_total</code> counts the
+currently originates as the elected DIS per level. Every <code>ze_isis_*</code> series carries
+the <code>network_instance</code> label (<code>default</code> for the default instance, or the VRF name
+for a named network instance), and removing a named instance zeroes and deletes its
+gauge label cells so no stale non-zero gauges linger.</p>
+<p>The <code>isis (events)</code> series <code>ze_isis_lsp_change_events_refused_total{network_instance}</code> counts the
 <code>lsp-change</code> events the event bus refused to publish. The bus refuses only an
 event it does not know, so any sample above zero is a defect in Ze: the first
-refusal is also logged at WARN under <code>doctor-internal-defect</code> and raised as an
+refusal per engine is also logged at WARN under <code>doctor-internal-defect</code> and raised as an
 error event, and the later ones are only counted here.</p>
 <p>The <code>isis (auth)</code> series <code>ze_isis_auth_failures_total</code> counts IS-IS PDUs rejected
-because authentication verification failed, by level and receiving interface. It
+because authentication verification failed, by level, receiving interface, and
+network instance. It
 is incremented at the receive verify site (a PDU with no, wrong, or misordered
 authentication TLV under configured auth) and is the operator's signal for a
 key mismatch, a downgrade attempt, or a spoofed purge.</p>
 <p>The four <code>isis (redistribute)</code> series track redistribution into IS-IS:
-<code>ze_isis_redist_injected_total{source,afi}</code> and
-<code>ze_isis_redist_withdrawn_total{source,afi}</code> count routes imported into IS-IS LSPs
+<code>ze_isis_redist_injected_total{source,afi,network_instance}</code> and
+<code>ze_isis_redist_withdrawn_total{source,afi,network_instance}</code> count routes imported into IS-IS LSPs
 (as TLV 135 IPv4 reachability or TLV 236 IPv6 reachability) and withdrawn, by
-originating source (<code>connected</code>, <code>static</code>, <code>bgp</code>) and address family
-(<code>afi=ipv4</code>|<code>ipv6</code>); <code>ze_isis_redist_inject_failures_total{source}</code> counts
+originating source (<code>connected</code>, <code>static</code>, <code>bgp</code>), address family
+(<code>afi=ipv4</code>|<code>ipv6</code>), and network instance; <code>ze_isis_redist_inject_failures_total{source,network_instance}</code> counts
 injections whose LSP re-origination failed; and
-<code>ze_isis_lsp_reoriginations_total{level}</code> counts the own-LSP re-originations that
-redistribution drove, by level. Exporting IS-IS routes <em>out</em> to BGP uses the
+<code>ze_isis_lsp_reoriginations_total{level,network_instance}</code> counts the own-LSP re-originations that
+redistribution drove, by level and network instance. Exporting IS-IS routes <em>out</em> to BGP uses the
 generic <code>redistribute-orchestrator</code> counters, not an IS-IS-specific series.</p>
 <p>The six <code>redistribute-orchestrator</code> series track the generic dispatch every
 protocol shares. <code>ze_bgp_redistribute_events_received</code> counts route-change
@@ -1742,30 +1915,31 @@ session just established, or a destination protocol's consumer that just
 registered. One counter serves both, labeled by the producing source rather than
 by which of the two triggered it.</p>
 <p>The four <code>isis (spf)</code> series track the shortest-path computation and its Loc-RIB
-install: <code>ze_isis_spf_runs_total{level}</code> counts Dijkstra runs per level,
-<code>ze_isis_spf_duration_seconds{level}</code> is a histogram of each run's wall-clock
-duration (buckets span 50us..500ms), <code>ze_isis_spf_nodes{level}</code> gauges the node
-count of the last run's graph, and <code>ze_isis_routes_installed{level,afi}</code> gauges
-the prefixes currently installed into the shared Loc-RIB by level and address
-family (<code>afi=ipv4</code>|<code>ipv6</code>). The IPv6 install pass runs over the same shared SPF
+install: <code>ze_isis_spf_runs_total{level,network_instance}</code> counts Dijkstra runs per level and instance,
+<code>ze_isis_spf_duration_seconds{level,network_instance}</code> is a histogram of each run's wall-clock
+duration (buckets span 50us..500ms), <code>ze_isis_spf_nodes{level,network_instance}</code> gauges the node
+count of the last run's graph, and <code>ze_isis_routes_installed{level,afi,network_instance}</code> gauges
+the prefixes currently installed into the instance's Loc-RIB by level, address
+family (<code>afi=ipv4</code>|<code>ipv6</code>), and network instance. The IPv6 install pass runs over the same shared SPF
 tree, so the gauge is the only SPF series carrying an <code>afi</code> label.</p>
 <p>The four <code>isis (transport)</code> series track the raw Layer-2 socket I/O:
-<code>ze_isis_frames_sent_total{interface}</code> and
-<code>ze_isis_frames_received_total{interface}</code> count frames transmitted and received
-per circuit, <code>ze_isis_frames_dropped_total{interface,reason}</code> counts frames
-dropped on receive by reason, and <code>ze_isis_sockets_open</code> gauges the number of
-open IS-IS raw L2 sockets process-wide (unlabelled, a single process-level gauge).</p>
-<p>The four <code>ospf (transport)</code> series track raw IPv4 protocol 89 socket I/O:
-<code>ze_ospf_packets_sent_total{interface,type}</code> and
-<code>ze_ospf_packets_received_total{interface,type}</code> count OSPF packets transmitted
-and received per interface, <code>ze_ospf_packets_dropped_total{interface,reason}</code>
-counts receive rejects and send failures, and <code>ze_ospf_sockets_open</code> gauges open
-OSPF raw sockets process-wide. The <code>ospf (iface)</code> and <code>ospf (neighbor)</code> series
-track interface state, DR/BDR election changes, NSM states, Full adjacencies,
-and NSM events.</p>
+<code>ze_isis_frames_sent_total{interface,network_instance}</code> and
+<code>ze_isis_frames_received_total{interface,network_instance}</code> count frames transmitted and received
+per circuit and network instance, <code>ze_isis_frames_dropped_total{interface,reason,network_instance}</code> counts frames
+dropped on receive by reason, and <code>ze_isis_sockets_open{network_instance}</code> gauges the number of
+open IS-IS raw L2 sockets per network instance.</p>
+<p>The four <code>ospf (transport)</code> series track raw IPv4 and IPv6 protocol 89 socket
+I/O: <code>ze_ospf_packets_sent_total{interface,type,network_instance}</code> and
+<code>ze_ospf_packets_received_total{interface,type,network_instance}</code> count OSPF
+packets transmitted and received per interface and network instance,
+<code>ze_ospf_packets_dropped_total{interface,reason,network_instance}</code> counts
+receive rejects and send failures, and <code>ze_ospf_sockets_open{network_instance}</code>
+gauges open OSPF raw sockets per network instance. The <code>ospf (iface)</code> and
+<code>ospf (neighbor)</code> series track interface state, DR/BDR election changes, NSM
+states, Full adjacencies, and NSM events.</p>
 <p>Dual-stack IPv6 (RFC 5308) adds <strong>no new IS-IS series</strong>: it sets <code>afi=ipv6</code> on the
 labelled series above and on the SPF route-install gauge
-<code>ze_isis_routes_installed{level,afi}</code>. IPv4 uses <code>afi=ipv4</code>; the IPv6 install pass
+<code>ze_isis_routes_installed{level,afi,network_instance}</code>. IPv4 uses <code>afi=ipv4</code>; the IPv6 install pass
 runs over the same shared SPF tree.</p>
 <h2 id="when-configuremetrics-runs">When ConfigureMetrics Runs</h2>
 <p>The hook does <strong>not</strong> fire while the plugin is being spawned. <code>runPluginPhase</code>
@@ -2035,7 +2209,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

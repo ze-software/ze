@@ -356,7 +356,7 @@ $ ze-demo card showcase recap</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../../../assets/demos/launcher.cast?v=ce8175dd5b"
+      data-cast-src="../../../../assets/demos/launcher.cast?v=532959ba8f"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -364,12 +364,12 @@ $ ze-demo card showcase recap</code></pre>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../../../assets/demos/launcher.cast?v=ce8175dd5b">Download the asciicast</a> or
+      page's own player. <a href="../../../../assets/demos/launcher.cast?v=532959ba8f">Download the asciicast</a> or
       <a href="../../../../assets/demos/launcher.txt?v=0399dbc59f">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>1 minute 52 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <span>Ze dev-26.52.70</span><span>1 minute 52 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
     <a href="../../../../assets/demos/launcher.txt?v=0399dbc59f">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
@@ -1227,8 +1227,8 @@ $ ze-demo card topic-bfd recap</code></pre>
   <div class="terminal-demo__intro">
     <div>
       <span class="terminal-demo__eyebrow">Ze terminal lab</span>
-      <h3>Track down a missing route</h3>
-      <p>Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.</p>
+      <h3>Lose a silent neighbour in under a second</h3>
+      <p>Open Shortest Path First (OSPF) lets routers share information about their links. We’ll make one router go silent and see Bidirectional Forwarding Detection (BFD) remove its route in under a second, not 40.</p>
     </div>
     <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
   </div>
@@ -1241,68 +1241,62 @@ $ ze-demo card topic-bfd recap</code></pre>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3"
+      data-cast-src="../../../../assets/demos/ospf-adjacency.cast?v=b26cb8817e"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
-      aria-label="Track down a missing route demonstration"
+      aria-label="Lose a silent neighbour in under a second demonstration"
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3">Download the asciicast</a> or
-      <a href="../../../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">read the transcript</a>.</p>
+      page's own player. <a href="../../../../assets/demos/ospf-adjacency.cast?v=b26cb8817e">Download the asciicast</a> or
+      <a href="../../../../assets/demos/ospf-adjacency.txt?v=dd65297893">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze a16790b4c3</span><span>3 minutes 18 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
-    <a href="../../../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">Plain-text transcript</a>
+    <span>Ze dev-26.52.70</span><span>2 minutes 33 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../../../assets/demos/ospf-adjacency.txt?v=dd65297893">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
     <summary>Read the demonstration transcript</summary>
-    <pre><code>OSPF live adjacency and Hello-mismatch walkthrough
+    <pre><code>OSPF live adjacency, with BFD detecting a silent neighbour
 
 Lab: Ze on frr0, FRR neighbor 172.29.0.2 and loopback 10.255.1.2/32.
 $ ze-demo card topic-ospf overview
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze cli -c &#39;show ospf neighbor | no-more&#39;
 
-Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
+Load: area 0, the broadcast interface and its BFD session in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze&gt; configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
+ze# load file absolute merge topics/ospf/3-bfd.conf
+ze# show | compare
 ze# commit now
 
-Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
+Proof: the neighbor is Full with BFD up, and its Router-LSA and loopback route are present.
 $ ze-demo card topic-ospf proof
 $ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
-$ ze cli -c &#39;show ospf interface | recursive | no-more&#39;
+$ ze cli -c &#39;show bfd | limit address 172.29.0.2 | no-more&#39;
 $ ze cli -c &#39;show ospf database | limit type router | no-more&#39;
 $ ze cli -c &#39;show rib ospf | no-more&#39;
 
-Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
+Failure: FRR goes silent while the link stays up; BFD declares the neighbor down and the route leaves.
 $ ze-demo card topic-ospf failure
-$ sshpass -e ssh ze-demo
-ze&gt; configure
-ze# load file absolute merge topics/ospf/3-mismatch.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr silence
 $ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
+$ ze cli -c &#39;show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total | no-more&#39;
 $ ze cli -c &#39;show ospf interface | recursive | no-more&#39;
-$ ze cli -c &#39;show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more&#39;
 $ ze cli -c &#39;show rib ospf | no-more&#39;
 
-Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.
+Fix: FRR answers again; require the same observations and print the unchanged shown PID.
 $ ze-demo card topic-ospf fix
-$ sshpass -e ssh ze-demo
-ze&gt; configure
-ze# load file absolute merge topics/ospf/4-recovery.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr answer
 $ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
-$ ze cli -c &#39;show ospf database | limit type router | no-more&#39;
+$ ze cli -c &#39;show bfd | limit address 172.29.0.2 | no-more&#39;
 $ ze cli -c &#39;show rib ospf | no-more&#39;
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-ospf recap</code></pre>
@@ -1710,7 +1704,7 @@ No reporting helper creates the displayed relationships. The command filters Ze&
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

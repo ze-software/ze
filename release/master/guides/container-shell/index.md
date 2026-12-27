@@ -38,7 +38,7 @@ inside the container.
 <!-- source: internal/component/ssh/interactive.go -- runInteractiveExec, InteractiveStream -->
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Session -->
 <!-- source: api/proto/ze.proto -- rpc Session, rpc Execute, SessionClientMessage, SessionServerMessage -->
-<!-- source: internal/component/plugin/server/interactive.go -- InteractiveBoundedTimeoutMinSec, InteractiveBoundedTimeoutMaxSec, InteractiveBoundedTimeoutDefaultSec, InteractiveBoundedStreamLimitBytes -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveBoundedTimeoutMinSec, InteractiveBoundedTimeoutMaxSec, InteractiveBoundedTimeoutDefaultSec, InteractiveBoundedStreamLimitBytes -->
 
 ## Live Interactive Shell Sessions
 
@@ -138,8 +138,8 @@ REST, and MCP with an operator error explaining that one-shot surfaces cannot
 carry a live terminal, naming `command` and pointing at the live terminal
 surfaces (SSH, `ze cli`, and gRPC `Session`).
 
-<!-- source: internal/component/plugin/server/interactive_bounded.go -- InteractiveBoundedResult, parseBoundedTimeout, dispatchInteractiveBounded -->
-<!-- source: internal/component/plugin/server/interactive.go -- InteractiveBoundedStreamLimitBytes, InteractiveBoundedTimeoutDefaultSec -->
+<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, ParseBoundedTimeout, dispatchInteractiveBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveBoundedStreamLimitBytes, InteractiveBoundedTimeoutDefaultSec -->
 <!-- source: internal/plugins/container/shell.go -- isOneShotShellSurface, handleShellOpen -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- leaf command, leaf input, leaf timeout -->
 
@@ -264,7 +264,7 @@ container's mount namespace inside the child before calling
 <!-- source: internal/plugins/container/shell_linux.go -- verifyContainerPTS, hasDevptsMountAt -->
 <!-- source: internal/plugins/container/shell_terminal_linux.go -- listenConsoleSocket, receiveConsoleMaster, verifyTerminalMaster -->
 <!-- source: internal/plugins/container/shell.go -- traceCapableGrant, refuseTraceCapableContainer -->
-<!-- source: internal/component/plugin/server/interactive.go -- recordSessionAudit, formatSessionStartDetail, formatSessionEndDetail -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- recordSessionAudit, formatSessionStartDetail, formatSessionEndDetail -->
 <!-- source: internal/le/vendorpatch/patches/runc-03-refuse-setns.patch -- newSetnsProcess -->
 <!-- source: internal/le/vendorpatch/patches/runc-07-second-process-start.patch -- RegisterSecondProcessStarter -->
 <!-- source: vendor/github.com/opencontainers/runc/libcontainer/utils/utils_unix.go -- CloseExecFrom -->

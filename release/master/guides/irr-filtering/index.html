@@ -77,14 +77,16 @@
 </ol></details></nav><div class="doc-body">
 <p>Use this for a customer or peer that should only announce prefixes registered to its network. It replaces a separate <code>bgpq4</code> job and static prefix-list deployment.</p>
 <h2 id="complete-example">Complete example</h2>
-<p>This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and <code>AS-CUSTOMER</code> with values for your network.</p>
+<p>This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and <code>AS-CUSTOMER</code> with values for your network. Neither <code>system irr</code> nor <code>system peeringdb</code> has a built-in server default: write <code>server</code>/<code>url</code> and <code>source-address</code> explicitly (<code>system peeringdb</code> is only required when a filter resolves bare AS numbers without an explicit <code>as-set</code>).</p>
 <pre><code class="language-ze">system {
     irr {
         server whois.radb.net
+        source-address auto
         refresh-interval 3600
     }
     peeringdb {
         url https://www.peeringdb.com
+        source-address auto
     }
 }
 
@@ -144,6 +146,7 @@ bgp {
 $ ze config cat ze.conf |
 &gt; ze config set - bus endpoint bgp-filter-irr internal bgp-filter-irr |
 &gt; ze config set - system irr server whois.radb.net |
+&gt; ze config set - system irr source-address auto |
 &gt; ze config set - system irr refresh-interval 3600 |
 &gt; ze config set - bgp peer customer-a session irr as-set AS-CUSTOMER |
 &gt; ze config set - bgp peer customer-a filter import filters bgp-filter-irr |
@@ -191,7 +194,14 @@ $ sudo systemctl start ze.service
 <p>Tab completes the name. On the peer's <code>session irr as-set</code>, on the firewall's AS-SET leaves, and after <code>update irr as-set</code> and <code>clear irr as-set</code>, Ze offers every AS-SET the <code>irr</code> plugin knows: each name a consumer references and each name it has stored, in upper case, marked "AS-SET with a stored IRR dataset" or "AS-SET a consumer references, nothing stored yet". The suggestion refuses nothing, so an AS-SET nothing references yet stays valid: writing it is how you ask for it.</p>
 <h3 id="two-sessions-of-one-as-with-two-as-sets">Two sessions of one AS with two AS-SETs</h3>
 <p>A customer can have two sessions with you and register different prefixes for each. Name one AS-SET per peer. One group chain filters both:</p>
-<pre><code class="language-ze">bgp {
+<pre><code class="language-ze">system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+}
+
+bgp {
     router-id 192.0.2.1
     group customers {
         session {
@@ -226,7 +236,14 @@ $ sudo systemctl start ze.service
 <p>Peer <code>london</code> accepts the prefixes of AS-LON, and peer <code>paris</code> those of AS-PAR. Sessions of different AS numbers can also use one AS-SET: Ze fetches and stores it once.</p>
 <h3 id="name-the-as-set-in-the-filter">Name the AS-SET in the filter</h3>
 <p>A filter can name its AS-SET. The peer then needs no <code>session irr</code> block:</p>
-<pre><code class="language-ze">bgp {
+<pre><code class="language-ze">system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+}
+
+bgp {
     router-id 192.0.2.1
     peer customer-b {
         connection {
@@ -278,8 +295,19 @@ $ sudo systemctl start ze.service
 <p>Filters add up from <code>bgp</code> to group to peer. If a session runs <code>bgp-filter-irr</code> from its group and <code>bgp-filter-irr:AS-CUSTOMER</code> of its own, a prefix passes only when both lists hold it.</p>
 <p>Do not give a policy statement the name <code>bgp-filter-irr</code>. The chain would run the statement in place of the filter, while <code>show bgp irr</code> still lists the peer. If a statement already has that name, write <code>bgp-filter-irr:default</code> to run the session's IRR filter.</p>
 <h3 id="listen-ranges">Listen ranges</h3>
-<p>A dynamic group takes the same filter. Each member is filtered by its group's <code>as-set</code>, or by the set of the AS it connected with:</p>
-<pre><code class="language-ze">bgp {
+<p>A dynamic group takes the same filter. Each member is filtered by its group's <code>as-set</code>, or by the set of the AS it connected with. This group names no <code>as-set</code>, so Ze asks PeeringDB for the set of each AS and needs <code>system peeringdb</code>:</p>
+<pre><code class="language-ze">system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+    peeringdb {
+        url https://www.peeringdb.com
+        source-address auto
+    }
+}
+
+bgp {
     router-id 192.0.2.1
     group members {
         connection {
@@ -762,7 +790,7 @@ bgp-filter-irr:AS-TEST directly from its import filter.</code></pre>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

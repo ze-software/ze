@@ -179,7 +179,7 @@ the class of the rewrite.
 | `firewall group network-group <g> network <p>` | `policy address-group <g> cidr [ <p> ... ]`; the term writes `@<g>` | defined once under `policy`; the firewall builds per-table interval sets automatically (`pg4_<g>`, `pg6_<g>`), coalesces overlapping prefixes in the kernel, and warns once per group in `ze doctor` (`doctor-firewall-set-overlap`) with the exact `delete policy address-group <g> cidr ...` repair. Keep prefixes canonical (no host bits) | equivalent |
 | `firewall group remote-group <g> url <u>` | `policy address-group <g> url <u>`, `source-address <ip \| auto>`; the term writes `@<g>` | fetched by the `address-group` plugin over HTTP or HTTPS with explicit `source-address` (`<ip \| auto>`), `ETag`/`Last-Modified` conditional requests, 64 MiB decompressed body cap, and 500,000 raw prefixes per family bound; configure `refresh-interval` and `retry-interval` per group or under `system address-group`; firewall terms follow refreshes without a commit | not read |
 | `firewall group domain-group <g> address <d>` | `policy address-group <g> dns [ <d> ... ]`; the term writes `@<g>` | resolved through Ze's hub DNS resolver per name and family on each answer TTL (bounded by `ttl-floor`, default `60` s, ceiling 24 h, up to 64 addresses per name/family); stored across restarts; inspect with `show policy address-group <g>` | not read |
-| `firewall ... rule <N> source geoip country-code <cc>` / `destination geoip country-code <cc>` (with optional `inverse-match`) | `policy address-group <g> country [ <CC> ... ]` (with `invert yes` for `inverse-match`), and the term writes `source-address @<g>` or `destination-address @<g>` | Ze reads the five free RIR delegated-extended statistics files (registration holder country, not a DB-IP or MaxMind physical geolocation database) and refreshes them under `system address-group country-refresh-interval` (default `86400` s) with optional mirrors or local files under `system rir delegation-source`. Country codes must be uppercase assigned ISO 3166-1 alpha-2 codes (`GB` instead of `UK`, while `EU`, `AP`, and `UK` are refused in config). `invert yes` complements each represented family at the nftables interval level | behavior change |
+| `firewall ... rule <N> source geoip country-code <cc>` / `destination geoip country-code <cc>` (with optional `inverse-match`) | `policy address-group <g> country [ <CC> ... ]` (with `invert yes` for `inverse-match`), and the term writes `source-address @<g>` or `destination-address @<g>` | Ze reads the five free RIR delegated-extended statistics files (registration holder country, not a DB-IP or MaxMind physical geolocation database) and refreshes them under `system address-group country-refresh-interval` (default `86400` s). Ze contacts no unconfigured registry: all five registries (`ripencc`, `arin`, `apnic`, `afrinic`, `lacnic`) must be configured explicitly under `system rir delegation-source` with `url` + `source-address` or a local `file` (tab completion on `url` suggests the five published registry HTTPS URLs). Country codes must be uppercase assigned ISO 3166-1 alpha-2 codes (`GB` instead of `UK`, while `EU`, `AP`, and `UK` are refused in config). `invert yes` complements each represented family at the nftables interval level | behavior change |
 | `firewall group port-group <g> port <x>` | `policy port-group <g> port [ <x> ... ]`; the term writes `source-port @<g>` or `destination-port @<g>` | defined once under `policy`; each entry is one decimal port (`1..65535`) or an inclusive range (`8000-8080`), and the firewall builds `pgp_<g>` automatically (adding `flags interval` when any entry is a range) | equivalent |
 | `firewall global-options all-ping`, `broadcast-ping`, `syn-cookies`, `receive-redirects`, `send-redirects`, `source-validation`, `log-martians`, `ipv6-receive-redirects`, `ipv6-src-route` | the same leaf under `firewall global-options` | | not read |
 | `firewall global-options ip-src-route disable` | `sysctl setting net.ipv4.conf.all.accept_source_route value 0` | Ze has no IPv4 source-route leaf | not read |
@@ -238,7 +238,7 @@ without the option is not changed.
 | `service dns forwarding listen-address <a>` | `service dns-resolver enabled true` and `service dns-resolver listener <name> { ip <a>; port 53; }` (one named listener per address) | Ze refuses wildcard addresses (`0.0.0.0` or `::`) on `dns-resolver listener` so the LAN resolver cannot become an open WAN resolver; bind each LAN or loopback address explicitly | not read |
 | `service dns forwarding allow-from <p>` | `service dns-resolver allow-from [ <p> ... ]` (and optional `deny-from [ ... ]`) | `allow-from` and `deny-from` sit directly under `service dns-resolver`, not under `listener`; they accept hosts, canonical prefixes (no host bits), `@name` references to `policy address-group`, or lone `none`, and an enabled resolver requires at least one allowed address | not read |
 | `service ssh` / `service https` / `interfaces wireguard <n>` client source restrictions | `allow-from [ ... ]` and `deny-from [ ... ]` directly under `environment ssh`, `environment web`, `environment api-server rest`/`grpc`, `environment gnmi`, `environment mcp`, `environment looking-glass`, `telemetry prometheus`, `bus hub`, `environment bmp`, `service image-server`, `service tftp-server`, `service as112`, `service geodns`, `environment l2tp`, `l2tp auth radius`, and `interface wireguard <n>` | Shared `policy:source-access` grouping across all 18 client-facing services; longest-prefix wins with deny resolving ties; named `policy address-group` entries (`@name`) are shared across services without duplicating firewall rules. See [Service source access lists](../source-access-lists/index.md) | not read |
-| `service dns forwarding name-server <a>` (`port <p>`) | `service dns-resolver forward server <a>` (`port <p>`) | the resolver's built-in `dns-source` list asks a set `forward server` first | equivalent |
+| `service dns forwarding name-server <a>` (`port <p>`) | `service dns-resolver forward server <a>` (`port <p>`), `source-address <ip \| auto>` | the resolver's built-in `dns-source` list asks a set `forward server` first | equivalent |
 | `service dns forwarding dhcp <if>` | `service dns-resolver forward dns-source source received`, `forward dns-source received-interface <if>` | VyOS asks the servers stored under the `dhcp-<if>` and `dhcpv6-<if>` tags, and its PPPoE `ip-up` script stores the IPCP servers under `dhcp-<if>`, so `<if>` may be the PPPoE interface. Several `dhcp` entries keep their order in `received-interface`. Beside `name-server`, write `source [ configured received ]` and `mode merge`: VyOS asks every tag's servers in tag order, its own static tag first | equivalent |
 | `service dns forwarding system` | each `system name-server <a>` copied into `forward server`, and each `system name-server <if>` into `forward dns-source received-interface`, with the `source` and `mode` rule of the `dhcp <if>` row | the resolver's list has no class that reads the router's own selection, so the conversion copies the entries | equivalent |
 | `subnet <p> static-mapping <m> mac <x> ip-address <a>` | `subnet <p> static-mapping <m> mac-address <x> ip-address <a>` | | not read |
@@ -273,7 +273,7 @@ without the option is not changed.
 
 #### DNS forwarding structure
 
-VyOS configures DNS forwarding under `service dns forwarding` with flat `listen-address` and `allow-from` leaves. Ze places the LAN resolver under `service dns-resolver`, requires `enabled true`, puts each listen IP inside a named `listener <name>` entry (with default `port 53`), and keeps `allow-from` directly under `service dns-resolver` rather than inside `listener`:
+VyOS configures DNS forwarding under `service dns forwarding` with flat `listen-address` and `allow-from` leaves. Ze places the LAN resolver under `service dns-resolver`, requires `enabled true`, puts each listen IP inside a named `listener <name>` entry (with default `port 53`), and keeps `allow-from` directly under `service dns-resolver` rather than inside `listener`. Each `forward server` also needs a `source-address`, the address Ze sends queries from; `auto` lets the operating system choose it:
 
 ```ze
 service {
@@ -285,7 +285,9 @@ service {
         }
         allow-from [ 192.0.2.0/24 ]
         forward {
-            server 1.1.1.1
+            server 198.51.100.53 {
+                source-address auto
+            }
         }
     }
 }
@@ -310,20 +312,21 @@ service {
 |----------------|---------|-----------------|-------|
 | `service ssh port <x>`, `listen-address 0.0.0.0` and `listen-address ::` | one `environment ssh server main ip :: port <x>`, `environment ssh enabled true` | `::` alone serves both families; Ze refuses `::` beside `0.0.0.0` on one port | behavior change |
 | `service ssh listen-address <a>` (one address) | `environment ssh server main ip <a> port <x>` | | equivalent |
+| `service ssh vrf <name>` | `environment ssh server <name> network-instance <name>` | Ze binds the `network-instance` per `server` entry rather than for the whole SSH service, so SSH can answer in both a named VRF and the default instance (for example a `local` entry on `127.0.0.1` so local `ze` shell commands still reach the daemon) | behavior change |
 | `system login user <n> authentication encrypted-password` | `system authentication user <n> plaintext-password` (placeholder) | the hash is not carried: the owner types the password again and Ze stores it as bcrypt | behavior change |
 | `system login user <n> authentication public-keys <k> key`, `type` | `system authentication user <n> public-keys <k> key`, `type` | a key name with `@` becomes a plain name such as `admin-laptop` | not read |
-| `system host-name`, `domain-name`, `name-server` | `system host`, `domain`, `name-server` | Ze sets the kernel host name on the appliance build | not read |
+| `system host-name`, `domain-name`, `name-server` | `system host`, `domain`, `name-server <addr> { source-address <ip \| auto>; }` | Ze sets the kernel host name on the appliance build; no DNS server is built in, and tab completion on `system name-server` offers 40 known public DNS servers with comments | not read |
 | `system name-server <if>` (the servers learned on `<if>`) | `system dns-source source received`, `system dns-source received-interface <if>` | several interface entries keep their VyOS order in `received-interface`; with a static `system name-server <a>` beside them write `source [ configured received ]` and `mode merge`, because VyOS merges both | equivalent |
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping dns-source, received-interface -->
 <!-- source: internal/core/dnssource/select.go -- List.Received, NewWrittenList -->
-| `service ntp server <s>` | `environment ntp enabled true`, `server <name> address <s>`, `source-address <ip \| auto>` | | not read |
+| `service ntp server <s>` | `environment ntp enabled true`, `server <name> address <s>`, `source-address <ip \| auto>` | No NTP server is built in; tab completion on `address` offers `pool.ntp.org` with a comment | not read |
 | `system config-management commit-revisions <N>` | `system commit-revisions <N>` | | not read |
 | `system config-management commit-archive location <url>` | `system archive <name> location <url>`, `source-address <ip \| auto>` | `file://` archives need no `source-address` | not read |
 | `service https api keys ...` | `environment api-server grpc server <n>` with `ip` and `port`; `tls-cert` and `tls-key` beside it under `grpc` | REST scripts move to gRPC over TLS; the API key line is dropped | behavior change |
 | `container name <n> ...` used for monitoring | `telemetry prometheus enabled true`, `server <n>`, `netdata enabled true` | Netdata-named metrics replace the container | behavior change |
 
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment ssh server, public-keys -->
-<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener ip -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener ip, network-instance -->
 <!-- source: internal/component/authz/yang/ze-authz-conf.yang -- user password, plaintext-password -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- host, domain, name-server, commit-revisions, archive -->
 <!-- source: internal/plugins/ntp/yang/ze-ntp-conf.yang -- server address -->

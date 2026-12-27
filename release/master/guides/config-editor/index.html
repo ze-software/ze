@@ -60,6 +60,7 @@
 <li><a href="#editor-commands">Editor Commands</a>
 <ol>
 <li><a href="#structural-operations-appear-in-the-diff">Structural operations appear in the diff</a></li>
+<li><a href="#moving-a-list-entry">Moving a list entry</a></li>
 <li><a href="#secrets-are-masked-on-every-display-path">Secrets are masked on every display path</a></li>
 <li><a href="#commands-run-one-at-a-time-in-order">Commands run one at a time, in order</a></li>
 </ol></li>
@@ -582,6 +583,13 @@ after it was saved to the draft or subsequently deleted without saving, unless
 another pending edit or the committed configuration still owns it. Newly
 materialized list-entry ancestors are removed too when nothing still owns them;
 existing ancestors are retained.</p>
+<p>You can delete a list entry, a container or a whole list and then set parts of
+it again. The commit replaces the committed content with what you set after the
+delete, however many times you save in between. Discarding the deleted path
+brings the committed content back whole.</p>
+<p>An entry you created with <code>set</code> alone can be renamed or copied before you commit
+it, saved or not. <code>show | changes</code> then lists its creation as one more change,
+<code>set &lt;entry path&gt;</code>.</p>
 <p>Saving an entry before renaming it does not leave a second, unowned copy at
 the old name. Copying an entry retains this session's pending leaf edits,
 including edits already saved to the draft, without copying another session's
@@ -652,6 +660,25 @@ change state, so a surviving bracket statement maps to its working line.</p>
 parent creation and insertion are recorded together, so saving, reopening and
 committing preserve the dependency. A refused position or failed write leaves
 the candidate unchanged.</p>
+<h3 id="moving-a-list-entry">Moving a list entry</h3>
+<p>In file mode (<code>ze config edit -f &lt;file&gt;</code>), <code>insert</code> also moves a list entry
+before or after another entry of the same list:</p>
+<pre><code>insert bgp peer mike before zulu
+insert firewall table wan chain input term c after a
+</code></pre>
+<p>The entry keeps its content, and the other entries keep their order. An entry
+of a list whose key has several leaves is named by its whole key, on both sides
+of the position. <code>first</code> and <code>last</code> place leaf-list members only. An entry of a
+list without a key, such as <code>update</code> under a peer, or of a list under one,
+cannot be moved. A refusal names the word at fault, changes nothing, and ends
+with a <code>fix:</code> line. Where that line holds a <code>&lt;name&gt;</code>, replace it with a value.</p>
+<p>After a move in an <code>ordered-by user</code> list, such as the terms of a firewall
+chain, <code>show | compare</code> shows the change. In any other list the order has no
+meaning: <code>show</code> prints the new order and <code>show | compare</code> stays empty.</p>
+<p>The SSH editor, the web terminal and <code>ze config edit</code> on a stored
+configuration edit in a session, and a session does not record a move yet.
+<code>insert</code> refuses the move there. To put an entry last, delete it, then <code>set</code> it
+again.</p>
 <h3 id="secrets-are-masked-on-every-display-path">Secrets are masked on every display path</h3>
 <p>One predicate answers whether a leaf holds a secret, and every display path reads
 it. A leaf the schema marks <code>ze:sensitive</code> or <code>ze:bcrypt</code> is masked in the tree
@@ -1574,7 +1601,7 @@ ze config archive prod             # Archive the daemon's config to the prod des
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 12:29 UTC</span>
                 </div>
             </div>
         </footer>

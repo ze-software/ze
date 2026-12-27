@@ -356,13 +356,16 @@ nor the native relay execution choice selects an exemption.
 Unresolved paths remain in Adj-RIB-In. The existing routing-change worker
 re-runs selection after next-hop reachability changes, replacing the winner
 with a reachable alternative or removing it from the Loc-RIB. Restored
-reachability can select the retained path without another BGP UPDATE. BGP looks
-a next hop up in the main route table alone. A forked RIB asks the engine through
-`route-metrics`, which refuses a candidate of another table; its bounded cache
-includes the candidate destination and path fields and is cleared when the
-routing revision changes.
+reachability can select the retained path without another BGP UPDATE. Each
+network instance's `RIBManager` resolves next hops strictly inside its own
+routing table (`locrib.DefaultTables().Table(tableID)` in-process: table `254`
+for `default`, tables `1000..1999` for named VRFs), never falling back across
+tables. A forked RIB asks the engine through `route-metrics` with a mandatory
+`table-id` matching its instance table; its bounded cache includes the
+candidate destination and path fields and is cleared when the routing revision
+changes.
 <!-- source: internal/component/bgp/plugins/rib/rib_aigp.go -- runAIGPSelection, reselectAIGPRoutes -->
-<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- runRemoteMetrics -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, runRemoteMetrics -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance, prospectiveMetricKey -->
 
 Each engine metric request has a five-second response bound. A failed lookup

@@ -65,7 +65,7 @@
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Answer shape</dt><dd>doc</dd></div>
 </dl>
-<h3>Description</h3><p>Resolves &lt;hostname&gt; using the daemon&#39;s DNS resolver (falls back to the system<br>resolver if no DNS component is configured). Default type is A. Returns<br>records, TTL, and query time. Supports A, AAAA, MX, NS, TXT, CNAME, and PTR.</p>
+<h3>Description</h3><p>Resolves &lt;hostname&gt; using the daemon&#39;s DNS resolver (or the registered<br>network DNS client; refuses with a configuration fix when no DNS client is available).<br>Default type is A. Returns records, TTL, and query time. Supports A, AAAA, MX, NS,<br>TXT, CNAME, and PTR.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>hostname</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Hostname to look up.</td><td>A DNS name of 1 to 253 characters, which the router&#39;s own resolver
@@ -150,7 +150,7 @@ accepted ones.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 22 December 2026 05:39 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
                 </div>
             </div>
         </footer>

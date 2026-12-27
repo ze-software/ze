@@ -1,88 +1,72 @@
-Git telemetry
+# 7.7 million lines are ours. 1.9 million are Ze.
 
-# Repository size and activity
+The rest of our work is there to test Ze, build it and explain it. More lines do not mean better: every line has to be read, tested and kept correct.
 
-How many lines each part of the repository held on every recorded day, and up to a year of commits with the lines they added and deleted, both read from the repository's history.
+On **26 December 2026** the repository held **11,850,659** lines.
 
-## Repository size
+- Ze **1,877,344** The router itself: the code that runs on it. Inside: BGP 523,019; Command line and configuration 271,238; Interfaces, firewall and traffic 203,925; Broadband, tunnels and VPN 178,641; OSPF, IS-IS, MPLS and other routing 177,946; Plugin system and small plugins 145,274; Web, API and monitoring 125,543; Shared core 114,083; Services: DNS, DHCP, time, containers 54,316; Appliance and Linux kernel 43,764; Generated code 39,595
+- Tests **4,163,165** Everything that proves the rest works, the tests of le and of the website included. Inside: Unit tests of Ze 2,726,421; Test programs and fixtures 459,019; Unit tests of le 408,981; Tests of the running program 362,965; Unit tests of the website program 120,179; Tests against other routers 85,600
+- le **551,624** Our own tool. It runs the tests, checks the code and guides the AI agents. It is not in the router. Inside: Labs with other routers 117,603; Test runners 102,407; Code and design checks 92,055; Hooks and helpers for the AI agents 51,988; Documentation checks 51,336; RFC checks 47,207; Plans and commits 46,043; Builds and machines 34,464; Project settings 8,521
+- Website **156,988** This site, and the program that builds it. Inside: Program that builds it 70,054; Data 29,099; Styles and scripts 24,063; Pages 14,902; News and update reports 14,154; Terminal demos 4,716
+- Documentation **649,435** Guides, architecture, and our notes on each RFC. Inside: Records of RFC requirements and their tests 247,689; Architecture 173,628; User guides 110,780; RFC summaries 66,434; Notes for contributors, and research 50,904
+- Plans **315,432** What we still want to build, what we learned, and the rules for AI agents. Inside: Plans still to do 249,961; Lessons and records 40,517; Rules for AI agents 24,954
+- Code from others **3,420,846** Go modules and programs we keep a copy of, so that a build needs nothing from the Internet. Inside: Go modules 3,093,845; Copied programs and libraries 327,001
+- RFC texts **715,825** The standards themselves, as published. We read them; we did not write them. Inside: RFC texts 525,873; Drafts, guidance and other standards 189,952
 
-**11,715,186** lines on **2026-12-24**
+## One year, part by part
 
-The figures count the files committed as of that day. Lines include comments and blank lines, and a binary file counts as a file with no lines. Each day is a UTC day by author date, measured at the last commit of that day.
+ Choose a day
 
-- Third-party Go:** 2,733,672:**
-- Third-party other:** 687,174:**
-- Go tests:** 3,237,851:**
-- Go production:** 2,653,541:**
-- Functional tests:** 429,751:**
-- RFC corpus:** 1,020,376:**
-- Plans:** 294,862:**
-- Agent rules:** 24,698:**
-- Documentation:** 328,599:**
-- Website:** 85,057:**
-- Schemas:** 52,067:**
-- Other:** 167,538:**
+| Part | Lines | Added | Removed |
+| --- | --- | --- | --- |
 
-### Lines per section
+Select a row to hide it or show it.
 
-### Lines gained above the axis, lines lost below
+**The same day, by type of file**
 
- Select a recorded day
+This is how the size record of the site counts. It puts le and the website program together with Ze, under Go production, and it counts our notes on the RFCs together with the RFC texts. Gained and lost say how much each file grew or shrank. Added and removed, above, also count the lines that were rewritten, so they are larger. The difference between the two is the same.
 
-## Commit calendar
+| Type of file | Files | Lines | Gained | Lost |
+| --- | --- | --- | --- | --- |
+| Third-party Go | 8,580 | 2,733,672 | 0 | 0 |
+| Third-party other | 3,357 | 687,174 | 0 | 0 |
+| Go tests | 14,671 | 3,303,739 | 17,687 | 2,575 |
+| Go production | 10,904 | 2,707,087 | 14,282 | 1,458 |
+| Functional tests | 6,833 | 442,079 | 292 | 0 |
+| RFC corpus | 7,185 | 1,020,796 | 0 | 0 |
+| Plans | 1,278 | 290,478 | 596 | 4,941 |
+| Agent rules | 425 | 24,954 | 90 | 0 |
+| Documentation | 744 | 333,619 | 1,076 | 41 |
+| Website | 623 | 86,922 | 696 | 0 |
+| Schemas | 309 | 52,493 | 10 | 50 |
+| Other | 1,977 | 167,646 | 77 | 6 |
+| All | 56,886 | 11,850,659 | 34,806 | 9,071 |
 
-- Total commits:** 22,699:**
-- Days with commits:** 358:**
-- Peak commit day:** 337:**
-- Days shown:** 358:**
+| Go | Go production | Go tests | Both together | Third-party Go |
+| --- | --- | --- | --- | --- |
+| Files | 10,904 | 14,671 | 25,575 | 8,580 |
+| Code | 1,973,578 | 2,536,137 | 4,509,715 | 2,044,241 |
+| Blank | 200,130 | 273,526 | 473,656 | 248,753 |
+| Comments | 533,379 | 494,076 | 1,027,455 | 440,678 |
+| Total | 2,707,087 | 3,303,739 | 6,010,826 | 2,733,672 |
 
-The lines count every file committed outside the third-party trees (vendor/, third_party/, website/assets/vendor/): the files the Repository size view counts in every section but its third-party ones. Lines include comments and blank lines. A change to a binary file, or one that turns a file between text and binary, counts no lines. A renamed file counts its lines as deleted under the old name and added under the new one. A merge commit counts as a commit, and the lines it changes itself are not counted. Each commit counts on the UTC day of its author date. Under Added Lines, the cumulative curve also draws every committed file, the third-party trees included, as a second line.
+On 26 December 2026, all Go files together held 8,744,498 lines. The third-party Go comes from 358 modules.
 
-Commits in this window added 16,577,891 lines and deleted 8,465,534 lines, a net change of 8,112,357 lines. Under Added Lines, a day's color counts only the lines it added.
+**23,168 commits** from 1 January 2026 to 27 December 2026, on 361 of the 361 days. The busiest was 10 October 2026, with 337.
 
- 2026-01-01 to 2026-12-24 LessMore
+**17,027,270 lines added**, and 8,645,315 removed. The difference is 8,381,955. The most in one day was 953,320, on 2 December 2026.
 
-## Go code composition
+ Choose a day
 
-As committed on 2026-12-24.
+**How we count**
 
-All Go files, third-party included, hold **8,625,064** lines.
+- Everything comes from Git. The sizes go up to 26 December 2026, and the calendar counts from 1 January 2026 to 27 December 2026. Lines include comments and blank lines. Pictures and other binary files count as files with no lines.
+- A day is a UTC day, by the author's date. The size of a day is measured at its last commit. Days with no commit: 24 December 2025. Days with commits but no size of their own: 23 July 2026. Their lines show on the next recorded day.
+- On every recorded day, the parts add up to the same total as the types of file. Symbolic links are not files, so the sizes leave them out.
+- All tests are in Tests, wherever they are. le is without its tests and without the website program. A file that a program writes, such as code made from page templates, counts like any other.
+- Code from others is what we keep in vendor/, third_party/, website/assets/vendor/. From April to June 2026 the gokrazy folder also held copies of Go modules. They count as Ze, so Ze looks larger in those months than it was.
+- The website was on a branch of its own before August 2026. That branch is not counted here, so the site looks younger than it is.
+- In the calendar, a renamed file counts as removed under its old name and added under the new one. On 2 December 2026 the RFC texts moved to another folder, which is why that day looks so large. A merge counts as one commit, without lines. A change to a binary file, or one that turns a file between text and binary, counts no lines.
+- The lines of the calendar leave out the code from others. The dashed line under the calendar includes it.
 
-No line is counted twice. In each group, total lines include its code, blank and comment lines, which add up to it. Go production and Go tests is the sum of the two groups after it, and with third-party Go it makes the figure above.
-
-### Go production and Go tests
-
-- Files:** 25,185:**
-- Total lines:** 5,891,392:**
-- of which code:** 4,414,442:**
-- of which blank:** 464,505:**
-- of which comments:** 1,012,445:**
-
-### Go production
-
-- Files:** 10,748:**
-- Total lines:** 2,653,541:**
-- of which code:** 1,931,427:**
-- of which blank:** 196,359:**
-- of which comments:** 525,755:**
-
-### Go tests
-
-- Files:** 14,437:**
-- Total lines:** 3,237,851:**
-- of which code:** 2,483,015:**
-- of which blank:** 268,146:**
-- of which comments:** 486,690:**
-
-### Third-party Go
-
-- Files:** 8,580:**
-- Total lines:** 2,733,672:**
-- of which code:** 2,044,241:**
-- of which blank:** 248,753:**
-- of which comments:** 440,678:**
-- Modules:** 358:**
-
-Commits accumulated since the calendar's first day.
-
- Without third-partyAll files Select a date Commits:
+ [ChangesWhat the commits did](https://ze-software.net/project/changes/)[MilestonesThe main results](https://ze-software.net/project/milestones/)[RoadmapWhat comes next](https://ze-software.net/project/roadmap/)[QualityHow changes are tested](https://ze-software.net/release/master/quality/)[DependenciesThe code from others](https://ze-software.net/release/master/reference/dependencies/)

@@ -13,7 +13,7 @@ Graceful Restart capability and mechanism plugin
 
 ## Configuration
 
-`bgp`
+`bgp`, `network/instance/*/bgp`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ Graceful Restart capability and mechanism plugin
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: None
+- Optional dependency for: [`network-instance`](../network-instance/index.md)
 
 ## Startup ordering
 

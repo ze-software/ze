@@ -772,12 +772,28 @@ has the <code>virtual-address</code> as its <code>connection local ip</code>, Ze
 deletes the address, its group or its interface, and the refusal names the group.
 Change or delete the peer in the same commit
 (<a href="../config-reload/#an-address-that-bgp-still-uses">the rule</a>).</p>
+<p><strong>A BGP peer on a virtual address runs on the master only.</strong> When a BGP peer has the
+<code>virtual-address</code> as its <code>connection local ip</code>, it waits on the backup router, and
+<code>show bgp peer</code> gives the reason <code>address-wait</code>. The peer starts when this router
+becomes master and has the address. When the router becomes backup again, Ze does not end
+the session at once. The session ends when TCP fails or the hold time ends, and the peer
+then waits.</p>
+<p>Such a peer needs two settings on both routers:</p>
+<ul>
+<li><code>connection local accept false</code> on the peer. Without it Ze must listen on the address,
+so on a backup router BGP does not start and a commit that adds the peer is refused.</li>
+<li><code>accept-mode true</code> on the group, unless this router owns the address. Without it the
+drop rule for the virtual address also drops the packets of the BGP neighbor.
+<code>accept-mode</code> needs version 3.</li>
+</ul>
+<p><a href="../bgp-peering/#a-peer-whose-local-address-is-absent">A peer whose local address is absent</a>
+has an example and the output.</p>
 <p><strong>Moving a virtual address between groups does not restart a BGP session.</strong> Ze
 accepts a commit that moves a <code>virtual-address</code> from one group to another, because the
 router can still have it. For an address of an interface, Ze stops the BGP sessions on
 it before the move and starts them after. For a virtual address it does not, so
 a session can lose its address during the commit and end by its hold timer. To avoid
-that, run <code>clear bgp peer &lt;name&gt;</code> after the commit, or delete the peer in one commit
+that, run <code>request peer &lt;name&gt; teardown 4</code> after the commit, or delete the peer in one commit
 and add it again in the next.</p>
 <p><strong>Raw socket privileges.</strong> Ze needs <code>CAP_NET_RAW</code> and <code>CAP_NET_ADMIN</code> to send
 adverts (IP protocol 112) and to manage the macvlan.</p>
@@ -871,7 +887,7 @@ never disagree. It also asks the running daemon about checksum modes and filters
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

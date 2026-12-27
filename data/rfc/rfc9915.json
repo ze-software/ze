@@ -8,13 +8,13 @@
   "must": {
     "total": 129,
     "kept": 129,
-    "ze-proven": 88,
+    "ze-proven": 89,
     "os-verified": 3,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 38,
+    "not-built": 37,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -32,7 +32,7 @@
   },
   "proven-by-kind": {
     "os": 3,
-    "unit": 88
+    "unit": 89
   },
   "unmet": [
     "RFC9915-10-1",
@@ -45,7 +45,6 @@
     "RFC9915-15-2",
     "RFC9915-16.10-3",
     "RFC9915-18.2.1-7",
-    "RFC9915-18.2.10.1-1",
     "RFC9915-18.2.10.5-1",
     "RFC9915-18.2.11-2",
     "RFC9915-18.2.12-3",

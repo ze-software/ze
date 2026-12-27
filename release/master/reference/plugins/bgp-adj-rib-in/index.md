@@ -13,7 +13,7 @@ Adj-RIB-In storage (raw hex replay)
 
 ## Configuration
 
-`bgp/pre-policy-rib`
+`bgp/pre-policy-rib`, `network/instance/*/bgp/pre-policy-rib`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ Adj-RIB-In storage (raw hex replay)
 ## Used by
 
 - Required dependency for: [`bgp-rpki`](../bgp-rpki/index.md), [`bgp-rr`](../bgp-rr/index.md)
-- Optional dependency for: [`bgp-rs`](../bgp-rs/index.md)
+- Optional dependency for: [`bgp-rs`](../bgp-rs/index.md), [`network-instance`](../network-instance/index.md)
 
 ## Startup ordering
 

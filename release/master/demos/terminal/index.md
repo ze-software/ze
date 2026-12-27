@@ -254,9 +254,9 @@ $ ze-demo card showcase recap
 
 Type part of a command to narrow the menu. We’ll find traceroute, go back and look for the command that checks whether Ze is ready to run.
 
-[Download the asciicast recording](../../../../assets/demos/launcher.cast?v=ce8175dd5b) · [Plain-text transcript](../../../../assets/demos/launcher.txt?v=0399dbc59f)
+[Download the asciicast recording](../../../../assets/demos/launcher.cast?v=532959ba8f) · [Plain-text transcript](../../../../assets/demos/launcher.txt?v=0399dbc59f)
 
-Recorded with Ze dev-26.51.50 on macOS and Linux using Ze recorder. Duration: 1 minute 52 seconds.
+Recorded with Ze dev-26.52.70 on macOS and Linux using Ze recorder. Duration: 1 minute 52 seconds.
 
 ```console
 $ ze
@@ -823,59 +823,53 @@ $ ze-demo card topic-bfd recap
 
 ## OSPF adjacency and learned route
 
-### Demo: Track down a missing route
+### Demo: Lose a silent neighbour in under a second
 
-Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.
+Open Shortest Path First (OSPF) lets routers share information about their links. We’ll make one router go silent and see Bidirectional Forwarding Detection (BFD) remove its route in under a second, not 40.
 
-[Download the asciicast recording](../../../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3) · [Plain-text transcript](../../../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f)
+[Download the asciicast recording](../../../../assets/demos/ospf-adjacency.cast?v=b26cb8817e) · [Plain-text transcript](../../../../assets/demos/ospf-adjacency.txt?v=dd65297893)
 
-Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 18 seconds.
+Recorded with Ze dev-26.52.70 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 33 seconds.
 
 ```console
-OSPF live adjacency and Hello-mismatch walkthrough
+OSPF live adjacency, with BFD detecting a silent neighbour
 
 Lab: Ze on frr0, FRR neighbor 172.29.0.2 and loopback 10.255.1.2/32.
 $ ze-demo card topic-ospf overview
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze cli -c 'show ospf neighbor | no-more'
 
-Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
+Load: area 0, the broadcast interface and its BFD session in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
+ze# load file absolute merge topics/ospf/3-bfd.conf
+ze# show | compare
 ze# commit now
 
-Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
+Proof: the neighbor is Full with BFD up, and its Router-LSA and loopback route are present.
 $ ze-demo card topic-ospf proof
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
-$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 $ ze cli -c 'show ospf database | limit type router | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 
-Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
+Failure: FRR goes silent while the link stays up; BFD declares the neighbor down and the route leaves.
 $ ze-demo card topic-ospf failure
-$ sshpass -e ssh ze-demo
-ze> configure
-ze# load file absolute merge topics/ospf/3-mismatch.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr silence
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total | no-more'
 $ ze cli -c 'show ospf interface | recursive | no-more'
-$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 
-Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.
+Fix: FRR answers again; require the same observations and print the unchanged shown PID.
 $ ze-demo card topic-ospf fix
-$ sshpass -e ssh ze-demo
-ze> configure
-ze# load file absolute merge topics/ospf/4-recovery.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr answer
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
-$ ze cli -c 'show ospf database | limit type router | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-ospf recap

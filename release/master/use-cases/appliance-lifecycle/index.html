@@ -83,6 +83,9 @@
 <pre><code class="language-ze">system {
     host router1;
     domain dc1.example.com;
+    name-server 192.0.2.53 {
+        source-address auto;
+    }
     commit-revisions 20;
 
     archive local-backup {
@@ -222,7 +225,7 @@ request data restore path /perm/ze/pre-upgrade.zefs full
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

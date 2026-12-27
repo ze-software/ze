@@ -13,7 +13,7 @@ Labs run against real third-party daemons (xl2tpd, accel-ppp, strongSwan), or bo
 `Daemon` `Docker`
 
 - BGP sessions with **FRR, BIRD, GoBGP, and Teraplane**
-- 190 scenarios across core protocol and **extensions**
+- 193 scenarios across core protocol and **extensions**
 
 ### [netlab Topology Lab](https://ze-software.net/release/master/labs/netlab/)
 

@@ -646,7 +646,7 @@ token first.</p>
 <tr>
 <td><code>isis</code>, <code>ospf</code></td>
 <td>the IGP plugins</td>
-<td>that protocol's SPF-selected routes</td>
+<td>that protocol's SPF-selected routes. An IS-IS or OSPF route of a <a href="#rules-in-a-network-instance">network instance</a> is offered to the rules of that instance only</td>
 </tr>
 <tr>
 <td><code>as112</code>, <code>l2tp</code></td>
@@ -675,8 +675,13 @@ reply.</p>
 <code>connected { }</code> block. The BGP RIB declares it as an unconditional optional
 dependency, so that a received next hop on a directly connected subnet resolves
 and the route can be selected (<code>docs/architecture/route-selection.md</code>, "Phase 2:
-Best-Path Selection"). Loading it redistributes nothing: connected prefixes
-reach BGP peers only through an <code>import connected</code> rule.</p>
+Best-Path Selection"). In addition, <code>connected</code> attaches list-key <code>ConfigNeeds</code>
+to <code>redistribute-orchestrator</code> for <code>redistribute/destination/*/import</code> and
+<code>network/instance/*/redistribute/destination/*/import</code> with value <code>connected</code>,
+so any top-level or per-instance <code>import connected</code> rule automatically loads
+<code>connected</code> even when no <code>connected { }</code> block or <code>bgp</code> block is present.
+Loading <code>connected</code> alone redistributes nothing: connected prefixes
+reach peers only through an <code>import connected</code> rule.</p>
 <p>When the internal connected plugin stops, it removes its paths from the
 Loc-RIB and preserves paths that other protocols hold for the same prefixes.</p>
 <p>A live removal first drains accepted address changes and redistribution replays,
@@ -726,15 +731,19 @@ dispatch fan-out and the replay all ask one predicate.</p>
 own. A rule belongs to the instance its block is in: it moves only routes of that
 instance, to a protocol that runs in that instance. A rule at the top level belongs
 to the default instance, and never moves a route of a named one.</p>
-<p><strong>No rule in an instance can be committed yet.</strong> A destination must have its block in
-the same instance, and no routing protocol can be configured in an instance in this
-version. Ze refuses each rule there and prints the command that deletes it:</p>
+<p>A destination must have its block in the same instance — for example, <code>network { instance red { ospf { ... } redistribute { destination ospf { import static; } } } }</code>
+redistributes <code>red</code>'s static routes into <code>red</code>'s OSPF external LSAs (judged by <code>red</code>'s own
+<code>ospf filter export</code> chain), <code>destination isis { import static; }</code> does the same for
+IS-IS LSPs, and <code>destination bgp { import connected; }</code> originates <code>red</code>'s connected
+routes into <code>red</code>'s BGP peers (with <code>update-route</code> stamped for <code>red</code> and peer-up replay
+targeted strictly at <code>red</code>'s table). When a destination has no block in that instance, Ze
+refuses the rule and prints the command that deletes it:</p>
 <pre><code class="language-text">network instance red redistribute destination bgp: bgp does not run in network instance red
 </code></pre>
-<p>A <code>bgp</code> block at the top level does not help, because that BGP runs in the default
-instance.</p>
-<p>A source must have routes in an instance. Only <code>connected</code> and <code>static</code> do. Ze
-refuses every other source there, such as <code>kernel</code> or <code>as112</code>.</p>
+<p>A <code>bgp</code>, <code>isis</code>, or <code>ospf</code> block at the top level does not help, because that protocol runs
+in the default instance.</p>
+<p>A source must have routes in an instance. Today <code>connected</code>, <code>static</code>, <code>isis</code>, and <code>ospf</code>
+do. Ze refuses every other source there, such as <code>kernel</code> or <code>as112</code>.</p>
 <!-- test: internal/component/config/loader_redistribute_instance_test.go TestRedistributeSourceWithoutInstanceRouteRefused -->
 <!-- test: internal/component/plugin/all/redistribute_parity_test.go TestInstanceRouteSourcesAreThoseThatStateThem -->
 <h3 id="what-the-rules-wire-for-you">What the Rules Wire For You</h3>
@@ -871,8 +880,8 @@ report and no separate redistribution check exists.</p>
 <td>routes an import rule covers whose <code>filters</code> chain rejected them, by destination and source protocol. A route no import rule names is not counted</td>
 </tr>
 <tr>
-<td><code>ze_bgp_redistribute_replay_total{source}</code></td>
-<td>routes replayed, to a new peer, to a consumer that registered late, or to every consumer after a reload changed the import rules</td>
+<td><code>ze_bgp_redistribute_replay_total{source,network_instance}</code></td>
+<td>routes replayed, to a new peer, to a consumer that registered late, or to every consumer after a reload changed the import rules, labeled by source protocol and network instance</td>
 </tr>
 </tbody>
 </table>
@@ -956,7 +965,7 @@ reload of the rules withdraws it there again under the same admission.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

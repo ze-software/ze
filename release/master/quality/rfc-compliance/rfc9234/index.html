@@ -128,17 +128,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>14</strong><b>of 19 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>13</strong><b>of 19 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 19 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 19 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
-<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 19 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>55</strong><b>55 of 87 tests linked to requirements, 29 with no fault record, 0 with a recorded reason for having no fault test and 3 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>64</strong><b>64 of 89 tests linked to requirements, 25 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>1</strong><b>of 19 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>2</strong><b>of 19 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>17</strong><b>of 19 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 11 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>17</strong><b>of 19 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -178,7 +178,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
 </tr>
 <tr><td>Partial test coverage</td>
-<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
 <td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
 </tr>
 <tr><td>Declared gap or no test</td>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>92</td>
+<td>94</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>87</td>
+<td>89</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>17</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>58</td>
+<td>64</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc9234.md</code></td>
@@ -276,13 +276,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: BGP Open Policy / Roles + Only-To-Customer OTC attribute (RFC 9234): role plugin. 14 MET (Role capability advertise, Table-2 pair correspondence + code-2/subcode-11 Role Mismatch, OTC ingress leak rules for Customer/RS-Client/Peer, ingress/egress stamping, Internet-facing boundary private-OTC rejection, no-propagate-upstream, preserve-unchanged, unicast-only, Gao-Rexford prohibition, malformed-OTC treat-as-withdraw) + 2 single-polarity positive (one Role capability per peer, OTC procedures non-overridable) + 2 gaps (no AS Confederation for 5-7 and 5-8) + 1 not-applicable (6-1 binds an operator&#39;s Complex peering configuration)</p>
+<p>Included in automatic checks: BGP Open Policy / Roles + Only-To-Customer OTC attribute (RFC 9234): role plugin. 13 MET (Role capability advertise, Table-2 pair correspondence + code-2/subcode-11 Role Mismatch, OTC ingress leak rules for Customer/RS-Client/Peer, ingress/egress stamping, Internet-facing boundary private-OTC rejection, no-propagate-upstream, preserve-unchanged, Gao-Rexford prohibition, malformed-OTC treat-as-withdraw) + 1 partial (unicast-only, 5-10: VPN routes beside native IPv4 routes in one UPDATE) + 2 single-polarity positive (one Role capability per peer, OTC procedures non-overridable) + 2 gaps (no AS Confederation for 5-7 and 5-8) + 1 not-applicable (6-1 binds an operator&#39;s Complex peering configuration)</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> BGP Role and OTC</p>
-<p><strong>Test verification:</strong> 16 of 19 MUST proven</p>
-<p><strong>Evidence:</strong> interop 1, functional 8, unit 7</p>
-<p><strong>Unmet:</strong> RFC9234-5-7, RFC9234-5-8</p>
+<p><strong>Test verification:</strong> 15 of 19 MUST proven</p>
+<p><strong>Evidence:</strong> interop 2, functional 7, unit 6</p>
+<p><strong>Unmet:</strong> RFC9234-5-10, RFC9234-5-7, RFC9234-5-8</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -291,11 +291,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>14</strong></td>
+<td><strong>13</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>5</strong></td>
+<td><strong>6</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -307,7 +307,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
-<td><strong>0</strong></td>
+<td><strong>1</strong></td>
 <td>also counted in one of the groups above</td>
 </tr>
 <tr><td>Evidence that runs nightly only</td>
@@ -322,14 +322,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (14):</strong> <a href="#rfc9234-4.1-1"><code>RFC9234-4.1-1</code></a>, <a href="#rfc9234-4.2-1"><code>RFC9234-4.2-1</code></a>, <a href="#rfc9234-4.2-2"><code>RFC9234-4.2-2</code></a>, <a href="#rfc9234-4.2-3"><code>RFC9234-4.2-3</code></a>, <a href="#rfc9234-5-1"><code>RFC9234-5-1</code></a>, <a href="#rfc9234-5-2"><code>RFC9234-5-2</code></a>, <a href="#rfc9234-5-3"><code>RFC9234-5-3</code></a>, <a href="#rfc9234-5-4"><code>RFC9234-5-4</code></a>, <a href="#rfc9234-5-5"><code>RFC9234-5-5</code></a>, <a href="#rfc9234-5-6"><code>RFC9234-5-6</code></a>, <a href="#rfc9234-5-9"><code>RFC9234-5-9</code></a>, <a href="#rfc9234-5-10"><code>RFC9234-5-10</code></a>, <a href="#rfc9234-3.1-1"><code>RFC9234-3.1-1</code></a>, <a href="#rfc9234-5-12"><code>RFC9234-5-12</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (5):</strong> <a href="#rfc9234-4.1-2"><code>RFC9234-4.1-2</code></a>, <a href="#rfc9234-5-7"><code>RFC9234-5-7</code></a>, <a href="#rfc9234-5-8"><code>RFC9234-5-8</code></a>, <a href="#rfc9234-5-11"><code>RFC9234-5-11</code></a>, <a href="#rfc9234-6-1"><code>RFC9234-6-1</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (13):</strong> <a href="#rfc9234-4.1-1"><code>RFC9234-4.1-1</code></a>, <a href="#rfc9234-4.2-1"><code>RFC9234-4.2-1</code></a>, <a href="#rfc9234-4.2-2"><code>RFC9234-4.2-2</code></a>, <a href="#rfc9234-4.2-3"><code>RFC9234-4.2-3</code></a>, <a href="#rfc9234-5-1"><code>RFC9234-5-1</code></a>, <a href="#rfc9234-5-2"><code>RFC9234-5-2</code></a>, <a href="#rfc9234-5-3"><code>RFC9234-5-3</code></a>, <a href="#rfc9234-5-4"><code>RFC9234-5-4</code></a>, <a href="#rfc9234-5-5"><code>RFC9234-5-5</code></a>, <a href="#rfc9234-5-6"><code>RFC9234-5-6</code></a>, <a href="#rfc9234-5-9"><code>RFC9234-5-9</code></a>, <a href="#rfc9234-3.1-1"><code>RFC9234-3.1-1</code></a>, <a href="#rfc9234-5-12"><code>RFC9234-5-12</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (6):</strong> <a href="#rfc9234-4.1-2"><code>RFC9234-4.1-2</code></a>, <a href="#rfc9234-5-7"><code>RFC9234-5-7</code></a>, <a href="#rfc9234-5-8"><code>RFC9234-5-8</code></a>, <a href="#rfc9234-5-10"><code>RFC9234-5-10</code></a>, <a href="#rfc9234-5-11"><code>RFC9234-5-11</code></a>, <a href="#rfc9234-6-1"><code>RFC9234-6-1</code></a></p>
+<p class="rfc-id-list"><strong>Partial test coverage (subset of annotated; zero whole-requirement credit) (1):</strong> <a href="#rfc9234-5-10"><code>RFC9234-5-10</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc9234:must">Ze verified 16, Not built 2</div>
+<div data-ze-rfc-bar="rfc9234:must">Ze verified 15, Not built 3</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc9234:overview">Ze MUST verified 16, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 2</div>
+<div data-ze-rfc-bar="rfc9234:overview">Ze MUST verified 15, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 3</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,7 +351,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc9234:must.kept">18</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc9234:must.ze-proven">16</span></td>
+<td><span data-ze-rfc="rfc9234:must.ze-proven">15</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc9234:must.os-verified">0</span></td>
@@ -368,7 +369,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc9234:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc9234:must.not-built">2</span></td>
+<td><span data-ze-rfc="rfc9234:must.not-built">3</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc9234:must.not-owed">1</span></td>
@@ -590,6 +591,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L53" title="internal/component/bgp/plugins/role/rfc9234_private_otc_test.go" target="_blank" rel="noopener"><code>TestPrivateOTCBoundaryPreservesOtherSessions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L113" title="internal/component/bgp/plugins/role/rfc9234_private_otc_test.go" target="_blank" rel="noopener"><code>TestPublicOTCBoundaryStillStampsUnmarkedRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L20" title="internal/component/bgp/plugins/role/rfc9234_private_otc_test.go" target="_blank" rel="noopener"><code>TestRFC9234PrivateOTCDoesNotLeavePublicEgress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_otc_private_boundary.go#L48" title="internal/le/interoplab/bgp/check_otc_private_boundary.go" target="_blank" rel="noopener"><code>checkOTCPrivateBoundary</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9234-5-10">RFC9234-5-10</code></td><td colspan="3"><span class="rfc-subject">The described ingress and egress procedures are applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases and MUST NOT be applied to other address families by default. (S5)</span></td></tr>
@@ -598,13 +600,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5 - BGP Only to Customer (OTC) Attribute</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9234-5-10">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2051" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestIsPayloadUnicastMPUnreachFamily</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2094" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressNonUnicastWithdrawalNotProcessed</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L1383" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressUnicastOnly</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2134" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCNonUnicastWithdrawalSkipsOTCProcedures</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go#L274" title="internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go" target="_blank" rel="noopener"><code>TestOTCEgressVPNWithdrawalReachesProvider</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2131" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCNonUnicastWithdrawalSkipsOTCProcedures</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go#L151" title="internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go" target="_blank" rel="noopener"><code>TestRFC9234MixedUpdateLeakSparesVPN</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L931" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressStampMod</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/role-otc-mixed-update-leak.ci#L13" title="test/plugin/role-otc-mixed-update-leak.ci" target="_blank" rel="noopener"><code>role-otc-mixed-update-leak.ci</code></a></span></div>
-</div></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases&#34;; gap &#34;MUST NOT be applied to other address families by default&#34;; the split is by case, not by clause: an UPDATE with no IPv4 or IPv6 unicast route skips the procedures, and a leaked IPv4 route beside a VPN MP_REACH_NLRI is removed alone. In an UPDATE that carries native IPv4 routes beside a VPN MP_REACH_NLRI, the VPN routes get the result of the IPv4 routes in the cases docs/guide/bgp-role.md lists under Scope. When the UPDATE leaks an IPv4 route and also withdraws IPv4 routes, internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily answers false and all its routes are withdrawn. When Ze adds OTC, on receipt or on send, the VPN routes carry it too, because one UPDATE has one set of attributes (evaluateOTCIngress and evaluateOTCEgress in internal/component/bgp/plugins/role/otc_filter.go). When Ze suppresses the UPDATE on send for the OTC value it carries, refusalSparesOtherFamily in otc.go answers false and the VPN routes are withheld too. The malformed OTC case of the guide is not part of the gap: Section 5 asks for treat-as-withdraw of the UPDATE message</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Audited 2026-12-25, by reading. Tested: &#34;applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases&#34;. Without the isPayloadUnicast gate, TestOTCEgressVPNWithdrawalReachesProvider goes red (withdrawal refused), as do TestOTCEgressUnicastOnly (multicast stamped) and TestOTCNonUnicastWithdrawalSkipsOTCProcedures. The mixed-UPDATE test and .ci go red when a leak also removes the VPN routes. The negative TestOTCEgressStampMod goes red when unicast is exempt. Gap: &#34;MUST NOT be applied to other address families by default&#34;. In a mixed UPDATE, VPN routes are withdrawn with a leak beside an IPv4 withdrawal, carry the added OTC, and are withheld when the OTC value refuses the UPDATE. Producer: internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9234-5-11">RFC9234-5-11</code></td><td colspan="3"><span class="rfc-subject">The operator MUST NOT have the ability to modify the procedures defined in this section. (S5)</span></td></tr>
 <tr><td></td>
@@ -612,11 +614,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5 - BGP Only to Customer (OTC) Attribute</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9234-5-11">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L1757" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressWireBytesCheck</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go#L17" title="internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go" target="_blank" rel="noopener"><code>TestOTCExportInsertionReachesRolelessDestination</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go#L92" title="internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC9234OTCProceduresSurviveOperatorSettings</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/parse/role-member-inactive-refused.ci#L9" title="test/parse/role-member-inactive-refused.ci" target="_blank" rel="noopener"><code>role-member-inactive-refused.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/parse/role-member-named-refused.ci#L9" title="test/parse/role-member-named-refused.ci" target="_blank" rel="noopener"><code>role-member-named-refused.ci</code></a></span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> checkOTCIngress (internal/component/bgp/plugins/role/otc.go:164) and OTCEgressFilter (otc.go:384) take no operator override, peerRoleConfig (config.go:17) exposes no disable flag, and the wire-bytes OTC suppression at otc.go:384 runs before and independent of the export policy, so the procedures cannot be switched off by configuration and a modifiable negative is not constructible</p></td>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> checkOTCIngress and OTCEgressFilter (internal/component/bgp/plugins/role/otc.go) take no operator override, peerRoleConfig (internal/component/bgp/plugins/role/config.go) exposes no disable flag, OTCEgressFilter calls checkOTCEgress before it reads the role export set, and otcInsertions (internal/component/bgp/plugins/role/otc_filter.go) declares both filter members required, so a filter list that names one is refused. The procedures cannot be switched off by configuration and a modifiable negative is not constructible</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9234-6-1">RFC9234-6-1</code></td><td colspan="3"><span class="rfc-subject">Roles MUST NOT be configured on an eBGP session with a Complex peering relationship. (S6)</span></td></tr>
 <tr><td></td>
@@ -717,6 +720,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>{gap}, no test</td>
 <td>ze implements no AS Confederation and no owner decision declines it: with no member-AS or confederation-identifier configuration, internal/component/bgp/plugins/role/otc.go has no confederation egress boundary at which to strip a Member-AS OTC value</td>
 </tr>
+<tr><td><a href="#rfc9234-5-10"><code>RFC9234-5-10</code></a> The described ingress and egress procedures are applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases and MUST NOT be applied to other address families by default. (S5)</td>
+<td>{partial}, Partial test coverage</td>
+<td>tested &#34;applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases&#34;; gap &#34;MUST NOT be applied to other address families by default&#34;; the split is by case, not by clause: an UPDATE with no IPv4 or IPv6 unicast route skips the procedures, and a leaked IPv4 route beside a VPN MP_REACH_NLRI is removed alone. In an UPDATE that carries native IPv4 routes beside a VPN MP_REACH_NLRI, the VPN routes get the result of the IPv4 routes in the cases docs/guide/bgp-role.md lists under Scope. When the UPDATE leaks an IPv4 route and also withdraws IPv4 routes, internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily answers false and all its routes are withdrawn. When Ze adds OTC, on receipt or on send, the VPN routes carry it too, because one UPDATE has one set of attributes (evaluateOTCIngress and evaluateOTCEgress in internal/component/bgp/plugins/role/otc_filter.go). When Ze suppresses the UPDATE on send for the OTC value it carries, refusalSparesOtherFamily in otc.go answers false and the VPN routes are withheld too. The malformed OTC case of the guide is not part of the gap: Section 5 asks for treat-as-withdraw of the UPDATE message</td>
+</tr>
 <tr><td><a href="#rfc9234-6-1"><code>RFC9234-6-1</code></a> Roles MUST NOT be configured on an eBGP session with a Complex peering relationship. (S6)</td>
 <td>no test</td>
 <td>no test carries this requirement id; annotated {not-applicable}: &#34;Roles MUST NOT be configured on an eBGP session with a Complex peering relationship.&#34;; binds an operator; this obligation binds the operator&#39;s peering-relationship configuration, which Ze cannot observe: internal/component/bgp/plugins/role/config.go::parseRoleContainer reads the configured role per peer, and docs/guide/bgp-role.md and the ze-role YANG description instruct operators to omit BGP Roles on Complex peering sessions</td>
@@ -729,7 +736,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc9234-4.1-1"><code>RFC9234-4.1-1</code></a></h3>
 <p>If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message. (S4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged independently against RFC 9234 Section 4.1: &#34;If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message.&#34; TestExtractRoleCapabilities_ParseBGPConfig asserts one code-9 hex declaration and its selector for every role value 00 through 04, and no declaration for absent, empty or invalid roles. dynamic-peer-gets-group-role-capability.ci drives a real dynamic group with local Role RS, compares the entire OPEN including lengths and exactly one 090101 TLV, then requires End-of-RIB, dynamic-peer creation and establishment. Missing, wrong-valued or duplicate Role emission changes that exact wire assertion. The current path is extractRoleCapabilities through GetCapabilitiesForSelectors and Peer.pluginCapabilitySnapshot to buildOpenFromSnapshot; the snapshot preserves both the selected declaration and the capabilities derived from it. The local-role configuration and wire assertions are unchanged by this work. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/dynamic-peer-gets-group-role-capability.ci moved. Rejudged independently against RFC 9234 Section 4.1: &#34;If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message.&#34; TestExtractRoleCapabilities_ParseBGPConfig asserts one code-9 hex declaration and its selector for every role value 00 through 04, and no declaration for absent, empty or invalid roles. dynamic-peer-gets-group-role-capability.ci drives a real dynamic group with local Role RS, compares the entire OPEN including lengths and exactly one 090101 TLV, then requires End-of-RIB, dynamic-peer creation and establishment. Missing, wrong-valued or duplicate Role emission changes that exact wire assertion. The current path is extractRoleCapabilities through GetCapabilitiesForSelectors and Peer.pluginCapabilitySnapshot to buildOpenFromSnapshot; the snapshot preserves both the selected declaration and the capabilities derived from it. The local-role configuration and wire assertions are unchanged by this work. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -754,7 +761,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-4.1-2"><code>RFC9234-4.1-2</code></a></h3>
 <p>An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability. (S4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged independently against RFC 9234 Section 4.1: &#34;An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability.&#34; The single-polarity annotation remains supported by parseRoleContainer reading one scalar import role, extractRoleCapabilities emitting one declaration per selected peer, and GetCapabilitiesForSelectors selecting one injected capability per code across peer, address, group and global selectors. TestExtractRoleCapabilities_ParseBGPConfig requires exactly one capability and one selector for each configured role. dynamic-peer-gets-group-role-capability.ci compares the complete OPEN and all enclosing lengths with one 090101 TLV, so duplicate wire emission cannot pass as a substring match. Peer.pluginCapabilitySnapshot derives the encoded capabilities from that one selector snapshot, and buildOpenFromSnapshot packs them. The test inputs, tags and wire assertions are unchanged. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/dynamic-peer-gets-group-role-capability.ci moved. Rejudged independently against RFC 9234 Section 4.1: &#34;An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability.&#34; The single-polarity annotation remains supported by parseRoleContainer reading one scalar import role, extractRoleCapabilities emitting one declaration per selected peer, and GetCapabilitiesForSelectors selecting one injected capability per code across peer, address, group and global selectors. TestExtractRoleCapabilities_ParseBGPConfig requires exactly one capability and one selector for each configured role. dynamic-peer-gets-group-role-capability.ci compares the complete OPEN and all enclosing lengths with one 090101 TLV, so duplicate wire emission cannot pass as a substring match. Peer.pluginCapabilitySnapshot derives the encoded capabilities from that one selector snapshot, and buildOpenFromSnapshot packs them. The test inputs, tags and wire assertions are unchanged. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -799,7 +806,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-4.2-2"><code>RFC9234-4.2-2</code></a></h3>
 <p>If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11). (S4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 9234 Section 4.2 (&#39;If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11).&#39;) after commit 571440bec9 removed the always-empty group string parameter from test helper broadcastValidateOpen (which still passes &#34;&#34; verbatim to broadcastStampedValidateOpen) and updated its calls in TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy, TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy, and TestOpenRefusedWhileValidatorDown (pure unparam lint fix). Read standards/rfc/full/rfc9234.txt Section 4.2, standards/rfc/short/rfc9234.md, validate.go, validate_helpers_test.go, and rfc9234_validate_test.go. Zero assertions or behaviors changed: wire tests (role-mismatch-notification.ci, peer-open-role-complement.ci), unit role-pair tests (TestValidateOpenRolePair_InvalidPairs, TestValidateOpenRolePair_ValidPairs, TestValidateOpenRolePairRunsForADynamicGroupMember), and fail-closed server validator tests all continue to enforce RFC 9234 Section 4.2 in both polarities.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 9234 Section 4.2 (&#39;If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11).&#39;), standards/rfc/short/rfc9234.md, all nine tagged units across plugins/role/rfc9234_dynamic_group_test.go, plugins/role/rfc9234_validate_test.go, server/rfc9234_validate_test.go, test/plugin/role-mismatch-notification.ci, and test/plugin/peer-open-role-complement.ci, and producing code (validateOpenRolePair, validRolePairs, askOpenValidators, unansweredOpenValidation). TestOpenRefusedWhileValidatorDown switched its ProcessManager StopOf lookup from keytest.Default(validatorName) to single-name validatorName while leaving all OPEN inputs, down-validator fail-closed assertions (OpenValidationUnavailableError with NotifyOpenMessage 2 / NotifyOpenRoleMismatch 11), and plain-peer acceptance checks unchanged. Role unit tests prove invalid pairs reject with 2/11 (including dynamic-group members) and all Table 2 valid pairs accept; server tests prove fail-closed 2/11 rejection when a per-peer validator has no connection, fails its RPC, or exited while accepting peers with no per-peer policy; and the two .ci tests prove exact wire NOTIFICATION bytes (03020B) with no End-of-RIB on mismatch and End-of-RIB establishment without 03020B on corresponding roles.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -884,7 +891,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-5-1"><code>RFC9234-5-1</code></a></h3>
 <p>If a route with the OTC Attribute is received from a Customer or an RS-Client, then it is a route leak and MUST be considered ineligible (see Section 3). (S5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromCustomer, test/plugin/role-otc-mixed-update-leak.ci moved. Re-judged 2026-11-02 by an independent auditor who authored none of db53ccc34d. RFC 9234 Section 5 (row text): &#34;If a route with the OTC Attribute is received from a Customer or an RS-Client, then it is a route leak and MUST be considered ineligible (see Section 3).&#34; db53ccc34d deleted OTCIngressFilter, which had no non-test caller since the ingress hook removal, and moved its test call sites onto the live bgp-role:otc-ingress filter answer through evaluateRoleFilter (otcIngressAnswer, answerOTC, answerMeta). Every input payload and source role is unchanged; an old reject maps to the FilterWithdraw verdict, an old accept-unmodified to a non-withdraw verdict with no otc set, and an old stamp to FilterModify with the otc set at the expected ASN. The tests now judge the decision the shipped filter returns rather than a dead wrapper, so for the decision this row binds they are stronger than before. The engine&#39;s application of a withdraw or modify verdict is the shared filter-chain mechanism, proven by reactor TestWithdrawVerdictReactorRails and TestBuildWithdrawalPayload_IPv4, which carry no tag for this row. Verdict unchanged: enforced. Earlier judgement follows. non-compliant: OTC route from Customer or RS-Client accepted. TestCheckOTCIngress reject_customer_with_otc and reject_rs_client_with_otc assert otcRejectLeak; TestOTCIngressGateRunsForADynamicGroupMember asserts accept=false for an RS-Client member; negative accept_provider_has_otc/accept_rs_has_otc assert otcAccept</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 5, ingress rule 1, by reading. Forbidden: a route with OTC from a Customer or RS-Client kept eligible. TestCheckOTCIngress goes red when either role is dropped. TestRFC9234MixedUpdateLeakFromCustomer goes red when isPayloadUnicast ignores native NLRI beside a VPNv4 MP attribute, placed before or after OTC. role-otc-mixed-update-leak.ci then sees a second announcement of 10.1.0.0/24 in place of its withdrawal, and 10.2.0.0/24. The negative goes red when a route with OTC from a Provider is refused. Not proved by a tag: that an IPv4 route already held is withdrawn when the leak comes beside a VPNv4 MP_REACH_NLRI, because 10.2.0.0/24 was never held.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -912,14 +919,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/role-otc-mixed-update-leak.ci#L8" title="test/plugin/role-otc-mixed-update-leak.ci" target="_blank" rel="noopener"><code>role-otc-mixed-update-leak.ci</code></a></td>
 <td>functional/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9234-5-2"><code>RFC9234-5-2</code></a></h3>
 <p>If a route with the OTC Attribute is received from a Peer (i.e., remote AS with a Peer Role) and the Attribute has a value that is not equal to the remote (i.e., Peer&#39;s) AS number, then it is a route leak and MUST be considered ineligible. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromPeer, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2 moved. Rejudged 2026-12-24 against RFC 9234 Section 5, ingress rule 2. The test change is only the cleanup of testRun. Forbidden: a route from a Peer whose OTC is not the Peer&#39;s AS kept eligible. Red, by reading: TestOTCIngressFilter reject_peer_otc_mismatch (OTC 65099, Peer AS 65003, answer must be FilterWithdraw) when checkOTCIngress loses the comparison; no other rule withdraws that input. accept_peer_otc_matches (OTC 65003) is red when a matching OTC is judged a leak, or when the route is stamped. That negative asserts not-withdraw and not a precise accept, so a FilterReject answer would pass it; evaluateOTCIngress returns no reject today. Not proved here: the engine&#39;s application of the withdraw answer, which reactor TestWithdrawVerdictReactorRails covers with no tag for this row.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 5, ingress rule 2, by reading. Forbidden: a route from a Peer whose OTC is not the Peer&#39;s AS kept eligible. TestOTCIngressFilter reject_peer_otc_mismatch goes red when the comparison is removed. TestRFC9234MixedUpdateLeakFromPeer goes red when native NLRI beside a VPNv4 MP attribute escapes the check. The negative accept_peer_otc_matches now requires FilterModify exactly, and no OTC set; it goes red when an equal value is refused. The mixed form is proved at the filter answer, not on the wire.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -937,14 +944,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L417" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCIngressFilter</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9234-5-3"><code>RFC9234-5-3</code></a></h3>
 <p>If a route is received from a Provider, a Peer, or an RS and the OTC Attribute is not present, then it MUST be added with a value equal to the AS number of the remote AS. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateStampFromProvider, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter moved. Rejudged 2026-12-24 against RFC 9234 Section 5, ingress rule 3. The test changes are only the cleanup of testRun. Forbidden: a route with no OTC from a Provider, a Peer or an RS left with none, or given another AS. Red, by reading: TestOTCIngressFilter stamp_from_provider, which wants FilterModify with otc 65002, the remote AS, in the answer of the filter; TestCheckOTCIngress stamp_from_provider, stamp_from_peer and stamp_from_rs when checkOTCIngress drops one of the three roles or returns another AS. Negatives: no stamp for a Customer or an RS-Client, nor for a withdrawal in either encoding (payloadAdvertisesNLRI). Peer and RS are proved at checkOTCIngress alone, not through the filter, and the positive tag claims the Provider only. Not proved: the stamp of a route in MP_REACH_NLRI, so IPv6, and the write of the otc set into the route, which policychain TestOwnerAttributeNumberSets covers with no tag for this row.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 5, ingress rule 3, by reading. Required: a route without OTC from a Provider, Peer or RS gets OTC with the AS of the sender. TestCheckOTCIngress goes red when one of the three roles is dropped; stamp_from_provider goes red when the value is not the sender&#39;s AS. TestRFC9234MixedUpdateStampFromProvider goes red when native NLRI beside a VPNv4 MP attribute is not stamped. The negatives go red when a Customer&#39;s route, or an UPDATE that only withdraws, is stamped. Peer and RS are proved only at checkOTCIngress, and no tagged test stamps an IPv6 route.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -972,14 +979,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L395" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCIngressFilter</code></a></td>
 <td>unit/verify</td>
-<td>revert, unit-changed (the tagged unit&#39;s behavior changed since the red was observed)</td>
+<td>revert, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9234-5-4"><code>RFC9234-5-4</code></a></h3>
 <p>If a route is to be advertised to a Customer, a Peer, or an RS- Client (when the sender is an RS), and the OTC Attribute is not present, then when advertising the route, an OTC Attribute MUST be added with a value equal to the AS number of the local AS. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCNotStampedOutsideTheDownstreamScope, internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCStampedToEveryDownstreamDestination, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNoStampOnMPUnreachOnly, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNoStampOnPureWithdrawal, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNoStampProvider, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampsMixedWithdrawAndAnnounce, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampsToCustomerWhenSourceHasNoRoleConfig moved. Rejudged 2026-12-24 against RFC 9234 Section 5, egress rule 1. The Go test changes are only the cleanup of testRun; the .ci files and the interop checker are unchanged. Forbidden: a route with no OTC sent to a Customer, a Peer or an RS-Client without one, or with a value other than the local AS. Red, by reading: TestRFC9234OTCStampedToEveryDownstreamDestination when OTCEgressFilter drops one of the three roles or uses another AS; TestOTCEgressStampMod, TestOTCEgressStampsMixedWithdrawAndAnnounce, and the test of a source with no role config, which counts one operation and does not read its value. On the wire, exact bytes with OTC 65000 to a Customer and an RS-Client, in the daemon and forked, and FRR reads OTC 65001 in the interop scenario. Negatives: no stamp to a Provider or an RS, with NLRI and LocalAS set so that only the role decides, none over an OTC present, none on a withdrawal or an End-of-RIB. Not proved: a route in MP_REACH_NLRI, so IPv6, and a Peer on the wire.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-24 against RFC 9234 Section 5, egress rule 1. The Go test changes are only the cleanup of testRun; the .ci files and the interop checker are unchanged. Forbidden: a route with no OTC sent to a Customer, a Peer or an RS-Client without one, or with a value other than the local AS. Red, by reading: TestRFC9234OTCStampedToEveryDownstreamDestination when OTCEgressFilter drops one of the three roles or uses another AS; TestOTCEgressStampMod, TestOTCEgressStampsMixedWithdrawAndAnnounce, and the test of a source with no role config, which counts one operation and does not read its value. On the wire, exact bytes with OTC 65000 to a Customer and an RS-Client, in the daemon and forked, and FRR reads OTC 65001 in the interop scenario. Negatives: no stamp to a Provider or an RS, with NLRI and LocalAS set so that only the role decides, none over an OTC present, none on a withdrawal or an End-of-RIB. Not proved: a route in MP_REACH_NLRI, so IPv6, and a Peer on the wire.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1069,7 +1076,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-5-5"><code>RFC9234-5-5</code></a></h3>
 <p>If a route already contains the OTC Attribute, it MUST NOT be propagated to Providers, Peers, or RSes. (S5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateOTCNotSentToProvider, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2 moved. Rejudged 2026-12-24 against RFC 9234 Section 5, egress rule 2. The test change is only the cleanup of testRun. Forbidden: a route with OTC sent to a Provider, a Peer or an RS. Red, by reading: TestOTCEgressWireBytesCheck, three exact refusals, when checkOTCEgress drops one of the three roles. The source has no role config and no metadata and the destination has no LocalAS, so the source-role rule, the export set and the Private Use boundary cannot give the refusal. The negatives, OTC to a Customer and no OTC to a Provider, are accepted, and are red on a refusal that ignores the role or the OTC. Not proved here: the withdrawal of an earlier version the destination holds, which ForwardUpdate sends on a policy reject.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 5, egress rule 2, by reading. Forbidden: a route that carries OTC sent to a Provider, Peer or RS. TestOTCEgressWireBytesCheck gives the source no role, so only the OTC rule can refuse; it goes red when checkOTCEgress drops one of the three destinations. Its negatives go red when the rule also refuses a Customer, or a route without OTC. TestRFC9234MixedUpdateOTCNotSentToProvider goes red when native NLRI beside a VPNv4 MP attribute escapes the check.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1094,7 +1101,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-5-6"><code>RFC9234-5-6</code></a></h3>
 <p>Once the OTC Attribute has been set, it MUST be preserved unchanged (this also applies to an AS Confederation). (S5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCAttrModHandlerExistingPreserved, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCAttrModHandlerNewAttr, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressExistingOTCNotRewrittenToLocalASN moved. Rejudged 2026-12-24 against RFC 9234 Section 5. The change of TestOTCEgressExistingOTCNotRewrittenToLocalASN is only the cleanup of testRun. Forbidden: a set OTC changed or removed by Ze. Red, by reading: that test (OTC 64496, NLRI, to a Customer, local AS 64497, no operation may be queued) when OTCEgressFilter loses the !hasOTC condition; TestOTCAttrModHandlerExistingPreserved (source 65001, set of 65000, 65001 emitted) when otcAttrModHandler does not keep the source. The negative TestOTCAttrModHandlerNewAttr shows that a set does create an OTC where none exists. The handler test compares the length and the value, not the flags octet. The producer change in otcAttrModHandler is the route of a report, not the KeepAll. Not proved by a tag of this row: a refused suppression (TestOTCSuppressRefusedAndPreserved) and the bytes on the wire. The confederation clause has no code to test, because Ze has no confederation (RFC9234-5-7, 5-8).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-24 against RFC 9234 Section 5. The change of TestOTCEgressExistingOTCNotRewrittenToLocalASN is only the cleanup of testRun. Forbidden: a set OTC changed or removed by Ze. Red, by reading: that test (OTC 64496, NLRI, to a Customer, local AS 64497, no operation may be queued) when OTCEgressFilter loses the !hasOTC condition; TestOTCAttrModHandlerExistingPreserved (source 65001, set of 65000, 65001 emitted) when otcAttrModHandler does not keep the source. The negative TestOTCAttrModHandlerNewAttr shows that a set does create an OTC where none exists. The handler test compares the length and the value, not the flags octet. The producer change in otcAttrModHandler is the route of a report, not the KeepAll. Not proved by a tag of this row: a refused suppression (TestOTCSuppressRefusedAndPreserved) and the bytes on the wire. The confederation clause has no code to test, because Ze has no confederation (RFC9234-5-7, 5-8).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1127,7 +1134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC9234-5-8, so there is no linked test.</p>
 <h3><a href="#rfc9234-5-9"><code>RFC9234-5-9</code></a></h3>
 <p>On egress from the Internet- facing AS, the OTC Attribute MUST NOT contain a value other than the Internet-facing ASN. (S5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampLocalASN moved. Rejudged 2026-12-24 against RFC 9234 Section 5. The change of TestOTCEgressStampLocalASN is only the cleanup of testRun. The sentence is about private AS numbers behind an Internet-facing AS, and stands beside the duty to keep a set OTC unchanged, so Ze refuses the route and does not rewrite it. Red, by reading: the negative TestRFC9234PrivateOTCDoesNotLeavePublicEgress, on both transports and at the four ends of the RFC 6996 ranges, when privateOTCLeavesPublicAS admits one or a rewrite is queued; TestPublicOTCBoundaryStillStampsUnmarkedRoutes when the stamp is not 64497; TestPrivateOTCBoundaryPreservesOtherSessions on a refusal of the local OTC, a public upstream OTC, a private or internal session, or a withdrawal; TestOTCEgressStampLocalASN when the stamp takes the source or destination AS. The last uses 64999, itself a Private Use number, so it proves the choice of LocalAS and not the public boundary. The check runs only where a role activates the egress member.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/le/interoplab/bgp/check_otc_private_boundary.go::checkOTCPrivateBoundary moved. Rejudged 2026-12-24 against RFC 9234 Section 5. The change of TestOTCEgressStampLocalASN is only the cleanup of testRun. The sentence is about private AS numbers behind an Internet-facing AS, and stands beside the duty to keep a set OTC unchanged, so Ze refuses the route and does not rewrite it. Red, by reading: the negative TestRFC9234PrivateOTCDoesNotLeavePublicEgress, on both transports and at the four ends of the RFC 6996 ranges, when privateOTCLeavesPublicAS admits one or a rewrite is queued; TestPublicOTCBoundaryStillStampsUnmarkedRoutes when the stamp is not 64497; TestPrivateOTCBoundaryPreservesOtherSessions on a refusal of the local OTC, a public upstream OTC, a private or internal session, or a withdrawal; TestOTCEgressStampLocalASN when the stamp takes the source or destination AS. The last uses 64999, itself a Private Use number, so it proves the choice of LocalAS and not the public boundary. The check runs only where a role activates the egress member.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1136,6 +1143,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L20" title="internal/component/bgp/plugins/role/rfc9234_private_otc_test.go" target="_blank" rel="noopener"><code>TestRFC9234PrivateOTCDoesNotLeavePublicEgress</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_otc_private_boundary.go#L48" title="internal/le/interoplab/bgp/check_otc_private_boundary.go" target="_blank" rel="noopener"><code>checkOTCPrivateBoundary</code></a></td>
+<td>interop/nightly</td>
+<td>not verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L1307" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressStampLocalASN</code></a></td>
@@ -1157,13 +1169,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-5-10"><code>RFC9234-5-10</code></a></h3>
 <p>The described ingress and egress procedures are applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases and MUST NOT be applied to other address families by default. (S5)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakSparesVPN, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly, test/plugin/role-otc-mixed-update-leak.ci moved. Rejudged 2026-12-24 against RFC 9234 Section 5. The test changes are only the cleanup of testRun; the weakness is older. TestOTCEgressUnicastOnly claims that no OTC is applied to a multicast route, but its destination has no LocalAS, so OTCEgressFilter queues no stamp even with the family gate removed, and the route is accepted either way. Its record breaks the return value, which proves the accept and not the claim. Survivor, by reading: isPayloadUnicast taking SAFI 2 in MP_REACH_NLRI as unicast leaves every tagged test green, and a multicast route to a Customer is then stamped. TestOTCEgressNonUnicastWithdrawalNotProcessed cannot fail on its no-stamp claim either: a withdrawal is never stamped. What is proved: TestOTCNonUnicastWithdrawalSkipsOTCProcedures, for VPNv4 on egress and EVPN on ingress, TestIsPayloadUnicastMPUnreachFamily, for withdrawals and VPNv4 in MP_REACH, and the negative TestOTCEgressStampMod, that IPv4 unicast is stamped. The code complies by reading, and the untagged TestIsPayloadUnicast and role-otc-unicast-scope.ci cover the survivor. To close: LocalAS 65000 on the destination of TestOTCEgressUnicastOnly, with a record that breaks the gate.</p>
+<p>Records cover only part of this requirement: tested &#34;applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases&#34;; gap &#34;MUST NOT be applied to other address families by default&#34;; the split is by case, not by clause: an UPDATE with no IPv4 or IPv6 unicast route skips the procedures, and a leaked IPv4 route beside a VPN MP_REACH_NLRI is removed alone. In an UPDATE that carries native IPv4 routes beside a VPN MP_REACH_NLRI, the VPN routes get the result of the IPv4 routes in the cases docs/guide/bgp-role.md lists under Scope. When the UPDATE leaks an IPv4 route and also withdraws IPv4 routes, internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily answers false and all its routes are withdrawn. When Ze adds OTC, on receipt or on send, the VPN routes carry it too, because one UPDATE has one set of attributes (evaluateOTCIngress and evaluateOTCEgress in internal/component/bgp/plugins/role/otc_filter.go). When Ze suppresses the UPDATE on send for the OTC value it carries, refusalSparesOtherFamily in otc.go answers false and the VPN routes are withheld too. The malformed OTC case of the guide is not part of the gap: Section 5 asks for treat-as-withdraw of the UPDATE message; they do not verify the whole requirement.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Audited 2026-12-25, by reading. Tested: &#34;applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases&#34;. Without the isPayloadUnicast gate, TestOTCEgressVPNWithdrawalReachesProvider goes red (withdrawal refused), as do TestOTCEgressUnicastOnly (multicast stamped) and TestOTCNonUnicastWithdrawalSkipsOTCProcedures. The mixed-UPDATE test and .ci go red when a leak also removes the VPN routes. The negative TestOTCEgressStampMod goes red when unicast is exempt. Gap: &#34;MUST NOT be applied to other address families by default&#34;. In a mixed UPDATE, VPN routes are withdrawn with a leak beside an IPv4 withdrawal, carry the added OTC, and are withheld when the OTC value refuses the UPDATE. Producer: internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L931" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressStampMod</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go#L274" title="internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go" target="_blank" rel="noopener"><code>TestOTCEgressVPNWithdrawalReachesProvider</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1175,11 +1193,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2051" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestIsPayloadUnicastMPUnreachFamily</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2094" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressNonUnicastWithdrawalNotProcessed</code></a></td>
-<td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
@@ -1188,25 +1201,30 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2134" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCNonUnicastWithdrawalSkipsOTCProcedures</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2131" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCNonUnicastWithdrawalSkipsOTCProcedures</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/role-otc-mixed-update-leak.ci#L13" title="test/plugin/role-otc-mixed-update-leak.ci" target="_blank" rel="noopener"><code>role-otc-mixed-update-leak.ci</code></a></td>
 <td>functional/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9234-5-11"><code>RFC9234-5-11</code></a></h3>
 <p>The operator MUST NOT have the ability to modify the procedures defined in this section. (S5)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck, test/parse/role-member-inactive-refused.ci, test/parse/role-member-named-refused.ci moved. Rejudged 2026-12-24 against RFC 9234 Section 5. The test changes are only the cleanup of testRun; the weakness is older. Proved: with strict set and an export set of all roles, TestRFC9234OTCProceduresSurviveOperatorSettings still wants the ingress stamp, the ingress withdraw, the egress refusal and the egress stamp, and is red when one of them obeys those settings. TestOTCEgressWireBytesCheck proves that the refusal needs no role config of the source, and no more; its claim says that operator config cannot disable the procedure. Not proved: the way an operator would modify the procedures, a filter list that names or deactivates bgp-role:otc-ingress or bgp-role:otc-egress. Survivor, by reading: Required set to false in otcInsertions leaves both tagged tests green, because they call the filters directly. The code refuses such a list, and test/parse/role-member-inactive-refused.ci, role-member-named-refused.ci and TestOTCExportInsertionReachesRolelessDestination check it, but none has a tag for this row. To close: tag those tests with a record, and cut the two claims to what they set (role transit-asns is not set either).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 5, by reading. Forbidden: an operator able to modify the procedures. TestOTCExportInsertionReachesRolelessDestination goes red when the egress member of otcInsertions loses Required: an export list that deactivates bgp-role:otc-egress is then accepted. The two role-member .ci files go red when the ingress member loses it. TestRFC9234OTCProceduresSurviveOperatorSettings goes red when strict or an export set switches off a procedure, and TestOTCEgressWireBytesCheck when the refusal needs a role on the source. The single-polarity annotation agrees with the code: no setting disables a procedure, and checkOTCEgress runs before the export set is read.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go#L17" title="internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go" target="_blank" rel="noopener"><code>TestOTCExportInsertionReachesRolelessDestination</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go#L92" title="internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC9234OTCProceduresSurviveOperatorSettings</code></a></td>
 <td>unit/verify</td>
@@ -1225,7 +1243,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/parse/role-member-named-refused.ci#L9" title="test/parse/role-member-named-refused.ci" target="_blank" rel="noopener"><code>role-member-named-refused.ci</code></a></td>
 <td>functional/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1236,7 +1254,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC9234-6-1, so there is no linked test.</p>
 <h3><a href="#rfc9234-3.1-1"><code>RFC9234-3.1-1</code></a></h3>
 <p>Customer: MAY propagate any route learned from a Customer, or that is locally originated, to a Provider. All other routes MUST NOT be propagated. Route Server (RS): MAY propagate any available route to a Route Server Client (RS-Client). Route Server Client (RS-Client): MAY propagate any route learned from a Customer, or that is locally originated, to an RS. All other routes MUST NOT be propagated. Peer: MAY propagate any route learned from a Customer, or that is locally originated, to a Peer. All other routes MUST NOT be propagated. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6, internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7 moved. Rejudged 2026-12-24 against RFC 9234 Section 3.1. The test change is only the cleanup of the learned roles, now a field of testRun. Forbidden: a route that came from a Provider, a Peer, an RS or an RS-Client sent to a Provider, a Peer or an RS. Red, by reading: TestOTCEgressFilter when OTCEgressFilter drops one of the four source roles (customer to a Provider, peer to a Peer and an RS, rs-client to a Provider, rs to all three) or one of the three destination roles. These payloads carry no OTC and the source has no role config, so neither the OTC rule nor an export set can withhold the route. TestOTCEgressSuppressProviderLearnedWithoutMeta is red when resolveSrcRole loses the config fallback. Negatives: a Customer route to a Provider, and an RS-Client route to a Customer and an RS-Client, are accepted. One negative claim calls the prohibition scoped to Provider/Peer/RS-learned routes; it also covers an RS-Client, as the later tags say. Not judged: a source with no role config, whose relationship Ze does not know and which it does not withhold.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 3.1, by reading. Forbidden: a route from a Provider, Peer, RS or RS-Client sent to a Provider, Peer or RS. TestOTCEgressFilter uses payloads with no OTC and a source with no role config, so only sourceRoleSuppressed can refuse; it goes red when that function drops one of the four source roles or one of the three destination roles. TestOTCEgressSuppressProviderLearnedWithoutMeta goes red when resolveSrcRole loses the config fallback. Negatives: a Customer route to a Provider, and an RS-Client route to a Customer and an RS-Client, are accepted. Not proved by a tag: the family removal in an UPDATE that also carries VPN routes (TestMixedUpdateSourceRefusalSparesVPN has no tag). Not judged: a source with no role.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1244,7 +1262,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L588" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressFilter</code></a></td>
 <td>unit/verify</td>
-<td>mutant, claim-changed (the tag&#39;s claim was reworded, and a red observed against the old sentence proves nothing about the new one)</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L578" title="internal/component/bgp/plugins/role/rfc9234_otc_test.go" target="_blank" rel="noopener"><code>TestOTCEgressFilter</code></a></td>
@@ -1261,7 +1279,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9234-5-12"><code>RFC9234-5-12</code></a></h3>
 <p>The OTC Attribute is considered malformed if the length value is not 4. An UPDATE message with a malformed OTC Attribute SHALL be handled using the approach of &#34;treat-as-withdraw&#34; [RFC7606]. (§5)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), stale-unit: internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthFourIsAccepted, internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthNotFourIsTreatAsWithdraw, internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw, test/plugin/otc-malformed-without-role-withdraws.ci, test/plugin/otc-malformed-without-role-withdraws.ci#2 moved. Rejudged 2026-12-24 against RFC 9234 Section 5: &#39;An UPDATE message with a malformed OTC Attribute SHALL be handled using the approach of treat-as-withdraw&#39;. The sentence names no role. Every tagged test uses a peer with a role, and the code obeys only there: otcInsertions puts otc-ingress on role peers alone, decideOTCIngress returns before findOTC when the peer has no role config, and attrValidators in message/rfc7606.go has no entry for code 35, though the flags of OTC are judged on every session. So a unicast UPDATE with an OTC of another length from a peer with no role is accepted, and no tagged test shows it. On egress findOTC reports it as absent, so checkOTCEgress does not withhold it from a Provider. Proved for a role peer: lengths 0, 3, 5 and 8 answer FilterWithdraw with no set, length 4 does not, and role-otc-malformed-treat-as-withdraw.ci shows the exact withdrawal and the kept announcement on the wire. To close: judge the length on every session, as the flags are, with a tagged test of a peer with no role. The earlier enforced verdicts did not consider that peer.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 9234 Section 5, by reading. Required: treat-as-withdraw for an UPDATE whose OTC length is not 4, on every session. TestRFC9234OTCLengthNotFourIsTreatAsWithdraw goes red when validateOTCAttr accepts another length or leaves attrValidators; it covers eBGP and iBGP, IPv4, IPv6 and VPNv4. otc-malformed-without-role-withdraws.ci goes red the same way, on a peer with no role. The negatives go red when length 4 is refused. The role plugin&#39;s own check now follows that validator, so its unit tests prove only the plugin&#39;s answer, not the receive path.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1309,7 +1327,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/otc-malformed-without-role-withdraws.ci#L9" title="test/plugin/otc-malformed-without-role-withdraws.ci" target="_blank" rel="noopener"><code>otc-malformed-without-role-withdraws.ci</code></a></td>
 <td>functional/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/role-otc-malformed-treat-as-withdraw.ci#L7" title="test/plugin/role-otc-malformed-treat-as-withdraw.ci" target="_blank" rel="noopener"><code>role-otc-malformed-treat-as-withdraw.ci</code></a></td>
@@ -1539,7 +1557,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 24 December 2026 22:20 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

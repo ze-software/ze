@@ -217,7 +217,7 @@ server does not answer.</p>
 <td><code>forward dns-source source</code></td>
 <td>leaf-list: <code>configured</code>, <code>received</code></td>
 <td><code>configured</code>, <code>received</code></td>
-<td>Where the upstreams come from, in fall-through order. <code>configured</code> is <code>forward server</code>; <code>received</code> is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA, asked on port 53. <code>self</code> and <code>radius</code> are refused: the resolver cannot be its own upstream, and it is not a subscriber.</td>
+<td>Where the upstreams come from, in fall-through order. <code>configured</code> is <code>forward server</code>; <code>received</code> is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA in the default instance, asked on port 53. Ze does not use a server learned on an interface of a named <a href="../network-instances/">network instance</a>: write a <code>forward server</code> for it. <code>self</code> and <code>radius</code> are refused: the resolver cannot be its own upstream, and it is not a subscriber.</td>
 </tr>
 <tr>
 <td><code>forward dns-source mode</code></td>
@@ -229,7 +229,7 @@ server does not answer.</p>
 <td><code>forward dns-source received-interface</code></td>
 <td>leaf-list of interfaces</td>
 <td>(all)</td>
-<td>Takes <code>received</code> only from these interfaces, in this order.</td>
+<td>Takes <code>received</code> only from these interfaces, in this order. An interface of a named network instance is refused.</td>
 </tr>
 <tr>
 <td><code>cache size</code></td>
@@ -502,7 +502,7 @@ and address with port. The list is in
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

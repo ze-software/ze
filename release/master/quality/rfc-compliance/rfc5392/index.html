@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 14 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 14 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 14 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>14</strong><b>14 of 16 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>14</strong><b>14 of 16 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -818,7 +818,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC5392-3.2.1-2, so there is no linked test.</p>
 <h3><a href="#rfc5392-3.2.1-5"><code>RFC5392-3.2.1-5</code></a></h3>
 <p>The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA. (§3.2.1)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Rejudged 2026-12-20 after d22f94132f changed only a comment in registerTEConsumer (the show command spelling of the TE detail view). Re-read RFC 5392 Section 3.2.1: &#39;The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.&#39; registerTEConsumer still registers inter-AS TE only as the OSPFv2 Opaque type-6 consumer (teOriginateType6), and no OSPFv3 Inter-AS-TE-v3 LSA (function code 13) exists anywhere under internal/plugins/ospf (the only mention is an RFC quote in bgpls_export.go), so there is no v3 inter-AS Link TLV in which to include sub-TLV 21. The v3 clause stays a {gap}; the v2 clause is RFC5392-3.2.1-4.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged against RFC 5392 Section 3.2.1 (&#39;The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.&#39;) after registerTEConsumer changed signature and switched to registerScopedOpaqueConsumer with opaqueInstanceDefaultOnly. registerTEConsumer still registers inter-AS TE solely as the OSPFv2 Opaque type-6 consumer (teOriginateType6), and no OSPFv3 Inter-AS-TE-v3 LSA (function code 13, 0x000D) exists under internal/plugins/ospf (v3/types/lsa.go Known() excludes function code 13). The v3 clause remains a {gap}; the v2 clause is tracked and tested under RFC5392-3.2.1-4.</p>
 <p>No test carries RFC5392-3.2.1-5, so there is no linked test.</p>
 <h3><a href="#rfc5392-3.3.1-2"><code>RFC5392-3.3.1-2</code></a></h3>
 <p>The Remote AS Number sub-TLV is REQUIRED in a Link TLV that advertises an inter-AS TE link. (§3.3.1)</p>
@@ -1257,7 +1257,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 22 December 2026 05:39 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
                 </div>
             </div>
         </footer>

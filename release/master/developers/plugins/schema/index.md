@@ -34,7 +34,7 @@ Ze enforces that rule while it runs:
   raises the warning `doctor-plugin-schema-changed`, which `ze show doctor`
   reports with the first module that differs. To ship a new schema, install
   the new program and restart `ze`.
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema, schemaDifference -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema, SchemaDifference -->
 
 Ze compiles the declared modules and their import and include dependencies at
 startup. A full-featured `576551c809` build on an Apple M4 Max reached ready in
@@ -124,7 +124,7 @@ without starting its run loop (`sdk.RunOrDeclare` handles this automatically).
 <!-- source: internal/component/plugin/declarations.go -- QueryDeclaration -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- joinDeclaredPlugins, undeclaredPluginLines -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins -->
 <!-- source: internal/component/config/first_pass.go -- FirstPass -->
 <!-- source: internal/component/config/plugin_verify.go -- BuildPluginConfigSections -->
 
@@ -450,7 +450,9 @@ On Stage 2 `configure` and reload `config-verify`, each `ConfigSection` carries
 `root`, `data` (the original configuration tokens unchanged), and optional
 `resolved` (`json:"resolved,omitempty"`). On reload `config-apply`, each
 `ConfigDiffSection` carries `root`, `added`, `removed`, `changed`, and the same
-optional `resolved` field. For any root with a projection contract, `resolved`
+optional `resolved` field. A section of a network instance also carries
+`network-instance`, `table` and `interface`. All these sections have the same
+`root`, so find a section by `root` and `network-instance` together. For any root with a projection contract, `resolved`
 is a JSON string containing a deterministic JSON array of records ordered by
 schema path and then instance order; an empty array (`"[]"`) clears all previous
 answers for that root, and roots with no projection contract omit `resolved`.
@@ -466,7 +468,8 @@ answers for that root, and roots with no projection contract omit `resolved`.
 | Value | `ipv4`, `ipv6` | Ordered canonical masked prefix arrays (`[]` when empty); when `inverted` is `true`, already complemented within each represented family |
 | Value | `inverted`, `has-ipv4`, `has-ipv6` | Whether the group carries `invert yes`, and which address families held members before inversion |
 
-Treat `resolved` as a complete replacement for the root's projected values.
+Treat `resolved` as a complete replacement for the projected values of that
+section: of the root, or of the root in one network instance.
 Refuse the callback if a projected root arrives with a missing or malformed
 `resolved` payload; never fall back to interpreting `@name` tokens from `data`
 or granting access when resolution is absent. See

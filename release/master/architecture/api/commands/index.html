@@ -614,7 +614,7 @@ produce continuously-updating output.</p>
 </tr>
 <tr>
 <td>System</td>
-<td>help, version, api version, show system diagnostics (live diagnostic snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), request system storage grow (online appliance persistent storage growth), show system reload | status (reload fence), show system reload | history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers)</td>
+<td>help, version, api version, show system diagnostics, show system trace, request system trace snapshot, request system storage grow, show system kernel, show system reload | status, show system reload | history, show system watchdog</td>
 </tr>
 <tr>
 <td>Peer</td>
@@ -751,8 +751,10 @@ after it has joined all cleanup work.</p>
 <p><code>Dispatcher.Dispatch</code> ensures a process-scoped correlation ID (<code>op-&lt;N&gt;</code>,
 <code>internal/core/opid</code>) on <code>CommandContext.RequestContext</code> at dispatch entry and
 passes it into audit logging and downstream handlers. Following "the pipe wins",
-<code>show log recent</code> (registered alongside <code>| limit plugin &lt;name&gt;</code> in one
-<code>command.RegisterPipeFilters</code> call so both compose), <code>show event recent</code>,
+<code>show log recent</code> (registered alongside <code>| limit plugin &lt;name&gt;</code>,
+<code>| limit state pending</code>, and <code>| limit host &lt;address-or-socket&gt;</code> in one
+<code>command.RegisterPipeFilters</code> call so all filters compose, returning
+<code>pending-count</code> and <code>dropped-count</code> summary fields for pending syslog entries), <code>show event recent</code>,
 <code>show errors</code>, <code>show audit</code>, and <code>show system reload | history</code> register a
 command-owned <code>| limit operation &lt;id&gt;</code> pipe filter to narrow results to a single
 <code>operation-id</code>. Over MCP, REST, and gRPC, the structured pipe list carries it as
@@ -859,10 +861,9 @@ a running ze takes (<code>sshclient.Unreached</code> and its steps, worded by
 probed (<code>sshclient.ProbeDaemon</code>) before the cause is named, as the local <code>ze doctor</code>
 probes it.</p>
 <p>A fallback is one of two kinds, and the route treats them by what they return.
-One that holds the answer in this process (<code>show host</code>, <code>show crashes</code>) answers it
-with code 0; <code>command.ServeOfflineDataWithOptions</code> then writes a note on stderr that says this
-process answered, why the daemon gave no answer, and the fix, so a local answer is
-never read as the daemon's. One whose answer only the daemon holds (<code>show host trend</code>,
+One that holds the answer in this process (<code>show host</code>, <code>show system kernel</code>, <code>show crashes</code>) answers it
+with code 0. <code>command.ServeOfflineDataWithOptions</code> then writes a note on stderr with the local source,
+the daemon error, and the fix. A local answer is therefore never read as the daemon's. One whose answer only the daemon holds (<code>show host trend</code>,
 registered because the <code>show host</code> fallback would otherwise take it as an inventory
 section) refuses with exit 1 (<code>command.LocalRefusal</code>), and its refusal names <code>Why</code>
 and ends on <code>Fix</code>.</p>
@@ -1006,7 +1007,7 @@ never dropped. <code>le &lt;tool&gt;</code> reads its chain through <code>comman
 same partition (<code>docs/architecture/core-design.md</code>).</p>
 <!-- test: internal/component/command/local_chain_test.go TestInvokeLocalAppliesTheTypedChain -->
 <!-- test: cmd/ze/internal/cmdutil/cmdutil_test.go TestLocalFormatWordBecomesThePipe -->
-<!-- test: internal/component/plugin/server/local_data_pipe_parity_test.go TestLocalDataDeclaredOperationsSameOnBothRoutes -->
+<!-- test: internal/component/plugin/dispatch/local_data_pipe_parity_test.go TestLocalDataDeclaredOperationsSameOnBothRoutes -->
 <p>An <code>le</code> tool registers through the same call (<code>leroot.Register</code>), and <code>le</code>'s
 own dispatcher (<code>leroot.Run</code>) is a route too: an <code>le</code> tool declares no
 argument definitions, since its words are its own grammar, so <code>Run</code> judges them
@@ -1748,6 +1749,11 @@ address; neither zero nor an address lookup substitutes a different peer.</p>
 <td><code>{"sockets": [...], "count": N}</code> (Linux only)</td>
 </tr>
 <tr>
+<td><code>ze-host:show-system-kernel</code></td>
+<td><code>handleShowSystemKernel</code> in <code>internal/plugins/host-cmd/cmd/show_system_kernel.go</code></td>
+<td><code>KernelAudit</code> document (<code>installation-mode</code>, <code>runtime</code>, <code>provenance</code>, <code>verification</code>, <code>unavailable</code>) with <code>| status</code>, <code>| summary</code>, <code>| get &lt;branch&gt;</code>, <code>| depth &lt;n&gt;</code>, <code>| recursive</code>, and aliases <code>| runtime</code>, <code>| provenance</code>, <code>| mitigations</code>, <code>| patches</code>, <code>| verification</code> (Linux only. Offline fallback in <code>internal/plugins/host/kernel_audit.go</code> shares <code>host.EvaluateShowSystemKernel</code>)</td>
+</tr>
+<tr>
 <td><code>ze-host:show-system-kernel-log</code></td>
 <td><code>handleShowSystemKernelLog</code> in <code>show_kernel_log_linux.go</code></td>
 <td><code>{"entries": [...], "count": N}</code> (Linux only)</td>
@@ -2234,7 +2240,6 @@ raised as <code>doctor-bgp-peer-not-reading</code> when it happened, and when a 
 of the session met a held write path, which the close routine raised as
 <code>doctor-bgp-write-path-held</code> (<code>sessionDroppedOwed</code> and <code>leaveCause</code> in
 <code>reactor/peer_close.go</code>).</p>
-<!-- source: internal/component/bgp/reactor/peer_run.go -- FSM Established->Idle branch + runOnce reset -->
 <h3 id="login-banner-integration">Login banner integration</h3>
 <p>The Ze CLI login banner reads from the same report bus (filtered by
 source <code>bgp</code>). One active warning displays the detail line; multiple
@@ -2503,17 +2508,20 @@ request subscribe plugin bgp-rpki bgp event rpki                # Events one plu
 </code></pre>
 <h3 id="monitor-commands">Monitor Commands</h3>
 <p>Stream live events or display live dashboards. All monitor commands follow verb-first syntax: <code>monitor &lt;module&gt;</code>. A stream is narrowed by pipe operations after the command, never by words in its path ("The pipe wins", Design decisions).</p>
-<pre><code>monitor event                                                     # All events, all peers
+<pre><code>monitor event                                                     # All events, all peers (default instance)
 monitor event | limit peer &lt;selector&gt;                             # The events of the peers a selector matches
 monitor event | limit event &lt;type&gt;,&lt;type&gt;                         # Only the listed event types
 monitor event | limit event !&lt;type&gt;,&lt;type&gt;                        # Every type but the listed ones
 monitor event | limit direction received                          # Received events only
 monitor event | limit event update | limit peer &lt;addr&gt; | limit direction received  # Combined
 monitor event update,state                                        # One word: | limit event update,state
-monitor bgp                                                       # Bare: live peer dashboard (TUI); BGP event stream elsewhere
+monitor bgp                                                       # Bare: live peer dashboard (TUI); BGP event stream elsewhere (default instance)
 monitor bgp | limit peer &lt;selector&gt; | limit event &lt;type&gt;,&lt;type&gt;   # The BGP event stream, narrowed; never the dashboard
 monitor bgp 192.0.2.1                                             # One word: | limit peer 192.0.2.1
+monitor network instance &lt;name&gt; bgp                               # BGP event stream scoped strictly to network instance &lt;name&gt;
+monitor network instance &lt;name&gt; event                             # All events scoped strictly to network instance &lt;name&gt;
 </code></pre>
+<p>Both <code>monitor bgp</code> and <code>monitor event</code> declare <code>Instance: true</code> (<code>command.RegisterInstanceCommand</code>). Bare forms stream default-instance events only; <code>monitor network instance &lt;name&gt; bgp</code> and <code>monitor network instance &lt;name&gt; event</code> stream only events tagged with <code>&lt;name&gt;</code> and append <code>instance=&lt;name&gt;</code> to the monitoring header line. For instance-form streams, authorization judges the bare command (<code>monitor bgp</code> / <code>monitor event</code>), while START/STOP accounting records the full instance-form line.</p>
 <table>
 <thead>
 <tr>
@@ -3242,7 +3250,7 @@ under <code>reloadGen.mu</code> without ever acquiring <code>Server.txLock</code
 <tbody>
 <tr>
 <td><code>entries</code></td>
-<td>Newest-first array of reload records; each entry carries <code>generation</code>, <code>operation-id</code>, <code>trigger</code>, <code>outcome</code>, <code>started-at</code>, <code>finished-at</code>, <code>duration-ms</code>, <code>changed-roots</code>, <code>tx-state</code> (<code>committed</code>, <code>aborted</code>, <code>rolled-back</code>, <code>no-op</code>), per-plugin <code>plugins</code> steps (<code>verify-ms</code>, <code>apply-ms</code>, <code>rollback-ms</code>, <code>status</code>, <code>error</code>), and optional top-level <code>error</code>.</td>
+<td>Newest-first array of reload records; each entry carries <code>generation</code>, <code>operation-id</code>, <code>trigger</code>, <code>outcome</code>, <code>started-at</code>, <code>finished-at</code>, <code>duration-ms</code>, <code>changed-roots</code>, <code>tx-state</code> (<code>committed</code>, <code>aborted</code>, <code>rolled-back</code>, <code>no-op</code>), per-plugin <code>plugins</code> steps (<code>plugin</code>, <code>verify-ms</code>, <code>apply-ms</code>, <code>rollback-ms</code>, <code>status</code>, <code>error</code>), and optional top-level <code>error</code>.</td>
 </tr>
 <tr>
 <td><code>count</code></td>
@@ -3398,7 +3406,7 @@ peer:</p>
 </tr>
 <tr>
 <td><code>state-reason</code></td>
-<td>Reason code for the current state, or <code>none</code> when no reason applies. The codes are in <code>docs/architecture/behavior/peer-lifecycle.md</code>, "Current state reason". <code>filter-data-wait</code> is a peer that an import filter holds back until it has its data: <code>reason-detail</code> then gives the reason and the fix.</td>
+<td>Reason code for the current state, or <code>none</code> when no reason applies. The codes are in <code>docs/architecture/behavior/peer-lifecycle.md</code>, "Current state reason". <code>address-wait</code> is a peer whose local address no interface has: <code>reason-detail</code> then names the address, and the peer starts when it is there. <code>filter-data-wait</code> is a peer that an import filter holds back until it has its data: <code>reason-detail</code> then gives the reason and the fix.</td>
 </tr>
 <tr>
 <td><code>reason-detail</code></td>
@@ -3536,10 +3544,11 @@ a transport error or generic cancellation receipt leaves the output unknown.
 Use <code>ReleaseCached</code> to acknowledge an UPDATE without forwarding it.</p>
 <p>Per-source ordering, egress filter chains, AS-PATH prepend, next-hop policy, replay-on-new-peer, and every other forwarding invariant are preserved. Only the transport differs from the text-RPC path.</p>
 <h3 id="log-commands-ze">Log Commands (Ze)</h3>
-<pre><code>show log levels                       # Show all subsystem log levels (JSON map)
+<pre><code>show log levels                       # Show all registered subsystem log levels and descriptions
+show log recent                       # Show recent buffered log records (supports | limit level, component, plugin, operation, state pending, host &lt;addr&gt;)
 request log level &lt;logger&gt; &lt;level&gt;    # Change subsystem log level at runtime
 </code></pre>
-<p>Levels: <code>debug</code>, <code>info</code>, <code>warn</code>, <code>err</code>. Changes take effect immediately via <code>slog.LevelVar</code> atomic swap. Only loggers created via <code>slogutil.Logger()</code> or <code>slogutil.LazyLogger()</code> (non-disabled) are shown and modifiable.</p>
+<p>Levels: <code>disabled</code>, <code>debug</code>, <code>info</code>, <code>warn</code>, <code>err</code>. Changes take effect immediately via <code>slog.LevelVar</code> atomic swap. Subsystems are populated from the self-registering <code>slogutil</code> catalog (dot-separated canonical names such as <code>bgp</code>, <code>bgp.peer</code>, <code>bgp.session</code>, <code>daemon</code>, <code>bgp.gr</code>, <code>rsvp.te</code>).</p>
 <h3 id="metrics-commands-ze">Metrics Commands (Ze)</h3>
 <pre><code>show metrics values       # Dump Prometheus text format output
 show metrics list         # List metric names only (no values)
@@ -4043,7 +4052,15 @@ selectors and attributes.
 The line that passes either bound is refused whole. What a line replaces is
 released before the line is counted, so a replacement that fits is taken. At
 most 1024 commits can be open. <code>request commit list</code> names them, and <code>end</code> or
-<code>rollback</code> frees one.</p>
+<code>rollback</code> frees one. <code>CommitManager</code> keys open commits by
+<code>commitKey{instance, name}</code> (<code>StartInInstance</code>, <code>GetInInstance</code>,
+<code>RollbackInInstance</code>, <code>ListInInstance</code>, <code>Transaction.NetworkInstance</code>,
+<code>OpenCommit.NetworkInstance</code>), and <code>internal/component/bgp/plugins/cmd/commit</code> threads <code>ctx.Instance</code> into
+each action so identically named commits in different network instances stay
+isolated while <code>send bgp</code> remains immediate. On-demand tracked announcements in
+<code>internal/component/bgp/plugins/cmd/announce</code> are likewise scoped by <code>tagEntry.NetworkInstance</code>
+(<code>AnnounceInInstance</code> and instance-scoped withdrawals and listings) so
+overlapping peer selectors across VRFs do not collide.</p>
 <p><code>show</code> answers the held lines under <code>announcements</code> (each with <code>peer</code>,
 <code>families</code>, <code>routes</code> and the <code>update</code> text) and the held withdrawals under
 <code>withdrawal-routes</code>.</p>
@@ -5032,10 +5049,10 @@ match the other. The optional leaves named by a word inside their command are th
 <!-- test: internal/component/plugin/server/path_value_authz_test.go TestDenyEntryIsNotPassedByAValueInsideTheCommand -->
 <!-- test: internal/component/plugin/server/path_value_authz_test.go TestOnlyTheSelectorIsGuessedInsideACommand -->
 <!-- test: internal/component/iface/cmd/manage_named_values_test.go TestCreateInterfaceNameIsReadInItsPlace -->
-<!-- test: internal/component/plugin/server/selector_spellings_test.go TestSelectorSpellingsGetOneVerdict -->
-<!-- test: internal/component/plugin/server/selector_spellings_test.go TestEmptySelectorSpellingsAreRefused -->
-<!-- test: internal/component/plugin/server/selector_refusals_test.go TestPathValueOfAnotherLeafIsRefused -->
-<!-- test: internal/component/plugin/server/selector_refusals_test.go TestSelectorGivenTwiceIsRefused -->
+<!-- test: internal/component/plugin/dispatch/selector_spellings_test.go TestSelectorSpellingsGetOneVerdict -->
+<!-- test: internal/component/plugin/dispatch/selector_spellings_test.go TestEmptySelectorSpellingsAreRefused -->
+<!-- test: internal/component/plugin/dispatch/selector_refusals_test.go TestPathValueOfAnotherLeafIsRefused -->
+<!-- test: internal/component/plugin/dispatch/selector_refusals_test.go TestSelectorGivenTwiceIsRefused -->
 <p>The stream route reads with the
 same resolver (<code>Dispatcher.ReadStreamLine</code>), and so do the daemon's SSH
 formatters: the hub hands the SSH server the dispatcher's resolver
@@ -5162,7 +5179,7 @@ the package, a <code>strings</code> call that cuts at a pipe literal, or a call 
 <code>ParsePipe</code>, fails it. Its twin in <code>plugin/server</code> judges the streaming-handler
 lookups.</p>
 <!-- test: internal/component/command/pipe_split_partition_test.go TestEveryPipeSplitGoesThroughThePartition -->
-<!-- test: internal/component/plugin/server/streaming_lookup_test.go TestEveryPipeSplitGoesThroughThePartition -->
+<!-- test: internal/component/plugin/dispatch/streaming_lookup_test.go TestEveryPipeSplitGoesThroughThePartition -->
 <p>A REST or gRPC request's structured parameters are written into the command
 part, before the first pipe outside quotes, so they reach the handler as
 arguments and the chain stays the one the caller typed (<code>buildInvocation</code>).
@@ -6085,7 +6102,7 @@ answers, and only the mark tells the two apart.</p>
 <p>A handler that puts its own words over such an error keeps the error's fix and
 prints no second one: the Adj-RIB-In views (<code>forwardToAdjRIBIn</code>), <code>clear bgp rib out</code> when the reactor fails as well (<code>clearOutBothFailed</code>), <code>show system ntp</code> (<code>ntpCommandReadRefusal</code>) and the purge of a peer's retained paths
 (<code>retainedPurgeRefusal</code>).</p>
-<!-- test: internal/component/plugin/server/plugin_command_failure_test.go TestPluginCommandNotSentNamesTheFix, TestPluginOwnRefusalPassesThrough, TestPluginCallFailureNamesTheFix, TestPluginCommandFailureOfAnOwnSessionNamesNoRestart, TestPluginWithNoCommandHandlerNamesTheMaintainer, TestUndrainedPluginCommandNamesTheFix, TestUnreadablePluginAnswerNamesTheFix -->
+<!-- test: internal/component/plugin/dispatch/plugin_command_failure_test.go TestPluginCommandNotSentNamesTheFix, TestPluginOwnRefusalPassesThrough, TestPluginCallFailureNamesTheFix, TestPluginCommandFailureOfAnOwnSessionNamesNoRestart, TestPluginWithNoCommandHandlerNamesTheMaintainer, TestUndrainedPluginCommandNamesTheFix, TestUnreadablePluginAnswerNamesTheFix -->
 <!-- test: pkg/plugin/sdk/command_handler_error_test.go TestBridgedCommandHandlerErrorIsMarked, TestCommandWithNoHandlerAnswersItsCode -->
 <h4 id="a-line-no-registered-command-takes">A line no registered command takes</h4>
 <p>A line that matches no registered command, is no strict prefix of a visible
@@ -6160,7 +6177,7 @@ every hidden builtin or plugin command. Daemon command-list rows retain the
 hidden flag so attached clients apply the same rule. The help catalog also
 checks schema visibility before publishing builtin, local or plugin paths.</p>
 <!-- test: internal/component/command/concealed_test.go TestHelpLeavesOutAGroupingOfHiddenCommands, TestTabLeavesOutAGroupingOfHiddenCommands -->
-<!-- test: internal/component/plugin/server/incomplete_test.go TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown -->
+<!-- test: internal/component/plugin/dispatch/incomplete_test.go TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown -->
 <h3 id="quiesce-barrier-test-synchronization">Quiesce Barrier (test synchronization)</h3>
 <p><code>request quiesce</code> (<code>ze-plugin:system-quiesce</code>) waits for every registered
 subsystem to drain its pending asynchronous work before replying. Tests use
@@ -6240,7 +6257,6 @@ a LIVE handshake (OpenSent or OpenConfirm) is waited on, because the socket is u
 and the far end answered, so its whole initial routing update is owed. That arm
 was absent until 2026-09-19, and until then a caller could quiesce, be told
 "done", and shut the daemon down between the OPEN exchange and the End-of-RIB.</p>
-<!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request/quiesce -> ze-plugin:system-quiesce -->
 <h3 id="peer-selector-parsing">Peer Selector Parsing</h3>
 <pre><code class="language-go">type Selector struct {
     All       bool
@@ -8367,7 +8383,7 @@ unconditionally, and the <code>ui://</code> asset it points at is readable by ev
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

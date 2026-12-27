@@ -35,7 +35,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.
 | Validation | Malformed SRv6 Service TLVs trigger treat-as-withdraw (RFC 9252 Section 3.4) |
 | Propagation | Label-Index Reserved and Flags are cleared on every transmission on IPv4/IPv6 labeled unicast, including relay; on every other family the Label-Index TLV is unrecognized and leaves octet-equal. Originator SRGB and unknown TLVs remain byte-identical. A next-hop change removes only the SRv6 Service TLVs (types 5 and 6), with the whole attribute leaving if no TLV remains; the SR domain boundary strips it whole |
 | Linux FIB | SEG6 lwtunnel encap via netlink |
-| VPP FIB | Single-Service-SID encapsulation policy, distinct local BSID, and per-prefix/table steering; shared policies are removed after their last reference |
+| VPP FIB | Single-Service-SID encapsulation policy, deterministic local BSID allocated from a configured `segment-routing srv6 locator` prefix (fail-closed when unset, ambiguous, or exhausted), and per-prefix/table steering; shared policies are removed after their last reference |
 
 ## Configuration
 
@@ -74,11 +74,45 @@ it does not reach a peer in this one.
 
 No additional configuration is needed for IBGP sessions or Linux FIB
 programming. A resolvable best-path Service SID selects ingress encapsulation.
-VPP still requires an IPv6 underlay route, encapsulation source, and the
-relevant tables. `fib vpp table-id` selects the policy and outer IPv6 lookup
-table for every route. A main route is steered in that VPP table, and a route of
-a network instance in the VPP table of the instance's number. Ze refuses an SRv6
-route whose VPP table does not exist.
+VPP requires `interface backend vpp` and a local SRv6 locator prefix under top-level
+`segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }`, plus
+an IPv6 underlay route, encapsulation source, and the relevant tables:
+
+```ze
+vpp { enabled true; }
+interface { backend vpp; }
+
+segment-routing {
+    srv6 {
+        locator local {
+            prefix 2001:db8:96::/64;
+        }
+    }
+}
+
+fib {
+    vpp {
+        srv6 {
+            locator local;
+        }
+    }
+}
+```
+<!-- source: internal/component/config/segmentrouting/yang/ze-segment-routing-conf.yang -- locator -->
+<!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- srv6 -->
+
+When one locator is configured, `fib vpp srv6 locator` is optional and Ze
+selects that sole locator automatically. When multiple locators are configured,
+set `fib vpp srv6 locator <name>` explicitly. With zero locators, multiple
+locators and no selector, or an exhausted locator prefix, `fib-vpp` fails closed
+before writing durable state or calling VPP and reports the exact `set ...` fix
+under `doctor-fib-vpp-srv6-refused`. `fib vpp table-id` selects the policy and
+outer IPv6 lookup table for every route. A main route is steered in that VPP
+table, and a route of a network instance in the VPP table of the instance's
+number. Ze refuses an SRv6 route whose VPP table does not exist. Changing the
+active locator live keeps existing confirmed policies forwarding and warns under
+`doctor-fib-vpp-srv6-former-locator` until their routes refresh (migrating
+make-before-break onto the new locator) or withdraw.
 
 VPP ownership is durable in daemon state. Restore checks confirmed policy
 contents and steering references before mutation; foreign or ambiguous live
@@ -414,15 +448,21 @@ prefix, the missing option, and `ze doctor`.
 VPP works, but it is not supported in the first release.
 
 Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
-policy for each service SID, under a local binding SID (BSID) that Ze picks at
-random from `fd00::/8`. It then steers each prefix to that BSID. The BSID is
-never the service SID:
+policy for each service SID, under a deterministic local binding SID (BSID)
+allocated sequentially from the active configured
+`segment-routing srv6 locator` prefix starting at host offset `1` (reserving
+host offset `0` and skipping the remote Service SID, owned policies, and live
+VPP policies). It then steers each prefix to that BSID. The BSID is never the
+service SID, and Ze never falls back to a random address when no locator is
+configured, when multiple locators are ambiguous, or when the prefix is
+exhausted (refusing under `doctor-fib-vpp-srv6-refused` instead):
 
 ```
 sr_policy_add bsid=<local BSID> segments=[<SID>] encap
 sr_steering_add_del bsid=<local BSID> prefix=<prefix> traffic_type=IPv4|IPv6
 ```
-<!-- source: internal/plugins/fib/vpp/srv6.go -- acquirePolicy, steer -->
+<!-- source: internal/plugins/fib/vpp/srv6.go -- resolveActiveLocator, allocateBSID, acquirePolicy, steer -->
+<!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6RefusalFix, srv6FormerLocatorFindings, codeSRv6Refused, codeSRv6FormerLocator -->
 
 Implemented via GoVPP `sr.SrPolicyAdd` and `sr.SrSteeringAddDel`. Requires `go.fd.io/govpp/binapi/sr`
 (vendored). SRv6 steering takes precedence over both MPLS and plain routes in

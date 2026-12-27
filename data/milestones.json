@@ -34,7 +34,7 @@
       "title": "BGP route server",
       "category": "routing",
       "blog": "2026-02-23",
-      "blurb": "A forward-all route server (RFC 7947) for IXPs: targeted per-peer replay on reconnect, backpressure-safe forwarding, and plugin dependency resolution."
+      "blurb": "Work starts on a route server (RFC 7947) for Internet exchanges: replay to one peer when it reconnects, and plugin dependency resolution. It first passes a route from FRR to BIRD in our tests in August."
     },
     {
       "date": "2026-03-02",
@@ -55,7 +55,7 @@
       "title": "RPKI origin validation",
       "category": "secure",
       "blog": "2026-03-16",
-      "blurb": "A full RPKI pipeline: an RTR-speaking plugin maintains a ROA cache and validates route origins as routes enter the adjacency RIB-in path."
+      "blurb": "Work starts on RPKI: a plugin speaks RTR, maintains a ROA cache and validates route origins as routes enter the adjacency RIB-in path."
     },
     {
       "date": "2026-03-23",
@@ -76,14 +76,14 @@
       "title": "Interfaces and kernel FIB",
       "category": "platform",
       "blog": "2026-03-30",
-      "blurb": "A JunOS-style interface management subsystem (netlink monitoring, DHCP, SLAAC) and a FIB pipeline that installs best-path routes into the kernel via netlink."
+      "blurb": "A JunOS-style interface management subsystem (netlink monitoring, DHCP, SLAAC) and a FIB pipeline that installs best-path routes into the kernel via netlink. The first recorded test of it on a real Linux kernel follows in May."
     },
     {
       "date": "2026-04-06",
       "title": "BFD liveness detection",
       "category": "routing",
       "blog": "2026-04-06",
-      "blurb": "A complete BFD implementation (RFC 5880/5881/5883): single- and multi-hop, authentication, echo mode, BGP session opt-in, and operator visibility."
+      "blurb": "A BFD implementation (RFC 5880/5881/5883): single- and multi-hop, authentication, echo mode, BGP session opt-in, and operator visibility."
     },
     {
       "date": "2026-04-06",
@@ -97,7 +97,7 @@
       "title": "L2TP/PPP broadband access",
       "category": "services",
       "blog": "2026-04-13",
-      "blurb": "A full L2TPv2 stack for broadband access: tunnel and session FSMs, a reliable delivery engine, and PPP authentication (PAP, CHAP-MD5, MS-CHAPv2)."
+      "blurb": "Work starts on L2TPv2 for broadband access: tunnel and session FSMs, a reliable delivery engine, and PPP authentication (PAP, CHAP-MD5, MS-CHAPv2). A first session with another program, xl2tpd, follows in May."
     },
     {
       "date": "2026-04-13",
@@ -125,7 +125,7 @@
       "title": "IPsec / IKEv2 VPN",
       "category": "secure",
       "blog": "2026-05-18",
-      "blurb": "A native IKEv2 VPN stack built from the wire format up and interop-tested against strongSwan: child SA negotiation, EAP, NAT-T, and route-based VPN via XFRM."
+      "blurb": "Work starts on a native IKEv2 VPN stack, built from the wire format up: child SA negotiation, EAP, NAT-T, and route-based VPN via XFRM. Traffic first crosses a tunnel to strongSwan at the end of July."
     },
     {
       "date": "2026-05-25",
@@ -139,28 +139,28 @@
       "title": "Native IS-IS",
       "category": "routing",
       "blog": "2026-06-15",
-      "blurb": "A native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195): full PDU/TLV codec, adjacency FSM, LSDB flooding, DIS election, and SPF with ECMP, interop-tested against FRR's isisd."
+      "blurb": "A native IS-IS link-state IGP (ISO/IEC 10589, RFC 1195): full PDU/TLV codec, adjacency FSM, LSDB flooding, DIS election, and SPF with ECMP. Tests with FRR's isisd start at once, and route exchange with it passes in August."
     },
     {
       "date": "2026-06-22",
       "title": "OSPFv2 / OSPFv3",
       "category": "routing",
       "blog": "2026-06-22",
-      "blurb": "A unified OSPFv2/OSPFv3 engine with IPv6 interop coverage and live SSE state views in the web UI."
+      "blurb": "A unified OSPFv2/OSPFv3 engine with live state views in the web UI. Tests with FRR start at once, and a recorded pass follows in September."
     },
     {
       "date": "2026-06-25",
       "title": "DDoS auto-mitigation",
       "category": "secure",
       "blog": "2026-06-25",
-      "blurb": "Control-plane survival under attack: GTSM/TTL-security (RFC 5082), CoPP policing on TCP/179, and automatic DDoS detection with attack-characterized auto-mitigation."
+      "blurb": "Control-plane survival under attack: GTSM/TTL-security (RFC 5082), CoPP policing on TCP/179, and work starts on detecting DDoS attacks and mitigating them automatically, checked only by our own tests."
     },
     {
       "date": "2026-07-13",
       "title": "VRRP first-hop redundancy",
       "category": "routing",
       "blog": "2026-07-13",
-      "blurb": "First-hop gateway redundancy with RFC 9568 VRRPv3 (IPv4 and IPv6) and RFC 3768 VRRPv2, a per-group virtual-MAC macvlan for transparent L2 failover, and keepalived interop under QEMU."
+      "blurb": "First-hop gateway redundancy with RFC 9568 VRRPv3 (IPv4 and IPv6) and RFC 3768 VRRPv2, a per-group virtual-MAC macvlan for transparent L2 failover. A test of it with keepalived follows in August."
     },
     {
       "date": "2026-07-13",

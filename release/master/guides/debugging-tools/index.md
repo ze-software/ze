@@ -159,9 +159,9 @@ Names follow `<domain>.<component>` convention. Run `ze env` for the full list.
 | `ze.log` | Base level for ALL subsystems |
 | `ze.log.bgp.config` | Config parsing and loading |
 | `ze.log.bgp.routes` | Static route handling, UPDATE sending |
-| `ze.log.bgp.reactor.session` | BGP session handling |
-| `ze.log.bgp.reactor.peer` | Peer FSM transitions, session events |
-| `ze.log.bgp.reactor` | Reactor operations (reload, etc.) |
+| `ze.log.bgp.session` | BGP session handling |
+| `ze.log.bgp.peer` | Peer FSM transitions, session events |
+| `ze.log.bgp` | BGP engine operations (reload, etc.) |
 | `ze.log.plugin.server` | Plugin RPC server |
 | `ze.log.plugin.relay` | Plugin stderr relay |
 
@@ -173,18 +173,17 @@ Levels: `disabled`, `debug`, `info`, `warn`, `err` (case-insensitive)
 time=2024-01-15T13:53:41.182Z level=DEBUG msg="config parsed" subsystem=bgp.config warnings=0
 time=2024-01-15T13:53:41.183Z level=DEBUG msg="config loaded" subsystem=bgp.config peers=1
 time=2024-01-15T13:53:41.183Z level=DEBUG msg="peer routes configured" subsystem=bgp.config peer=127.0.0.1 routes=2
-time=2024-01-15T13:53:41.184Z level=DEBUG msg="FSM transition" subsystem=bgp.reactor.peer peer=127.0.0.1 from=OPENSENT to=OPENCONFIRM
-time=2024-01-15T13:53:41.184Z level=INFO msg="session established" subsystem=bgp.reactor.peer peer=127.0.0.1 localAS=1 peerAS=1
+time=2024-01-15T13:53:41.184Z level=DEBUG msg="FSM transition" subsystem=bgp.peer peer=127.0.0.1 from=OPENSENT to=OPENCONFIRM
+time=2024-01-15T13:53:41.184Z level=INFO msg="session established" subsystem=bgp.peer peer=127.0.0.1 localAS=1 peerAS=1
 time=2024-01-15T13:53:41.184Z level=DEBUG msg="route sent" subsystem=bgp.routes peer=127.0.0.1 prefix=193.0.2.1/32 nextHop=10.0.0.1
 ```
 
 ### Hierarchical Priority
 
 Most specific wins:
-1. `ze.log.bgp.reactor.peer=warn` - Peer logging at WARN
-2. `ze.log.bgp.reactor=debug` - All reactor.* at DEBUG
-3. `ze.log.bgp=info` - All bgp.* at INFO
-4. `ze.log=debug` - All subsystems at DEBUG
+1. `ze.log.bgp.peer=warn` - Peer logging at WARN
+2. `ze.log.bgp=info` - All bgp.* at INFO
+3. `ze.log=debug` - All subsystems at DEBUG
 
 Shell-compatible: `ze_log_bgp_routes=debug` also works (dot→underscore)
 
@@ -281,7 +280,7 @@ ze.log.bgp.routes=debug ze.log.bgp.config=debug ze bgp server config.conf
 
 ```bash
 # Step 1: Enable session + peer logging
-ze.log.bgp.reactor.peer=debug ze.log.bgp.reactor.session=debug ze bgp server config.conf
+ze.log.bgp.peer=debug ze.log.bgp.session=debug ze bgp server config.conf
 
 # Look for FSM transitions and session establishment
 ```
@@ -292,7 +291,7 @@ Ze logs this line at WARN, with no debug logging needed, when it closes a
 session whose peer accepted no data:
 
 ```
-level=WARN msg="BGP session closed: the peer accepted no data for the write budget; ze connects to it again by itself" subsystem=bgp.reactor.session peer=192.0.2.1 budget=30s fix="..." code=doctor-bgp-peer-not-reading
+level=WARN msg="BGP session closed: the peer accepted no data for the write budget; ze connects to it again by itself" subsystem=bgp.session peer=192.0.2.1 budget=30s fix="..." code=doctor-bgp-peer-not-reading
 ```
 
 What it means: ze had data to send, and for the whole write budget the peer
@@ -306,7 +305,7 @@ write budget passes. The blocked route write then still holds the session, and
 ze logs this line at ERROR instead, with the code `doctor-bgp-write-path-held`:
 
 ```
-level=ERROR msg="no NOTIFICATION was sent to the peer: another writer held the session's write path, so the connection is closed without one" subsystem=bgp.reactor.session peer=192.0.2.1 fix="..." code=doctor-bgp-write-path-held
+level=ERROR msg="no NOTIFICATION was sent to the peer: another writer held the session's write path, so the connection is closed without one" subsystem=bgp.session peer=192.0.2.1 fix="..." code=doctor-bgp-write-path-held
 ```
 
 Ze did not wait for the blocked write: it failed that write, closed the
@@ -383,7 +382,7 @@ myLogger.Info("session established", "peer", addr, "localAS", localAS)
 myLogger.Warn("unexpected state", "state", state, "expected", expected)
 ```
 
-Subsystem naming convention: `ze.log.` + simplified package path (e.g., `bgp.reactor.peer`).
+Subsystem naming convention: `ze.log.` + dot-separated operator subsystem name (e.g., `bgp.peer`).
 
 ---
 

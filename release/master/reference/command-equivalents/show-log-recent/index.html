@@ -63,11 +63,11 @@
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>first &lt;value&gt;</code>: Limit returned log entries to the newest N<br><code>limit &lt;level|component|plugin|operation&gt; &lt;value&gt;</code>: Narrow recent log entries by level, component, plugin endpoint (its own process log), or operation ID</dd></div>
+<div><dt>Command pipes</dt><dd><code>first &lt;value&gt;</code>: Limit returned log entries to the newest N<br><code>limit &lt;level|component|plugin|operation|state|host&gt; &lt;value&gt;</code>: Narrow recent log entries by level, component, plugin endpoint, operation ID, pending syslog state, or syslog target host</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>timestamp, level, component, message, operation-id, attributes</dd></div>
 </dl>
-<h3>Description</h3><p>Returns newest log entries first from the in-memory ring. Narrow with<br>&#39;| limit level &lt;lvl&gt;&#39;, &#39;| limit component &lt;name&gt;&#39;, &#39;| limit plugin &lt;name&gt;&#39;,<br>&#39;| limit operation &lt;id&gt;&#39;, and &#39;| first &lt;N&gt;&#39;. Useful when you cannot access<br>the log file directly.</p>
+<h3>Description</h3><p>Returns newest log entries first from the in-memory ring. Narrow with<br>&#39;| limit level &lt;lvl&gt;&#39;, &#39;| limit component &lt;name&gt;&#39;, &#39;| limit plugin &lt;name&gt;&#39;,<br>&#39;| limit operation &lt;id&gt;&#39;, &#39;| limit state pending&#39;, &#39;| limit host &lt;addr&gt;&#39;,<br>and &#39;| first &lt;N&gt;&#39;. Includes pending-count and dropped-count when syslog<br>targets are configured or pending state is requested.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </details>
@@ -151,7 +151,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 22 December 2026 05:39 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
                 </div>
             </div>
         </footer>

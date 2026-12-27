@@ -238,6 +238,12 @@
     <loc>https://ze-software.net/project/why-ze/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/project/year/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/ready/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/release/master/architecture/</loc>
   </url>
   <url>
@@ -268,10 +274,85 @@
     <loc>https://ze-software.net/release/master/compare/bgp/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/address-families/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/api/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/core/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/management/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/monitoring/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/operations/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/policy/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/projects/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/security/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/bgp/selection/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/release/master/compare/igp/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/release/master/compare/igp/isis-extensions/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/igp/isis/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/igp/operations/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/igp/ospf-extensions/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/igp/ospf/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/igp/projects/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/release/master/compare/nos/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/architecture/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/interfaces/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/management/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/observability/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/platform/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/products/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/routing/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/security/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/nos/services/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/contribute/developer-setup/</loc>
@@ -647,6 +728,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/labs/bgp-interop/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/labs/break-this-network/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/labs/ipsec-interop/</loc>
@@ -3049,6 +3133,9 @@
     <loc>https://ze-software.net/release/master/reference/command-equivalents/show-system-kernel-log/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/show-system-kernel/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/show-system-memory/</loc>
   </url>
   <url>
@@ -3137,6 +3224,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/show-vpp-trace-start/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/show-vpp/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/show-vrrp/</loc>

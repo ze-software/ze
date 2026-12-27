@@ -143,11 +143,11 @@ addresses, or report-bus warnings.
 | | MII monitoring | have | `miimon`, `up-delay`, `down-delay` on kernel (`7.3.0-ze` QEMU) <!-- source: internal/component/iface/config_bond_verify.go -- verifyBondDelayMultiple --> |
 | | Min active links | have | `min-links` on kernel (`7.3.0-ze` QEMU) and checked by `doctor-iface-bond-degraded` <!-- source: internal/component/iface/doctor_bond.go -- evaluateBondHealth --> |
 | | Member management | have | Unified Phase 2a release-before-enslave, admin-down before `LinkSetMaster`, enslaved-member skips on kernel; VPP detach/reattach, recreate, role guards, and `OnDrain` withdrawal <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, enslaveBondMembers, drainActiveBonds --> |
-| **VRF** | Network instances (`network instance`) | have | On Linux with the kernel backend. An instance has static routes of its own. Routing protocols and services run in the default instance only, so a `redistribute` rule of an instance is refused. See [Network instances](../../guides/network-instances/index.md) <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree --> |
+| **VRF** | Network instances (`network instance`) | have | On Linux with the kernel backend. An instance has static routes, IS-IS, OSPF, and unicast BGP (each with per-instance `redistribute`, with `destination bgp` accepted when the instance configures `bgp`), policy routing, and BFD sessions of its own, and all seven remote management services (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus) can listen in it. Default-only BGP plugins and non-unicast BGP families, firewall rules, outbound management clients, and default-only services (REST, `bus hub`, DNS, DHCP, TFTP, L2TP, BMP receiver) run in the default instance only. See [Network instances](../../guides/network-instances/index.md) <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree --> <!-- source: internal/plugins/isis/instance.go -- isisRuntime --> <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime --> <!-- source: internal/component/bgp/reactor/instance.go -- instanceBGPConfig --> <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks --> <!-- source: internal/component/ssh/listener_open.go -- openListener --> <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances --> |
 | | Route table isolation | have | Each instance has a kernel table of its own, with its connected routes and the default route of its PPPoE session or IPv6 router. The router uses no DNS server learned there <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance --> |
 | | Per-VRF address assignment | have | The addresses of an interface go with it into its instance <!-- source: internal/component/iface/instance_place.go -- placeInterfaces --> |
 | | VRF-aware DHCP | missing | medium: a DHCP client on an interface of an instance is refused <!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses --> |
-| | Commands for one instance | have | `show network instance <name> rib` is `show rib` for that instance, and `route` and `route lookup` read its kernel table. A command that cannot answer for one is refused. See [Run a command in one instance](../../guides/network-instances/index.md#run-a-command-in-one-instance) <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance --> |
+| | Commands for one instance | have | `show network instance <name> rib` is `show rib` for that instance, `show`/`clear network instance <name> isis` and `show`/`clear`/`request network instance <name> ospf` inspect or control IS-IS and OSPF in that instance, every BGP verb (`show`, `clear`, `request`, `monitor`, `update`, `create`, `delete`, `send`) accepts `network instance <name>` directly after the verb, and `route` and `route lookup` read its kernel table. A command that cannot answer for one is refused. See [Run a command in one instance](../../guides/network-instances/index.md#run-a-command-in-one-instance) <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance --> <!-- source: internal/plugins/isis/instance.go -- isisRuntime.executeCommand --> <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime.executeCommand --> <!-- source: internal/component/bgp/plugins/cmd/peer/instance.go -- effectiveInstance --> |
 | **Gateway Redundancy** | VRRP / keepalived | have | |
 | | Virtual MAC | have | |
 | | State monitoring/failover | missing | medium |
@@ -757,10 +757,18 @@ device the kernel reports down deleted the address with the link, so nothing is
 declined, and the next up counts as a move. When the backend reports a link state
 that is neither up nor down, the client declines nothing, logs one Warn for each such
 state naming it and the interface, and reads again at the next DAD poll. A read that
-fails declines nothing either. The VPP backend reports interface addresses but not
-their DAD outcome, because VPP's address dump carries no DAD state. On it the client
-cannot read a DAD outcome, so it does not take an unflagged address as unique: it
-declines nothing and logs one Warn saying so. When the bound device goes down and comes back up, the client may
+fails declines nothing either. The VPP backend enables VPP v26.06 core IPv6 DAD (`ip6_dad` v1.0.0) with RFC 4862
+defaults (1 transmit, 1.0 s retransmit delay) and subscribes to `ip6_dad_event`
+notifications when its monitor starts (`StartMonitor`). Newly added unicast IPv6
+addresses are pre-marked tentative until VPP reports `PREFERRED` or `DUPLICATE`.
+On conflict, the VPP backend marks the address `DADFailed`, logs an error, and
+removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
+monitor worker so VPP does not leave it configured, while the DHCPv6 client binds
+its socket on the interface's settled LCP TAP via `iface.ResolveLinuxControl` and
+declines the conflicting address (RFC 9915 Section 18.2.10.1 & 18.2.8). While DAD
+monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` stays
+false and the client declines nothing, logging one Warn rather than taking an
+unflagged address as unique. When the bound device goes down and comes back up, the client may
 have moved to a new link: with a delegated prefix held it sends a Rebind for every
 lease, on the Confirm timers (RFC 9915 Section 18.2.12), at most once every 30 s,
 and it installs every leased address again with what is left of its lifetimes,
@@ -773,7 +781,11 @@ listen window says NotOnLink, the client removes every leased address, publishes
 one `dhcp-expired` for each, and solicits again.
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go -- v6Worker.checkDAD, v6Worker.goneDuplicates, v6Worker.goneWhileUp, v6Worker.warnLinkState, v6Worker.dadUnreported, v6Worker.decline, v6Worker.noteMove, v6Worker.startMoveExchange, v6Worker.rebindAfterMove, v6Worker.confirmAfterMove, v6Worker.dropAddresses -->
 <!-- source: internal/component/iface/resolve.go -- ReadAddressState -->
-<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- runV6, v6Worker.maintain, v6Worker.extend, v6Worker.shutdown, v6Worker.identify -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- runV6, v6Worker.openOnce, v6Worker.maintain, v6Worker.extend, v6Worker.shutdown, v6Worker.identify -->
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
+<!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- AddAddress, ReplaceAddressWithLifetime, RemoveAddress -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- leaf duid pattern -->
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go -- v6Worker.runExchange, v6Worker.admitTransmission, v6AdvertiseCollector, v6ConfirmCollector, v6Worker.buildConfirm, v6Worker.setConfirmIAs, v6Worker.emptyIAPD -->
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_lease_linux.go -- v6Lease.apply, v6Lease.renewTimes -->
@@ -1106,7 +1118,7 @@ holds the name. A tunnel of the configured kind with the same endpoints is kept.
 Any other interface that Ze made is deleted, and the tunnel is made again. Ze
 refuses to replace an interface that it did not make. The
 [VPP guide](../../guides/vpp/index.md) says how Ze recognizes its own interfaces.
-<!-- source: internal/plugins/iface/vpp/kept.go -- keepTunnel, isTunnelOf -->
+<!-- source: internal/plugins/iface/vpp/kept.go -- keepTunnelLocked, isTunnelOf -->
 
 ## Tunnel Validation Scope
 
@@ -1171,11 +1183,26 @@ Under `backend vpp`, a WireGuard interface needs `source-address`, the address o
 this router that the encapsulated packets are sent from:
 
 ```ze-wireguard
+vpp {
+    plugins {
+        wireguard true
+    }
+}
 interface {
     backend vpp
     wireguard wg0 {
         listen-port 51820
         source-address 192.0.2.1
+        private-key "$9$..."
+        peer site2 {
+            public-key "<base64-32-byte-pubkey>"
+            preshared-key "$9$..."
+            endpoint {
+                ip 198.51.100.2
+                port 51820
+            }
+            allowed-ips [ 10.0.0.2/32 ]
+        }
     }
 }
 ```
@@ -1190,8 +1217,9 @@ that changes the address makes the interface again, which ends its sessions.
 
 `backend kernel` refuses the leaf, because Linux chooses the address.
 
+<!-- source: internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang -- augment /iface:interface/iface:wireguard, leaf source-address -->
 <!-- source: internal/plugins/iface/vpp/verify_wireguard_source.go -- verifyWireguardSourceTree -->
-<!-- source: internal/plugins/iface/vpp/wireguard.go -- ensureWireguardInterface -->
+<!-- source: internal/plugins/iface/vpp/wireguard.go -- ensureWireguardInterfaceLocked -->
 <!-- test: internal/plugins/iface/vpp/kept_test.go TestWireguardSourceOnVPP -->
 
 ### Packet mark of the tunnel
@@ -1202,11 +1230,7 @@ routing uses, and one from 1509949440 to 1510014975 (`0x5a000000` to
 `0x5a00ffff`), which the MPLS bypass uses. The kernel would look such a packet up
 in the table of a policy or a bypass, and the tunnel could lose its peer. The
 refusal holds on every router, whether or not it has a policy. Correct it with
-another mark:
-
-```
-set interface wireguard wg0 fwmark 16
-```
+another mark, for example `set interface wireguard wg0 fwmark 16`.
 
 <!-- source: internal/component/iface/wireguard_mark.go -- checkWireguardMark -->
 <!-- source: internal/core/iprule/marks.go -- PolicyRouteMarks, MPLSContextMarks -->
@@ -1394,7 +1418,11 @@ The `autoconf` and `accept-ra` leaves of the per-unit `ipv6` container each carr
 Advertisements reach the device it owns. On the kernel backend that device is
 the NIC. On the vpp backend VPP owns the NIC and the kernel sees the Linux Control
 Plane tap. VPP v26.06 keeps the advertisements that a port receives, so the tap gets
-none and no address could appear.
+none and no address could appear. Real VPP v26.06 measurement (`vpp-slaac-tap`)
+confirmed that neither a parent port LCP tap nor its VLAN sub-interface LCP tap
+receives Router Advertisements or learns a SLAAC address even with `accept_ra=2`
+and `autoconf=1`, while a kernel-owned interface and VLAN in the same container
+learn SLAAC addresses on both.
 
 Ze also turns `net.ipv6.conf.<device>.autoconf` and
 `net.ipv6.conf.<device>.accept_ra` off on each tap it asked for. That is a guard: if an
@@ -1410,6 +1438,7 @@ names the unit. This matches the refusal the `dhcp`, `dhcpv6` and
 <!-- source: internal/component/config/backend_gate.go -- validateBackendFeatures, backendAnnotation -->
 <!-- source: internal/component/iface/config_sysctl.go -- applySysctl emits the two keys -->
 <!-- source: internal/component/iface/host_side_settings.go -- hostSideSettings.write, writeHostSideLeaf -->
+<!-- source: internal/le/test/deployment/vppifacebgpslaac.go -- proveSLAACTap -->
 
 ### Container leaves
 
@@ -2038,7 +2067,7 @@ deliberately absent from the table above; create the pair first, then use
 the direct form on either end.
 
 <!-- source: internal/component/iface/yang/ze-iface-cmd.yang — ze:ensure-exists on dummy, bridge; veth has none -->
-<!-- source: internal/component/plugin/server/ensure.go — wrapWithEnsureChain, buildEnsureChain, wasCreated, ErrEnsureContract -->
+<!-- source: internal/component/plugin/dispatch/ensure.go — WrapWithEnsureChain, BuildEnsureChain, wasCreated, ErrEnsureContract -->
 <!-- source: internal/component/iface/cmd/manage.go — idempotent handleCreateTyped; handleCreateVeth requires a peer arg -->
 
 ## Backend Implementations
@@ -2065,9 +2094,9 @@ caveat.
 | | `CreateXFRM` | real (rtnetlink) | err (XFRM is Linux kernel only) | err |
 | | `GetXFRMInfo` | real (rtnetlink+xfrm) | err (XFRM is Linux kernel only) | err |
 | | `DeleteInterface` | real | real (DeleteLoopback/DeleteSubif) | err |
-| **Address** | `AddAddress` | real | real (SwInterfaceAddDelAddress) | err |
-| | `RemoveAddress` | real | real (SwInterfaceAddDelAddress) | err |
-| | `ReplaceAddressWithLifetime` | real | partial [2] | err |
+| **Address** | `AddAddress` | real | real (SwInterfaceAddDelAddress; pre-marks unicast IPv6 tentative when DAD active) | err |
+| | `RemoveAddress` | real | real (SwInterfaceAddDelAddress; wraps ADDRESS_NOT_FOUND_FOR_INTERFACE as `os.ErrNotExist`) | err |
+| | `ReplaceAddressWithLifetime` | real | real (idempotent refresh on exact existing prefix) [2] | err |
 | | `AddAddressP2P` | real | err (PPP NCP not supported yet) | err |
 | | `RemoveAddressP2P` | exact installed pair | err (PPP NCP not supported yet) | err |
 | **Route** | `AddRoute` | real | err (use fib-vpp plugin) | err |
@@ -2079,12 +2108,13 @@ caveat.
 | **Link state** | `SetAdminUp` | real | real (SwInterfaceSetFlags) | err |
 | | `SetAdminDown` | real | real (SwInterfaceSetFlags) | err |
 | **Properties** | `SetMTU` | real | real (HwInterfaceSetMtu, then SwInterfaceSetMtu) | err |
-| | `SetMACAddress` | real | real (SwInterfaceSetMacAddress) | err |
+| | `SetMACAddress` | real | real (SwInterfaceSetMacAddress; structured `*opererr.Error` refusals) | err |
+| | `MACChangeVerifier` (optional) | absent | real (`VerifyMACChange` via SwInterfaceDump; refuses zero-`L2Address` interfaces at live commit verify) | absent |
 | | `GetMACAddress` | real | real (via SwInterfaceDump) | err |
 | | `GetStats` | real | real (VPP stats segment) | err |
 | | `ResetCounters` | real [4] | real (SwInterfaceClearStats) | err |
-| **Query** | `ListInterfaces` | real | real (SwInterfaceDump, IPAddressDump per family; no DAD state) | real (net.Interfaces) |
-| | `GetInterface` | real | real (SwInterfaceDump, IPAddressDump per family; no DAD state) | real (net.InterfaceByName) |
+| **Query** | `ListInterfaces` | real | real (SwInterfaceDump, IPAddressDump per family; live `ip6_dad` state while monitor active) | real (net.Interfaces) |
+| | `GetInterface` | real | real (SwInterfaceDump, IPAddressDump per family; live `ip6_dad` state while monitor active) | real (net.InterfaceByName) |
 | | `GetLink` | real (no address dump; ENODEV is not-found) | real (SwInterfaceDump, no address dump) | real (net.Interfaces) |
 | | `ListNeighbors` | real | real (neighbor dump) | err |
 | **Bridge** | `BridgeAddPort` | real | real (SwInterfaceSetL2Bridge) | err |
@@ -2093,21 +2123,25 @@ caveat.
 | **Mirror** | `SetupMirror` | real (tc mirred) | real (device SPAN) | err |
 | | `RemoveMirror` | real | real (device SPAN) | err |
 | | `ListMirrors` | real (tc filter dump) | real (SwInterfaceSpanDump) | err |
-| **Monitor** | `StartMonitor` | real (netlink multicast) | real (WantInterfaceEvents) | err |
+| **Monitor** | `StartMonitor` | real (netlink multicast) | real (WantInterfaceEvents, WantIP6DadEvents, IP6DadEnableDisable) | err |
 | | `StopMonitor` | real | real | no-op |
 | | `Close` | real | real | no-op |
 | **Network instances** | `InstanceBackend` (optional) | real (VRF devices, rules and routes; needs `CONFIG_NET_VRF`) | absent | absent |
 <!-- source: internal/component/iface/instance_backend.go -- InstanceBackend -->
+<!-- source: internal/component/iface/backend.go -- MACChangeVerifier -->
+<!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal -->
 
 [1] `CreateTunnel` rejects an unknown kind with `unsupported tunnel kind
 <k>`. Valid kinds are gre, gretap, ip6gre, ip6gretap, ipip, sit, ip6tnl,
 ipip6, vxlan.
 
-[2] VPP has no kernel-style address lifetimes. The VPP backend ignores
-the `validLft`/`preferredLft` arguments and installs the address without
-an expiry, matching the exact-or-reject rule only when the operator does
-not actually need DHCP lease-aware behaviour on VPP. DHCP runs against
-the kernel backend today.
+[2] VPP has no kernel-style address lifetimes: `ip_address_details` carries no
+expiry and VPP runs no SLAAC. The VPP backend ignores `validLft`/`preferredLft`
+and treats an exact already-present prefix on the same interface as an idempotent
+refresh, while DHCPv6 leases on VPP are registered with
+`iface.RegisterLeasedAddresses` (with `OsName -> Name` projection for Ze-created
+interfaces) so commits spare them and the DHCPv6 client manages lease expiry.
+IPv4 DHCP remains kernel-only.
 
 [3] The VPP backend implements bridge domains, but no configuration reaches them:
 the `interface bridge` list is accepted for the kernel backend alone.
@@ -2290,8 +2324,47 @@ ones it made before. When VPP leaves that read unanswered, the call fails and th
 next call reads again. An interface whose delete VPP does not answer, or refuses,
 can be deleted by a later call.
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- ensureChannel, readNames -->
-<!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKind -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKindLocked -->
 <!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestStoredDeleteOutlivesItsView -->
+
+Under `opMu`, every VPP mutating operation, `GetLink`/`detailsByName`, and
+`DeleteInterface` (with parameterized `b.deleters`) verifies the cached
+`sw_if_index` against a live `SwInterfaceDump` (`resolveVerified` /
+`resolveVerifiedLocked`) before touching VPP. A Ze-created interface must carry
+tag `"ze:" + name`; a native port must match its native name with no `"ze:"`
+tag. A clean 0-row dump evicts the stale alias and returns
+`iface.ErrInterfaceNotFound`. When another live interface now occupies that
+`sw_if_index`, Ze evicts only the stale name mapping (preserving the live
+occupant), sends zero mutating or delete RPCs, and returns an `*opererr.Error`
+wrapping `iface.ErrStaleInterfaceIndex`, which `takenAway` (`already_gone.go`)
+preserves rather than hiding as already-gone.
+
+To protect reused indices from delayed delete notifications, `DeleteInterface`
+clears cached monitor addresses synchronously and marks the index released.
+`monitor.handleEvent` checks `consumeReleased` (`wasReleased` from
+`nameMap.removeReported`) and probes live occupants (`evictStaleAtLiveIndex`)
+when an unexpected delete arrives, so delayed `ev.Deleted` events never wipe a
+live occupant's addresses or emit a spurious `EventDown`.
+
+Rolling back the removal of a managed interface (such as a VPP dummy) calls
+`remakeHostSide` unconditionally in `wholeDevices.remake` after `makeAgain` and
+before `giveBack` restores addresses, followed by `finishRemadeHostSides`, so
+the LCP TAP pair and its synced addresses are restored even when an earlier undo
+step already recreated the VPP device.
+
+Whenever VPP allocates a fresh `sw_if_index` (in `finishCreateLocked` and in
+`CreateVLAN` before `inheritParentMTU` and `setAdminUpLocked`),
+`clearNewInputFeaturesLocked` queries live VPP MPLS input
+(`mplsEnabledInterfaces`) and IPv4 uRPF (`urpfInstalledIPv4`) state and sends
+disable RPCs only when VPP reports that index enabled, preventing stale state
+from an external delete or crash from leaking onto a reused index.
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- resolveVerified, resolveVerifiedLocked, evictStaleAtLiveIndex, CreateVLAN -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- DeleteInterface, clearNewInputFeaturesLocked -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- handleEvent -->
+<!-- source: internal/plugins/iface/vpp/naming.go -- removeReported, consumeReleased -->
+<!-- source: internal/component/iface/already_gone.go -- takenAway -->
+<!-- source: internal/component/iface/remade_device.go -- wholeDevices.remake -->
+<!-- source: internal/component/iface/host_side_apply.go -- remakeHostSide, finishRemadeHostSides -->
 
 A commit fails at the first request that VPP leaves unanswered, whatever that request
 was. A step of the commit works on a view of the backend (`CommitView`), which keeps
@@ -2365,10 +2438,27 @@ each is applied again once this pass has ended, even when it failed, because the
 interfaces that exist still need their filters. `iface.FollowDataplaneRestored`
 is how they wait for it.
 
+Under `firewall backend vpp`, the VPP interface backend asks `vpp.LinkHold`
+before raising any interface: newly created or restarted VPP links stay admin
+down until the firewall binds its ACLs (with parents raised before their VLAN
+sub-interfaces), and newly created IPIP, GRE, and WireGuard tunnels receive a
+waiting deny ACL before returning from creation so no packet crosses while the
+tunnel is down. Every interface creation and deletion invalidates any filtered
+mark on a reused `sw_if_index`, `DataplaneRestarted` reads the same-process
+verdict directly from `vpp.LinkHold`, and the interface monitor suppresses
+`interface/down` while Ze still has a try to come (emitting `interface/down`
+once on refusal and catching up `interface/up` for links raised while no monitor
+was listening). When the hold turns off, `ReleaseWaitingLinksWhenHoldOff` sweeps
+leftover deny ACLs and raises waiting links.
+
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig, reconcileOnVPPConnected, reconcileOnVPPReady, dataplaneRestarted -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
-<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- DataplaneRestarted -->
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- DataplaneRestarted, CreateVLAN, SetAdminUp, SetAdminDown -->
+<!-- source: internal/plugins/iface/vpp/link_hold.go -- raiseInterfaceLink, requestAdminUpLocked, bindTunnelDenyACLLocked, BeginOpenCommit, EndOpenCommit, HasWaitingLinks, ReleaseWaitingLinksWhenHoldOff -->
+<!-- source: internal/plugins/iface/vpp/kept.go -- finishCreateLocked, forgetDeleted -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, handleEvent, shouldSuppressDown, handleTerminalDown, collectMissedUpsLocked -->
 <!-- test: internal/plugins/iface/vpp/restored_test.go TestDataplaneRestartedWhenTheProcessIsUnknown, TestClosedBackendRefusesACall -->
+<!-- test: internal/plugins/iface/vpp/link_hold_test.go TestSetAdminUpWaitsForTheFilter, TestEveryCreateDropsTheMark, TestRaiseUsesTheConnectionOfTheMoment, TestUnansweredRaiseIsAMissingAnswer, TestMonitorIsSilentForAWaitingLink, TestLinkLeftDownIsPublishedDown, TestMonitorThatStartsReadsTheWaitingLinks -->
 
 An MTU on a NIC goes to its link first (`hw_interface_set_mtu`), which hands
 the frame size to the driver, so a NIC that takes no larger frame refuses it and
@@ -2418,6 +2508,23 @@ describes.
 <!-- source: internal/plugins/iface/vpp/mtu.go -- SetMTU, setLinkMTU, setProtocolMTU, linkRefusal, raiseStoppedLink, inheritParentMTU -->
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- CreateVLAN -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
+
+During live commit verification, `verifyMACChanges` queries optional
+`MACChangeVerifier` backends for every configured MAC change across registered
+interface kinds (skipping unchanged MACs, bond members, absent devices, and
+offline validation). On VPP, `VerifyMACChange` reads `SwInterfaceDetails`
+without mutating dataplane state and refuses interfaces with an all-zero
+`L2Address` (no hardware L2 address, such as `local0` or L3 tunnels) with a
+structured `*opererr.Error` and exact `delete <config-path> mac address` fix
+command before apply modifies any interface. Interfaces with a non-zero
+`L2Address` proceed to apply, where any VPP `SwInterfaceSetMacAddress` refusal
+(including driver `UNIMPLEMENTED` or `INVALID_SW_IF_INDEX`) returns a structured
+`*opererr.Error` naming the interface, VPP device class, requested MAC address,
+named VPP API error, and runnable fix command while rolling back earlier steps.
+
+<!-- source: internal/component/iface/backend.go -- MACChangeVerifier -->
+<!-- source: internal/component/iface/mac_verify.go -- verifyMACChanges -->
+<!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal -->
 
 VPP works, but it is not supported in the first release, which supports only
 the kernel backend. Use the VPP backend only to try VPP, and use kernel for

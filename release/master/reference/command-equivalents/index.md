@@ -2,7 +2,7 @@
 
 Vendor map last reviewed 21 December 2026. Check the family and session scope before a reset.
 
-552 live Ze commands. 153 have vendor CLI today. 187 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+554 live Ze commands. 153 have vendor CLI today. 187 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -768,6 +768,7 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `show system drift` | Read-only | - | - | - | - | [details](show-system-drift/) |
 | `show system file-descriptors` | Read-only | - | - | - | - | [details](show-system-file-descriptors/) |
 | `show system goroutines` | Read-only | - | - | - | - | [details](show-system-goroutines/) |
+| `show system kernel` | Read-only | - | - | - | - | [details](show-system-kernel/) |
 | `show system kernel-log` | Read-only | - | - | - | `show log kernel` | [details](show-system-kernel-log/) |
 | `show system memory` | Read-only | - | - | - | - | [details](show-system-memory/) |
 | `show system ntp` | Read-only | `show ntp status` | `show ntp status` | `show system ntp` | `show ntp system` | [details](show-system-ntp/) |
@@ -795,6 +796,7 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `show vpn ipsec dataplane drift` | Read-only | - | - | - | - | [details](show-vpn-ipsec-dataplane-drift/) |
 | `show vpn ipsec dataplane policy` | Read-only | - | - | - | `show vpn ipsec policy` | [details](show-vpn-ipsec-dataplane-policy/) |
 | `show vpn ipsec dataplane sa` | Read-only | - | - | - | `show vpn ipsec state` | [details](show-vpn-ipsec-dataplane-sa/) |
+| `show vpp` | Read-only | - | - | - | - | [details](show-vpp/) |
 | `show vpp runtime` | Read-only | - | - | - | - | [details](show-vpp-runtime/) |
 | `show vpp trace clear` | Read-only | - | - | - | - | [details](show-vpp-trace-clear/) |
 | `show vpp trace show` | Read-only | - | - | - | - | [details](show-vpp-trace-show/) |

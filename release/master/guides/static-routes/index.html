@@ -128,7 +128,16 @@ Ze's released targets are 64-bit, where the full uint32 range is available.</p>
 <h3 id="routes-in-a-network-instance">Routes in a network instance</h3>
 <p>Write the routes of a <a href="../network-instances/">network instance</a> in a <code>static</code> block
 inside the instance. There is no <code>table</code> around them, because the instance has one:</p>
-<pre><code class="language-ze">network {
+<pre><code class="language-ze">interface {
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
+network {
     instance red {
         table 1001
         interface [ eth1 ]
@@ -142,11 +151,11 @@ inside the instance. There is no <code>table</code> around them, because the ins
 </code></pre>
 <p>Packets that arrive on <code>eth1</code> now have a default route. Ze looks up the next hop in
 the instance too, so it must be on a network of the instance. You do not need a
-top-level <code>static</code> block. Everything on this page that is true for a main-table
-route is true here, except these three:</p>
+top-level <code>static</code> block. A next-hop <code>bfd</code> block opens a single-hop BFD session
+in the route's own network instance, using a profile from the top-level <code>bfd</code>
+block. Everything on this page that is true for a main-table route is true here,
+except these two:</p>
 <ul>
-<li><code>bfd-profile</code> is refused, because a BFD session of a static route runs in the
-default instance only.</li>
 <li>An interface that you name must be in the instance. In the same way, a route of
 the main table or of a named routing table cannot name an interface of an
 instance. No route can name an instance as its interface, and a route of <code>red</code>
@@ -262,10 +271,11 @@ more traffic. Default is 1 (equal distribution).</p>
 </code></pre>
 <p>This sends 75% of traffic via 10.0.0.1 and 25% via 10.0.0.2.</p>
 <h3 id="bfd-failover">BFD failover</h3>
-<p>Reference a BFD profile on each next-hop. When the BFD session goes
-down, that next-hop is removed from the ECMP group and the route is
-reprogrammed with the remaining active next-hops. When the session
-recovers, the next-hop is re-added.</p>
+<p>Add a <code>bfd</code> block on each next-hop (optionally naming a profile from
+top-level <code>bfd { profile ... }</code>, or omitting <code>profile</code> to use the BFD
+defaults). When the BFD session goes down, that next-hop is removed from the
+ECMP group and the route is reprogrammed with the remaining active next-hops.
+When the session recovers, the next-hop is re-added.</p>
 <pre><code class="language-ze">bfd {
     profile wan-fast {
         detect-multiplier 3
@@ -280,11 +290,15 @@ static {
             next {
                 hop 10.0.0.1 {
                     weight 3
-                    bfd-profile wan-fast
+                    bfd {
+                        profile wan-fast
+                    }
                 }
                 hop 10.0.0.2 {
                     weight 1
-                    bfd-profile wan-fast
+                    bfd {
+                        profile wan-fast
+                    }
                 }
             }
         }
@@ -292,15 +306,21 @@ static {
 }
 </code></pre>
 <p>If all BFD-tracked next-hops go down, the route is withdrawn entirely.</p>
-<p>The session to a next-hop is single-hop. The daemon at startup, a commit,
-a SIGHUP reload and <code>ze config validate</code> each refuse a <code>bfd-profile</code> while
-the <code>bfd</code> section is absent or sets <code>enabled false</code>, so BFD cannot be
-removed from under a monitored route: remove the <code>bfd-profile</code> lines first.
-They also refuse a <code>bfd-profile</code> that names no profile under
-<code>bfd { profile ... }</code>, naming the profiles that exist (the editor completes
-those names), and one whose profile sets <code>passive</code>, because RFC 5881 §3
-requires both ends of a single-hop session to be Active. The passive error
-names the route and the next-hop.</p>
+<p>The session to a next-hop is single-hop and runs in the network instance of the
+route. The daemon at startup, a commit,
+a SIGHUP reload and <code>ze config validate</code> each refuse an enabled <code>bfd</code> block
+while the <code>bfd</code> section is absent or sets <code>enabled false</code>, so BFD cannot be
+removed from under a monitored route: remove or disable (<code>bfd { enabled false; }</code>)
+the next-hop <code>bfd</code> blocks first. They also refuse a <code>bfd { profile ... }</code>
+that names no profile under <code>bfd { profile ... }</code>, naming the profiles that
+exist (the editor completes those names), and one whose profile sets <code>passive</code>,
+because RFC 5881 §3 requires both ends of a single-hop session to be Active.
+For a route inside a named network instance, the refusal names
+<code>network instance &lt;name&gt; static route &lt;prefix&gt; next hop &lt;addr&gt;</code>. If BFD refuses
+to open a session when a route applies (for example, an IPv6 next hop while
+<code>bfd { bind-v6 false }</code> is set), the next hop stays active without BFD and
+<code>show warnings</code> reports <code>doctor-static-bfd-untracked</code> naming the instance,
+route, next hop, reason, and fix command.</p>
 <h3 id="blackhole-and-reject">Blackhole and reject</h3>
 <p>Blackhole silently discards matching packets. Reject discards and sends
 an ICMP unreachable reply.</p>
@@ -581,7 +601,7 @@ import it into BGP or OSPF, and the more specific routes keep forwarding.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

@@ -93,7 +93,7 @@ identity is injected only by trusted transport wiring.
 | Multi-session filters | Supported (draft) | Not supported |
 | Forward command | Not available | `send bgp <selector> cached <id>` for route reflection |
 
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, IsReadOnlyPath -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, IsReadOnlyPath -->
 
 ---
 
@@ -116,7 +116,7 @@ behavior, its selectors, and the requirements for commands that use it.
 `command.IsReadOnlyVerb` to identify read verbs and also accepts five legacy
 noun-first roots as read-only commands.
 <!-- source: internal/component/command/verbs.go -- Verbs, verbRole, IsVerb, IsReadOnlyVerb -->
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath, legacyReadRoots -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, LegacyReadRoots -->
 <!-- source: internal/component/cmd/show/doc.go -- show verb -->
 <!-- source: internal/component/cmd/set/doc.go -- set verb -->
 <!-- source: internal/component/cmd/delete/doc.go -- delete verb -->
@@ -141,7 +141,7 @@ produce continuously-updating output.
 |----------|----------|
 | Daemon | shutdown, reload, restart, status |
 | Session | ack, sync, reset, ping, bye |
-| System | help, version, api version, show system diagnostics (live diagnostic snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), request system storage grow (online appliance persistent storage growth), show system reload \| status (reload fence), show system reload \| history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers) |
+| System | help, version, api version, show system diagnostics, show system trace, request system trace snapshot, request system storage grow, show system kernel, show system reload \| status, show system reload \| history, show system watchdog |
 | Peer | list, detail (plus `\| capabilities`, `\| statistics`, `\| session-facts` pipe views), set (add/save), delete, teardown, notify, flush |
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
@@ -155,13 +155,14 @@ produce continuously-updating output.
 | Subscribe | request subscribe, request unsubscribe (event filtering) |
 | OSPF | show ospf (`\| status`, `\| summary`), show ospf neighbor, interface, database, route, border-routers, spf (`\| depth <n>` and `\| recursive` on neighbor, interface, database and spf; `\| limit type <type>` on database); for OSPFv3, show ospf ipv6 (`\| status`, `\| summary`), show ospf ipv6 neighbor, interface, database, route, spf, graceful-restart, segment-routing, each answering every running address family and taking `\| limit address-family <af>` to narrow (database also takes `\| limit type <type>` and `\| limit scope <scope>`) |
 | Reports | show warnings, show errors (cross-subsystem operational report bus) |
-<!-- source: internal/component/plugin/server/command.go -- AllBuiltinRPCs -->
+<!-- source: internal/component/plugin/dispatch/command.go -- AllBuiltinRPCs -->
 <!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
 <!-- source: internal/component/cmd/show/trace.go -- handleShowSystemTrace, handleRequestSystemTraceSnapshot -->
 <!-- source: internal/component/cmd/show/reload_status.go -- handleShowSystemReload, reloadStatusData -->
 <!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
 <!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- handleShowSystemKernel -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls, routeViewCommandHandler -->
 <!-- source: internal/plugins/fib/dummy/register.go -- commandDecls -->
 <!-- source: internal/plugins/fib/dummy/show.go -- routeRow, countersSnapshot -->
@@ -179,7 +180,7 @@ command. Callers that still send the old path will fail, including plugins using
 `dispatch-command` or an interactive plugin CLI session. Before migrating a
 noun-first command to verb-first syntax, search for its senders and update them
 too. See `ai/rules/cli.md`, "Migrating a Built-in Command's Path".
-<!-- source: internal/component/plugin/server/command.go -- LoadBuiltins, RegisterWithOptions -->
+<!-- source: internal/component/plugin/dispatch/command.go -- LoadBuiltins, RegisterWithOptions -->
 
 A dispatch key has one holder. `Dispatcher.RegisterWithOptions` refuses a name
 already registered, compared case-insensitively, with `ErrCommandHeld` naming the
@@ -189,7 +190,7 @@ The builtin loader also refuses a wire method that two linked builtins carry
 registration in the socket wire-method dispatcher, so a collision stops the
 daemon at startup. The order in which `init()` runs across packages is not
 controlled, so a later registration never replaces an earlier one.
-<!-- source: internal/component/plugin/server/command.go -- LoadBuiltins, IsReadOnlyPath, ErrCommandHeld, ErrWireMethodHeld, loadBuiltinsWithAliases, RegisterWithOptions -->
+<!-- source: internal/component/plugin/dispatch/command.go -- LoadBuiltins, IsReadOnlyPath, ErrCommandHeld, ErrWireMethodHeld, loadBuiltinsWithAliases, RegisterWithOptions -->
 <!-- source: internal/component/plugin/server/server.go -- NewServer -->
 
 Private artifact imports and selected-configuration restores are declared in
@@ -254,7 +255,7 @@ dispatcher as a leftover word, before the handler runs.
 
 The client-side lookup carries the same rule, and the two are separate because they
 read different registries. Neither is derived from the other.
-<!-- source: internal/component/plugin/server/command.go -- matchBuiltinTokens, longerCommandPath, isCommandPath -->
+<!-- source: internal/component/plugin/dispatch/command.go -- matchBuiltinTokens, longerCommandPath, isCommandPath -->
 <!-- source: internal/component/command/local.go -- LookupLocal -->
 
 ### A command that starts work outliving its request
@@ -281,8 +282,10 @@ after it has joined all cleanup work.
 `Dispatcher.Dispatch` ensures a process-scoped correlation ID (`op-<N>`,
 `internal/core/opid`) on `CommandContext.RequestContext` at dispatch entry and
 passes it into audit logging and downstream handlers. Following "the pipe wins",
-`show log recent` (registered alongside `| limit plugin <name>` in one
-`command.RegisterPipeFilters` call so both compose), `show event recent`,
+`show log recent` (registered alongside `| limit plugin <name>`,
+`| limit state pending`, and `| limit host <address-or-socket>` in one
+`command.RegisterPipeFilters` call so all filters compose, returning
+`pending-count` and `dropped-count` summary fields for pending syslog entries), `show event recent`,
 `show errors`, `show audit`, and `show system reload | history` register a
 command-owned `| limit operation <id>` pipe filter to narrow results to a single
 `operation-id`. Over MCP, REST, and gRPC, the structured pipe list carries it as
@@ -329,8 +332,8 @@ cancellation before the handler timeout returns the cancellation error without
 raising `doctor-command-handler-hung`.
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers, proxyHandlerTimeout, operatorHandlerTimeout -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers, ProxyHandlerTimeout, operatorHandlerTimeout -->
 <!-- source: internal/component/cmd/show/profile.go -- profileHandlerTimeout -->
 <!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
 <!-- source: internal/component/cmd/show/drift.go -- subsystemLimitPipeFilter, handleShowSystemDrift -->
@@ -385,10 +388,9 @@ probed (`sshclient.ProbeDaemon`) before the cause is named, as the local `ze doc
 probes it.
 
 A fallback is one of two kinds, and the route treats them by what they return.
-One that holds the answer in this process (`show host`, `show crashes`) answers it
-with code 0; `command.ServeOfflineDataWithOptions` then writes a note on stderr that says this
-process answered, why the daemon gave no answer, and the fix, so a local answer is
-never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
+One that holds the answer in this process (`show host`, `show system kernel`, `show crashes`) answers it
+with code 0. `command.ServeOfflineDataWithOptions` then writes a note on stderr with the local source,
+the daemon error, and the fix. A local answer is therefore never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
 registered because the `show host` fallback would otherwise take it as an inventory
 section) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
 and ends on `Fix`.
@@ -413,6 +415,7 @@ the fallback, which has no answer status to carry it, exits 1.
 <!-- source: internal/component/cli/client/daemon_unanswered.go -- unansweredWithoutCredentials, unansweredAfterConnect, unansweredAtStep -->
 <!-- source: internal/component/cli/sshclient/reach.go -- UnreachedWithoutCredentials, FixAskAsAccount, Unreached.Explain -->
 <!-- source: internal/plugins/host/trend_offline.go -- trendOfflineRefusal, the refusing kind -->
+<!-- source: internal/plugins/host/kernel_audit.go -- runShowSystemKernelOffline -->
 <!-- test: internal/component/cli/client/daemon_unanswered_test.go TestOfflineCauseNoListenerIsAStart, TestOfflineCauseCredentialsUnavailableFollowsTheListener, TestOfflineCauseFailedConnectionToAListenerIsNotAStart, TestFailedAskRefusedLoginRunsNoFallback, TestOfflineFallbackNeverStandsInForARemoteDaemon -->
 <!-- test: internal/component/command/offline_fallback_test.go TestOfflineFallbackReceivesTheCause, TestOfflineFallbackAnswerIsMarkedAsThisProcess, TestOfflineFallbackRefusalGetsNoNote -->
 <!-- source: internal/component/cli/sshclient/answer.go -- dialDaemon, which answers LoginRefused after an accepted host key -->
@@ -551,7 +554,7 @@ same partition (`docs/architecture/core-design.md`).
 <!-- source: cmd/ze/internal/cmdutil/cmdutil.go -- localInvocation -->
 <!-- test: internal/component/command/local_chain_test.go TestInvokeLocalAppliesTheTypedChain -->
 <!-- test: cmd/ze/internal/cmdutil/cmdutil_test.go TestLocalFormatWordBecomesThePipe -->
-<!-- test: internal/component/plugin/server/local_data_pipe_parity_test.go TestLocalDataDeclaredOperationsSameOnBothRoutes -->
+<!-- test: internal/component/plugin/dispatch/local_data_pipe_parity_test.go TestLocalDataDeclaredOperationsSameOnBothRoutes -->
 
 An `le` tool registers through the same call (`leroot.Register`), and `le`'s
 own dispatcher (`leroot.Run`) is a route too: an `le` tool declares no
@@ -670,7 +673,7 @@ help hint on local and daemon routes. `command.ArgumentRefusal` preserves the
 typed validation cause; authorization and flag checks still run first on the
 daemon. A different child command beneath that path keeps its own refusal.
 <!-- source: internal/component/command/local_data.go -- ArgumentRefusal, localRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch -->
 The SSH exec channel writes a payload that stands beside a refusal on the
 session's stdout, before the refusal line on stderr, as the local route does
 (`writeExecRefusedAnswer`). The frame's terminator then counts that one
@@ -840,13 +843,13 @@ include statement, so the confined file is the only file a parse reads.
 <!-- source: internal/component/config/cli/cmd_list.go -- configSearchDirs -->
 <!-- source: internal/component/config/loader.go -- LoadConfig, ReadConfig, loadConfig -->
 <!-- source: internal/component/config/yang/cli/yang_data.go -- dataTree, dataCompletion, dataDoc, leafAndFlagRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- flagRefusal -->
-<!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData, localDataHandler, localAnswerResponse -->
+<!-- source: internal/component/plugin/dispatch/command.go -- flagRefusal -->
+<!-- source: internal/component/plugin/dispatch/local_bridge.go -- loadLocalData, localDataHandler, localAnswerResponse -->
 <!-- source: internal/component/plugin/types.go -- Response, WarningText -->
 <!-- source: internal/component/ssh/answer.go -- writeExecWarnings -->
 <!-- source: internal/component/cli/sshclient/answer.go -- ExecCommandStream -->
 <!-- source: internal/component/mcp/tools.go -- answerResult -->
-<!-- source: internal/component/plugin/server/command.go -- LoadBuiltins, loadBuiltinsWithAliases, IsReadOnlyPath -->
+<!-- source: internal/component/plugin/dispatch/command.go -- LoadBuiltins, loadBuiltinsWithAliases, IsReadOnlyPath -->
 <!-- source: internal/component/command/route.go -- Route, CallerLocal, AnswerRemote, WithContext, Context -->
 <!-- source: internal/component/command/blob.go -- BlobRemoteOctetsMax -->
 <!-- source: internal/component/command/registry/registry.go -- Meta -->
@@ -936,7 +939,7 @@ the line to the daemon that owns the store as adopt does; with the store free
 it refuses with `ze start` as the fix, because the audit action is recorded
 only by the running hub's dispatcher.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceRevert, revertLocal, revertThroughDaemon, revertDaemonRefusal, revertHeld -->
-<!-- source: internal/component/plugin/server/managed_held.go -- RevertDecision, WriteHeldRecordWithGuard -->
+<!-- source: internal/component/managed/hub/managed_held.go -- RevertDecision, WriteHeldRecordWithGuard -->
 <!-- source: internal/component/managed/register.go -- ze-managed:fleet-divergence-revert registration -->
 
 #### Local commands already served by the daemon under the same path
@@ -982,7 +985,7 @@ daemon route like every other caller path (`command.CallerPath`).
 <!-- source: internal/component/iface/show_interface.go -- NewShowInterfaceQuery, ShowInterfaceQuery.Answer -->
 <!-- source: internal/component/cli/client/main.go -- injectViewFactories -->
 <!-- source: internal/component/doctor/cmd/show.go -- HandleDoctor, collectDoctorChecksFrom -->
-<!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData, AnswerLocalData -->
+<!-- source: internal/component/plugin/dispatch/local_bridge.go -- loadLocalData, AnswerLocalData -->
 <!-- source: internal/component/ping/cmd/ping.go -- pingResults, handleShowPing -->
 <!-- source: internal/component/traceroute/cmd/traceroute.go -- tracerouteResults, handleTraceroute -->
 <!-- source: internal/plugins/skills/agent_skill.go -- agentPlan, createAgentSkillLocal, handleCreateAgentSkill -->
@@ -1019,7 +1022,7 @@ The producers that ask it: the SSH and web admin trees, the web terminal
 completer, `buildCommandMeta` (the MCP, REST and gRPC list) and the `ze cli`
 tree. `command-completion.md` names each one.
 <!-- source: internal/component/command/surface.go -- AnswerSurface, answerOfflineRoot, answerView, ListedOnDaemonSurfaces, OffersCommand -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- hiddenProviderRefusal -->
 <!-- source: cmd/ze/hub/surface_parity_test.go -- TestEveryCommandOnEverySurface -->
 <!-- source: internal/component/plugin/server/grammar_audit_test.go -- TestEveryPluginCommandIsItsNodePath -->
 
@@ -1154,6 +1157,7 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-bgp:show-reject-asn` | `forwardShowRejectASN` in `internal/component/bgp/plugins/filter_path_asn/register_command.go` | `{"lists": [{"name": "...", "import-peers": N, "export-peers": N, "entries": [{"asn": N, "positions": ["transit", "origin"], "network": "..."}], "patterns": ["..."]}]}` (proxy to the reject-asn filter plugin). `network` is written for every ASN and is EMPTY for one the curated table does not hold |
 | `ze-bgp:show-reject-asn-known-transit-free` | `forwardShowRejectASNTransitFree` in the same file | `{"curated": "YYYY-MM-DD", "sources": [...], "networks": [{"asn": N, "name": "...", "contested": bool}], "block": ["# ...", "indirect [ ... ];"]}`. `block` is an array of config LINES an operator pastes |
 | `ze-cmd:show-system-sockets` | `handleShowSystemSockets` in `sockets_linux.go` | `{"sockets": [...], "count": N}` (Linux only) |
+| `ze-host:show-system-kernel` | `handleShowSystemKernel` in `internal/plugins/host-cmd/cmd/show_system_kernel.go` | `KernelAudit` document (`installation-mode`, `runtime`, `provenance`, `verification`, `unavailable`) with `\| status`, `\| summary`, `\| get <branch>`, `\| depth <n>`, `\| recursive`, and aliases `\| runtime`, `\| provenance`, `\| mitigations`, `\| patches`, `\| verification` (Linux only. Offline fallback in `internal/plugins/host/kernel_audit.go` shares `host.EvaluateShowSystemKernel`) <!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- registerShowSystemKernel, handleShowSystemKernel --> <!-- source: internal/component/host/show_system_kernel.go -- EvaluateShowSystemKernel --> |
 | `ze-host:show-system-kernel-log` | `handleShowSystemKernelLog` in `show_kernel_log_linux.go` | `{"entries": [...], "count": N}` (Linux only) |
 | `ze-host:request-system-storage-grow` | `handleStorageGrow` in `internal/plugins/host-cmd/cmd/storage_grow_linux.go` | `{"changed": bool, "message": "...", "device": "...", "disk-bytes": N, "partition-bytes-before": N, "partition-bytes-after": N, "filesystem-bytes-before": N, "filesystem-bytes-after": N, "duration-ms": N}` on a Ze appliance with an ext4 `/perm` partition on a 512-byte-sector GPT disk; refuses with an operator error elsewhere (`storage_grow_other.go` off Linux) <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow, storageGrowResult --> <!-- source: internal/plugins/host-cmd/cmd/storage_grow_other.go -- handleStorageGrow --> <!-- source: internal/plugins/host-cmd/yang/ze-host-request-cmd.yang -- request system storage grow --> |
 | `ze-cmd:show-system-goroutines` | `handleShowSystemGoroutines` in `goroutines.go` | `{"total": N, "by-state": {...}, "mode": "..."}` |
@@ -1452,7 +1456,7 @@ that every history entry was delivered. A rejected entry cannot strand the
 live-forward fence; independent entries are still attempted, and completion
 always retains the original token.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session.go -- handlePeerSessionReady -->
-<!-- source: internal/component/bgp/reactor/peer.go -- SignalAPIReady, creditAPIReady -->
+<!-- source: internal/component/bgp/reactor/peer.go -- SignalAPIReady, creditAPIReadyContext -->
 
 ### BGP Plugin Configuration
 
@@ -1572,17 +1576,24 @@ request subscribe plugin bgp-rpki bgp event rpki                # Events one plu
 Stream live events or display live dashboards. All monitor commands follow verb-first syntax: `monitor <module>`. A stream is narrowed by pipe operations after the command, never by words in its path ("The pipe wins", Design decisions).
 
 ```
-monitor event                                                     # All events, all peers
+monitor event                                                     # All events, all peers (default instance)
 monitor event | limit peer <selector>                             # The events of the peers a selector matches
 monitor event | limit event <type>,<type>                         # Only the listed event types
 monitor event | limit event !<type>,<type>                        # Every type but the listed ones
 monitor event | limit direction received                          # Received events only
 monitor event | limit event update | limit peer <addr> | limit direction received  # Combined
 monitor event update,state                                        # One word: | limit event update,state
-monitor bgp                                                       # Bare: live peer dashboard (TUI); BGP event stream elsewhere
+monitor bgp                                                       # Bare: live peer dashboard (TUI); BGP event stream elsewhere (default instance)
 monitor bgp | limit peer <selector> | limit event <type>,<type>   # The BGP event stream, narrowed; never the dashboard
 monitor bgp 192.0.2.1                                             # One word: | limit peer 192.0.2.1
+monitor network instance <name> bgp                               # BGP event stream scoped strictly to network instance <name>
+monitor network instance <name> event                             # All events scoped strictly to network instance <name>
 ```
+
+Both `monitor bgp` and `monitor event` declare `Instance: true` (`command.RegisterInstanceCommand`). Bare forms stream default-instance events only; `monitor network instance <name> bgp` and `monitor network instance <name> event` stream only events tagged with `<name>` and append `instance=<name>` to the monitoring header line. For instance-form streams, authorization judges the bare command (`monitor bgp` / `monitor event`), while START/STOP accounting records the full instance-form line.
+<!-- source: internal/component/bgp/plugins/cmd/monitor/monitor.go -- StreamMonitorInInstance -->
+<!-- source: internal/component/plugin/server/monitor.go -- NewMonitorClientForInstance, (*MonitorClient).wants, (*MonitorManager).DeliverInInstance -->
+<!-- source: internal/component/plugin/server/event_monitor.go -- StreamEventMonitor -->
 
 | `\| limit` key | Value kind (`monitor event` / `monitor bgp`) | Default |
 |----------------|----------------------------------------------|---------|
@@ -1642,8 +1653,8 @@ dispatcher (`Dispatcher.Dispatch`, which MCP, REST, gRPC, the web console and a
 plugin's `dispatch-command` use) and the wire-method route (`wrapHandler`).
 The command's RPC handler is `StreamingOnlyRPC`, which answers an error if a
 route ever skipped the refusal, never a reply.
-<!-- source: internal/component/plugin/server/handler.go -- OneShot, RegisterStreamingHandler, RegisterPluginStreamingHandler, StreamingPluginCommand, StreamingOneShot -->
-<!-- source: internal/component/plugin/server/streaming_only.go -- StreamingOnlyError, streamingOnlyRefusal, StreamingOnlyRPC -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- OneShot, RegisterStreamingHandler, RegisterPluginStreamingHandler, StreamingPluginCommand, StreamingOneShot -->
+<!-- source: internal/component/plugin/dispatch/streaming_only.go -- StreamingOnlyError, streamingOnlyRefusal, StreamingOnlyRPC -->
 <!-- source: cmd/ze/hub/streaming_surface.go -- streamingPathsOff -->
 <!-- source: internal/component/iface/cmd/interface_rate.go -- ratesOf -->
 <!-- source: internal/component/iface/rate_command.go -- ErrRatePluginAbsent -->
@@ -1686,16 +1697,16 @@ A command that attaches an operator to a live interactive program (such as a con
 
 Every interactive registration requires `oneShot` to be `InteractiveOneShotBounded` (`"bounded"`); empty or unknown forms are refused at registration and at Stage 1 (`validateInteractiveDecls`). Stage 1 also refuses `interactive-one-shot` on a non-interactive command.
 
-<!-- source: internal/component/plugin/server/interactive.go -- InteractiveOneShotForm, InteractiveOneShotBounded, RegisterInteractiveHandler, RegisterPluginInteractiveHandler, validateInteractiveOneShot, SessionManager, SessionManager.Open -->
-<!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive, SessionManager.UnregisterDynamicPluginInteractive, SessionManager.EndPluginSessions -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveOneShotForm, InteractiveOneShotBounded, RegisterInteractiveHandler, RegisterPluginInteractiveHandler, validateInteractiveOneShot, SessionManager, SessionManager.Open -->
+<!-- source: internal/component/plugin/dispatch/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive, SessionManager.UnregisterDynamicPluginInteractive, SessionManager.EndPluginSessions -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 
 #### Derived bounded one-shot run
 
 On one-shot surfaces (`SurfaceWebAdmin`, `SurfaceWebCompletion`, `SurfaceMCP`, `SurfaceREST`, `SurfaceShell`, and piped invocations on SSH exec or `ze cli`), `Dispatcher.Dispatch` runs `dispatchInteractiveBounded` through `SessionManager.runBounded`. It opens the session with no terminal (`Terminal: nil`), writes optional `input` text followed by EOF, enforces an optional `timeout` (`1..600` seconds, default `30` seconds via `InteractiveBoundedTimeoutDefault`), caps each output stream at 1 MiB (`InteractiveBoundedStreamLimitBytes`), and returns `InteractiveBoundedResult` with kebab-case fields: `exit-status` (omitted when signaled), `signal` (omitted when exited by status), `stdout`, `stderr`, `truncated`, `timed-out`, and `duration`. A plugin that dies mid-run fails the command with an operator error naming the plugin stop rather than returning partial output as success.
 
-<!-- source: internal/component/plugin/server/interactive_bounded.go -- InteractiveBoundedResult, parseBoundedTimeout, Dispatcher.dispatchInteractiveBounded, SessionManager.runBounded -->
-<!-- source: internal/component/plugin/server/interactive.go -- InteractiveBoundedTimeoutMinSec, InteractiveBoundedTimeoutMaxSec, InteractiveBoundedTimeoutDefaultSec, InteractiveBoundedStreamLimitBytes -->
+<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, ParseBoundedTimeout, Dispatcher.dispatchInteractiveBounded, SessionManager.RunBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveBoundedTimeoutMinSec, InteractiveBoundedTimeoutMaxSec, InteractiveBoundedTimeoutDefaultSec, InteractiveBoundedStreamLimitBytes -->
 
 #### Session limits, authorization, and lifecycle
 
@@ -1709,7 +1720,7 @@ On one-shot surfaces (`SurfaceWebAdmin`, `SurfaceWebCompletion`, `SurfaceMCP`, `
 
 Input resets the idle timer; output resets the idle timer as well. `SessionManager.Stop` closes all active sessions with `InteractiveEndDaemonStopping` and blocks until every relay, audit record (`audit.ActionSessionEnd`), and accounting interval finishes. Closed end reasons are `exited`, `signaled`, `client-closed`, `idle-timeout`, `absolute-timeout`, `daemon-stopping`, `plugin-stopped`, `operator-closed`, `container-stopped`, and `error`.
 
-<!-- source: internal/component/plugin/server/interactive.go -- InteractiveTerminal, InteractiveLimits, InteractiveEndReason, InteractiveStream, InteractiveSignal, DefaultInteractiveLimits, SessionManager.Stop, InteractiveSession.WriteInput, InteractiveSession.onIdleTimer, InteractiveSession.onAbsoluteTimer, InteractiveSession.finalize -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveTerminal, InteractiveLimits, InteractiveEndReason, InteractiveStream, InteractiveSignal, DefaultInteractiveLimits, SessionManager.Stop, InteractiveSession.WriteInput, InteractiveSession.onIdleTimer, InteractiveSession.onAbsoluteTimer, InteractiveSession.finalize -->
 
 #### Where an interactive command runs
 
@@ -1844,7 +1855,7 @@ server passes `RenderOptions{Width: width}` into both
 | `monitor x \| json \| match up` | `json`, then `match` | nothing |
 | `monitor x \| top-talkers \| save f` (the monitor's own operation) | `top-talkers`, in the handler | the default format, `save` |
 | `monitor x \| brief \| save f` (`brief` an alias) | the whole expansion of `brief` | the default format, `save` |
-<!-- source: internal/component/plugin/server/handler.go -- GetStreamingHandlerRendered, IsStreamingCommand -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- GetStreamingHandlerRendered, IsStreamingCommand -->
 <!-- source: internal/component/command/stream_line.go -- ReadStreamLine, StreamRendering, presentationSuffixLength, PresentStreamSuffix -->
 <!-- source: internal/component/command/pipe_stream.go -- RunStreamPipes, streamPipeWriter.Write -->
 <!-- source: internal/component/command/pipe.go -- applyStreamEventPipes, applyEventMatch -->
@@ -1930,7 +1941,7 @@ and `system command list` marks the command `completable`, so the
 attached console sends that query at Tab. The completer of an SSH session, which
 `ze cli` opens too, calls it in the daemon's own process (`docs/architecture/cli/command-completion.md`). A
 plugin command that declared itself completable is answered by its plugin.
-<!-- source: internal/component/plugin/server/arg_completion.go -- ArgCompleter, builtinArgCompletions, WireArgCompletion -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- ArgCompleter, BuiltinArgCompletions, WireArgCompletion -->
 <!-- source: internal/component/plugin/server/system.go -- handleSystemCommandComplete, handleArgComplete, commandRows -->
 
 A builtin that changes state an operator must be able to trace declares an
@@ -1978,8 +1989,8 @@ config. The value after
 <!-- source: internal/component/config/storage/yang/ze-data-cmd.yang -- update data config, leaf content -->
 <!-- source: internal/plugins/config-cli/yang/ze-config-cli-cmd.yang -- supplied-content, leaf content -->
 <!-- source: internal/component/config/cli/daemon_route.go -- suppliedQuestion.line, sentLabel -->
-<!-- source: internal/component/plugin/server/handler.go -- RPCRegistration.AuditAction -->
-<!-- source: internal/component/plugin/server/command.go -- recordCommandAudit, LoadBuiltins, loadBuiltinsWithAliases -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- RPCRegistration.AuditAction -->
+<!-- source: internal/component/plugin/dispatch/command.go -- recordCommandAudit, LoadBuiltins, loadBuiltinsWithAliases -->
 
 #### Caller-supplied configuration inspection
 
@@ -2293,7 +2304,7 @@ under `reloadGen.mu` without ever acquiring `Server.txLock`:
 
 | Field | Meaning |
 |-------|---------|
-| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. |
+| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`plugin`, `verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. |
 | `count` | Number of entries returned. |
 
 <!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace -->
@@ -2314,7 +2325,7 @@ locks without acquiring `Server.txLock`:
 | `recent-stalls` | Bounded 8-slot ring of `StallRecord` captures (`id`, `captured-at`, `probe`, `detail`, `stall-ms`, `trace-snapshot-id`, `goroutine-count`, `stacks-truncated`, `stacks` capped at `256 KiB`). |
 
 <!-- source: internal/core/watchdog/watchdog.go -- Start, Stop, RegisterProbe, Status, StallRecord -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers -->
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 
 #### show config running (the applied configuration)
@@ -2480,7 +2491,7 @@ peer:
 |-----|---------|
 | `state` | BGP session state: `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. A peer without a session reports `idle`. |
 | `peer-state` | Ze peer lifecycle: `stopped`, `connecting`, `passive`, `established` or `idle-hold`. A passive peer waiting for an inbound session can report `state` as `active` and `peer-state` as `passive`. |
-| `state-reason` | Reason code for the current state, or `none` when no reason applies. The codes are in `docs/architecture/behavior/peer-lifecycle.md`, "Current state reason". `filter-data-wait` is a peer that an import filter holds back until it has its data: `reason-detail` then gives the reason and the fix. |
+| `state-reason` | Reason code for the current state, or `none` when no reason applies. The codes are in `docs/architecture/behavior/peer-lifecycle.md`, "Current state reason". `address-wait` is a peer whose local address no interface has: `reason-detail` then names the address, and the peer starts when it is there. `filter-data-wait` is a peer that an import filter holds back until it has its data: `reason-detail` then gives the reason and the fix. |
 | `reason-detail` | Additional reason text, when available. |
 | `next-retry` | The next retry deadline as an RFC 3339 timestamp, when available. |
 
@@ -2635,12 +2646,14 @@ Per-source ordering, egress filter chains, AS-PATH prepend, next-hop policy, rep
 ### Log Commands (Ze)
 
 ```
-show log levels                       # Show all subsystem log levels (JSON map)
+show log levels                       # Show all registered subsystem log levels and descriptions
+show log recent                       # Show recent buffered log records (supports | limit level, component, plugin, operation, state pending, host <addr>)
 request log level <logger> <level>    # Change subsystem log level at runtime
 ```
 
-Levels: `debug`, `info`, `warn`, `err`. Changes take effect immediately via `slog.LevelVar` atomic swap. Only loggers created via `slogutil.Logger()` or `slogutil.LazyLogger()` (non-disabled) are shown and modifiable.
+Levels: `disabled`, `debug`, `info`, `warn`, `err`. Changes take effect immediately via `slog.LevelVar` atomic swap. Subsystems are populated from the self-registering `slogutil` catalog (dot-separated canonical names such as `bgp`, `bgp.peer`, `bgp.session`, `daemon`, `bgp.gr`, `rsvp.te`).
 <!-- source: internal/plugins/log/yang/ze-log-cmd.yang -- log command YANG -->
+<!-- source: internal/plugins/log/cmd/handlers.go -- handleLogLevels, handleLogRecent, handleLogSet -->
 
 ### Metrics Commands (Ze)
 
@@ -2684,7 +2697,7 @@ than trusting a copy here; the source anchors below name each caller (among them
 `teardown`, `notify`, `disable`, `enable`, `pause`, `resume`, `clear soft`,
 `delete bgp peer` and `raw`). The YANG `selector` leaf of `ze-peer-cmd.yang` says
 which commands act on every peer it matches.
-<!-- source: internal/component/plugin/server/command.go -- ResolveSinglePeer -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- teardown, remove, peerFlowControl -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/admin.go -- disable, enable -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/notify.go -- notify -->
@@ -3077,7 +3090,7 @@ reactor failed too, the refusal names both failures and that restart. A daemon
 whose configuration runs no bgp-rib gets the reactor's answer alone.
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardRibClearOut, noRIBConfigured, stoppedRIBWarning, clearOutBothFailed -->
 <!-- test: internal/component/bgp/plugins/cmd/rib/clear_out_both_failed_test.go TestClearRibOutWarnsOfAStoppedRIB, TestClearRibOutWarnsOnceTheCommandsAreReleased -->
-<!-- source: internal/component/plugin/server/command.go -- ForwardToPluginAfterEvents, drainCommandEvents -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ForwardToPluginAfterEvents, drainCommandEvents -->
 
 RIB route filters such as `received`, `advertised`, `peer`, `family`, `prefix`, `path`, and `community` are command-specific filters registered by the RIB command and handed to its handler as declared pipe operations (`ValidatedArgs.PipeOperations`), which it applies in the RIB iterator before route output is generated.
 
@@ -3199,8 +3212,19 @@ selectors and attributes.
 The line that passes either bound is refused whole. What a line replaces is
 released before the line is counted, so a replacement that fits is taken. At
 most 1024 commits can be open. `request commit list` names them, and `end` or
-`rollback` frees one.
+`rollback` frees one. `CommitManager` keys open commits by
+`commitKey{instance, name}` (`StartInInstance`, `GetInInstance`,
+`RollbackInInstance`, `ListInInstance`, `Transaction.NetworkInstance`,
+`OpenCommit.NetworkInstance`), and `internal/component/bgp/plugins/cmd/commit` threads `ctx.Instance` into
+each action so identically named commits in different network instances stay
+isolated while `send bgp` remains immediate. On-demand tracked announcements in
+`internal/component/bgp/plugins/cmd/announce` are likewise scoped by `tagEntry.NetworkInstance`
+(`AnnounceInInstance` and instance-scoped withdrawals and listings) so
+overlapping peer selectors across VRFs do not collide.
 <!-- source: internal/component/bgp/transaction/announcement.go -- holdBudget, chargeLocked, heldRoutesMax, heldTextOctetsMax, openCommitsMax -->
+<!-- source: internal/component/bgp/transaction/commit_manager.go -- commitKey, CommitManager.StartInInstance, CommitManager.GetInInstance, CommitManager.RollbackInInstance, CommitManager.ListInInstance, Transaction.NetworkInstance, OpenCommit -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleCommit -->
+<!-- source: internal/component/bgp/plugins/cmd/announce/registry.go -- tagEntry, Registry.AnnounceInInstance, Registry.List -->
 
 `show` answers the held lines under `announcements` (each with `peer`,
 `families`, `routes` and the `update` text) and the held withdrawals under
@@ -3650,11 +3674,11 @@ streamed `| ndjson` writes them as its last line
 (`docs/architecture/api/ipc_protocol.md`, "Lines" and "SSH exec channel").
 <!-- source: internal/component/command/pipe.go -- RenderOptions -->
 <!-- source: internal/component/ssh/answer.go -- writeExecRecordsWithOptions -->
-<!-- source: internal/component/plugin/server/command.go -- streamedPluginResponse -->
+<!-- source: internal/component/plugin/dispatch/command.go -- streamedPluginResponse -->
 <!-- source: internal/component/command/render_records.go -- RenderRecords, answerDocument -->
 <!-- source: pkg/plugin/records.go -- Records.WriteAnswer -->
 <!-- source: pkg/plugin/rpc/answer_write.go -- WriteRecordAnswer, WriteDocumentAnswer -->
-<!-- source: internal/component/plugin/server/command.go -- routeToProcess, pluginAnswerRows -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcess, pluginAnswerRows -->
 
 The value a built payload carries is unchanged, byte for byte. Only the frame
 around it changed, and it changed for every peer. No declaration selects the
@@ -3798,7 +3822,7 @@ func Dispatch(tree DispatchTree, tokens *Tokenizer, reactor *Reactor) (Handler, 
     // Return handler and matched peers
 }
 ```
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher, Handler -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher, Handler -->
 
 #### The dispatcher takes the line with its pipe chain
 
@@ -3850,7 +3874,7 @@ completion, ask `Dispatcher.commandSpelling` before they authorize. The words
 after a plugin's or a subsystem's command are counted off by word
 (`wordsAfterCommand`), never by the byte length of its name.
 <!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
-<!-- source: internal/component/plugin/server/command.go -- commandSpelling, wordsAfterCommand, pathWordCount -->
+<!-- source: internal/component/plugin/dispatch/command.go -- commandSpelling, wordsAfterCommand, pathWordCount -->
 <!-- test: internal/component/command/command_spelling_test.go TestSpellCommandWords -->
 <!-- test: internal/component/plugin/server/command_spelling_test.go TestAuthorizerReadsTheCommandAsSpelled -->
 
@@ -3925,7 +3949,7 @@ config artifact save review <id>` holds the words of `request config artifact
 save`. A refused value that no command spells stays a value, and the refusal names it.
 The API engine picks the command the same way (`invocationCommandMeta`).
 <!-- source: internal/component/command/invocation_match.go -- TakesPathWord -->
-<!-- source: internal/component/plugin/server/command.go -- matchBuiltinTokens, takesPathWord -->
+<!-- source: internal/component/plugin/dispatch/command.go -- matchBuiltinTokens, takesPathWord -->
 <!-- source: internal/component/api/invocation.go -- invocationCommandMeta -->
 <!-- test: internal/component/plugin/server/path_word_value_test.go TestACommandWordIsNotReadAsAValueItsLeafRefuses -->
 
@@ -3951,7 +3975,7 @@ agent all` and `delete agent all skill` are two texts, and an entry on one does 
 match the other. The optional leaves named by a word inside their command are the
 `agent` of `create`, `show` and `delete agent skill`, the `artifact` of `show config
 artifact check` and the `session` of `request peer <selector> plugin session ready`.
-<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placeInlineSelector, placePathValues, placeLeafValue, pathValueKey, selectorPathIndex, selectorWordIndex, refuseSelectorTwice -->
+<!-- source: internal/component/plugin/dispatch/selector_keyword.go -- placeSelector, placeInlineSelector, placePathValues, placeLeafValue, pathValueKey, selectorPathIndex, selectorWordIndex, refuseSelectorTwice -->
 <!-- source: internal/component/iface/cmd/manage.go -- usageRefusal, handleAddrAdd, handleUnitAdd -->
 <!-- source: internal/component/config/infra/authz_match.go -- commandForm, entryReaches -->
 <!-- source: cmd/ze/internal/cmdutil/cmdutil.go -- inlineLeaf, Resolution.keepsInlineSlot -->
@@ -3966,10 +3990,10 @@ artifact check` and the `session` of `request peer <selector> plugin session rea
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- peer-selector -->
 <!-- source: internal/component/command/dispatch_line.go -- DispatchLine.WithCommandWords -->
 <!-- source: internal/component/command/invocation_match.go -- ImplicitInvocationArg -->
-<!-- test: internal/component/plugin/server/selector_spellings_test.go TestSelectorSpellingsGetOneVerdict -->
-<!-- test: internal/component/plugin/server/selector_spellings_test.go TestEmptySelectorSpellingsAreRefused -->
-<!-- test: internal/component/plugin/server/selector_refusals_test.go TestPathValueOfAnotherLeafIsRefused -->
-<!-- test: internal/component/plugin/server/selector_refusals_test.go TestSelectorGivenTwiceIsRefused -->
+<!-- test: internal/component/plugin/dispatch/selector_spellings_test.go TestSelectorSpellingsGetOneVerdict -->
+<!-- test: internal/component/plugin/dispatch/selector_spellings_test.go TestEmptySelectorSpellingsAreRefused -->
+<!-- test: internal/component/plugin/dispatch/selector_refusals_test.go TestPathValueOfAnotherLeafIsRefused -->
+<!-- test: internal/component/plugin/dispatch/selector_refusals_test.go TestSelectorGivenTwiceIsRefused -->
 
 The stream route reads with the
 same resolver (`Dispatcher.ReadStreamLine`), and so do the daemon's SSH
@@ -4014,15 +4038,15 @@ nothing.
 <!-- source: internal/component/command/dispatch_line.go -- ReadDispatchLine, ReadDispatchLineWith, CommandResolver, DispatchLine -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
 <!-- source: internal/component/command/tail_judgment.go -- CanonicalLine, canonicalLineWith, judgeCommandTail, judgeTail, judgeDeclaredLimits, dispatchedCommand -->
-<!-- source: internal/component/plugin/server/handler.go -- Dispatcher.LineResolver -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- Dispatcher.LineResolver -->
 <!-- source: internal/component/ssh/ssh.go -- Server.SetLineResolver -->
 <!-- source: internal/component/cli/model_monitor.go -- Model.SetLineResolver -->
 <!-- source: internal/component/web/cli_format.go -- EditorManager.SetLineResolver, EditorManager.LineResolver -->
 <!-- source: cmd/ze/hub/service_ssh.go -- wireSSHServer -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, scanDispatchLine -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.resolveLine, Dispatcher.lineCommand, Dispatcher.matchBuiltinTokens, Dispatcher.isCommandPath, headBoundLeaves, modelJudgedArgs -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.resolveLine, Dispatcher.LineCommand, Dispatcher.MatchBuiltinTokens, Dispatcher.isCommandPath, headBoundLeaves, modelJudgedArgs -->
 <!-- source: internal/component/command/tail_judgment.go -- LongestDeclaredCommand, leftoverWords, leftoverRefusal -->
-<!-- source: internal/component/plugin/server/handler.go -- Dispatcher.ReadStreamLine -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- Dispatcher.ReadStreamLine -->
 
 | Step | What `Dispatch` does with a piped line |
 |------|----------------------------------------|
@@ -4039,7 +4063,7 @@ unless a surface sets it, so a plugin's `dispatch-command`, MCP `ze_execute`,
 REST execute and gRPC get the chain applied. For them the residual chain is
 validated before anything resolves, on the one-shot surface: `| save` is
 refused, because the daemon never writes a caller's file.
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, applyAnswerStep, checkOverrideAnswer -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, applyAnswerStep, checkOverrideAnswer -->
 <!-- source: internal/component/plugin/dispatch.go -- CallerIdentity -->
 
 A plugin process receives the declared list in the request itself:
@@ -4058,7 +4082,7 @@ interface rate` forward their interface to the iface plugin as
 parameter (`rateNarrowing`). A word a proxy forwards that route R9 rewrites
 into a pipe stage reaches the plugin as that operation, ahead of the list
 ("Every route validates").
-<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents, pluginPipe, dispatchSubsystem, ForwardToPluginWithPipe -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents, pluginPipe, dispatchSubsystem, ForwardToPluginWithPipe -->
 <!-- source: internal/component/iface/cmd/interface_rate.go -- forwardRates, rateNarrowing -->
 <!-- source: internal/component/iface/rate_command.go -- rateNarrowing, rateAnswer -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- ExecuteCommandHandler, executeCommandAnswer -->
@@ -4113,7 +4137,7 @@ the package, a `strings` call that cuts at a pipe literal, or a call of
 lookups.
 <!-- source: internal/component/command/pipe.go -- ReadCommandPart -->
 <!-- test: internal/component/command/pipe_split_partition_test.go TestEveryPipeSplitGoesThroughThePartition -->
-<!-- test: internal/component/plugin/server/streaming_lookup_test.go TestEveryPipeSplitGoesThroughThePartition -->
+<!-- test: internal/component/plugin/dispatch/streaming_lookup_test.go TestEveryPipeSplitGoesThroughThePartition -->
 
 A REST or gRPC request's structured parameters are written into the command
 part, before the first pipe outside quotes, so they reach the handler as
@@ -4177,7 +4201,7 @@ grammar, and execution does not infer a column from stripped tokens.
 Accounting and authorization read the same tokens as for any other line.
 `dispatch-command-args` never reaches the tokenizer, so a pipe in its `args`
 is data.
-<!-- source: internal/component/plugin/server/command.go -- tokenize -->
+<!-- source: internal/component/plugin/dispatch/command.go -- tokenize -->
 <!-- source: internal/component/command/invocation_scan.go -- ScanInvocation, ScanExecution, scanInvocation -->
 <!-- source: internal/component/command/pipe.go -- parseExecutionPipeChain -->
 <!-- source: internal/component/command/arguments.go -- WriteInvocationValue -->
@@ -4209,9 +4233,9 @@ A line is recognized as operational only when its command declares the form
 network instance red interface eth0` stays the editor's.
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, WithInstance, BareLine, InstanceLine -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
-<!-- source: internal/component/plugin/server/instance_command.go -- deniesInstance, instanceRefusal, instanceTableOf -->
-<!-- source: internal/component/plugin/server/command.go -- isAuthorized, isAuthorizedExplicit, isAuthorizedCommandArgs, RecognizesCommand -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- providerAnswer -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, instanceRefusal, instanceTableOf -->
+<!-- source: internal/component/plugin/dispatch/command.go -- isAuthorized, isAuthorizedExplicit, isAuthorizedCommandArgs, RecognizesCommand -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- providerAnswer -->
 <!-- source: internal/component/api/invocation.go -- prepareCommand -->
 <!-- source: internal/component/mcp/streamable_tools.go -- isCommandReadOnly -->
 <!-- test: internal/component/plugin/server/instance_command_test.go TestInstanceCommandUsesBareAuthorizationOnEachRoute -->
@@ -4389,11 +4413,11 @@ many more it did not list.
 <!-- source: internal/component/command/argbind.go -- ValidateArgs -->
 <!-- source: internal/component/command/argfaults.go -- ArgumentFaults, argumentFaultsMax -->
 <!-- source: internal/component/command/argvalue.go -- ValueArgumentError, enumFault, unionFault, numberFault, rangeFault, uintFault, lengthFault, patternFault -->
-<!-- source: internal/component/plugin/server/command.go -- adoptablePositional, argFaultOutsideSelector, selectorAwaited -->
-<!-- source: internal/component/plugin/server/incomplete.go -- missingSelectorError, selectorKeywordReading -->
+<!-- source: internal/component/plugin/dispatch/command.go -- adoptablePositional, argFaultOutsideSelector, selectorAwaited -->
+<!-- source: internal/component/plugin/dispatch/incomplete.go -- missingSelectorError, selectorKeywordReading -->
 <!-- source: internal/component/command/argfaults.go -- RestatedForLine -->
 <!-- source: internal/component/command/local_data.go -- validateModelArgsAs, modelLineHead -->
-<!-- source: internal/component/plugin/server/arg_faults.go -- restateArgumentFaults -->
+<!-- source: internal/component/plugin/dispatch/arg_faults.go -- restateArgumentFaults -->
 <!-- source: internal/component/command/usage.go -- keywordUsage -->
 
 Every route that invokes a handler calls the validator, including for a path
@@ -4554,7 +4578,7 @@ list the caller hands on, since the word was written before any chain
 (`modelJudgedArgs` answers both). A proxy forwarding `eth0` to `show interface
 rate` therefore reaches the iface plugin as `| limit name eth0` with no
 argument, rather than as a bare call that answers every interface.
-<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents, modelJudgedArgs -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents, modelJudgedArgs -->
 
 R4 judges the params' tokens through `command.ValidateModelArgs`, the tail
 judgment included, then refuses a flag-shaped word by name before it reports
@@ -4572,7 +4596,7 @@ to a plugin forwards them rather than a call with no narrowing. No caller
 dispatches through R4 today: `NewServer` registers each builtin's wire method
 on the RPC dispatcher, and nothing reads a request into it.
 <!-- source: internal/component/plugin/server/server.go -- wrapHandler, NewServer -->
-<!-- source: internal/component/plugin/server/command.go -- firstFlagToken, flagRefusal -->
+<!-- source: internal/component/plugin/dispatch/command.go -- firstFlagToken, flagRefusal -->
 
 R6 runs its handler through `command.InvokeLocal(path, handler, args)`, and R7
 through `command.ServeOfflineDataWithOptions(line, format, options, unanswered)`.
@@ -4663,17 +4687,17 @@ not a handler type. A test that calls a handler directly builds its value with
 the tokens it is given come back unjudged. Product code calling it would be a
 bypass, and the ruleguard rule `commandtestInTestsOnly` refuses a call to
 `commandtest.Args` or `commandtest.Must` outside a `_test.go` file.
-<!-- source: internal/component/plugin/server/command.go -- Handler -->
-<!-- source: internal/component/plugin/server/ensure.go -- EnsureStep, wrapWithEnsureChain -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Handler -->
+<!-- source: internal/component/plugin/dispatch/ensure.go -- EnsureStep, WrapWithEnsureChain -->
 <!-- source: internal/component/command/argbind.go -- ValidatedArgs, MissingArgumentError, ValidateArgs -->
 <!-- source: internal/component/command/local_data.go -- ValidateModelArgs, RegisterArgDefSource, LocalDataHandler -->
 <!-- source: internal/component/command/local.go -- LocalHandler, OfflineDataHandler, InvokeLocal, ServeOfflineDataWithOptions, LookupLocal, OfflineFallbackPath -->
 <!-- source: internal/component/command/commandtest/commandtest.go -- Args -->
 <!-- source: .golangci/ruleguard/modern.go -- commandtestInTestsOnly -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatch, adoptablePositional, routeToProcess, dispatchSubsystem -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatch, adoptablePositional, routeToProcess, dispatchSubsystem -->
 <!-- source: internal/component/plugin/server/server.go -- wrapHandler -->
-<!-- source: internal/component/plugin/server/ensure.go -- wrapWithEnsureChain -->
-<!-- source: internal/component/plugin/server/handler.go -- StreamingHandler, GetStreamingHandlerRendered -->
+<!-- source: internal/component/plugin/dispatch/ensure.go -- WrapWithEnsureChain -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- StreamingHandler, GetStreamingHandlerRendered -->
 
 A `type empty` leaf is a flag (`ArgFlag`): the keyword alone is the argument,
 in any position, and no value follows it. `ValidateArgs` consumes it in
@@ -4708,7 +4732,7 @@ keyword and never a bare value. Declare it on a leaf the command itself
 declares, whose name repeats no keyword of the command's path.
 <!-- source: internal/component/command/argbind.go -- positionalDef, awaitsPositional -->
 <!-- source: internal/component/command/usage.go -- appendLeafTokens -->
-<!-- source: internal/component/plugin/server/command.go -- implicitSelectorDef -->
+<!-- source: internal/component/plugin/dispatch/command.go -- implicitSelectorDef -->
 <!-- source: internal/component/config/yang/command.go -- hasKeywordOnlyExtension -->
 
 Command arguments, modifier groups and RPC fields from a YANG `uses` keep their place
@@ -4969,7 +4993,7 @@ tree alone answers all three. The registry reads the same node: `Register`
 takes a command's two texts from the node of its path in the tree bound to
 the registry (`FindNode`) and its hidden flag from `HiddenAtPath` over that
 tree, and holds no text the plugin declared.
-<!-- source: internal/component/plugin/server/command_registry.go -- Register, RegisteredCommand -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Register, RegisteredCommand -->
 
 `command.OverlayCommandPaths` copies the node of each path it is given and
 shares every other subtree with the base tree, which it never writes. It reads
@@ -4979,7 +5003,7 @@ argument producers on the copy. A path the tree does not hold adds nothing, so
 a streaming-only command a one-shot surface removed (`WithoutCommandPaths`)
 stays removed.
 <!-- source: internal/component/command/node.go -- OverlayCommandPaths, CommandEntry -->
-<!-- source: internal/component/plugin/server/arg_completion.go -- WithArgCompletion -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- WithArgCompletion -->
 
 `command.MergeCommandPaths` is the grafting form, for a tree built from what
 one process holds: the attached console's tree, built from the compiled RPC
@@ -5021,7 +5045,7 @@ When ze knows that the configuration runs the plugin, the refusal wraps
 `ErrConfiguredPluginNotRunning`, which itself wraps `ErrUnknownCommand`. A caller
 that does less without the plugin reads it to tell a plugin that is down from a
 daemon that runs no such plugin (`clear bgp rib out` warns on the first alone).
-<!-- source: internal/component/plugin/server/plugin_command_absence.go -- ErrConfiguredPluginNotRunning, forwardRefusal, externalCommandRefusal -->
+<!-- source: internal/component/plugin/dispatch/plugin_command_absence.go -- ErrConfiguredPluginNotRunning, forwardRefusal, externalCommandRefusal -->
 <!-- test: internal/component/plugin/server/plugin_command_absence_test.go TestForwardToUnregisteredPluginNamesThePluginAndTheFix -->
 
 #### A registered plugin command that gets no answer
@@ -5066,14 +5090,14 @@ prints no second one: the Adj-RIB-In views (`forwardToAdjRIBIn`), `clear bgp
 rib out` when the reactor fails as well (`clearOutBothFailed`), `show system
 ntp` (`ntpCommandReadRefusal`) and the purge of a peer's retained paths
 (`retainedPurgeRefusal`).
-<!-- source: internal/component/plugin/server/plugin_command_failure.go -- stoppedPluginRefusal, closedConnectionRefusal, undrainedCommandRefusal, unansweredCommandResponse, pluginOwnRefusal, unreadableAnswerRefusal, startedByConfiguration, pluginRepair -->
+<!-- source: internal/component/plugin/dispatch/plugin_command_failure.go -- stoppedPluginRefusal, closedConnectionRefusal, undrainedCommandRefusal, unansweredCommandResponse, pluginOwnRefusal, unreadableAnswerRefusal, startedByConfiguration, pluginRepair -->
 <!-- source: pkg/plugin/rpc/command_handler_error.go -- CodeNoHandler, CommandHandlerError -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- executeCommandValue, errNoCommandHandler -->
-<!-- source: internal/component/plugin/server/command_answer.go -- documentPluginResponse -->
+<!-- source: internal/component/plugin/dispatch/command_answer.go -- documentPluginResponse -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardToAdjRIBIn, clearOutBothFailed -->
 <!-- source: internal/plugins/ntp/register.go -- ntpCommandReadRefusal -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- retainedPurgeRefusal -->
-<!-- test: internal/component/plugin/server/plugin_command_failure_test.go TestPluginCommandNotSentNamesTheFix, TestPluginOwnRefusalPassesThrough, TestPluginCallFailureNamesTheFix, TestPluginCommandFailureOfAnOwnSessionNamesNoRestart, TestPluginWithNoCommandHandlerNamesTheMaintainer, TestUndrainedPluginCommandNamesTheFix, TestUnreadablePluginAnswerNamesTheFix -->
+<!-- test: internal/component/plugin/dispatch/plugin_command_failure_test.go TestPluginCommandNotSentNamesTheFix, TestPluginOwnRefusalPassesThrough, TestPluginCallFailureNamesTheFix, TestPluginCommandFailureOfAnOwnSessionNamesNoRestart, TestPluginWithNoCommandHandlerNamesTheMaintainer, TestUndrainedPluginCommandNamesTheFix, TestUnreadablePluginAnswerNamesTheFix -->
 <!-- test: pkg/plugin/sdk/command_handler_error_test.go TestBridgedCommandHandlerErrorIsMarked, TestCommandWithNoHandlerAnswersItsCode -->
 
 #### A line no registered command takes
@@ -5104,7 +5128,7 @@ command (the 2026-12-13 row of `## Design decisions`). `show command help`
 visible commands below it under `commands`, so the fix answers when typed. A
 plugin that matches the text across the process boundary (`bgp-rs`'s
 soft-dependency check) still finds `unknown command` in the first line.
-<!-- source: internal/component/plugin/server/unknown_command.go -- unknownCommandRefusal, nearestCommandPrefix, visibleCommandNames -->
+<!-- source: internal/component/plugin/dispatch/unknown_command.go -- unknownCommandRefusal, nearestCommandPrefix, visibleCommandNames -->
 <!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, commandPrefixHelp -->
 <!-- test: internal/component/plugin/server/plugin_command_absence_test.go TestUnknownCommandRefusalNamesTheNearestPrefixHelp, TestUnknownCommandRefusalMasksASecret, TestUnknownCommandRefusalNamesNoHiddenCommand -->
 
@@ -5119,9 +5143,9 @@ gets the same refusal, word for word, under the code `command-not-available`:
 the route answers the operator error the handler returned as it stands, and a
 bare `ErrUnknownCommand` with the refusal the CLI route gives the command
 (`absentCommandRefusal`).
-<!-- source: internal/component/plugin/server/plugin_command_absence.go -- forwardRefusal, externalCommandRefusal, absentCommandRefusal -->
+<!-- source: internal/component/plugin/dispatch/plugin_command_absence.go -- forwardRefusal, externalCommandRefusal, absentCommandRefusal -->
 <!-- source: internal/component/plugin/server/server.go -- wrapHandler -->
-<!-- source: internal/component/plugin/server/command.go -- ForwardToPlugin, dispatchPlugin -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ForwardToPlugin, dispatchPlugin -->
 
 SSH, web and the attached console share `command.ArgumentSuggestions`, the
 query writer and decoder for `system command complete args`. The daemon checks
@@ -5162,13 +5186,13 @@ every hidden builtin or plugin command. Daemon command-list rows retain the
 hidden flag so attached clients apply the same rule. The help catalog also
 checks schema visibility before publishing builtin, local or plugin paths.
 
-<!-- source: internal/component/plugin/server/command_registry.go -- Complete, Hidden -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Complete, Hidden -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- hiddenProviderRefusal -->
 <!-- source: internal/component/config/yang/command.go -- BuildCommandTree, inheritCommandHidden -->
 <!-- source: internal/component/command/help.go -- HiddenAtPath, HelpEntries, listedChildren, concealed -->
-<!-- source: internal/component/plugin/server/incomplete.go -- incompleteCommand -->
+<!-- source: internal/component/plugin/dispatch/incomplete.go -- incompleteCommand -->
 <!-- test: internal/component/command/concealed_test.go TestHelpLeavesOutAGroupingOfHiddenCommands, TestTabLeavesOutAGroupingOfHiddenCommands -->
-<!-- test: internal/component/plugin/server/incomplete_test.go TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown -->
+<!-- test: internal/component/plugin/dispatch/incomplete_test.go TestDispatcherRefusesAPrefixOfHiddenBuiltinsAsUnknown -->
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
 <!-- source: internal/component/plugin/server/system.go -- commandRows -->
 <!-- source: internal/plugins/help/help_command.go -- collectCommands, appendPluginCommands -->
@@ -5313,7 +5337,7 @@ var Commands = []CommandInfo{
     // ...
 }
 ```
-<!-- source: internal/component/plugin/server/rpc_register.go -- registeredRPCs -->
+<!-- source: internal/component/plugin/dispatch/rpc_register.go -- registeredRPCs -->
 
 ### A command's two help texts
 
@@ -5346,7 +5370,7 @@ blank one, and of each container on the way to one that no module compiled
 into ze also declares, and it holds the node texts to the bounds of the Stage 1
 texts (`refuseUnsummarizedCommandNodes`). `ze show plugin conformance run`
 reports the same verdict in its `help-texts` row.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->
 <!-- source: internal/component/config/yang/join_command.go -- CommandHelpNodes -->
 <!-- source: internal/le/doc/yangcontract/helpshape.go -- ruleMissingSummary -->
 
@@ -5387,9 +5411,9 @@ The plugin server spells them `ShortHelp` and `Description` too, on
 `Completion` and on the dispatcher's builtin `Command`. The bounds Stage 1
 holds an external plugin's node texts to are in
 `docs/architecture/api/process-protocol.md`.
-<!-- source: internal/component/plugin/server/command_registry.go -- Register, Complete -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Register, Complete -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->
 
 For builtins and plugin commands, `command help "<name>"` returns the
 summary under `short-help` and the explanation under `description`.
@@ -5469,7 +5493,7 @@ name alone. The selected candidate's summary is on message line 2, whole
 (`docs/architecture/cli/error-surface.md`).
 
 <!-- source: internal/component/command/help.go -- HelpEntries, describeChildren -->
-<!-- source: internal/component/plugin/server/schema.go -- RegisteredRPC, RegisterRPCs -->
+<!-- source: internal/component/plugin/stage1/schema.go -- RegisteredRPC, RegisterRPCs -->
 <!-- source: internal/component/aihelp/aihelp.go -- RPC, Build -->
 <!-- source: internal/core/helpfmt/helpfmt.go -- Page, (*Page).WriteTo -->
 <!-- source: internal/plugins/help/help_command.go -- commandEntry, catalogAnswer, drawCatalog, printCommandTable, printCommandVerbose -->
@@ -5488,7 +5512,7 @@ name alone. The selected candidate's summary is on message line 2, whole
 
 <!-- source: internal/component/config/yang/command.go -- mergeYANGEntry, mergeHelpText, GetHelpExtension, PathToHelp -->
 <!-- source: internal/component/command/node.go -- Node, CommandEntry -->
-<!-- source: internal/component/plugin/server/command_registry.go -- RegisteredCommand -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- RegisteredCommand -->
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, commandHelpText -->
 
 ### Per-command declarations: what a command says about itself
@@ -5539,7 +5563,7 @@ converts into a `ProtocolProvider` and registers under the plugin's name with
 Declaration (Stage 1)").
 <!-- source: internal/component/command/command_scope.go -- declaredSelector, SelectByFirstAccepting, RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
 <!-- source: internal/component/command/instance_line.go -- RegisterInstanceCommand, AnswersInInstance -->
-<!-- source: internal/component/plugin/server/stage1_providers.go -- protocolProviderFromDecl, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ProtocolProviderFromDecl, RegisterPluginProtocolProviders -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 
 The flags typed after a command are declared in the one flag registry, the
@@ -5614,7 +5638,7 @@ typed after it with the command's help as the fix.
 <!-- source: internal/component/command/leftover_redirect.go -- RedirectEntry, RegisterLeftoverRedirect, LeftoverRedirectForCommand, ValidateLeftoverRedirect -->
 <!-- source: internal/component/command/protocol_provider.go -- ProtocolProvider, RegisterProviderCommand, RegisterProtocolProvider, RegisterPluginProtocolProviders, UnregisterPluginProtocolProviders, ValidateProtocolProvider, ProtocolProviderFor, ProtocolProviders -->
 <!-- source: internal/component/command/provider_finisher.go -- ProviderAnswerFinisher, RegisterProviderAnswerFinisher, ProviderAnswerFinisherFor -->
-<!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer -->
+<!-- source: internal/component/plugin/dispatch/provider_finish.go -- finishProviderAnswer -->
 <!-- source: internal/component/command/value_kind.go -- ValueCheck, RegisterValueKind, LookupValueKind, JudgeKeyValue, lineOperations.refusedValueFix, nearestAccepted, KindExample, KindWhy, KindRefusal -->
 <!-- source: internal/component/command/registry/flags.go -- FlagSpec, FlagSpec.TakesValue, RegisterCommandFlags, CommandFlag -->
 <!-- source: internal/component/command/invocation_flags.go -- declaredFlag, RefuseUndeclaredFlags, helpFlags, firstUndeclaredFlag, restOfLineAt -->
@@ -5680,8 +5704,8 @@ needs no entry of its own. An operator who types a provider's hidden command
 is refused after authorization and before any handler runs, with the line
 that selects the provider as the fix (`show rib | limit protocol <p>`); a
 plugin's own dispatch of it, whose sender names a process, still reaches it.
-<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal, providerOfHiddenCommand -->
-<!-- source: internal/component/plugin/server/command.go -- dispatchLine -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal, providerOfHiddenCommand -->
+<!-- source: internal/component/plugin/dispatch/command.go -- dispatchLine -->
 
 One implementation resolves all five prefix-inheriting registries:
 `commandRegistry[T]` in `column_order.go`. The sixth (`failureRegistry`, on
@@ -5744,7 +5768,7 @@ generic over the same rows.
 <!-- source: internal/component/command/column_order.go -- commandRegistry, lookup -->
 <!-- source: internal/component/command/invocation_path.go -- invocationReachesCommandPath -->
 <!-- source: internal/component/command/tail_judgment.go -- operationWordRefusal, pipeOperationWordAt, isViewOf -->
-<!-- source: internal/component/plugin/server/command.go -- typedCommandHead -->
+<!-- source: internal/component/plugin/dispatch/command.go -- typedCommandHead -->
 
 An owner can confine its shape, columns, address fields, aliases and pipe
 filters to a parent with `RegisterChildBoundary`. Lookup derives an empty floor
@@ -6404,7 +6428,7 @@ them in the `pipe` list of `execute-command` (`process-protocol.md`,
 
 <!-- source: internal/component/command/pipe_filter_plugin.go -- RegisterPluginPipeFilters, UnregisterPluginPipeFilters, pluginPipeFilterCollision -->
 <!-- source: internal/component/command/pipe_catalog.go -- PipeArgKindNamed -->
-<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents, pluginPipe -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents, pluginPipe -->
 
 A plugin names only a path it declared itself, and it reaches no global table.
 A path another PLUGIN declared is refused a step earlier: `PluginRegistry.Register`
@@ -6423,9 +6447,10 @@ daemon logs it as `command registration rejected ... conflicts with builtin`.
 
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl, DeclareRegistrationInput -->
 <!-- source: internal/component/plugin/registration.go -- PluginRegistry.Register -->
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry.Register, AddBuiltin -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- CommandRegistry.Register, AddBuiltin -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- PipeDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes, commandPathKey -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls, CommandPathKey -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 
 #### Collision has two populations, because there are two resolution rules
 
@@ -6571,7 +6596,7 @@ A surface missing from the table parses no chain of its own. A plugin's
 dispatcher whole, and `Dispatch` resolves its aliases from the daemon's
 registries, a plugin's included ("The dispatcher takes the line with its pipe
 chain").
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch -->
 <!-- source: internal/component/command/dispatch_line.go -- ReadDispatchLine -->
 
 #### Discovery: what each catalog reader can see
@@ -6587,7 +6612,8 @@ help with `source` set to `builtin` and no plugin timeout.
 The proxy's own argument completer takes precedence. If it has none, only
 a plugin registered on that exact path may provide suggestions: another
 plugin's command cannot supply its arguments under the proxy's authorization.
-<!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, discoveredCommands, commandRows, CommandCompleteResponse, HelpResponse -->
+<!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, commandRows, CommandCompleteResponse, HelpResponse -->
+<!-- source: internal/component/plugin/dispatch/command.go -- DiscoveredCommands -->
 
 `system command list` streams a `commands` collection. Each row names the path
 in `value`, with the summary in `short-help` and the explanation in
@@ -6595,7 +6621,7 @@ in `value`, with the summary in `short-help` and the explanation in
 keeps the path out of completion. A true `completable` tells the client it can
 ask the daemon for argument suggestions. Both flags are omitted when false.
 For the argument grammar, ask `system command help` for the path's `usage`.
-<!-- source: internal/component/plugin/server/command_registry.go -- Completion -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Completion -->
 <!-- source: internal/core/ipc/yang/ze-system-api.yang -- command-list -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping command-info -->
 
@@ -6778,7 +6804,7 @@ Two rules govern what such an entry carries.
   and how to type its arguments. The `grammar` tokens distinguish literal
   keywords from values. Stage 1 refuses a plugin command that has no node.
 <!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands -->
 
 <!-- source: internal/component/command/declared.go -- DeclaredForCommand -->
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.Commands -->
@@ -6881,7 +6907,8 @@ That is the same client-side gap the alias table above records, for the same
 reason.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateDeclaredFieldName, registerPluginShapes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls, validateDeclaredFieldName -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes -->
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, RegisterDeclaredShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/pipe_filter_plugin.go -- PluginPipesFromDecls, RegisterDeclaredPipes, RegisterPluginPipeFilters, pluginPipeFilterCollision -->
 <!-- source: internal/component/command/command_scope.go -- RegisterDeclaredCommandDeclarations, RegisterPluginCommandDeclarations -->
@@ -7016,9 +7043,9 @@ forked plugin's `PluginConn`.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
-<!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
-<!-- source: internal/component/plugin/server/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
+<!-- source: internal/component/managed/hub/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->
 
 RPCs for hub-client managed configuration and device reporting. These operate
 over MuxConn after auth, separate from the plugin 5-stage protocol.
@@ -7039,8 +7066,8 @@ Version hash is truncated SHA-256 (16 hex characters) of config bytes.
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->
 <!-- source: pkg/fleet/sample.go -- SampleReport, SampleReportBodyMax, SourceSnapshot -->
-<!-- source: internal/component/plugin/server/managed.go -- hub-side handlers -->
-<!-- source: internal/component/plugin/server/fleet_report.go -- handleReport, ManagedFleetHealth -->
+<!-- source: internal/component/managed/hub/managed.go -- hub-side handlers -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, ManagedFleetHealth -->
 <!-- source: internal/component/managed/client.go -- client-side handlers -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter -->
 <!-- source: internal/component/managed/sample.go -- sessionSampler -->

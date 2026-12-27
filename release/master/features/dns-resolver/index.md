@@ -26,7 +26,7 @@ rather than falling back to DHCP-learned servers.
 
 | Feature | Description |
 |---------|-------------|
-| Static name servers | `system { name-server 8.8.8.8 { source-address auto; } name-server 1.1.1.1 { source-address auto; } }` sets upstream DNS servers |
+| Static name servers | `system { name-server 8.8.8.8 { source-address auto; } name-server 1.1.1.1 { source-address auto; } }` sets upstream DNS servers. No built-in DNS server is contacted by default; tab completion offers 40 known public DNS servers (Google, Cloudflare, Quad9, Cisco OpenDNS, AdGuard, DNS4EU) with comments describing who runs each and whether it filters |
 | Router resolver selection | One rule picks the router's servers: the configured `name-server` list when it has an entry, else every learned record (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS). Ze never reads `/etc/resolv.conf` |
 | resolv.conf writer | Off the appliance on Linux, optionally writes the router's servers to `resolv-conf-path` for other programs on the host, rewriting it whenever a source changes. Disabled by default (`""`); compiled out on the appliance. Ze itself never reads or uses `resolv.conf` |
 | Learned DNS | Under the default list, static servers take priority over the servers a DHCP lease, a PPPoE session or a router advertisement supplied |
@@ -39,22 +39,25 @@ rather than falling back to DHCP-learned servers.
 | Fail closed | With no server selected, queries fail with `no DNS server configured`. No public resolver is ever added |
 | Cache management | List entries, inspect by name, and clear with `clear dns cache all/record/stats`: flush everything, delete by name/type, or reset the counters |
 | `\| resolve` pipe | Reverse DNS enrichment for IP addresses in any command's JSON output |
-| `\| origin` pipe | ASN/network enrichment for IP addresses via Team Cymru DNS queries |
+| `\| origin` pipe | ASN/network enrichment for IP addresses via the DNS zone configured in `system asn-lookup zone` (refused when unset) |
 
 <!-- source: internal/component/config/system/resolv.go -- routerDefault, Resolvers.refresh -->
+<!-- source: internal/component/config/system/register_known_servers.go -- knownDNSServerValues -->
 <!-- source: internal/component/resolve/dns/resolver.go -- Resolver.query, unansweredError, queryTries, timedOut -->
 
-## Design decisions
-
-| Decision | It forbids | Source | Date |
-|----------|------------|--------|------|
-| Ze itself never reads or uses `resolv.conf` on any platform: it obtains DNS servers exclusively from configured `name-server` entries and dynamically learned sources (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory registry (or explicit `--server` / `--dns-server` for offline `ze resolve`). `system dns resolv-conf-path` exists solely as an opt-in output writer for other programs on non-appliance Linux hosts, defaults to empty (disabled), is compiled out on the appliance (`ze_appliance`), and startup preparation performs no file read or write. | Reading `/etc/resolv.conf` anywhere in Ze, registering a `host` `resolv.conf` fallback origin, writing any `resolv.conf` file on the appliance build (`ze_appliance`), defaulting `resolv-conf-path` to `/tmp/resolv.conf`, or reading or writing `resolv.conf` during `Resolvers.Prepare`. | plan/records/ruling-appliance-no-resolv-conf.md | 2026-12-14 |
+The governing DNS resolution decisions (never reading `/etc/resolv.conf` at
+runtime, reading standard local `ze.conf` for offline CLI commands under
+`--system-name-server` > `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` >
+`ze.conf`, explicit `ze config import-host-dns`, managed first-start DNS, and
+opt-in `resolv-conf-path` off the appliance) are recorded in
+[Resolve Architecture — Design decisions](https://github.com/ze-software/ze/blob/main/docs/architecture/resolve.md#design-decisions).
 
 ## Configuration
 
 ```ze
 system {
-    name-server [8.8.8.8 1.1.1.1]
+    name-server 8.8.8.8 { source-address auto; }
+    name-server 1.1.1.1 { source-address auto; }
     dns {
         resolv-conf-path /etc/resolv.conf
         timeout 5
@@ -64,9 +67,19 @@ system {
 }
 ```
 
+No DNS server is built in as a default. In the CLI editor, web command bar, and
+web terminal, pressing Tab after `set system name-server `,
+`set service dns-resolver forward server `, or
+`set container instance <name> name-server ` offers 40 known public DNS
+servers (Google, Cloudflare, Quad9, Cisco OpenDNS, AdGuard, and DNS4EU), each
+with a comment describing who runs it and whether it filters. Suggestions
+refuse nothing: any valid IP address can be entered.
+<!-- source: internal/component/config/system/register_known_servers.go -- knownDNSServerValues -->
+<!-- source: internal/component/cli/completer.go -- listKeyCompletions, suggestionKeyVocabulary -->
+
 | Option | Default | Description |
 |--------|---------|-------------|
-| `name-server` | (none) | Static DNS servers: the `configured` source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and `resolv-conf-path` lists them all when configured off the appliance. |
+| `name-server` | (none) | Static DNS servers (each keyed by `address` with an explicit `source-address`): the `configured` source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and `resolv-conf-path` lists them all when configured off the appliance. |
 | `dns-source` | `source [ configured received ]`, `mode first-usable` | The ordered sources of the router's servers and how they combine (next section). |
 | `resolv-conf-path` | `""` (disabled) | Path for `resolv.conf` output written for other programs on non-appliance Linux hosts. Empty disables writing (the default). Set `/etc/resolv.conf` on a standard Linux distribution when Ze should manage it for other programs. Ze itself never reads or uses `resolv.conf`, and writing is compiled out on the appliance. Any non-empty value must be an absolute path in clean form (no `..` or repeated `/`): `ze config validate` and commit refuse it otherwise, and the refusal names the path to write. |
 | `timeout` | 5 | Query timeout in seconds for each server asked (1-60) |
@@ -149,7 +162,7 @@ ISP's and keep your own as a backup asked after them:
 
 ```ze
 system {
-    name-server [ 198.51.100.53 ]
+    name-server 198.51.100.53 { source-address auto; }
     dns-source {
         source [ received configured ]
         mode merge
@@ -192,10 +205,16 @@ own lookups can reach it.
 <!-- source: internal/core/dnssource/select.go -- Select, Usable -->
 <!-- source: internal/plugins/iface/dhcp/resolv_linux.go -- setV4Resolvers, setV6Resolvers -->
 
-Ze itself never reads or uses `/etc/resolv.conf` on any platform. Its DNS
-servers come exclusively from configured `name-server` entries and dynamically
-learned leases (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory
-registry; with none present, queries fail closed (`no DNS server configured`).
+Ze itself never reads or uses `/etc/resolv.conf` at runtime on any platform.
+The daemon obtains DNS servers from configured `name-server` entries and
+dynamically learned leases (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the
+in-memory registry; offline CLI commands obtain servers from standard local
+`ze.conf` under `--system-name-server` > `ze.system.name-server` /
+`ZE_SYSTEM_NAME_SERVER` > `ze.conf` (and `ze config import-host-dns` imports
+host DNS into `ze.conf` only on explicit operator demand); and `ze init
+--managed` stores a first-start DNS server (`meta/managed/hub/dns-server`) used
+only until the initial configuration is fetched. With none present, queries
+fail closed (`no DNS server configured`).
 `system dns resolv-conf-path` exists solely to write a `resolv.conf` file for
 other programs on non-appliance Linux hosts when configured explicitly; writing
 is disabled by default (`""`) and compiled out on the appliance build
@@ -222,10 +241,17 @@ The selection is the one source of truth for every reader:
 <!-- source: cmd/ze/hub/main.go -- PublishOn -->
 
 The local commands `ze resolve dns` and `ze resolve cymru` run without a
-daemon, so they cannot see a lease. They ask the server that `--server`
-(`--dns-server` for cymru) names and never read `/etc/resolv.conf`; without an
-explicit server they fail closed with `no DNS server configured`.
-<!-- source: internal/component/resolve/cli/local_servers.go -- localServers -->
+daemon, so they cannot see a lease. When `--server` (`--dns-server` for cymru,
+together with an explicit `--zone <domain>`) is given, it accepts an IP address
+only (`ValidateServerIPFlag`) and overrides every other layer. When omitted,
+both commands obtain DNS servers under `--system-name-server` >
+`ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` > standard local `ze.conf`
+(`ResolveOfflineNameServers`), never reading `/etc/resolv.conf`; with no server
+supplied or configured, they fail closed with a refusal showing the address
+form, `--system-name-server`, and `ze config import-host-dns`.
+<!-- source: internal/component/resolve/cli/offline_dns.go -- ResolveOfflineNameServers, ValidateServerIPFlag -->
+<!-- source: internal/component/resolve/cli/cmd_dns.go -- cmdDNS -->
+<!-- source: internal/component/resolve/cli/cmd_cymru.go -- cmdCymru -->
 
 ### The `dns-source` list and the learned record
 
@@ -414,7 +440,7 @@ Two pipe operators enrich JSON output from any command with DNS-based lookups:
 | Pipe | Description |
 |------|-------------|
 | `\| resolve` | Adds a `<key>-name` field with the PTR (reverse DNS) hostname for each IP address value in the JSON output. Uses the system DNS resolver with cache. 500ms timeout per lookup. |
-| `\| origin` | Adds `<key>-asn`, `<key>-as-name`, and `<key>-prefix` fields for each IP address value via Team Cymru DNS queries. 2s timeout. |
+| `\| origin` | Adds `<key>-asn`, `<key>-as-name`, and `<key>-prefix` fields for each IP address value using the DNS zone configured in `system asn-lookup zone` (refused with `fix: set system asn-lookup zone asn.cymru.com` when unset). 2s timeout. |
 
 Both pipes walk JSON values, detect IP addresses, and add sibling fields.
 They work on any command output, including `show traceroute`, `show bgp peer`, etc.

@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: none
 - Pipe aliases: none
 
-Resolves \<hostname\> using the daemon\'s DNS resolver \(falls back to the system resolver if no DNS component is configured\)\. Default type is A\. Returns records\, TTL\, and query time\. Supports A\, AAAA\, MX\, NS\, TXT\, CNAME\, and PTR\.
+Resolves \<hostname\> using the daemon\'s DNS resolver \(or the registered network DNS client\; refuses with a configuration fix when no DNS client is available\)\. Default type is A\. Returns records\, TTL\, and query time\. Supports A\, AAAA\, MX\, NS\, TXT\, CNAME\, and PTR\.
 
 ## Arguments
 

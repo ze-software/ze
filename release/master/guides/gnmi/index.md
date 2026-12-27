@@ -135,14 +135,16 @@ Ze logs the refusals at the limit with the code `doctor-login-limited`, at most 
 
 ### Reload Behavior
 
-A running gNMI server keeps its boot `auth-mode`, `secret`, `tls cert`/`key`, and config-driven `enabled` state until `ze` restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, `login-service`, and `allow-from`/`deny-from` source access list edits still apply on reload without restarting gNMI.
+A running gNMI server keeps its boot `auth-mode`, `secret`, and `tls cert`/`key` until `ze` restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy.
 
-### Source Access Lists
+Adding, changing, or deleting `server` entries (including moving a listener into or out of a named `network-instance`) and toggling config-driven `environment gnmi enabled` apply live without restarting `ze`. Disabling gNMI or removing a `server` entry closes those sockets immediately while keeping the server alive so re-enabling or rolling back reopens them. Each `server` entry is opened in its declared `network-instance` (defaulting to `default`), so two instances can bind the same IP and port at once. Live user, profile, `login-service`, and `allow-from`/`deny-from` source access list edits also apply on reload without restarting gNMI.
 
-`environment gnmi` accepts `allow-from` and `deny-from` from `policy:source-access` to gate client connections at `Accept` before HTTP/2 framing (`ze_gnmi_source_refused_total`). Source access lists never relax authentication or TLS requirements on non-loopback listeners, and a `Set` commit that would lock out the committing gNMI client's address is refused. See [Service source access lists](../source-access-lists/index.md).
+### Source Access Lists and Session Lockout
+
+`environment gnmi` accepts `allow-from` and `deny-from` from `policy:source-access` to gate client connections at `Accept` before HTTP/2 framing (`ze_gnmi_source_refused_total`). Source access lists never relax authentication or TLS requirements on non-loopback listeners. A `Set` commit that would remove, disable, or move the gNMI listener accepting the session (or lock out the committing client's address) is refused before applying, directing the operator to apply the change with `commit confirmed` from an SSH or web session, or to add a keeping listener first. See [Service source access lists](../source-access-lists/index.md).
 <!-- source: internal/component/gnmi/yang/ze-gnmi-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, sourceRefusedTotal -->
-<!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddr, Serve, ServerStatus -->
+<!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddrs, Serve, Reconfigure, ServerStatus -->
 <!-- source: internal/component/gnmi/auth.go -- checkAuth, checkUserAuth, checkSecretAuth, authorizeConfigRead, streamCallerAllowed, recordAuthFailure -->
 <!-- source: internal/component/gnmi/set.go -- Set authorization and real-actor audit recording -->
 <!-- source: internal/component/gnmi/get.go -- Get read authorization -->
@@ -244,7 +246,22 @@ starts `commit: config validation failed:`, and each refusal follows as its own
 block, ending with the `set` command from the root that fixes it. The shape of
 each block is
 [Value refusals](https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#value-refusals).
-<!-- source: internal/component/gnmi/set.go -- Set, applyUpdate, updateRefusal -->
+
+`Set` commits its recorded delta through the shared API config session manager
+rather than writing a whole candidate snapshot. If another commit lands on
+disjoint paths while `Set` runs, Ze merges the delta onto the latest committed
+configuration and validates (and checks for management lockout on) the merged
+candidate inside commit serialization so both commits survive. If another
+commit changed or removed any overlapping path while `Set` ran, Ze refuses the
+commit with status `Aborted`, returns a 3-part operator error naming the
+conflicting paths and directing the client to read the current configuration
+with gNMI `Get` and retry `Set`, leaves the prior committed configuration
+intact, and automatically discards the ephemeral session. Setting
+`ze-commit-force=true` metadata applies only to non-lockout plugin `"risk"`
+warnings and never bypasses stale conflicts.
+<!-- source: internal/component/gnmi/set.go -- Server.Set, applyUpdate, updateRefusal, discardSession -->
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager.Commit, ConfigConflictError -->
+<!-- source: internal/component/cli/editor_delta.go -- StageDeltaCandidate, CommitDelta -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- ValidateContent -->
 
 ### When a call meets an internal defect
@@ -268,7 +285,7 @@ Check gNMI server status from the SSH CLI when `ze_gnmi` is compiled in:
 
     show gnmi
 
-Returns JSON with: `enabled`, `listen-address`, `auth-mode`, `secret-set`, `tls-configured`, and `subscribers`.
+Returns JSON with: `enabled`, `listeners` (each entry carrying `name`, `address`, `network-instance`, and `state`: `listening` or `waiting`), `auth-mode`, `secret-set`, `tls-configured`, and `subscribers`.
 <!-- source: internal/component/gnmi/show.go -- handleShowGNMI -->
 <!-- source: internal/component/gnmi/server.go -- ServerStatus -->
 <!-- source: internal/component/plugin/all/all_ze_gnmi.go -- gated gNMI RPC import -->

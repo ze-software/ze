@@ -398,22 +398,46 @@ is a signal that a test could be stronger, not a blocking failure.
 One consumer reads a gomu report for a narrower question. `./le rfc discriminate
 <selector> report <path>` scopes the report to ONE RFC-tagged test: it keeps the
 KILLED mutants that lie in code that test's own coverage profile executes, and
-offers them as candidate breaks. `./le rfc record` then applies one,
-runs that test alone, and records the red it observed. gomu's status stays
-unchanged, because nothing in `./le rfc check` starts a mutation run: the gate
-reads a stored record. See `docs/contributing/rfc-conformance-gates.md`, "The
-discrimination record".
+offers them as candidate breaks. Adding `upgrade`
+(`./le rfc discriminate stem <stem> report <path> upgrade`) proposes KILLED
+covered mutants for existing verified `revert` records on mutatable Go unit
+carriers instead of unproven tags. `./le rfc record` then applies one mutant,
+runs that test alone twice under the same overlay to confirm reproducibility,
+and records the red it observed. gomu's status stays unchanged, because nothing
+in `./le rfc check` starts a mutation run: the gate reads a stored record. See
+`docs/contributing/rfc-conformance-gates.md`, "The discrimination record".
+<!-- source: internal/le/rfc/discriminate_propose.go -- loadGomuReport, proposeBreaks -->
 
 Files with custom build tags and `cmd/ze/` are excluded via `.gomuignore` because
 gomu has no `--tags` support. Reports land in `tmp/` (gitignored). Mutation score
 history is tracked in `test/mutation/history.ndjson`.
 
-gomu is vendored and runs through `go run`, so it needs no install.
+Run gomu through `./le job run`. It starts the vendored version in a
+temporary Linux container on the current Docker daemon. Docker needs cgroup
+v2, memory and swap accounting, and access to the checkout at its host path.
+The first run may pull the Go image matching this checkout. The container
+has no network access. It writes reports in the checkout as your user.
+
+Docker caps the whole run at 8 GiB with swap disabled. The supervisor checks
+every test process in the container every 250 ms, including tests left
+behind after a timeout. It stops the run if a test exceeds 2 GiB of resident
+memory or the kernel kills a process for lack of memory. Use only reports
+from a successful run. A memory stop says nothing about whether a test
+detected the mutation. Inspect the mutation for a loop that keeps allocating.
+For aggregate pressure, try a smaller package or `--workers 1`.
+
+Keep `gomu run` immediately after `command`. The direct
+`go run github.com/sivchari/gomu/cmd/gomu run` spelling there gets the same
+isolation. A missing Docker service or an unenforced limit stops the run.
+Running gomu outside the job runner bypasses these safeguards.
+<!-- source: internal/le/test/mutation/run.go -- runMutation, newMutationContainer, mutationChecks, mutationCommand -->
+<!-- source: internal/le/job/watch.go -- mutationCommand, streamMutation -->
 
 | Command | Purpose |
 |---------|---------|
-| `go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental=false --fail-on-gate=false` | Full advisory mutation run |
-| `go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental --base-branch=main --fail-on-gate=false` | Changed-file advisory mutation run |
+| `./le job run label gomu command gomu run --output json --incremental=false --fail-on-gate=false ./<pkg>` | Per-package mutation run for targeted RFC discrimination proofs and upgrades |
+| `./le job run label gomu command gomu run --output json --incremental=false --fail-on-gate=false` | Full advisory mutation run |
+| `./le job run label gomu command gomu run --output json --incremental --base-branch=main --fail-on-gate=false` | Changed-file advisory mutation run |
 | `./le test mutation combine` | Combine the per-package JSON reports |
 
 Tuning is by flag on `gomu run`, not by environment variable. gomu reads only
@@ -472,8 +496,14 @@ verdict.
 
 The route, in order:
 
-1. Hand the test, the diff and your reason to a fresh agent running
-   `ze-test-judge`.
+1. Hand ONLY the unit, its authoritative source (RFC + section, spec AC, or
+   contract doc), and the HEAD test to a fresh agent running `ze-test-judge` on
+   the primary model (`inherit`, never a lightweight model), without your diff
+   or explanation. Once the judge returns its independently derived
+   expectations, send the proposed diff for a provisional verdict and then your
+   one-paragraph reason and producing code (for RFC-tagged or security-critical
+   tests, send the diff before the explanation). Stage 1's derived obligation
+   cannot be overturned without a verbatim normative quote that Stage 1 missed.
 2. On APPROVE the judge records its verdict, for one test at a time:
    `./le test weakened approve unit <package>.<TestName> reason "<the judge's verdict>"`.
    The row goes to `tmp/commit-weakening-approved-<session>.md`, keyed on the

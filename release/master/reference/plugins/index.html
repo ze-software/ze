@@ -199,31 +199,33 @@
                         <h2 id="plugin-group-bgp">BGP</h2>
                         <span>20 plugins</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the BGP area. Config roots: <code>bgp</code>, <code>environment</code>. Source area: <code>internal/component/bgp</code>.</p>
+                    <p>Generated group for registry entries mapped to the BGP area. Config roots: <code>bgp</code>, <code>environment</code>, <code>network</code>. Source area: <code>internal/component/bgp</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp BGP routing daemon BGP routing daemon internal/component/bgp/plugin BGP   bgp policy  interface firewall internal/component/bgp/yang/ze-bgp-api.yang internal/component/bgp/yang/ze-bgp-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp BGP routing daemon BGP routing daemon internal/component/bgp/plugin BGP   bgp network/instance/*/bgp policy  interface firewall internal/component/bgp/yang/ze-bgp-api.yang internal/component/bgp/yang/ze-bgp-conf.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp/"><code>bgp</code></a></h3>
                         <p class="plugin-desc">BGP routing daemon</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">Start after:interface</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Start after</dt><dd><code>interface</code>, <code>firewall</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Start after</dt><dd><code>interface</code>, <code>firewall</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-adj-rib-in" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-adj-rib-in Adj-RIB-In storage (raw hex replay) Adj-RIB-In storage (raw hex replay) internal/component/bgp/plugins/adj_rib_in BGP   bgp/pre-policy-rib    internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-adj-rib-in" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-adj-rib-in Adj-RIB-In storage (raw hex replay) Adj-RIB-In storage (raw hex replay) internal/component/bgp/plugins/adj_rib_in BGP   bgp/pre-policy-rib network/instance/*/bgp/pre-policy-rib    internal/component/bgp/plugins/adj_rib_in/yang/ze-bgp-adj-rib-in-conf.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-adj-rib-in/"><code>bgp-adj-rib-in</code></a></h3>
                         <p class="plugin-desc">Adj-RIB-In storage (raw hex replay)</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp/pre-policy-rib</span>
+                            <span class="chip mode">config:network/instance/*/bgp/pre-policy-rib</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/pre-policy-rib</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/pre-policy-rib</code>, <code>network/instance/*/bgp/pre-policy-rib</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-aigp" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-aigp Accumulated IGP Metric (RFC 7311) Accumulated IGP Metric (RFC 7311) internal/component/bgp/plugins/aigp BGP       ">
@@ -269,12 +271,13 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/epe</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-gr" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-gr Graceful Restart capability and mechanism plugin Graceful Restart capability and mechanism plugin internal/component/bgp/plugins/gr BGP   bgp bgp bgp-rib policy bgp-rs bgp-rr bgp-adj-rib-in bgp-rpki internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-gr" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-gr Graceful Restart capability and mechanism plugin Graceful Restart capability and mechanism plugin internal/component/bgp/plugins/gr BGP   bgp network/instance/*/bgp bgp bgp-rib policy bgp-rs bgp-rr bgp-adj-rib-in bgp-rpki internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-gr/"><code>bgp-gr</code></a></h3>
                         <p class="plugin-desc">Graceful Restart capability and mechanism plugin</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">needs:bgp-rib</span>
                             <span class="chip">needs:policy</span>
@@ -282,7 +285,7 @@
                             <span class="chip">Start after:bgp-rr</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-rib</code>, <code>policy</code></dd></div><div><dt>Optional</dt><dd><code>bgp-rs</code></dd></div><div><dt>Start after</dt><dd><code>bgp-rr</code>, <code>bgp-adj-rib-in</code>, <code>bgp-rpki</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-rib</code>, <code>policy</code></dd></div><div><dt>Optional</dt><dd><code>bgp-rs</code></dd></div><div><dt>Start after</dt><dd><code>bgp-rr</code>, <code>bgp-adj-rib-in</code>, <code>bgp-rpki</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-healthcheck" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-healthcheck Service healthcheck plugin with watchdog route control Service healthcheck plugin with watchdog route control internal/component/bgp/plugins/healthcheck BGP   bgp/healthcheck bgp bgp-watchdog   internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-cmd.yang internal/component/bgp/plugins/healthcheck/yang/ze-healthcheck-conf.yang">
@@ -298,28 +301,30 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/healthcheck</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-watchdog</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-hostname" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-hostname FQDN capability decoding FQDN capability decoding internal/component/bgp/plugins/hostname BGP   bgp bgp   internal/component/bgp/plugins/hostname/yang/ze-hostname.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-hostname" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-hostname FQDN capability decoding FQDN capability decoding internal/component/bgp/plugins/hostname BGP   bgp network/instance/*/bgp bgp   internal/component/bgp/plugins/hostname/yang/ze-hostname.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-hostname/"><code>bgp-hostname</code></a></h3>
                         <p class="plugin-desc">FQDN capability decoding</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-llnh" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-llnh Link-Local Next-Hop capability plugin Link-Local Next-Hop capability plugin internal/component/bgp/plugins/llnh BGP   bgp bgp   internal/component/bgp/plugins/llnh/yang/ze-link-local-nexthop.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-llnh" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-llnh Link-Local Next-Hop capability plugin Link-Local Next-Hop capability plugin internal/component/bgp/plugins/llnh BGP   bgp network/instance/*/bgp bgp   internal/component/bgp/plugins/llnh/yang/ze-link-local-nexthop.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-llnh/"><code>bgp-llnh</code></a></h3>
                         <p class="plugin-desc">Link-Local Next-Hop capability plugin</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-ls-export" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-ls-export Export native routing databases through BGP-LS Export native routing databases through BGP-LS internal/component/bgp/plugins/ls_export BGP   bgp/ls-export bgp-nlri-ls isis ospf  internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang">
@@ -335,54 +340,58 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp/ls-export</code></dd></div><div><dt>Needs</dt><dd><code>bgp-nlri-ls</code></dd></div><div><dt>Optional</dt><dd><code>isis</code>, <code>ospf</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-rib" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rib Route Information Base storage Route Information Base storage internal/component/bgp/plugins/rib BGP   bgp  connected  internal/component/bgp/plugins/rib/yang/ze-rib-api.yang internal/component/bgp/plugins/rib/yang/ze-rib.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-rib" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rib Route Information Base storage Route Information Base storage internal/component/bgp/plugins/rib BGP   bgp network/instance/*/bgp  connected  internal/component/bgp/plugins/rib/yang/ze-rib-api.yang internal/component/bgp/plugins/rib/yang/ze-rib.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-rib/"><code>bgp-rib</code></a></h3>
                         <p class="plugin-desc">Route Information Base storage</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">optional:connected</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Optional</dt><dd><code>connected</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Optional</dt><dd><code>connected</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-role" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-role RFC 9234 BGP Role capability RFC 9234 BGP Role capability internal/component/bgp/plugins/role BGP   bgp bgp policy   internal/component/bgp/plugins/role/yang/ze-role-asn-set.yang internal/component/bgp/plugins/role/yang/ze-role.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-role" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-role RFC 9234 BGP Role capability RFC 9234 BGP Role capability internal/component/bgp/plugins/role BGP   bgp network/instance/*/bgp bgp policy   internal/component/bgp/plugins/role/yang/ze-role-asn-set.yang internal/component/bgp/plugins/role/yang/ze-role.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-role/"><code>bgp-role</code></a></h3>
                         <p class="plugin-desc">RFC 9234 BGP Role capability</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>policy</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>policy</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-route-refresh" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-route-refresh Route Refresh capability decoding Route Refresh capability decoding internal/component/bgp/plugins/route_refresh BGP   bgp bgp   internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang internal/component/bgp/plugins/route_refresh/yang/ze-route-refresh-api.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-route-refresh" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-route-refresh Route Refresh capability decoding Route Refresh capability decoding internal/component/bgp/plugins/route_refresh BGP   bgp network/instance/*/bgp bgp   internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang internal/component/bgp/plugins/route_refresh/yang/ze-route-refresh-api.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-route-refresh/"><code>bgp-route-refresh</code></a></h3>
                         <p class="plugin-desc">Route Refresh capability decoding</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-rpki" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rpki RPKI origin validation via RTR protocol RPKI origin validation via RTR protocol internal/component/bgp/plugins/rpki BGP   bgp bgp bgp-adj-rib-in   internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang internal/component/bgp/plugins/rpki/yang/ze-rpki.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-rpki" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rpki RPKI origin validation via RTR protocol RPKI origin validation via RTR protocol internal/component/bgp/plugins/rpki BGP   bgp network/instance/*/bgp bgp bgp-adj-rib-in   internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang internal/component/bgp/plugins/rpki/yang/ze-rpki.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-rpki/"><code>bgp-rpki</code></a></h3>
                         <p class="plugin-desc">RPKI origin validation via RTR protocol</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">needs:bgp-adj-rib-in</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-rpki-decorator" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rpki-decorator Correlates UPDATE + RPKI events into merged update-rpki events Correlates UPDATE + RPKI events into merged update-rpki events internal/component/bgp/plugins/rpki_decorator BGP    bgp bgp-rpki   ">
@@ -408,29 +417,31 @@
                         <dl class="plugin-meta"><div><dt>Needs</dt><dd><code>bgp-adj-rib-in</code>, <code>bgp-rib</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-rs" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rs Route Server Route Server internal/component/bgp/plugins/rs BGP   bgp bgp-rib bgp-adj-rib-in  internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-rs" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-rs Route Server Route Server internal/component/bgp/plugins/rs BGP   bgp network/instance/*/bgp bgp-rib bgp-adj-rib-in  internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-rs/"><code>bgp-rs</code></a></h3>
                         <p class="plugin-desc">Route Server</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp-rib</span>
                             <span class="chip">optional:bgp-adj-rib-in</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp-rib</code></dd></div><div><dt>Optional</dt><dd><code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp-rib</code></dd></div><div><dt>Optional</dt><dd><code>bgp-adj-rib-in</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-softver" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-softver Software Version capability (code 75) Software Version capability (code 75) internal/component/bgp/plugins/softver BGP   bgp bgp   internal/component/bgp/plugins/softver/yang/ze-softver.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-softver" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-softver Software Version capability (code 75) Software Version capability (code 75) internal/component/bgp/plugins/softver BGP   bgp network/instance/*/bgp bgp   internal/component/bgp/plugins/softver/yang/ze-softver.yang">
                         <span class="cat">BGP</span>
                         <h3><a href="bgp-softver/"><code>bgp-softver</code></a></h3>
                         <p class="plugin-desc">Software Version capability (code 75)</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-watchdog" data-plugin-card data-family="bgp" data-category="routing" data-search="bgp-watchdog Watchdog route management plugin Watchdog route management plugin internal/component/bgp/plugins/watchdog BGP   bgp bgp   internal/component/bgp/plugins/watchdog/yang/ze-watchdog-cmd.yang">
@@ -451,7 +462,7 @@
                         <h2 id="plugin-group-bgp-filter">BGP Filter</h2>
                         <span>10 plugins</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the BGP Filter area. Config roots: <code>bgp</code>, <code>policy</code>. Source area: <code>internal/component/bgp</code>.</p>
+                    <p>Generated group for registry entries mapped to the BGP Filter area. Config roots: <code>bgp</code>, <code>network</code>, <code>policy</code>. Source area: <code>internal/component/bgp</code>.</p>
                     <div class="cards plugin-grid">
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-filter-aspath" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-aspath Named AS-path regex filter (ordered entries, first match wins, accept/reject) Named AS-path regex filter (ordered entries, first match wins, accept/reject) internal/component/bgp/plugins/filter_aspath BGP Filter   policy/as-path-list policy   internal/component/bgp/plugins/filter_aspath/yang/ze-filter-aspath.yang">
@@ -478,16 +489,17 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>policy/as-path-length</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-filter-community" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-community Community tag/strip filter (standard, large, extended) Community tag/strip filter (standard, large, extended) internal/component/bgp/plugins/filter_community BGP Filter   bgp bgp   internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-filter-community" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-community Community tag/strip filter (standard, large, extended) Community tag/strip filter (standard, large, extended) internal/component/bgp/plugins/filter_community BGP Filter   bgp network/instance/*/bgp bgp   internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang">
                         <span class="cat">BGP Filter</span>
                         <h3><a href="bgp-filter-community/"><code>bgp-filter-community</code></a></h3>
                         <p class="plugin-desc">Community tag/strip filter (standard, large, extended)</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">YANG:1</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-filter-community-match" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-community-match Named community match filter (ordered entries, first match wins, accept/reject) Named community match filter (ordered entries, first match wins, accept/reject) internal/component/bgp/plugins/filter_community_match BGP Filter   policy/community-match policy   internal/component/bgp/plugins/filter_community_match/yang/ze-filter-community-match.yang">
@@ -515,17 +527,18 @@
                         <dl class="plugin-meta"><div><dt>Config</dt><dd><code>policy/family-filter</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Start after</dt><dd><code>bgp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
                     </article>
 
-                    <article class="card plugin-card cat-routing" id="plugin-bgp-filter-irr" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-irr IRR-based prefix-list filter for eBGP peers IRR-based prefix-list filter for eBGP peers internal/component/bgp/plugins/filter_irr BGP Filter   bgp bgp irr   internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr-cmd.yang internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-bgp-filter-irr" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-irr IRR-based prefix-list filter for eBGP peers IRR-based prefix-list filter for eBGP peers internal/component/bgp/plugins/filter_irr BGP Filter   bgp network/instance/*/bgp bgp irr   internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr-cmd.yang internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr.yang">
                         <span class="cat">BGP Filter</span>
                         <h3><a href="bgp-filter-irr/"><code>bgp-filter-irr</code></a></h3>
                         <p class="plugin-desc">IRR-based prefix-list filter for eBGP peers</p>
                         <div class="chips">
                             <span class="chip mode">config:bgp</span>
+                            <span class="chip mode">config:network/instance/*/bgp</span>
                             <span class="chip">needs:bgp</span>
                             <span class="chip">needs:irr</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>irr</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>bgp</code>, <code>network/instance/*/bgp</code></dd></div><div><dt>Needs</dt><dd><code>bgp</code>, <code>irr</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
 
                     <article class="card plugin-card cat-routing" id="plugin-bgp-filter-path-asn" data-plugin-card data-family="bgp-filter" data-category="security" data-search="bgp-filter-path-asn Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position internal/component/bgp/plugins/filter_path_asn BGP Filter   policy/reject-asn policy  bgp internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn-cmd.yang internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn.yang">
@@ -716,7 +729,7 @@
                     <p>Generated group for registry entries mapped to the Connected area. Config roots: <code>connected</code>. Source area: <code>internal/plugins/connected</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-connected" data-plugin-card data-family="connected" data-category="routing" data-search="connected Connected routes: redistribute directly connected interface prefixes Connected routes: redistribute directly connected interface prefixes internal/plugins/connected Connected   connected policy interface redistribute-orchestrator internal/plugins/connected/yang/ze-connected-cmd.yang internal/plugins/connected/yang/ze-connected-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-connected" data-plugin-card data-family="connected" data-category="routing" data-search="connected Connected routes: redistribute directly connected interface prefixes Connected routes: redistribute directly connected interface prefixes internal/plugins/connected Connected   connected policy interface  internal/plugins/connected/yang/ze-connected-cmd.yang internal/plugins/connected/yang/ze-connected-conf.yang">
                         <span class="cat">Connected</span>
                         <h3><a href="connected/"><code>connected</code></a></h3>
                         <p class="plugin-desc">Connected routes: redistribute directly connected interface prefixes</p>
@@ -724,10 +737,9 @@
                             <span class="chip mode">config:connected</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">optional:interface</span>
-                            <span class="chip">Start after:redistribute-orchestrator</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>connected</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Optional</dt><dd><code>interface</code></dd></div><div><dt>Start after</dt><dd><code>redistribute-orchestrator</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>connected</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Optional</dt><dd><code>interface</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1023,21 +1035,22 @@
                         <h2 id="plugin-group-isis">IS-IS</h2>
                         <span>1 plugin</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the IS-IS area. Config roots: <code>isis</code>. Source area: <code>internal/plugins/isis</code>.</p>
+                    <p>Generated group for registry entries mapped to the IS-IS area. Config roots: <code>isis</code>, <code>network</code>. Source area: <code>internal/plugins/isis</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-isis" data-plugin-card data-family="isis" data-category="routing" data-search="isis Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP internal/plugins/isis IS-IS   isis sysctl policy  interface internal/plugins/isis/yang/ze-isis-cmd.yang internal/plugins/isis/yang/ze-isis-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-isis" data-plugin-card data-family="isis" data-category="routing" data-search="isis Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP internal/plugins/isis IS-IS   isis network/instance/*/isis sysctl policy  interface internal/plugins/isis/yang/ze-isis-cmd.yang internal/plugins/isis/yang/ze-isis-conf.yang">
                         <span class="cat">IS-IS</span>
                         <h3><a href="isis/"><code>isis</code></a></h3>
                         <p class="plugin-desc">Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP</p>
                         <div class="chips">
                             <span class="chip mode">config:isis</span>
+                            <span class="chip mode">config:network/instance/*/isis</span>
                             <span class="chip">needs:sysctl</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">Start after:interface</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>isis</code></dd></div><div><dt>Needs</dt><dd><code>sysctl</code>, <code>policy</code></dd></div><div><dt>Start after</dt><dd><code>interface</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>isis</code>, <code>network/instance/*/isis</code></dd></div><div><dt>Needs</dt><dd><code>sysctl</code>, <code>policy</code></dd></div><div><dt>Start after</dt><dd><code>interface</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1250,17 +1263,17 @@
                     <p>Generated group for registry entries mapped to the Network area. Config roots: <code>network</code>. Source area: <code>internal/plugins/networkinstance</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-meta" id="plugin-network-instance" data-plugin-card data-family="network" data-category="system" data-search="network-instance Network instance names, kernel tables and interfaces Network instance names, kernel tables and interfaces internal/plugins/networkinstance Network   network interface redistribute-orchestrator static  internal/plugins/networkinstance/yang/ze-network-instance-cmd.yang internal/plugins/networkinstance/yang/ze-network-instance-conf.yang">
+                    <article class="card plugin-card cat-meta" id="plugin-network-instance" data-plugin-card data-family="network" data-category="system" data-search="network-instance Network instance names, kernel tables and interfaces Network instance names, kernel tables and interfaces internal/plugins/networkinstance Network   network interface bgp bgp-adj-rib-in bgp-filter-community bgp-filter-irr bgp-gr bgp-hostname bgp-llnh bgp-rib bgp-role bgp-route-refresh bgp-rpki bgp-rs bgp-softver isis ospf redistribute-orchestrator static  internal/plugins/networkinstance/yang/ze-network-instance-cmd.yang internal/plugins/networkinstance/yang/ze-network-instance-conf.yang">
                         <span class="cat">Network</span>
                         <h3><a href="network-instance/"><code>network-instance</code></a></h3>
                         <p class="plugin-desc">Network instance names, kernel tables and interfaces</p>
                         <div class="chips">
                             <span class="chip mode">config:network</span>
                             <span class="chip">needs:interface</span>
-                            <span class="chip">optional:redistribute-orchestrator</span>
+                            <span class="chip">optional:bgp</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>network</code></dd></div><div><dt>Needs</dt><dd><code>interface</code></dd></div><div><dt>Optional</dt><dd><code>redistribute-orchestrator</code>, <code>static</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>network</code></dd></div><div><dt>Needs</dt><dd><code>interface</code></dd></div><div><dt>Optional</dt><dd><code>bgp</code>, <code>bgp-adj-rib-in</code>, <code>bgp-filter-community</code>, <code>bgp-filter-irr</code>, <code>bgp-gr</code>, <code>bgp-hostname</code>, <code>bgp-llnh</code>, <code>bgp-rib</code>, <code>bgp-role</code>, <code>bgp-route-refresh</code>, <code>bgp-rpki</code>, <code>bgp-rs</code>, <code>bgp-softver</code>, <code>isis</code>, <code>ospf</code>, <code>redistribute-orchestrator</code>, <code>static</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1269,21 +1282,22 @@
                         <h2 id="plugin-group-ospf">OSPF</h2>
                         <span>1 plugin</span>
                     </div>
-                    <p>Generated group for registry entries mapped to the OSPF area. Config roots: <code>ospf</code>. Source area: <code>internal/plugins/ospf</code>.</p>
+                    <p>Generated group for registry entries mapped to the OSPF area. Config roots: <code>network</code>, <code>ospf</code>. Source area: <code>internal/plugins/ospf</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-routing" id="plugin-ospf" data-plugin-card data-family="ospf" data-category="routing" data-search="ospf Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP internal/plugins/ospf OSPF   ospf interface sysctl policy   internal/plugins/ospf/yang/ze-ospf-cmd.yang internal/plugins/ospf/yang/ze-ospf-conf.yang">
+                    <article class="card plugin-card cat-routing" id="plugin-ospf" data-plugin-card data-family="ospf" data-category="routing" data-search="ospf Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP internal/plugins/ospf OSPF   ospf network/instance/*/ospf interface sysctl policy   internal/plugins/ospf/yang/ze-ospf-cmd.yang internal/plugins/ospf/yang/ze-ospf-conf.yang">
                         <span class="cat">OSPF</span>
                         <h3><a href="ospf/"><code>ospf</code></a></h3>
                         <p class="plugin-desc">Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP</p>
                         <div class="chips">
                             <span class="chip mode">config:ospf</span>
+                            <span class="chip mode">config:network/instance/*/ospf</span>
                             <span class="chip">needs:interface</span>
                             <span class="chip">needs:sysctl</span>
                             <span class="chip">needs:policy</span>
                             <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>ospf</code></dd></div><div><dt>Needs</dt><dd><code>interface</code>, <code>sysctl</code>, <code>policy</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>ospf</code>, <code>network/instance/*/ospf</code></dd></div><div><dt>Needs</dt><dd><code>interface</code>, <code>sysctl</code>, <code>policy</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1372,7 +1386,7 @@
                     <p>Generated group for registry entries mapped to the Redistribute area. Config roots: <code>network</code>, <code>redistribute</code>. Source area: <code>internal/plugins/redistribute</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-meta" id="plugin-redistribute-orchestrator" data-plugin-card data-family="redistribute" data-category="routing" data-search="redistribute-orchestrator Redistribute orchestrator: dispatches protocol route events to registered consumers Redistribute orchestrator: dispatches protocol route events to registered consumers internal/plugins/redistribute Redistribute   redistribute network/instance/*/redistribute policy  bgp ">
+                    <article class="card plugin-card cat-meta" id="plugin-redistribute-orchestrator" data-plugin-card data-family="redistribute" data-category="routing" data-search="redistribute-orchestrator Redistribute orchestrator: dispatches protocol route events to registered consumers Redistribute orchestrator: dispatches protocol route events to registered consumers internal/plugins/redistribute Redistribute   redistribute network/instance/*/redistribute policy connected bgp ">
                         <span class="cat">Redistribute</span>
                         <h3><a href="redistribute-orchestrator/"><code>redistribute-orchestrator</code></a></h3>
                         <p class="plugin-desc">Redistribute orchestrator: dispatches protocol route events to registered consumers</p>
@@ -1380,9 +1394,10 @@
                             <span class="chip mode">config:redistribute</span>
                             <span class="chip mode">config:network/instance/*/redistribute</span>
                             <span class="chip">needs:policy</span>
+                            <span class="chip">optional:connected</span>
                             <span class="chip">Start after:bgp</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>redistribute</code>, <code>network/instance/*/redistribute</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Start after</dt><dd><code>bgp</code></dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>redistribute</code>, <code>network/instance/*/redistribute</code></dd></div><div><dt>Needs</dt><dd><code>policy</code></dd></div><div><dt>Optional</dt><dd><code>connected</code></dd></div><div><dt>Start after</dt><dd><code>bgp</code></dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1603,15 +1618,16 @@
                     <p>Generated group for registry entries mapped to the VPN area. Config roots: <code>vpn</code>. Source area: <code>internal/component/ike</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-services" id="plugin-ike" data-plugin-card data-family="vpn" data-category="tunneling" data-search="ike IKEv2 engine for native IPsec VPN IKEv2 engine for native IPsec VPN internal/component/ike/engine VPN   vpn firewall   ">
+                    <article class="card plugin-card cat-services" id="plugin-ike" data-plugin-card data-family="vpn" data-category="tunneling" data-search="ike IKEv2 engine for native IPsec VPN IKEv2 engine for native IPsec VPN internal/component/ike/engine VPN   vpn firewall vpp  ">
                         <span class="cat">VPN</span>
                         <h3><a href="ike/"><code>ike</code></a></h3>
                         <p class="plugin-desc">IKEv2 engine for native IPsec VPN</p>
                         <div class="chips">
                             <span class="chip mode">config:vpn</span>
                             <span class="chip">needs:firewall</span>
+                            <span class="chip">optional:vpp</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>vpn</code></dd></div><div><dt>Needs</dt><dd><code>firewall</code></dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>vpn</code></dd></div><div><dt>Needs</dt><dd><code>firewall</code></dd></div><div><dt>Optional</dt><dd><code>vpp</code></dd></div></dl>
                     </article>
                     </div>
                 </section>
@@ -1623,15 +1639,15 @@
                     <p>Generated group for registry entries mapped to the VPP area. Config roots: <code>vpp</code>. Source area: <code>internal/component/vpp</code>.</p>
                     <div class="cards plugin-grid">
 
-                    <article class="card plugin-card cat-services" id="plugin-vpp" data-plugin-card data-family="vpp" data-category="dataplane" data-search="vpp VPP data plane lifecycle management VPP data plane lifecycle management internal/component/vpp VPP   vpp    internal/component/vpp/yang/ze-vpp-conf.yang">
+                    <article class="card plugin-card cat-services" id="plugin-vpp" data-plugin-card data-family="vpp" data-category="dataplane" data-search="vpp VPP data plane lifecycle management VPP data plane lifecycle management internal/component/vpp VPP   vpp    internal/component/vpp/yang/ze-vpp-conf.yang internal/component/vpp/yang/ze-vpp-status-cmd.yang">
                         <span class="cat">VPP</span>
                         <h3><a href="vpp/"><code>vpp</code></a></h3>
                         <p class="plugin-desc">VPP data plane lifecycle management</p>
                         <div class="chips">
                             <span class="chip mode">config:vpp</span>
-                            <span class="chip">YANG:1</span>
+                            <span class="chip">YANG:2</span>
                         </div>
-                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>vpp</code></dd></div><div><dt>YANG</dt><dd>1 module</dd></div></dl>
+                        <dl class="plugin-meta"><div><dt>Config</dt><dd><code>vpp</code></dd></div><div><dt>YANG</dt><dd>2 modules</dd></div></dl>
                     </article>
                     </div>
                 </section>                </div>
@@ -1779,7 +1795,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 24 December 2026 22:20 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:42 UTC</span>
                 </div>
             </div>
         </footer>

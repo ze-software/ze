@@ -54,7 +54,7 @@ that user.
 <!-- source: internal/component/gnmi/set.go -- gNMI real-actor config-commit audit recording -->
 <!-- source: internal/component/lg/auth.go -- looking-glass auth-fail audit recording -->
 <!-- source: internal/component/mcp/audit.go -- MCP auth-fail audit recording -->
-<!-- source: internal/component/plugin/server/command.go -- recordCommandAudit, recordCommandAuditOutcome -->
+<!-- source: internal/component/plugin/dispatch/command.go -- recordCommandAudit, recordCommandAuditOutcome -->
 <!-- source: internal/core/audit/action_pki_private_key.go -- ActionPKIPrivateKeyExport -->
 <!-- source: internal/component/config/storage/cli/register_data_rpc.go -- data-key-delete AuditAction -->
 
@@ -261,7 +261,7 @@ Run `show doctor` to inspect audit health:
 
 <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, fleetAuditRow -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit -->
-<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
 <!-- source: internal/component/managed/doctor.go -- managedAuditReceiptsDoctorCheck, checkManagedAuditReceipts -->

@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>The products in detail, Open Source Network OS comparison - Ze</title>
+        <meta name="description" content="Ze, VyOS and freeRtr in words, and the source trees this comparison read." />
+        <meta property="og:title" content="The products in detail, Open Source Network OS comparison - Ze" />
+        <meta property="og:description" content="Ze, VyOS and freeRtr in words, and the source trees this comparison read." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="The products in detail, Open Source Network OS comparison - Ze" />
+        <meta name="twitter:description" content="Ze, VyOS and freeRtr in words, and the source trees this comparison read." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/nos/products/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/nos/products/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-platform">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="the-products-in-detail">The products in detail</h1>
+    <p>10 entries across 3 products, each with a source or an explanation.</p>
+</div>
+<nav class="cmp-tabs sets" aria-label="Comparisons">
+<a href="../" aria-current="true">Network OS</a>
+<a href="../../bgp/">BGP daemons</a>
+<a href="../../igp/">OSPF and IS-IS</a>
+</nav>
+<nav class="cmp-tabs parts" aria-label="Sections of this comparison">
+<a href="../">Overview</a>
+<a href="../routing/" data-tables="routing routing-evidence" data-holds="routing-and-control-plane routing-and-control-plane-matrix evidence-appendix-routing-and-control-plane feature-inventory gaps-and-unclear-items">Routing</a>
+<a href="../interfaces/" data-tables="interfaces" data-holds="interfaces-l2-l3-and-dataplane interfaces-l2-l3-and-dataplane-matrix evidence-appendix-interfaces-l2-l3-and-dataplane architecture-summary ipv6-customer-edge-router">Interfaces</a>
+<a href="../security/" data-tables="security security-evidence" data-holds="firewall-security-vpn-and-aaa firewall-security-vpn-and-aaa-matrix evidence-appendix-security-firewall-nat-vpn-and-aaa feature-inventory_1 gaps-and-unclear-items_1">Security</a>
+<a href="../services/" data-tables="services services-evidence" data-holds="network-services-and-operations network-services-and-operations-matrix evidence-appendix-network-services-and-operations feature-inventory_2 gaps-and-unclear-items_2">Services</a>
+<a href="../management/" data-tables="management management-evidence" data-holds="management-automation-ui-and-api management-automation-ui-and-api-matrix evidence-appendix-management-automation-ui-and-api feature-inventory_3 gaps-and-unclear-items_3">Management</a>
+<a href="../platform/" data-tables="platform platform-evidence" data-holds="platform-packaging-and-appliance platform-packaging-and-appliance-matrix evidence-appendix-platform-packaging-and-appliance feature-inventory_4 gaps-and-unclear-items_4">Platform</a>
+<a href="../observability/" data-tables="observability observability-evidence" data-holds="observability-diagnostics-and-testing observability-diagnostics-and-testing-matrix evidence-appendix-observability-diagnostics-and-testing feature-inventory_5 path-mtu-measurements gaps-and-unclear-items_5">Observability</a>
+<a href="../architecture/" data-tables="architecture architecture-evidence" data-holds="architecture-and-extensibility architecture-and-extensibility-matrix the-software-vyos-configures evidence-appendix-architecture-extensibility-and-implementation-model feature-inventory_6 adding-a-command gaps-and-unclear-items_6">Architecture</a>
+<a href="./" data-tables="project snapshot" data-holds="the-products-in-detail the-projects product-model-snapshot source-roots-inspected" aria-current="page">Products</a>
+</nav>
+<div class="cmp-notice"><p><b>AI wrote this comparison.</b> We apologise for any mistakes. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report one</a> and we will correct it. Ze is pre-release: a yes for Ze means the feature exists, not that production use has proven it.</p><ul class="cmp-models"><li><b>Ze</b> Implements the routing protocols itself, in Go. In the first release, the Linux kernel forwards the packets.</li><li><b>VyOS</b> Configures existing Unix services, such as FRR for routing, and ships them as an immutable appliance based on Debian. It does not implement the protocols itself. Its Yes means that VyOS can configure the feature.</li><li><b>freeRtr</b> Implements the routing protocols and services itself, in Java.</li></ul></div>
+<div class="comparison-picture" data-comparison-picture="project"></div>
+<div class="doc-body">
+<div class="compare-tools" data-compare-filter>
+  <label class="compare-field">Find in this page
+    <input type="search" data-compare-search autocomplete="off" placeholder="a feature, a product or a word" />
+  </label>
+  <p class="compare-status" data-compare-status aria-live="polite"></p>
+</div>
+<h2 id="the-projects">The projects</h2>
+<p>These facts describe the projects behind the software. They carry no Yes or No.</p>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Ze</th>
+<th><span class="concept-software">VyOS</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Source license</td>
+<td>GNU AGPL, version 3 only <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/LICENSE" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/NOTICE" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>GPL 2 or later; four Python library files are LGPL 2.1 or later <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note">The repository root holds the LGPL 2.1 and GPL 2 texts. The image builder uses GPL 2. The logo artwork is not free: a self-built image can be shared only after the branding is replaced. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/copyright" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/LICENSE" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/LICENSE.GPL" target="_blank" rel="noopener">Source 3</a> <a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/LICENSE" target="_blank" rel="noopener">Source 4</a> <a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/LICENSE.artwork" target="_blank" rel="noopener">Source 5</a></span></details></td>
+<td>Creative Commons BY-SA 4.0; a beer-ware license for a selected group of people <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/util/version.java#L61-L68" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian2/copyright" target="_blank" rel="noopener">Source 2</a></span></details></td>
+</tr>
+<tr>
+<td>Licenses of included components</td>
+<td>Third-party code in the source tree keeps its own licenses <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Licenses of included components"><span aria-hidden="true">i</span></summary><span class="comparison-note">The ze thanks command lists the works in a binary and their licenses. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/NOTICE" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Each package keeps its own license; FRR has parts under various licenses <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Licenses of included components"><span aria-hidden="true">i</span></summary><span class="comparison-note">FRR states that its compiled binary is thought to be distributable under GPL 2 or later. We did not read the license of every package in an image. <a href="https://github.com/FRRouting/frr/blob/9d7b378b80fed4e5f8cb9107a3c806e367379383/COPYING" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Mostly its own code; the bmv2 data plane has Apache 2.0 files <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Licenses of included components"><span aria-hidden="true">i</span></summary><span class="comparison-note">We read the license headers of the bmv2 files and did not check every directory under misc. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/p4bmv2/forwarder.py#L8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Contributor agreement</td>
+<td>Required; a non-exclusive grant that allows any license terms, including commercial ones <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">Contributors keep their copyright. The agreement says that the right lets the maintainer offer the project under a commercial license. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/CLA.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Required; a non-exclusive grant that allows any license terms, including proprietary ones <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">The contributor guide requires a signed agreement. The website says the project intentionally does not use an agreement that would give it exclusive rights to contributions, and the signed text asks for no exclusive rights. <a href="https://github.com/vyos/vyos-documentation/blob/3211effd730df6dcc44406adbd10a28f8d220d1a/docs/contributing/cla.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-cla-signatures/blob/cc09f15238c2f0ec7569d32e23f67e1ed1613289/README.md" target="_blank" rel="noopener">Source 2</a> <a href="https://vyos.net/contribute/" target="_blank" rel="noopener">Source 3</a> <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/.github/workflows/cla-check.yml" target="_blank" rel="noopener">Source 4</a></span></details></td>
+<td>None mentioned in the contribution section of the readme <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">The section invites patches on the mailing list. We did not search other pages. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L120" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Implementation language</td>
+<td>Go <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Python with XML definitions, and some OCaml; FRR is written in C <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://vyos.net/" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Java; the optional data planes use C and P4 <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L63-L65" target="_blank" rel="noopener">Source 2</a></span></details></td>
+</tr>
+<tr>
+<td>Forwarding plane</td>
+<td>Linux kernel; VPP works, but the first release does not support it <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/route-installation.md#L19-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Linux kernel, with an optional VPP data plane <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-documentation/blob/3211effd730df6dcc44406adbd10a28f8d220d1a/docs/introducing/history.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/vpp.xml.in" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Its own Java forwarding; can export tables to DPDK, XDP, P4 and Tofino data planes <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L63-L65" target="_blank" rel="noopener">Source 2</a></span></details></td>
+</tr>
+<tr>
+<td>Ready-made images</td>
+<td>None published; users build their own images <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Ready-made images"><span aria-hidden="true">i</span></summary><span class="comparison-note">The readme states that Ze has not been released. The appliance guide explains how to build an image. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/README.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/appliance.md" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Rolling and Stream images are open to all; LTS images need a subscription or a contribution <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Ready-made images"><span aria-hidden="true">i</span></summary><span class="comparison-note">The project offers LTS images to subscribers, and to people and organizations that help the project. The source code and build tools are public. <a href="https://vyos.net/get/" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/LICENSE.artwork" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Disk images and an ISO, free to download <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Ready-made images"><span aria-hidden="true">i</span></summary><span class="comparison-note">The readme names the project website, freertr.org. On 26 December 2026 its download section offered OVA, VMDK, QCOW2 and ISO files. That website has no HTTPS address to link here. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/image" target="_blank" rel="noopener">Source 2</a></span></details></td>
+</tr>
+<tr>
+<td>Maturity</td>
+<td>Pre-release: no published version; some features are incomplete or experimental <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/README.md#L61" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Released: LTS 1.5 since 31 March 2026, with rolling and Stream channels <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-documentation/blob/3211effd730df6dcc44406adbd10a28f8d220d1a/docs/introducing/history.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://vyos.net/get/" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Released: dated versions, 26.3.25 at the reviewed commit; no long-term branch found <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Commercial support</td>
+<td>None offered <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Commercial support"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/website/faq/faq.md#L138" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Offered by the company behind VyOS: support, consulting and LTS subscriptions <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Commercial support"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-documentation/blob/3211effd730df6dcc44406adbd10a28f8d220d1a/docs/introducing/history.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://vyos.net/get/" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>None found in the readme <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Commercial support"><span aria-hidden="true">i</span></summary><span class="comparison-note">We read the readme and the front page of the project website. The readme gives a mailing list. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>CPU architectures</td>
+<td>amd64 and arm64 <details class="comparison-evidence"><summary aria-label="Evidence for Ze, CPU architectures"><span aria-hidden="true">i</span></summary><span class="comparison-note">The appliance guide describes both. The project has published no image for either. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/appliance/kernelbuilder/driver.go#L55-L78" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/appliance.md" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>amd64 and arm64 packages; the image builder also has an armhf file <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, CPU architectures"><span aria-hidden="true">i</span></summary><span class="comparison-note">We did not check which images are published for each architecture. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L50" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/data/architectures" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Runs on Java; image files for many types, such as amd64, arm64, riscv64, ppc64 and s390x <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, CPU architectures"><span aria-hidden="true">i</span></summary><span class="comparison-note">We read the list of platform files and did not start any image. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/image" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Project age</td>
+<td>First commit on 19 December 2025 <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/commit/ea3969d5785bcee44c7e56ad835d38129f9ed489" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Forked from Vyatta Core in 2013; VyOS 1.0 on 22 December 2013 <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-documentation/blob/3211effd730df6dcc44406adbd10a28f8d220d1a/docs/introducing/history.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Earliest changelog entry on 6 August 2012 <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note">This date is not a first release date. The project can be older than its changelog. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+</tbody>
+</table>
+<h2 id="product-model-snapshot">Product model snapshot</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Ze</th>
+<th><span class="concept-software">VyOS</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+<th>Evidence notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Product identity</td>
+<td>Present. Go module <code>github.com/ze-software/ze</code>, own Network OS architecture, Go 1.27, OpenConfig/YANG, netlink library, govpp, gNMI, gokrazy dependencies. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Product identity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod#L1-L60" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Present. <code>vyos-1x</code> is the command definitions, configuration scripts, data, Python libraries, validators, templates, and tests package. Image build lives in <code>vyos-build</code>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Product identity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md#L9" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Present. Free/open router process, speaks routing protocols, re-encapsulates packets, can export FIBs to external dataplanes. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Product identity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L3" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>See the source snapshots above.</td>
+</tr>
+<tr>
+<td>Implementation style</td>
+<td>Small Go core plus registration/plugin pattern, generated plugin import root, YANG schemas, typed components. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Implementation style"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go#L1-L16" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>XML schema plus Python conf/op scripts, Jinja2 templates, external daemons, generated old-backend <code>node.def</code> and op caches. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Implementation style"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md#L9" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Java router process with large config/runtime registries, protocol classes, built-in services, native/P4/XDP helpers. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Implementation style"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/router.java#L23" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Detailed evidence: Architecture and Extensibility appendix.</td>
+</tr>
+<tr>
+<td>Routing breadth</td>
+<td>BGP, OSPF and IS-IS. See the protocol rows for experimental features and gaps. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Routing breadth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all_ze_bgp.go#L13-L81" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>BGP, OSPF, IS-IS, RIP, Babel, OpenFabric, PIM and static routes through FRR. The build excludes EIGRP. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Routing breadth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L45" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>BGP, OSPF, IS-IS, RIP, EIGRP, RIFT, Babel, OLSR, PIM and MSDP in its own code. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Routing breadth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L9" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Routing and Control Plane appendix.</td>
+</tr>
+<tr>
+<td>BGP depth</td>
+<td>Native BGP engine, capabilities, ADD-PATH, ExtNH, extended messages, route server/reflector, RPKI/ASPA, BMP, MRT, filters, RIB plugins, many NLRI plugins. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, BGP depth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all_ze_bgp.go#L13-L104" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>FRR-oriented BGP schema/include tree with AFI/SAFI, route-maps, EVPN, VPN/VRF leak controls, route server/reflector, BMP policy leaves. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, BGP depth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/bgpd.frr.j2#L200" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Native BGP classes with broad AFI/SAFI and attributes, EVPN, MRT, BMP, RPKI, communities, SR attrs. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, BGP depth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpAfi.java#L100" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Routing and Control Plane appendix.</td>
+</tr>
+<tr>
+<td>Interfaces and L2/L3</td>
+<td>Present. Ze has a typed interface backend abstraction with <code>kernel</code> as the default backend and a registered <code>vpp</code> backend; apply loads the configured backend and dispatches interface lifecycle, addressing, link state, tunnel, VLAN, bridge, bond/LACP, MAC, MTU and route queries through it. Some interface kinds remain Linux/kernel-gated. VPP works, but the first release does not support it. VXLAN tunnels and bonding/LACP are present (kernel bonding proven on <code>7.3.0-ze</code> in QEMU; VPP bonding post-release, proven on VPP v26.06). <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Interfaces and L2/L3"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/features/interfaces.md#L35-L39" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Many first-class XML interface nodes, Python owners, common includes for addressing, DHCP, VRF, MTU, IPv6 ND, mirror, VLAN, QoS, containers, selected VPP interface definitions. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Interfaces and L2/L3"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/interfaces_ethernet.xml.in#L23" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Central <code>cfgIfc</code> model, VPDN/tunnel types, bridge/VLAN/PPP/LLDP/MACsec classes, native/P4/XDP dataplane support. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Interfaces and L2/L3"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgIfc.java#L6371" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze: <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/backend.go" target="_blank" rel="noopener">internal/component/iface/backend.go</a>, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/register.go" target="_blank" rel="noopener">internal/component/iface/register.go</a>, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/netlink/register.go" target="_blank" rel="noopener">internal/plugins/iface/netlink/register.go</a>, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/vpp/register.go" target="_blank" rel="noopener">internal/plugins/iface/vpp/register.go</a>, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/iface/vpp/ifacevpp.go" target="_blank" rel="noopener">internal/plugins/iface/vpp/ifacevpp.go</a>.</td>
+</tr>
+<tr>
+<td>Firewall, NAT, security, VPN, AAA</td>
+<td>Firewall policy, AAA and experimental IKEv2. The IKEv1 spelling still negotiates IKEv2. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Firewall, NAT, security, VPN, AAA"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/ike/ipsec/yang/ze-ipsec-conf.yang#L612-L623" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Firewall zones, HTTPS client ACLs and login settings <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Firewall, NAT, security, VPN, AAA"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/firewall.xml.in#L575" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>ACL/QoS/NAT/PBR in readme, IPsec/IKE/OpenVPN/WireGuard/MACsec/SGT, RADIUS/TACACS/local auth, SSH/TLS/DTLS service code, RPKI. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Firewall, NAT, security, VPN, AAA"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L11" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Security, VPN, AAA appendix.</td>
+</tr>
+<tr>
+<td>Network services</td>
+<td>DNS client lookups, LAN forwarding and GeoDNS zones <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Network services"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/dns-resolver.md#L22-L24" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>DHCP, DNS, NTP, SNMP, LLDP, TFTP, web proxy, load balancing, and PPPoE and IPoE servers. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Network services"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/service_dhcp-server.xml.in#L6" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>DHCP, DNS, NTP, SNMP, TFTP, HTTP, RADIUS, TACACS+ and LDAP servers, and a configurable HTTP CONNECT proxy. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Network services"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/cfg/conn-dhcp07.tst#L47" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servGenList.java#L304" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Network Services and Ops appendix.</td>
+</tr>
+<tr>
+<td>Management and automation</td>
+<td>A database directory holds the live configuration. ZeFS supplies a first-boot seed and backup format. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Management and automation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/zefs-format.md#L635-L641" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>XML command definitions, HTTP API and commit hooks <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Management and automation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/services/api/rest/routers.py#L616" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Immediate and buffered CLI edits, NETCONF and HTTP command permissions <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Management and automation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userNetconf.java#L172" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Management, Automation, UI appendix.</td>
+</tr>
+<tr>
+<td>Observability and testing</td>
+<td>diagnostics, logs, profiles, packet capture, BGP MRT/analyze/perf/chaos/functional tests, lint/mutation inventory in repo. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Observability and testing"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/le/register.go#L108-L220" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>smoketest CLI/system suite, op-mode diagnostics, support archive, syslog/SNMP/flow exports, Python tests. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Observability and testing"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md#L71" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td><code>.tst</code> topology tests, userTester, many diagnostic commands, Prometheus/server sensors, logging/debugging, packet capture. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Observability and testing"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.csv#L3" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Observability and Testing appendix.</td>
+</tr>
+<tr>
+<td>Platform and packaging</td>
+<td>Host packages and appliance provisioning. Self-update requires an operator trust key. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Platform and packaging"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/system/update_verify.go#L94-L170" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS package layer. Debian package metadata, systemd/sysctl integration, image install/add-image commands, GRUB/squashfs management, containers, QEMU smoketest via vyos-build context. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Platform and packaging"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L49" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Java jar plus native helpers. Shell build/package flows, Docker/Debian/systemd artifacts, VM image recipes, signed upgrade, backup/auto-revert, native/P4/XDP dependencies. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Platform and packaging"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/docker/Dockerfile#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Platform and Packaging appendix.</td>
+</tr>
+<tr>
+<td>Extensibility</td>
+<td>explicit plugin SDK/registry and YANG/RPC/event registration. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Extensibility"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go#L13-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>XML command definitions refer to owner scripts <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Extensibility"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>internal extensibility via Java registries, scripts/schedulers/aliases, NETCONF YANG generation, HTTP script/API permissions.  <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Extensibility"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L293" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Architecture and Extensibility appendix.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="source-roots-inspected">Source roots inspected</h2>
+<table>
+<thead>
+<tr>
+<th>Product</th>
+<th>Inspected root</th>
+<th><span class="concept-evidence">Primary sources of evidence</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze</td>
+<td><code>ze/</code> checkout</td>
+<td>Go components, plugins, YANG modules, command/RPC declarations, docs, tests, appliance tooling.</td>
+</tr>
+<tr>
+<td><span class="concept-software">VyOS</span></td>
+<td><code>vyos-1x/</code> checkout and <a href="https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd" target="_blank" rel="noopener">vyos-build</a></td>
+<td>XML config/op definitions, Python <code>conf_mode</code> and <code>op_mode</code>, API services, tests, Debian metadata.</td>
+</tr>
+<tr>
+<td><span class="concept-software">freeRtr</span></td>
+<td><code>freeRtr/</code> checkout</td>
+<td>Java router, config, routing, service, interface, auth, packet and user packages, plus <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/cfg" target="_blank" rel="noopener">cfg/</a> tests and <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc" target="_blank" rel="noopener">misc/</a> platform files.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Last reviewed 27 December 2026.</strong> <a href="../../../../../data/comparisons/nos.csv">Download CSV</a> · <a href="../../../../../data/comparisons/nos.json">Download JSON</a></p>
+</div>
+
+<nav class="cmp-turn" aria-label="Previous and next section">
+<a href="../architecture/"><small>Previous</small> Architecture and extensibility</a>
+<a href="../"><small>Back to</small> Overview</a>
+</nav>
+
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:40 UTC · Updated 27 December 2026 11:03 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

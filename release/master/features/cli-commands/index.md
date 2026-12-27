@@ -4,12 +4,16 @@
 
 Registered operational commands start with a verb. For example, `show`
 reads state, `create` adds a runtime resource, and `send` transmits a message.
-The words after the verb follow the command's declared path. A bare form with no verb is not in the
+The words after the verb follow the command's declared path. Some commands also
+take `network instance <name>` right after the verb, and then answer for that
+[network instance](../../guides/network-instances/index.md#run-a-command-in-one-instance)
+alone: `show network instance red rib`. Ze refuses the others. A bare form with no verb is not in the
 command tree, and the dispatcher answers `unknown command` for it. `daemon
 reload` is now `request reload`, `daemon status` is `show status`, `daemon quit`
 is `request halt`, `daemon shutdown` is `request shutdown`, and `bgp summary` is
 `show bgp peer`.
 <!-- source: internal/component/command/verbs.go -- Verbs -->
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
 
 `stop`, `restart`, and `reboot` retain their bare SSH exec spelling as controls.
 The adapter sends their canonical `request shutdown`, `request restart` and
@@ -37,7 +41,7 @@ A command that acts on one peer can take a name, an address or an AS
 selector such as `as65001`. On `show bgp peer`, use `| limit asn 65001`
 to select peers in that AS. The filter `| limit name as65001` selects
 a peer named `as65001`.
-<!-- source: internal/component/plugin/server/command.go -- ResolveSinglePeer -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 
 A command that acts on ONE peer refuses a wildcard (`*` or empty), refuses an
@@ -47,7 +51,7 @@ unresolvable selector is an error with the selector quoted, rather than a no-op
 reported as success. A `show` command that narrows a list still accepts an
 exclusion, because a complement is a good answer when the command filters rather
 than acts.
-<!-- source: internal/component/plugin/server/command.go -- ResolveSinglePeer, errExcludePeerSelector -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer, ErrExcludePeerSelector -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleTeardown, handleBgpPeerFlush -->
 
 ### Positional arguments
@@ -104,9 +108,9 @@ Ze runs a command only when every word of it is valid, and each line below is on
 - actor requires a value: it is the last word, so nothing follows it to read as its value; write the value right after the keyword, as in 'actor <actor>'
 fix: correct each fault listed above, then type the command again
 ```
-<!-- source: internal/component/plugin/server/command.go -- Dispatch, argFaultOutsideSelector -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatch, argFaultOutsideSelector -->
 <!-- source: internal/component/command/argfaults.go -- ArgumentFaults, newArgumentFaults -->
-<!-- source: internal/component/plugin/server/arg_faults.go -- restateArgumentFaults -->
+<!-- source: internal/component/plugin/dispatch/arg_faults.go -- restateArgumentFaults -->
 <!-- source: internal/component/command/argfaults.go -- RestatedForLine -->
 
 A value that sits BETWEEN two keywords reaches the leaf the model anchored to
@@ -115,7 +119,7 @@ container's name. That name is the word the operator types the value after, so
 `send bgp <selector> unicast <prefix>` binds the selector and leaves the
 prefix to the handler. The shape-based fallback stays for a command that
 anchors nothing, and both refuse ambiguity: two candidates name none.
-<!-- source: internal/component/plugin/server/command.go -- matchCommandTokens, anchoredDef, implicitSelectorDef -->
+<!-- source: internal/component/plugin/dispatch/command.go -- matchCommandTokens, anchoredDef, implicitSelectorDef -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs, positionalDef -->
 <!-- source: internal/component/config/yang/command.go -- appendAnchored -->
 
@@ -262,7 +266,7 @@ accounting and response completion.
 | `ze cli` | Interactive CLI (with `-c <cmd>` for single command) |
 | `ze show <command>` | Read-only daemon commands |
 
-**Ping and traceroute:** `show ping` and `show traceroute` run one-shot ICMP checks from the router itself using ze's internal engine -- no daemon required, they work as local handlers. `monitor ping` and `monitor traceroute` open a live, continuously-updating view (Ctrl-C to stop); pipe either through `| log` for scrollback, or add `| resolve` / `| origin` to enrich traceroute hops with reverse DNS or ASN info.
+**Ping and traceroute:** `show ping` and `show traceroute` run one-shot ICMP checks from the router itself using ze's internal engine -- no daemon required, they work as local handlers. `monitor ping` and `monitor traceroute` open a live, continuously-updating view (Ctrl-C to stop); pipe either through `| log` for scrollback, or add `| resolve` / `| origin` to enrich traceroute hops with reverse DNS or ASN info. They send from the default [network instance](../../guides/network-instances/index.md) only.
 `size` sets the ICMP payload length (1-65507), not the total packet: unlike `ping(8)`'s "64 bytes" (56 payload + 8 header), `size 1400` sends 1400 payload bytes on top of the ICMP and IP headers. Both `show ping` and `monitor ping` take `count` (1-100) and `size`; omitting `count` on `monitor ping` is what makes it stream until Ctrl-C, and it additionally takes `interval` (100ms-30s).
 ```
 ze show ping 8.8.8.8 count 5 timeout 3s

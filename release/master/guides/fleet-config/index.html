@@ -59,7 +59,10 @@ hub, the hub tells that client, and the client fetches and applies the change.</
 <li><a href="#3-provision-a-client">3. Provision a Client</a></li>
 <li><a href="#4-start-the-client">4. Start the Client</a></li>
 <li><a href="#change-a-clients-configuration">Change a Client&#39;s Configuration</a></li>
-<li><a href="#when-the-hub-is-down">When the Hub Is Down</a></li>
+<li><a href="#when-the-hub-is-down">When the Hub Is Down</a>
+<ol>
+<li><a href="#correcting-a-missing-dns-server-on-a-managed-client">Correcting a Missing DNS Server on a Managed Client</a></li>
+</ol></li>
 <li><a href="#leave-and-rejoin-the-fleet">Leave and Rejoin the Fleet</a>
 <ol>
 <li><a href="#leave-the-fleet">Leave the Fleet</a></li>
@@ -226,12 +229,14 @@ certificate instead. See <a href="../configuration-model/#local-certificate-auth
             address 10.0.0.1;
             port 1791;
             secret "edge-01-secret-of-at-least-32-chars";
+            source-address auto;
         }
     }
 }
 </code></pre>
 <p>The <code>client</code> block must be there. The name and the secret are the ones in the
-hub's <code>client edge-01</code> entry. A client that applies a configuration with no
+hub's <code>client edge-01</code> entry. The required <code>source-address</code> is the address the
+client connects from, and <code>auto</code> lets the operating system choose it. A client that applies a configuration with no
 <code>client</code> block stops following its hub.</p>
 <p>Give the file to a running hub, on the hub's own host:</p>
 <pre><code class="language-bash">ze data import client-edge-01.conf
@@ -302,6 +307,19 @@ First use never happens a second time. To trust a different hub, run
 <code>ze init --managed --force</code> again.</p>
 <p>With either choice, the client keeps the root in its store. Its configuration
 then needs no certificate settings at all.</p>
+<p>When the hub address is written as a hostname (for example
+<code>hub.example.net:1791</code>), supply a first-start DNS server with
+<code>--system-name-server</code> (or <code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code>):</p>
+<pre><code class="language-bash">ze init --managed --hub-ca hub-root.pem \
+    --system-name-server "192.0.2.53 source-address auto"
+</code></pre>
+<p>Ze never reads <code>/etc/resolv.conf</code> at runtime. Without a DNS server (and when
+the hub is a hostname), <code>ze init --managed</code> refuses and shows both ways out:
+write the hub's IP address, or pass <code>--system-name-server</code>. Ze stores the
+first-start server in <code>meta/managed/hub/dns-server</code> and uses it only during the
+first configuration fetch; after that fetch, the device uses the DNS servers of
+its own configuration (or learned servers, overridable via
+<code>--system-name-server</code> &gt; <code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code>).</p>
 <p>To provision with no prompt, give the seven answers on standard input:</p>
 <pre><code class="language-bash">echo -e "admin\nsecret\n127.0.0.1\n2222\nedge-01\n10.0.0.1:1791\nedge-01-secret-of-at-least-32-chars" \
     | ze init --managed --hub-ca hub-root.pem
@@ -317,6 +335,11 @@ start is the same command.</p>
 <p>You can leave the hub address and the token empty at <code>ze init</code>. Then give them
 at the first start. The flags go before <code>start</code>:</p>
 <pre><code class="language-bash">ze --server 10.0.0.1:1791 --token "edge-01-secret-of-at-least-32-chars" start
+</code></pre>
+<p>If <code>--server</code> or a previously provisioned store names the hub by hostname
+without a stored DNS server, pass <code>--system-name-server</code> before <code>start</code> (the
+refusal prints the exact command without requiring a new <code>ze init</code>):</p>
+<pre><code class="language-bash">ze --system-name-server "192.0.2.53 source-address auto" start
 </code></pre>
 <p>When the first start lacks a value, it stops and names the value and the flag
 that gives it.</p>
@@ -414,6 +437,31 @@ configuration name after the destination.</p>
 </table>
 <p>The client waits 1 second before the first new attempt, then twice as long
 each time, up to 60 seconds.</p>
+<h3 id="correcting-a-missing-dns-server-on-a-managed-client">Correcting a Missing DNS Server on a Managed Client</h3>
+<p>If a managed client's fetched configuration names its hub (or another server) by
+hostname with no usable DNS server, the hub connection fails with
+<code>doctor-dns-no-server</code> and retries until a server is configured or learned.
+Because the device follows a hub, its store freezes local commits until it
+leaves the fleet. While the hub connection still works, add
+<code>system name-server</code> in the device's configuration on the hub so there is no
+divergence to adopt. When the hub itself cannot be resolved, run the five lines
+printed by <code>ze show doctor</code> at the operational prompt:</p>
+<pre><code class="language-text">request fleet disable
+configure
+set system name-server 192.0.2.53 source-address auto
+commit now
+run request fleet enable
+</code></pre>
+<p>If your SSH session opens directly in configuration mode
+(<code>environment ssh login-mode</code>), prefix the first line with <code>run </code>
+(<code>run request fleet disable</code>) and omit <code>configure</code>.</p>
+<p>After <code>run request fleet enable</code>, the client resolves the hub and reconnects
+without a restart. Because its local configuration now differs from the hub's
+copy, it holds (<code>doctor-managed-diverged</code>). On the hub, find the device's
+version with <code>show fleet divergence | limit name edge-01</code> and adopt it so the
+hub does not overwrite the fix:</p>
+<pre><code class="language-text">update fleet divergence name edge-01 adopt version &lt;device-version&gt;
+</code></pre>
 <h2 id="leave-and-rejoin-the-fleet">Leave and Rejoin the Fleet</h2>
 <p>A client can leave its fleet and rejoin it. Neither command changes the
 client's configuration, and neither needs a restart of a client that was
@@ -1164,7 +1212,7 @@ before they reconnect.</p>
 <tr>
 <td><code>doctor-managed-config-refused</code> on the client</td>
 <td>The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs</td>
-<td>Run <code>ze show log recent | limit level warn | limit component hub.managed</code> on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs</td>
+<td>Run <code>ze show log recent | limit level warn | limit component daemon.managed</code> on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs</td>
 </tr>
 <tr>
 <td><code>doctor-managed-report-failed</code> on the client</td>
@@ -1291,6 +1339,10 @@ before they reconnect.</p>
 <td>Keep the certificate authority the hub presents on the first connection. Needs <code>--managed</code>, and cannot be given with <code>--hub-ca</code></td>
 </tr>
 <tr>
+<td><code>--system-name-server &lt;servers&gt;</code></td>
+<td>First-start DNS server(s) stored in <code>meta/managed/hub/dns-server</code> for initial config fetch when the hub is a hostname (for example <code>"192.0.2.53 source-address auto"</code>). Needs <code>--managed</code>; refuses hostnames</td>
+</tr>
+<tr>
 <td><code>--force</code></td>
 <td>Replace an existing store, to provision again</td>
 </tr>
@@ -1326,6 +1378,11 @@ before they reconnect.</p>
 <td><code>--connect-timeout &lt;duration&gt;</code></td>
 <td><code>ze.managed.connect.timeout</code></td>
 <td>Time allowed to reach the hub, for each attempt: to connect, to check the hub's certificate and, at the first start, to authenticate. Fetching the configuration has its own bound of 30 seconds. Default <code>5s</code></td>
+</tr>
+<tr>
+<td><code>--system-name-server &lt;servers&gt;</code></td>
+<td><code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code></td>
+<td>Override DNS server(s) (<code>CLI &gt; env &gt; config</code>, for example <code>"192.0.2.53 source-address auto"</code>). Used on first start before config fetch and as a runtime override thereafter</td>
 </tr>
 <tr>
 <td>(none)</td>
@@ -1417,6 +1474,11 @@ MIIB...
 <td><code>ze init --hub-trust-first-use</code></td>
 </tr>
 <tr>
+<td><code>meta/managed/hub/dns-server</code></td>
+<td>First-start DNS server(s) used only before the first configuration is fetched</td>
+<td><code>ze init --managed --system-name-server</code>, <code>ze-host appliance init --managed --system-name-server</code></td>
+</tr>
+<tr>
 <td><code>meta/managed/base-version</code></td>
 <td>The hash of the last configuration the hub gave this client. See <a href="#when-a-client-holds">When a Client Holds</a></td>
 <td>The client: at its first start, each time it applies a configuration from the hub, and when the hub confirms that it holds the configuration the client runs</td>
@@ -1491,7 +1553,7 @@ MIIB...
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

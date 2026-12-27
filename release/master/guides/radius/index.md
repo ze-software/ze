@@ -210,7 +210,18 @@ contacted, and is never checked in the background as silent.
 `Client.Exchange` retries one server, and `Client.SendToServers` tries the
 servers in the [server order](#server-order) until one gives a usable response.
 The request context controls hostname resolution and response waits.
-If the context ends, the client stops retries and server failover.
+Every RADIUS server written as a hostname resolves strictly through Ze's own
+DNS client (never `/etc/resolv.conf`), so named servers require
+`system name-server` (with an explicit `source-address`) or a learned DNS
+server. If the context ends, the client stops retries and server failover.
+
+For subscriber CoA/Disconnect-Request (`l2tp auth radius`), named RADIUS
+servers resolve through Ze's DNS client within a 750 ms budget and refresh
+every minute (`runCoARefreshLoop`). On a failed refresh, a server retains its
+last resolved addresses rather than widening or emptying the allow list; when
+an address changes, the listener updates in place or opens once the first
+address resolves. Each resolved address is verified against the shared secret
+of its own configured server entry.
 
 An Accounting-Request completes only with an authenticated
 Accounting-Response (Code 5) for its pending request. A reply with another
@@ -219,7 +230,7 @@ response wait and retry timer remain active.
 <!-- source: internal/component/radius/client.go -- Client.exchange, Client.sendToServers -->
 <!-- source: internal/component/radius/client_write.go -- resolveRequestAddress -->
 <!-- source: internal/component/radius/aaa.go -- radiusBackend.Build -->
-<!-- source: internal/component/l2tp/plugins/authradius/register.go -- activateRadiusConfig -->
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- activateRadiusConfig, runCoARefreshLoop, resolveCoAServers -->
 
 The client checks cancellation again after it gets the socket lock, before it
 writes. Each write has a finite deadline, bounded by the configured timeout

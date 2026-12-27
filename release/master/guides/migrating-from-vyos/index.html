@@ -563,7 +563,7 @@ the class of the rewrite.</p>
 <tr>
 <td><code>firewall ... rule &lt;N&gt; source geoip country-code &lt;cc&gt;</code> / <code>destination geoip country-code &lt;cc&gt;</code> (with optional <code>inverse-match</code>)</td>
 <td><code>policy address-group &lt;g&gt; country [ &lt;CC&gt; ... ]</code> (with <code>invert yes</code> for <code>inverse-match</code>), and the term writes <code>source-address @&lt;g&gt;</code> or <code>destination-address @&lt;g&gt;</code></td>
-<td>Ze reads the five free RIR delegated-extended statistics files (registration holder country, not a DB-IP or MaxMind physical geolocation database) and refreshes them under <code>system address-group country-refresh-interval</code> (default <code>86400</code> s) with optional mirrors or local files under <code>system rir delegation-source</code>. Country codes must be uppercase assigned ISO 3166-1 alpha-2 codes (<code>GB</code> instead of <code>UK</code>, while <code>EU</code>, <code>AP</code>, and <code>UK</code> are refused in config). <code>invert yes</code> complements each represented family at the nftables interval level</td>
+<td>Ze reads the five free RIR delegated-extended statistics files (registration holder country, not a DB-IP or MaxMind physical geolocation database) and refreshes them under <code>system address-group country-refresh-interval</code> (default <code>86400</code> s). Ze contacts no unconfigured registry: all five registries (<code>ripencc</code>, <code>arin</code>, <code>apnic</code>, <code>afrinic</code>, <code>lacnic</code>) must be configured explicitly under <code>system rir delegation-source</code> with <code>url</code> + <code>source-address</code> or a local <code>file</code> (tab completion on <code>url</code> suggests the five published registry HTTPS URLs). Country codes must be uppercase assigned ISO 3166-1 alpha-2 codes (<code>GB</code> instead of <code>UK</code>, while <code>EU</code>, <code>AP</code>, and <code>UK</code> are refused in config). <code>invert yes</code> complements each represented family at the nftables interval level</td>
 <td>behavior change</td>
 </tr>
 <tr>
@@ -713,7 +713,7 @@ without the option is not changed.</p>
 </tr>
 <tr>
 <td><code>service dns forwarding name-server &lt;a&gt;</code> (<code>port &lt;p&gt;</code>)</td>
-<td><code>service dns-resolver forward server &lt;a&gt;</code> (<code>port &lt;p&gt;</code>)</td>
+<td><code>service dns-resolver forward server &lt;a&gt;</code> (<code>port &lt;p&gt;</code>), <code>source-address &lt;ip | auto&gt;</code></td>
 <td>the resolver's built-in <code>dns-source</code> list asks a set <code>forward server</code> first</td>
 <td>equivalent</td>
 </tr>
@@ -816,7 +816,7 @@ without the option is not changed.</p>
 </tbody>
 </table>
 <h4 id="dns-forwarding-structure">DNS forwarding structure</h4>
-<p>VyOS configures DNS forwarding under <code>service dns forwarding</code> with flat <code>listen-address</code> and <code>allow-from</code> leaves. Ze places the LAN resolver under <code>service dns-resolver</code>, requires <code>enabled true</code>, puts each listen IP inside a named <code>listener &lt;name&gt;</code> entry (with default <code>port 53</code>), and keeps <code>allow-from</code> directly under <code>service dns-resolver</code> rather than inside <code>listener</code>:</p>
+<p>VyOS configures DNS forwarding under <code>service dns forwarding</code> with flat <code>listen-address</code> and <code>allow-from</code> leaves. Ze places the LAN resolver under <code>service dns-resolver</code>, requires <code>enabled true</code>, puts each listen IP inside a named <code>listener &lt;name&gt;</code> entry (with default <code>port 53</code>), and keeps <code>allow-from</code> directly under <code>service dns-resolver</code> rather than inside <code>listener</code>. Each <code>forward server</code> also needs a <code>source-address</code>, the address Ze sends queries from; <code>auto</code> lets the operating system choose it:</p>
 <pre><code class="language-ze">service {
     dns-resolver {
         enabled true
@@ -826,7 +826,9 @@ without the option is not changed.</p>
         }
         allow-from [ 192.0.2.0/24 ]
         forward {
-            server 1.1.1.1
+            server 198.51.100.53 {
+                source-address auto
+            }
         }
     }
 }
@@ -898,6 +900,12 @@ without the option is not changed.</p>
 <td>equivalent</td>
 </tr>
 <tr>
+<td><code>service ssh vrf &lt;name&gt;</code></td>
+<td><code>environment ssh server &lt;name&gt; network-instance &lt;name&gt;</code></td>
+<td>Ze binds the <code>network-instance</code> per <code>server</code> entry rather than for the whole SSH service, so SSH can answer in both a named VRF and the default instance (for example a <code>local</code> entry on <code>127.0.0.1</code> so local <code>ze</code> shell commands still reach the daemon)</td>
+<td>behavior change</td>
+</tr>
+<tr>
 <td><code>system login user &lt;n&gt; authentication encrypted-password</code></td>
 <td><code>system authentication user &lt;n&gt; plaintext-password</code> (placeholder)</td>
 <td>the hash is not carried: the owner types the password again and Ze stores it as bcrypt</td>
@@ -911,8 +919,8 @@ without the option is not changed.</p>
 </tr>
 <tr>
 <td><code>system host-name</code>, <code>domain-name</code>, <code>name-server</code></td>
-<td><code>system host</code>, <code>domain</code>, <code>name-server</code></td>
-<td>Ze sets the kernel host name on the appliance build</td>
+<td><code>system host</code>, <code>domain</code>, <code>name-server &lt;addr&gt; { source-address &lt;ip | auto&gt;; }</code></td>
+<td>Ze sets the kernel host name on the appliance build; no DNS server is built in, and tab completion on <code>system name-server</code> offers 40 known public DNS servers with comments</td>
 <td>not read</td>
 </tr>
 <tr>
@@ -924,7 +932,7 @@ without the option is not changed.</p>
 <tr>
 <td><code>service ntp server &lt;s&gt;</code></td>
 <td><code>environment ntp enabled true</code>, <code>server &lt;name&gt; address &lt;s&gt;</code>, <code>source-address &lt;ip | auto&gt;</code></td>
-<td></td>
+<td>No NTP server is built in; tab completion on <code>address</code> offers <code>pool.ntp.org</code> with a comment</td>
 <td>not read</td>
 </tr>
 <tr>
@@ -1445,7 +1453,7 @@ system {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

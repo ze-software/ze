@@ -18,7 +18,7 @@ Redistribute orchestrator: dispatches protocol route events to registered consum
 ## Dependencies
 
 - Required: [`policy`](../policy/index.md)
-- Optional: None
+- Optional: [`connected`](../connected/index.md)
 
 ## Used by
 
@@ -30,7 +30,7 @@ Redistribute orchestrator: dispatches protocol route events to registered consum
 Order only when both plugins are selected; never auto-loads a plugin.
 
 - Start after: [`bgp`](../bgp/index.md)
-- Starts before: [`as112`](../as112/index.md), [`connected`](../connected/index.md), [`static`](../static/index.md)
+- Starts before: [`as112`](../as112/index.md), [`static`](../static/index.md)
 
 ## Repository artifacts
 

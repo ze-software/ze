@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Management and configuration, BGP implementation comparison - Ze</title>
+        <meta name="description" content="Configuration checks, rollback and extensions across BGP implementations." />
+        <meta property="og:title" content="Management and configuration, BGP implementation comparison - Ze" />
+        <meta property="og:description" content="Configuration checks, rollback and extensions across BGP implementations." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Management and configuration, BGP implementation comparison - Ze" />
+        <meta name="twitter:description" content="Configuration checks, rollback and extensions across BGP implementations." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/bgp/management/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/bgp/management/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="management-and-configuration">Management and configuration</h1>
+    <p>3 entries across 11 products, each with a source or an explanation.</p>
+</div>
+<nav class="cmp-tabs sets" aria-label="Comparisons">
+<a href="../../nos/">Network OS</a>
+<a href="../" aria-current="true">BGP daemons</a>
+<a href="../../igp/">OSPF and IS-IS</a>
+</nav>
+<nav class="cmp-tabs parts" aria-label="Sections of this comparison">
+<a href="../">Overview</a>
+<a href="../address-families/" data-tables="address-families" data-holds="address-families address-families_1">Address families</a>
+<a href="../core/" data-tables="core" data-holds="core-protocol core-protocol_1">Core protocol</a>
+<a href="../policy/" data-tables="policy" data-holds="policy-and-route-manipulation policy-route-manipulation cross-protocol-redistribute">Policy</a>
+<a href="../selection/" data-tables="selection" data-holds="best-path-selection best-path-selection_1">Best path</a>
+<a href="../security/" data-tables="security" data-holds="security security_1">Security</a>
+<a href="../monitoring/" data-tables="monitoring" data-holds="monitoring-and-observability monitoring-observability">Monitoring</a>
+<a href="../api/" data-tables="api" data-holds="api-and-programmability api-programmability">API</a>
+<a href="../operations/" data-tables="operations" data-holds="operations operations_1">Operations</a>
+<a href="./" data-tables="management" data-holds="management-and-configuration management-and-configuration_1" aria-current="page">Management</a>
+<a href="../projects/" data-tables="overview" data-holds="the-projects-in-detail overview engineering-evidence positioning">Projects</a>
+</nav>
+<div class="cmp-notice"><p><b>AI wrote this comparison.</b> We apologise for any mistakes. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report one</a> and we will correct it. Ze is pre-release: a yes for Ze means the feature exists, not that production use has proven it.</p></div>
+<div class="comparison-picture" data-comparison-picture="management"></div>
+<div class="doc-body">
+<div class="compare-tools" data-compare-filter>
+  <label class="compare-field">Find in this page
+    <input type="search" data-compare-search autocomplete="off" placeholder="a feature, a product or a word" />
+  </label>
+  <p class="compare-status" data-compare-status aria-live="polite"></p>
+</div>
+<h2 id="management-and-configuration_1">Management and configuration</h2>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Ze</th>
+<th><span class="concept-software">BIRD 3</span></th>
+<th><span class="concept-software">BIRD 2</span></th>
+<th><span class="concept-software">FRR</span></th>
+<th><span class="concept-software">OpenBGPD</span></th>
+<th><span class="concept-software">GoBGP</span></th>
+<th><span class="concept-software">bio-rd</span></th>
+<th><span class="concept-software">ExaBGP</span></th>
+<th><span class="concept-software">RustyBGP</span></th>
+<th><span class="concept-software">rustbgpd</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BGP configuration checks</td>
+<td>Validation <details class="comparison-evidence"><summary aria-label="Evidence for Ze, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/cli/cmd_validate.go#L338-L352" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>configure check <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-3.4.1.html#cli-configure-check" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>configure check <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#cli-configure-check" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>vtysh -C checks configuration syntax <details class="comparison-evidence"><summary aria-label="Evidence for FRR, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note">The dry run checks syntax without applying the file. It does not establish that peers will come up. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/manpages/vtysh.rst#L44-L46" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/vtysh/vtysh_main.c#L606-L611" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>bgpd -n <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/bgpd.8#n" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>File check with <code>--dry-run</code> <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/cmd/gobgpd/main.go#L178-L189" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>YAML and semantic checks on load <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note">The loader decodes YAML and validates configuration before returning it. Reload rejects a failed load. A standalone dry run remains unconfirmed. <a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/cmd/bio-rd/config/config.go#L49-L102" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/cmd/bio-rd/main.go#L122-L139" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td><code>exabgp configuration validate</code> <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/src/exabgp/application/main.py#L73-L81" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Startup file parsing and policy checks on reload <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note">An unreadable file stops reload. Invalid policy changes leave old policies in place, although other changes can still apply. <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/main.rs#L86-L100" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/docs/configuration.md#L53-L65" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Semantic checks with <code>rustbgpd --check</code> <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/configuration.md#L65-L75" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (checks references as commands run) <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, BGP configuration checks"><span aria-hidden="true">i</span></summary><span class="comparison-note">The BGP parser rejects a missing update source or one in a different VRF. It also checks that referenced prefix lists exist. These checks run as each command is applied. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpParam.java#L2778" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java#L2471" target="_blank" rel="noopener">Source 2</a></span></details></td>
+</tr>
+<tr>
+<td>Recover an earlier configuration</td>
+<td>Commit history <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/cli/cmd_rollback.go#L37-L47" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>configure undo <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-3.4.1.html#cli-configure-undo" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>configure undo <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#cli-configure-undo" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Reapply a saved file with frr-reload.py <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note">The reload script computes changes from the running configuration to an operator-supplied file. The --reload option applies those changes. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/frr-reload.rst#L7-L32" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Restore a saved file and reload <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note">The reload operation reads the configuration file again. Recovering a previous version this way requires a saved copy. See usr.sbin/bgpd/bgpd.c L431–446, bgpctl(8) reload. <a href="https://man.openbsd.org/OpenBSD-7.8/bgpctl.8#reload" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://cdn.openbsd.org/pub/OpenBSD/7.8/src.tar.gz" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Restore a saved file and send SIGHUP <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note">SIGHUP makes the daemon read the configuration again and apply changes. This route to recovery requires a saved file. <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/cmd/gobgpd/main.go#L280-L300" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/getting-started.md#L69-L75" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Reload an operator-supplied file <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note">SIGHUP rereads the configured file. An operator can supply an older file, but the reload path provides no saved revision selector. <a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/cmd/bio-rd/main.go#L122-L139" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Reload an operator-supplied configuration <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note">Reload reads the supplied configuration, then reconciles neighbours. The reload handler has no stored revision selector. <a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/src/exabgp/reactor/loop.py#L771-L813" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Reload a prior file with SIGHUP <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note">Reload requires file mode and handles only some options. Changes can apply independently. Automatic rollback of a full revision remains unconfirmed. <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/docs/configuration.md#L26-L65" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Cancel or time out a confirmed apply <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/gnmi.md#L137-L142" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Revert on session disconnect <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Recover an earlier configuration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userExec.java#L2554" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+</tr>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/route-selection.md" target="_blank" rel="noopener">Route preference across protocols</a></td>
+<td>Distance per protocol <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/route-policy.md#L239-L249" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>preference <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-3.4.1.html#proto-preference" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>preference <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#proto-preference" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>distance <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L478-L490" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Configurable kernel priority <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/bgpd.conf.5#fib-priority" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Cross-protocol routing through Zebra <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note">GoBGP exchanges selected routes with Zebra. The Zebra integration places the choice among routing protocols outside the GoBGP best-path calculation. <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/zebra.md#L1-L56" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/zclient.go#L210-L245" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Fixed ordering by path type <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/route/path.go#L35-L60" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note">ExaBGP runs one protocol and installs no routes, so it has no second source to rank. <a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md#L46-L52" target="_blank" rel="noopener">Source</a></span></details></td>
+<td>Best-path MED supplies the Linux route metric <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note">The kernel update uses the winning path’s MED as route priority. That differs from choosing administrative distances for each protocol. <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/daemon/src/table_manager.rs#L1252-L1267" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/kernel/src/lib.rs#L43-L52" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Linux route metric per FIB table <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note">The operator sets the kernel metric for routes in a managed table. A protocol-specific administrative distance inside the daemon remains unconfirmed. <a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/configuration.md#L5827-L5837" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>External, internal and local distances <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Route preference across protocols"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java#L879-L881" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://bird.nic.cz/doc/bird-2.20.1.html" target="_blank" rel="noopener">BIRD 2</a> and <a href="https://bird.nic.cz/doc/bird-3.4.1.html" target="_blank" rel="noopener">BIRD 3</a> can check a configuration, undo the last
+change or require confirmation before a timer expires. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/mgmtd.rst" target="_blank" rel="noopener">FRR MGMTd</a>
+maintains candidate and running configuration with rollback for managed nodes.
+Check which BGP commands the daemon manages in the release you deploy.</p>
+<p><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/basic.rst#L853" target="_blank" rel="noopener">FRR modules</a> load at startup with <code>-M</code>. <a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin" target="_blank" rel="noopener">Ze's plugin SDK</a>
+lets a process implement policy and add commands. The <a href="https://github.com/Exa-Networks/exabgp/wiki/Command-Reference" target="_blank" rel="noopener">ExaBGP process API</a>
+passes events and routing commands between the daemon and a script. The
+<a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/doc/man/exabgp.conf.5#L706-L712" target="_blank" rel="noopener">ExaBGP manual</a> also describes an embedding program passing decoded routes between peers.
+See <a href="../../nos/">Network OS management</a> for MCP, schema discovery, remote access
+and diagnostics.</p>
+<p><strong>Last reviewed 26 December 2026.</strong> <a href="../../../../../data/comparisons/bgp.csv">Download CSV</a> · <a href="../../../../../data/comparisons/bgp.json">Download JSON</a></p>
+</div>
+
+<nav class="cmp-turn" aria-label="Previous and next section">
+<a href="../operations/"><small>Previous</small> Operations</a>
+<a href="../projects/"><small>Next</small> The projects in detail</a>
+</nav>
+
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -326,7 +326,17 @@ contacted, and is never checked in the background as silent.
 <code>Client.Exchange</code> retries one server, and <code>Client.SendToServers</code> tries the
 servers in the <a href="#server-order">server order</a> until one gives a usable response.
 The request context controls hostname resolution and response waits.
-If the context ends, the client stops retries and server failover.</p>
+Every RADIUS server written as a hostname resolves strictly through Ze's own
+DNS client (never <code>/etc/resolv.conf</code>), so named servers require
+<code>system name-server</code> (with an explicit <code>source-address</code>) or a learned DNS
+server. If the context ends, the client stops retries and server failover.</p>
+<p>For subscriber CoA/Disconnect-Request (<code>l2tp auth radius</code>), named RADIUS
+servers resolve through Ze's DNS client within a 750 ms budget and refresh
+every minute (<code>runCoARefreshLoop</code>). On a failed refresh, a server retains its
+last resolved addresses rather than widening or emptying the allow list; when
+an address changes, the listener updates in place or opens once the first
+address resolves. Each resolved address is verified against the shared secret
+of its own configured server entry.</p>
 <p>An Accounting-Request completes only with an authenticated
 Accounting-Response (Code 5) for its pending request. A reply with another
 code is discarded even when its authenticator is valid. The original
@@ -840,7 +850,7 @@ Local summary: <code>standards/rfc/short/rfc2865.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

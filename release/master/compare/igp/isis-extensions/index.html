@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>IS-IS extensions, IGP comparison: OSPF and IS-IS - Ze</title>
+        <meta name="description" content="Segment routing, SRv6 and traffic engineering in IS-IS, with the evidence for each finding." />
+        <meta property="og:title" content="IS-IS extensions, IGP comparison: OSPF and IS-IS - Ze" />
+        <meta property="og:description" content="Segment routing, SRv6 and traffic engineering in IS-IS, with the evidence for each finding." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="IS-IS extensions, IGP comparison: OSPF and IS-IS - Ze" />
+        <meta name="twitter:description" content="Segment routing, SRv6 and traffic engineering in IS-IS, with the evidence for each finding." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/igp/isis-extensions/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/igp/isis-extensions/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="is-is-extensions">IS-IS extensions</h1>
+    <p>10 entries across 6 products, each with a source or an explanation.</p>
+</div>
+<nav class="cmp-tabs sets" aria-label="Comparisons">
+<a href="../../nos/">Network OS</a>
+<a href="../../bgp/">BGP daemons</a>
+<a href="../" aria-current="true">OSPF and IS-IS</a>
+</nav>
+<nav class="cmp-tabs parts" aria-label="Sections of this comparison">
+<a href="../">Overview</a>
+<a href="../ospf/" data-tables="ospf" data-holds="ospf-in-daily-use ospf ospf-areas-and-authentication">OSPF</a>
+<a href="../ospf-extensions/" data-tables="ospf-extensions" data-holds="ospf-extensions ospf-standards">OSPF extensions</a>
+<a href="../isis/" data-tables="isis" data-holds="is-is-in-daily-use is-is">IS-IS</a>
+<a href="./" data-tables="isis-extensions" data-holds="is-is-extensions is-is-standards" aria-current="page">IS-IS extensions</a>
+<a href="../operations/" data-tables="operations" data-holds="ospf-and-is-is-in-operation daily-operation">Operation</a>
+<a href="../projects/" data-tables="project" data-holds="the-ospf-and-is-is-projects the-projects">Projects</a>
+</nav>
+<div class="cmp-notice"><p><b>AI wrote this comparison.</b> We apologise for any mistakes. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report one</a> and we will correct it. Ze is pre-release: a yes for Ze means the feature exists, not that production use has proven it.</p></div>
+<div class="comparison-picture" data-comparison-picture="isis-extensions"></div>
+<div class="doc-body">
+<div class="compare-tools" data-compare-filter>
+  <label class="compare-field">Find in this page
+    <input type="search" data-compare-search autocomplete="off" placeholder="a feature, a product or a word" />
+  </label>
+  <p class="compare-status" data-compare-status aria-live="polite"></p>
+</div>
+<h2 id="is-is-standards">IS-IS standards</h2>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Ze</th>
+<th><span class="concept-software">FRR</span></th>
+<th><span class="concept-software">BIRD</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+<th><span class="concept-software">OpenBSD</span></th>
+<th><span class="concept-software">Holo</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Traffic engineering data (RFC 5305)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Traffic engineering data (RFC 5305)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Ze sends wide metrics with no traffic engineering data and has no setting for it. It can pass the bandwidth and metric data of other routers to a controller through BGP-LS. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L112-L124" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L393-L416" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L450-L465" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Traffic engineering data (RFC 5305)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: mpls-te on. Code: isisd/isis_te.c. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L368-L382" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Traffic engineering data (RFC 5305)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Traffic engineering data (RFC 5305)"><span aria-hidden="true">i</span></summary><span class="comparison-note">With tests against other products. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1337" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Traffic engineering data (RFC 5305)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-partial"><span role="img" aria-label="Partial">∿</span> (router address only; no data for a link) <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Traffic engineering data (RFC 5305)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The readme lists RFC 5305 as supported. The IS-IS settings have a router address for traffic engineering and no data for a link. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L181" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>MPLS segment routing (RFC 8667)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, MPLS segment routing (RFC 8667)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Ze does not send labels and does not use received ones to forward packets. It passes the label ranges and prefix labels of other routers to a controller through BGP-LS. An open specification covers the rest. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L757-L796" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L802-L857" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L167-L182" target="_blank" rel="noopener">Source 3</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/plan/post-release/features/spec-isis-segment-routing-mpls.md#L1" target="_blank" rel="noopener">Source 4</a></span></details></td>
+<td class="cell-partial"><span role="img" aria-label="Partial">∿</span> (experimental) <details class="comparison-evidence"><summary aria-label="Evidence for FRR, MPLS segment routing (RFC 8667)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: segment-routing on. The manual calls this support experimental and lists its limits. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L414-L431" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, MPLS segment routing (RFC 8667)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, MPLS segment routing (RFC 8667)"><span aria-hidden="true">i</span></summary><span class="comparison-note">With tests against other products. We did not check each requirement of the RFC. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1338" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, MPLS segment routing (RFC 8667)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, MPLS segment routing (RFC 8667)"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L194" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>SRv6 (RFC 9352)</td>
+<td class="cell-partial"><span role="img" aria-label="Partial">∿</span> (reads locators, sends none) <details class="comparison-evidence"><summary aria-label="Evidence for Ze, SRv6 (RFC 9352)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Ze reads the locators that other routers send, in the default instance. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/locator_origin.go#L271-L291" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, SRv6 (RFC 9352)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: segment-routing srv6. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L622-L639" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, SRv6 (RFC 9352)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, SRv6 (RFC 9352)"><span aria-hidden="true">i</span></summary><span class="comparison-note">It advertises a locator. We did not check each requirement of the RFC. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1289" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, SRv6 (RFC 9352)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, SRv6 (RFC 9352)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the IS-IS source for SRv6 and found nothing. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L194" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Flexible algorithm (RFC 9350)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Flexible algorithm (RFC 9350)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Ze computes one shortest path tree for each level and shares it between IPv4 and IPv6. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/computer.go#L373-L405" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Flexible algorithm (RFC 9350)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: flex-algo, over segment routing. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L522-L538" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Flexible algorithm (RFC 9350)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Flexible algorithm (RFC 9350)"><span aria-hidden="true">i</span></summary><span class="comparison-note">It has its own published tests. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1371" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Flexible algorithm (RFC 9350)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Flexible algorithm (RFC 9350)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the IS-IS source for it and found nothing. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L194" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Loop-free alternate, LFA (RFC 5286)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Loop-free alternate, LFA (RFC 5286)"><span aria-hidden="true">i</span></summary><span class="comparison-note">IS-IS installs equal paths as active ones and computes no backup path. The Linux part of Ze would also leave a backup path out of the kernel. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/fib/kernel/backup_report.go#L6-L12" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Loop-free alternate, LFA (RFC 5286)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: isis fast-reroute lfa. The platform table of FRR says that no platform supports backup next hops in the kernel. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L284-L306" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L284" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/about.rst#L172" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Loop-free alternate, LFA (RFC 5286)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Loop-free alternate, LFA (RFC 5286)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the source for LFA, loop-free and fast reroute and found nothing. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1265" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Loop-free alternate, LFA (RFC 5286)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Loop-free alternate, LFA (RFC 5286)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The YANG deviations mark the protected route settings as not supported. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/holo-yang/modules/deviations/holo-ietf-isis-deviations.yang#L371" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Remote LFA through LDP (RFC 7490)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Remote LFA through LDP (RFC 7490)"><span aria-hidden="true">i</span></summary><span class="comparison-note">IS-IS installs equal paths as active ones and computes no backup path. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Remote LFA through LDP (RFC 7490)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: isis fast-reroute remote-lfa tunnel mpls-ldp. The platform table of FRR says that no platform supports backup next hops in the kernel. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L292" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/about.rst#L172" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Remote LFA through LDP (RFC 7490)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Remote LFA through LDP (RFC 7490)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the source for LFA, loop-free and fast reroute and found nothing. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1265" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Remote LFA through LDP (RFC 7490)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Remote LFA through LDP (RFC 7490)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The YANG deviations mark the protected route settings as not supported. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/holo-yang/modules/deviations/holo-ietf-isis-deviations.yang#L371" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>TI-LFA with segment routing</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, TI-LFA with segment routing"><span aria-hidden="true">i</span></summary><span class="comparison-note">IS-IS installs equal paths as active ones and computes no backup path. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, TI-LFA with segment routing"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: isis fast-reroute ti-lfa. The platform table of FRR says that no platform supports backup next hops in the kernel. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L302" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/about.rst#L172" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, TI-LFA with segment routing"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, TI-LFA with segment routing"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the source for LFA, loop-free and fast reroute and found nothing. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1265" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, TI-LFA with segment routing"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, TI-LFA with segment routing"><span aria-hidden="true">i</span></summary><span class="comparison-note">A comment in the source names TI-LFA. We found no code for it. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/holo-yang/modules/deviations/holo-ietf-isis-deviations.yang#L371" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Wait for LDP before using a link (RFC 5443)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Wait for LDP before using a link (RFC 5443)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The link metric comes from the settings of the link or level. IS-IS gets no news of LDP sessions. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L470-L531" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L972-L983" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/register.go#L59-L63" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Wait for LDP before using a link (RFC 5443)"><span aria-hidden="true">i</span></summary><span class="comparison-note">Command: mpls ldp-sync. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L3276-L3295" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Wait for LDP before using a link (RFC 5443)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Wait for LDP before using a link (RFC 5443)"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsisIface.java#L483" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Wait for LDP before using a link (RFC 5443)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Wait for LDP before using a link (RFC 5443)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The YANG deviations mark the MPLS settings of an interface as not supported. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/holo-yang/modules/deviations/holo-ietf-isis-deviations.yang#L395" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Send the topology to a controller (BGP-LS)</td>
+<td class="cell-partial"><span role="img" aria-label="Partial">∿</span> (default instance only) <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Send the topology to a controller (BGP-LS)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The bgp ls-export setting turns it on. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang#L15-L68" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/75f4de922e987ed0ec8250706979033f687c8ad7/docs/guide/isis.md#L67" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Send the topology to a controller (BGP-LS)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The mpls-te export command gives the topology to bgpd, which sends it in address-family link-state. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_ls.c#L934-L963" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Send the topology to a controller (BGP-LS)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Send the topology to a controller (BGP-LS)"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L2620" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Send the topology to a controller (BGP-LS)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Send the topology to a controller (BGP-LS)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the IS-IS source for it and found nothing. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L181" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>BIER multicast data (RFC 8401)</td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, BIER multicast data (RFC 8401)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the IS-IS source for BIER and found nothing. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> <details class="comparison-evidence"><summary aria-label="Evidence for FRR, BIER multicast data (RFC 8401)"><span aria-hidden="true">i</span></summary><span class="comparison-note">We searched the IS-IS source for BIER and found nothing. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L35" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, BIER multicast data (RFC 8401)"><span aria-hidden="true">i</span></summary><span class="comparison-note">BIRD has no IS-IS.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, BIER multicast data (RFC 8401)"><span aria-hidden="true">i</span></summary><span class="comparison-note">It has its own published tests. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrIsis.java#L1295" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, BIER multicast data (RFC 8401)"><span aria-hidden="true">i</span></summary><span class="comparison-note">OpenBSD has no IS-IS in its base system.</span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for Holo, BIER multicast data (RFC 8401)"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L191" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+</tbody>
+</table>
+<p>Ze reads the SRv6 locators, segment routing labels and traffic engineering data
+that other routers send. It sends none of its own, so the table answers No or
+Partial for Ze in these rows.</p>
+<p><strong>Last reviewed 26 December 2026.</strong> <a href="../../../../../data/comparisons/igp.csv">Download CSV</a> · <a href="../../../../../data/comparisons/igp.json">Download JSON</a></p>
+</div>
+
+<nav class="cmp-turn" aria-label="Previous and next section">
+<a href="../isis/"><small>Previous</small> IS-IS in daily use</a>
+<a href="../operations/"><small>Next</small> OSPF and IS-IS in operation</a>
+</nav>
+
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

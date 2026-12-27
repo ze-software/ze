@@ -373,7 +373,9 @@ sudo systemctl reload ze.service
 <h2 id="6-add-tacacs-later">6. Add TACACS+ later</h2>
 <p>Keep local accounts for emergency access. This example maps TACACS+ privilege
 level 15 to <code>admin</code> and level 1 to a profile that permits only <code>show version</code>.
-Replace <code>SHARED_SECRET</code> with the server key. If you already configured
+Replace <code>SHARED_SECRET</code> with the server key. Each server needs a
+<code>source-address</code>, the address Ze connects from; <code>auto</code> lets the operating
+system choose it. If you already configured
 <code>version-check</code> with these permissions, omit the first five lines when
 appending the settings to your configuration.</p>
 <pre><code class="language-ze">set system authorization profile version-check run default-action deny
@@ -383,6 +385,7 @@ set system authorization profile version-check run entry 10 regex true
 set system authorization profile version-check edit default-action deny
 set system authentication tacacs server 10.0.0.1 port 49
 set system authentication tacacs server 10.0.0.1 key SHARED_SECRET
+set system authentication tacacs server 10.0.0.1 source-address auto
 set system authentication tacacs timeout 5
 set system authentication tacacs authorization enable
 set system authentication tacacs accounting enable
@@ -482,7 +485,7 @@ once with HTTP 401.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

@@ -374,7 +374,7 @@ directives. These links are release-pinned; they cover every section emitted by
 </tr>
 <tr>
 <td><code>statseg</code></td>
-<td><code>size</code>, <code>page-size</code>, optional <code>socket-name</code></td>
+<td><code>size</code>, <code>page-size</code>, optional <code>socket-name</code>, optional <code>per-node-counters</code></td>
 <td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlib/stats/init.c" target="_blank" rel="noopener"><code>statseg_config</code></a></td>
 </tr>
 </tbody>
@@ -415,6 +415,16 @@ source to compare with. The test therefore lists such moves by hand, in
 binds. The list is tied to the VPP commit that Ze builds, so a new VPP fails
 the test until somebody compares the locations again.</p>
 <!-- test: internal/le/build/vpp/declared_test.go TestBackendPluginAPIsAreDeclared -->
+<p>A feature can also declare <code>StartupLinkHold</code> (<code>LinkHold</code> on <code>StartupFeature</code>)
+when VPP links must wait before going admin up until that feature has applied
+its rules. Registration requires all three deny-ACL callbacks (<code>BindDenyACL</code>,
+<code>RemoveDenyACL</code>, <code>SweepDenyACLs</code>) to be non-nil and retains them in the
+startup-feature registry so they remain callable even after a commit removes the
+feature from <code>VPPSettings</code>. Selected settings keep only an immutable boolean so
+<code>VPPSettings.HoldsLinks()</code> reports whether any active feature holds links while
+identical candidates still compare equal. <code>LinkHold</code> (<code>link_hold.go</code>) owns the
+published link-hold coordination API across manager lifetimes.</p>
+<!-- test: internal/component/vpp/startup_link_hold_test.go TestStartupFeatureLinkHoldValidation, TestStartupFeatureLinkHoldPropagationAndEquality, TestLinkHoldWiringPassThroughAndDenyACLHooks -->
 <p>A feature can also declare <code>StartupRuntime</code> with its generated binary API
 messages and its own diagnostic code. Registration copies each message's name,
 CRC and type. The compatibility check reads the message table supplied by the
@@ -459,12 +469,16 @@ the transaction retains the original settings for a later retry.
 Selected startup settings contain immutable requirements; registry predicates
 are used during selection and do not make equal settings compare unequal.</p>
 <p>A candidate that differs only in which features need the plugins already
-loaded starts the same VPP, so it restarts nothing. The lifecycle checks the
-candidate's messages on the live VPP and then adopts its requirements, which a
-later crash restart checks as well. Missing messages refuse the commit, and the
+loaded, or in telemetry polling settings (<code>vpp.stats.groups</code> and
+<code>vpp.stats.poll-interval</code>), starts the same VPP, so it restarts nothing. The
+lifecycle checks the candidate's messages on the live VPP, adopts its
+requirements (which a later crash restart checks as well), and hot-reloads the
+active telemetry poller in place. Changing <code>vpp.stats.segment-size</code>,
+<code>vpp.stats.socket-path</code>, or <code>vpp.stats.per-node-counters</code> alters <code>startup.conf</code>
+and takes the ordinary replacement. Missing messages refuse the commit, and the
 running VPP keeps its settings. When the live VPP cannot be asked, the
 lifecycle takes the ordinary replacement.</p>
-<!-- test: internal/component/vpp/startup_requirements_test.go TestVPPMovedPluginNeedKeepsRunningVPP, TestVPPMovedPluginNeedRefusedKeepsPreviousSettings -->
+<!-- test: internal/component/vpp/startup_requirements_test.go TestVPPMovedPluginNeedKeepsRunningVPP, TestVPPMovedPluginNeedRefusedKeepsPreviousSettings, TestStartsSameVPPHotReloadStats -->
 <p>VPP's startup.conf uses a custom format (not INI, not YAML):</p>
 <pre><code>section-name {
   key value
@@ -482,23 +496,36 @@ Dev entries use PCI address as the key with a nested block for per-device option
 <h2 id="runtime-statistics">Runtime statistics</h2>
 <p>The VPP manager connects the statistics segment after the binary API handshake
 and the configured managed bootstrap's successful completion,
-even when no metrics exporter is configured. It reads interface statistics
-before publishing the connection and emitting <code>connected</code> or <code>reconnected</code>.
-Subscriber accounting therefore has the same counter source with or without
-telemetry. A failed connection or read remains explicitly unavailable; it is
-never interpreted as zero traffic or idle time. The runtime doctor and health
-row retain <code>doctor-vpp-stats</code>, with the underlying failure in <code>show warnings</code>.
-An unavailable statistics segment does not restart an otherwise usable VPP API.</p>
+even when no metrics exporter is configured. Before publishing the connection
+and emitting <code>connected</code> or <code>reconnected</code>, it probes the active enabled stat
+groups (<code>probeInitialGroups</code>): a singly failing or unselected group does not
+prevent publication when another enabled group succeeds, while generation,
+disconnect, or <code>SO_PEERPIDFD</code> mismatch aborts immediately. Subscriber
+accounting therefore has the same counter source with or without telemetry. A
+failed connection or group read remains explicitly unavailable; it is never
+interpreted as zero traffic or idle time. Each enabled stat group in
+<code>statGroupRegistry</code> (<code>interfaces</code>, <code>nodes</code>, <code>system</code>, <code>errors</code>, <code>buffer-pools</code>,
+<code>memory</code>, and opt-in <code>workers</code>) is polled independently so one failing group
+sets its own <code>ze_vpp_stats_group_up{group}</code> to <code>0</code>, clears its labeled series,
+and raises <code>doctor-vpp-stats</code> for its subject while every other enabled group
+continues updating. The runtime doctor and health row retain
+<code>doctor-vpp-stats</code>, with the underlying failure in <code>show warnings</code>, and the
+companion post-config check <code>vpp-stats-per-node-counters</code> reports
+<code>doctor-vpp-stats-per-node-counters</code> when <code>nodes</code> is explicitly selected while
+<code>per-node-counters</code> is <code>false</code>. An unavailable statistics segment does not
+restart an otherwise usable VPP API.</p>
 <p>A session retains its binary API connector and connection generation.
 <code>InterfaceCountersForGeneration</code> accepts only the statistics connection published
 for that pair and checks the generation again after reading. A replaced VPP
 process cannot answer an older session's counter request. Statistics reads are
 serialized because GoVPP updates cached statistics directories. When telemetry
 is configured, its one poller uses that same owner. Shutdown cancels and joins
-the poller, withdraws the statistics publication and disconnects it before
-closing the binary API connection. A success clears only the same live owner's
-statistics category, and a confirmed new statistics connection clears its own
-connection failure.</p>
+the poller, withdraws the statistics publication, deletes the active poller's
+labeled Prometheus series (<code>statsPoller.clearAll</code>) so a replacement generation
+with fewer enabled groups never inherits orphaned series on the shared registry,
+and disconnects the stats client before closing the binary API connection. A
+success clears only the same live owner's statistics category, and a confirmed
+new statistics connection clears its own connection failure.</p>
 <p>Per-session counters come from one shared snapshot, not one dump per session.
 <code>InterfaceCountersForGeneration</code> answers one interface index from the
 statistics owner's latest dump, indexed by interface, and takes a new dump
@@ -870,12 +897,12 @@ declare no selector.</p>
 </tr>
 </tbody>
 </table>
-<p><code>firewall/vpp</code>'s provider emits no usages. The backend binds filter ACLs to every
-interface, and <code>firewallvpp.Verify</code> refuses a match on one interface. A NAT44
-chain emits none either, because the backend marks every interface for it. That
-marking <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/firewall/fw-6-firewall-vpp.md#nat-does-not-translate-yet" target="_blank" rel="noopener">translates nothing</a>.
-<code>plan/post-release/features/spec-vpp-nat44-pool-ownership.md</code> replaces it with one
-interface, which the provider then reports.
+<p><code>firewall/vpp</code>'s provider (<code>interfaceRoleUsages</code>) binds filter ACLs globally
+across live interfaces and emits no usages for filter chains. When VPP NAT44-ED
+is active, <code>interfaceRoleUsages</code> emits one <code>RoleFeature</code> usage for the outside
+interface and source NAT term (<code>firewall NAT &lt;location&gt;</code>). Role validation
+refuses bridge, bond, and SPAN mirror conflicts on that interface. It also
+prevents deleting that interface while NAT references it.
 <code>iface/vpp</code> keeps <code>refuseIfBondMember</code> in <code>bond.go</code> as runtime defense-in-depth.</p>
 <h3 id="transition-deletion-rules">Transition Deletion Rules</h3>
 <p>When <code>previous != nil</code>, <code>collectDeclaredTargets</code> walks the compiled <code>interface</code>
@@ -1278,6 +1305,12 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 <td>2026-12-24</td>
 </tr>
 <tr>
+<td>VPP v26.06 delivers zero IPv6 Router Advertisements to either a parent port LCP tap (<code>port0</code>) or its VLAN 100 sub-interface LCP tap (<code>port0.100</code>), and Linux learns zero SLAAC addresses on either device even with <code>accept_ra=2</code>, <code>autoconf=1</code>, and <code>disable_ipv6=0</code> active on both, while a direct kernel veth and VLAN 100 in the same container learn SLAAC addresses on both from the same FRR sender.</td>
+<td>internal/le/test/deployment/vppifacebgpslaac.go proveSLAACTap</td>
+<td>verified: measured on <code>ze-vpp-deployment:latest</code> (<code>sha256:a0b1d0b9bf56ab1a5e54f2f20fb24aa65e390e90d60c93e98f2ad53a15bd3d57</code>, VPP v26.06) at commit <code>518d62a451</code> via <code>ZE_VPP_IFACE_SCENARIO=vpp-slaac-tap ./le test deployment vpp-iface</code> (PASS, 27s): Phase A (<code>all.forwarding=0</code>, <code>accept_ra=2</code>, <code>autoconf=1</code>, <code>disable_ipv6=0</code> verified before and after on <code>port0</code> and <code>port0.100</code>) recorded FRR <code>Icmp6OutRouterAdvertisements</code> 13-&gt;17, VPP <code>ip6-icmp-input</code> RA count 1-&gt;5, <code>tap2.100</code> rx 4-&gt;9, Linux <code>Icmp6InRouterAdvertisements</code> 0-&gt;0, and zero SLAAC addresses on <code>port0</code> and <code>port0.100</code>; Phase B in the same <code>l.ze</code> container recorded <code>Icmp6InRouterAdvertisements</code> 0-&gt;7, <code>ctl1</code> -&gt; <code>2001:db8:a3:0:bcad:beff:fef2:70b6/64</code>, and <code>ctl1.100</code> -&gt; <code>2001:db8:a4:0:bcad:beff:fef2:70b6/64</code> while <code>port0</code> and <code>port0.100</code> still held zero SLAAC addresses</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
 <td>VPP v26.06 creates a VLAN sub-interface admin down, and drops what arrives for it until it is set up. The Linux device gets the admin state that the interface has when the pair is made.</td>
 <td>internal/component/iface/config_apply.go applyConfigPass, internal/component/iface/instance_ports_test.go TestStartRaisesAVLANThatWasThere</td>
 <td>verified: found on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) in the scenario <code>bgp-session</code>, where BGP came up over the port and not over its VLAN until Ze set the VLAN up (commit d698e5f00f)</td>
@@ -1591,7 +1624,7 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 </tr>
 <tr>
 <td>A WireGuard interface that VPP v26.06 made with no source address sends its handshakes from <code>0.0.0.0</code>, and none completes. A handshake that the peer starts does not complete either, also when the VPP peer has no endpoint. With an address of the router as <code>src_ip</code> in <code>wireguard_interface_create</code> it completes in both cases.</td>
-<td>internal/plugins/iface/vpp/wireguard.go ensureWireguardInterface</td>
+<td>internal/plugins/iface/vpp/wireguard.go ensureWireguardInterfaceLocked</td>
 <td>verified: measured on VPP v26.06 against a Linux WireGuard device that starts the handshake, with the source <code>0.0.0.0</code> and with an address of the router, each with and without an endpoint on the VPP peer: no handshake with <code>0.0.0.0</code>, and a handshake and ping with the address</td>
 <td>2026-12-24</td>
 </tr>
@@ -1600,6 +1633,96 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 <td>internal/plugins/iface/vpp/vxlan.go vxlanDecapNext</td>
 <td>verified: measured on VPP v26.06 against a Linux VXLAN device: ping to an address of the tunnel with each of the three values, over IPv4 and IPv6 for <code>ethernet-input</code>, and through a cross-connect and a bridge for <code>ethernet-input</code></td>
 <td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>ethernet-input</code> (<code>eth_input_tag_lookup</code>) demultiplexes 802.1Q and 802.1ad VLAN frames without consulting <code>ETHERNET_INTERFACE_FLAG_ACCEPT_ALL</code> (promiscuous mode); new VLAN sub-interfaces start admin down and drop frames with <code>ETHERNET_ERROR_DOWN</code> until set up. <code>sw_interface_set_promisc</code> calls <code>ethernet_set_flags</code>, which clears <code>ETHERNET_INTERFACE_FLAG_STATUS_L3</code> and calls <code>ei-&gt;cb.flag_change</code>; AF_PACKET, loopback, and bond parents leave <code>cb.flag_change</code> NULL so <code>sw_interface_set_promisc</code> fails with <code>-1</code> (<code>~0</code>) on them. For DPDK SR-IOV VF drivers with <code>.program_vlans = 1</code>, <code>dpdk_subif_add_del_function</code> programs <code>rte_eth_dev_vlan_filter</code> automatically on VLAN sub-interface create and delete, and DPDK physical PFs do not enable <code>RTE_ETH_RX_OFFLOAD_VLAN_FILTER</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/node.c eth_input_tag_lookup, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/interface.c ethernet_set_flags, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/af_packet/, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/dpdk/device/driver.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/dpdk/device/device.c dpdk_subif_add_del_function, d698e5f00f, internal/le/test/deployment/vppifacebgpproofs.go proveSession</td>
+<td>verified: read pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> (<code>ethernet/node.c</code>, <code>ethernet/interface.c</code>, <code>af_packet</code>, <code>bonding</code>, <code>dpdk</code> <code>driver.c</code>/<code>device.c</code>); live VLAN forwarding without promiscuous mode proven on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>bgp-session</code> once Ze sets the VLAN sub-interface admin up (commit <code>d698e5f00f</code>)</td>
+<td>2026-12-25</td>
+</tr>
+<tr>
+<td>In VPP v26.06, deleting an interface without first turning off MPLS input and receive IPv4 uRPF leaves the per-<code>sw_if_index</code> MPLS enable count and uRPF mode populated in VPP's tables while VPP tears down the interface's feature-arc nodes (<code>mpls-not-enabled</code>, <code>ip4-not-enabled</code>); a later interface allocated that reused <code>sw_if_index</code> then appears enabled in <code>mpls_interface_dump</code> and <code>urpf_interface_dump</code>, so <code>ReplaceMPLSInput</code> and <code>ReplaceIPv4RPF</code> skip programming it until <code>clearNewInputFeaturesLocked</code> scrubs it. Sending <code>sw_interface_set_mpls_enable(enable=false)</code> on a <code>sw_if_index</code> whose enable count is already zero returns <code>retval: -3</code> (<code>VNET_API_ERROR_NO_SUCH_FIB</code>) when MPLS table 0 does not exist, and with MPLS table 0 present returns <code>retval: 0</code> while underflowing the per-index enable count so <code>mpls_interface_dump</code> reports the clean interface as enabled; scrubbing must therefore query <code>mpls_interface_dump</code> first and disable only indices reported enabled.</td>
+<td>internal/plugins/iface/vpp/delete.go clearNewInputFeaturesLocked, internal/plugins/iface/vpp/delete.go releaseInputFeatures, internal/plugins/iface/vpp/mplsinput.go ReplaceMPLSInput, internal/plugins/iface/vpp/rpf.go ReplaceIPv4RPF, internal/le/test/deployment/vppifacedelete.go proveInterfaceDelete, plan/journal/identifier-reused-after-its-owner-is-gone.md</td>
+<td>verified: measured live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) via <code>vat2</code> + <code>vppctl</code>: after enabling MPLS and <code>URPF_API_MODE_STRICT</code> on <code>loop0</code> (<code>sw_if_index 1</code>), externally deleting <code>loop0</code>, and recreating a loopback reusing <code>sw_if_index 1</code>, <code>show interface features loop0</code> reported <code>mpls-not-enabled</code> and <code>ip4-not-enabled</code> while <code>mpls_interface_dump</code> still returned <code>sw_if_index 1</code> and <code>urpf_interface_dump</code> still returned <code>URPF_API_MODE_STRICT</code>, and scrubbing with <code>sw_interface_set_mpls_enable(enable=false)</code> and <code>urpf_update(URPF_API_MODE_OFF)</code> cleared both (<code>retval: 0</code>); on clean <code>loop1</code> (<code>sw_if_index 2</code>, count 0), <code>sw_interface_set_mpls_enable(enable=false)</code> returned <code>retval: -3</code> without MPLS table 0 and <code>retval: 0</code> with MPLS table 0 while causing <code>sw_if_index 2</code> to appear in <code>mpls_interface_dump</code></td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>ethernet_vlan_header_get_priority_net_order</code> returns <code>bytes[0] &gt;&gt; 4</code> — the 4-bit <code>(PCP &lt;&lt; 1) | DEI</code> value (<code>0..15</code>) rather than 3-bit PCP alone — and <code>ethernet_vlan_header_set_priority_net_order</code> writes <code>(qos0 &amp; 0xf) &lt;&lt; 4</code> back into the 802.1Q TCI; VLAN QoS egress map rows therefore key and emit <code>(PCP &lt;&lt; 1) | DEI</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/packet.h, internal/plugins/iface/vpp/qos_vlan.go installVLANQoSMark, internal/le/test/deployment/vppifaceqos.go proveVLANQoSReload</td>
+<td>verified: read <code>src/vnet/ethernet/packet.h</code> (lines 109-124) at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code>, and observed on live VPP v26.06 in <code>vlan-qos-reload</code> that writing <code>row.Outputs[5] = 3</code> left slot <code>10</code> (<code>5&lt;&lt;1</code>) at <code>0</code> and emitted wire tag <code>8100 00c9</code> (<code>PCP=0</code>)</td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06 with <code>lcp-auto-subint</code> on and <code>linux_nl_plugin.so</code> loaded, <code>lcp_itf_pair_delete_by_index</code> removes a VLAN pair from VPP's pair table before calling <code>lcp_netlink_del_link</code> (<code>rtnl_link_delete</code>) on the Linux VLAN device. Deleting an administratively up Linux VLAN emits <code>RTM_NEWLINK</code> (down) before <code>RTM_DELLINK</code>; because <code>linux-nl</code> batches notifications (<code>NL_BATCH_DELAY_MS_DEF</code> = 50 ms), when <code>DeleteSubif</code> removes the VPP sub-interface before <code>nl-route-process</code> drains <code>RTM_NEWLINK</code>, <code>lcp_router_link_add</code> finds no pair for the vif, sees a VLAN on the still-paired parent, and calls <code>vnet_create_sub_interface</code>, which triggers <code>lcp_interface_sync</code> to recreate the VPP sub-interface, host sub-TAP, and a new Linux VLAN device. Bringing the Linux VLAN down while its pair still exists and waiting for <code>linux-nl</code> to clear <code>ADMIN_UP</code> on the VPP sub-interface lets <code>linux-nl</code> consume <code>RTM_NEWLINK</code> before pair deletion, so <code>rtnl_link_delete</code> emits only <code>RTM_DELLINK</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_delete_by_index, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_link_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_interface_add_del, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_nl.c, internal/plugins/iface/vpp/host_side.go quiesceVLANPairHost</td>
+<td>verified: read all four files at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code>, and observed live in <code>interface-delete</code> (<code>vpp v26.06-release</code>) where <code>pair_del</code> of <code>loop0.200</code> was followed 15 ms later by <code>failed create vlan: gone0.200 on tap4096</code> and a resurrected down <code>loop0.200</code> paired with a new Linux <code>gone0.200</code>. <span class="ev-src"><span class="ev-ref"><code>vif:13</code></span><span class="ev-ref"><code>vif:15</code></span></span></td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>stat_directory_type_t</code> defines <code>STAT_DIR_TYPE_GAUGE</code> as enum value <code>9</code>, sharing the scalar <code>uint64_t value</code> union slot with <code>STAT_DIR_TYPE_SCALAR_INDEX</code> (<code>1</code>). VPP registers <code>/buffer-pools/%v/{cached,used,available}</code>, <code>/sys/vector_rate</code>, and <code>/sys/num_worker_threads</code> (<code>n_vlib_mains - 1</code>) via <code>vlib_stats_add_gauge</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/shared.h stat_directory_type_t, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/buffer.c vlib_buffer_main_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vlib_stats_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/threads.c vlib_thread_init, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups</td>
+<td>verified: read from source at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>./le test deployment vpp scenario telemetry-stat-groups</code> (<code>cd01cfa3b5</code>), which exported non-zero gauge buffer pools, main+stat-segment heaps, and system rate</td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, every per-node error counter <code>/err/%v/%U</code> is registered as a statseg symlink (<code>STAT_DIR_TYPE_SYMLINK = 6</code>) via <code>vlib_stats_add_symlink(em-&gt;stats_err_entry_index, n-&gt;error_heap_index + i, ...)</code> pointing into the shared error counter vector.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/error.c vlib_register_errors, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/shared.h stat_directory_type_t, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups</td>
+<td>verified: read from source at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>./le test deployment vpp scenario telemetry-stat-groups</code> (<code>cd01cfa3b5</code>), where Poll 2+ updated <code>null-node</code>/<code>blackholed packets</code> from 0 to 10 after injecting 10 frames on <code>pg0</code></td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>/sys/vector_rate_per_worker</code> is a <code>STAT_DIR_TYPE_COUNTER_VECTOR_SIMPLE</code> (<code>2</code>) validated at <code>vlib_stats_validate(d-&gt;entry_index, 0, n_threads - 1)</code> — a <code>[1][n_threads]</code> layout where <code>counters[0][i]</code> holds thread <code>i</code> (<code>0</code> = main thread, <code>1..n_threads-1</code> = worker threads).</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vector_rate_collector_fn, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vlib_stats_init, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups</td>
+<td>verified: read from source at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>./le test deployment vpp scenario telemetry-stat-groups</code> (<code>cd01cfa3b5</code>), which exported <code>ze_vpp_worker_vector_rate</code> for both <code>worker="0"</code> and <code>worker="1"</code> after hot-reload</td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>statseg_config</code> accepts <code>per-node-counters on</code> (<code>sm-&gt;node_counters_enabled = 1</code>) and <code>per-node-counters off</code> (<code>0</code>), defaulting to <code>0</code> (off). <code>stat_segment_collector_process</code> creates <code>/sys/node/names</code> and <code>/sys/node/{clocks,vectors,calls,suspends}</code> only when <code>sm-&gt;node_counters_enabled != 0</code>; when off, <code>/sys/node/</code> holds zero entries so <code>GetNodeStats</code> succeeds with an empty <code>Nodes</code> slice.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c statseg_config, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/collector.c stat_segment_collector_process, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups</td>
+<td>verified: read from source at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>./le test deployment vpp scenario telemetry-stat-groups</code> (<code>cd01cfa3b5</code>): off reported <code>nodes</code> state <code>empty</code> with <code>ze_vpp_stats_up=1</code>; enabling <code>per-node-counters true</code> restarted VPP (pid 122 -&gt; 353), wrote <code>per-node-counters on</code>, populated non-zero <code>ze_vpp_node_{calls,vectors,clocks}</code>, and reported <code>nodes</code> state <code>ok</code></td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>create_loopback</code> and <code>create_loopback_instance</code> (<code>vnet_create_loopback_interface</code>) assign <code>de:ad:00:00:00:&lt;instance &amp; 0xff&gt;</code> whenever <code>mac_address</code> is all-zero, and copy any non-zero <code>mac_address</code> verbatim without checking unicast or locally-administered bits. A loopback attached to a bridge domain as a BVI (<code>set_int_l2_mode</code>) installs its MAC into the L2FIB with <code>L2FIB_ENTRY_RESULT_FLAG_BVI | L2FIB_ENTRY_RESULT_FLAG_STATIC</code>, so frames arriving on another bridge port with that same source MAC drop with <code>L2LEARN_ERROR_MAC_MOVE_VIOLATE</code> (<code>l2learn_process</code>).</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/interface.c vnet_create_loopback_interface, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c vl_api_create_loopback_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/l2/l2_input.c set_int_l2_mode, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/l2/l2_learn.c l2learn_process, internal/le/test/deployment/vppifacelcp.go proveLCPPair</td>
+<td>verified: read from source at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code>; non-zero <code>mac_address</code> retention on <code>create_loopback</code> (and propagation to the LCP TAP) proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface</code> (<code>22534579f9</code>); BVI L2FIB drop read from source, not measured live</td>
+<td>2026-12-26</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>sw_interface_set_mac_address</code> (<code>vl_api_sw_interface_set_mac_address_t_handler</code>) validates <code>sw_if_index</code> via <code>VALIDATE_SW_IF_INDEX</code> (returning <code>VNET_API_ERROR_INVALID_SW_IF_INDEX</code> for an unknown index), then calls <code>vnet_hw_interface_change_mac_address</code>, mapping any error (such as an interface without <code>hw_address</code> or a driver refusing the change) to <code>VNET_API_ERROR_UNIMPLEMENTED</code>. For loopbacks (<code>simulated_ethernet_mac_change</code> and <code>ethernet_mac_change</code>), it updates L2FIB and copies the 6-byte <code>mac_address</code> verbatim without checking unicast or locally-administered bits.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c vl_api_sw_interface_set_mac_address_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_hw_interface_change_mac_address_helper, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/interface.c simulated_ethernet_mac_change ethernet_mac_change, internal/plugins/iface/vpp/mac_deployment_integration_linux_test.go TestVPPMACChangeCapabilityDeployment</td>
+<td>verified: read from source at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>TestVPPMACChangeCapabilityDeployment</code> at commit <code>33a3429089</code> (PASS, 5.78s): loopback <code>dum0</code> accepted and read back <code>02:aa:bb:cc:dd:ee</code>, while zero-<code>L2Address</code> interfaces <code>local0</code> (<code>InterfaceDevType="local"</code>) and <code>ipip0</code> (<code>InterfaceDevType="IPIP tunnel device"</code>) returned <code>VPPApiError: Unimplemented (-9)</code></td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>VPP v26.06 includes core IPv6 Duplicate Address Detection (<code>src/vnet/ip6-nd/ip6_dad.api</code> v1.0.0, <code>ip6_dad.c</code>, <code>ip6_dad_api.c</code>), disabled by default (<code>dad_enabled = false</code>, RFC 4862 defaults <code>dad_transmits_default = 1</code>, <code>dad_retransmit_delay_default = 1.0</code>). Enabling DAD via <code>ip6_dad_enable_disable</code> runs DAD on every added non-loopback, non-multicast IPv6 interface address and link-local change through the <code>ip6_dad_delegate_vft</code> link delegate; <code>want_ip6_dad_events</code> subscribes to <code>ip6_dad_event</code> notifications carrying <code>IP6_DAD_STATE_TENTATIVE</code>, <code>IP6_DAD_STATE_PREFERRED</code>, and <code>IP6_DAD_STATE_DUPLICATE</code>. On conflict, <code>handle_dad_conflict</code> emits <code>IP6_DAD_STATE_DUPLICATE</code> and leaves the duplicate IPv6 address configured on the interface, so the control plane must remove it.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_dad.api, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_dad.h, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_dad.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_dad_api.c, internal/plugins/iface/vpp/dad_deployment_integration_linux_test.go TestVPPDHCPv6DADDeployment</td>
+<td>verified: read <code>ip6_dad.api</code>, <code>ip6_dad.h</code>, <code>ip6_dad.c</code>, and <code>ip6_dad_api.c</code> from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and proven live on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) by <code>TestVPPDHCPv6DADDeployment</code> at commit <code>458c4b9cd1</code> (PASS, 61.4s): all 7 <code>ip6_dad</code> CRCs accepted, pre-monitor <code>DADReported==false</code>, unique IPv6 <code>Tentative-&gt;preferred</code> + idempotent renewal, and peer NA conflict removed from VPP with <code>EventAddrRemoved</code></td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>ip_address_details</code> carries only <code>sw_if_index</code> and <code>prefix</code> with no address lifetime or DAD flags. <code>ip6_add_del_interface_address</code> returns <code>VNET_API_ERROR_DUPLICATE_IF_ADDRESS</code> (<code>-127</code>) when adding an IPv6 address already present on the interface, <code>VNET_API_ERROR_ADDRESS_NOT_FOUND_FOR_INTERFACE</code> (<code>-60</code>) when deleting an absent address, and <code>VNET_API_ERROR_ADDRESS_NOT_DELETABLE</code> when deleting the interface's link-local address. <span class="ev-src"><span class="ev-ref"><code>src/vnet/ip/ip6_forward.c</code></span></span></td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip6_forward.c ip6_add_del_interface_address, vendor/go.fd.io/govpp/binapi/ip/ip.ba.go IPAddressDetails</td>
+<td>verified: read <code>ip6_forward.c</code> at pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> and vendored <code>ip.ba.go</code></td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>In VPP v26.06 <code>icmp6_neighbor_solicitation_or_advertisement</code>, any received Neighbor Advertisement invokes <code>ip6_dad_na_received_dp</code> for its target address to fail an in-progress tentative DAD entry, and a received Neighbor Solicitation with a non-unspecified source address does the same; a Neighbor Solicitation with unspecified source (<code>::</code>) does not invoke <code>ip6_dad_na_received_dp</code>. <span class="ev-src"><span class="ev-ref"><code>src/vnet/ip6-nd/ip6_nd.c</code></span></span></td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_nd.c icmp6_neighbor_solicitation_or_advertisement</td>
+<td>verified: read <code>src/vnet/ip6-nd/ip6_nd.c</code> from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>VPP v26.06 ships <code>vrrp_plugin.so</code> implementing VRRPv3 (<code>src/plugins/vrrp/vrrp.api</code> v1.1.1, <code>VersionCrc = 0x674aea12</code>, already generated in pinned <code>go.fd.io/govpp v0.13.0</code> as <code>go.fd.io/govpp/binapi/vrrp</code>, <code>// source: plugins/vrrp.api.json</code>). It exposes <code>vrrp_vr_add_del</code>, <code>vrrp_vr_start_stop</code>, <code>vrrp_vr_update</code>, <code>vrrp_vr_del</code>, <code>vrrp_vr_track_if_add_del</code>, <code>vrrp_vr_dump</code> (<code>vrrp_vr_details</code> carrying <code>config</code>, <code>runtime.{state,master_adv_int,skew,master_down_int,mac,tracking}</code>, and <code>addrs</code>), <code>vrrp_vr_track_if_dump</code>, and <code>want_vrrp_vr_events</code> (<code>vrrp_vr_event</code>), with <code>vrrp_vr_flags</code> (<code>PREEMPT</code>, <code>ACCEPT</code>, <code>UNICAST</code>, <code>IPV6</code>), <code>interval</code> in centiseconds, and <code>vrrp_vr_state</code> (<code>INIT=0</code>, <code>BACKUP=1</code>, <code>MASTER=2</code>, <code>INTF_DOWN=3</code>). It has no VRRPv2 mode, no preemption hold-down timer (<code>preempt-delay-seconds</code>), and no per-VR advertisement counter RPC.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/vrrp/vrrp.api, https://github.com/FDio/govpp v0.13.0 binapi/vrrp/vrrp.ba.go</td>
+<td>verified: read pinned <code>go.fd.io/govpp@v0.13.0/binapi/vrrp/{vrrp.ba.go,vrrp_rpc.ba.go}</code>; live VPP v26.06 CRC and runtime proof owed by <code>TestVPPVRRPDeployment</code></td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>In VPP's <code>vrrp_plugin.so</code> (<code>src/plugins/vrrp/vrrp_packet.c</code>, <code>vrrp_adv_csum</code>), VRRPv3 checksum computation includes the IPv4 or IPv6 pseudo-header (RFC 5798 Section 5.2.8) for both families rather than RFC 9568 Section 5.2.8's IPv4 message-only checksum; IPv4 VRRPv3 on VPP therefore matches <code>checksum rfc5798-compatible</code> only.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/vrrp/vrrp_packet.c vrrp_adv_csum vrrp_adv_l3_build</td>
+<td>verified: read <code>vrrp_adv_csum</code> and <code>vrrp_adv_l3_build</code> from FDio/vpp <code>src/plugins/vrrp/vrrp_packet.c</code>; live VPP v26.06 wire-checksum proof owed by <code>TestVPPVRRPDeployment</code></td>
+<td>2026-12-27</td>
 </tr>
 </tbody>
 </table>
@@ -1803,7 +1926,7 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 12:10 UTC</span>
                 </div>
             </div>
         </footer>

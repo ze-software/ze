@@ -97,6 +97,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#update-fleet-divergence-name-adopt">update fleet divergence name adopt</a></li>
 <li><a href="#request-fleet-divergence-name-revert">request fleet divergence name revert</a></li>
 <li><a href="#show-host">show host</a></li>
+<li><a href="#show-system-kernel">show system kernel</a></li>
 <li><a href="#show-host-trend">show host trend</a></li>
 <li><a href="#show-storage-smart">show storage smart</a></li>
 <li><a href="#ze-request-support-archive">ze request support archive</a></li>
@@ -145,7 +146,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#show-dns-resolver-clear-dns-resolver-cache-all">show dns resolver / clear dns resolver cache all</a></li>
 <li><a href="#clear-peeringdb-cache-clear-irr-cache-clear-cymru-cache">clear peeringdb cache / clear irr cache / clear cymru cache</a></li>
 <li><a href="#show-resolve-rir">show resolve rir</a></li>
-<li><a href="#resolve-irr-expand-resolve-irr-prefix">resolve irr expand / resolve irr prefix</a></li>
+<li><a href="#resolve-irr-expand-resolve-irr-prefix-resolve-peeringdb-resolve-cymru">resolve irr expand / resolve irr prefix / resolve peeringdb / resolve cymru</a></li>
 <li><a href="#update-resolve-rir">update resolve rir</a></li>
 <li><a href="#show-vpn-ipsec-dataplane">show vpn ipsec dataplane</a></li>
 <li><a href="#clear-vpn-ipsec-sa">clear vpn ipsec sa</a></li>
@@ -362,7 +363,6 @@ ze start &lt;config-file&gt;           # Start daemon from a config file (keywor
 ze start                         # Start from the stored active config
 ze -                             # Start daemon reading config from stdin
 </code></pre>
-<!-- source: cmd/ze/ze_core_start.go -- cmdStart, startConfigPath (ze start <config-file>) -->
 <p><code>ze start &lt;config-file&gt;</code> reads that file on every start. It creates <code>database/</code>
 beside the file only when neither a tree nor a legacy blob exists. Daemon commits
 update that file and stored history. An external edit causes a commit conflict.
@@ -391,7 +391,7 @@ from stdin (<code>ze -</code>) is unaffected.</p>
     <div
       class="terminal-demo__player"
       data-terminal-demo-player
-      data-cast-src="../../../../assets/demos/launcher.cast?v=ce8175dd5b"
+      data-cast-src="../../../../assets/demos/launcher.cast?v=532959ba8f"
       data-cols="137"
       data-rows="36"
       style="--demo-aspect: 82.2 / 47.52"
@@ -399,12 +399,12 @@ from stdin (<code>ze -</code>) is unaffected.</p>
     ></div>
     <noscript>
       <p class="terminal-demo__noscript">This recording is replayed by the
-      page's own player. <a href="../../../../assets/demos/launcher.cast?v=ce8175dd5b">Download the asciicast</a> or
+      page's own player. <a href="../../../../assets/demos/launcher.cast?v=532959ba8f">Download the asciicast</a> or
       <a href="../../../../assets/demos/launcher.txt?v=0399dbc59f">read the transcript</a>.</p>
     </noscript>
   </div>
   <figcaption>
-    <span>Ze dev-26.51.50</span><span>1 minute 52 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <span>Ze dev-26.52.70</span><span>1 minute 52 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
     <a href="../../../../assets/demos/launcher.txt?v=0399dbc59f">Plain-text transcript</a>
   </figcaption>
   <details class="terminal-demo__transcript">
@@ -634,11 +634,20 @@ is exact from any position. The editor commands are in
 <pre><code>ze config import &lt;file&gt;...       # Import files into the database
 ze config import --name &lt;n&gt; &lt;file&gt;  # Import under a different name
 ze config import --yes &lt;file&gt;...  # Replace existing configs without asking
+ze config import-host-dns [--dry-run]  # One-shot import of host /etc/resolv.conf into local ze.conf
 ze config rename &lt;old&gt; &lt;new&gt;     # Rename a config in the database
 ze config list                   # List stored and nearby configuration files
 ze config list --backup &lt;artifact&gt;  # List the configs inside a backup
 ze config cat &lt;key&gt;              # Print database entry
 </code></pre>
+<p><code>ze config import-host-dns</code> is the explicit one-shot bootstrap for offline CLI
+name resolution. Running Ze never reads <code>/etc/resolv.conf</code> at runtime; invoking
+<code>ze config import-host-dns</code> reads IP <code>nameserver</code> entries from <code>/etc/resolv.conf</code>
+and writes <code>system { name-server &lt;ip&gt; { source-address auto; } }</code> into the
+located local <code>ze.conf</code> (selected by <code>--config-file</code> / <code>ze.config.file</code>,
+<code>--config-dir</code> / <code>ze.config.dir</code>, or defaults) via atomic rename. Pass
+<code>--dry-run</code> to preview without writing. Loopback stub addresses (such as
+<code>127.0.0.53</code>) emit a warning instead of being silently written.</p>
 <p>Configuration listing fails if the store or a searched directory cannot be
 read; it reports the cause and returns no partial list. A missing optional
 configuration directory is allowed, as is a genuinely empty store. The backup
@@ -1593,7 +1602,6 @@ ze cli -c "show errors | limit operation &lt;id&gt;"  # errors correlated with o
 </tr>
 </tbody>
 </table>
-<!-- source: internal/component/bgp/reactor/peer_run.go -- raiseSessionDropped at FSM Established->Idle transition -->
 <p><strong>Capacity limits</strong> (configurable via env vars):</p>
 <table>
 <thead>
@@ -1706,6 +1714,7 @@ ze show system reload '|' history    # bounded 32-entry reload transaction journ
 ze show system watchdog            # daemon liveness watchdog status, probes, hung handlers, and recent stalls
 ze show system drift               # read-only dataplane drift check across registered subsystems (| limit subsystem &lt;name&gt;)
 ze show system bad-packets         # recent malformed or task-panic wire frames (| first &lt;1..16&gt;, | limit protocol &lt;name&gt;)
+ze show system kernel              # running Linux kernel metadata, mitigations, provenance, and verification (works offline)
 </code></pre>
 <p>Each response is a flat JSON map with kebab-case keys:</p>
 <table>
@@ -1767,6 +1776,10 @@ ze show system bad-packets         # recent malformed or task-panic wire frames 
 <tr>
 <td><code>show system bad-packets</code></td>
 <td><code>packets</code> (newest-first, up to 16: <code>id</code>, <code>captured-at</code>, <code>protocol</code>, <code>peer</code>, <code>message-type</code>, <code>action</code>, <code>reason</code>, <code>length</code>, <code>truncated</code>, <code>hex</code>), <code>count</code>, <code>total-recorded</code>, <code>capacity</code>; accepts <code>| first &lt;1..16&gt;</code> and <code>| limit protocol &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>show system kernel</code></td>
+<td><code>installation-mode</code>, <code>runtime</code>, <code>provenance</code>, <code>verification</code>, <code>unavailable</code> (Linux only, works offline. See <a href="#show-system-kernel"><code>show system kernel</code></a>)</td>
 </tr>
 </tbody>
 </table>
@@ -2123,7 +2136,7 @@ command answers one of these refusals:</p>
 <tr>
 <td><code>container &lt;name&gt; is waiting for its image</code></td>
 <td>the image store does not hold the container's configured reference yet</td>
-<td><code>ze create container image reference &lt;reference&gt;</code></td>
+<td><code>ze create container image reference &lt;reference&gt;</code> (or <code>set container registry &lt;host&gt; source-address auto</code> first when the image's registry has no entry)</td>
 </tr>
 <tr>
 <td><code>container &lt;name&gt; cannot start: this build of ze holds no image store</code></td>
@@ -2336,7 +2349,7 @@ image store, generations, writable layers, and uncapped persistent volumes
 </tr>
 <tr>
 <td><code>create container image reference &lt;image&gt;</code></td>
-<td>Queues a fetch of <code>&lt;image&gt;</code> on the store's serialized worker (answers within 20s; fetch continues in the worker if longer)</td>
+<td>Queues a fetch of <code>&lt;image&gt;</code> on the store's serialized worker (answers within 20s; fetch continues in the worker if longer). Requires an explicit <code>container registry &lt;host&gt; source-address</code> entry (including <code>docker.io</code> for short names); refuses with <code>fix: set container registry &lt;host&gt; source-address auto</code> and sends no requests when absent</td>
 </tr>
 <tr>
 <td><code>update container image name &lt;container&gt;</code></td>
@@ -2910,7 +2923,7 @@ ze show host '|' dmi               # DMI/SMBIOS board identity
 ze show host '|' memory            # /proc/meminfo (incl. hugepages) + ECC counters (edac)
 ze show host '|' thermal           # hwmon sensors + per-CPU throttle counts
 ze show host '|' storage           # Block devices + NVMe firmware
-ze show host '|' kernel            # Kernel release, cmdline, microcode, arch flags
+ze show host '|' kernel            # Kernel release, redacted cmdline, microcode, arch flags
 ze show host '|' platform          # Runtime platform type and capabilities
 ze show host '|' status            # Host health, platform, and memory status
 </code></pre>
@@ -3015,7 +3028,7 @@ appliance (or fails those checks) it refuses and changes no disk.</p>
 </tr>
 <tr>
 <td><code>kernel</code></td>
-<td><code>release</code>, <code>version</code>, <code>architecture</code>, <code>cmdline</code>, <code>boot-time</code> (RFC3339), <code>boot-time-unix</code>, <code>microcode-revision</code>, <code>arch-flags[]</code> (security-relevant subset: <code>smep</code>, <code>smap</code>, <code>ibt</code>, <code>user_shstk</code>, <code>ibrs</code>, <code>ibrs_enhanced</code>, <code>ssbd</code>)</td>
+<td><code>release</code>, <code>version</code>, <code>architecture</code>, <code>cmdline</code> (sensitive parameters replaced with <code>&lt;redacted&gt;</code> through <code>redact.KernelCmdline</code>), <code>boot-time</code> (RFC3339), <code>boot-time-unix</code>, <code>microcode-revision</code>, <code>arch-flags[]</code> (security-relevant subset: <code>smep</code>, <code>smap</code>, <code>ibt</code>, <code>user_shstk</code>, <code>ibrs</code>, <code>ibrs_enhanced</code>, <code>ssbd</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -3030,6 +3043,74 @@ new virtual drivers (wireguard, ipvlan, etc.) are filtered uniformly.</p>
 <p><strong>Platform</strong>: Linux only. Darwin and other platforms return
 <code>ErrUnsupported</code> per section; <code>ze show host</code> reports "unsupported on this
 platform" so scripts can probe gracefully.</p>
+<h3 id="show-system-kernel">show system kernel</h3>
+<p>Read-only Linux kernel audit command. It separates live runtime facts read from
+<code>/proc</code> and <code>/sys</code> (<code>runtime</code>) from root-slot build provenance read from
+<code>/etc/ze/kernel-manifest.json</code> (<code>provenance</code>) and running-versus-installed
+checks (<code>verification</code>). Every missing or unreadable item appears in
+<code>unavailable</code> with a reason instead of an empty value.</p>
+<p>The daemon serves <code>show system kernel</code> across CLI, SSH, REST, gRPC, Web, and
+MCP with read-only RBAC. When no daemon answers, <code>ze show system kernel</code> falls
+back to the same in-process evaluator offline and prints an offline note on
+stderr. Both routes produce identical JSON.</p>
+<p>On Ze appliances (<code>installation-mode: appliance</code>), <code>show system kernel</code> verifies
+running <code>release</code>, <code>architecture</code>, ELF <code>build-id</code>, and <code>/proc/config.gz</code>
+<code>config-sha256</code> against <code>/etc/ze/kernel-manifest.json</code> and <code>/lib/modules</code>. On
+externally managed Linux hosts (<code>installation-mode: host-managed</code>), it reports
+<code>provenance.status: absent</code> and <code>verification.status: unverifiable</code> while still
+returning every available runtime fact and CPU vulnerability mitigation.</p>
+<p>Sensitive parameters in <code>/proc/cmdline</code> are replaced with <code>&lt;redacted&gt;</code> through
+the shared <code>redact.KernelCmdline</code> helper, and <code>runtime.command-line-redacted</code>
+records whether any token changed. On non-Linux hosts, the command returns an
+unsupported-platform error.</p>
+<pre><code>ze show system kernel                        # Full kernel audit document
+ze show system kernel '|' status             # Installation mode, provenance, and verification status
+ze show system kernel '|' summary            # Compact running kernel and provenance summary
+ze show system kernel '|' runtime            # Live /proc and /sys kernel metadata (get runtime)
+ze show system kernel '|' provenance         # Build manifest provenance (get provenance)
+ze show system kernel '|' mitigations        # CPU vulnerability mitigations (get runtime.mitigations)
+ze show system kernel '|' patches            # Ordered build patches (get provenance.patches)
+ze show system kernel '|' verification       # Running-versus-installed checks (get verification)
+ze show system kernel '|' get &lt;branch&gt;       # Extract one branch or nested field
+ze show system kernel '|' depth &lt;n&gt;          # Expand nested branches to depth N
+ze show system kernel '|' recursive          # Expand every nested branch
+ze show system kernel '|' json               # Structured JSON (also | yaml and | table)
+ze show system kernel '|' mitigations '|' where status == vulnerable
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Top-level key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>installation-mode</code></td>
+<td><code>appliance</code> on a Ze appliance root, or <code>host-managed</code> on an externally managed Linux host</td>
+</tr>
+<tr>
+<td><code>runtime</code></td>
+<td>Live facts: <code>release</code>, <code>version</code>, <code>architecture</code>, <code>machine</code>, <code>build-id</code>, <code>build-date</code>, <code>compiler</code>, <code>config-sha256</code>, <code>command-line</code>, <code>command-line-redacted</code>, <code>tainted</code>, <code>microcode-revision</code>, <code>security-flags[]</code>, and dynamic <code>mitigations[]</code> (<code>name</code>, <code>status</code>, <code>detail</code>)</td>
+</tr>
+<tr>
+<td><code>provenance</code></td>
+<td>Root-slot <code>/etc/ze/kernel-manifest.json</code> data: <code>status</code> (<code>present</code>, <code>absent</code>, <code>malformed</code>), <code>manifest-path</code>, <code>reason</code>, <code>schema-version</code>, <code>kernel-release</code>, <code>architecture</code>, <code>build-id</code>, <code>build-date</code>, <code>compiler</code>, <code>config-sha256</code>, <code>vmlinuz-sha256</code>, <code>upstream-version</code>, <code>source-url</code>, <code>source-sha256</code>, <code>source-revision</code>, <code>builder</code>, <code>profile</code>, <code>patches[]</code>, and explicit <code>security-backports[]</code></td>
+</tr>
+<tr>
+<td><code>verification</code></td>
+<td><code>status</code> (<code>verified</code>, <code>mismatch</code>, <code>unverifiable</code>), <code>checks[]</code> (<code>name</code>, <code>status</code>, <code>runtime</code>, <code>expected</code>, <code>detail</code>), and <code>discrepancies[]</code> (<code>field</code>, <code>runtime</code>, <code>expected</code>, <code>detail</code>)</td>
+</tr>
+<tr>
+<td><code>unavailable</code></td>
+<td>Explicit rows (<code>item</code>, <code>reason</code>) for every missing, unreadable, or unmounted source</td>
+</tr>
+</tbody>
+</table>
+<p><code>show system kernel</code> declares zero <code>| limit</code> keys and zero default selector.
+You can type a registered view name directly after the command (for example,
+<code>show system kernel status</code>), and any unknown trailing word is refused with the
+available pipe views.</p>
 <h3 id="show-host-trend">show host trend</h3>
 <p>Lists the host resources the daemon watches for growth that ends in
 exhaustion. The daemon's trend monitor samples each resource with a built-in
@@ -3599,25 +3680,36 @@ ze show isis spf-log                    # Recent SPF runs: timestamp, level, tri
 </code></pre>
 <p>The IS-IS-computed routes are the <code>isis</code> scope of <code>show rib</code>: one row per next
 hop, with the IS-IS fields (<code>level</code>, <code>up-down</code>, <code>external</code>, <code>external-metric</code>,
-<code>internal-metric</code>, <code>unsupported</code>) under <code>attributes</code>.</p>
-<pre><code>ze show rib isis '|' limit family ipv4/unicast  # IS-IS-computed IPv4 routes
-ze show rib isis '|' limit family ipv6/unicast  # IS-IS-computed IPv6 routes (RFC 5308)
+<code>internal-metric</code>, <code>table-id</code>, <code>unsupported</code>) under <code>attributes</code>. Bare
+<code>show rib isis</code> lists routes across all configured network instances (<code>table</code>
+naming <code>default</code> or the instance name, with <code>attributes.table-id</code> on named
+instances), while <code>show network instance &lt;name&gt; rib isis</code> lists <code>&lt;name&gt;</code> alone.
+Prefix any <code>show isis ...</code> command with <code>network instance &lt;name&gt;</code> to inspect
+one named instance (<code>show network instance &lt;name&gt; isis neighbor</code>,
+<code>database</code>, <code>interface</code>, <code>hostname</code>, <code>spf-log</code>).</p>
+<pre><code>ze show rib isis '|' limit family ipv4/unicast        # IS-IS-computed IPv4 routes across all instances
+ze show rib isis '|' limit family ipv6/unicast        # IS-IS-computed IPv6 routes (RFC 5308)
+ze show network instance red isis neighbor            # Adjacencies in network instance red
+ze show network instance red rib isis                 # IS-IS-computed routes in network instance red
 </code></pre>
 <p>The neighbour and database views are also available in the web UI at <code>/isis</code>
 and <code>/isis/database</code>, with live updates over SSE.</p>
 <h3 id="clear-isis">clear isis</h3>
 <p>Runtime actions that reset IS-IS operational state without changing the
 configuration.</p>
-<pre><code>ze clear isis adjacency all             # Tear down every adjacency; neighbors re-form from the next Hello
-ze clear isis counters                  # Reset the SPF-run log (observational state)
+<pre><code>ze clear isis adjacency all                           # Tear down default-instance adjacencies; neighbors re-form from the next Hello
+ze clear isis counters                                # Reset default-instance SPF-run log (observational state)
+ze clear network instance red isis adjacency all      # Tear down adjacencies in network instance red alone
+ze clear network instance red isis counters           # Reset the SPF-run log in network instance red alone
 </code></pre>
-<p><code>clear isis adjacency all</code> drops the adjacency records so each neighbour re-learns
+<p><code>clear isis adjacency all</code> drops the adjacency records so each neighbor re-learns
 from the next Hello, triggering LSP re-origination and an SPF re-run; the
 circuit is not closed. <code>clear isis counters</code> clears the SPF-run history surfaced
 by <code>show isis spf-log</code>; the monotonic Prometheus series are process counters and
-are not reset (resetting them mid-process breaks <code>rate()</code>). The bare
-<code>clear isis adjacency</code> is refused and names the <code>all</code> form: a prefix typed by
-mistake never tears down every adjacency.</p>
+are not reset (resetting them mid-process breaks <code>rate()</code>). Prefix either command
+with <code>network instance &lt;name&gt;</code> to act on one named instance without disturbing
+other instances. The bare <code>clear isis adjacency</code> is refused and names the <code>all</code>
+form: a prefix typed by mistake never tears down every adjacency.</p>
 <h3 id="is-is-offline-tools">IS-IS (Offline Tools)</h3>
 <p>IS-IS protocol tools that run without a daemon, mirroring <code>ze bgp decode</code>.</p>
 <table>
@@ -4134,7 +4226,8 @@ never replies therefore makes every round last the whole <code>timeout</code>. T
 streams (<code>ze monitor traceroute</code> and <code>ze cli -c</code>) probe 30 hops by default.</p>
 <p>In <code>| log</code> mode, the hop legend (printed every 25 rounds) is enriched by
 <code>| resolve</code> (adds reverse DNS hostnames) or <code>| origin</code> (adds ASN name
-or AS number from Team Cymru).</p>
+or AS number via the DNS zone configured in <code>system asn-lookup zone</code>; refused
+with <code>fix: set system asn-lookup zone asn.cymru.com</code> when unset).</p>
 <p>Requires CAP_NET_RAW, as <code>show traceroute</code> does.</p>
 <h3 id="monitor-ping">monitor ping</h3>
 <pre><code>monitor ping 8.8.8.8                                # Live ping (alt screen, 1s interval)
@@ -4163,7 +4256,10 @@ ze show capture interface eth0 format text udp port 53 '|' first 5  # DNS traffi
 <code>base64 -d &gt; capture.pcap</code> for Wireshark). <code>format text</code> produces one line per
 packet: <code>TIMESTAMP PROTO SRC:PORT -&gt; DST:PORT FLAGS LEN HEX</code>. Limits: <code>| first</code>
 1-10000 packets (default 100), duration 1s-60s (default 10s), snap-len
-64-65535. One active capture per interface.
+64-65535. One active capture per interface. Capture filters accept IPv4/IPv6
+addresses, CIDR prefixes, port names (such as <code>bgp</code>), and hardware addresses,
+and refuse hostnames before BPF compilation so capture never performs DNS
+lookups.
 Linux only (requires CAP_NET_RAW). Pure Go, no libpcap/cgo dependency.</p>
 <h3 id="show-system-file-descriptors">show system file-descriptors</h3>
 <pre><code>ze show system file-descriptors '|' summary  # Counts by type + limits
@@ -4179,7 +4275,9 @@ ze show dns lookup example.com type AAAA       # AAAA record
 ze show dns lookup example.com type MX         # MX record
 </code></pre>
 <p>Returns structured JSON with name, type, records, count, query-time-ms.
-Supported types: A, AAAA, MX, NS, TXT, CNAME, PTR.</p>
+Supported types: A, AAAA, MX, NS, TXT, CNAME, PTR. Queries route strictly
+through Ze's registered DNS client and refuse when no DNS client or usable
+server is configured (never falling back to Go's resolver or <code>/etc/resolv.conf</code>).</p>
 <h3 id="show-dns-cache-list-record">show dns cache list / record</h3>
 <pre><code>ze cli -c "show dns cache list | statistics"            # Cache hit/miss/eviction counters + hit-rate/miss-rate
 ze show dns cache list                                   # List all non-expired cached entries (sorted by TTL ascending)
@@ -4241,13 +4339,21 @@ ze show resolve rir 15169 '|' json             # The same answer as structured d
 shipped delegation table, or the copy <code>update resolve rir</code> stored when that copy
 is newer, so it answers with no network. An AS number in no delegated range and
 a table that cannot be read are two different answers, and both are errors.</p>
-<h3 id="resolve-irr-expand-resolve-irr-prefix">resolve irr expand / resolve irr prefix</h3>
+<h3 id="resolve-irr-expand-resolve-irr-prefix-resolve-peeringdb-resolve-cymru">resolve irr expand / resolve irr prefix / resolve peeringdb / resolve cymru</h3>
 <pre><code>resolve irr expand AS-EXAMPLE                       # The AS numbers in an AS-SET, nested sets included
 resolve irr prefix AS-EXAMPLE                       # The prefixes those AS numbers registered
 resolve irr prefix as-set AS-EXAMPLE                # The same, with the keyword
+resolve peeringdb max-prefix 13335                  # IPv4/IPv6 prefix limits from PeeringDB
+resolve peeringdb as-set 13335                      # Registered IRR AS-SETs from PeeringDB
+resolve cymru asn-name 13335                        # AS organization name via system asn-lookup zone
 </code></pre>
-<p>The daemon asks its IRR server and answers <code>members</code> or <code>prefixes</code>. The AS-SET
-name is required. The offline tool spells the first one <code>ze resolve irr as-set</code>
+<p>Each daemon resolve command reads the running configuration and refuses with the
+exact <code>set</code> lines (without contacting any server) when its service is not
+configured: <code>system irr server</code> + <code>source-address</code> for <code>resolve irr</code>,
+<code>system peeringdb url</code> + <code>source-address</code> for <code>resolve peeringdb</code>, and
+<code>system asn-lookup zone</code> for <code>resolve cymru</code> (and <code>| origin</code>). Committing those
+lines takes effect immediately with no restart. For <code>resolve irr</code>, the AS-SET
+name is required; the offline tool spells the first one <code>ze resolve irr as-set</code>
 (see <a href="#ze-resolve">ze resolve</a>).</p>
 <h3 id="update-resolve-rir">update resolve rir</h3>
 <pre><code>update resolve rir                             # Refresh the RIR delegation table
@@ -4259,11 +4365,16 @@ the stored table holds) and <code>generated</code> (the date it stored).</p>
 parser refuses, and a run that read no ASN record each store nothing, report
 which one it was, and leave the previous table answering. A run that could not
 store reports an error and never reports success.</p>
-<p>Each file is read from the registry that publishes it, unless <code>system/rir</code> names
-a URL for that registry. A mirror is read over HTTPS, or over plain HTTP when it
-is the host itself. The sources are read when the command runs, so one committed
-after the daemon started needs no restart, and the stored table's <code>Source:</code> lines
-name the URLs that run actually read.</p>
+<p>Ze contacts no registry that the configuration does not name: all five
+registries (<code>ripencc</code>, <code>arin</code>, <code>apnic</code>, <code>afrinic</code>, and <code>lacnic</code>) must be
+configured under <code>system rir delegation-source</code> with both <code>url</code> and
+<code>source-address</code> (<code>&lt;ip&gt;</code> or <code>auto</code>). Missing registries are refused before any
+request is sent, naming only the missing registries and their <code>set</code> lines. A
+registry configured with local <code>file</code> is also refused because <code>update resolve rir</code> downloads over HTTP/HTTPS (naming that registry and its file, without
+printing <code>set ... url</code>, while the stored table stays in use). A mirror is read
+over HTTPS, or over plain HTTP when it is loopback. The sources are read when
+the command runs, so a commit after startup needs no restart, and the stored
+table's <code>Source:</code> lines name the URLs that run actually read.</p>
 <h3 id="show-vpn-ipsec-dataplane">show vpn ipsec dataplane</h3>
 <pre><code>show vpn ipsec dataplane sa                  # The Security Association Database the kernel holds
 show vpn ipsec dataplane sa | limit spi &lt;spi&gt;        # Matching SAs, by SPI (1-4294967295)
@@ -4363,8 +4474,11 @@ ze cli -c "show system reload | history | limit operation &lt;id&gt;"    # Filte
 <p>Returns <code>entries</code> (newest-first, bounded to 32) and <code>count</code>, recording
 <code>generation</code>, <code>operation-id</code>, <code>trigger</code>, <code>outcome</code>, <code>started-at</code>, <code>finished-at</code>,
 <code>duration-ms</code>, <code>changed-roots</code>, <code>tx-state</code> (<code>committed</code>, <code>aborted</code>,
-<code>rolled-back</code>, or <code>no-op</code>), per-plugin <code>plugins</code> steps (<code>verify-ms</code>,
-<code>apply-ms</code>, <code>rollback-ms</code>, <code>status</code>, <code>error</code>), and optional top-level <code>error</code>.
+<code>rolled-back</code>, or <code>no-op</code>), per-plugin <code>plugins</code> steps (<code>plugin</code>,
+<code>network-instance</code>, <code>verify-ms</code>, <code>apply-ms</code>, <code>rollback-ms</code>, <code>status</code>, <code>error</code>),
+and optional top-level <code>error</code>. A step has <code>network-instance</code> only for a copy of
+a plugin that serves a named network instance. Every plugin serves the default
+one today, so you do not see that field yet.
 Accepts the command-owned <code>| limit operation &lt;id&gt;</code> pipe filter (over MCP:
 <code>pipe: [{"name": "limit", "args": ["operation", "&lt;id&gt;"]}]</code>) and never acquires
 <code>Server.txLock</code>.</p>
@@ -4430,7 +4544,10 @@ ze update serve stop                     # Stop the daemon's server; answers onc
 </code></pre>
 <p>Both forms serve <code>GET /version.json</code>, the running binary at <code>GET /&lt;goos&gt;/&lt;goarch&gt;</code>
 and its digest at <code>GET /&lt;goos&gt;/&lt;goarch&gt;/sha256</code>, for build infrastructure rather
-than for a router in production. The <code>start</code>, <code>stop</code> and <code>pause</code> commands act on
+than for a router in production. <code>--listen</code> and <code>update serve start listen</code>
+accept an IP address (<code>192.0.2.1:8080</code>, <code>[2001:db8::1]:8080</code>), an empty host
+(<code>:8080</code>), or <code>localhost:&lt;port&gt;</code>, and refuse any other hostname without DNS
+lookup. The <code>start</code>, <code>stop</code> and <code>pause</code> commands act on
 the daemon's one server and reach it from every surface; a second <code>start</code> is
 refused until <code>stop</code>. A signal sent to the daemon reaches the daemon, so <code>pause</code>
 replaces <code>SIGUSR1</code> there. The <code>update-paused</code> file beside the binary pauses
@@ -4484,7 +4601,11 @@ the state fields, <code>administrative-down</code>, <code>last-error</code> wher
 <p><code>show bgp</code> takes no peer word. A word typed after it names one of its subjects
 (<code>peer</code>, <code>rib</code>, <code>rpki</code>, <code>irr</code>, <code>rs</code> and the others) or one of its two views:
 <code>show bgp summary</code> runs as <code>show bgp | summary</code>, and <code>show bgp edge1</code> is refused
-as unknown. It takes no <code>| limit</code> key: narrow the peers with <code>show bgp peer</code>.</p>
+as unknown. It takes no <code>| limit</code> key: narrow the peers with <code>show bgp peer</code>.
+Put <code>network instance &lt;name&gt;</code> directly after <code>show</code> to inspect BGP in one named
+<a href="../network-instances/#bgp-in-a-network-instance">network instance</a>
+(<code>show network instance red bgp</code>, <code>show network instance red bgp peer</code>,
+<code>show network instance red rib bgp</code>).</p>
 <h3 id="show-bgp-peer">show bgp peer</h3>
 <p><code>name</code> matches the configured peer name exactly, including case.
 These two commands select the same peer in the homepage lab.</p>
@@ -4623,6 +4744,10 @@ the daemon running (registered as local handlers). <code>monitor ping</code> and
 daemon, <code>ze cli -c</code> and SSH stream them the same way from the router, and MCP,
 REST, gRPC and the web admin console get one sample: the rows of a bounded ping
 run, or one traceroute probe round.</p>
+<p>All four commands send from the default <a href="../network-instances/">network instance</a> and
+have no setting to choose another. For the instance <code>red</code>, use
+<code>show network instance red route lookup &lt;ip&gt;</code> to see the route, and test from a host on
+its network.</p>
 <pre><code>ze show ping 8.8.8.8                          # 5 probes, 5s timeout
 ze show ping 8.8.8.8 count 10 timeout 3s      # count 1-100, timeout 1s-30s
 ze show ping 8.8.8.8 size 1400                # ICMP payload bytes (1-65507)
@@ -5103,6 +5228,7 @@ ze init --automatic              # Noninteractive package bootstrap (loopback-on
 ze init --confirm                # Ask before writing each discovered interface
 ze init --managed                # Fleet mode
 ze init --managed --hub-ca hub-root.pem   # Fleet mode, with the hub's root
+ze init --managed --system-name-server "192.0.2.53 source-address auto"  # Fleet mode when hub is a hostname
 ze init --force --yes             # Replace an unowned store with a backup
 ze init --from database.zefs      # Import a local blob into the live store
 ze init --from https://provision.example.net/install/database.zefs --sha256 &lt;hex&gt;
@@ -5142,6 +5268,10 @@ is written.</p>
 <tr>
 <td><code>--hub-trust-first-use</code></td>
 <td>With <code>--managed</code>: keep the certificate authority the hub presents on the first connection. Cannot be given with <code>--hub-ca</code></td>
+</tr>
+<tr>
+<td><code>--system-name-server &lt;servers&gt;</code></td>
+<td>With <code>--managed</code>: DNS server(s) stored beside the hub address (<code>meta/managed/hub/dns-server</code>) for the first start only when the hub is written as a hostname (for example <code>"192.0.2.53 source-address auto"</code>). Required when the hub is a hostname and <code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code> is not set; refused if a server is given as a hostname</td>
 </tr>
 <tr>
 <td><code>--force</code></td>
@@ -5428,10 +5558,10 @@ owner-only (<code>0600</code>) permission checks, and the default-on <code>ze_ai
 <h3 id="ze-start-web">ze start --web</h3>
 <p>Add the HTTPS web interface alongside the BGP daemon. The web server runs on a
 separate port and provides configuration viewing, editing, and admin commands.</p>
-<pre><code>ze start --web 8443                              # Start daemon + web on port 8443
-ze start --web 8443 --insecure-web               # No authentication (forces 127.0.0.1)
-ze start --mcp 9718 --mcp-token mcp-secret-token # Start daemon + MCP server
-ze start --web 8443 --mcp 9718 --mcp-token mcp-secret-token # Both web and MCP
+<pre><code>ze start --web 8443                               # Start daemon + web on port 8443
+ze start --web 8443 --insecure-web                # No authentication (forces 127.0.0.1)
+ze start --mcp 9718 --mcp-secret mcp-secret-value # Start daemon + MCP server
+ze start --web 8443 --mcp 9718 --mcp-secret mcp-secret-value # Both web and MCP
 </code></pre>
 <table>
 <thead>
@@ -5458,8 +5588,8 @@ ze start --web 8443 --mcp 9718 --mcp-token mcp-secret-token # Both web and MCP
 <td>Start MCP server on <code>127.0.0.1:&lt;port&gt;</code> (AI control interface). It needs a credential, or Ze does not open it</td>
 </tr>
 <tr>
-<td><code>--mcp-token &lt;token&gt;</code></td>
-<td>Shared secret MCP clients send as <code>Authorization: Bearer &lt;token&gt;</code>. It is visible in the process arguments; <code>ZE_MCP_SECRET</code> or the config keeps it out of them</td>
+<td><code>--mcp-secret &lt;secret&gt;</code></td>
+<td>Shared secret MCP clients send as <code>Authorization: Bearer &lt;secret&gt;</code> (auto-derived from <code>ze.mcp.secret</code>). It is visible in the process arguments; <code>ZE_MCP_SECRET</code> or the config keeps it out of them</td>
 </tr>
 </tbody>
 </table>
@@ -5993,7 +6123,7 @@ ze completion nushell
 ze env registered &lt;key&gt;          # Show details for a specific env var
 ze env list -v                   # List with current effective values
 ze env get &lt;key&gt;                 # Show single env var details
-ze env get ze.log.bgp.reactor    # Inspect a concrete log-subsystem key
+ze env get ze.log.bgp            # Inspect a concrete log-subsystem key
 </code></pre>
 <table>
 <thead>
@@ -6011,17 +6141,17 @@ ze env get ze.log.bgp.reactor    # Inspect a concrete log-subsystem key
 </table>
 <p>Shell completion offers env keys after <code>ze env get</code> and <code>ze env registered</code> via <code>ze completion words env</code>. Concrete <code>ze.log.&lt;subsystem&gt;</code> keys that appear in <code>ze env list</code> are completable and inspectable.</p>
 <h3 id="ze-resolve">ze resolve</h3>
-<p>Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required.</p>
-<pre><code>ze resolve dns --server 9.9.9.9 a example.com          # IPv4 address records
-ze resolve dns --server 9.9.9.9 aaaa example.com       # IPv6 address records
-ze resolve dns --server 9.9.9.9 txt example.com        # TXT records
-ze resolve dns --server 9.9.9.9 ptr 8.8.8.8            # Reverse DNS
-ze resolve cymru --dns-server 9.9.9.9 asn-name 13335   # ASN to org name
-ze resolve peeringdb max-prefix 13335                  # IPv4/IPv6 prefix counts
-ze resolve peeringdb as-set 13335                      # Registered IRR AS-SETs
-ze resolve irr as-set AS-CLOUDFLARE                    # Expand AS-SET to member ASNs
-ze resolve irr prefix AS-CLOUDFLARE                    # Lookup announced prefixes
-ze resolve rir 15169                                   # Which registry holds an AS number
+<p>Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required. Ze never reads <code>/etc/resolv.conf</code> at runtime: offline commands load <code>system name-server</code> from standard local <code>ze.conf</code> under <code>--system-name-server</code> &gt; <code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code> &gt; <code>ze.conf</code> (or populate local <code>ze.conf</code> once with <code>ze config import-host-dns</code>). No external server, URL, or DNS zone is built in: pass <code>--server</code>, <code>--url</code>, or <code>--zone</code> explicitly (omitting a required flag prints a refusal with the runnable command, including <code>--system-name-server</code> when no offline DNS server is configured).</p>
+<pre><code>ze resolve dns --server 9.9.9.9 a example.com                                     # IPv4 address records
+ze resolve dns --server 9.9.9.9 aaaa example.com                                  # IPv6 address records
+ze resolve dns --server 9.9.9.9 txt example.com                                   # TXT records
+ze resolve dns --server 9.9.9.9 ptr 8.8.8.8                                       # Reverse DNS
+ze resolve cymru --zone asn.cymru.com --dns-server 9.9.9.9 asn-name 13335         # ASN to org name
+ze resolve peeringdb --url https://www.peeringdb.com max-prefix 13335             # IPv4/IPv6 prefix counts
+ze resolve peeringdb --url https://www.peeringdb.com as-set 13335                 # Registered IRR AS-SETs
+ze resolve irr --server whois.radb.net as-set AS-CLOUDFLARE                       # Expand AS-SET to member ASNs
+ze resolve irr --server whois.radb.net prefix AS-CLOUDFLARE                       # Lookup announced prefixes
+ze resolve rir 15169                                                              # Which registry holds an AS number (offline table)
 </code></pre>
 <table>
 <thead>
@@ -6033,24 +6163,29 @@ ze resolve rir 15169                                   # Which registry holds an
 </thead>
 <tbody>
 <tr>
-<td><code>--server &lt;host&gt;</code></td>
+<td><code>--server &lt;ip[:port]&gt;</code></td>
 <td>dns</td>
-<td>DNS server to ask. Required</td>
+<td>DNS server IP address to ask (hostnames are refused). Falls back to <code>--system-name-server</code> &gt; <code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code> &gt; local <code>ze.conf</code> when omitted</td>
 </tr>
 <tr>
 <td><code>--server &lt;host&gt;</code></td>
 <td>irr</td>
-<td>Override the whois server</td>
+<td>Whois server to query (for example <code>whois.radb.net</code>). Required; hostnames resolve through Ze's offline DNS server</td>
 </tr>
 <tr>
-<td><code>--dns-server &lt;host&gt;</code></td>
+<td><code>--zone &lt;domain&gt;</code></td>
 <td>cymru</td>
-<td>DNS server for TXT queries. Required</td>
+<td>DNS zone for ASN/origin TXT queries (for example <code>asn.cymru.com</code>). Required</td>
+</tr>
+<tr>
+<td><code>--dns-server &lt;ip[:port]&gt;</code></td>
+<td>cymru</td>
+<td>DNS server IP address for TXT queries (hostnames are refused). Falls back to <code>--system-name-server</code> &gt; <code>ze.system.name-server</code> / <code>ZE_SYSTEM_NAME_SERVER</code> &gt; local <code>ze.conf</code> when omitted</td>
 </tr>
 <tr>
 <td><code>--url &lt;url&gt;</code></td>
 <td>peeringdb</td>
-<td>Override PeeringDB API base URL</td>
+<td>PeeringDB API base URL (for example <code>https://www.peeringdb.com</code>). Required; hostnames resolve through Ze's offline DNS server</td>
 </tr>
 </tbody>
 </table>
@@ -6662,6 +6797,15 @@ the list.</p>
 command that reads the reactor's peer table, <code>show bgp</code>, <code>show bgp peer</code>,
 <code>show bgp | status</code> and these two included. The order was the Go map order until 2026-08, so <code>| first 1</code>
 answered a different peer on each call.</p>
+<p>Every BGP verb in this section supports a named
+<a href="../network-instances/#bgp-in-a-network-instance">network instance</a> by placing
+<code>network instance &lt;name&gt;</code> immediately after the verb: <code>show network instance red bgp ...</code>,
+<code>request network instance red peer 192.0.2.2 teardown 4</code>,
+<code>clear network instance red bgp rib out 192.0.2.2</code>,
+<code>monitor network instance red bgp</code>,
+<code>update network instance red bgp peer 192.0.2.2 prefix</code>,
+<code>create network instance red bgp peer ...</code>, and
+<code>delete network instance red bgp peer ...</code>. Bare commands act on the default instance.</p>
 <h3 id="policy-inspection-and-test-dry-run">Policy Inspection and Test (Dry-Run)</h3>
 <table>
 <thead>
@@ -7676,7 +7820,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 <tr>
 <td><code>&lt;verb&gt; network instance &lt;name&gt; &lt;command&gt;</code></td>
 <td>that of the command</td>
-<td>Run a command in one instance: <code>show network instance red rib</code> is <code>show rib</code> for <code>red</code>. Today <code>show rib</code>, <code>show rib connected</code>, <code>show rib static</code>, <code>show rib rpf</code>, <code>show route</code>, <code>show route lookup &lt;ip&gt;</code> and <code>show mtu host &lt;address&gt;</code> answer in an instance, and any other command is refused with the line to use in place</td>
+<td>Run a command in one instance: <code>show network instance red rib</code> is <code>show rib</code> for <code>red</code>. Today <code>show rib</code> (including <code>connected</code>, <code>static</code>, <code>isis</code>, <code>ospf</code>, <code>bgp</code>, and <code>rpf</code>), <code>show</code>/<code>clear isis ...</code>, <code>show</code>/<code>clear</code>/<code>request ospf ...</code>, every BGP verb (<code>show</code>/<code>clear</code>/<code>request</code>/<code>monitor</code>/<code>update</code>/<code>create</code>/<code>delete</code>/<code>send</code> for BGP, peer, RIB, RPKI, IRR, route-server, and route-reflector commands), <code>show route</code>, <code>show route lookup &lt;ip&gt;</code>, and <code>show mtu host &lt;address&gt;</code> answer in an instance, and any other command is refused with the line to use in place</td>
 </tr>
 </tbody>
 </table>
@@ -8057,7 +8201,7 @@ monitor event &lt;types&gt;
 </tbody>
 </table>
 <p>Each key is given at most once. One word after the command is the <code>event</code> selection (<code>monitor event update</code> streams as <code>monitor event | limit event update</code>). The old <code>include</code>, <code>exclude</code>, <code>peer</code> and <code>direction</code> words are refused, and the refusal names the pipe form.</p>
-<p><code>monitor bgp</code> takes the same keys, its <code>event</code> key holding BGP event types only, and one word after it is the peer (<code>monitor bgp 192.0.2.1</code> streams as <code>monitor bgp | limit peer 192.0.2.1</code>).</p>
+<p><code>monitor bgp</code> takes the same keys, its <code>event</code> key holding BGP event types only, and one word after it is the peer (<code>monitor bgp 192.0.2.1</code> streams as <code>monitor bgp | limit peer 192.0.2.1</code>). Place <code>network instance &lt;name&gt;</code> directly after <code>monitor</code> (<code>monitor network instance red bgp</code>, <code>monitor network instance red event</code>) to stream events from one named <a href="../network-instances/#bgp-in-a-network-instance">network instance</a> alone.</p>
 <p>Streaming command: use in interactive <code>ze cli</code> or via SSH. In the interactive CLI, <code>monitor bgp</code> opens the live peer dashboard, documented in the <a href="../monitoring/">Monitoring guide</a>.</p>
 <h3 id="netlink-monitoring">Netlink Monitoring</h3>
 <pre><code>monitor system netlink [route|link|address|all]
@@ -8136,7 +8280,7 @@ monitor event &lt;types&gt;
 <tr>
 <td><code>show gnmi</code></td>
 <td>read-only</td>
-<td>Show live gNMI server status when <code>ze_gnmi</code> is compiled in: <code>enabled</code>, <code>listen-address</code>, <code>auth-mode</code> (<code>user</code> or <code>secret</code>), <code>secret-set</code> (replaces <code>token-set</code>), <code>tls-configured</code>, and <code>subscribers</code></td>
+<td>Show live gNMI server status when <code>ze_gnmi</code> is compiled in: <code>enabled</code>, <code>listeners</code> (list of rows with <code>name</code>, <code>address</code>, <code>network-instance</code>, and <code>state</code>), <code>auth-mode</code> (<code>user</code> or <code>secret</code>), <code>secret-set</code> (replaces <code>token-set</code>), <code>tls-configured</code>, and <code>subscribers</code></td>
 </tr>
 </tbody>
 </table>
@@ -8524,7 +8668,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -13,7 +13,7 @@ BGP routing daemon
 
 ## Configuration
 
-`bgp`
+`bgp`, `network/instance/*/bgp`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ BGP routing daemon
 ## Used by
 
 - Required dependency for: [`bgp-filter-community`](../bgp-filter-community/index.md), [`bgp-filter-irr`](../bgp-filter-irr/index.md), [`bgp-gr`](../bgp-gr/index.md), [`bgp-healthcheck`](../bgp-healthcheck/index.md), [`bgp-hostname`](../bgp-hostname/index.md), [`bgp-llnh`](../bgp-llnh/index.md), [`bgp-role`](../bgp-role/index.md), [`bgp-route-refresh`](../bgp-route-refresh/index.md), [`bgp-rpki`](../bgp-rpki/index.md), [`bgp-rpki-decorator`](../bgp-rpki-decorator/index.md), [`bgp-softver`](../bgp-softver/index.md), [`bgp-watchdog`](../bgp-watchdog/index.md)
-- Optional dependency for: [`ddos-flowspec`](../ddos-flowspec/index.md)
+- Optional dependency for: [`ddos-flowspec`](../ddos-flowspec/index.md), [`network-instance`](../network-instance/index.md)
 
 ## Startup ordering
 

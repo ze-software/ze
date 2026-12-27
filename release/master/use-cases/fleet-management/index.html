@@ -116,7 +116,7 @@
 ze data import client-edge-01.conf
 </code></pre>
 <ol start="2">
-<li>Provision and start the managed device (or pass <code>--hub-trust-first-use</code> for initial lab setup):</li>
+<li>Provision and start the managed device (pass <code>--hub-trust-first-use</code> for initial lab setup, and add <code>--system-name-server "192.0.2.53 source-address auto"</code> when the hub is written as a hostname because Ze never reads <code>/etc/resolv.conf</code>):</li>
 </ol>
 <pre><code class="language-bash">ze init --managed --hub-ca hub-root.pem
 ze start
@@ -210,7 +210,7 @@ ze doctor
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

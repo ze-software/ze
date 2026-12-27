@@ -609,7 +609,7 @@ TLS and stays on loopback. The guard runs before any covered listener binds:</p>
 </tr>
 <tr>
 <td>MCP</td>
-<td>Configure <code>auth-mode</code> (<code>secret</code> with <code>secret</code>, <code>secret-list</code> with <code>identity</code>, or <code>oauth</code>) and TLS (<code>environment mcp tls cert</code> and <code>key</code>). A secret alone permits a loopback listener only, whether it comes from the config, <code>--mcp-token</code>, or <code>ze.mcp.secret</code></td>
+<td>Configure <code>auth-mode</code> (<code>secret</code> with <code>secret</code>, <code>secret-list</code> with <code>identity</code>, or <code>oauth</code>) and TLS (<code>environment mcp tls cert</code> and <code>key</code>). A secret alone permits a loopback listener only, whether it comes from the config, <code>--mcp-secret</code>, or <code>ze.mcp.secret</code></td>
 </tr>
 <tr>
 <td>gNMI</td>
@@ -658,11 +658,11 @@ resolves it, environment variables included, and reports an exposure that only
 the environment creates under <code>doctor-gnmi-tls-material</code>.</p>
 <p>A check that runs outside the daemon reads its own environment, not the
 daemon's, so a listener published only in the daemon's environment is caught at
-startup. It also cannot see <code>--mcp-token</code>. For an MCP block with no credential
+startup. It also cannot see <code>--mcp-secret</code>. For an MCP block with no credential
 it prints this reason:</p>
-<pre><code>this check cannot see --mcp-token, so the secret has to be in the configuration or in ZE_MCP_SECRET
+<pre><code>this check cannot see --mcp-secret, so the secret has to be in the configuration or in ZE_MCP_SECRET
 </code></pre>
-<p>A running daemon counts its own <code>--mcp-token</code>. <code>ze doctor</code> asks the daemon first
+<p>A running daemon counts its own <code>--mcp-secret</code>. <code>ze doctor</code> asks the daemon first
 and checks by itself only when no daemon answers. <code>ze config validate</code> asks the
 daemon only about a config that declares an external plugin.</p>
 <p>A configuration that enables REST or gRPC with no token and no user is reported
@@ -704,7 +704,7 @@ reason, and the fix. Other listeners and services keep running. For example,
 <code>ze start --mcp 9718</code> with no MCP credential prints:</p>
 <pre><code>refusing to start MCP on listener "127.0.0.1:9718" without authentication
 a management listener serves nobody who did not log in, on 127.0.0.1 and ::1 too, and this one has no credential to check
-fix: set environment mcp auth-mode secret and set environment mcp secret &lt;secret&gt;, or start ze with --mcp-token &lt;secret&gt; or ZE_MCP_SECRET=&lt;secret&gt;, then restart ze: no single command restarts an unsupervised ze: run ze signal stop, then start ze again the way it was started (ze start, or ze start &lt;config-file&gt;)
+fix: set environment mcp auth-mode secret and set environment mcp secret &lt;secret&gt;, or start ze with --mcp-secret &lt;secret&gt; or ZE_MCP_SECRET=&lt;secret&gt;, then restart ze: no single command restarts an unsupervised ze: run ze signal stop, then start ze again the way it was started (ze start, or ze start &lt;config-file&gt;)
 </code></pre>
 <p>When systemd runs Ze, the fix ends with <code>then restart ze: sudo systemctl restart ze</code> instead.</p>
 <p>Apply the fix, then give the credential to each client. For REST and gRPC, set
@@ -765,13 +765,16 @@ credential MCP checks now. For a shared secret it is:</p>
 <pre><code>fix: keep the secret MCP checks now: set environment mcp auth-mode secret and set environment mcp secret &lt;secret&gt;
 </code></pre>
 <p>For <code>secret-list</code> the fix names an identity, and for <code>oauth</code> the authorization
-server. When MCP uses a shared secret from <code>--mcp-token</code> or <code>ZE_MCP_SECRET</code>,
+server. When MCP uses a shared secret from <code>--mcp-secret</code> or <code>ZE_MCP_SECRET</code>,
 removing the configured secret changes nothing, and the reload is accepted.</p>
-<p>The MCP <code>enabled</code> leaf is fixed in the same way when the config block started
-MCP: a reload that flips it fails with <code>mcp enabled cannot change while running</code>.
-When <code>--mcp</code>, <code>ze.mcp.listen</code>, or <code>ze.mcp.enabled</code> started MCP, the leaf did not
-decide whether MCP runs, and a reload does not compare it. A reload that then
-adds a block with a non-loopback address is judged by the listener guard below.</p>
+<p>The MCP <code>enabled</code> leaf applies live on commit: setting <code>enabled false</code> or
+removing the <code>environment mcp</code> block closes the running MCP listeners while
+retaining the fixed boot credentials for a later re-enable. When <code>--mcp</code>,
+<code>ze.mcp.listen</code>, or <code>ze.mcp.enabled</code> started MCP, that flag or environment
+variable keeps MCP active even when the config block omits <code>enabled true</code>. A
+reload that opens a listener without authentication or on a non-loopback address
+without TLS is still judged by the listener guard below, while a service closing
+all of its listeners (zero listeners) is never refused for missing login.</p>
 <p>A transport the config does not enable is never built, and a server that does
 not run cannot refuse a reload. An <code>api-server</code> block that enables REST alone
 reloads on the REST server, and says nothing about gRPC.</p>
@@ -1088,7 +1091,7 @@ and continues.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

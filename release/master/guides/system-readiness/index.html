@@ -103,7 +103,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 <p>Use <code>ze show diagnostic &lt;code&gt;</code> for remediation guidance. Packages register their own diagnostic codes at initialization. If <code>ze show diagnostic</code> reports an unknown code, that code can belong to an optional feature not compiled into this binary.</p>
 <h3 id="daemon-route-and-plugin-concurrency">Daemon Route and Plugin Concurrency</h3>
 <p>Inside the daemon, <code>show doctor</code> runs plugin checks concurrently across plugins. Each plugin runs its own checks serially in declared order. Each individual check has a 5-second timeout (<code>perCheckTimeout</code>). Each live plugin generation has a doctor worker with a queue depth of 16 requests and a 5-second queue-wait limit (<code>doctorQueueWait</code>). Findings from all plugins are sorted deterministically by check order, plugin name, and check name. A failed, timed-out, or queue-expired plugin check emits <code>doctor-plugin-unreachable</code>.</p>
-<p>Local <code>ze doctor</code> queries the running daemon over SSH first under a 22-second cap (<code>daemonDoctorTimeout</code>). When no daemon answers within that cap, <code>ze doctor</code> runs local checks in-process and adds <code>doctor-runtime-not-checked</code>.</p>
+<p>Local <code>ze doctor</code> queries the running daemon over SSH first under a 22-second cap (<code>daemonDoctorTimeout</code>). When no daemon answers within that cap, <code>ze doctor</code> runs local checks in-process and adds <code>doctor-runtime-not-checked</code>. Offline <code>ze doctor</code> sees only the configured <code>system name-server</code> entries (plus <code>--system-name-server</code> / <code>ze.system.name-server</code> overrides) and cannot see dynamically learned DHCP/PPPoE/RA servers; when no usable DNS server is configured, reachability probes whose targets are hostnames report <code>"not checked, no DNS server in the configuration"</code> (or <code>"not checked, system name-server &lt;ip&gt; states no source-address"</code>) instead of reporting the target unreachable.</p>
 <h3 id="checks">Checks</h3>
 <table>
 <thead>
@@ -164,6 +164,10 @@ the message (JSON carries it under <code>fix</code>):</p>
 <tr>
 <td><code>doctor-bgp-listener-down</code></td>
 <td>Inside the daemon only: BGP does not accept connections on the named local address and port. The message gives the cause and the check to run on the host. When it says that BGP waits, the address is configured and not usable yet, because VPP is still starting or IPv6 duplicate address detection still runs. The listener then opens by itself and the finding clears. If it stays, look at the interface with <code>ze show interface</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peer-awaits-address</code></td>
+<td>Inside the daemon only: a BGP peer has waited for more than one minute because no interface has its <code>connection local ip</code>. The message names the peer, the address and the time when the wait started. The peer starts by itself when the address is there. See <a href="../bgp-peering/#a-peer-whose-local-address-is-absent">A peer whose local address is absent</a></td>
 </tr>
 <tr>
 <td><code>doctor-bgp-neighbor-table</code></td>
@@ -355,11 +359,11 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-monitor-session-failed</code></td>
-<td>Inside the daemon only: a monitor started from an interactive SSH or <code>ze cli</code> session failed after its operator could no longer see it (its <code>| save</code> files not written once the monitor was stopped, its error arriving after the stop, or its <code>.ze-save-</code> temporary files not removed). An error event, at most one per minute, fixed by reading <code>ze show log recent | limit level warn | limit component hub.ssh</code></td>
+<td>Inside the daemon only: a monitor started from an interactive SSH or <code>ze cli</code> session failed after its operator could no longer see it (its <code>| save</code> files not written once the monitor was stopped, its error arriving after the stop, or its <code>.ze-save-</code> temporary files not removed). An error event, at most one per minute, fixed by reading <code>ze show log recent | limit level warn | limit component ssh</code></td>
 </tr>
 <tr>
 <td><code>doctor-listen-unavailable</code></td>
-<td>Port binding</td>
+<td>A configured address and port that Ze cannot open. A listener in a <a href="../network-instances/">network instance</a> is tried in that instance, and the message names the instance</td>
 </tr>
 <tr>
 <td><code>doctor-listener-set-unknown</code></td>
@@ -367,7 +371,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-service-not-started</code></td>
-<td>Inside the daemon only: a service or a named definition ze left out at start, with why and the fix. A log line carries the same code when an incomplete ze build declares no default for the <code>ip</code> or <code>port</code> a listener omits; write both on the entry, or install a complete ze build</td>
+<td>Inside the daemon only: a service, one listener entry of a service, or a named definition ze left out at start, with why and the fix. A log line carries the same code when an incomplete ze build declares no default for the <code>ip</code> or <code>port</code> a listener omits; write both on the entry, or install a complete ze build</td>
 </tr>
 <tr>
 <td><code>doctor-iface-missing</code> / <code>doctor-iface-down</code></td>
@@ -391,7 +395,23 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-dns-resolver</code></td>
-<td>Name server reachability</td>
+<td>Name server reachability (queries each server directly through Ze's DNS client, never <code>/etc/resolv.conf</code>)</td>
+</tr>
+<tr>
+<td><code>doctor-dns-no-server</code></td>
+<td>Inside the daemon (<code>show doctor</code>): one or more features need DNS resolution, but no usable DNS server is configured or learned (lists up to 16 waiting names and counts the rest). Gives the exact <code>system name-server</code> / <code>system dns-source</code> fix, or the 5-line fleet-frozen fix on a managed client, and clears once a usable server is selected</td>
+</tr>
+<tr>
+<td><code>doctor-log-syslog-pending</code></td>
+<td>Inside the daemon (<code>show doctor</code>): a configured remote <code>system log syslog host</code> awaits DNS resolution or connection; entries wait in the bounded <code>system log buffer</code> (<code>show log recent | limit state pending</code>) and flush per host once online. Clears once connected and flushed</td>
+</tr>
+<tr>
+<td><code>doctor-log-syslog-restart</code></td>
+<td>Inside the daemon (<code>show doctor</code>, log warning, and SSH/web commit answers): <code>system log syslog</code> changed while Ze runs, so active loggers and forked plugins still send to the boot-time targets until restart (<code>run request restart</code>). Clears after restart or reverting the config change</td>
+</tr>
+<tr>
+<td><code>doctor-container-resolver-empty</code></td>
+<td>Inside the daemon (<code>show doctor</code>): a container started without <code>container instance NAME name-server</code> and with no usable non-loopback router DNS server, so its <code>/etc/resolv.conf</code> holds no <code>nameserver</code> line</td>
 </tr>
 <tr>
 <td><code>doctor-*-unreachable</code></td>
@@ -419,7 +439,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-clock-skew</code></td>
-<td>System clock vs <code>pool.ntp.org</code> (&gt;5 min). No answer, or an answer the NTP client would refuse, gives no finding</td>
+<td>System clock vs configured <code>environment ntp</code> servers (&gt;5 min), queried in order whether or not the NTP client is enabled, skipping servers without a usable <code>source-address</code>. With no server configured, asks nobody and emits no finding; no answer, or an answer the NTP client would refuse, also gives no finding</td>
 </tr>
 <tr>
 <td><code>doctor-gtsm-kernel-state</code></td>
@@ -856,6 +876,12 @@ show warnings | limit source bgp
 <td>The state store refused to save the TX sequence number of a BFD session using meticulous keyed authentication, raised once per run of refused writes and again when the session's authentication closes with its last write refused. After a restart the session starts from an older number and the peer drops its packets until it passes the one it last accepted; the subject names the peer, VRF and hop mode, and the fix is <code>ze doctor</code>, which reports why the store cannot be written</td>
 </tr>
 <tr>
+<td><code>doctor-static-bfd-untracked</code></td>
+<td>static</td>
+<td>warning</td>
+<td>BFD refused to open a session for a static route next hop when the route applied (for example, an IPv6 next hop while <code>bfd { bind-v6 false }</code> is set). The next hop stays active without BFD monitoring; the subject identifies <code>(table, prefix, next-hop)</code> and the message names the network instance, route prefix, next hop, reason, and fix command. Cleared when the route is removed, replaced, or a subsequent BFD session request succeeds</td>
+</tr>
+<tr>
 <td><code>doctor-sysctl-write-failed</code></td>
 <td>sysctl</td>
 <td>error</td>
@@ -1147,7 +1173,7 @@ is present and emits the registered code.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

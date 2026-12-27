@@ -1104,7 +1104,7 @@ Each of the three services must name the interfaces it listens on when it is
 enabled. Name one interface, or repeat `listen-interface` for each network. This
 image server serves two install networks:
 
-```
+```ze
 service {
     image-server {
         enabled true
@@ -1121,10 +1121,11 @@ replace `listen-interface`.
 
 If an enabled image server names no interface, `ze config validate`, a commit
 and a reload refuse the configuration. `ze start` still starts Ze, but leaves
-the image server stopped. The log and `ze doctor` then give the command to run:
+the image server stopped. The log and `ze doctor` then give the command to run,
+with the name of the interface to serve:
 
-```
-set service image-server listen-interface <interface>
+```ze
+set service image-server listen-interface eth1
 ```
 
 `ze doctor` also warns, under `doctor-image-listen`, about a named interface

@@ -290,16 +290,16 @@ ze.log.bgp.config=debug ze.log.bgp.routes=debug ze bgp server config.conf
 <td>Static route handling, UPDATE sending</td>
 </tr>
 <tr>
-<td><code>ze.log.bgp.reactor.session</code></td>
+<td><code>ze.log.bgp.session</code></td>
 <td>BGP session handling</td>
 </tr>
 <tr>
-<td><code>ze.log.bgp.reactor.peer</code></td>
+<td><code>ze.log.bgp.peer</code></td>
 <td>Peer FSM transitions, session events</td>
 </tr>
 <tr>
-<td><code>ze.log.bgp.reactor</code></td>
-<td>Reactor operations (reload, etc.)</td>
+<td><code>ze.log.bgp</code></td>
+<td>BGP engine operations (reload, etc.)</td>
 </tr>
 <tr>
 <td><code>ze.log.plugin.server</code></td>
@@ -316,15 +316,14 @@ ze.log.bgp.config=debug ze.log.bgp.routes=debug ze bgp server config.conf
 <pre><code>time=2024-01-15T13:53:41.182Z level=DEBUG msg="config parsed" subsystem=bgp.config warnings=0
 time=2024-01-15T13:53:41.183Z level=DEBUG msg="config loaded" subsystem=bgp.config peers=1
 time=2024-01-15T13:53:41.183Z level=DEBUG msg="peer routes configured" subsystem=bgp.config peer=127.0.0.1 routes=2
-time=2024-01-15T13:53:41.184Z level=DEBUG msg="FSM transition" subsystem=bgp.reactor.peer peer=127.0.0.1 from=OPENSENT to=OPENCONFIRM
-time=2024-01-15T13:53:41.184Z level=INFO msg="session established" subsystem=bgp.reactor.peer peer=127.0.0.1 localAS=1 peerAS=1
+time=2024-01-15T13:53:41.184Z level=DEBUG msg="FSM transition" subsystem=bgp.peer peer=127.0.0.1 from=OPENSENT to=OPENCONFIRM
+time=2024-01-15T13:53:41.184Z level=INFO msg="session established" subsystem=bgp.peer peer=127.0.0.1 localAS=1 peerAS=1
 time=2024-01-15T13:53:41.184Z level=DEBUG msg="route sent" subsystem=bgp.routes peer=127.0.0.1 prefix=193.0.2.1/32 nextHop=10.0.0.1
 </code></pre>
 <h3 id="hierarchical-priority">Hierarchical Priority</h3>
 <p>Most specific wins:</p>
 <ol>
-<li><code>ze.log.bgp.reactor.peer=warn</code> - Peer logging at WARN</li>
-<li><code>ze.log.bgp.reactor=debug</code> - All reactor.* at DEBUG</li>
+<li><code>ze.log.bgp.peer=warn</code> - Peer logging at WARN</li>
 <li><code>ze.log.bgp=info</code> - All bgp.* at INFO</li>
 <li><code>ze.log=debug</code> - All subsystems at DEBUG</li>
 </ol>
@@ -401,14 +400,14 @@ ze.log.bgp.routes=debug ze.log.bgp.config=debug ze bgp server config.conf
 </code></pre>
 <h3 id="3-session-issues">3. Session Issues</h3>
 <pre><code class="language-bash"># Step 1: Enable session + peer logging
-ze.log.bgp.reactor.peer=debug ze.log.bgp.reactor.session=debug ze bgp server config.conf
+ze.log.bgp.peer=debug ze.log.bgp.session=debug ze bgp server config.conf
 
 # Look for FSM transitions and session establishment
 </code></pre>
 <h4 id="a-session-closed-because-the-peer-stopped-reading">A session closed because the peer stopped reading</h4>
 <p>Ze logs this line at WARN, with no debug logging needed, when it closes a
 session whose peer accepted no data:</p>
-<pre><code>level=WARN msg="BGP session closed: the peer accepted no data for the write budget; ze connects to it again by itself" subsystem=bgp.reactor.session peer=192.0.2.1 budget=30s fix="..." code=doctor-bgp-peer-not-reading
+<pre><code>level=WARN msg="BGP session closed: the peer accepted no data for the write budget; ze connects to it again by itself" subsystem=bgp.session peer=192.0.2.1 budget=30s fix="..." code=doctor-bgp-peer-not-reading
 </code></pre>
 <p>What it means: ze had data to send, and for the whole write budget the peer
 took none of it while it kept the TCP connection open. Its BGP process is not
@@ -418,7 +417,7 @@ when the session is Established.</p>
 <p>A hold timer, a send hold timer or an operator can end the session before the
 write budget passes. The blocked route write then still holds the session, and
 ze logs this line at ERROR instead, with the code <code>doctor-bgp-write-path-held</code>:</p>
-<pre><code>level=ERROR msg="no NOTIFICATION was sent to the peer: another writer held the session's write path, so the connection is closed without one" subsystem=bgp.reactor.session peer=192.0.2.1 fix="..." code=doctor-bgp-write-path-held
+<pre><code>level=ERROR msg="no NOTIFICATION was sent to the peer: another writer held the session's write path, so the connection is closed without one" subsystem=bgp.session peer=192.0.2.1 fix="..." code=doctor-bgp-write-path-held
 </code></pre>
 <p>Ze did not wait for the blocked write: it failed that write, closed the
 connection and connects again by itself. The cause and the fix are the same as
@@ -490,7 +489,7 @@ myLogger.Debug("operation completed", "peer", addr, "count", n)
 myLogger.Info("session established", "peer", addr, "localAS", localAS)
 myLogger.Warn("unexpected state", "state", state, "expected", expected)
 </code></pre>
-<p>Subsystem naming convention: <code>ze.log.</code> + simplified package path (e.g., <code>bgp.reactor.peer</code>).</p>
+<p>Subsystem naming convention: <code>ze.log.</code> + dot-separated operator subsystem name (e.g., <code>bgp.peer</code>).</p>
 <hr>
 <h2 id="file-locations">File Locations</h2>
 <table>
@@ -596,7 +595,7 @@ myLogger.Warn("unexpected state", "state", state, "expected", expected)
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

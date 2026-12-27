@@ -96,6 +96,7 @@
 <li><a href="#traffic-control-qdisc-and-class-metrics">Traffic Control Qdisc and Class Metrics</a></li>
 <li><a href="#access-and-security-protocol-metrics">Access and Security Protocol Metrics</a></li>
 <li><a href="#container-metrics">Container Metrics</a></li>
+<li><a href="#vpp-metrics">VPP Metrics</a></li>
 </ol></li>
 <li><a href="#single-command">Single Command</a></li>
 </ol></details></nav><div class="doc-body">
@@ -133,7 +134,14 @@ active view. These controls drive the same dashboard state and use your signed-i
 account for its reads and detail requests.</p>
 <h2 id="event-streaming">Event Streaming</h2>
 <pre><code>ze cli -c "monitor event"
+ze cli -c "monitor network instance red bgp"
+ze cli -c "monitor network instance red event"
 </code></pre>
+<p>Bare <code>monitor bgp</code> and <code>monitor event</code> stream events from the default instance.
+Put <code>network instance &lt;name&gt;</code> directly after <code>monitor</code> to stream BGP events for
+one named <a href="../network-instances/#bgp-in-a-network-instance">network instance</a>
+alone. Authorization judges the bare command while START/STOP accounting
+records the full instance-form line.</p>
 <p>In an interactive CLI session, command output and log-style monitors retain the
 most recent 512 KiB of display text. When older output is removed, the view starts
 with <code>[earlier output omitted]</code>. The limit includes that notice and the text
@@ -310,9 +318,10 @@ when narrowing which messages or senders reach the endpoint. Replace
 </code></pre>
 <p>The plugin receives events through its <code>OnEvent</code> callback. See <a href="../plugins/">Plugins guide</a> for details.</p>
 <h2 id="prometheus-metrics">Prometheus Metrics</h2>
-<p>Ze exposes Prometheus metrics when <code>telemetry { prometheus { ... } }</code> is configured. BGP metrics are refreshed every 10 seconds. By default the HTTP listener binds to <code>127.0.0.1:9273</code>; configure an explicit server address to expose it to remote scrapers.</p>
-<p>Without BGP, Ze installs the metrics registry before plugins start. Their
-startup counters then use the same registry that the exporter serves.</p>
+<p>Ze exposes Prometheus metrics when <code>telemetry { prometheus { ... } }</code> is configured. BGP metrics are refreshed every 10 seconds. By default the HTTP listener binds to <code>127.0.0.1:9273</code>; configure one or more <code>server &lt;name&gt; { ip; port; network-instance; }</code> entries to expose it to remote scrapers or bind it inside a named network instance (such as <code>mgmt</code>). Adding, changing, or removing <code>server</code> entries and toggling <code>enabled</code> apply live on reload without restarting <code>ze</code>, closing removed sockets immediately and keeping the exporter alive so re-enabling or rollback reopens them.</p>
+<p>Without BGP, Ze installs the metrics registry before plugins start and binds
+the HTTP listeners after network-instance devices are up, so startup counters
+share the same registry that the exporter serves.</p>
 <p>For the system RIB, <code>show doctor</code> includes <code>rib-routing-view</code> in both plugin
 placements. It reports an initializing or unavailable routing view and names
 the configured plugin's restart command. <code>ze_rib_view_ready</code> becomes one after
@@ -1281,12 +1290,22 @@ enforced in the firewall and counted on each term in
 </tbody>
 </table>
 <h3 id="bgp-metrics">BGP Metrics</h3>
+<p>Every per-instance and per-peer BGP reactor, BGP RIB, Adj-RIB-In, RPKI
+validation, community-filter, and redistribute-replay Prometheus metric carries
+the <code>network_instance</code> label, set to <code>"default"</code> on the default instance and to
+the VRF name on named <a href="../network-instances/#bgp-in-a-network-instance">network instances</a>.
+Process-wide gauges (<code>ze_uptime_seconds</code>, <code>ze_cache_entries</code>,
+<code>ze_forward_workers_active</code>, <code>ze_bgp_pool_used_ratio</code>, <code>ze_attr_pool_*</code>,
+<code>ze_rpki_vrps_cached</code>, <code>ze_rpki_sessions_active</code>) report the shared single
+process across all instances and omit <code>network_instance</code>. Removing a named
+instance's <code>bgp</code> block deletes its per-instance gauge series.</p>
 <h4 id="instance">Instance</h4>
 <table>
 <thead>
 <tr>
 <th>Metric</th>
 <th>Type</th>
+<th>Labels</th>
 <th>Description</th>
 </tr>
 </thead>
@@ -1294,21 +1313,25 @@ enforced in the firewall and counted on each term in
 <tr>
 <td><code>ze_info</code></td>
 <td>gauge</td>
-<td>Instance info (labels: <code>version</code>, <code>router_id</code>, <code>local_as</code>)</td>
+<td><code>version</code>, <code>router_id</code>, <code>local_as</code>, <code>network_instance</code></td>
+<td>Instance info</td>
 </tr>
 <tr>
 <td><code>ze_uptime_seconds</code></td>
 <td>gauge</td>
+<td>-</td>
 <td>Seconds since reactor started</td>
 </tr>
 <tr>
 <td><code>ze_peers_configured</code></td>
 <td>gauge</td>
+<td><code>network_instance</code></td>
 <td>Number of configured peers</td>
 </tr>
 <tr>
 <td><code>ze_cache_entries</code></td>
 <td>gauge</td>
+<td>-</td>
 <td>UPDATE cache entry count</td>
 </tr>
 </tbody>
@@ -1323,6 +1346,7 @@ suppression counts as a completed batch because its old output was retired.</p>
 <tr>
 <th>Metric</th>
 <th>Type</th>
+<th>Labels</th>
 <th>Description</th>
 </tr>
 </thead>
@@ -1330,31 +1354,37 @@ suppression counts as a completed batch because its old output was retired.</p>
 <tr>
 <td><code>ze_rib_selected_current_keys</code></td>
 <td>gauge</td>
+<td><code>network_instance</code></td>
 <td>Current selected native keys</td>
 </tr>
 <tr>
 <td><code>ze_rib_selected_destinations</code></td>
 <td>gauge</td>
+<td><code>network_instance</code></td>
 <td>Admitted destination Sessions</td>
 </tr>
 <tr>
 <td><code>ze_rib_selected_pending_keys</code></td>
 <td>gauge</td>
+<td><code>network_instance</code></td>
 <td>Pending reconciliation keys across current destinations</td>
 </tr>
 <tr>
 <td><code>ze_rib_selected_inflight_keys</code></td>
 <td>gauge</td>
+<td><code>network_instance</code></td>
 <td>Keys in final-writer batches currently in flight</td>
 </tr>
 <tr>
 <td><code>ze_rib_selected_failed_destinations</code></td>
 <td>gauge</td>
+<td><code>network_instance</code></td>
 <td>Current destinations with an unresolved output failure</td>
 </tr>
 <tr>
 <td><code>ze_rib_selected_batches_total</code></td>
 <td>counter</td>
+<td><code>outcome</code>, <code>network_instance</code></td>
 <td>Batches by <code>outcome</code>: <code>completed</code> or <code>failed</code></td>
 </tr>
 </tbody>
@@ -1373,42 +1403,50 @@ suppression counts as a completed batch because its old output was retired.</p>
 <tr>
 <td><code>ze_peer_state</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold)</td>
 </tr>
 <tr>
 <td><code>ze_peer_fsm_state</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established)</td>
 </tr>
 <tr>
 <td><code>ze_peer_filter_data_wait</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>1 while an import filter without its data keeps the peer from starting, before Ze dials or before it sends its OPEN; 0 otherwise</td>
+</tr>
+<tr>
+<td><code>ze_peer_address_wait</code></td>
+<td>gauge</td>
+<td><code>peer</code>, <code>network_instance</code></td>
+<td>1 while the peer does not start because no interface has its local address; 0 otherwise</td>
 </tr>
 <tr>
 <td><code>ze_peer_messages_received_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>type</code></td>
+<td><code>peer</code>, <code>type</code>, <code>network_instance</code></td>
 <td>Messages received (type: update, keepalive, open, notification, refresh, eor)</td>
 </tr>
 <tr>
 <td><code>ze_peer_messages_sent_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>type</code></td>
+<td><code>peer</code>, <code>type</code>, <code>network_instance</code></td>
 <td>Messages sent (type: update, keepalive, open, notification, refresh, eor)</td>
 </tr>
 </tbody>
 </table>
-<p>The label of <code>ze_peer_fsm_state</code> and <code>ze_peer_filter_data_wait</code> identifies the
-remote endpoint, including the BGP port (<code>192.0.2.7:179</code> or
-<code>[2001:db8::7]:179</code>). A configured or learned peer without an attached session
-reports Idle. Ze removes both series when the peer leaves the reactor.</p>
+<p>The label of <code>ze_peer_fsm_state</code>, <code>ze_peer_filter_data_wait</code> and
+<code>ze_peer_address_wait</code> identifies the remote endpoint, including the BGP port
+(<code>192.0.2.7:179</code> or <code>[2001:db8::7]:179</code>). A configured or learned peer without an
+attached session reports Idle. Ze removes the three series when the peer leaves
+the reactor.</p>
 <p>A new peer can wait for a short time while its lists are fetched. After one
 minute <code>ze show doctor</code> also reports it as <code>doctor-bgp-peer-awaits-filter-data</code>, with
-the reason and the command that repairs it.</p>
+the reason and the command that repairs it. A peer that waits one minute for its
+local address is reported as <code>doctor-bgp-peer-awaits-address</code>.</p>
 <h4 id="session-lifecycle">Session Lifecycle</h4>
 <table>
 <thead>
@@ -1423,55 +1461,55 @@ the reason and the command that repairs it.</p>
 <tr>
 <td><code>ze_peer_sessions_established_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Times the session reached Established</td>
 </tr>
 <tr>
 <td><code>ze_peer_session_flaps_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Sessions dropped from Established</td>
 </tr>
 <tr>
 <td><code>ze_peer_state_transitions_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>from</code>, <code>to</code></td>
+<td><code>peer</code>, <code>from</code>, <code>to</code>, <code>network_instance</code></td>
 <td>Peer lifecycle transitions. The state labels are <code>stopped</code>, <code>connecting</code>, <code>passive</code>, <code>established</code> and <code>idle-hold</code>.</td>
 </tr>
 <tr>
 <td><code>ze_peer_notifications_sent_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>code</code>, <code>subcode</code></td>
+<td><code>peer</code>, <code>code</code>, <code>subcode</code>, <code>network_instance</code></td>
 <td>NOTIFICATION messages sent</td>
 </tr>
 <tr>
 <td><code>ze_peer_notifications_received_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>code</code>, <code>subcode</code></td>
+<td><code>peer</code>, <code>code</code>, <code>subcode</code>, <code>network_instance</code></td>
 <td>NOTIFICATION messages received</td>
 </tr>
 <tr>
 <td><code>ze_peer_session_duration_seconds</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Seconds since the session established</td>
 </tr>
 <tr>
 <td><code>ze_bgp_open_in_established_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>OPEN messages refused because the connection was already in Established or OpenConfirm</td>
 </tr>
 <tr>
 <td><code>ze_bgp_open_rejected_bad_peer_as_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>OPEN messages refused with NOTIFICATION 2/2 Bad Peer AS</td>
 </tr>
 <tr>
 <td><code>ze_bgp_connect_retry_counter</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>RFC 4271 ConnectRetryCounter: times this peer has tried to establish a session since the last operator start or stop</td>
 </tr>
 </tbody>
@@ -1525,25 +1563,25 @@ the value directly, not a rate: it already IS a count.</p>
 <tr>
 <td><code>ze_peer_dial_seconds</code></td>
 <td>histogram</td>
-<td><code>peer</code>, <code>result</code></td>
+<td><code>peer</code>, <code>result</code>, <code>network_instance</code></td>
 <td>TCP dial duration (result: ok, fail)</td>
 </tr>
 <tr>
 <td><code>ze_peer_connect_attempt_seconds</code></td>
 <td>histogram</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Full connection attempt (runOnce) duration</td>
 </tr>
 <tr>
 <td><code>ze_peer_connect_attempts_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Connection attempts</td>
 </tr>
 <tr>
 <td><code>ze_peer_backoff_seconds</code></td>
 <td>histogram</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Backoff wait duration before retry</td>
 </tr>
 </tbody>
@@ -1574,13 +1612,13 @@ the value directly, not a rate: it already IS a count.</p>
 <tr>
 <td><code>ze_bgp_overflow_items</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Items in per-destination overflow buffer</td>
 </tr>
 <tr>
 <td><code>ze_bgp_overflow_ratio</code></td>
 <td>gauge</td>
-<td><code>source</code></td>
+<td><code>source</code>, <code>network_instance</code></td>
 <td>Per-source overflow ratio: overflowed / (forwarded + overflowed)</td>
 </tr>
 </tbody>
@@ -1599,13 +1637,13 @@ the value directly, not a rate: it already IS a count.</p>
 <tr>
 <td><code>ze_bgp_update_span_spill_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Received UPDATEs whose attribute count exceeded the inline span capacity</td>
 </tr>
 <tr>
 <td><code>ze_bgp_update_nlri_malformed_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>action</code></td>
+<td><code>peer</code>, <code>action</code>, <code>network_instance</code></td>
 <td>Received typed NLRIs (BGP-MUP) with a malformed body: <code>withdrawn</code> when treated as withdrawn, <code>discarded</code> when no route key forms to withdraw them by</td>
 </tr>
 </tbody>
@@ -1637,7 +1675,7 @@ does not measure the untouched wire attribute set.</p>
 <tr>
 <td><code>ze_bgp_update_modify_failed_total</code></td>
 <td>counter</td>
-<td><code>reason</code></td>
+<td><code>reason</code>, <code>network_instance</code></td>
 <td>An egress modification could not be applied to a route</td>
 </tr>
 </tbody>
@@ -1666,7 +1704,7 @@ the RFC 9494 stale re-advertise rail.</p>
 <tr>
 <td><code>ze_bgp_wellknown_community_suppressed_total</code></td>
 <td>counter</td>
-<td><code>community</code></td>
+<td><code>community</code>, <code>network_instance</code></td>
 <td>A route was withheld from one destination peer by an RFC 1997 well-known community</td>
 </tr>
 </tbody>
@@ -1690,19 +1728,19 @@ the only place an operator sees it.</p>
 <tr>
 <td><code>ze_bgp_adj_rib_out_suppressed_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Routes not sent to the peer because it already held them with the same attributes</td>
 </tr>
 <tr>
 <td><code>ze_bgp_adj_rib_out_withheld_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Route withdrawals not sent to the peer because the session had advertised nothing for them to name</td>
 </tr>
 <tr>
 <td><code>ze_bgp_adj_rib_out_held_for_rib_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Direct route withdrawals held back from the peer because the RIB's selected route holds the prefix</td>
 </tr>
 </tbody>
@@ -1734,7 +1772,7 @@ resets and are removed with the peer.</p>
 <tr>
 <td><code>ze_bgp_as_set_withdrawn_total</code></td>
 <td>counter</td>
-<td>none</td>
+<td><code>network_instance</code></td>
 <td>A route was written to a peer as a withdrawal because its AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET</td>
 </tr>
 </tbody>
@@ -1824,49 +1862,49 @@ through AAA and bypasses the plugin send filter.</p>
 <tr>
 <td><code>ze_bgp_prefix_count</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code>, <code>network_instance</code></td>
 <td>Current prefix count</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_maximum</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code></td>
+<td><code>peer</code>, <code>family</code>, <code>network_instance</code></td>
 <td>Configured hard maximum</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_warning</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code></td>
+<td><code>peer</code>, <code>family</code>, <code>network_instance</code></td>
 <td>Warning threshold</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_warning_exceeded</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code>, <code>network_instance</code></td>
 <td>1 if count &gt;= warning</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_ratio</code></td>
 <td>gauge</td>
-<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code>, <code>network_instance</code></td>
 <td>count / maximum (0.0 to 1.0+)</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_maximum_exceeded_total</code></td>
 <td>counter</td>
-<td><code>peer</code>, <code>family</code>, <code>mode</code></td>
+<td><code>peer</code>, <code>family</code>, <code>mode</code>, <code>network_instance</code></td>
 <td>Times maximum exceeded</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_teardown_total</code></td>
 <td>counter</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>Sessions torn down for prefix limit</td>
 </tr>
 <tr>
 <td><code>ze_bgp_prefix_stale</code></td>
 <td>gauge</td>
-<td><code>peer</code></td>
+<td><code>peer</code>, <code>network_instance</code></td>
 <td>1 if prefix data older than 6 months</td>
 </tr>
 </tbody>
@@ -2165,6 +2203,193 @@ operator context.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="vpp-metrics">VPP Metrics</h3>
+<p>In builds with the <code>ze_vpp</code> tag and <code>vpp { enabled true; }</code>, Ze polls the VPP
+stats segment on <code>vpp.stats.poll-interval</code> (default 30s) and exports selectable
+stat groups to the shared Prometheus registry. When <code>vpp.stats.groups</code> is
+omitted, Ze polls six default groups (<code>interfaces</code>, <code>nodes</code>, <code>system</code>,
+<code>errors</code>, <code>buffer-pools</code>, <code>memory</code>); <code>workers</code> is opt-in. Selecting any group
+replaces the default six, and changes to <code>groups</code> or <code>poll-interval</code> apply live
+without restarting managed VPP. See <a href="../vpp/#observing-what-vpp-is-doing">VPP Data Plane</a>
+for configuration, <code>per-node-counters</code>, and commit/doctor checks.</p>
+<p>Each enabled group polls independently. A failing group sets
+<code>ze_vpp_stats_group_up{group}</code> to <code>0</code>, clears its stale labeled series, and
+raises <code>doctor-vpp-stats</code> while healthy groups keep updating and
+<code>ze_vpp_stats_up</code> stays <code>1</code>. Disabled groups emit no series and have their
+<code>ze_vpp_stats_group_up</code> label deleted. <code>ze_vpp_error_count_total</code> uses a
+<code>GaugeVec</code> with <code>_total</code> because VPP statseg error counters are raw cumulative
+dataplane counters summed across worker threads that reset on VPP restart.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Group</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_vpp_stats_up</code></td>
+<td>gauge</td>
+<td>-</td>
+<td>connection</td>
+<td><code>1</code> while the stats segment is connected and at least one enabled group succeeded; <code>0</code> when disconnected or every enabled group failed</td>
+</tr>
+<tr>
+<td><code>ze_vpp_stats_group_up</code></td>
+<td>gauge</td>
+<td><code>group</code></td>
+<td>all enabled</td>
+<td><code>1</code> when the named group's last poll succeeded; <code>0</code> on poll failure (deleted when the group is disabled)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_rx_packets</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface received packets</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_tx_packets</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface transmitted packets</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_rx_bytes</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface received bytes</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_tx_bytes</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface transmitted bytes</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_drops</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface dropped packets</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_rx_errors</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface receive errors</td>
+</tr>
+<tr>
+<td><code>ze_vpp_interface_tx_errors</code></td>
+<td>counter</td>
+<td><code>interface</code></td>
+<td><code>interfaces</code></td>
+<td>VPP interface transmit errors</td>
+</tr>
+<tr>
+<td><code>ze_vpp_node_clocks</code></td>
+<td>gauge</td>
+<td><code>node</code></td>
+<td><code>nodes</code></td>
+<td>VPP graph node clock cycles (requires <code>vpp stats per-node-counters true</code> to populate)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_node_vectors</code></td>
+<td>gauge</td>
+<td><code>node</code></td>
+<td><code>nodes</code></td>
+<td>VPP graph node vectors processed (requires <code>vpp stats per-node-counters true</code> to populate)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_node_calls</code></td>
+<td>gauge</td>
+<td><code>node</code></td>
+<td><code>nodes</code></td>
+<td>VPP graph node calls (requires <code>vpp stats per-node-counters true</code> to populate)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_system_vector_rate</code></td>
+<td>gauge</td>
+<td>-</td>
+<td><code>system</code></td>
+<td>VPP system vector rate</td>
+</tr>
+<tr>
+<td><code>ze_vpp_system_input_rate</code></td>
+<td>gauge</td>
+<td>-</td>
+<td><code>system</code></td>
+<td>VPP system input rate</td>
+</tr>
+<tr>
+<td><code>ze_vpp_error_count_total</code></td>
+<td>gauge</td>
+<td><code>node</code>, <code>reason</code></td>
+<td><code>errors</code></td>
+<td>VPP <code>/err/&lt;node&gt;/&lt;reason&gt;</code> dataplane error counters summed across worker threads (raw cumulative dataplane counter)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_buffer_pool_cached</code></td>
+<td>gauge</td>
+<td><code>pool</code></td>
+<td><code>buffer-pools</code></td>
+<td>VPP buffer pool cached buffers</td>
+</tr>
+<tr>
+<td><code>ze_vpp_buffer_pool_used</code></td>
+<td>gauge</td>
+<td><code>pool</code></td>
+<td><code>buffer-pools</code></td>
+<td>VPP buffer pool used buffers</td>
+</tr>
+<tr>
+<td><code>ze_vpp_buffer_pool_available</code></td>
+<td>gauge</td>
+<td><code>pool</code></td>
+<td><code>buffer-pools</code></td>
+<td>VPP buffer pool available buffers</td>
+</tr>
+<tr>
+<td><code>ze_vpp_memory_heap_total_bytes</code></td>
+<td>gauge</td>
+<td><code>heap</code></td>
+<td><code>memory</code></td>
+<td>VPP memory heap total size in bytes (<code>heap</code>: <code>main</code>, <code>stat-segment</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_memory_heap_used_bytes</code></td>
+<td>gauge</td>
+<td><code>heap</code></td>
+<td><code>memory</code></td>
+<td>VPP memory heap used size in bytes (<code>heap</code>: <code>main</code>, <code>stat-segment</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_memory_heap_free_bytes</code></td>
+<td>gauge</td>
+<td><code>heap</code></td>
+<td><code>memory</code></td>
+<td>VPP memory heap free size in bytes (<code>heap</code>: <code>main</code>, <code>stat-segment</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_worker_vector_rate</code></td>
+<td>gauge</td>
+<td><code>worker</code></td>
+<td><code>workers</code></td>
+<td>Opt-in per-worker vector rate (<code>worker</code>: <code>"0"</code> for main thread, <code>"1"</code>.. for worker threads)</td>
+</tr>
+</tbody>
+</table>
+<p>Run <code>show vpp | telemetry</code> (or <code>show vpp | json</code>) on CLI, SSH, web, REST, gRPC,
+or MCP to inspect stats-segment connectivity, active <code>poll-interval</code>,
+<code>per-node-counters</code>, and per-group health (<code>ok</code>, <code>empty</code>, <code>error</code>, <code>disabled</code>,
+<code>pending</code>, or <code>disconnected</code>).</p>
 <hr>
 <h2 id="single-command">Single Command</h2>
 <p>For scripting, use <code>-c</code> to execute a single command and exit:</p>
@@ -2231,7 +2456,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

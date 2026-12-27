@@ -186,7 +186,11 @@ and skipped</a>.</p>
 </tbody>
 </table>
 <p>Enabling authorization or accounting requires at least one server. A selected
-capability with no destination is refused at build, rather than silently omitted.</p>
+capability with no destination is refused at build, rather than silently omitted.
+A TACACS+ server written as a hostname resolves strictly through Ze's own DNS
+client (never <code>/etc/resolv.conf</code>) and dials only addresses matching its
+<code>source-address</code> family; configure <code>system name-server</code> (with an explicit
+<code>source-address</code>) or a learned DNS server whenever a server is named.</p>
 <p>The key is not optional. RFC 8907 Section 4.5 builds the obfuscation pad from
 the shared secret. Section 10.5.2 says "TACACS+ clients MUST NOT set
 TAC_PLUS_UNENCRYPTED_FLAG", which is the only honest wire form for an
@@ -284,6 +288,16 @@ columns.</p>
 <p>RESTART, FOLLOW and a reply whose unencrypted flag disagrees with the configured
 shared secret are terminal denials. A backup server or local password cannot
 override them.</p>
+<p>A refusal whose message, data or argument text contains bytes outside printable
+US-ASCII (for example a control character or an accented message such as
+"Accès refusé") still ends the login or denies the command. Ze drops the invalid
+text, closes the connection and logs a warning naming the server, the byte
+position and the fix (<code>doctor-tacacs-reply-invalid-text</code>) without writing the
+invalid bytes to the log. The same holds for an authorization grant with invalid
+text whose arguments or privilege level Ze cannot apply: Ze refuses the request
+and logs its own warning explaining that the server permitted it with arguments
+Ze cannot apply. An ERROR status with invalid text still tries the next server,
+and an otherwise applicable grant with invalid text is not used.</p>
 <p>A shared secret that differs from the server's is not a denial. The reply's
 lengths do not add up once de-obfuscated, which RFC 8907 Section 4.5 makes an
 ERROR, so Ze treats that server as unreachable (step 6): the next server is
@@ -551,6 +565,10 @@ shutdown. Delivery failures at the network or server are logged separately.</p>
 <td>Read-only profile restricts write commands</td>
 </tr>
 <tr>
+<td><code>tacacs-refusal-invalid-text.ci</code></td>
+<td>A TACACS+ refusal with non-ASCII message text still blocks local fallback and logs the warning without the invalid bytes</td>
+</tr>
+<tr>
 <td><code>tacacs-acct.ci</code></td>
 <td><code>accounting true</code> -&gt; mock receives ACCT START followed by STOP</td>
 </tr>
@@ -589,9 +607,9 @@ local bcrypt user accepted the credentials.</p>
 <li><strong>Shared secrets</strong> are sensitive data. A committed configuration holds them as
 <code>$9$</code> values, which are obfuscated, not encrypted.
 <code>ze config dump --strip-private</code> replaces secrets with <code>/* SECRET-DATA */</code>.</li>
-<li><strong>VRF</strong>: TACACS+ has no VRF setting and does not follow the VRF of the SSH
-server. Ze opens its connections in the daemon's own network namespace and
-binds them to no VRF. <code>source-address</code> sets the source IP address only.</li>
+<li><strong>VRF</strong>: SSH and TACACS+ work in the default <a href="../network-instances/">network instance</a>
+only. A TACACS+ server must be reachable from there. <code>source-address</code> sets the source
+IP address only.</li>
 <li><strong>Single-connect mode</strong> (RFC 8907 section 4.3) is tested via <code>tacacs-singleconnect.ci</code>.</li>
 <li><strong>Operational tooling</strong>: <code>ze tacacs show &lt;config&gt;</code> probes every TACACS+ server the config names from that server's configured <code>source-address</code> and reports whether it answers, with no daemon running. Runtime <code>ze show aaa accounting</code> counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.</li>
 <li><strong>Transport security</strong>: RFC 8907 section 10.5 requires privacy, integrity and
@@ -658,7 +676,7 @@ Local summary: <code>standards/rfc/short/rfc8907.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

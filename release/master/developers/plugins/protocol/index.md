@@ -219,8 +219,8 @@ Stage 1 validation (`validateRoutingDistanceDecl`) refuses malformed or unknown
 `routing-distance-key` values against the linked `rib distance` schema, and
 refuses `defer-routing-activate: true` when no routing distance key is declared.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
-<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl -->
-<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateRoutingDistanceDecl -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ValidateProtocolProviderDecls, ProtocolProviderFromDecl -->
 
 **Ze reads every key of a declaration, and refuses one it does not know.** A
 key ze skipped would start your plugin without what the key declares, so a key
@@ -247,7 +247,7 @@ hosts.
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, ReplayResultVersionV1, DeclareRegistrationOutput -->
 <!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- readEarlyDeclaration -->
 
 **The failure policy is what your plugin asks ze to do when your plugin fails.**
 It is voluntary, and a plugin that omits it is carried on without. A value that
@@ -305,14 +305,15 @@ replay is out; it releases the hold for that session. End-of-RIB still waits
 for no report. Without the fence opt-in, your existing non-fencing behavior
 remains. Neither flag grants an attachment, a receive subscription or send
 permission. Removal or replacement ends the old process's declaration.
-<!-- source: internal/component/plugin/server/replay_fence.go -- validateReplayFenceDeclaration, declaresReplayFence -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
+<!-- source: internal/component/plugin/server/replay_fence.go -- declaresReplayFence -->
 Ze uses your current authenticated Stage-1 flags even when your process name
 also names a compiled plugin. Forked in-tree programs declare the flags too.
 Only an Internal runner can use its compiled defaults.
 <!-- source: internal/component/plugin/server/replay_fence.go -- sessionReplayDeclarations -->
 <!-- source: internal/component/plugin/registry/registry.go -- SignalsSessionReady, FencesLiveForwards -->
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput.SignalsSessionReady -->
-<!-- source: internal/component/bgp/reactor/peer.go -- Peer.SignalAPIReady, Peer.creditAPIReady -->
+<!-- source: internal/component/bgp/reactor/peer.go -- Peer.SignalAPIReady, Peer.creditAPIReadyContext -->
 <!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.initialUpdateReporters, Peer.replayFenceOwners -->
 <!-- source: internal/component/plugin/registry/registry.go -- registry.FencesLiveForwards -->
 
@@ -320,7 +321,8 @@ Only an Internal runner can use its compiled defaults.
 
 Each `CommandDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl, CommandTimeoutCeilingSeconds -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls, ValidateFailureDecls, ValidateTimeoutDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -356,16 +358,17 @@ The `help-texts` check requires a nonblank summary on each external command
 and each parent container that no compiled-in module defines. Use at most
 256 bytes and no control characters. The explanation can include newlines
 but no other control characters. Its limit is 4096 bytes.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseNodeHelp -->
 
 The pipe alias description also fits on one line. The `command-failures`
 check enforces the one-line rule and byte limits for each failure field
 and refuses duplicate entries or more than 64 entries.
-<!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, validatePipeDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateFailureDecls, ValidatePipeDecls -->
 
 Each `PipeDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -615,10 +618,11 @@ Each `CapabilityDecl` has:
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `network-instance` | `string` | Optional network instance label (`omitempty`, 1..15 bytes; absent means `default`; explicit `""` or `null` is refused) |
 | `code` | `uint8` | Capability code (e.g., 64 for Graceful Restart) |
 | `encoding` | `string` | `"hex"`, `"b64"`, or `"text"` |
 | `payload` | `string` | Encoded capability value |
-| `peers` | `[]string` | Peer addresses to inject into (empty = all peers) |
+| `peers` | `[]string` | Peer addresses to inject into (empty = all peers in that network instance) |
 
 Do not declare code 65 (four-octet AS number). Ze writes it from the session's
 local AS, and refuses the whole declaration when a plugin names it, whatever the
@@ -845,7 +849,7 @@ each wire method to its registered handler.
 | `ze-plugin-callback:doctor-check` | `OnDoctorCheck` | `DoctorCheckInput` | `DoctorCheckOutput` | Run a doctor check. Each answered diagnostic carries `code`, `severity`, `message`, and `fix`: the command or config statement that clears the problem, alone and with no label (`show rpki cache`, not `fix: show rpki cache`). Set `fix` on every finding a command can clear; ze draws it on a line of its own under the message on every surface, and omits the key when you leave it empty |
 | `ze-plugin-callback:resolver-cache-clear` | `OnResolverCacheClear` | `ResolverCacheClearInput` | `ResolverCacheClearOutput` | Clear a declared resolver cache of the plugin's current clients, answering the entries removed |
 | `ze-plugin-callback:enrich-show` | `OnEnrichShow` | `EnrichShowInput` | `EnrichShowOutput` | Add data to show output |
-| `ze-plugin-callback:routing-activate` | `OnRoutingActivate` | `rpc.RoutingActivateInput` (empty) | `rpc.RoutingActivateOutput` (empty) | Activate a deferred routing protocol in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes complete |
+| `ze-plugin-callback:routing-activate` | `OnRoutingActivate`, `OnRoutingActivateInput` | `rpc.RoutingActivateInput` (optional `network-instances`; `{}` when empty) | `rpc.RoutingActivateOutput` (empty) | Activate a deferred routing protocol (or a `network-instances` bucket of a multi-VRF plugin) in ascending `rib distance` order after Stage 2 management and Stage 3 handshakes complete |
 | `ze-plugin-callback:post-startup` | `OnAllPluginsReady` | None | None | Signal that all plugins are ready |
 | No wire method (DirectBridge only) | `OnStructuredEvent` | `[]any` of `*rpc.StructuredEvent` | None | Deliver structured events without JSON |
 | `ze-plugin-callback:drain` | `OnDrain` | `rpc.DrainInput` | `rpc.DrainOutput` | Pre-stop routing drain before daemon teardown (`kind`: `stop` or `restart`, optional `restart-cause`: `in-place` or `reboot`, and `deadline`). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind `drain` in state `stopping` is refused by the event loop |
@@ -950,7 +954,7 @@ Retained/replayed received routes MUST preserve their original
 epoch onto old work. Zero is unrecorded, independently of session generation.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnSourcePolicy -->
 <!-- source: pkg/plugin/rpc/source_policy.go -- SourcePolicyInput.Validate, UnmarshalJSON -->
-<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwners, SourcePolicyOwner.Call -->
+<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwnersOf, SourcePolicyOwner.Call -->
 
 
 A peer's AS is not always known when an event is written. A dynamic peer's AS
@@ -1288,6 +1292,38 @@ on a route it already changed:
 
 ## Runtime RPCs (Plugin to Engine)
 
+### Optional `network-instance` scoping and VRF-pinned endpoints
+
+All 14 BGP engine RPCs and all 8 BGP callbacks carry an optional
+`network-instance` string (`json:"network-instance,omitempty"`, 1..15 bytes
+matching YANG `network-instance-label`). Omitting `network-instance` targets
+the `default` network instance so default-instance wire messages keep their
+exact bytes. Explicit `""`, `null`, non-string values, or invalid labels are
+refused on JSON decode by `checkWireNetworkInstance`. In BGP events delivered
+to VRF-aware plugins, non-default VRFs emit `"network-instance":"<vrf>"`
+immediately after `"peer"` in JSON and `network-instance <vrf>` before
+`peer-owner` in text; `default` omits the field.
+
+Unmodified external plugins and ExaBGP scripts run inside a named VRF without
+code changes when the operator pins their bus endpoint via
+`bus { endpoint <name> { network-instance <vrf>; external { ... } } }`: the
+daemon delivers only `<vrf>` events formatted with `omitInstance = true`
+(omitting `network-instance`), stamps absent `network-instance` on inbound RPCs
+with `<vrf>`, accepts explicit matching `"<vrf>"`, and refuses any other VRF
+fail-closed (`doctor-plugin-request-refused`). Go plugins targeting named VRFs
+directly use the `*InInstance` SDK methods (`UpdateRouteSelWithMetaResultInInstance`,
+`ReleaseCachedInInstance`, `RouteMetricsInInstance`,
+`RouteMetricsProspectiveInInstance`, `InjectWireRouteInInstance`,
+`DispatchCommandInInstance`, `DispatchCommandResultInInstance`,
+`DispatchCommandArgsInInstance`, `DispatchCommandArgsResultInInstance`,
+`EmitEventInInstance`, `EmitEventAppliedInInstance`, `ClearIssueInInstance`)
+and `sdk.Issue.NetworkInstance` / `rpc.*Input.NetworkInstance`.
+<!-- source: pkg/plugin/rpc/network_instance.go -- NetworkInstanceLabelMax, ValidateNetworkInstance, checkWireNetworkInstance -->
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- UpdateRouteSelWithMetaResultInInstance, ReleaseCachedInInstance, RouteMetricsInInstance, InjectWireRouteInInstance, DispatchCommandInInstance, DispatchCommandArgsInInstance, EmitEventInInstance -->
+<!-- source: pkg/plugin/sdk/sdk_emit_applied.go -- EmitEventAppliedInInstance -->
+<!-- source: pkg/plugin/sdk/report.go -- Issue, ClearIssueInInstance -->
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON -->
+
 Full update-route result methods preserve explicit retained/suppressed admission
 with zero announced routes, warning reasons and partial failure counts. The
 legacy count methods keep their count/error answer. A missing receipt cannot
@@ -1311,7 +1347,8 @@ Plugins call the engine during runtime through these SDK methods:
 | `ze-plugin-engine:cancel-request` | Used by `SelectRoutes` cancellation | `CancelRequestInput` | `CancelRequestOutput` | Join an opt-in request on this connection |
 | `ze-plugin-engine:route-install` | `RouteInstall` | `RouteInstallInput` | `RouteInstallOutput` | Install routes in the Loc-RIB of the table each entry names ([`table-id`](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#forked-route-install-route-install--route-remove)) |
 | `ze-plugin-engine:route-remove` | `RouteRemove` | `RouteRemoveInput` | `RouteRemoveOutput` | Remove the plugin's own routes from the Loc-RIB of the table each entry names |
-| `ze-plugin-engine:inject-wire-route` | `InjectWireRoute` | `InjectWireRouteInput` | None | Inject a raw BGP UPDATE |
+| `ze-plugin-engine:route-metrics` | `RouteMetrics`, `RouteMetricsInInstance`, `RouteMetricsProspective`, `RouteMetricsProspectiveInInstance` | `RouteMetricsInput` (mandatory `table-id`: `254` or `1000..1999`) | `RouteMetricsOutput` | Query recursive next-hop distances and Loc-RIB revision for the named `table-id` |
+| `ze-plugin-engine:inject-wire-route` | `InjectWireRoute`, `InjectWireRouteInInstance` | `InjectWireRouteInput` (mandatory `table-id`: `254` or `1000..1999`) | None | Inject a raw BGP UPDATE into the named `table-id` (VRF-pinned external endpoints are restricted to their pinned instance's table) |
 | `ze-plugin-engine:batch-validate` | `BatchValidate` | `BatchValidateInput` | `BatchValidateResult` | Submit route validation decisions |
 | `ze-plugin-engine:metrics-publish` | `MetricsRegistry`, `SetMetricsInterval`, `FlushMetrics` | `MetricsPublishInput` | `MetricsPublishOutput` | Declare metrics and publish their changes, at the plugin's interval (`docs/plugin-development/metrics.md`) |
 | `ze-plugin-engine:report-issue` | `RaiseIssue`, `ClearIssue` | `ReportIssueInput` | None | Raise or clear a problem on the daemon's report bus, where `show doctor` reads it (`docs/architecture/api/process-protocol.md`, "Plugin problems") |
@@ -1656,7 +1693,7 @@ See [process-protocol.md](https://github.com/ze-software/ze/blob/main/docs/archi
 for session ownership, `DirectBridge` lifetime, and plugin-stop teardown.
 <!-- source: pkg/plugin/rpc/interactive.go -- InteractiveOpenInput, InteractiveOpenOutput, InteractiveInputInput, InteractiveResizeInput, InteractiveSignalInput, InteractiveCloseInput, InteractiveOutputInput, InteractiveExitInput, ValidateInteractiveStream, ValidateInteractiveSignal, ValidateInteractiveEndReason, ValidateInteractiveOneShot, ValidateInteractiveDimensions, EncodeInteractiveChunk, DecodeInteractiveChunk, DecodeInteractiveMessage -->
 <!-- source: pkg/plugin/rpc/types.go -- MethodInteractiveOpen, MethodInteractiveInput, MethodInteractiveResize, MethodInteractiveSignal, MethodInteractiveClose, MethodInteractiveOutput, MethodInteractiveExit -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 
 ## Message Flow Example
 
@@ -1856,7 +1893,7 @@ width. A reader keeps bytes with unknown encoding opaque.
 If a configured owner has not completed registration and startup, the engine
 refuses origination. A known live legacy owner keeps direct origination, as
 does a peer without an ordinary deciding owner.
-<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwner -->
+<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwnerOf -->
 
 The selected-origin writer reconstructs the issued build and uses the existing
 export and socket writer.

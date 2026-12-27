@@ -82,14 +82,20 @@ writable layers and persistent volumes are hard-capped with project quotas.</p>
 no <code>start</code> or <code>stop</code> command. Use <code>set container instance &lt;name&gt; enabled false</code>
 to keep configuration while stopping the container, or
 <code>request container restart name &lt;name&gt;</code> to bounce it.</li>
-<li><strong>Images are fetched explicitly.</strong> Committing a container whose image is not
-in the store succeeds and places the container in <code>waiting-image</code>. Run
-<code>ze create container image reference &lt;ref&gt;</code> to pull it; waiting containers
+<li><strong>Images and registries stay explicit.</strong> Committing a container whose image
+is not in the store succeeds without any <code>container registry</code> entry and
+places the container in <code>waiting-image</code>. Ze contacts no registry that the
+configuration does not name: before fetching with
+<code>ze create container image reference &lt;ref&gt;</code>, configure
+<code>container registry &lt;host&gt; source-address &lt;auto|ip&gt;</code> for the resolved
+registry host (including <code>docker.io</code> for short names). Waiting containers
 start automatically once the fetch completes.</li>
 <li><strong>Short image names resolve once.</strong> A name with no registry host resolves on
 <code>docker.io</code> (with <code>library/</code> for a single-word name), and no tag means
 <code>latest</code>. Listings always record the whole resolved reference and the
-content-addressed <code>sha256</code> digest.</li>
+content-addressed <code>sha256</code> digest. A short name only completes the
+reference string; fetching still requires a configured
+<code>container registry docker.io</code> entry with <code>source-address</code>.</li>
 <li><strong>Limits are mandatory with positive defaults.</strong> No resource limit accepts
 <code>0</code> as "unlimited". Every container starts with <code>memory 512</code>,
 <code>shared-memory 64</code>, <code>cpu 100</code>, <code>process-limit 256</code>, <code>storage 256</code>, and
@@ -98,6 +104,15 @@ content-addressed <code>sha256</code> digest.</li>
 <code>zcn-&lt;name&gt;</code> (up to 11 characters in <code>&lt;name&gt;</code>). Published ports add
 translation rules in Ze's own <code>ze_container</code> / <code>ze_container6</code> tables and
 still require an accepting rule in the operator's forward firewall policy.</li>
+<li><strong>Containers inherit the router's DNS servers.</strong> When
+<code>container instance &lt;name&gt; name-server</code> is omitted, Ze populates the
+container's <code>/etc/resolv.conf</code> from the router's selected DNS servers
+(configured <code>system name-server</code> or learned via DHCP, PPPoE, or RA through
+<code>dnssource.Follower</code>), deduplicated with loopback addresses stripped. Ze
+never reads the host's <code>/etc/resolv.conf</code>. When no server is available, Ze
+writes <code># no resolvers configured</code> and raises
+<code>doctor-container-resolver-empty</code>; a container started before a server is
+learned picks it up on its next restart.</li>
 <li><strong>Persistent volumes and writable layers are Ze-managed and capped.</strong>
 Declared <code>volume</code> entries live under the store's <code>volumes/&lt;instance&gt;/&lt;volume&gt;/</code>
 directory (mode <code>0700</code>, default <code>size 64</code> MiB) and survive image updates.
@@ -110,19 +125,23 @@ directory filesystem with <code>container-storage-quota</code>.</li>
 </ul>
 <h2 id="first-container-walkthrough">First container walkthrough</h2>
 <ol>
-<li>Run Ze as root on the router. Fetch the image into the local store.</li>
+<li>Run Ze as root on the router. Configure the registry and its outbound
+source address in <code>ze config edit</code> (<code>set container registry docker.io source-address auto</code>
+and <code>commit</code>), then fetch the image into the local store:</li>
 </ol>
 <pre><code>ze create container image reference redis:7
 ze show container image list
 </code></pre>
 <ol start="2">
 <li>Enable the kernel interface backend so Ze can create the network bridge.
-Configure the network, instance, published port and matching firewall rule
-in <code>ze config edit</code>. <strong>The forward chain below drops all other transit
-traffic.</strong> On a router that already forwards for a LAN, add a term that accepts
-that traffic first, or add the <code>cache</code> term to your existing forward chain.</li>
+Configure the registry, network, instance, published port and matching
+firewall rule in <code>ze config edit</code>. <strong>The forward chain below drops all other
+transit traffic.</strong> On a router that already forwards for a LAN, add a term
+that accepts that traffic first, or add the <code>cache</code> term to your existing
+forward chain.</li>
 </ol>
 <pre><code class="language-ze-container-root">set interface backend kernel
+set container registry docker.io source-address auto
 set container network lan prefix 10.200.0.0/24
 set container instance cache image redis:7
 set container instance cache network lan
@@ -494,7 +513,7 @@ and network (<code>798</code>–<code>805</code>) checks:</p>
 <td><code>doctor-container-image-absent</code></td>
 <td>warning</td>
 <td>Container is in <code>waiting-image</code></td>
-<td><code>ze create container image reference REFERENCE</code></td>
+<td><code>ze create container image reference REFERENCE</code> (or <code>set container registry HOST source-address auto</code> when no usable registry entry exists)</td>
 </tr>
 <tr>
 <td><code>container-restarting</code></td>
@@ -567,6 +586,14 @@ and network (<code>798</code>–<code>805</code>) checks:</p>
 <td>warning</td>
 <td>Forward-hook drop chain blocks a published port</td>
 <td><code>set firewall ...</code> term lines printed by the finding</td>
+</tr>
+<tr>
+<td><code>container-resolver-empty</code></td>
+<td>805</td>
+<td><code>doctor-container-resolver-empty</code></td>
+<td>warning</td>
+<td>Container started with neither <code>container instance NAME name-server</code> nor any usable non-loopback router DNS server</td>
+<td><code>set container instance NAME name-server &lt;ip&gt;</code> or <code>set system name-server &lt;ip&gt; source-address auto</code></td>
 </tr>
 <tr>
 <td><code>container-quota</code></td>
@@ -820,7 +847,7 @@ spellings:</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

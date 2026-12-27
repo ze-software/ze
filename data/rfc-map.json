@@ -4,13 +4,13 @@
     {
       "label": "RFC requirement ledger",
       "path": "data/rfc-requirements.json",
-      "sha256": "385f67354149f3ce5bc006bae270837030d3667acf56e325c371f013fe9c2573"
+      "sha256": "96c7bfce4d8b98ae9a840402ca0cfb990655da3c1b06018f9f60a7becc013e33"
     },
     {
       "label": "Committed spec roadmap",
       "path": "data/release-roadmap.json",
-      "sha256": "707e09c6189ab8b817b5a8ce42dfdb74cae06ae85410e723347c42451e419553",
-      "revision": "6982ada2bd9e236abcd22e5e22add15b85a449ca"
+      "sha256": "96a6db4d24aeff21f535fb6e68102b89f0e485991523e7283e7b5233934bc542",
+      "revision": "48fbc010cd87b73f09f3c863cdef612e211aebc5"
     },
     {
       "label": "Proposed release layers",
@@ -27267,7 +27267,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "two halves. ze's IKE reads port 4500 through the OS UDP socket (internal/component/ike/engine/register.go::runEngine) and never inspects the UDP checksum, and on Linux the kernel's ESP-in-UDP decapsulation verifies a nonzero checksum without depending on zero, but no test over the socket ze opens asserts it; on the VPP IPsec backend (internal/component/ike/dataplane/vpp.go) UDP-encapsulated ESP receipt is unverified"
+          "reason": "on VPP v26.06 (internal/component/ike/dataplane/vpp.go), tunnel-mode UDP-encapsulated ESP receipt with both non-zero and zero IPv4 UDP checksums is verified live (e1b8e94eef, ./le test deployment vpp scenario ipsec, probe-esp-udp4500-decrypted and probe-esp-udp4500-zero-csum); the Linux socket half remains a gap because ze's IKE reads port 4500 through the OS UDP socket (internal/component/ike/engine/register.go::runEngine) and never inspects the UDP checksum, and Linux ESP-in-UDP decapsulation verifies a nonzero checksum without depending on zero, but no test over the socket ze opens asserts it"
         }
       },
       {
@@ -32616,7 +32616,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "two halves. On Linux, XFRM consults the SPD ze installs (internal/component/ike/dataplane/xfrm_linux.go::InstallPolicy, including the forward policy RequiresForwardPolicy asks for) on every packet crossing the boundary, but no test reads the installed policies for traffic ze does not protect, IKE included; on the VPP backend (internal/component/ike/dataplane/vpp_policy.go) SPD consultation of all traffic is unverified"
+          "reason": "two halves. On Linux, XFRM consults the SPD ze installs (internal/component/ike/dataplane/xfrm_linux.go::InstallPolicy, including the forward policy RequiresForwardPolicy asks for) on every packet crossing the boundary, but no test reads the installed policies for traffic ze does not protect, IKE included; on the VPP backend (internal/component/ike/dataplane/vpp_policy.go::SetPolicyInterface, vppPolicyInterface, plus VPP patches 0106 and 0109) live deployment probe TestVPPRealCleartextProbe observes inbound cleartext, IKE UDP 500/4500, ESP, and AH judged on the bound WAN interface, but it carries no RFC tag or discrimination record yet"
         }
       },
       {
@@ -32669,7 +32669,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched) every inbound packet meets an SPD-I entry and the action is the RFC4301-4.4.1-3 choice. Three paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The VPP backend is the first: it holds no entry bound to no interface (vppPolicyInterface; vppBackend.CatchAllSupported answers dataplane.ErrNoNodeWideSPD, internal/component/ike/dataplane/vpp_policy.go), so it runs only under `unmatched bypass` (the default discard is refused at verify there) and installs no catch-all. OSPFv3 authentication with RFC 4552 manual keys is the second: the OSPF plugin installs its SAs and transport-mode SPD entries through whichever dataplane backend is active, loading the xfrm backend itself only when none is (defaultDataplaneSource, internal/plugins/ospf/ipsec_install.go), and the IKE engine neither installs nor releases those. On XFRM, while the IKE engine holds an applied configuration under `unmatched discard`, its if_id 0 catch-all (installUnmatched, ranked last) sits in the same SPD below them and is their final entry, read from the code and not yet tested; with no `vpn ipsec` block, after the engine's releaseSPD, under `unmatched bypass`, and on VPP, they are in force with no final DISCARD entry (owned by plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md); a packet they do not match meets no SPD-I entry and the kernel delivers it. Whether that path gains a catch-all is an owner scope decision not yet taken. The daemon's start is the third, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force with `ze signal restart` as the fix (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so until a restart or a `vpn ipsec` commit installs it, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the kernel delivers it; a bound XFRM interface whose own final entry the start could not install is reported the same way and gets none of its if_id 0 exemptions (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor). Everywhere else a catch-all that cannot be installed fails the reload under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). This window statement is about the IKE engine's SPD alone, and the OSPFv3 entries above are outside it. Outside the window from the first configuration apply to the IKE engine's exit, the IKE engine holds no SPD entry and no SA: applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry (Ze's own IKE is exempt on its sockets, bypassIKESocket, not by an SPD entry), and on every exit shutdown stops each peer (removing its Child SA), closes the IKE sockets, then releaseSPD removes the catch-all last, and keeps it installed with a warning when any other removal failed (warnSPDLeft, spd_left.go). So in those windows the IKE engine is not acting as an IPsec implementation and no packet is looked up in an SPD-I of its own, a reading the owner accepted on 2026-10-20 (TestRunInstallsNoSPDEntryBeforeTheFirstApply, TestRFC4301FinalEntryIsUnderEveryZeSPDEntry, TestReleaseSPDKeepsTheCatchAllWhenARemovalFails). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM"
+          "reason": "re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched) every inbound packet meets an SPD-I entry and the action is the RFC4301-4.4.1-3 choice. Three paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The VPP backend is the first: it holds no node-wide SPD (`vppBackend.CatchAllSupported` answers `dataplane.ErrNoNodeWideSPD`, `internal/component/ike/dataplane/vpp_policy.go`), so it runs only under `unmatched bypass` (the default discard is refused at verify there) and installs no catch-all. OSPFv3 authentication with RFC 4552 manual keys is the second: the OSPF plugin installs its SAs and transport-mode SPD entries through whichever dataplane backend is active, loading the xfrm backend itself only when none is (defaultDataplaneSource, internal/plugins/ospf/ipsec_install.go), and the IKE engine neither installs nor releases those. On XFRM, while the IKE engine holds an applied configuration under `unmatched discard`, its if_id 0 catch-all (installUnmatched, ranked last) sits in the same SPD below them and is their final entry, read from the code and not yet tested; with no `vpn ipsec` block, after the engine's releaseSPD, under `unmatched bypass`, and on VPP, they are in force with no final DISCARD entry (owned by plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md); a packet they do not match meets no SPD-I entry and the kernel delivers it. Whether that path gains a catch-all is an owner scope decision not yet taken. The daemon's start is the third, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force with `ze signal restart` as the fix (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so until a restart or a `vpn ipsec` commit installs it, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the kernel delivers it; a bound XFRM interface whose own final entry the start could not install is reported the same way and gets none of its if_id 0 exemptions (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor). Everywhere else a catch-all that cannot be installed fails the reload under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). This window statement is about the IKE engine's SPD alone, and the OSPFv3 entries above are outside it. Outside the window from the first configuration apply to the IKE engine's exit, the IKE engine holds no SPD entry and no SA: applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry (Ze's own IKE is exempt on its sockets, bypassIKESocket, not by an SPD entry), and on every exit shutdown stops each peer (removing its Child SA), closes the IKE sockets, then releaseSPD removes the catch-all last, and keeps it installed with a warning when any other removal failed (warnSPDLeft, spd_left.go). So in those windows the IKE engine is not acting as an IPsec implementation and no packet is looked up in an SPD-I of its own, a reading the owner accepted on 2026-10-20 (TestRunInstallsNoSPDEntryBeforeTheFirstApply, TestRFC4301FinalEntryIsUnderEveryZeSPDEntry, TestReleaseSPDKeepsTheCatchAllWhenARemovalFails). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM"
         },
         "audit-verdict": "unimplemented",
         "audit-note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go), naming OnRoutingActivate in place of coord.OnPostStartup. Re-read RFC 4301 Section 4.4.1: 'if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.' installUnmatched and installXFRMInterfaceEntries are unchanged. All three disclosed gap paths remain: VPP holds no node-wide SPD (vppPolicyInterface; CatchAllSupported answers ErrNoNodeWideSPD), OSPFv3 RFC 4552 manual-key entries (defaultDataplaneSource, buildIPsecPolicies) have no final DISCARD outside the IKE engine's window, and daemon startup continues after a refused catch-all, leaving unmatched inbound traffic delivered in a refused direction until restart or commit. Gap stands."
@@ -32720,10 +32720,10 @@
         "status": "not-built",
         "annotation": {
           "kind": "partial",
-          "reason": "tested \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\"; gap \"Every SPD\"; the final DISCARD entry is installed and tested only in the XFRM SPDs the IKE engine owns: the node-wide SPD at if_id 0 (installUnmatched, internal/component/ike/engine/unmatched.go) and the SPD of each XFRM interface a peer binds with vti bind (interfaceSPDCatchAll, internal/component/ike/engine/unmatched_xfrm_interface.go). Two kinds of SPD carry no final entry. The VPP SPDs: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface refuses a policy bound to no interface and vppBackend.CatchAllSupported answers dataplane.ErrNoNodeWideSPD, so installUnmatched installs nothing on VPP and no SPD that vppBackend.ensureSPD creates and binds receives a final entry. The kernel SPD holding the OSPFv3 RFC 4552 manual-key entries: internal/plugins/ospf/ipsec_install.go::defaultDataplaneSource hands the OSPF installer whichever backend is loaded, and buildIPsecPolicies installs per-interface protocol 89 transport entries with no final entry beneath them, in force with no vpn ipsec block and after the IKE engine releases its SPD. Owned by plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md",
+          "reason": "tested \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\"; gap \"Every SPD\"; the final DISCARD entry is installed and tested only in the XFRM SPDs the IKE engine owns: the node-wide SPD at if_id 0 (installUnmatched, internal/component/ike/engine/unmatched.go) and the SPD of each XFRM interface a peer binds with vti bind (interfaceSPDCatchAll, internal/component/ike/engine/unmatched_xfrm_interface.go). Two kinds of SPD carry no final entry. The VPP SPDs: internal/component/ike/dataplane/vpp_policy.go::vppBackend.CatchAllSupported answers dataplane.ErrNoNodeWideSPD (VPP has no node-wide SPD; Ze binds its one VPP SPD to vpn ipsec interface via SetPolicyInterface), so installUnmatched installs nothing on VPP and no SPD that vppBackend.ensureSPD creates and binds receives a final entry. The kernel SPD holding the OSPFv3 RFC 4552 manual-key entries: internal/plugins/ospf/ipsec_install.go::defaultDataplaneSource hands the OSPF installer whichever backend is loaded, and buildIPsecPolicies installs per-interface protocol 89 transport entries with no final entry beneath them, in force with no vpn ipsec block and after the IKE engine releases its SPD. Owned by plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md",
           "tested": "a nominal, final entry that matches anything that is otherwise unmatched, and discards it",
           "gap": "Every SPD",
-          "producer": "internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface"
+          "producer": "internal/component/ike/dataplane/vpp_policy.go::vppBackend.CatchAllSupported"
         },
         "audit-verdict": "partial",
         "audit-note": "Re-judged 2026-12-21 (independent judge) against RFC 4301 Section 4.4.1 in standards/rfc/full/rfc4301.txt: 'Every SPD SHOULD have a nominal, final entry that matches anything that is otherwise unmatched, and discards it.' Tested: \"a nominal, final entry that matches anything that is otherwise unmatched, and discards it\". Gap: \"Every SPD\". Producer: internal/component/ike/dataplane/vpp_policy.go::vppPolicyInterface. What changed under this verdict is internal/plugins/ospf/ipsec_install.go::defaultDataplaneSource, which now calls dataplane.GetOrLoad(\"xfrm\") in place of Get, Load and Get. It still hands the OSPFv3 installer the active backend and loads xfrm only when there is none; the look and the load are now one step. buildIPsecPolicies is unchanged: out, in and fwd PROTECT entries for protocol 89 on one interface, with no final entry beneath them. The new per-socket requirement (dataplane.RequireSocketIPsec) covers only what the OSPFv3 socket receives, so it is no final entry of an SPD either, and the leftover sweep deletes only PROTECT policies with OSPF's own marks, never a catch-all. Both gaps stand as the summary states them: the OSPFv3 entries outside the IKE engine's applied configuration, and the VPP SPDs (vppPolicyInterface refuses an entry bound to no interface, CatchAllSupported answers ErrNoNodeWideSPD). Re-read, and unchanged, the eight tagged units over the scoped text: the default final entry is a wildcard DISCARD in every direction and family at the last rank, it is under every other Ze entry from first install to last removal, a bound XFRM interface's SPD gets its own, a refused one fails the apply, a failed removal keeps the node-wide one, and on a real kernel an unmatched clear datagram is dropped inbound and an unmatched write is blocked at the interface. Scoped evidence only; zero whole-requirement credit."
@@ -33345,7 +33345,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched) every inbound packet meets an SPD-I entry and the action is the RFC4301-4.4.1-3 choice. Three paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The VPP backend is the first: it holds no entry bound to no interface (vppPolicyInterface; vppBackend.CatchAllSupported answers dataplane.ErrNoNodeWideSPD, internal/component/ike/dataplane/vpp_policy.go), so it runs only under `unmatched bypass` (the default discard is refused at verify there) and installs no catch-all. OSPFv3 authentication with RFC 4552 manual keys is the second: the OSPF plugin installs its SAs and transport-mode SPD entries through whichever dataplane backend is active, loading the xfrm backend itself only when none is (defaultDataplaneSource, internal/plugins/ospf/ipsec_install.go), and the IKE engine neither installs nor releases those. On XFRM, while the IKE engine holds an applied configuration under `unmatched discard`, its if_id 0 catch-all (installUnmatched, ranked last) sits in the same SPD below them and is their final entry, read from the code and not yet tested; with no `vpn ipsec` block, after the engine's releaseSPD, under `unmatched bypass`, and on VPP, they are in force with no final DISCARD entry (owned by plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md); a packet they do not match meets no SPD-I entry and the kernel delivers it. Whether that path gains a catch-all is an owner scope decision not yet taken. The daemon's start is the third, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force with `ze signal restart` as the fix (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so until a restart or a `vpn ipsec` commit installs it, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the kernel delivers it; a bound XFRM interface whose own final entry the start could not install is reported the same way and gets none of its if_id 0 exemptions (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor). Everywhere else a catch-all that cannot be installed fails the reload under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). This window statement is about the IKE engine's SPD alone, and the OSPFv3 entries above are outside it. Outside the window from the first configuration apply to the IKE engine's exit, the IKE engine holds no SPD entry and no SA: applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry (Ze's own IKE is exempt on its sockets, bypassIKESocket, not by an SPD entry), and on every exit shutdown stops each peer (removing its Child SA), closes the IKE sockets, then releaseSPD removes the catch-all last, and keeps it installed with a warning when any other removal failed (warnSPDLeft, spd_left.go). So in those windows the IKE engine is not acting as an IPsec implementation and no packet is looked up in an SPD-I of its own, a reading the owner accepted on 2026-10-20 (TestRunInstallsNoSPDEntryBeforeTheFirstApply, TestRFC4301FinalEntryIsUnderEveryZeSPDEntry, TestReleaseSPDKeepsTheCatchAllWhenARemovalFails). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM"
+          "reason": "re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched) every inbound packet meets an SPD-I entry and the action is the RFC4301-4.4.1-3 choice. Three paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The VPP backend is the first: it holds no node-wide SPD (`vppBackend.CatchAllSupported` answers `dataplane.ErrNoNodeWideSPD`, `internal/component/ike/dataplane/vpp_policy.go`), so it runs only under `unmatched bypass` (the default discard is refused at verify there) and installs no catch-all. OSPFv3 authentication with RFC 4552 manual keys is the second: the OSPF plugin installs its SAs and transport-mode SPD entries through whichever dataplane backend is active, loading the xfrm backend itself only when none is (defaultDataplaneSource, internal/plugins/ospf/ipsec_install.go), and the IKE engine neither installs nor releases those. On XFRM, while the IKE engine holds an applied configuration under `unmatched discard`, its if_id 0 catch-all (installUnmatched, ranked last) sits in the same SPD below them and is their final entry, read from the code and not yet tested; with no `vpn ipsec` block, after the engine's releaseSPD, under `unmatched bypass`, and on VPP, they are in force with no final DISCARD entry (owned by plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md); a packet they do not match meets no SPD-I entry and the kernel delivers it. Whether that path gains a catch-all is an owner scope decision not yet taken. The daemon's start is the third, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force with `ze signal restart` as the fix (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so until a restart or a `vpn ipsec` commit installs it, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the kernel delivers it; a bound XFRM interface whose own final entry the start could not install is reported the same way and gets none of its if_id 0 exemptions (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor). Everywhere else a catch-all that cannot be installed fails the reload under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). This window statement is about the IKE engine's SPD alone, and the OSPFv3 entries above are outside it. Outside the window from the first configuration apply to the IKE engine's exit, the IKE engine holds no SPD entry and no SA: applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry (Ze's own IKE is exempt on its sockets, bypassIKESocket, not by an SPD entry), and on every exit shutdown stops each peer (removing its Child SA), closes the IKE sockets, then releaseSPD removes the catch-all last, and keeps it installed with a warning when any other removal failed (warnSPDLeft, spd_left.go). So in those windows the IKE engine is not acting as an IPsec implementation and no packet is looked up in an SPD-I of its own, a reading the owner accepted on 2026-10-20 (TestRunInstallsNoSPDEntryBeforeTheFirstApply, TestRFC4301FinalEntryIsUnderEveryZeSPDEntry, TestReleaseSPDKeepsTheCatchAllWhenARemovalFails). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM"
         },
         "audit-verdict": "unimplemented",
         "audit-note": "Rejudged 2026-12-20 after e491218213 changed only a comment in applyConfig (apply.go). Re-read RFC 4301 Section 5.2: '(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.' Same producers and three gap paths as RFC4301-5.2-1, all unchanged in logic: VPP (ErrNoNodeWideSPD, no catch-all), OSPFv3 manual-key entries outside the engine's window, and startup catch-all refusals that let unmatched inbound traffic through until restart or commit. Gap stands."
@@ -34800,7 +34800,7 @@
         "gated": false,
         "text": "If a BGP speaker decides to disallow a BGP connection (e.g., the peer is not configured locally) after the speaker accepts a transport protocol connection, then the BGP speaker SHOULD send a NOTIFICATION message with the Error Code Cease and the Error Subcode \"Connection Rejected\" (§4)",
         "section": "4",
-        "status": "proof-pending"
+        "status": "ze-proven"
       },
       {
         "rid": "RFC4486-4-6",
@@ -40433,7 +40433,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel keeps DupAddrDetectTransmits per interface as net.ipv6.conf.\u003cif\u003e.dad_transmits (net/ipv6/addrconf.c, linux:CONFIG_IPV6), and an operator sets it through ze's sysctl setting list (internal/component/sysctl), which writes any kernel key; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) is a shipped interface backend that offers no such variable, since its internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs addresses with no DAD step and VPP's address dump reports no DAD outcome (internal/plugins/iface/vpp/query.go::fillAddresses)"
+          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel keeps DupAddrDetectTransmits per interface as net.ipv6.conf.\u003cif\u003e.dad_transmits (net/ipv6/addrconf.c, linux:CONFIG_IPV6), and an operator sets it through ze's sysctl setting list (internal/component/sysctl), which writes any kernel key; no test covers it. On iface-vpp (internal/plugins/iface/vpp/dad.go::startDAD, ze_vpp feature gate), Ze enables VPP v26.06 core ip6_dad globally with the RFC 4862 default of 1 transmit and does not expose per-interface DupAddrDetectTransmits configuration"
         }
       },
       {
@@ -40445,7 +40445,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel runs DAD (net/ipv6/addrconf.c addrconf_dad_begin and addrconf_dad_work, linux:CONFIG_IPV6) on every unicast address it forms and on every address ze adds through netlink, because ze sets no IFA_F_NODAD (the DHCPv6 client relies on this, internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go); no test covers the manual and autoconfigured cases. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) is a shipped interface backend whose internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs addresses through sw_interface_add_del_address with no DAD step, VPP's address dump reports no DAD outcome (internal/plugins/iface/vpp/query.go::fillAddresses), and no test shows VPP performs DAD; the DHCPv6 leased-address half is owned by plan/post-release/features/spec-dhcpv6-dad-on-vpp.md"
+          "reason": "a gap in proof across manual and autoconfigured cases. On Linux, the kernel runs DAD (net/ipv6/addrconf.c addrconf_dad_begin and addrconf_dad_work, linux:CONFIG_IPV6) on every unicast address it forms and on every address ze adds through netlink because ze sets no IFA_F_NODAD (DHCPv6 relies on this, internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go), but no RFC-tagged test covers the manual and autoconfigured cases. On VPP (`ze_vpp`), internal/plugins/iface/vpp/dad.go::startDAD enables VPP v26.06 core ip6_dad so VPP runs DAD on every added unicast IPv6 address and internal/plugins/iface/vpp/query.go::fillAddresses reports live DADReported/Tentative/DADFailed (proven live on VPP v26.06 by TestVPPDHCPv6DADDeployment, and on DHCPv6 by TestVPPDHCPv6WorkerDeclinesDuplicateAndAcceptsUnique), while no RFC-tagged test proves manual static addresses across both backends"
         }
       },
       {
@@ -40469,7 +40469,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel starts DAD for each address it creates, a global address that shares the link-local interface identifier included (net/ipv6/addrconf.c addrconf_dad_begin, linux:CONFIG_IPV6), with no link-local-only shortcut; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, and no test shows VPP tests any address"
+          "reason": "a gap in proof across the two interface backends. The Linux path is the verified half: the kernel starts DAD for each address it creates, a global address that shares the link-local interface identifier included (net/ipv6/addrconf.c addrconf_dad_begin, linux:CONFIG_IPV6), with no link-local-only shortcut; no test covers it. On VPP (`ze_vpp`), internal/plugins/iface/vpp/dad.go::startDAD enables VPP v26.06 core ip6_dad so VPP runs DAD on every added non-loopback unicast IPv6 address (proven for global addresses by TestVPPDHCPv6DADDeployment), while no RFC-tagged test proves a global address sharing the link-local interface identifier across both backends"
         }
       },
       {
@@ -40493,7 +40493,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel joins the all-nodes group when it brings IPv6 up on the device, and addrconf_dad_begin joins the tentative address's solicited-node group (addrconf_join_solict, net/ipv6/addrconf.c, linux:CONFIG_IPV6) before addrconf_dad_work sends the first solicitation; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, so nothing shows VPP joins these groups before any solicitation"
+          "reason": "a gap in proof across the two interface backends. The Linux path is the verified half: the kernel joins the all-nodes group when it brings IPv6 up on the device, and addrconf_dad_begin joins the tentative address's solicited-node group (addrconf_join_solict, net/ipv6/addrconf.c, linux:CONFIG_IPV6) before addrconf_dad_work sends the first solicitation; no test covers it. On VPP (`ze_vpp`), internal/plugins/iface/vpp/dad.go::startDAD enables VPP v26.06 core ip6_dad for added unicast addresses, while no RFC-tagged test proves VPP joins the all-nodes and solicited-node multicast groups before sending the first Neighbor Solicitation"
         }
       },
       {
@@ -40505,7 +40505,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: once addrconf_dad_begin has joined the groups (net/ipv6/addrconf.c, linux:CONFIG_IPV6), the kernel's ndisc_recv_ns and ndisc_recv_na (net/ipv6/ndisc.c) process datagrams to them during the delay and check them against the tentative address; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) runs no DAD for the addresses internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs, and no test shows VPP processes these datagrams for a tentative address"
+          "reason": "a gap in proof across the two interface backends. The Linux path is the verified half: once addrconf_dad_begin has joined the groups (net/ipv6/addrconf.c, linux:CONFIG_IPV6), the kernel's ndisc_recv_ns and ndisc_recv_na (net/ipv6/ndisc.c) process datagrams to them during the delay and check them against the tentative address; no test covers it. On VPP (`ze_vpp`), internal/plugins/iface/vpp/dad.go::startDAD enables VPP v26.06 core ip6_dad and TestVPPDHCPv6DADDeployment proves VPP processes a peer Neighbor Advertisement against a tentative address, while no RFC-tagged test proves all-nodes and solicited-node multicast datagram delivery during the delay period across both backends"
         }
       },
       {
@@ -40517,7 +40517,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel's ndisc_recv_ns (net/ipv6/ndisc.c, linux:CONFIG_IPV6) never answers a solicitation for a tentative address; it runs addrconf_dad_failure or drops the solicitation instead; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no tentative state, so VPP answers a solicitation for an address that was never tested, and no test covers it"
+          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel's ndisc_recv_ns (net/ipv6/ndisc.c, linux:CONFIG_IPV6) never answers a solicitation for a tentative address; it runs addrconf_dad_failure or drops the solicitation instead; no test covers it. On VPP (`ze_vpp`), internal/plugins/iface/vpp/dad.go::startDAD enables VPP v26.06 core ip6_dad, which fails tentative addresses on any received NA and on non-unspecified-source NS, but VPP v26.06 `src/vnet/ip6-nd/ip6_nd.c` does not invoke `ip6_dad_na_received_dp` on a `::`-sourced Neighbor Solicitation and no test covers tentative NS non-response on VPP"
         }
       },
       {
@@ -40529,7 +40529,7 @@
         "status": "not-built",
         "annotation": {
           "kind": "gap",
-          "reason": "a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel's addrconf_dad_failure (net/ipv6/addrconf.c, linux:CONFIG_IPV6) marks a duplicate tentative address IFA_F_DADFAILED and never makes it usable, and ze reads that state through netlink (internal/plugins/iface/netlink/show_linux.go); no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, so a duplicate address is assigned, and no test covers it"
+          "reason": "a gap in RFC-tagged proof across all address origins. On Linux, the kernel's addrconf_dad_failure (net/ipv6/addrconf.c, linux:CONFIG_IPV6) marks a duplicate tentative address IFA_F_DADFAILED and never makes it usable, and ze reads that state through netlink (internal/plugins/iface/netlink/show_linux.go); no RFC-tagged test covers manual/SLAAC cases. On VPP (`ze_vpp`), internal/plugins/iface/vpp/dad.go::runDuplicateRemoval removes any duplicate IPv6 address from VPP on IP6_DAD_STATE_DUPLICATE (proven live on VPP v26.06 by TestVPPDHCPv6DADDeployment and unit-tested by TestVPPDADDuplicateRemovesAddressAndReportsFailure), while VPP's core `ip6_dad.c` keeps the address configured briefly until the control-plane removal completes and no RFC-tagged test covers static/link-local cases"
         }
       },
       {
@@ -47102,7 +47102,7 @@
           "reason": "the Inter-AS-TE-v3 clause only (the Inter-AS-TE-v2 clause is RFC5392-3.2.1-4, met): ze implements no OSPFv3 Inter-AS-TE-v3 LSA (function code 13), so there is no v3 inter-AS Link TLV in which to include the Remote-AS-Number sub-TLV (internal/plugins/ospf/te.go:88-91)"
         },
         "audit-verdict": "unimplemented",
-        "audit-note": "Rejudged 2026-12-20 after d22f94132f changed only a comment in registerTEConsumer (the show command spelling of the TE detail view). Re-read RFC 5392 Section 3.2.1: 'The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.' registerTEConsumer still registers inter-AS TE only as the OSPFv2 Opaque type-6 consumer (teOriginateType6), and no OSPFv3 Inter-AS-TE-v3 LSA (function code 13) exists anywhere under internal/plugins/ospf (the only mention is an RFC quote in bgpls_export.go), so there is no v3 inter-AS Link TLV in which to include sub-TLV 21. The v3 clause stays a {gap}; the v2 clause is RFC5392-3.2.1-4."
+        "audit-note": "Re-judged against RFC 5392 Section 3.2.1 ('The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.') after registerTEConsumer changed signature and switched to registerScopedOpaqueConsumer with opaqueInstanceDefaultOnly. registerTEConsumer still registers inter-AS TE solely as the OSPFv2 Opaque type-6 consumer (teOriginateType6), and no OSPFv3 Inter-AS-TE-v3 LSA (function code 13, 0x000D) exists under internal/plugins/ospf (v3/types/lsa.go Known() excludes function code 13). The v3 clause remains a {gap}; the v2 clause is tracked and tested under RFC5392-3.2.1-4."
       },
       {
         "rid": "RFC5392-3.3.1-2",
@@ -51536,7 +51536,7 @@
           "producer": "internal/component/bfd/engine/shared_session.go::sharedEntryLocked"
         },
         "audit-verdict": "partial",
-        "audit-note": "Rejudged 2026-12-24 after the configuration leaf `vrf` of a BFD session became `network-instance`, which changed one input key in three tagged tests. Re-read RFC 5882 Section 4.4: 'If multiple control protocols wish to establish BFD sessions with the same remote system for the same data protocol, all MUST share a single BFD session.' Verdict partial. Tested: \"all MUST share a single BFD session\". Gap: \"with the same remote system\". Producer: internal/component/bfd/engine/shared_session.go::sharedEntryLocked (with sharesSession, which it calls). All ten tagged units were read again. Changed units: TestMultiHopClientsInAVRFShareOneSession still drives parseMultiHopSession, applyPinned and pluginService.EnsureSession, and asserts exactly 1 session at refcount 2; with the join removed there are 2 sessions. TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions (negative) asserts 2 sessions at refcount 1; without the Peer comparison there is 1. Both also need the new leaf to be read: were it ignored, the pinned entry would go to instance default, not to the loop of red that the test counts. TestPinnedSessionReachesTheSharedKey asserts equality with one whole api.Key for an entry with no leaf and for one with every leaf; its value `default` is also the value for an absent leaf, so it does not itself prove that the leaf is read. Unchanged tests: the two Canonical units, the BGP strict-peer unit and the OSPF unit assert the same exact key; TestBFDSharedSessionSameKey asserts 1 session at refcount 2, then 1, then none; TestBFDDistinctSessionsDifferentKey (negative) asserts 2 sessions at refcount 1; TestSharedSessionWidensOnRelease asserts 1 session at refcount 2 after the pinned client leaves, and 2 sessions while it holds (RFC 5883 Section 4.1). Q1 yes: they assert session counts and the key that decides sharing. Q2 yes by reading; the recorded breaks replace a producer body with a panic, so they show only that each test reaches its producer. Q3 yes. Q4 no: the producer still gives two sessions for an IPv6 link-local peer when one client names no interface, and for a request with an unset field that matches two or more live sessions, none held by a client naming exactly its key. Clients asking different hop modes for one peer address also get two sessions, which no tagged unit judges. Limit of the evidence: the request in red is built by the test. The comment of TestMultiHopClientsInAVRFShareOneSession says bfdRequestFor builds it, but bfdRequestFor sets no VRF, so a BGP peer reaches instance default only; the test proves the sharing of the service in an instance, not a BGP peer in one."
+        "audit-note": "Rejudged 2026-12-27 after adding internal/component/bgp/reactor/rfc5882_vrf_bfd_test.go::TestMultiHopClientsInAVRFShareOneSession and applyBFDRequestVRF (internal/component/bgp/reactor/peer_bfd_vrf.go). Re-read RFC 5882 Section 4.4: 'If multiple control protocols wish to establish BFD sessions with the same remote system for the same data protocol, all MUST share a single BFD session.' Verdict: partial. Tested: \"all MUST share a single BFD session\". Gap: \"with the same remote system\". Producer: internal/component/bfd/engine/shared_session.go::sharedEntryLocked (with sharesSession, which it calls). All eleven tagged units (9 positive, 2 negative) were read. New unit: internal/component/bgp/reactor/rfc5882_vrf_bfd_test.go::TestMultiHopClientsInAVRFShareOneSession closes the prior audit's gap where bfdRequestFor set no VRF; it drives bfdRequestFor and Peer.startBFDClient -\u003e api.Service.EnsureSession for PeerSettings in NetworkInstance red, blue, and default, asserting VRF=\"red\"/\"blue\"/\"\" and exact canonical Key{Peer, VRF:\"red\", Mode:MultiHop} distinct from blue and default, backed by a mutant break on applyBFDRequestVRF (line 12: s == nil -\u003e true). Note: its doc comment says redReq's canonical key matches a pinned VRF red multi-hop session, whereas parseMultiHopSession requires local (RFC 5883 Section 5), so redReq's unpinned key actually matches the unpinned request that internal/component/bfd/rfc5882_vrf_shared_key_test.go::TestMultiHopClientsInAVRFShareOneSession joins onto the pinned VRF red session via sharedEntryLocked/sharesSession; the test constructs PeerSettings directly and uses fakeBFDService, so sharing itself is proven in the bfd package unit. Existing ten units: the two Canonical units, TestStrictPeerRequestReachesTheSharedKey, TestOSPFNeighborRequestReachesTheSharedKey (default instance only), and TestPinnedSessionReachesTheSharedKey (whose network-instance \"default\" equals an absent leaf) assert exact shared keys; TestBFDSharedSessionSameKey asserts 1 session at refcount 2 -\u003e 1 -\u003e 0 (identical timers, no subscriber notification fan-out check); TestSharedSessionWidensOnRelease asserts 1 session at refcount 2 after the pinned client leaves and 2 while it holds (RFC 5883 Section 4.1); internal/component/bfd/rfc5882_vrf_shared_key_test.go::TestMultiHopClientsInAVRFShareOneSession asserts 1 session at refcount 2 via parseMultiHopSession, applyPinned, and pluginService.EnsureSession; the two negative units (TestBFDDistinctSessionsDifferentKey and TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions) assert 2 sessions at refcount 1 for distinct remote systems. Q1 yes for the declared Tested scope. Q2 yes by reading, with a mutant record on the new reactor unit (the ten older records use revert/panic-body breaks proving reachability only). Q3 yes. Q4 no: the declared Gap still stands (two sessions for an IPv6 link-local peer when one client names no interface per RFC 4007 Section 6, and for an unset field matching two or more live sessions differing in it when none holds a client naming that exact key), and clients asking different hop modes for one peer address also get two sessions without a tagged test."
       },
       {
         "rid": "RFC5882-10.1.3-1",
@@ -80587,7 +80587,16 @@
         "gated": true,
         "text": "The described ingress and egress procedures are applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases and MUST NOT be applied to other address families by default. (S5)",
         "section": "5",
-        "status": "ze-proven"
+        "status": "not-built",
+        "annotation": {
+          "kind": "partial",
+          "reason": "tested \"applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases\"; gap \"MUST NOT be applied to other address families by default\"; the split is by case, not by clause: an UPDATE with no IPv4 or IPv6 unicast route skips the procedures, and a leaked IPv4 route beside a VPN MP_REACH_NLRI is removed alone. In an UPDATE that carries native IPv4 routes beside a VPN MP_REACH_NLRI, the VPN routes get the result of the IPv4 routes in the cases docs/guide/bgp-role.md lists under Scope. When the UPDATE leaks an IPv4 route and also withdraws IPv4 routes, internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily answers false and all its routes are withdrawn. When Ze adds OTC, on receipt or on send, the VPN routes carry it too, because one UPDATE has one set of attributes (evaluateOTCIngress and evaluateOTCEgress in internal/component/bgp/plugins/role/otc_filter.go). When Ze suppresses the UPDATE on send for the OTC value it carries, refusalSparesOtherFamily in otc.go answers false and the VPN routes are withheld too. The malformed OTC case of the guide is not part of the gap: Section 5 asks for treat-as-withdraw of the UPDATE message",
+          "tested": "applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases",
+          "gap": "MUST NOT be applied to other address families by default",
+          "producer": "internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily"
+        },
+        "audit-verdict": "partial",
+        "audit-note": "Audited 2026-12-25, by reading. Tested: \"applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases\". Without the isPayloadUnicast gate, TestOTCEgressVPNWithdrawalReachesProvider goes red (withdrawal refused), as do TestOTCEgressUnicastOnly (multicast stamped) and TestOTCNonUnicastWithdrawalSkipsOTCProcedures. The mixed-UPDATE test and .ci go red when a leak also removes the VPN routes. The negative TestOTCEgressStampMod goes red when unicast is exempt. Gap: \"MUST NOT be applied to other address families by default\". In a mixed UPDATE, VPN routes are withdrawn with a leak beside an IPv4 withdrawal, carry the added OTC, and are withheld when the OTC value refuses the UPDATE. Producer: internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily."
       },
       {
         "rid": "RFC9234-5-11",
@@ -80599,7 +80608,7 @@
         "annotation": {
           "kind": "single-polarity",
           "polarity": "positive",
-          "reason": "checkOTCIngress (internal/component/bgp/plugins/role/otc.go:164) and OTCEgressFilter (otc.go:384) take no operator override, peerRoleConfig (config.go:17) exposes no disable flag, and the wire-bytes OTC suppression at otc.go:384 runs before and independent of the export policy, so the procedures cannot be switched off by configuration and a modifiable negative is not constructible"
+          "reason": "checkOTCIngress and OTCEgressFilter (internal/component/bgp/plugins/role/otc.go) take no operator override, peerRoleConfig (internal/component/bgp/plugins/role/config.go) exposes no disable flag, OTCEgressFilter calls checkOTCEgress before it reads the role export set, and otcInsertions (internal/component/bgp/plugins/role/otc_filter.go) declares both filter members required, so a filter list that names one is refused. The procedures cannot be switched off by configuration and a modifiable negative is not constructible"
         }
       },
       {
@@ -88028,14 +88037,7 @@
         "gated": true,
         "text": "The client MUST perform duplicate address detection as per Section 5.4 of [RFC4862], which does list some exceptions, on each of the received addresses in any IAs on which it has not performed duplicate address detection during processing of any of the previous Reply messages from the server. (§18.2.10.1)",
         "section": "18.2.10.1",
-        "status": "not-built",
-        "annotation": {
-          "kind": "partial",
-          "reason": "tested \"The client MUST perform duplicate address detection as per Section 5.4 of [RFC4862]\"; gap \"on each of the received addresses in any IAs\"; the tested span holds on the kernel iface backend, whose DAD outcome the client reads and acts on; on the VPP backend, which reports no DAD outcome for the leased addresses, internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::dadUnreported drops every received address from the DAD poll undeclined, so no received address there is checked for duplicates; VPP DAD is owned by plan/post-release/features/spec-dhcpv6-dad-on-vpp.md",
-          "tested": "The client MUST perform duplicate address detection as per Section 5.4 of [RFC4862]",
-          "gap": "on each of the received addresses in any IAs",
-          "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::dadUnreported"
-        }
+        "status": "ze-proven"
       },
       {
         "rid": "RFC9915-18.2.10.1-3",
@@ -89198,6 +89200,20 @@
       "source": "plan/release/fixes/spec-srv6-evpn-label-width.md"
     },
     {
+      "spec": "bgp-labeled-unicast-labels",
+      "stem": "rfc8277",
+      "rid": "RFC8277-3.2.2-1",
+      "kind": "declared-requirement",
+      "source": "plan/release/fixes/spec-bgp-labeled-unicast-labels.md"
+    },
+    {
+      "spec": "vpp-failure-lifecycle",
+      "stem": "rfc5880",
+      "rid": "RFC5880-6.8.15-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-vpp-failure-lifecycle.md"
+    },
+    {
       "spec": "fib-lfa-backup-takeover",
       "stem": "rfc5286",
       "rid": "RFC5286-x-6",
@@ -89350,6 +89366,13 @@
       "rid": "RFC2205-3-40",
       "kind": "declared-requirement",
       "source": "plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md"
+    },
+    {
+      "spec": "vrf-4d-bfd",
+      "stem": "rfc5880",
+      "rid": "RFC5880-6.8.1-13",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-vrf-4d-bfd.md"
     },
     {
       "spec": "tacacs-chap-mschap-login",
@@ -89548,6 +89571,55 @@
       "source": "plan/post-release/features/spec-bfd-shared-session-same-remote-system.md"
     },
     {
+      "spec": "bgp-aggregate-communities",
+      "stem": "rfc1997",
+      "rid": "RFC1997-Aggregation-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-aggregate-communities.md"
+    },
+    {
+      "spec": "bgp-aggregate-communities",
+      "stem": "rfc8092",
+      "rid": "RFC8092-4-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-aggregate-communities.md"
+    },
+    {
+      "spec": "bgp-automatic-retry-limits",
+      "stem": "rfc4486",
+      "rid": "RFC4486-4-8",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-automatic-retry-limits.md"
+    },
+    {
+      "spec": "bgp-automatic-retry-limits",
+      "stem": "rfc5492",
+      "rid": "RFC5492-3-5",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-automatic-retry-limits.md"
+    },
+    {
+      "spec": "bgp-automatic-retry-limits",
+      "stem": "rfc5492",
+      "rid": "RFC5492-3-6",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-automatic-retry-limits.md"
+    },
+    {
+      "spec": "bgp-vpn-attr-set",
+      "stem": "rfc9494",
+      "rid": "RFC9494-4.7.2-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-vpn-attr-set.md"
+    },
+    {
+      "spec": "bgp-vpn-attr-set",
+      "stem": "rfc9494",
+      "rid": "RFC9494-4.7.2-2",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-bgp-vpn-attr-set.md"
+    },
+    {
       "spec": "config-yang-rfc7950-structural-conformance",
       "stem": "rfc7950",
       "rid": "RFC7950-5.1-1",
@@ -89704,6 +89776,13 @@
     {
       "spec": "dns-resolver-dnssec-validation",
       "stem": "rfc4035",
+      "rid": "RFC4035-2.1-4",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
+    },
+    {
+      "spec": "dns-resolver-dnssec-validation",
+      "stem": "rfc4035",
       "rid": "RFC4035-3-5",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
@@ -89754,6 +89833,13 @@
       "spec": "dns-resolver-dnssec-validation",
       "stem": "rfc4035",
       "rid": "RFC4035-3.2.3-2",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
+    },
+    {
+      "spec": "dns-resolver-dnssec-validation",
+      "stem": "rfc4035",
+      "rid": "RFC4035-4.1-5",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
     },
@@ -89824,6 +89910,13 @@
       "spec": "dns-resolver-dnssec-validation",
       "stem": "rfc4035",
       "rid": "RFC4035-4.8-1",
+      "kind": "declared-requirement",
+      "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
+    },
+    {
+      "spec": "dns-resolver-dnssec-validation",
+      "stem": "rfc4035",
+      "rid": "RFC4035-4.9.3-2",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-dns-resolver-dnssec-validation.md"
     },
@@ -90104,13 +90197,6 @@
       "spec": "ntp-client-kiss-of-death",
       "stem": "rfc5905",
       "rid": "RFC5905-7.4-4",
-      "kind": "declared-requirement",
-      "source": "plan/post-release/features/spec-ntp-client-kiss-of-death.md"
-    },
-    {
-      "spec": "ntp-client-kiss-of-death",
-      "stem": "rfc5905",
-      "rid": "RFC5905-7.4-5",
       "kind": "declared-requirement",
       "source": "plan/post-release/features/spec-ntp-client-kiss-of-death.md"
     },
@@ -91652,14 +91738,6 @@
       "note": "Named as plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md; this citation does not establish sole implementation ownership."
     },
     {
-      "spec": "dhcpv6-dad-on-vpp",
-      "stem": "rfc4862",
-      "rid": "RFC4862-5.4-1",
-      "kind": "summary-gap-citation",
-      "source": "standards/rfc/short/rfc4862.md",
-      "note": "Named as plan/post-release/features/spec-dhcpv6-dad-on-vpp.md; this citation does not establish sole implementation ownership."
-    },
-    {
       "spec": "iface-ipv6-expired-source-and-p2p-return",
       "stem": "rfc4862",
       "rid": "RFC4862-5.5.4-7",
@@ -92988,14 +93066,6 @@
       "note": "Named as plan/spec-dhcpv6-client-3-stateless.md; this citation does not establish sole implementation ownership."
     },
     {
-      "spec": "dhcpv6-dad-on-vpp",
-      "stem": "rfc9915",
-      "rid": "RFC9915-18.2.10.1-1",
-      "kind": "summary-partial-citation",
-      "source": "standards/rfc/short/rfc9915.md",
-      "note": "Named as plan/post-release/features/spec-dhcpv6-dad-on-vpp.md; this citation does not establish sole implementation ownership."
-    },
-    {
       "spec": "dhcpv6-client-0-umbrella",
       "stem": "rfc9915",
       "rid": "RFC9915-18.2.10.5-1",
@@ -93133,36 +93203,6 @@
     }
   ],
   "diagnostics": [
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
-      "spec": "onie-1-hardware-model",
-      "reference": "LINUX-SERIAL-CONSOLE-x-1"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
-      "spec": "onie-1-hardware-model",
-      "reference": "LINUX-SERIAL-CONSOLE-x-2"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
-      "spec": "onie-1-hardware-model",
-      "reference": "LINUX-SERIAL-CONSOLE-x-3"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
-      "spec": "onie-1-hardware-model",
-      "reference": "LINUX-SERIAL-CONSOLE-x-4"
-    },
-    {
-      "source": "plan/post-release/features/spec-onie-1-hardware-model.md",
-      "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
-      "spec": "onie-1-hardware-model",
-      "reference": "LINUX-SERIAL-CONSOLE-x-5"
-    },
     {
       "source": "plan/post-release/features/spec-onie-1-model-console-and-iso.md",
       "message": "RFC gaps token names no recorded RID or summary; review the spec header against the recorded RFC ledger.",
@@ -94055,5 +94095,5 @@
     }
   ],
   "default-layer": "base-ipv4-bgp",
-  "roadmap-revision": "6982ada2bd9e236abcd22e5e22add15b85a449ca"
+  "roadmap-revision": "48fbc010cd87b73f09f3c863cdef612e211aebc5"
 }

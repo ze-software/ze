@@ -319,15 +319,25 @@ root keeps its committed value; an explicitly removed root does not.</p>
 </tbody>
 </table>
 <p>Multiple cache servers are supported for redundancy. Ze tries them in preference order (a lower value is preferred; equal values keep their configuration order) and uses the most preferred server that answers. Ze holds one server's data at a time, never the union of several. A completed full synchronization atomically replaces the previous server's data; partial transfers do not replace the working set. While the new server's load is still arriving, validation answers from the previous server's set, unchanged: nothing in that load, withdrawals included, reaches the working set before its End of Data, and an update the previous server sends afterwards no longer touches the data in use. "RTR Poll Timing" below covers Cache Reset and the return to a more-preferred server.</p>
-<p>RPKI runs in the default instance only. Each <code>cache-server</code> entry requires
-<code>source-address</code>: an IP address on the router, or <code>auto</code> to let the operating
-system choose (<code>0.0.0.0</code> and <code>::</code> are refused). Ze refuses a cache server whose
-<code>source-address</code> only an interface of a named <a href="../network-instances/">network instance</a>
-has, and one whose address names such an interface, as <code>fe80::1%eth1</code> does.
-At <code>ze start</code>, a cache server with no usable <code>source-address</code> stays in the
-configuration and is not contacted; origin validation stays on with the no-cache
-result when no cache is usable. <code>ze doctor</code> probes each cache from its written
-<code>source-address</code> and reports a missing or invalid source without sending a probe.</p>
+<p>RTR <code>cache-server</code> connections run in the default instance only and populate one
+shared VRP and ASPA cache inside the single <code>bgp-rpki</code> process. Named
+<a href="../network-instances/#bgp-in-a-network-instance">network instances</a> validate their
+own BGP peers against that shared cache without duplicating VRP memory, keeping
+per-instance validation trackers, retention verdicts, and per-peer or per-group
+actions (<code>network { instance &lt;name&gt; { bgp { rpki { action { ... } } } } }</code>).
+Per-instance validation counters (<code>ze_rpki_validation_outcomes_total</code>,
+<code>ze_rpki_aspa_outcomes_total</code>, and <code>ze_rpki_updates_refused_total</code>) carry the
+<code>network_instance</code> label (<code>"default"</code> on the default instance), while the shared
+cache gauges (<code>ze_rpki_vrps_cached</code>, <code>ze_rpki_sessions_active</code>) report the single
+cache. Each <code>cache-server</code> entry requires <code>source-address</code>: an IP address on the
+router, or <code>auto</code> to let the operating system choose (<code>0.0.0.0</code> and <code>::</code> are
+refused). Ze refuses a cache server whose <code>source-address</code> only an interface of a
+named network instance has, and one whose address names such an interface, as
+<code>fe80::1%eth1</code> does. At <code>ze start</code>, a cache server with no usable <code>source-address</code>
+stays in the configuration and is not contacted; origin validation stays on with
+the no-cache result when no cache is usable. <code>ze doctor</code> probes each cache from
+its written <code>source-address</code> and reports a missing or invalid source without
+sending a probe.</p>
 <h4 id="per-peer-and-per-group-actions">Per-peer and per-group actions</h4>
 <p>The <code>action</code> block (both the origin <code>action</code> and the ASPA <code>action</code>) can also be set under a
 <code>peer</code> or a <code>group</code>, overriding the global <code>rpki / action</code> for routes learned from that peer.
@@ -706,7 +716,11 @@ The validation data stays as the last completed sync left it.</p>
 </tbody>
 </table>
 <h2 id="cli-commands">CLI Commands</h2>
-<p>Query RPKI status through the ze CLI:</p>
+<p>Query RPKI status through the ze CLI. Put <code>network instance &lt;name&gt;</code> after <code>show</code> or
+<code>request</code> (<code>show network instance red bgp rpki | status</code>,
+<code>show network instance red rib bgp | limit rpki invalid</code>,
+<code>request network instance red bgp rpki validate &lt;prefix&gt; &lt;origin-asn&gt;</code>) to inspect
+per-instance actions and validated routes for one named instance:</p>
 <table>
 <thead>
 <tr>
@@ -1333,7 +1347,7 @@ requested serial and checks the resulting received-route and socket state.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -70,13 +70,13 @@
                             </h3>
                             <p>
                                 The shared routing and network-service suite has
-                                <span data-ze-stat="interop.suites.interop">304</span> scenarios, including
-                                <span data-ze-stat="interop.protocols.bgp">190</span> primary BGP cases. BGP external-peer scenarios start only
+                                <span data-ze-stat="interop.suites.interop">312</span> scenarios, including
+                                <span data-ze-stat="interop.protocols.bgp">193</span> primary BGP cases. BGP external-peer scenarios start only
                                 the required FRR, BIRD, GoBGP, or Teraplane daemons and check
                                 behavior through each peer's own CLI.
                             </p>
                             <div class="chips">
-                                <span class="chip"><span data-ze-stat="interop.suites.interop">304</span> shared-suite scenarios</span>
+                                <span class="chip"><span data-ze-stat="interop.suites.interop">312</span> shared-suite scenarios</span>
                                 <span class="chip concept-software">FRR</span>
                                 <span class="chip concept-software">BIRD</span>
                                 <span class="chip concept-software">GoBGP</span>
@@ -126,9 +126,8 @@
                             start conditionally per scenario, so each run
                             only spins up what it needs.
                         </p>
-                        <!-- source: internal/le/interoplab/bgp/run.go -- RunAt, suiteFor -->
                         <p>
-                            The shared suite’s <span data-ze-stat="interop.suites.interop">304</span> routing and
+                            The shared suite’s <span data-ze-stat="interop.suites.interop">312</span> routing and
                             network-service scenarios include eBGP/iBGP, 4-byte ASN, IPv6, Add-Path,
                             Route Refresh, Graceful Restart, Route Server,
                             standard and extended communities, MD5 auth, BGP
@@ -137,8 +136,6 @@
                             max-prefix, GTSM, AS112, VRRP against keepalived,
                             and OSPF/IS-IS interop with FRR.
                         </p>
-                        <!-- source: internal/le/interoplab/bgp/register_catalog.go -- init -->
-                        <!-- source: internal/le/test/integration/actions.go -- runGeneralInterop -->
                     </div>
                     <div class="status-table" aria-label="Lab facts">
                         <div class="status-row">
@@ -190,8 +187,6 @@
                             <code>NO_BUILD=1</code> to skip rebuilding images
                             on repeat runs.
                         </p>
-                        <!-- source: internal/le/interoplab/kernelcheck.go -- DockerKernelFor, DockerKernelRoute -->
-                        <!-- source: internal/le/interoplab/discover.go -- FRRImage, ReadEnvironment -->
                         <div class="link-list">
                             <a
                                 href="https://github.com/ze-software/ze/tree/main/test/interop" target="_blank" rel="noopener"
@@ -236,7 +231,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:40 UTC · Updated 27 December 2026 12:29 UTC</span>
                 </div>
             </div>
         </footer>

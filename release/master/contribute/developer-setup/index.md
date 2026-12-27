@@ -147,6 +147,11 @@ of the two is absent.
 
 ### Tool caches: `le exec`
 
+For mutation testing, use `./le job run label gomu command gomu run --help`
+to see the options. `le exec` refuses direct gomu commands because only
+the [job runner](../testing/index.md#mutation-tests-gomu) starts
+them with Docker memory limits.
+
 `./le exec <path> [args...]` runs a program with its caches in the one per-user
 cache, `$XDG_CACHE_HOME/ze`, else `~/.cache/ze`, instead of each tool's default
 folder (`~/Library/Caches` on macOS). It sets four variables, creates their

@@ -2149,6 +2149,9 @@ the ioctl returns EPERM to an unprivileged process, and <code>./le verify curren
 an ordinary user. A test that binds an address this host does not carry fails at
 once with <code>loopback_address_missing</code> and the command to run, rather than timing
 out on a bind that could not succeed.</p>
+<p>The per-test network namespace mode is different. A new namespace has 127.0.0.0/8
+and <code>::1</code> only, whatever the host carries, and the runner has the privilege there.
+It adds the IPv6 addresses the fixture binds to the loopback of the namespace.</p>
 <p>The check reads the three places a fixture names an address it binds. One is
 <code>le test peer --bind &lt;ip&gt;</code> on a <code>cmd=</code> line. The second is <code>connection { local { ip &lt;addr&gt; } }</code> in the config the fixture embeds: Ze sends from that address and
 listens on it when <code>accept</code> is true, so the host must carry it too. The third is
@@ -2460,7 +2463,7 @@ expect=stderr:contains=refusing to start as an external plugin process -- the ad
 <h3 id="syslog-expectations">Syslog Expectations</h3>
 <pre><code>expect=syslog:pattern=&lt;regex&gt;
 </code></pre>
-<p>Validates that captured syslog output matches the regex pattern. When any <code>expect=syslog:</code> line is present, the test runner automatically starts a UDP syslog server and injects <code>ze.log.backend=syslog</code>, <code>ze.log.destination=127.0.0.1:&lt;port&gt;</code>, and <code>ze.log.source-address=auto</code> into the test environment.</p>
+<p>Validates that captured syslog output matches the regex pattern. When any <code>expect=syslog:</code> line is present, the test runner automatically starts a UDP syslog server and injects <code>ze.log.destination=127.0.0.1:&lt;port&gt;</code> and <code>ze.log.source-address=auto</code> into the test environment.</p>
 <h3 id="file-expectations">File Expectations</h3>
 <pre><code>expect=file:path=&lt;rel&gt;:exists=true
 expect=file:path=&lt;rel&gt;:absent=true
@@ -3955,7 +3958,7 @@ expect=completion:contains=router-id,session,peer
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

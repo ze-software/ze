@@ -17,7 +17,7 @@ If you are evaluating Ze for one role, start with Coverage by profile. To check 
 - **Test linked to a requirement**: one test that names the requirement it checks in a source annotation. One requirement can have several tests.
 - **Recorded fault test**: evidence that a test can detect a fault: the code under the test was broken once on purpose, the test was seen to fail, and a record stores what the test, its claim and the code looked like. The break is not run again. Ze's source calls this a discrimination record.
 - **No fault test recorded**: a test record states that no deliberate code change could demonstrate the test failing. The source calls this escaped, and it does not verify that the test can detect a fault.
-- **Outdated fault test**: a test, its stated claim, or the code it checks has changed since the fault test was recorded. The source calls this lapsed, and the fault-detection check is no longer current.
+- **Outdated fault test**: a test or its stated claim has changed since the fault test was recorded. The source calls this lapsed, and the fault-detection check is no longer current. Changing the implementation code alone does not mark a recorded fault test outdated.
 - **Gap**: a requirement the summary openly declares Ze does not meet yet. Every gap is work Ze owes.
 - **Annotation**: a note on a requirement, written in braces, that says why it needs no ordinary pair of tests. {single-polarity}: the requirement admits no counter-case, so one direction plus a recorded reason is the complete test coverage required. {not-applicable}: the obligation does not bind Ze. {feature-declined}: the obligation applies only to a feature the RFC makes optional and Ze does not offer. {lower-layer}: a layer under Ze performs the behavior, on state Ze installs into that layer. {gap}: a declared gap. A partial requirement has tests for part of it; the rest is unmet or unverified and earns no credit.
 - **Linux cannot do this**: a verified kernel limitation prevents the required primitive. The annotation names the Linux Limitations Register entry. The row is OS blocked: a limit of the kernel, never counted against Ze, so it sits with the rows not owed and in no section of the MUST bar.
@@ -54,12 +54,12 @@ If you are evaluating Ze for one role, start with Coverage by profile. To check 
 
 Ze's automatic checks cover the mandatory requirements of the RFCs it implements. For RFCs whose requirement lists have been reviewed, the bars and Total row group those requirements by status: verified by Ze's tests, verified in the operating system, not applicable, or awaiting implementation or tests. The cards below show how many tests have been shown to detect a deliberate fault and whether the checks pass.
 
-Failed. 284 unresolved check findings. Check results below lists them, up to the 25 shown on this page. Contributors reproduce it with `./le rfc check`. The check's original output reads `rfc-requirements: 284 violation(s)`.
+Failed. 393 unresolved check findings. Check results below lists them, up to the 25 shown on this page. Contributors reproduce it with `./le rfc check`. The check's original output reads `rfc-requirements: 393 violation(s)`.
 
 ### Status of the RFC requirements included in automatic checks
 
 - **MUST bar**: Ze verified 3,132, OS verified 224, Tests awaiting verification 22, Exclusion unchecked 28, Not built 1,318
-- **Overview bar**: Ze MUST verified 3,132, OS verified 225, SHOULD verified 170, Not owed 82, Tests awaiting verification 42, Exclusion unchecked 30, Not assessed 1,858, Not built 1,366
+- **Overview bar**: Ze MUST verified 3,132, OS verified 225, SHOULD verified 171, Not owed 82, Tests awaiting verification 41, Exclusion unchecked 30, Not assessed 1,858, Not built 1,366
 
 
 | Total | Ze verified | OS verified | Tests awaiting verification | OS testing gap | Exclusion unchecked | Not assessed | Not built | Not owed | MUST rows |
@@ -76,7 +76,7 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tests shown to detect a fault | 8,717 | 8,717 of 10,628 tests linked to requirements in RFCs included in automatic checks, 1,883 with no fault record, 19 with a recorded reason for having no fault test and 9 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 8,741 | 8,741 of 10,638 tests linked to requirements in RFCs included in automatic checks, 1,878 with no fault record, 19 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -84,7 +84,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Compliance check result | Failed | 284 unresolved check findings | whether ./le rfc check passes over this tree |
+| Compliance check result | Failed | 393 unresolved check findings | whether ./le rfc check passes over this tree |
 
 ### Neutral
 
@@ -92,7 +92,7 @@ measures that are neither good news nor bad
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Current test reviews | 2,155 | 109 shifted, 147 stale, 2,536 missing | requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC's page |
+| Current test reviews | 2,050 | 199 shifted, 162 stale, 2,536 missing | requirements a reader has judged and whose judgement is still current. A missing verdict is not claimed, and the shifted and stale ones are named on their own RFC's page |
 
 No card above is a part of a population, so there is nothing to add up.
 
@@ -106,13 +106,13 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 | Metric | Value |
 |---|---:|
-| Gate issues | 284 |
-| Resolved test tags | 11,009 |
+| Gate issues | 393 |
+| Resolved test tags | 11,019 |
 | Declared gaps | 1,316 |
 | RFCs with declared gaps | 114 |
-| Fresh semantic audit verdicts | 2,155 |
-| Shifted semantic audit verdicts | 109 |
-| Stale semantic audit verdicts | 147 |
+| Fresh semantic audit verdicts | 2,050 |
+| Shifted semantic audit verdicts | 199 |
+| Stale semantic audit verdicts | 162 |
 | Mandatory requirements of reviewed RFCs included in automatic checks | 4,801 |
 | RFCs included in automatic checks | 204 |
 
@@ -221,17 +221,17 @@ The RFCs that declare the most gaps. If one of them matters to your deployment, 
 
 Where the figures come from: the files that hold the requirements and the tests, and the command that reproduces the verdict. You do not need this section to read the results.
 
-This compliance check runs during verification: ./le rfc check is 1 stage of the 65 that ./le verify current runs.
+This compliance check runs during verification: ./le rfc check is 1 stage of the 66 that ./le verify current runs.
 
 | Input | Producer | What it answered here |
 |---|---|---|
-| Reproduce it | `./le rfc check` | 1 of 65 full-mode verify stages run it |
+| Reproduce it | `./le rfc check` | 1 of 66 full-mode verify stages run it |
 | Requirement source | `standards/rfc/short/*.md` | 4,801 mandatory requirements in reviewed RFCs included in automatic checks |
 | Automatic checks | `standards/rfc/short/*.md`, the `\| Enrolment \|` Meta row | 204 RFCs included in automatic checks |
-| Test tags | `internal/`, `pkg/`, `test/` | 11,009 resolved tags |
+| Test tags | `internal/`, `pkg/`, `test/` | 11,019 resolved tags |
 | Public ledger | `standards/rfc/short/*.md`, the `\| Support \|` Meta row | 114 RFCs with gaps |
-| Semantic audits | `standards/rfc/audit/*/*.json` | 2,155 fresh, 109 shifted, 147 stale, 2,536 missing |
-| Pre-commit verification | `internal/le/verify/engine/stages.go` | ./le rfc check, 1 of 65 full-mode stages |
+| Semantic audits | `standards/rfc/audit/*/*.json` | 2,050 fresh, 199 shifted, 162 stale, 2,536 missing |
+| Pre-commit verification | `internal/le/verify/engine/stages.go` | ./le rfc check, 1 of 66 full-mode stages |
 | Published artifacts | `data/rfc-compliance.json`, `data/rfc-requirements.json` | the same answers this page renders, machine-readable |
 
 ## Check results
@@ -242,8 +242,8 @@ Compliance is checked in several groups. Each line below says what one group ver
 - **Test evidence:** Failed, 6 problems. Every gated MUST-level requirement has its tests, or an annotation that says why not, test evidence already recorded is not lost, and every test that claims a requirement compiles and is named for what it covers. What this means: The test evidence for a requirement is missing, lost, or not where it is claimed to be.
 - **Requirement annotations:** Passed. Every annotation that excuses a requirement from Ze's own tests still names code that exists, quotes the RFC sentence it relies on, or names a verified blocking kernel entry in the Linux limitations register with evidence for that exact requirement at the shipped kernel version.
 - **Published ledger rows:** Passed. Every enrolled RFC with an unmet requirement renders a public row that discloses it, a public row never disappears while its summary remains, and each summary's enrolment disposition gives a reason a reviewer can check.
-- **Reviewer verdicts:** Failed, 266 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.
-- **Recorded breaks:** Failed, 2 problems. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost. What this means: A test's proof is missing or no longer matches what it rests on, so it is not counted as proven by a recorded break.
+- **Reviewer verdicts:** Failed, 377 problems. Each reviewer verdict recorded on a requirement is well formed and still describes the code and tests it judged. What this means: A reviewer verdict is malformed or out of date, and that requirement must be reviewed again before the verdict counts.
+- **Recorded breaks:** Passed. Each recorded break still matches the test, the claim and the code it was recorded against, and no recorded proof is lost.
 - **Reviews of RFC text:** Passed. Each sign-off of a sentence-by-sentence review of an RFC's text is valid and current.
 
 ### For contributors: the raw findings and the commands that fix them
@@ -266,6 +266,8 @@ Compliance is checked in several groups. Each line below says what one group ver
 | - | `-` | - | internal/component/bgp/plugins/rib/aggregate_peers_test.go: test file name: every tag in it cites rfc9774, so it is named for that RFC: ./le rfc move from internal/component/bgp/plugins/rib/aggregate_peers_test.go to internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go | - |
 | - | `-` | - | internal/component/bgp/reactor/session_multicast_prefix_test.go: test file name: every tag in it cites rfc4271, so it is named for that RFC: ./le rfc move from internal/component/bgp/reactor/session_multicast_prefix_test.go to internal/component/bgp/reactor/rfc4271_session_multicast_prefix_test.go | - |
 | - | `-` | - | standards/rfc/short/rfc4035.md:232: rfc4035 RFC4035-3.1.6-1 (section 3.1.6) 'A security-aware name server SHOULD clear the CD bit when composing an': the row's text is not a verbatim span of section 3.1.6 or its subsections. A row states the RFC's own sentence, copied verbatim (whitespace and page breaks are ignored), never a paraphrase | - |
+| - | `-` | - | standards/rfc/audit/rfc4301/RFC4301-4.4.1-3.json: RFC4301-4.4.1-3 is 'partial' without its gap-context producer in the code map | - |
+| - | `-` | - | standards/rfc/audit/rfc4301/RFC4301-4.4.1-3.json: RFC4301-4.4.1-3 partial note must identify tested and missing behavior and boundary: internal/component/ike/dataplane/vpp_policy.go::vppBackend.CatchAllSupported | - |
 | - | `-` | - | standards/rfc/audit/rfc7313/RFC7313-4-1.json: RFC7313-4-1 cannot be 'enforced' while a {partial} scope remains | - |
 | - | `-` | - | standards/rfc/audit/rfc7313/RFC7313-4-13.json: RFC7313-4-13 cannot be 'enforced' while a {partial} scope remains | - |
 | - | `-` | - | standards/rfc/audit/rfc7313/RFC7313-4-4.json: RFC7313-4-4 cannot be 'enforced' while a {partial} scope remains | - |
@@ -273,10 +275,8 @@ Compliance is checked in several groups. Each line below says what one group ver
 | - | `-` | - | standards/rfc/short/draft-abraitis-bgp-version-capability.md:93: DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-4-1 has a STALE audit verdict -- what it judged changed: internal/core/bgp/capability/negotiated.go::CheckRefusedCodes (func-scoped), internal/core/bgp/capability/negotiated.go::Negotiate (func-scoped), internal/core/bgp/capability/negotiated.go::PeerAdvertised (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read draft-abraitis-bgp-version-capability with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md) | - |
 | - | `-` | - | standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:82: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimit, internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimitNoAddPath), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit | - |
 | - | `-` | - | standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:83: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-3 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimitPartialAddPath, internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimitPartialAddPath#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit | - |
-| - | `-` | - | standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:84: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-4 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/core/bgp/capability/capability_test.go::TestParsePathsLimitDuplicateFirstWins, internal/core/bgp/capability/capability_test.go::TestParsePathsLimitDuplicateFirstWins#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit | - |
-| - | `-` | - | standards/rfc/short/draft-abraitis-idr-addpath-paths-limit.md:85: DRAFT-ABRAITIS-IDR-ADDPATH-PATHS-LIMIT-3-5 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/core/bgp/capability/capability_test.go::TestParsePathsLimitSkipZero, internal/core/bgp/capability/capability_test.go::TestParsePathsLimitSkipZero#2, internal/core/bgp/capability/capability_test.go::TestParsePathsLimitZeroFirst, internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimitDuplicateEntries, internal/core/bgp/capability/negotiated_test.go::TestNegotiatePathsLimitDuplicateEntries#2), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem draft-abraitis-idr-addpath-paths-limit | - |
 
-259 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC's page under the requirement it names.
+368 further findings not shown here. The whole list is in data/rfc-compliance.json, and each one is on its own RFC's page under the requirement it names.
 
 ## RFCs included in automatic checks
 
@@ -285,7 +285,7 @@ Every RFC included in Ze's automatic checks, with its own figures. Open an RFC t
 ### Every RFC listed
 
 - **MUST bar**: Ze verified 3,307, OS verified 225, Tests awaiting verification 22, Exclusion unchecked 28, Not assessed 174, Not built 1,471
-- **Overview bar**: Ze MUST verified 3,307, OS verified 226, SHOULD verified 183, Not owed 83, Tests awaiting verification 42, Exclusion unchecked 30, Not assessed 2,444, Not built 1,519
+- **Overview bar**: Ze MUST verified 3,307, OS verified 226, SHOULD verified 184, Not owed 83, Tests awaiting verification 41, Exclusion unchecked 30, Not assessed 2,444, Not built 1,519
 
 
 | Total | Ze verified | OS verified | Tests awaiting verification | OS testing gap | Exclusion unchecked | Not assessed | Not built | Not owed | MUST rows |
@@ -374,7 +374,7 @@ Check: 3,307 + 225 + 22 + 0 + 28 + 174 + 1,471 + 78 = 5,305 mandatory requiremen
 | [`RFC 4360`](rfc4360/index.md) BGP Extended Communities Attribute | Extended communities | Ze verified 3 | Ze MUST verified 3, Not owed 2, Tests awaiting verification 1, Not assessed 2, Not built 1 | 5 | 1 | 0 | 0 |
 | [`RFC 4364`](rfc4364/index.md) BGP/MPLS IP Virtual Private Networks (VPNs) | BGP/MPLS IP VPNs | Not built 8 | Not assessed 5, Not built 8 | 8 | 8 | 0 | 0 |
 | [`RFC 4456`](rfc4456/index.md) BGP Route Reflection: An Alternative to Full Mesh Internal BGP (IBGP) | Route Reflection | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 2 | 4 | 0 | 0 | 0 |
-| [`RFC 4486`](rfc4486/index.md) Subcodes for BGP Cease NOTIFICATION Message | BGP Cease subcodes and prefix maximum | Ze verified 1 | Ze MUST verified 1, SHOULD verified 1, Tests awaiting verification 1, Not assessed 8 | 1 | 0 | 0 | 0 |
+| [`RFC 4486`](rfc4486/index.md) Subcodes for BGP Cease NOTIFICATION Message | BGP Cease subcodes and prefix maximum | Ze verified 1 | Ze MUST verified 1, SHOULD verified 2, Not assessed 8 | 1 | 0 | 0 | 0 |
 | [`RFC 4552`](rfc4552/index.md) Authentication/Confidentiality for OSPFv3 | OSPFv3 IPsec authentication | Ze verified 17, OS verified 4, Not built 6 | Ze MUST verified 17, OS verified 4, Not assessed 11, Not built 6 | 27 | 6 | 0 | 0 |
 | [`RFC 4555`](rfc4555/index.md) IKEv2 Mobility and Multihoming Protocol (MOBIKE) | MOBIKE | Ze verified 14 | Ze MUST verified 14, SHOULD verified 2, Not assessed 10 | 14 | 0 | 0 | 0 |
 | [`RFC 4576`](rfc4576/index.md) Using a Link State Advertisement (LSA) Options Bit to Prevent Looping in BGP/MPLS IP Virtual Private Networks (VPNs) | OSPF DN bit for BGP/MPLS IP VPNs | Not built 4 | Not built 4 | 4 | 4 | 0 | 0 |
@@ -506,7 +506,7 @@ Check: 3,307 + 225 + 22 + 0 + 28 + 174 + 1,471 + 78 = 5,305 mandatory requiremen
 | [`RFC 9086`](rfc9086/index.md) Border Gateway Protocol - Link State (BGP-LS) Extensions for Segment Routing BGP Egress Peer Engineering | BGP-LS Egress Peer Engineering SIDs | Ze verified 7, Not built 4 | Ze MUST verified 7, Not assessed 9, Not built 4 | 11 | 3 | 0 | 0 |
 | [`RFC 9117`](rfc9117/index.md) Revised Validation Procedure for BGP Flow Specifications | FlowSpec validation | Ze verified 2 | Ze MUST verified 2, Not assessed 3 | 2 | 0 | 0 | 0 |
 | [`RFC 9136`](rfc9136/index.md) IP Prefix Advertisement in Ethernet VPN (EVPN) | EVPN IP Prefix (RT-5) | Ze verified 6, Not built 8 | Ze MUST verified 6, Not assessed 6, Not built 8 | 14 | 8 | 0 | 0 |
-| [`RFC 9234`](rfc9234/index.md) Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | BGP Role and OTC | Ze verified 16, Not built 2 | Ze MUST verified 16, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 2 | 19 | 2 | 0 | 0 |
+| [`RFC 9234`](rfc9234/index.md) Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | BGP Role and OTC | Ze verified 15, Not built 3 | Ze MUST verified 15, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 3 | 19 | 2 | 0 | 0 |
 | [`RFC 9252`](rfc9252/index.md) BGP Overlay Services Based on Segment Routing over IPv6 (SRv6) | BGP SRv6 Service TLV (Prefix-SID) | Ze verified 20, Not built 5 | Ze MUST verified 20, Not assessed 5, Not built 5 | 25 | 2 | 0 | 0 |
 | [`RFC 9256`](rfc9256/index.md) Segment Routing Policy Architecture | Segment Routing Policy Architecture | Ze verified 3, Not built 19 | Ze MUST verified 3, Not assessed 46, Not built 20 | 22 | 20 | 0 | 0 |
 | [`RFC 9494`](rfc9494/index.md) Long-Lived Graceful Restart for BGP | Long-Lived Graceful Restart | Ze verified 23, Not built 2 | Ze MUST verified 23, SHOULD verified 1, Not assessed 9, Not built 3 | 25 | 3 | 0 | 0 |
@@ -518,7 +518,7 @@ Check: 3,307 + 225 + 22 + 0 + 28 + 174 + 1,471 + 78 = 5,305 mandatory requiremen
 | [`RFC 9728`](rfc9728/index.md) OAuth 2.0 Protected Resource Metadata | OAuth 2.0 Protected Resource Metadata (MCP resource server) | Ze verified 13, Exclusion unchecked 7, Not built 6 | Ze MUST verified 13, SHOULD verified 2, Exclusion unchecked 7, Not assessed 4, Not built 6 | 26 | 6 | 0 | 0 |
 | [`RFC 9774`](rfc9774/index.md) Deprecation of AS_SET and AS_CONFED_SET in BGP | Deprecation of AS_SET and AS_CONFED_SET | Ze verified 3 | Ze MUST verified 3, SHOULD verified 2, Tests awaiting verification 1 | 3 | 0 | 0 | 0 |
 | [`RFC 9830`](rfc9830/index.md) BGP Extensions for the Advertisement of Segment Routing (SR) Policies | BGP SR Policy | Ze verified 73, Not built 24 | Ze MUST verified 73, Not assessed 41, Not built 24 | 97 | 24 | 0 | 0 |
-| [`RFC 9915`](rfc9915/index.md) Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | DHCPv6 | Ze verified 88, OS verified 3, Not built 38 | Ze MUST verified 88, OS verified 3, Not built 38 | 129 | 37 | 0 | 0 |
+| [`RFC 9915`](rfc9915/index.md) Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | DHCPv6 | Ze verified 89, OS verified 3, Not built 37 | Ze MUST verified 89, OS verified 3, Not built 37 | 129 | 37 | 0 | 0 |
 | [`SFLOW-V5`](sflow-v5/index.md) sFlow: A Method for Monitoring Traffic in Switched and Routed Networks | sFlow export | Ze verified 23, Not built 9 | Ze MUST verified 23, SHOULD verified 3, Not assessed 8, Not built 9 | 32 | 9 | 0 | 0 |
 
 ## RFCs excluded from automatic checks

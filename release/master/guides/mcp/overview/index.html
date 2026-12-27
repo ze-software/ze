@@ -210,7 +210,7 @@ way to start the listener. Keep the authentication settings in your
 configuration. A port flag alone supplies no credential, and Ze opens no MCP
 listener without one, on <code>127.0.0.1</code> either. Each setting below therefore needs
 <a href="#authentication">authentication</a> in the configuration, or a shared secret from
-<code>ZE_MCP_SECRET</code> or <code>--mcp-token</code>.</p>
+<code>ZE_MCP_SECRET</code> or <code>--mcp-secret</code>.</p>
 <table>
 <thead>
 <tr>
@@ -327,10 +327,10 @@ Clients send <code>Authorization: Bearer &lt;secret&gt;</code> on every POST.</p
 </code></pre>
 <p>The <code>secret</code> leaf is sensitive and masked in <code>show config</code>. A secret
 without an explicit mode selects <code>secret</code>. With neither setting, and no
-secret from outside the file, Ze opens no MCP listener. The flag <code>--mcp-token</code>
+secret from outside the file, Ze opens no MCP listener. The flag <code>--mcp-secret</code>
 and <code>ZE_MCP_SECRET</code> (the shell spelling of <code>ze.mcp.secret</code>) override the file's
-shared secret. A token in a flag can appear in process arguments.</p>
-<p>A daemon started with <code>--mcp-token</code> counts that token when it judges a commit, so
+shared secret. A secret in a flag can appear in process arguments.</p>
+<p>A daemon started with <code>--mcp-secret</code> counts that secret when it judges a commit, so
 the configuration needs no secret of its own. A check that runs outside the
 daemon cannot see the flag. It refuses an enabled MCP block that has no
 credential, unless <code>ZE_MCP_SECRET</code> is set in the environment you run it in.
@@ -372,7 +372,9 @@ OAuth <code>required-scopes</code> apply only in OAuth mode.</p>
 <h3 id="oauth-oauth-21-resource-server">oauth (OAuth 2.1 resource server)</h3>
 <p>Use the URL that clients call as the audience. Replace the issuer,
 audience and TLS paths below. Give the Ze account read access to the
-private key and remove all group and other permissions on it.</p>
+private key and remove all group and other permissions on it. The required
+<code>source-address</code> is the address Ze contacts the authorization server from,
+and <code>auto</code> lets the operating system choose it.</p>
 <pre><code class="language-ze">environment {
     mcp {
         enabled true
@@ -382,6 +384,7 @@ private key and remove all group and other permissions on it.</p>
             authorization-server https://auth.example/
             audience             https://mcp.example/mcp
             required-scopes      [ mcp.admin ]
+            source-address       auto
         }
         tls {
             cert /etc/ze/mcp.pem
@@ -450,15 +453,16 @@ response-signing keys or algorithms.</p>
 <p>Ze compares fixed-length SHA-256 digests with <code>subtle.ConstantTimeCompare</code>
 in both secret modes. It reads the entire secret list even after a match.</p>
 <h3 id="configuration-reload">Configuration reload</h3>
-<p>MCP listen addresses can migrate on a configuration reload. Authentication,
-OAuth discovery settings and TLS material are fixed when the listener starts.
-A reload that changes them, even a secret rotation within the same auth mode,
-is rejected with a restart-required error before listener migration. If the
-configuration determined whether MCP started, changing <code>enabled</code> also
-requires a restart.</p>
-<p>A secret supplied by a flag or environment variable keeps its startup
-precedence over the config-file secret. Removing the entire MCP block leaves
-the existing listener and its credentials in place.</p>
+<p>MCP listen addresses and the <code>enabled</code> leaf apply live on a configuration
+reload. Authentication, OAuth discovery settings and TLS material remain fixed
+when the listener starts: a reload that changes them, even a secret rotation
+within the same auth mode, is rejected with a restart-required error before
+listener migration.</p>
+<p>Setting <code>enabled false</code> or removing the <code>environment mcp</code> block closes the open
+MCP listeners (unless <code>--mcp</code>, <code>ze.mcp.listen</code>, or <code>ze.mcp.enabled</code> keeps MCP
+active) while retaining the fixed boot credentials so re-enabling or rolling
+back reopens the listeners cleanly. A secret supplied by a flag or environment
+variable keeps its startup precedence over the config-file secret.</p>
 <h3 id="checking-oauth-over-http">Checking OAuth over HTTP</h3>
 <p>With the OAuth example above running and its certificate trusted, a conformant
 request without credentials must return HTTP 401 and a <code>WWW-Authenticate</code>
@@ -1156,7 +1160,7 @@ tests version rejection (<code>-32022</code>). <code>probe-header MCP-Protocol-V
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

@@ -541,11 +541,14 @@ nor the native relay execution choice selects an exemption.</p>
 <p>Unresolved paths remain in Adj-RIB-In. The existing routing-change worker
 re-runs selection after next-hop reachability changes, replacing the winner
 with a reachable alternative or removing it from the Loc-RIB. Restored
-reachability can select the retained path without another BGP UPDATE. BGP looks
-a next hop up in the main route table alone. A forked RIB asks the engine through
-<code>route-metrics</code>, which refuses a candidate of another table; its bounded cache
-includes the candidate destination and path fields and is cleared when the
-routing revision changes.</p>
+reachability can select the retained path without another BGP UPDATE. Each
+network instance's <code>RIBManager</code> resolves next hops strictly inside its own
+routing table (<code>locrib.DefaultTables().Table(tableID)</code> in-process: table <code>254</code>
+for <code>default</code>, tables <code>1000..1999</code> for named VRFs), never falling back across
+tables. A forked RIB asks the engine through <code>route-metrics</code> with a mandatory
+<code>table-id</code> matching its instance table; its bounded cache includes the
+candidate destination and path fields and is cleared when the routing revision
+changes.</p>
 <p>Each engine metric request has a five-second response bound. A failed lookup
 leaves its candidate ineligible (<code>Resolved: false</code>) and is not cached. Both
 <code>remoteRIB.prospectiveDistance</code> and <code>RIBManager.igpDistance</code> coalesce
@@ -1116,7 +1119,7 @@ updated after.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

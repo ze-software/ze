@@ -9,7 +9,7 @@ VPP data plane lifecycle management
 | Registry area | VPP |
 | Kind | Runtime plugin |
 | Source path | `internal/component/vpp` |
-| YANG modules | 1 |
+| YANG modules | 2 |
 
 ## Configuration
 
@@ -23,11 +23,11 @@ VPP data plane lifecycle management
 ## Used by
 
 - Required dependency for: [`fib-vpp`](../fib-vpp/index.md)
-- Optional dependency for: [`firewall`](../firewall/index.md), [`interface`](../interface/index.md), [`traffic`](../traffic/index.md)
+- Optional dependency for: [`firewall`](../firewall/index.md), [`ike`](../ike/index.md), [`interface`](../interface/index.md), [`traffic`](../traffic/index.md)
 
 ## Repository artifacts
 
 Package: `internal/component/vpp`
 
-YANG files: `internal/component/vpp/yang/ze-vpp-conf.yang`
+YANG files: `internal/component/vpp/yang/ze-vpp-conf.yang`, `internal/component/vpp/yang/ze-vpp-status-cmd.yang`
 Metadata source: `Registration`

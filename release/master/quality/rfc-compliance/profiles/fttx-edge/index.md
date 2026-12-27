@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/fttx-edge.json](../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 476, OS verified 115, Not assessed 1, Not built 195
-- **Overview bar**: Ze MUST verified 476, OS verified 115, SHOULD verified 14, Not owed 2, Tests awaiting verification 1, Not assessed 365, Not built 198
+- **MUST bar**: Ze verified 477, OS verified 115, Not assessed 1, Not built 194
+- **Overview bar**: Ze MUST verified 477, OS verified 115, SHOULD verified 14, Not owed 2, Tests awaiting verification 1, Not assessed 365, Not built 197
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/fttx-edge.json](../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 789 |
 | MUST rows kept (the MUST bar) | 787 |
-| Ze verified | 476 |
+| Ze verified | 477 |
 | OS verified | 115 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 1 |
-| Not built | 195 |
+| Not built | 194 |
 | MUST rows not owed | 2 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -88,7 +88,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|---|
 | [RFC 2308](../../rfc2308/) | Negative Caching of DNS Queries (DNS NCACHE) | Ze verified 8, Not built 4 | Ze MUST verified 8, Not assessed 4, Not built 6 | fttx-edge: required by standards/rfc/short/rfc2308.md |
 | [RFC 5072](../../rfc5072/) | IP Version 6 over PPP | Ze verified 14, Not built 2 | Ze MUST verified 14, Not assessed 12, Not built 2 | fttx-edge: required by standards/rfc/short/rfc5072.md |
-| [RFC 9915](../../rfc9915/) | Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | Ze verified 88, OS verified 3, Not built 38 | Ze MUST verified 88, OS verified 3, Not built 38 | fttx-edge: required by standards/rfc/short/rfc9915.md |
+| [RFC 9915](../../rfc9915/) | Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | Ze verified 89, OS verified 3, Not built 37 | Ze MUST verified 89, OS verified 3, Not built 37 | fttx-edge: required by standards/rfc/short/rfc9915.md |
 
 ### Level 5
 

@@ -531,12 +531,15 @@ replays <code>bgp-rib</code> before Cease 6/2; stays silent on <code>request res
 <code>ze signal restart</code>, <code>request reboot</code>, and <code>ze signal reboot</code>.</li>
 <li><code>ospf drain-on-shutdown &lt;seconds&gt;</code>: advertises RFC 6987 <code>MaxLinkMetric</code>
 (<code>0xffff</code>) across OSPFv2/OSPFv3 plus raised external (<code>0xfffffe</code> E2,
-<code>0x7fffff</code> E1) and stub (<code>0xffff</code>) metrics; on <code>restart</code>/<code>reboot</code> with the
-restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1
-<code>in-place</code>, reason 2 <code>reboot</code>) and waits for neighbour acknowledgements.</li>
+<code>0x7fffff</code> E1) and stub (<code>0xffff</code>) metrics across the default instance and
+every configured named network instance concurrently within the shared stop
+deadline; on <code>restart</code>/<code>reboot</code> with the restarter role enabled, originates
+RFC 3623/5187 Grace-LSAs (reason 1 <code>in-place</code>, reason 2 <code>reboot</code>) and waits
+for neighbor acknowledgments.</li>
 <li><code>isis drain-on-shutdown &lt;seconds&gt;</code>: sets RFC 3787 overload in LSP 0 plus
 raised IP reachability metrics (<code>0x7f000000</code> wide, <code>63</code> narrow) on both
-<code>stop</code> and <code>restart</code>.</li>
+<code>stop</code> and <code>restart</code>, draining the default instance and every configured
+named network instance concurrently within the shared stop deadline.</li>
 </ul>
 <p><code>systemctl stop ze</code> and <code>systemctl restart ze</code> both send <code>SIGTERM</code> and therefore
 run the stop drain before stopping the daemon; use <code>request restart</code> or
@@ -719,14 +722,9 @@ ze env get ze.log              # details for one var
 <td>Per-subsystem log level</td>
 </tr>
 <tr>
-<td><code>ze.log.backend</code></td>
-<td><code>stderr</code></td>
-<td>Log output: stderr, stdout, syslog, kmsg, or a comma-separated list of them</td>
-</tr>
-<tr>
 <td><code>ze.log.destination</code></td>
 <td>--</td>
-<td>Syslog address (when backend=syslog)</td>
+<td>Early-boot syslog address (<code>host:port</code>, Unix socket path, or <code>local</code>)</td>
 </tr>
 <tr>
 <td><code>ze.log.source-address</code></td>
@@ -772,6 +770,11 @@ ze env get ze.log              # details for one var
 <td><code>ze.config.dir</code></td>
 <td>--</td>
 <td>Override config directory</td>
+</tr>
+<tr>
+<td><code>ze.config.file</code></td>
+<td>--</td>
+<td>Override default config filename (<code>--config-file</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -1044,7 +1047,7 @@ The example below assumes a peer at <code>10.0.0.2</code> on TCP port 179.</p>
 </li>
 <li>
 <p><strong>Enable debug logging and watch live state transitions:</strong></p>
-<pre><code class="language-bash">ze cli -c "request log level bgp.reactor.peer debug"
+<pre><code class="language-bash">ze cli -c "request log level bgp.peer debug"
 </code></pre>
 <p>Then run the live event stream or BGP dashboard inside an interactive <code>ze cli</code> session:</p>
 <pre><code>monitor event | limit event state
@@ -1075,7 +1078,7 @@ NOTIFICATION arrived in (<code>OPENSENT</code> or <code>OPENCONFIRM</code> when 
 refused), the NOTIFICATION code (<code>notify-code</code>) and subcode as names and
 numbers, the line's doctor code (<code>code</code>, which <code>ze show diagnostic doctor-bgp-notification-received</code> explains), and the peer's shutdown
 message when it sent one:</p>
-<pre><code>level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
+<pre><code>level=WARN msg="notification received" subsystem=bgp.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
 </code></pre>
 </li>
 <li>
@@ -1127,7 +1130,7 @@ message when it sent one:</p>
 </li>
 <li>
 <p><strong>Capability issues:</strong> Enable debug to see negotiated vs offered capabilities:</p>
-<pre><code class="language-bash">ze cli -c "request log level bgp.reactor debug"
+<pre><code class="language-bash">ze cli -c "request log level bgp debug"
 </code></pre>
 </li>
 </ol>
@@ -1265,6 +1268,9 @@ They leave Ze running.</p>
 <pre><code class="language-bash">ze version
 ze cli -c "show system diagnostics"
 </code></pre>
+<p>For a full bundle, run <code>ze request support archive</code>. Its <code>dns</code> collector
+records Ze's own active DNS servers and their origins (matching
+<code>show system dns</code>) and never reads or copies the host's <code>/etc/resolv.conf</code>.</p>
 <p>For BGP problems, add <code>ze cli -c "show bgp peer"</code>. If you need goroutine
 stacks from a running daemon, use
 <code>ze cli -c "show system goroutines | limit mode full"</code>. Keep the dump private.</p>
@@ -1352,7 +1358,7 @@ and the <a href="#daemon-wont-start">startup log</a>. If the process exited, col
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

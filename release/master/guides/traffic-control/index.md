@@ -383,10 +383,12 @@ produce the same stored policer name.
 
 ## VPP Backend: Operational Notes
 
-- **VPP must be running when traffic-control config applies.** If VPP is not
-  reachable, `Apply` waits up to 5 seconds for the GoVPP connection and then
-  returns `vpp not connected after 5s`. The commit fails and the operator is
-  expected to start VPP and retry. There is no silent fallback.
+- **Commits while VPP is disconnected are recorded, not refused.** If VPP is not
+  connected when `Apply` runs, the VPP backend returns `traffic.ErrBackendNotReady`
+  immediately without waiting. Ze records the desired configuration, raises
+  `doctor-traffic-pending`, and applies it automatically once VPP connects (via
+  `iface.FollowDataplaneRestored`). There is no silent fallback to the kernel
+  backend. Verify still runs at commit time while VPP is disconnected.
 - **Rates round up.** Ze uses bps internally; VPP uses kbps. `1500 bps`
   becomes `2 kbps` at the VPP layer. Rates above approximately 4.3 Tbps
   overflow VPP's `uint32` kbps and are rejected explicitly.
@@ -427,16 +429,16 @@ the bound. The firewall backend publishes the same knob under
 `ze.firewall.vpp.reply-timeout` (`docs/guide/firewall.md`), with the same
 default and range.
 
-<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- Apply, WaitConnected, reconcileRemovals -->
+<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- Apply, reconcileRemovals -->
 <!-- source: internal/plugins/traffic/vpp/timeout_linux.go -- vppReplyTimeout, newGovppOps -->
-<!-- source: internal/component/vpp/conn.go -- Connector.WaitConnected -->
+<!-- source: internal/component/traffic/reapply.go -- CodeDoctorTrafficPending, ReapplyBackend -->
 
 ## Failure Modes
 
 | Symptom | Likely cause | Resolution |
 |--------|-------------|------------|
 | Commit fails with `<type>: not supported by backend vpp` | Config uses a qdisc/filter rejected by the vpp backend | Change the qdisc/filter to one from the accepted list, or switch to `backend kernel` |
-| Commit fails with `vpp not connected after 5s` | VPP daemon not running or unreachable | Start VPP, wait for its API socket to be ready, retry commit |
+| `ze show doctor` reports `doctor-traffic-pending` | VPP daemon is not connected yet; Ze recorded the configuration and will apply it when VPP connects | Check the VPP findings in `ze show doctor` and start the VPP service if using `vpp external true` |
 | Commit fails with `interface "<name>" not present in vpp` | Interface declared in traffic-control config is unknown to VPP | Create the interface in VPP first (via the `interface` component or manually), then retry |
 | Commit fails with `interface <name> already has a policer classify table that is not traffic control's` | A firewall `limit-rate` term, or another program, holds the table VPP keeps for the interface | Delete the `match` of the classes of that interface or the `limit-rate` terms of the firewall. When another program holds the table, remove it there |
 | Commit fails with `remove the previous classes:` and an error from VPP | VPP refused to unbind or delete a policer or classify table of a class the commit removes | The previous config still runs, or the `Rollback` line of the answer says what Ze did to put it back. Correct what the VPP error names, then commit again |

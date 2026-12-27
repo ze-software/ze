@@ -127,16 +127,16 @@ checker runs one program, so it judges the declaration alone.
 declares is the path of no `ze:command` node, either in the modules of the
 declaration or in ze's own. A command with no node has no grammar, so the
 daemon would refuse every word typed after it.
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandModules, commandServed, refuseNodelessCommands, commandNodePaths -->
-<!-- source: internal/component/plugin/server/command.go -- longestReach, commandReaches -->
-<!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- programAlone -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseUnservedCommandNodes, commandModules, commandServed, RefuseNodelessCommands, commandNodePaths -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- LongestReach, CommandReaches -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- CommandNameRefusal -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- ProgramAlone -->
 
 
 When the program did not start, every later row is `not-judged`. When no
 declaration was read, every Stage 1 row is `not-judged`. A row is never passed
 for a declaration that nobody read.
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, JudgeDeclaration -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, JudgeDeclaration -->
 <!-- source: internal/component/plugin/conformance/checks.go -- stage1Rows, judgedRow, notStartedRow -->
 
 ### What this version does not judge
@@ -163,7 +163,7 @@ start ze.
 | `bye-and-exit` | `shutdown` | The checker sends no bye |
 | `schema` | `schema` | The checker joins the YANG modules in the `schemas` list of the declaration only for `command-nodes-served` and `commands-are-nodes`, which fail with the join's refusal; it parses no config against them |
 <!-- source: internal/component/plugin/conformance/register.go -- init, the notJudged registrations -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, the entries with daemonState -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, the entries with daemonState -->
 <!-- source: internal/component/plugin/conformance/checks.go -- daemonStateRows, notJudged -->
 
 ### Exit codes
@@ -231,7 +231,7 @@ bye-and-exit                 shutdown   not-judged
 schema                       schema     not-judged
 ```
 <!-- source: internal/component/plugin/conformance/register.go -- init, the check order and the column order -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, JudgeDeclaration, the Stage 1 rows and their order -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, JudgeDeclaration, the Stage 1 rows and their order -->
 
 `| json` gives the same rows under the key `checks`. The `le` command answers
 one document that holds `plugin`, `run`, `verdict` and `checks`.

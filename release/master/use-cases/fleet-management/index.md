@@ -43,7 +43,7 @@ bus {
 ## Managed client configuration (stored on the hub)
 
 Save each device's full configuration on the hub as `client-<name>.conf` (for example `client-edge-01.conf`). Keep the `client edge-01` block inside the pushed config so the device stays bound to the hub after applying updates:
-<!-- source: internal/component/plugin/server/managed.go -- ManagedConfigService.HandleConfigFetch -->
+<!-- source: internal/component/managed/hub/managed.go -- ManagedConfigService.HandleConfigFetch -->
 <!-- source: internal/component/config/loader_extract.go -- extractHubClientConfig -->
 
 ```ze
@@ -75,8 +75,9 @@ ze show pki local-ca pem > hub-root.pem
 ze data import client-edge-01.conf
 ```
 
-2. Provision and start the managed device (or pass `--hub-trust-first-use` for initial lab setup):
+2. Provision and start the managed device (pass `--hub-trust-first-use` for initial lab setup, and add `--system-name-server "192.0.2.53 source-address auto"` when the hub is written as a hostname because Ze never reads `/etc/resolv.conf`):
 <!-- source: cmd/ze/ze_core_start.go -- cmdStartManaged, readManagedBootstrap -->
+<!-- source: internal/plugins/init/main.go -- managedInitFromFlags -->
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, FirstUseTLSConfig -->
 
 ```bash
@@ -93,7 +94,7 @@ ze data import client-edge-01.conf
 ```
 
 Committing on the hub sends `config-changed` over TLS to `edge-01`, which validates and applies the new running configuration immediately. If the hub is unreachable at boot, the managed device boots from its last cached configuration.
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedServer.NotifyConfigChanged -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedServer.NotifyConfigChanged -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient, handleConfigChangedRequest -->
 <!-- source: cmd/ze/hub/managed.go -- applyManagedPush -->
 <!-- source: cmd/ze/ze_core_start.go -- cacheFirstConfig -->
@@ -116,7 +117,7 @@ ze request fleet enable
 When `edge-01` reconnects with a different active hash, the hub holds automatic pushes and records the divergence for explicit resolution:
 <!-- source: internal/component/managed/baseline.go -- Diverged -->
 <!-- source: internal/component/managed/client.go -- uploadHeld -->
-<!-- source: internal/component/plugin/server/managed_held.go -- ManagedServer.handleConfigHeld -->
+<!-- source: internal/component/managed/hub/managed_held.go -- ManagedServer.handleConfigHeld -->
 
 ```bash
 # On the hub: inspect the masked diff and device/hub versions

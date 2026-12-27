@@ -21,6 +21,11 @@ Both the top-level `bfd { enabled true; }` container and the per-interface `bfd`
 ```ze
 bfd {
     enabled true;
+    profile ospf-fast {
+        desired-min-tx 300000;
+        required-min-rx 300000;
+        detect-multiplier 3;
+    }
 }
 
 ospf {
@@ -38,10 +43,7 @@ ospf {
             dead-interval 40;
             cost 10;
             bfd {
-                enabled true;
-                min-tx 300;
-                min-rx 300;
-                multiplier 3;
+                profile ospf-fast;
             }
         }
         interface lo {
@@ -52,9 +54,13 @@ ospf {
 }
 ```
 
-Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are in **milliseconds**, while named profiles under `bfd { profile <name> { desired-min-tx; required-min-rx; } }` are in **microseconds**.
-<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- min-tx and min-rx -->
+OSPF interfaces use the same `bfd { profile <name>; }` block as BGP peers and static routes, referencing a profile under top-level `bfd { profile ... }` whose `desired-min-tx` and `required-min-rx` intervals are in **microseconds**.
+<!-- source: internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang -- grouping ospf-bfd-config -->
 <!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- desired-min-tx and required-min-rx -->
+
+On Linux with the kernel data plane, the same `ospf {}` block (including single-hop BFD) can also run inside a named network instance (`network { instance <name> { ospf { ... } } }`), isolating adjacencies, link-state databases, BFD sessions, and routing tables per instance.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- grouping ospf-config, augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
 
 ## Ze configuration: dual-stack IS-IS alternative
 
@@ -83,6 +89,10 @@ isis {
     }
 }
 ```
+
+On Linux with the kernel data plane, the same `isis {}` block can also run inside a named network instance (`network { instance <name> { isis { ... } } }`), isolating adjacencies, link-state databases, and routing tables per instance.
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- grouping isis-instance-config, augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
 
 ## Ze configuration: VRRPv3 with uplink tracking
 
@@ -200,8 +210,8 @@ show vrrp | statistics
 
 ## Lab evidence
 
-- **OSPF + BFD against FRR:** `INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop` (also `ospfv3-bfd-frr`, `ospf-multiarea-frr`, `ospf-lfa-frr`, `ospf-gr-frr`)
-- **Dual-stack IS-IS against FRR:** `INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop` (also `isis-p2p-frr`, `isis-lan-dis-frr`, `isis-auth-frr`)
+- **OSPF + BFD against FRR:** `INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop` (also `ospfv3-bfd-frr`, `ospf-multiarea-frr`, `ospf-lfa-frr`, `ospf-gr-frr`, and `ni-ospf-frr` inside a Linux VRF)
+- **Dual-stack IS-IS against FRR:** `INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop` (also `isis-p2p-frr`, `isis-lan-dis-frr`, `isis-auth-frr`, and `ni-isis-frr` inside a Linux VRF)
 - **BFD against FRR and BIRD:** `INTEROP_SCENARIO=bfd-frr ./le test integration interop` and `bfd-simple-password-bird`
 - **VRRPv3 against keepalived:** `INTEROP_SCENARIO=vrrp-mastership-keepalived ./le test integration interop` and QEMU lab `./le test qemu vrrp-keepalived`
 

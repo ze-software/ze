@@ -56,16 +56,19 @@ ze_{scope}_{subject}_{detail}
 | CounterVec | Same as Counter, labels for dimensions | `_total` | `ze_rpki_validation_outcomes_total` with `{result}` label |
 | GaugeVec | Same as Gauge, labels for dimensions | No `_total` (exception: raw cumulative OS/kernel counters below) | `ze_rib_routes_in` with `{peer}` label |
 
-**Raw cumulative OS/kernel counters (`GaugeVec` with `_total`):** Counters read
-from the OS kernel (`ze_interface_*_total`, `ze_traffic_qdisc_*_total`, and
-`ze_traffic_class_*_total`) can reset to zero on link bounce or qdisc replace
-and can wrap at `uint32`. Prometheus `Counter` values must increase
-monotonically within a process. Ze therefore exports raw kernel counters as
-`GaugeVec` with the `_total` suffix so resets do not panic. Instantaneous queue
-depth and byte-backlog gauges (`qlen`, `backlog_bytes`) carry no `_total`
-suffix.
+**Raw cumulative OS/kernel and dataplane counters (`GaugeVec` with `_total`):**
+Counters read from the OS kernel (`ze_interface_*_total`,
+`ze_traffic_qdisc_*_total`, and `ze_traffic_class_*_total`) or from VPP's
+shared-memory stats segment (`ze_vpp_error_count_total{node,reason}`) can reset
+to zero on link bounce, qdisc replace, or VPP restart and can wrap at `uint32`.
+Prometheus `Counter` values must increase monotonically within a process. Ze
+therefore exports raw kernel and VPP error counters as `GaugeVec` with the
+`_total` suffix so resets do not panic and exported values match the dataplane
+counters directly. Instantaneous queue depth and byte-backlog gauges (`qlen`,
+`backlog_bytes`) carry no `_total` suffix.
 <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry -->
 <!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet -->
+<!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, updateErrorMetrics -->
 
 **OS metrics Netdata naming contract:** Host OS metrics exported by Ze follow
 Netdata's metric and label naming so dashboards built for Netdata work against
@@ -101,10 +104,11 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 
 | Label | When to use | Example |
 |-------|-------------|---------|
-| `peer` | Per-peer breakdown | `ze_rib_routes_in{peer="10.0.0.1"}` |
-| `family` | Per-address-family breakdown | `ze_rib_route_inserts_total{family="ipv4/unicast"}` |
+| `peer` | Per-peer breakdown | `ze_rib_routes_in{peer="10.0.0.1",network_instance="default"}` |
+| `network_instance` | Per-network-instance (VRF) breakdown (`default` for the default instance, or the VRF name) | `ze_rib_routes_in_total{network_instance="red"}` |
+| `family` | Per-address-family breakdown | `ze_rib_route_inserts_total{family="ipv4/unicast",network_instance="default"}` |
 | `operation` | Error categorization | `ze_fibkernel_errors_total{operation="add"}` |
-| `result` | Outcome categorization | `ze_rpki_validation_outcomes_total{result="valid"}` |
+| `result` | Outcome categorization | `ze_rpki_validation_outcomes_total{result="valid",network_instance="default"}` |
 
 ### Scope-to-Prefix Mapping
 
@@ -128,35 +132,36 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | Metric Name | Type | Labels | Owner |
 |-------------|------|--------|-------|
 | `ze_task_panics_total` | CounterVec | component, task | every component with a network-input task, through its `taskguard.Guard`: one per panic recovered at the task boundary |
-| `ze_rib_routes_in_total` | Gauge | | bgp-rib |
-| `ze_rib_routes_out_total` | Gauge | | bgp-rib |
-| `ze_rib_routes_in` | GaugeVec | peer | bgp-rib |
-| `ze_rib_routes_out` | GaugeVec | peer | bgp-rib |
-| `ze_rib_route_inserts_total` | CounterVec | peer, family | bgp-rib |
-| `ze_rib_route_withdrawals_total` | CounterVec | peer, family | bgp-rib |
-| `ze_adjribin_routes_filtered` | GaugeVec | peer | bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1) <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, setFilteredRoutesMetric --> |
-| `ze_adjribin_nlri_key_errors_total` | CounterVec | peer, family, operation | bgp-adj-rib-in: complex NLRI announcements (`install`) or withdrawals (`remove`) whose route key failed. Warnings are rate-limited per peer, family, and operation under `doctor-bgp-adj-rib-in-nlri-key-failed` <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, incNLRIKeyErrorMetric --> |
+| `ze_rib_routes_in_total` | GaugeVec | network_instance | bgp-rib |
+| `ze_rib_routes_out_total` | GaugeVec | network_instance | bgp-rib |
+| `ze_rib_routes_in` | GaugeVec | peer, network_instance | bgp-rib |
+| `ze_rib_routes_out` | GaugeVec | peer, network_instance | bgp-rib |
+| `ze_rib_route_inserts_total` | CounterVec | peer, family, network_instance | bgp-rib |
+| `ze_rib_route_withdrawals_total` | CounterVec | peer, family, network_instance | bgp-rib |
+| `ze_adjribin_routes_filtered` | GaugeVec | peer, network_instance | bgp-adj-rib-in: import-filtered pre-policy routes retained per peer (RFC 7947 Section 2.1) <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, setFilteredRoutesMetric --> |
+| `ze_adjribin_nlri_key_errors_total` | CounterVec | peer, family, operation, network_instance | bgp-adj-rib-in: complex NLRI announcements (`install`) or withdrawals (`remove`) whose route key failed. Warnings are rate-limited per peer, family, and operation under `doctor-bgp-adj-rib-in-nlri-key-failed` <!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry, incNLRIKeyErrorMetric --> |
 | `ze_bmp_route_inject_errors_total` | CounterVec | peer | bgp-bmp: BMP receiver Route Monitoring UPDATEs that failed injection into the BGP RIB. Warnings are rate-limited per peer key under `doctor-bmp-rib-sync-failed` <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incRouteInjectErrorMetric --> |
 | `ze_bmp_message_drops_total` | CounterVec | collector, message, reason | bgp-bmp: BMP sender messages dropped because collector delivery failed (`disconnected`, `queue-overflow`, or `write-error`). Warnings are rate-limited per collector and message kind under `doctor-bmp-sender-delivery-failed`; a `disconnected` drop (the collector is not connected yet) is counted with no warning <!-- source: internal/component/bgp/plugins/bmp/metrics.go -- SetMetricsRegistry, incMessageDropMetric --> <!-- source: internal/component/bgp/plugins/bmp/error_report.go -- countSenderDrop --> |
 | `ze_attr_pool_intern_total` | GaugeVec | pool | bgp-rib |
 | `ze_attr_pool_dedup_hits_total` | GaugeVec | pool | bgp-rib |
 | `ze_attr_pool_slots_used` | GaugeVec | pool | bgp-rib |
-| `ze_peer_fsm_state` | GaugeVec | peer | bgp reactor: RFC 4273 `bgpPeerState` (1=idle, 2=connect, 3=active, 4=opensent, 5=openconfirm, 6=established), labeled by remote host and port <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges --> |
-| `ze_peer_filter_data_wait` | GaugeVec | peer | bgp reactor: 1 while an import filter without its data keeps the peer from starting, before the dial or before Ze's OPEN, 0 otherwise, labeled by remote host and port <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges, filterWaitGaugeValueLocked --> |
-| `ze_bgp_paths_limit_refused_total` | CounterVec | peer, family | bgp reactor (receive ceiling): one per received path refused over Ze's advertised PATHS-LIMIT |
-| `ze_bgp_paths_limit_election_failed_total` | CounterVec | peer, family | bgp reactor (send admission): one per contested prefix whose paths no RIB could rank under the peer's PATHS-LIMIT, so arrival order stood |
+| `ze_peer_fsm_state` | GaugeVec | peer, network_instance | bgp reactor: RFC 4273 `bgpPeerState` (1=idle, 2=connect, 3=active, 4=opensent, 5=openconfirm, 6=established), labeled by remote host and port and network instance <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges --> |
+| `ze_peer_filter_data_wait` | GaugeVec | peer, network_instance | bgp reactor: 1 while an import filter without its data keeps the peer from starting, before the dial or before Ze's OPEN, 0 otherwise, labeled by remote host and port and network instance <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges, filterWaitGaugeValueLocked --> |
+| `ze_peer_address_wait` | GaugeVec | peer, network_instance | bgp reactor: 1 while the peer does not start because no interface has its local address, 0 otherwise, labeled by remote host and port and network instance <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges --> <!-- source: internal/component/bgp/reactor/peer_local_address.go -- addressWaitGaugeValueLocked --> |
+| `ze_bgp_paths_limit_refused_total` | CounterVec | peer, family, network_instance | bgp reactor (receive ceiling): one per received path refused over Ze's advertised PATHS-LIMIT |
+| `ze_bgp_paths_limit_election_failed_total` | CounterVec | peer, family, network_instance | bgp reactor (send admission): one per contested prefix whose paths no RIB could rank under the peer's PATHS-LIMIT, so arrival order stood |
 | `ze_bgp_attr_mod_remove_buffer_refused_total` | CounterVec | attribute | bgp reactor (filterapi) |
-| `ze_bgp_rs_prepend_applied_total` | Counter | | bgp reactor (route-server forward) |
-| `ze_bgp_rs_large_control_community_stripped_total` | Counter | | bgp reactor (route-server forward) |
+| `ze_bgp_rs_prepend_applied_total` | CounterVec | network_instance | bgp reactor (route-server forward) |
+| `ze_bgp_rs_large_control_community_stripped_total` | CounterVec | network_instance | bgp reactor (route-server forward) |
 | `ze_bgp_redistribute_events_received` | Counter | | redistribute-orchestrator |
 | `ze_bgp_redistribute_announcements` | Counter | | redistribute-orchestrator |
 | `ze_bgp_redistribute_withdrawals` | Counter | | redistribute-orchestrator |
 | `ze_bgp_redistribute_filtered_protocol_total` | Counter | | redistribute-orchestrator |
 | `ze_redistribute_chain_rejected_total` | CounterVec | destination, source | redistribute-orchestrator |
-| `ze_bgp_redistribute_replay_total` | CounterVec | source | redistribute-orchestrator |
-| `ze_gr_active_peers` | Gauge | | bgp-gr |
-| `ze_gr_stale_routes` | GaugeVec | peer | bgp-gr |
-| `ze_gr_timer_expired_total` | CounterVec | peer | bgp-gr |
+| `ze_bgp_redistribute_replay_total` | CounterVec | source, network_instance | redistribute-orchestrator |
+| `ze_gr_active_peers` | GaugeVec | network_instance | bgp-gr |
+| `ze_gr_stale_routes` | GaugeVec | peer, network_instance | bgp-gr |
+| `ze_gr_timer_expired_total` | CounterVec | peer, network_instance | bgp-gr |
 | `ze_fibkernel_routes_installed` | Gauge | | fib-kernel |
 | `ze_fibkernel_route_installs_total` | Counter | | fib-kernel |
 | `ze_fibkernel_route_updates_total` | Counter | | fib-kernel |
@@ -167,6 +172,28 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_fibvpp_route_updates_total` | Counter | | fib-vpp |
 | `ze_fibvpp_route_removals_total` | Counter | | fib-vpp |
 | `ze_fibvpp_reply_timeouts_total` | Counter | | fib-vpp: requests of the writer that VPP did not answer in time, for routes, labels, SRv6 and the sweeps; a request not sent because the connection is gone is not counted <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- countReplyTimeout --> |
+| `ze_vpp_stats_up` | Gauge | | vpp: `1` while the stats segment is connected and at least one enabled stat group succeeded, `0` when disconnected or every enabled group failed <!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, statGroupRegistry, statsPoller.poll --> |
+| `ze_vpp_stats_group_up` | GaugeVec | group | vpp: per-group poll health (`1` on success, `0` on failure; deleted when the group is disabled) |
+| `ze_vpp_interface_rx_packets` | CounterVec | interface | vpp (`interfaces` group): VPP interface received packets |
+| `ze_vpp_interface_tx_packets` | CounterVec | interface | vpp (`interfaces` group): VPP interface transmitted packets |
+| `ze_vpp_interface_rx_bytes` | CounterVec | interface | vpp (`interfaces` group): VPP interface received bytes |
+| `ze_vpp_interface_tx_bytes` | CounterVec | interface | vpp (`interfaces` group): VPP interface transmitted bytes |
+| `ze_vpp_interface_drops` | CounterVec | interface | vpp (`interfaces` group): VPP interface dropped packets |
+| `ze_vpp_interface_rx_errors` | CounterVec | interface | vpp (`interfaces` group): VPP interface receive errors |
+| `ze_vpp_interface_tx_errors` | CounterVec | interface | vpp (`interfaces` group): VPP interface transmit errors |
+| `ze_vpp_node_clocks` | GaugeVec | node | vpp (`nodes` group): graph node clock cycles (populates when `vpp stats per-node-counters true`) |
+| `ze_vpp_node_vectors` | GaugeVec | node | vpp (`nodes` group): graph node vectors processed (populates when `vpp stats per-node-counters true`) |
+| `ze_vpp_node_calls` | GaugeVec | node | vpp (`nodes` group): graph node calls (populates when `vpp stats per-node-counters true`) |
+| `ze_vpp_system_vector_rate` | Gauge | | vpp (`system` group): system-wide vector rate |
+| `ze_vpp_system_input_rate` | Gauge | | vpp (`system` group): system-wide input rate |
+| `ze_vpp_error_count_total` | GaugeVec | node, reason | vpp (`errors` group): raw cumulative `/err/<node>/<reason>` dataplane error counters summed across worker threads |
+| `ze_vpp_buffer_pool_cached` | GaugeVec | pool | vpp (`buffer-pools` group): buffer pool cached buffers |
+| `ze_vpp_buffer_pool_used` | GaugeVec | pool | vpp (`buffer-pools` group): buffer pool used buffers |
+| `ze_vpp_buffer_pool_available` | GaugeVec | pool | vpp (`buffer-pools` group): buffer pool available buffers |
+| `ze_vpp_memory_heap_total_bytes` | GaugeVec | heap | vpp (`memory` group): heap total size in bytes (`main`, `stat-segment`) |
+| `ze_vpp_memory_heap_used_bytes` | GaugeVec | heap | vpp (`memory` group): heap used size in bytes (`main`, `stat-segment`) |
+| `ze_vpp_memory_heap_free_bytes` | GaugeVec | heap | vpp (`memory` group): heap free size in bytes (`main`, `stat-segment`) |
+| `ze_vpp_worker_vector_rate` | GaugeVec | worker | vpp (opt-in `workers` group): per-worker vector rate (`"0"` for main thread, `"1"`.. for worker threads) |
 | `ze_fibdummy_routes_held` | Gauge | | fib-dummy <!-- source: internal/plugins/fib/dummy/register.go -- SetMetricsRegistry, fibDummyMetrics --> |
 | `ze_fibdummy_route_installs_total` | Counter | | fib-dummy |
 | `ze_fibdummy_route_replaces_total` | Counter | | fib-dummy |
@@ -180,83 +207,84 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_watchdog_route_withdrawals_total` | Counter | | bgp-watchdog |
 | `ze_rpki_vrps_cached` | Gauge | | bgp-rpki |
 | `ze_rpki_sessions_active` | Gauge | | bgp-rpki |
-| `ze_rpki_validation_outcomes_total` | CounterVec | result | bgp-rpki |
-| `ze_rpki_updates_refused_total` | CounterVec | reason | bgp-rpki: JSON UPDATEs refused before validation, with `unknown-peer-as` or `malformed-peer-as` |
+| `ze_rpki_validation_outcomes_total` | CounterVec | result, network_instance | bgp-rpki |
+| `ze_rpki_aspa_outcomes_total` | CounterVec | result, network_instance | bgp-rpki |
+| `ze_rpki_updates_refused_total` | CounterVec | reason, network_instance | bgp-rpki: JSON UPDATEs refused before validation, with `unknown-peer-as` or `malformed-peer-as` |
 | `ze_irr_refresh_outcomes_total` | CounterVec | result | irr: one per fetch of an AS-SET (`stored`, `empty`, `error`, `store-failed`, `panic`) and one per PeeringDB question that failed (`discovery-failed`) |
 | `ze_irr_data_age_seconds` | Gauge | | irr |
-| `ze_role_route_rejects_total` | CounterVec | reason | bgp-role |
-| `ze_role_route_suppressions_total` | CounterVec | reason | bgp-role |
-| `ze_filter_path_asn_rejects_total` | CounterVec | direction, position, reason | bgp-filter-path-asn |
-| `ze_filter_community_value_scrubbed_total` | CounterVec | width | bgp-filter-community |
-| `ze_filter_community_relation_tag_written_total` | Counter | | bgp-filter-community |
-| `ze_filter_community_blackhole_guard_added_total` | CounterVec | community | bgp-filter-community |
-| `ze_isis_adjacencies_up` | GaugeVec | level, interface | isis |
-| `ze_isis_adjacencies_total` | GaugeVec | level | isis |
-| `ze_isis_lsp_change_events_refused_total` | Counter | | isis (events) |
-| `ze_isis_lsps` | GaugeVec | level | isis (lsdb) |
-| `ze_isis_lsp_fragments` | GaugeVec | level | isis (lsdb) |
-| `ze_isis_lsp_originations_total` | CounterVec | level | isis (lsdb) |
-| `ze_isis_sequence_wraps_total` | CounterVec | level | isis (lsdb) |
-| `ze_isis_purges_total` | CounterVec | level | isis (lsdb) |
-| `ze_isis_lsps_received_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_lsps_transmitted_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_csnp_sent_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_csnp_received_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_psnp_sent_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_psnp_received_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_srm_resends_total` | CounterVec | level | isis (flooding) |
-| `ze_isis_lsps_dropped_total` | CounterVec | level, reason | isis (flooding) |
-| `ze_isis_dis_elections_total` | CounterVec | level | isis (dis) |
-| `ze_isis_pseudonode_lsps` | GaugeVec | level | isis (dis) |
-| `ze_isis_auth_failures_total` | CounterVec | level, interface | isis (auth) |
-| `ze_isis_redist_injected_total` | CounterVec | source, afi | isis (redistribute) |
-| `ze_isis_redist_withdrawn_total` | CounterVec | source, afi | isis (redistribute) |
-| `ze_isis_redist_inject_failures_total` | CounterVec | source | isis (redistribute) |
-| `ze_isis_lsp_reoriginations_total` | CounterVec | level | isis (redistribute) |
-| `ze_isis_spf_runs_total` | CounterVec | level | isis (spf) |
-| `ze_isis_spf_duration_seconds` | HistogramVec | level | isis (spf) |
-| `ze_isis_spf_nodes` | GaugeVec | level | isis (spf) |
-| `ze_isis_routes_installed` | GaugeVec | level, afi | isis (spf) |
-| `ze_isis_frames_sent_total` | CounterVec | interface | isis (transport) |
-| `ze_isis_frames_received_total` | CounterVec | interface | isis (transport) |
-| `ze_isis_frames_dropped_total` | CounterVec | interface, reason | isis (transport) |
-| `ze_isis_sockets_open` | Gauge | | isis (transport) |
+| `ze_role_route_rejects_total` | CounterVec | reason, network_instance | bgp-role |
+| `ze_role_route_suppressions_total` | CounterVec | reason, network_instance | bgp-role |
+| `ze_filter_path_asn_rejects_total` | CounterVec | direction, position, reason, network_instance | bgp-filter-path-asn |
+| `ze_filter_community_value_scrubbed_total` | CounterVec | width, network_instance | bgp-filter-community |
+| `ze_filter_community_relation_tag_written_total` | CounterVec | network_instance | bgp-filter-community |
+| `ze_filter_community_blackhole_guard_added_total` | CounterVec | community, network_instance | bgp-filter-community |
+| `ze_isis_adjacencies_up` | GaugeVec | level, interface, network_instance | isis |
+| `ze_isis_adjacencies_total` | GaugeVec | level, network_instance | isis |
+| `ze_isis_lsp_change_events_refused_total` | CounterVec | network_instance | isis (events) |
+| `ze_isis_lsps` | GaugeVec | level, network_instance | isis (lsdb) |
+| `ze_isis_lsp_fragments` | GaugeVec | level, network_instance | isis (lsdb) |
+| `ze_isis_lsp_originations_total` | CounterVec | level, network_instance | isis (lsdb) |
+| `ze_isis_sequence_wraps_total` | CounterVec | level, network_instance | isis (lsdb) |
+| `ze_isis_purges_total` | CounterVec | level, network_instance | isis (lsdb) |
+| `ze_isis_lsps_received_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_lsps_transmitted_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_csnp_sent_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_csnp_received_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_psnp_sent_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_psnp_received_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_srm_resends_total` | CounterVec | level, network_instance | isis (flooding) |
+| `ze_isis_lsps_dropped_total` | CounterVec | level, reason, network_instance | isis (flooding) |
+| `ze_isis_dis_elections_total` | CounterVec | level, network_instance | isis (dis) |
+| `ze_isis_pseudonode_lsps` | GaugeVec | level, network_instance | isis (dis) |
+| `ze_isis_auth_failures_total` | CounterVec | level, interface, network_instance | isis (auth) |
+| `ze_isis_redist_injected_total` | CounterVec | source, afi, network_instance | isis (redistribute) |
+| `ze_isis_redist_withdrawn_total` | CounterVec | source, afi, network_instance | isis (redistribute) |
+| `ze_isis_redist_inject_failures_total` | CounterVec | source, network_instance | isis (redistribute) |
+| `ze_isis_lsp_reoriginations_total` | CounterVec | level, network_instance | isis (redistribute) |
+| `ze_isis_spf_runs_total` | CounterVec | level, network_instance | isis (spf) |
+| `ze_isis_spf_duration_seconds` | HistogramVec | level, network_instance | isis (spf) |
+| `ze_isis_spf_nodes` | GaugeVec | level, network_instance | isis (spf) |
+| `ze_isis_routes_installed` | GaugeVec | level, afi, network_instance | isis (spf) |
+| `ze_isis_frames_sent_total` | CounterVec | interface, network_instance | isis (transport) |
+| `ze_isis_frames_received_total` | CounterVec | interface, network_instance | isis (transport) |
+| `ze_isis_frames_dropped_total` | CounterVec | interface, reason, network_instance | isis (transport) |
+| `ze_isis_sockets_open` | GaugeVec | network_instance | isis (transport) |
 | `ze_ldp_sessions_active` | Gauge | | ldp |
 | `ze_ldp_sessions_total` | Counter | | ldp |
 | `ze_ldp_bindings_active` | Gauge | | ldp (LIB) |
 | `ze_ldp_bindings_total` | Counter | | ldp (LIB) |
 | `ze_ldp_hello_send_errors_total` | CounterVec | interface | ldp (discovery): one per Hello that failed to send; the first after a success is logged and raised as `doctor-ldp-hello-send-failed` |
 | `ze_ldp_hello_discards_total` | CounterVec | interface | ldp (discovery): one per malformed datagram discarded on the discovery port; the first after a quiet minute is logged and raised as `doctor-ldp-hello-discarded` |
-| `ze_ospf_packets_sent_total` | CounterVec | interface, type | ospf, ospfv3 (transport) |
-| `ze_ospf_packets_received_total` | CounterVec | interface, type | ospf, ospfv3 (transport) |
-| `ze_ospf_packets_dropped_total` | CounterVec | interface, reason | ospf, ospfv3 (transport) |
-| `ze_ospf_sockets_open` | Gauge | | ospf, ospfv3 (transport) |
-| `ze_ospf_interface_up` | GaugeVec | area, interface | ospf (iface) |
-| `ze_ospf_dr_elections_total` | CounterVec | interface | ospf (iface) |
-| `ze_ospf_neighbors` | GaugeVec | area, interface, state | ospf (neighbor) |
-| `ze_ospf_adjacencies_full` | GaugeVec | area | ospf (neighbor) |
-| `ze_ospf_nsm_events_total` | CounterVec | event | ospf (neighbor) |
-| `ze_ospf_lsdb_lsas` | GaugeVec | area, type | ospf (lsdb) |
-| `ze_ospf_lsa_originations_total` | CounterVec | type | ospf (lsdb) |
-| `ze_ospf_lsa_refreshes_total` | CounterVec | type | ospf (lsdb) |
-| `ze_ospf_lsa_purges_total` | CounterVec | type | ospf (lsdb) |
-| `ze_ospf_lsupdates_sent_total` | CounterVec | interface | ospf (lsdb) |
-| `ze_ospf_lsupdates_received_total` | CounterVec | interface | ospf (lsdb) |
-| `ze_ospf_lsacks_sent_total` | CounterVec | interface | ospf (lsdb) |
-| `ze_ospf_retransmissions_total` | CounterVec | area | ospf (lsdb) |
-| `ze_ospf_spf_runs_total` | CounterVec | area | ospf (spf) |
-| `ze_ospf_spf_duration_seconds` | HistogramVec | area | ospf (spf) |
-| `ze_ospf_routes_installed` | GaugeVec | type, af | ospf (spf) |
-| `ze_ospf_abr` | Gauge | | ospf (spf) |
-| `ze_ospf_summary_lsas` | GaugeVec | area | ospf (spf) |
-| `ze_ospf_asbr` | Gauge | | ospf (engine) |
-| `ze_ospf_external_lsas` | Gauge | | ospf (engine) |
-| `ze_ospf_redist_injected_total` | CounterVec | source | ospf (redistribute) |
-| `ze_ospf_redist_withdrawn_total` | CounterVec | source | ospf (redistribute) |
-| `ze_ospf_nssa_translations_total` | CounterVec | area | ospf (engine) |
-| `ze_ospf_auth_failures_total` | CounterVec | interface, reason | ospf (engine) |
-| `ze_ospf_af_instances` | GaugeVec | af | ospf (RFC 5838 multi-AF) |
-| `ze_ospf_af_bit_mismatch_total` | CounterVec | af | ospf (RFC 5838 multi-AF) |
+| `ze_ospf_packets_sent_total` | CounterVec | interface, type, network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_packets_received_total` | CounterVec | interface, type, network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_packets_dropped_total` | CounterVec | interface, reason, network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_sockets_open` | GaugeVec | network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_interface_up` | GaugeVec | area, interface, network_instance | ospf (iface) |
+| `ze_ospf_dr_elections_total` | CounterVec | interface, network_instance | ospf (iface) |
+| `ze_ospf_neighbors` | GaugeVec | area, interface, state, network_instance | ospf (neighbor) |
+| `ze_ospf_adjacencies_full` | GaugeVec | area, network_instance | ospf (neighbor) |
+| `ze_ospf_nsm_events_total` | CounterVec | event, network_instance | ospf (neighbor) |
+| `ze_ospf_lsdb_lsas` | GaugeVec | area, type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsa_originations_total` | CounterVec | type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsa_refreshes_total` | CounterVec | type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsa_purges_total` | CounterVec | type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsupdates_sent_total` | CounterVec | interface, network_instance | ospf (lsdb) |
+| `ze_ospf_lsupdates_received_total` | CounterVec | interface, network_instance | ospf (lsdb) |
+| `ze_ospf_lsacks_sent_total` | CounterVec | interface, network_instance | ospf (lsdb) |
+| `ze_ospf_retransmissions_total` | CounterVec | area, network_instance | ospf (lsdb) |
+| `ze_ospf_spf_runs_total` | CounterVec | area, network_instance | ospf (spf) |
+| `ze_ospf_spf_duration_seconds` | HistogramVec | area, network_instance | ospf (spf) |
+| `ze_ospf_routes_installed` | GaugeVec | type, af, network_instance | ospf (spf) |
+| `ze_ospf_abr` | GaugeVec | network_instance | ospf (spf) |
+| `ze_ospf_summary_lsas` | GaugeVec | area, network_instance | ospf (spf) |
+| `ze_ospf_asbr` | GaugeVec | network_instance | ospf (engine) |
+| `ze_ospf_external_lsas` | GaugeVec | network_instance | ospf (engine) |
+| `ze_ospf_redist_injected_total` | CounterVec | source, network_instance | ospf (redistribute) |
+| `ze_ospf_redist_withdrawn_total` | CounterVec | source, network_instance | ospf (redistribute) |
+| `ze_ospf_nssa_translations_total` | CounterVec | area, network_instance | ospf (engine) |
+| `ze_ospf_auth_failures_total` | CounterVec | interface, reason, network_instance | ospf (engine) |
+| `ze_ospf_af_instances` | GaugeVec | af, network_instance | ospf (RFC 5838 multi-AF) |
+| `ze_ospf_af_bit_mismatch_total` | CounterVec | af, network_instance | ospf (RFC 5838 multi-AF) |
 | `ze_traffic_usage_ingress_port_bytes_total` | GaugeVec | interface, dst_port, protocol | traffic-usage (IPv4 and IPv6) |
 | `ze_traffic_usage_egress_port_bytes_total` | GaugeVec | interface, src_port, protocol | traffic-usage (IPv4 and IPv6) |
 | `ze_traffic_usage_ingress_bytes_total` | GaugeVec | interface, src_ip | traffic-usage (track-ip, IPv4 and IPv6) |
@@ -291,8 +319,8 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_managed_config_changed_pushed_total` | Counter | | managed (hub server) |
 | `ze_managed_device_records_written_total` | CounterVec | result | managed (hub server): device history writes (`ok` or `failed`) |
 | `ze_managed_config_held_total` | CounterVec | result | managed (hub server): held configuration copies received (`stored` or `refused`) |
-| `ze_managed_chain_mismatches_total` | Counter | | managed (hub server): SHA-1 configuration hash chain mismatches observed on client messages and replies <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, incChainMismatches --> |
-| `ze_managed_chain_resyncs_total` | CounterVec | method, result | managed (hub server): configuration hash chain resync outcomes by `method` (`diff`, `full`, `reanchor`) and `result` (`ok`, `failed`) <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, incChainResync --> |
+| `ze_managed_chain_mismatches_total` | Counter | | managed (hub server): SHA-1 configuration hash chain mismatches observed on client messages and replies <!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer, incChainMismatches --> |
+| `ze_managed_chain_resyncs_total` | CounterVec | method, result | managed (hub server): configuration hash chain resync outcomes by `method` (`diff`, `full`, `reanchor`) and `result` (`ok`, `failed`) <!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer, incChainResync --> |
 | `ze_managed_client_chain_mismatches_total` | Counter | | managed (client): SHA-1 configuration hash chain mismatches detected on hub replies <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, checkReplyChain --> |
 | `ze_managed_client_resyncs_total` | CounterVec | method, result | managed (client): configuration resync attempts by `method` (`diff`, `full`) and `result` (`applied`, `fallback`, `failed`) <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, recordResync --> |
 | `ze_plugin_write_watchdog_total` | CounterVec | transport | plugin (server) |
@@ -365,7 +393,7 @@ transition never arrived at all.
 <!-- source: internal/component/iface/resolve.go -- onLinkEvent and sendLatest, the discard counter -->
 <!-- source: internal/component/iface/device_owner.go -- updateOwnedDeviceGauge -->
 <!-- source: internal/plugins/iface/ra/ifacera.go -- SetMetricsRegistry, incSent, incSolicited -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer metric registration -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer metric registration -->
 <!-- source: internal/component/plugin/server/server.go -- NewServer write-watchdog hook -->
 <!-- source: internal/component/plugin/process/manager.go -- SetMetricsRegistry, wireMetrics -->
 <!-- source: pkg/plugin/rpc/conn.go -- fireWatchdog, SetWriteWatchdogHook -->
@@ -439,24 +467,49 @@ backend transmit call fails.
 <!-- source: internal/plugins/ospf/transport/backend_linux.go -- deliverDatagram -->
 <!-- source: internal/plugins/ospf/transport/transport.go -- SendPacket -->
 
+Every per-instance and per-peer BGP reactor, BGP RIB, Adj-RIB-In, RPKI
+validation, community-filter, and redistribute-replay series carries the
+`network_instance` label (`default` for the default instance, or the VRF name
+for a named network instance). When a named instance's `bgp` block is removed,
+the BGP reactor and `bgp-rib` delete its gauge label cells so removed VRFs
+leave no stale gauges behind. Shared process-wide cache gauges
+(`ze_attr_pool_*`, `ze_rpki_vrps_cached`, `ze_rpki_sessions_active`) omit
+`network_instance`.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, deleteInstanceSeries -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- SetMetricsRegistry, updateInstanceMetrics -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/metrics.go -- SetMetricsRegistry -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki.go -- SetMetricsRegistry -->
+<!-- source: internal/component/bgp/plugins/filter_community/metrics.go -- buildMetrics -->
+<!-- source: internal/plugins/redistribute/redistribute.go -- setMetricsRegistry -->
+
+Every `ze_ospf_*` series carries the `network_instance` label (`default` for the
+default network instance, or the VRF name for a named network instance). When a
+named network instance is removed on reload or rollback, OSPF deletes its gauge
+label cells so removed VRFs leave no stale gauges behind.
+<!-- source: internal/plugins/ospf/instance.go -- metricInstance, deleteInstanceGauges -->
+
 The two `ospf (iface)` series track the OSPFv2 Interface State Machine:
-`ze_ospf_interface_up{area,interface}` is 1 for active point-to-point or
-broadcast interfaces and 0 for Down, passive, or loopback records;
-`ze_ospf_dr_elections_total{interface}` increments when a broadcast interface's
-elected DR or BDR changes. The three `ospf (neighbor)` series track the Neighbor
-State Machine: `ze_ospf_neighbors{area,interface,state}` gauges neighbours by
-NSM state, `ze_ospf_adjacencies_full{area}` gauges Full adjacencies, and
-`ze_ospf_nsm_events_total{event}` counts state-machine events.
+`ze_ospf_interface_up{area,interface,network_instance}` is 1 for active
+point-to-point or broadcast interfaces and 0 for Down, passive, or loopback
+records; `ze_ospf_dr_elections_total{interface,network_instance}` increments
+when a broadcast interface's elected DR or BDR changes. The three
+`ospf (neighbor)` series track the Neighbor State Machine:
+`ze_ospf_neighbors{area,interface,state,network_instance}` gauges neighbours by
+NSM state, `ze_ospf_adjacencies_full{area,network_instance}` gauges Full
+adjacencies, and `ze_ospf_nsm_events_total{event,network_instance}` counts
+state-machine events.
 
 The eight `ospf (lsdb)` series track the RFC 2328 Section 13 flooding and
-Section 14 aging machinery: `ze_ospf_lsdb_lsas{area,type}` gauges current LSDB
-entries, `ze_ospf_lsa_originations_total{type}`,
-`ze_ospf_lsa_refreshes_total{type}`, and `ze_ospf_lsa_purges_total{type}` count
-self-LSA lifecycle events, `ze_ospf_lsupdates_sent_total{interface}` and
-`ze_ospf_lsupdates_received_total{interface}` count flooding packets,
-`ze_ospf_lsacks_sent_total{interface}` counts explicit acknowledgements, and
-`ze_ospf_retransmissions_total{area}` counts retransmit-list resends.
-<!-- source: internal/plugins/ospf/lsdb/lsdb.go -- SetMetrics -->
+Section 14 aging machinery: `ze_ospf_lsdb_lsas{area,type,network_instance}`
+gauges current LSDB entries, `ze_ospf_lsa_originations_total{type,network_instance}`,
+`ze_ospf_lsa_refreshes_total{type,network_instance}`, and
+`ze_ospf_lsa_purges_total{type,network_instance}` count self-LSA lifecycle
+events, `ze_ospf_lsupdates_sent_total{interface,network_instance}` and
+`ze_ospf_lsupdates_received_total{interface,network_instance}` count flooding
+packets, `ze_ospf_lsacks_sent_total{interface,network_instance}` counts explicit
+acknowledgements, and `ze_ospf_retransmissions_total{area,network_instance}`
+counts retransmit-list resends.
+<!-- source: internal/plugins/ospf/lsdb/lsdb.go -- SetMetrics, DeleteInstanceGauges -->
 <!-- source: internal/plugins/ospf/lsdb/flooding.go -- ReceiveUpdate, RetransmitTick, sendAck -->
 
 `ReceiveUpdate` increments the received-packet counter on entry, before interface
@@ -470,42 +523,48 @@ the received count is not an accepted-LSA count.
 <!-- source: internal/plugins/ospf/neighbor/table.go -- setStateLocked, recordEventLocked -->
 
 The five `ospf (spf)` series track route computation and install state:
-`ze_ospf_spf_runs_total{area}` and `ze_ospf_spf_duration_seconds{area}` report
-SPF scheduling and runtime, `ze_ospf_routes_installed{type,af}` reports the current
-Loc-RIB-owned route count by OSPF path type and address family (RFC 5838), `ze_ospf_abr` is 1 only while this
-router has an active backbone attachment and at least one other active area, and
-`ze_ospf_summary_lsas{area}` reports current self-originated Summary-LSA count by
-area.
-<!-- source: internal/plugins/ospf/spf/computer.go -- SetMetrics and Run -->
-<!-- source: internal/plugins/ospf/spf/install.go -- SetMetrics and publishCounts -->
+`ze_ospf_spf_runs_total{area,network_instance}` and
+`ze_ospf_spf_duration_seconds{area,network_instance}` report SPF scheduling and
+runtime, `ze_ospf_routes_installed{type,af,network_instance}` reports the current
+Loc-RIB-owned route count by OSPF path type, address family (RFC 5838), and
+network instance, `ze_ospf_abr{network_instance}` is 1 only while this router
+has an active backbone attachment and at least one other active area in that
+instance, and `ze_ospf_summary_lsas{area,network_instance}` reports current
+self-originated Summary-LSA count by area and network instance.
+<!-- source: internal/plugins/ospf/spf/computer.go -- SetMetrics, Run, DeleteInstanceGauges -->
+<!-- source: internal/plugins/ospf/spf/install.go -- SetMetrics, publishCounts, DeleteInstanceGauges -->
 
 The two `isis (dis)` series are the Designated IS / pseudo-node metrics (broadcast
 LANs): `ze_isis_dis_elections_total` counts DIS elections that changed the elected
 DIS per level, and `ze_isis_pseudonode_lsps` gauges the pseudo-node LSPs this node
-currently originates as the elected DIS per level.
+currently originates as the elected DIS per level. Every `ze_isis_*` series carries
+the `network_instance` label (`default` for the default instance, or the VRF name
+for a named network instance), and removing a named instance zeroes and deletes its
+gauge label cells so no stale non-zero gauges linger.
 
-The `isis (events)` series `ze_isis_lsp_change_events_refused_total` counts the
+The `isis (events)` series `ze_isis_lsp_change_events_refused_total{network_instance}` counts the
 `lsp-change` events the event bus refused to publish. The bus refuses only an
 event it does not know, so any sample above zero is a defect in Ze: the first
-refusal is also logged at WARN under `doctor-internal-defect` and raised as an
+refusal per engine is also logged at WARN under `doctor-internal-defect` and raised as an
 error event, and the later ones are only counted here.
 <!-- source: internal/plugins/isis/events.go -- noteLSPChangeRefused -->
 
 The `isis (auth)` series `ze_isis_auth_failures_total` counts IS-IS PDUs rejected
-because authentication verification failed, by level and receiving interface. It
+because authentication verification failed, by level, receiving interface, and
+network instance. It
 is incremented at the receive verify site (a PDU with no, wrong, or misordered
 authentication TLV under configured auth) and is the operator's signal for a
 key mismatch, a downgrade attempt, or a spoofed purge.
 
 The four `isis (redistribute)` series track redistribution into IS-IS:
-`ze_isis_redist_injected_total{source,afi}` and
-`ze_isis_redist_withdrawn_total{source,afi}` count routes imported into IS-IS LSPs
+`ze_isis_redist_injected_total{source,afi,network_instance}` and
+`ze_isis_redist_withdrawn_total{source,afi,network_instance}` count routes imported into IS-IS LSPs
 (as TLV 135 IPv4 reachability or TLV 236 IPv6 reachability) and withdrawn, by
-originating source (`connected`, `static`, `bgp`) and address family
-(`afi=ipv4`|`ipv6`); `ze_isis_redist_inject_failures_total{source}` counts
+originating source (`connected`, `static`, `bgp`), address family
+(`afi=ipv4`|`ipv6`), and network instance; `ze_isis_redist_inject_failures_total{source,network_instance}` counts
 injections whose LSP re-origination failed; and
-`ze_isis_lsp_reoriginations_total{level}` counts the own-LSP re-originations that
-redistribution drove, by level. Exporting IS-IS routes *out* to BGP uses the
+`ze_isis_lsp_reoriginations_total{level,network_instance}` counts the own-LSP re-originations that
+redistribution drove, by level and network instance. Exporting IS-IS routes *out* to BGP uses the
 generic `redistribute-orchestrator` counters, not an IS-IS-specific series.
 
 The six `redistribute-orchestrator` series track the generic dispatch every
@@ -525,33 +584,34 @@ by which of the two triggered it.
 <!-- source: internal/plugins/redistribute/redistribute.go -- setMetricsRegistry -->
 
 The four `isis (spf)` series track the shortest-path computation and its Loc-RIB
-install: `ze_isis_spf_runs_total{level}` counts Dijkstra runs per level,
-`ze_isis_spf_duration_seconds{level}` is a histogram of each run's wall-clock
-duration (buckets span 50us..500ms), `ze_isis_spf_nodes{level}` gauges the node
-count of the last run's graph, and `ze_isis_routes_installed{level,afi}` gauges
-the prefixes currently installed into the shared Loc-RIB by level and address
-family (`afi=ipv4`|`ipv6`). The IPv6 install pass runs over the same shared SPF
+install: `ze_isis_spf_runs_total{level,network_instance}` counts Dijkstra runs per level and instance,
+`ze_isis_spf_duration_seconds{level,network_instance}` is a histogram of each run's wall-clock
+duration (buckets span 50us..500ms), `ze_isis_spf_nodes{level,network_instance}` gauges the node
+count of the last run's graph, and `ze_isis_routes_installed{level,afi,network_instance}` gauges
+the prefixes currently installed into the instance's Loc-RIB by level, address
+family (`afi=ipv4`|`ipv6`), and network instance. The IPv6 install pass runs over the same shared SPF
 tree, so the gauge is the only SPF series carrying an `afi` label.
 
 The four `isis (transport)` series track the raw Layer-2 socket I/O:
-`ze_isis_frames_sent_total{interface}` and
-`ze_isis_frames_received_total{interface}` count frames transmitted and received
-per circuit, `ze_isis_frames_dropped_total{interface,reason}` counts frames
-dropped on receive by reason, and `ze_isis_sockets_open` gauges the number of
-open IS-IS raw L2 sockets process-wide (unlabelled, a single process-level gauge).
+`ze_isis_frames_sent_total{interface,network_instance}` and
+`ze_isis_frames_received_total{interface,network_instance}` count frames transmitted and received
+per circuit and network instance, `ze_isis_frames_dropped_total{interface,reason,network_instance}` counts frames
+dropped on receive by reason, and `ze_isis_sockets_open{network_instance}` gauges the number of
+open IS-IS raw L2 sockets per network instance.
 
-The four `ospf (transport)` series track raw IPv4 protocol 89 socket I/O:
-`ze_ospf_packets_sent_total{interface,type}` and
-`ze_ospf_packets_received_total{interface,type}` count OSPF packets transmitted
-and received per interface, `ze_ospf_packets_dropped_total{interface,reason}`
-counts receive rejects and send failures, and `ze_ospf_sockets_open` gauges open
-OSPF raw sockets process-wide. The `ospf (iface)` and `ospf (neighbor)` series
-track interface state, DR/BDR election changes, NSM states, Full adjacencies,
-and NSM events.
+The four `ospf (transport)` series track raw IPv4 and IPv6 protocol 89 socket
+I/O: `ze_ospf_packets_sent_total{interface,type,network_instance}` and
+`ze_ospf_packets_received_total{interface,type,network_instance}` count OSPF
+packets transmitted and received per interface and network instance,
+`ze_ospf_packets_dropped_total{interface,reason,network_instance}` counts
+receive rejects and send failures, and `ze_ospf_sockets_open{network_instance}`
+gauges open OSPF raw sockets per network instance. The `ospf (iface)` and
+`ospf (neighbor)` series track interface state, DR/BDR election changes, NSM
+states, Full adjacencies, and NSM events.
 
 Dual-stack IPv6 (RFC 5308) adds **no new IS-IS series**: it sets `afi=ipv6` on the
 labelled series above and on the SPF route-install gauge
-`ze_isis_routes_installed{level,afi}`. IPv4 uses `afi=ipv4`; the IPv6 install pass
+`ze_isis_routes_installed{level,afi,network_instance}`. IPv4 uses `afi=ipv4`; the IPv6 install pass
 runs over the same shared SPF tree.
 
 ## When ConfigureMetrics Runs

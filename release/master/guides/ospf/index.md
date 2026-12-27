@@ -7,9 +7,8 @@ Ze includes an experimental native OSPF engine under the `ospf` config root. The
 <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6Strategy -->
 <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Transport -->
 
-OSPF runs in the default instance only. Ze refuses an OSPF interface that a named
-[network instance](../network-instances/index.md) lists, and a `router-address` that only such an
-interface has.
+On Linux with the kernel data plane, OSPF runs in the default instance (`ospf { ... }`) and in named [network instances](../network-instances/index.md) (`network { instance <name> { ospf { ... } } }`), served by one VRF-aware `ospf` process. See [OSPF in a network instance](#ospf-in-a-network-instance) below. Top-level `ospf` still refuses an interface that a named network instance lists, and a `router-address` that only such an interface has.
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
 <!-- source: internal/plugins/ospf/register_interface_use.go -- init -->
 <!-- source: internal/plugins/ospf/register_router_address.go -- init -->
 
@@ -410,11 +409,12 @@ through an NSSA. SPF retains per-area candidates until these checks complete.
 <!-- source: internal/plugins/ospf/spf/external.go -- ComputeExternalWith -->
 <!-- source: internal/plugins/ospf/spf/external.go -- externalCandidateFrom, resolveForwarding -->
 
-**OSPF as a PE/CE protocol (RFC 4577): CE side only.** Ze runs ordinary OSPF,
+**OSPF as a PE/CE protocol (RFC 4577): CE side only.** Ze runs ordinary OSPF
+(including inside named [network instances](#ospf-in-a-network-instance)),
 which is all a CE router needs. Section 1 says: "No special procedures are
 needed in the CE router though; CE routers just run whatever OSPF
 implementations they may have." Ze does not implement the PE side: there is no
-VRF or OSPF-domain association, no Domain Identifier, no VPN-IPv4 import or
+OSPF-domain association, no Domain Identifier, no VPN-IPv4/VPN-IPv6 import or
 export, no DN bit or VPN Route Tag loop prevention, and no sham links. These are
 not built yet; they have not been declined. When deploying Ze as a CE with a
 third-party PE, configure the backbone attachment RFC 4577 §4.1.4 requires,
@@ -684,13 +684,16 @@ MPLS forwarding is programmed through the shared `mpls-fib` bus with two SR sour
 
 Ze computes a loop-free backup next-hop for each primary next-hop and shows it, but does not use it for forwarding. The backup is not programmed into the FIB, so after a link or node failure traffic recovers only when OSPF converges again. Use this feature to see which prefixes a backup could protect, not to shorten an outage. It changes no OSPF packet on the wire (the only wire signal is the Adj-SID Backup flag advertised by Segment Routing), and it is off by default.
 
-Two tiers run. Base **LFA** (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get `D_opt(N,*)`, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality `D_opt(N,D) < D_opt(N,S) + D_opt(S,D)` (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against `D_opt(S,D)` (Errata 2323). **TI-LFA** (`mode ti-lfa`) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed) for the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).
+Two tiers run. Base **LFA** (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get `D_opt(N,*)`, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality `D_opt(N,D) < D_opt(N,S) + D_opt(S,D)` (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against `D_opt(S,D)` (Errata 2323). **TI-LFA** (`mode ti-lfa`) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed) for the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) with an `srgb` range and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).
 
 ```ze
 ospf {
     router-id 10.0.0.1;
     opaque true;
-    segment-routing { enabled true; }
+    segment-routing {
+        enabled true;
+        srgb { lower-bound 16000; upper-bound 23999; }
+    }
     fast-reroute {
         enabled true
         mode ti-lfa          # lfa (default) or ti-lfa
@@ -778,7 +781,8 @@ OSPFv2 packets can be authenticated per interface with a key chain (RFC 2328 App
 <!-- source: internal/plugins/ospf/auth_wiring.go -- signPacket (TX), verifyPacket (RX) -->
 
 For cryptographic auth the OSPF common-header Checksum is zero, and the OSPF Packet Length covers only the header and body. The digest, preceded by a 64-bit sequence number for AuType 3, follows the body and counts only in the IP length. Digest and password comparisons are constant-time. Receive sequence checks are per neighbour for AuType 2 (RFC 2328 Appendix D keeps one sequence number for each neighbour, whatever the packet type or key), and per neighbour and packet type for AuType 3 (RFC 7474 §2). AuType 3 binds the IP source address into Apad (RFC 7474 §5) and uses a boot-count high word durably reserved in the daemon-owned state store before any packet is signed. Low-word wrap reserves another durable boot count before transmitting the wrapped sequence. If that reservation fails or cannot advance, packets are suppressed until it succeeds; no clock-derived or memory-only fallback is used.
-<!-- source: internal/plugins/ospf/state.go -- initializeState, incrementBootCount -->
+<!-- source: internal/plugins/ospf/state.go -- initializeState -->
+<!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.save, bootCounter.next -->
 
 Saving the boot count is a disk write, and Ze does not wait for it to start. Until it is saved, an interface with a cryptographic key chain (AuType 2 or 3) sends nothing, so no adjacency comes up there; with `support planned-and-unplanned` graceful restart, the other interfaces of that instance wait too, until the count is saved or the grace period ends. All other interfaces and protocols run. On a healthy disk this takes milliseconds. When the disk needs more than 5 seconds, or the save fails, `ze doctor` and the log report `doctor-ospf-boot-count-pending` with the interfaces and the cause. OSPF tries again by itself, at most one minute apart, and the interfaces start once the count is saved. The report goes away then, or when a reload leaves no interface that waits for the count.
 <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter, report, reconfigured -->
@@ -796,7 +800,7 @@ A reload, `ze config validate` and a start of Ze refuse the same faults as a com
 A chain with a time between two `send-lifetime` windows at which no key signs is refused too, also when that time is over or no interface uses the chain. A chain whose keys all start later is valid: OSPF waits on the interfaces that use it.
 <!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFault, refuseRolloverGap, authSources.resolve -->
 <!-- source: internal/plugins/ospf/config.go -- validateConfig -->
-<!-- source: internal/plugins/ospf/doctor.go -- authDiagnostics, keyChainDiagnostics -->
+<!-- source: internal/plugins/ospf/doctor.go -- authDiagnosticsWithPath, keyChainDiagnostics -->
 
 To run one interface without authentication in an area that has a key chain, set `authentication { mode none }` on that interface. It then sends and accepts packets without authentication, and the other interfaces of the area keep the chain. Ze refuses `mode none` on an interface that names a `key-chain` of its own, because the two contradict each other.
 <!-- source: internal/plugins/ospf/config_auth.go -- refuseNoneWithChain -->
@@ -976,91 +980,223 @@ show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
 ### Routes
 
 OSPF's routes are the `ospf` scope of the one routing-table command: `show rib ospf`,
-the same answer as `show rib | limit protocol ospf`. It answers the routes every OSPFv2
-instance (RFC 6549 Instance IDs included) and every OSPFv3 address family computed, in
-the `show rib` routes envelope: one row per primary next-hop, with the core keys every
-`show rib` row carries (`prefix`, the canonical `family`, `protocol` `ospf`, `next-hop`,
-`interface`, `metric`, `route-type` in the `rib import` vocabulary, `table` `default`,
+the same answer as `show rib | limit protocol ospf`. Bare `show rib ospf` answers the
+routes every configured network instance's OSPFv2 (RFC 6549 Instance IDs included) and
+OSPFv3 address-family engines computed, while `show network instance <name> rib ospf`
+answers that instance alone. Rows use the `show rib` routes envelope: one row per
+primary next-hop, with the core keys every `show rib` row carries (`prefix`, the
+canonical `family`, `protocol` `ospf`, `next-hop`, `interface`, `metric`, `route-type`
+in the `rib import` vocabulary, `table` naming `default` or the network instance,
 `selected` true; `distance` and `age` null) and OSPF's own fields under `attributes`:
-`area`, `origin`, `version` (2 or 3), `instance-id`, and `tag` on a tagged external
-route. `show rib`'s `| limit` keys narrow it (`family`, `exact`, `longest-match`,
-`covering`, `longer`, `prefix`, `next-hop`, `table`), and `| where attributes.area ==
-0.0.0.0` or `| sort metric` work on its rows.
+`area`, `origin`, `version` (2 or 3), `instance-id`, `table-id` on named instances
+(1000..1999), and `tag` on a tagged external route. `show rib`'s `| limit` keys narrow
+it (`family`, `exact`, `longest-match`, `covering`, `longer`, `prefix`, `next-hop`,
+`table`), and `| where attributes.area == 0.0.0.0` or `| sort metric` work on its rows.
 
 ```text
 show rib ospf
 show rib ospf | limit family ipv6/unicast
 show rib ospf | limit exact 10.0.0.0/24
 show rib ospf | fast-reroute
+show network instance red rib ospf
 ```
-<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, appendRIBRows, addRIBBackup -->
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, ospfRuntime.showRIBProvider, appendRIBRows, addRIBBackup -->
 <!-- source: internal/plugins/ospf/cmd_show.go -- ze-ospf:show-* RPC proxies -->
 <!-- source: internal/plugins/ospf/show_summary.go -- processSummary -->
+
+## OSPF in a network instance
+
+On Linux with the `kernel` interface backend, you can run OSPFv2 and OSPFv3 inside any
+named [network instance](../network-instances/index.md) alongside or without a top-level `ospf`
+block. A single VRF-aware `ospf` plugin process serves the default instance and every
+configured named instance, isolating each instance's OSPFv2 RFC 6549 engines, OSPFv3
+RFC 5838 address-family engines, LSDBs, SPF calculations, Loc-RIB routing table (1000 to
+1999, including forked `route-install` RPC delivery), per-table redistribution with
+`filter export`, conditional `default-information originate` Loc-RIB watcher, single-hop
+BFD sessions, Graceful Restart storage keys, and `vrffollow` VRF-device recovery.
+Overlapping interface addresses, prefixes, areas, and RFC 6549 Instance IDs across
+instances stay isolated.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- grouping ospf-config, augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
+
+```ze
+bfd {
+    enabled true;
+}
+interface {
+    backend kernel;
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ];
+            }
+            ipv6 {
+                address [ 2001:db8:1::1/64 ];
+            }
+        }
+    }
+}
+network {
+    instance red {
+        table 1001;
+        interface [ eth1 ];
+        static {
+            route 198.51.100.0/24 {
+                blackhole { }
+            }
+        }
+        ospf {
+            areas {
+                area 0.0.0.0 { }
+            }
+            interfaces {
+                interface eth1 {
+                    area 0.0.0.0;
+                    network-type point-to-point;
+                    bfd {
+                        enabled true;
+                    }
+                }
+            }
+            address-family {
+                ipv6 {
+                    areas {
+                        area 0.0.0.0 { }
+                    }
+                    interfaces {
+                        interface eth1 {
+                            area 0.0.0.0;
+                            network-type point-to-point;
+                            bfd {
+                                enabled true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        redistribute {
+            destination ospf {
+                import static { }
+            }
+        }
+    }
+}
+```
+
+When `router-id` is omitted inside a named instance, OSPF derives it strictly from the
+interfaces belonging to that instance (never from the default instance or another VRF),
+falling back to that instance's candidate configured member addresses during offline
+validation before the kernel VRF exists. Adding `bfd { }` (or `bfd { profile <name>; }`,
+referencing a profile under top-level `bfd { profile ... }`) on an OSPF interface inside
+`red` automatically opens the single-hop BFD session in `red` with no extra leaf on the
+OSPF interface (`enabled` defaults to `true` when the `bfd` container is present;
+top-level `bfd { enabled true; }` still enables the BFD component).
+<!-- source: internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang -- grouping ospf-bfd-config -->
+<!-- source: internal/plugins/ospf/instance_config.go -- instanceRouterIDSource, parseInstanceOSPFSection -->
+<!-- source: internal/plugins/ospf/bfd_client.go -- bfdRequestForNeighbor -->
+<!-- source: internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6 -->
+
+Prefix any OSPF operational command with `network instance <name>` to inspect or reset
+that instance alone:
+
+```text
+show network instance red ospf
+show network instance red ospf neighbor
+show network instance red ospf ipv6 neighbor
+show network instance red ospf database
+show network instance red ospf interface
+show network instance red rib ospf
+clear network instance red ospf neighbor all
+clear network instance red ospf counters
+request network instance red ospf graceful-restart
+```
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime.executeCommand -->
+<!-- source: internal/plugins/ospf/register.go -- commandDecls -->
+
+Every `ze_ospf_*` Prometheus metric carries a `network_instance` label (`default` for
+the default instance, or the named instance verbatim), and retiring a named instance on
+reload deletes its gauge label cells.
+<!-- source: internal/plugins/ospf/instance.go -- metricInstanceLabel, deleteInstanceGauges -->
+<!-- source: internal/plugins/ospf/transport/metrics.go -- newTransportMetrics -->
+<!-- source: internal/plugins/ospf/v3/transport/metrics.go -- newTransportMetrics -->
+
+Inside a named network instance, Ze refuses interfaces that do not belong to the
+instance (or name a VRF master device), schema-omits `filter import` (per-instance
+`filter export` is supported), and refuses default-instance-only extensions at commit,
+reload, and `ze config validate`, naming the full `network instance <name> ospf ...`
+path and exact `delete` fix: `segment-routing` (OSPFv2 and OSPFv3), `fast-reroute { mode
+ti-lfa; }` (base `mode lfa` is accepted), `opaque`, `extended-prefix`, `extended-link`,
+`router-address`, `router-information`, `traffic-engineering`, `ldp-sync` (OSPFv2 and
+OSPFv3), and OSPFv3 `ipsec`.
+<!-- source: internal/plugins/ospf/instance_config.go -- refuseInstanceDefaultOnlyFeatures -->
+<!-- source: internal/plugins/ospf/register_interface_use.go -- instanceInterfaceUseValues -->
 
 The runtime can be reset without reconfiguring via `clear ospf process all` (tear down every adjacency and re-run SPF), `clear ospf neighbor all` (re-form every adjacency; `clear ospf neighbor` and `clear ospf process` alone are refused, because everything is never the default), and `clear ospf counters` (reset the SPF-run log). The neighbor and database views are also available in the web UI at `/ospf` and `/ospf/database`, with live updates over SSE.
 
 The terminal lab adds area 0 and `frr0` to an already-running Ze router.
 It follows the FRR neighbor to Full, finds that router's Router-LSA, and
-checks the route to `10.255.1.2/32`. A live change to Hello interval 20
-deliberately disagrees with FRR's interval 10. Inspect the current timers
-with `show ospf interface | recursive` and the actual rejection reason with
+checks the route to `10.255.1.2/32`. The interface also runs BFD, with a packet
+every 100 ms and a multiplier of 3. The lab then makes FRR go silent while the
+link stays up. BFD declares the neighbor down in under a second, where the
+default dead interval would take up to 40. This counter records it:
+`show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total`.
+When FRR answers again, the adjacency, the BFD session and the route return in
+the same process.
+
+When a neighbor never forms, compare the timers with
+`show ospf interface | recursive`. Ze rejects a Hello whose interval differs,
+and counts it in
 `show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total`.
-Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ospf.go -- checkTopicOSPF -->
 
-### Demo: Track down a missing route
+### Demo: Lose a silent neighbour in under a second
 
-Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.
+Open Shortest Path First (OSPF) lets routers share information about their links. We’ll make one router go silent and see Bidirectional Forwarding Detection (BFD) remove its route in under a second, not 40.
 
-[Download the asciicast recording](../../../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3) · [Plain-text transcript](../../../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f)
+[Download the asciicast recording](../../../../assets/demos/ospf-adjacency.cast?v=b26cb8817e) · [Plain-text transcript](../../../../assets/demos/ospf-adjacency.txt?v=dd65297893)
 
-Recorded with Ze a16790b4c3 in a Linux namespace lab using Ze recorder. Duration: 3 minutes 18 seconds.
+Recorded with Ze dev-26.52.70 in a Linux namespace lab using Ze recorder. Duration: 2 minutes 33 seconds.
 
 ```console
-OSPF live adjacency and Hello-mismatch walkthrough
+OSPF live adjacency, with BFD detecting a silent neighbour
 
 Lab: Ze on frr0, FRR neighbor 172.29.0.2 and loopback 10.255.1.2/32.
 $ ze-demo card topic-ospf overview
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze cli -c 'show ospf neighbor | no-more'
 
-Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
+Load: area 0, the broadcast interface and its BFD session in one SSH candidate.
 $ sshpass -e ssh ze-demo
 ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
+ze# load file absolute merge topics/ospf/3-bfd.conf
+ze# show | compare
 ze# commit now
 
-Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
+Proof: the neighbor is Full with BFD up, and its Router-LSA and loopback route are present.
 $ ze-demo card topic-ospf proof
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
-$ ze cli -c 'show ospf interface | recursive | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 $ ze cli -c 'show ospf database | limit type router | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 
-Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
+Failure: FRR goes silent while the link stays up; BFD declares the neighbor down and the route leaves.
 $ ze-demo card topic-ospf failure
-$ sshpass -e ssh ze-demo
-ze> configure
-ze# load file absolute merge topics/ospf/3-mismatch.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr silence
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total | no-more'
 $ ze cli -c 'show ospf interface | recursive | no-more'
-$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 
-Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.
+Fix: FRR answers again; require the same observations and print the unchanged shown PID.
 $ ze-demo card topic-ospf fix
-$ sshpass -e ssh ze-demo
-ze> configure
-ze# load file absolute merge topics/ospf/4-recovery.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr answer
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
-$ ze cli -c 'show ospf database | limit type router | no-more'
+$ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 $ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
 $ ze-demo card topic-ospf recap

@@ -57,6 +57,12 @@ system {
 
 Enabling authorization or accounting requires at least one server. A selected
 capability with no destination is refused at build, rather than silently omitted.
+A TACACS+ server written as a hostname resolves strictly through Ze's own DNS
+client (never `/etc/resolv.conf`) and dials only addresses matching its
+`source-address` family; configure `system name-server` (with an explicit
+`source-address`) or a learned DNS server whenever a server is named.
+<!-- source: internal/component/tacacs/client.go -- TacacsClient -->
+<!-- source: internal/core/network/source/lookup.go -- LookupHost -->
 
 The key is not optional. RFC 8907 Section 4.5 builds the obfuscation pad from
 the shared secret. Section 10.5.2 says "TACACS+ clients MUST NOT set
@@ -176,6 +182,19 @@ columns.
 RESTART, FOLLOW and a reply whose unencrypted flag disagrees with the configured
 shared secret are terminal denials. A backup server or local password cannot
 override them.
+
+A refusal whose message, data or argument text contains bytes outside printable
+US-ASCII (for example a control character or an accented message such as
+"Accès refusé") still ends the login or denies the command. Ze drops the invalid
+text, closes the connection and logs a warning naming the server, the byte
+position and the fix (`doctor-tacacs-reply-invalid-text`) without writing the
+invalid bytes to the log. The same holds for an authorization grant with invalid
+text whose arguments or privilege level Ze cannot apply: Ze refuses the request
+and logs its own warning explaining that the server permitted it with arguments
+Ze cannot apply. An ERROR status with invalid text still tries the next server,
+and an otherwise applicable grant with invalid text is not used.
+<!-- source: internal/component/tacacs/reply.go -- validateReplyBody, replyTextError -->
+<!-- source: internal/component/tacacs/client.go -- handleInvalidTextReply -->
 
 A shared secret that differs from the server's is not a denial. The reply's
 lengths do not add up once de-obfuscated, which RFC 8907 Section 4.5 makes an
@@ -395,7 +414,7 @@ ze show aaa accounting
 The response includes `dropped-records`, the count of records refused after
 shutdown. Delivery failures at the network or server are logged separately.
 
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher accountant hook -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher accountant hook -->
 <!-- source: internal/component/tacacs/accounting.go -- worker, processOne, enqueue -->
 
 ## Verification
@@ -410,6 +429,7 @@ The `.ci` tests in `test/plugin/` cover the main behaviours:
 | `tacacs-server-down.ci` | A silent server is asked by the first login only, and `show aaa servers` lists it as down |
 | `tacacs-local-only.ci` | No `tacacs` block -> existing local-only auth path unchanged |
 | `tacacs-readonly.ci` | Read-only profile restricts write commands |
+| `tacacs-refusal-invalid-text.ci` | A TACACS+ refusal with non-ASCII message text still blocks local fallback and logs the warning without the invalid bytes |
 | `tacacs-acct.ci` | `accounting true` -> mock receives ACCT START followed by STOP |
 | `tacacs-singleconnect.ci` | Single-connect mode TCP reuse |
 | `tacacs-show.ci` | `ze tacacs show` reachability probe, in its table and `| json` renderings |
@@ -444,9 +464,9 @@ local bcrypt user accepted the credentials.
 - **Shared secrets** are sensitive data. A committed configuration holds them as
   `$9$` values, which are obfuscated, not encrypted.
   `ze config dump --strip-private` replaces secrets with `/* SECRET-DATA */`.
-- **VRF**: TACACS+ has no VRF setting and does not follow the VRF of the SSH
-  server. Ze opens its connections in the daemon's own network namespace and
-  binds them to no VRF. `source-address` sets the source IP address only.
+- **VRF**: SSH and TACACS+ work in the default [network instance](../network-instances/index.md)
+  only. A TACACS+ server must be reachable from there. `source-address` sets the source
+  IP address only.
   <!-- source: internal/component/tacacs/client.go -- TacacsClient.dialContext -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
 - **Operational tooling**: `ze tacacs show <config>` probes every TACACS+ server the config names from that server's configured `source-address` and reports whether it answers, with no daemon running. Runtime `ze show aaa accounting` counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.

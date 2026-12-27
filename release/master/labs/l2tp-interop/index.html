@@ -66,8 +66,6 @@
                             dataplane connectivity, and BGP route
                             redistribution from a live PPP session.
                         </p>
-                        <!-- source: internal/le/interoplab/l2tp/l2tp.go -- RunAt, zePeer, lacPeer, frrPeer -->
-                        <!-- source: internal/component/l2tp/route_observer.go -- StartSubscriberRouteObserver -->
                         <p>
                             <span data-ze-stat="interop.protocols.l2tp">20</span> scenarios. One tests the PPP/IPv4 dataplane end
                             to end and verifies the cleanup. Another tests BGP
@@ -78,9 +76,6 @@
                             renegotiation, MRU limits, and many sessions from
                             <code>kl2tpd</code> LACs.
                         </p>
-                        <!-- source: internal/le/interoplab/l2tp/checkers.go -- checkPPPIPv4, checkBGPRedistribute, checkInitiator, checkRadiusAttributes -->
-                        <!-- source: internal/le/interoplab/l2tp/register_scenarios.go -- registerStandardScenario -->
-                        <!-- source: internal/le/interoplab/l2tp/scale.go -- checkScaleSessions -->
                     </div>
                     <div class="status-table" aria-label="Lab facts">
                         <div class="status-row">
@@ -131,7 +126,6 @@
                             --target runtime --arch arm64</code> and works where
                             Docker Desktop's VM lacks the PPPoL2TP kernel module.
                         </p>
-                        <!-- source: internal/le/test/deployment/gokrazyl2tp.go -- gokrazyL2TP.Run -->
                         <div class="link-list">
                             <a
                                 href="https://github.com/ze-software/ze/tree/main/test/interop-l2tp" target="_blank" rel="noopener"
@@ -172,7 +166,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:40 UTC</span>
                 </div>
             </div>
         </footer>

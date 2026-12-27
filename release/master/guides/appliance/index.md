@@ -31,9 +31,13 @@ but selecting another `image.arch` does not make a foreign kernel build possible
 | Component | Purpose |
 |-----------|---------|
 | Linux kernel | Boot and hardware drivers |
-| [gokrazy](https://gokrazy.org/) init | Starts Ze, supervises it, seeds entropy, sends watchdog heartbeat |
+| [gokrazy](https://gokrazy.org/) init | Starts Ze, supervises it, seeds entropy |
 | Ze | BGP daemon with DHCP client and all internal plugins |
 | ze-serial-shell | Authenticated emergency shell on serial console (login required) |
+
+The image also includes gokrazy's optional `cmd/heartbeat` telemetry client. When passed `-gus_server <address>`, `cmd/heartbeat` posts machine metadata to that server every minute; Ze passes no `-gus_server` flag in `deploy/appliance/ze/config.json`, so `cmd/heartbeat` exits immediately at boot (status 125) without contacting any server or feeding a watchdog. `TestApplianceHeartbeatHasNoServer` guards against adding `-gus_server` to the appliance configuration.
+<!-- source: deploy/appliance/ze/config.json -- GokrazyPackages, PackageConfig -->
+<!-- source: internal/appliance/heartbeat_config_test.go -- TestApplianceHeartbeatHasNoServer, checkHeartbeatHasNoServer -->
 
 Ze owns network configuration in the appliance. The gokrazy default DHCP and
 NTP packages are excluded from the image; the shipped Ze seed template enables
@@ -475,7 +479,7 @@ boot.
 <!-- source: internal/appliance/cmd_assemble.go -- resolveSeedConfig -->
 
 ```ze
-set environment log level info
+set system log level info
 set environment web enabled true
 set environment web server default ip 0.0.0.0
 set environment web server default port 8080
@@ -507,7 +511,8 @@ Ze's environment is set in `deploy/appliance/ze/config.json` under `PackageConfi
 | `ze.bgp.api.socketpath` | `/tmp/ze.socket` | API socket location |
 | `ze.bgp.daemon.drop` | `false` | No privilege dropping (no `zeuser` on gokrazy) |
 | `ze.log` | `info` | Log level |
-| `ze.log.backend` | `kmsg,stderr` | Logs go to kmsg and gokrazy ring buffers |
+| `ze.system.log.kmsg.enabled` | `true` | Mirror logs to `/dev/kmsg` (serial console) |
+| `ze.system.log.stderr.enabled` | `true` | Mirror logs to stderr (gokrazy ring buffers) |
 | `ze.gokrazy.enabled` | `true` | Enables appliance auto-init fallback and the `/gokrazy/` management proxy |
 
 ### Kernel crash capture
@@ -704,6 +709,46 @@ reports what the running filesystem supports (`enforced`, `not-enforced`,
 <!-- source: internal/core/projquota/quota.go -- State.String -->
 <!-- source: internal/appliance/cmd_build.go -- injectZeFS -->
 
+### Kernel build provenance and audit
+
+Every runtime kernel build writes `kernel-manifest.json` beside `vmlinuz`,
+`config`, and `kernel.version`. Image assembly validates that manifest and
+embeds it at `/etc/ze/kernel-manifest.json` inside each read-only A/B root slot
+beside `/etc/linux-gpl-notice` and `/etc/ze/image-signing.pub` through gokrazy
+`ExtraFileContents`. Because the manifest lives in the root slot rather than
+shared `/perm`, upgrades and rollbacks each carry their own slot-matched build
+provenance.
+
+<!-- source: internal/appliance/kernelbuilder/manifest.go -- KernelManifest, writeKernelManifest, parsePatchHeaders -->
+<!-- source: internal/appliance/instance/manifest.go -- readKernelManifest, validateKernelManifest -->
+<!-- source: internal/appliance/instance/kernelpkg.go -- addKernelManifest, kernelManifestPath -->
+
+Run `show system kernel` (or `| status`, `| provenance`, `| mitigations`,
+`| patches`, `| verification`, and `| json`) on the appliance to compare the
+live running kernel against `/etc/ze/kernel-manifest.json` and
+`/lib/modules/<release>`. The `provenance.security-backports` list records only
+explicit `CVE:`, `Upstream-Commit:`, and `Security-Backport:` patch headers and
+never infers vulnerability resolution from a kernel version number. Sensitive
+parameters in `/proc/cmdline` are replaced with `<redacted>` in both
+`show system kernel` and `show host | kernel`.
+
+During normal operation on gokrazy, `/boot` (partition 1) stays unmounted.
+`show system kernel` stays read-only and never opens raw block devices, so
+`installed-boot-image` reports `unavailable` when `/boot` is unmounted,
+including after `ze appliance push --no-reboot` before a reboot.
+
+`ze doctor` runs the `host-kernel-audit` pre-config check on appliances. It
+warns with `doctor-host-kernel-manifest-malformed` (fix:
+`show system kernel | provenance`) when `/etc/ze/kernel-manifest.json` is
+corrupt or oversized. It warns with `doctor-host-kernel-discrepancy` (fix:
+`show system kernel | verification`) when the running kernel differs from the
+root-slot manifest or `/lib/modules`.
+
+<!-- source: internal/component/host/kernel_audit_verify.go -- readKernelManifest, verifyKernelAudit -->
+<!-- source: internal/plugins/host-cmd/cmd/kernel_audit_doctor.go -- checkKernelAudit, kernelAuditDoctorCheck -->
+<!-- source: internal/plugins/host-cmd/cmd/register_doctor_codes.go -- codeDoctorHostKernelManifestMalformed, codeDoctorHostKernelDiscrepancy -->
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline -->
+
 ## Repo layout
 
 ```
@@ -721,7 +766,7 @@ deploy/appliance/
         go.mod, go.sum    # gokrazy init system version pin
         cmd/dhcp/         # DHCP client
         cmd/ntp/          # NTP client
-        cmd/heartbeat/    # watchdog heartbeat
+        cmd/heartbeat/    # optional gokrazy telemetry client (no -gus_server; exits at boot)
         cmd/randomd/      # entropy seeder
 cmd/ze-serial-shell/        # serial console login gate (replaces serial-busybox)
   main.go                   # gokrazy wrapper: symlink + DontStartOnBoot
@@ -1046,9 +1091,9 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 
 | Command | Purpose |
 |---------|---------|
-| `init [--model <model>] [--config <file>] [--managed] [--cert <file> --key <file>] <name>` | Create appliance with config + secrets (encrypted when a passphrase is set) |
-| `assemble [--keep] <name>` | Build ZeFS database only (auto-deletes; use `--keep` to retain) |
-| `build <name>` | Full image: assemble + gok + ext4 inject + checksum + manifest |
+| `init [--model <model>] [--config <file>] [--managed] [--hub <host:port>] [--system-name-server <servers>] [--cert <file> --key <file>] <name>` | Create appliance with config + secrets (encrypted when a passphrase is set). With `--managed` and a `--hub` written as a hostname, pass `--system-name-server` (for example `"192.0.2.53 source-address auto"`) so the first start can resolve the hub; hostnames as `--system-name-server` are refused |
+| `assemble [--keep] [--system-name-server <servers>] <name>` | Build ZeFS database only (auto-deletes; use `--keep` to retain). Stores `--system-name-server` (or the appliance config's `system-name-server`) in `meta/managed/hub/dns-server` for managed first-start lookup |
+| `build <name>` | Full image: assemble + gok + ext4 inject + checksum + manifest (carries `system-name-server` into the assembled ZeFS for managed images; gokrazy's packer performs no build-host DNS lookup) |
 | `build --all` | Build all appliances |
 | `kernel [--target] [--arch] [--profile] [--builder] [--version] [<name>]` | Download or build an installer or runtime kernel; with `<name>`, reads arch from appliance config, and for the installer target the profile it states or its hardware model's |
 | `initrd` | Download or build the installer initrd |

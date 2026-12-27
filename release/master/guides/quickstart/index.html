@@ -520,8 +520,8 @@ daemon commits update that file and stored history. Bare <code>ze start</code> u
 stored active config instead. Keep <code>ZE_CONFIG_DIR</code> set in the second terminal so
 CLI commands read the credentials from the same folder.</p>
 <p>Ze logs to stderr. You should see something like:</p>
-<pre><code>level=INFO  msg="hub ready" subsystem=hub plugins=1 peers=1 listen=":179"
-level=INFO  msg="peer connecting" subsystem=bgp.reactor peer=test-peer address=10.0.0.2
+<pre><code>level=INFO  msg="hub ready" subsystem=daemon plugins=1 peers=1 listen=":179"
+level=INFO  msg="peer connecting" subsystem=bgp peer=test-peer address=10.0.0.2
 </code></pre>
 <p>Silence means the default log level (<code>warn</code>) has nothing to report -- that's normal. To see all activity:</p>
 <pre><code class="language-bash">./ze -d start example.conf  # debug logging
@@ -654,7 +654,7 @@ before you use <code>./ze signal restart</code>. For r1 and r2, use the
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

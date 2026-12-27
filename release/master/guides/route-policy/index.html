@@ -539,7 +539,8 @@ OSPF event and no SPF run. Tighten it and the path is withdrawn.</p>
 <p><code>show rib</code> lists every path each protocol offered in the main route table, hidden
 ones included, one row per path. <code>other-tables-total</code> in the answer counts the
 other tables that hold a route, and <code>show rib | limit table-id &lt;number&gt;</code> lists
-one of them. <code>show rib | best</code> keeps only the selected rows, so a hidden path
+one of them. For a <a href="../network-instances/">network instance</a>, write its name:
+<code>show rib | limit table red</code>, or <code>show network instance red rib</code>. <code>show rib | best</code> keeps only the selected rows, so a hidden path
 never appears there, and <code>show rib | hidden</code> keeps only the hidden ones. Type
 a prefix after <code>show rib</code> to see that prefix alone (it runs as
 <code>show rib | limit exact 192.0.2.0/24</code>):</p>
@@ -791,7 +792,7 @@ plugin registers (<code>policy.MustRegisterRouteChainPath</code>).</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

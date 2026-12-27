@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/dhcp-provisioning.jso
 
 ## Figures
 
-- **MUST bar**: Ze verified 214, OS verified 111, Not built 151
-- **Overview bar**: Ze MUST verified 214, OS verified 111, SHOULD verified 10, Not owed 1, Not assessed 209, Not built 152
+- **MUST bar**: Ze verified 215, OS verified 111, Not built 150
+- **Overview bar**: Ze MUST verified 215, OS verified 111, SHOULD verified 10, Not owed 1, Not assessed 209, Not built 151
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/dhcp-provisioning.jso
 | Mandatory requirements complete | not complete |
 | MUST rows | 477 |
 | MUST rows kept (the MUST bar) | 476 |
-| Ze verified | 214 |
+| Ze verified | 215 |
 | OS verified | 111 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 151 |
+| Not built | 150 |
 | MUST rows not owed | 1 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -73,7 +73,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|
 | [RFC 7440](../../rfc7440/) | TFTP Windowsize Option | Ze verified 9 | Ze MUST verified 9, SHOULD verified 1, Not assessed 5 |
 | [RFC 8106](../../rfc8106/) | IPv6 Router Advertisement Options for DNS Configuration | Ze verified 5, Not built 6 | Ze MUST verified 5, SHOULD verified 2, Not assessed 11, Not built 6 |
-| [RFC 9915](../../rfc9915/) | Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | Ze verified 88, OS verified 3, Not built 38 | Ze MUST verified 88, OS verified 3, Not built 38 |
+| [RFC 9915](../../rfc9915/) | Dynamic Host Configuration Protocol for IPv6 (DHCPv6) | Ze verified 89, OS verified 3, Not built 37 | Ze MUST verified 89, OS verified 3, Not built 37 |
 
 ### Level 7
 

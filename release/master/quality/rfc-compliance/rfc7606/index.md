@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 53 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 53 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 53 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 143 | 143 of 236 tests linked to requirements, 93 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 143 | 143 of 236 tests linked to requirements, 93 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Neutral
 
@@ -247,10 +247,10 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestApplyAttrDiscardMultipleEntries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L255) | unit/verify | revert, verified |
+| negative | [`TestApplyAttrDiscardMultipleEntries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L255) | unit/verify | mutant, verified |
 | negative | [`TestInjectAttributeDiscardStoresRouteWithoutAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go#L131) | unit/verify | mutant, verified |
 | negative | [`TestSessionRFC7606AttributeDiscardContinues`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L2058) | unit/verify | not verified |
-| positive | [`TestApplyAttrDiscardEmptyEntries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L336) | unit/verify | revert, verified |
+| positive | [`TestApplyAttrDiscardEmptyEntries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L336) | unit/verify | mutant, verified |
 
 ### [`RFC7606-2-3`](#rfc7606-2-3)
 
@@ -260,8 +260,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606RouteSelectionAttributesNeverDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L421) | unit/verify | revert, verified |
-| positive | [`TestRFC7606NonRouteSelectionAttributesAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L492) | unit/verify | revert, verified |
+| negative | [`TestRFC7606RouteSelectionAttributesNeverDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L421) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606NonRouteSelectionAttributesAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L492) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.b-1`](#rfc7606-3.b-1)
 
@@ -271,8 +271,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSessionRFC7606SectionLengthConflictNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_structural_test.go#L153) | unit/verify | revert, verified |
-| positive | [`TestEnforceRFC7606_SectionLengthsExactlyFitAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_structural_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestSessionRFC7606SectionLengthConflictNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_structural_test.go#L153) | unit/verify | mutant, verified |
+| positive | [`TestEnforceRFC7606_SectionLengthsExactlyFitAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_structural_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.c-1`](#rfc7606-3.c-1)
 
@@ -282,14 +282,14 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606ImplementedAttributeFlagConflicts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attribute_envelope_test.go#L52) | unit/verify | revert, verified |
-| negative | [`TestRFC7606FlagsOptionalAttributeConflict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_optional_test.go#L49) | unit/verify | revert, verified |
-| negative | [`TestRFC7606FlagsPluginAttributeConflict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_plugin_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC7606ImplementedAttributeFlagConflicts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attribute_envelope_test.go#L52) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606FlagsOptionalAttributeConflict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_optional_test.go#L49) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606FlagsPluginAttributeConflict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_plugin_test.go#L56) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606FlagsWellKnownMarkedOptional`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1191) | unit/verify | not verified |
 | negative | [`TestRFC7606FlagsWellKnownNotTransitive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1212) | unit/verify | not verified |
-| negative | [`TestRFC7606AttributeEnvelopeSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestRFC7606FlagsOptionalAttributeAsSpecifiedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_optional_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestRFC7606FlagsPluginAttributeAsSpecifiedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_plugin_test.go#L104) | unit/verify | revert, verified |
+| negative | [`TestRFC7606AttributeEnvelopeSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606FlagsOptionalAttributeAsSpecifiedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_optional_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606FlagsPluginAttributeAsSpecifiedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_flags_plugin_test.go#L104) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606FlagsOptionalAttributeValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1232) | unit/verify | not verified |
 
 ### [`RFC7606-3.d-1`](#rfc7606-3.d-1)
@@ -302,7 +302,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 |---|---|---|---|
 | negative | [`TestRFC7606MissingASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L155) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606MissingOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L137) | unit/verify | mutant, verified |
-| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2322) | unit/verify | revert, verified |
+| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2322) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606ValidUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L192) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.e-1`](#rfc7606-3.e-1)
@@ -316,7 +316,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | negative | [`TestRFC7606ASPathUnrecognizedSegmentType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L459) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606LocalPrefIBGPInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1028) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606MalformedOriginLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L21) | unit/verify | mutant, verified |
-| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1634) | unit/verify | revert, verified |
+| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1634) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.f-1`](#rfc7606-3.f-1)
 
@@ -329,7 +329,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | negative | [`TestRFC7606DiscardEntryReasonCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L421) | unit/verify | not verified |
 | negative | [`TestRFC7606AggregatorLen8NoASN4Invalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1348) | unit/verify | not verified |
 | negative | [`TestRFC7606MalformedAtomicAggregate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L174) | unit/verify | not verified |
-| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1635) | unit/verify | revert, verified |
+| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1635) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.g-1`](#rfc7606-3.g-1)
 
@@ -339,9 +339,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606RepeatedIncorrectMPAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_repeated_incorrect_mp_test.go#L27) | unit/verify | revert, verified |
+| negative | [`TestRFC7606RepeatedIncorrectMPAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_repeated_incorrect_mp_test.go#L27) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606MultipleMPReach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L219) | unit/verify | not verified |
-| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2263) | unit/verify | revert, verified |
+| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2263) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606Section3gDuplicateMPBeatsAnAbandonedWalk`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_validation_dupmp_test.go#L48) | unit/verify | not verified |
 | negative | [`TestRFC7606Section3gDuplicateMPUnreachBeatsAnAbandonedWalk`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_validation_dupmp_test.go#L79) | unit/verify | not verified |
 | negative | [`TestRFC7606Section3gDuplicateMPUnreachResetsWithRoutesPresent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_validation_dupmp_unreach_test.go#L51) | unit/verify | not verified |
@@ -357,7 +357,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606CollectAllErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1536) | unit/verify | revert, verified |
+| negative | [`TestRFC7606CollectAllErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1536) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.h-2`](#rfc7606-3.h-2)
 
@@ -367,7 +367,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606MultipleErrorsStrongest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1512) | unit/verify | revert, verified |
+| negative | [`TestRFC7606MultipleErrorsStrongest`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1512) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.i-1`](#rfc7606-3.i-1)
 
@@ -377,8 +377,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Nega
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEnforceRFC7606_InvalidWithdrawnNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L177) | unit/verify | revert, verified |
-| positive | [`TestEnforceRFC7606_ValidWithdrawnNLRIAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_structural_test.go#L72) | unit/verify | revert, verified |
+| negative | [`TestEnforceRFC7606_InvalidWithdrawnNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L177) | unit/verify | mutant, verified |
+| positive | [`TestEnforceRFC7606_ValidWithdrawnNLRIAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_structural_test.go#L72) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.j-1`](#rfc7606-3.j-1)
 
@@ -389,7 +389,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7606MPReachTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L810) | unit/verify | not verified |
-| negative | [`TestRFC7606MPUnreachTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1425) | unit/verify | revert, verified |
+| negative | [`TestRFC7606MPUnreachTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1425) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606NLRIOverrun`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L940) | unit/verify | not verified |
 | negative | [`TestRFC7606NLRIPrefixLengthTooLongIPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L856) | unit/verify | not verified |
 | negative | [`TestRFC7606NLRIPrefixLengthTooLongIPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L909) | unit/verify | not verified |
@@ -406,10 +406,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L118) | unit/verify | revert, verified |
-| negative | [`TestRFC7606AttributeLengthConflictTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L245) | unit/verify | revert, verified |
-| positive | [`TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1636) | unit/verify | revert, verified |
+| negative | [`TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L118) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606AttributeLengthConflictTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L245) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1636) | unit/verify | mutant, verified |
 
 ### [`RFC7606-5.1-1`](#rfc7606-5.1-1)
 
@@ -437,11 +437,11 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSplitCompliantPassesThroughCompliantUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_shape_test.go#L159) | unit/verify | revert, verified |
+| negative | [`TestSplitCompliantPassesThroughCompliantUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_shape_test.go#L159) | unit/verify | mutant, verified |
 | negative | [`TestForwardCompliantShapeKeepsZeroCopy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_forward_body_test.go#L124) | unit/verify | not verified |
 | negative | [`TestSplitWireUpdateCompliantShapeUntouched`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc7606_shape_test.go#L58) | unit/verify | not verified |
-| positive | [`TestNLRIBearingFieldCountEveryCombination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_shape_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestSplitCompliantSplitsMixedUpdateThatFits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_shape_test.go#L127) | unit/verify | revert, verified |
+| positive | [`TestNLRIBearingFieldCountEveryCombination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_shape_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestSplitCompliantSplitsMixedUpdateThatFits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_shape_test.go#L127) | unit/verify | mutant, verified |
 | positive | [`TestEgressOverrideSplitsMixedShape`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_egress_override_shape_test.go#L92) | unit/verify | mutant, verified |
 | positive | [`TestForwardSplitsMixedShapeAcrossContextsThatFits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_forward_body_test.go#L164) | unit/verify | not verified |
 | positive | [`TestForwardSplitsMixedShapeSameContextThatFits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_forward_body_test.go#L51) | unit/verify | not verified |
@@ -474,17 +474,17 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606EmptyMPReachEscalatesToReset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attribute_envelope_test.go#L9) | unit/verify | revert, verified |
-| negative | [`TestRFC7606Section52MPUnreachOnlyNotEscalated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_mpunreach_only_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC7606EmptyMPReachEscalatesToReset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attribute_envelope_test.go#L9) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606Section52MPUnreachOnlyNotEscalated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_mpunreach_only_test.go#L48) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606NoNLRIEscalation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1473) | unit/verify | not verified |
-| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2285) | unit/verify | revert, verified |
-| negative | [`TestRFC7606AttributeEnvelopeSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go#L19) | unit/verify | revert, verified |
+| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2285) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606AttributeEnvelopeSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go#L19) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606Section52LeavesAnUpdateWithNLRIAlone`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_validation_noreach_test.go#L69) | unit/verify | not verified |
-| negative | [`TestRFC9830NLRILengthReceiveVerdicts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9830_nlri_receive_test.go#L233) | unit/verify | revert, verified |
-| positive | [`TestRFC7606Section52MPUnreachOnlyNotEscalated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_mpunreach_only_test.go#L47) | unit/verify | revert, verified |
+| negative | [`TestRFC9830NLRILengthReceiveVerdicts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9830_nlri_receive_test.go#L233) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606Section52MPUnreachOnlyNotEscalated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_mpunreach_only_test.go#L47) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606MPUnreachMinValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1453) | unit/verify | not verified |
 | positive | [`TestRFC7606NoNLRIAttributeDiscardNoEscalation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1493) | unit/verify | not verified |
-| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2299) | unit/verify | revert, verified |
+| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2299) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606Section52EscalatesWhenTheAttributeWalkIsAbandoned`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_validation_noreach_test.go#L40) | unit/verify | not verified |
 
 ### [`RFC7606-5.4-1`](#rfc7606-5.4-1)
@@ -551,7 +551,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1785) | unit/verify | revert, verified |
+| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1785) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606ValidUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L193) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.4-1`](#rfc7606-7.4-1)
@@ -562,7 +562,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1799) | unit/verify | revert, verified |
+| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1799) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606FlagsOptionalAttributeValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1233) | unit/verify | not verified |
 
 ### [`RFC7606-7.5-1`](#rfc7606-7.5-1)
@@ -599,7 +599,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 |---|---|---|---|
 | negative | [`TestRFC7606DiscardEntryReasonCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L420) | unit/verify | not verified |
 | negative | [`TestRFC7606MalformedAtomicAggregate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L173) | unit/verify | not verified |
-| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1638) | unit/verify | revert, verified |
+| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1638) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.7-1`](#rfc7606-7.7-1)
 
@@ -612,10 +612,10 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | negative | [`TestRFC7606DiscardEntryReasonCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L434) | unit/verify | not verified |
 | negative | [`TestRFC7606AggregatorLen6WithASN4Invalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1372) | unit/verify | not verified |
 | negative | [`TestRFC7606AggregatorLen8NoASN4Invalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1347) | unit/verify | not verified |
-| negative | [`TestForwardDiscardsMalformedAggregatorAtMatchingWidth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_aggregator_relay_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestForwardDiscardsMalformedAggregatorAtMatchingWidth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_aggregator_relay_test.go#L29) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606AggregatorLen6NoASN4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1303) | unit/verify | not verified |
 | positive | [`TestRFC7606AggregatorLen8WithASN4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1325) | unit/verify | not verified |
-| positive | [`TestForwardRelaysWellFormedAggregatorAtMatchingWidth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_aggregator_relay_test.go#L95) | unit/verify | revert, verified |
+| positive | [`TestForwardRelaysWellFormedAggregatorAtMatchingWidth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_aggregator_relay_test.go#L95) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.8-1`](#rfc7606-7.8-1)
 
@@ -627,7 +627,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 |---|---|---|---|
 | negative | [`TestRFC7606CommunityZeroLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L71) | unit/verify | not verified |
 | negative | [`TestRFC7606MalformedCommunityLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L40) | unit/verify | not verified |
-| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1639) | unit/verify | revert, verified |
+| positive | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1639) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.9-1`](#rfc7606-7.9-1)
 
@@ -638,8 +638,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7606DiscardEntryReasonCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L449) | unit/verify | not verified |
-| negative | [`TestRFC7606OriginatorIDEBGPDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1053) | unit/verify | revert, verified |
-| positive | [`TestRFC7606OriginatorIDIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1074) | unit/verify | revert, verified |
+| negative | [`TestRFC7606OriginatorIDEBGPDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1053) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606OriginatorIDIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1074) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.9-2`](#rfc7606-7.9-2)
 
@@ -649,8 +649,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606OriginatorIDIBGPInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1094) | unit/verify | revert, verified |
-| positive | [`TestRFC7606OriginatorIDIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1075) | unit/verify | revert, verified |
+| negative | [`TestRFC7606OriginatorIDIBGPInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1094) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606OriginatorIDIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1075) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.10-1`](#rfc7606-7.10-1)
 
@@ -661,8 +661,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7606DiscardEntryReasonCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attr_discard_test.go#L462) | unit/verify | not verified |
-| negative | [`TestRFC7606ClusterListEBGPDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1119) | unit/verify | revert, verified |
-| positive | [`TestRFC7606ClusterListIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1140) | unit/verify | revert, verified |
+| negative | [`TestRFC7606ClusterListEBGPDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1119) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606ClusterListIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1140) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.10-2`](#rfc7606-7.10-2)
 
@@ -672,9 +672,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L66) | unit/verify | revert, verified |
+| negative | [`TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L66) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606ClusterListIBGPInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1166) | unit/verify | not verified |
-| positive | [`TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L64) | unit/verify | revert, verified |
+| positive | [`TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L64) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606ClusterListIBGPValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1141) | unit/verify | not verified |
 
 ### [`RFC7606-7.11-1`](#rfc7606-7.11-1)
@@ -686,11 +686,11 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7606MPReachIPv4NextHopInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L734) | unit/verify | not verified |
-| negative | [`TestRFC7606MPReachIPv6NextHopInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L682) | unit/verify | revert, verified |
+| negative | [`TestRFC7606MPReachIPv6NextHopInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L682) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606MPReachVPNv4NextHopInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L785) | unit/verify | not verified |
 | positive | [`TestRFC7606MPReachIPv4NextHopValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L707) | unit/verify | not verified |
 | positive | [`TestRFC7606MPReachIPv6NextHopDualValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L654) | unit/verify | not verified |
-| positive | [`TestRFC7606MPReachIPv6NextHopValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L629) | unit/verify | revert, verified |
+| positive | [`TestRFC7606MPReachIPv6NextHopValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L629) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606MPReachVPNv4NextHopValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L759) | unit/verify | not verified |
 
 ### [`RFC7606-7.13-1`](#rfc7606-7.13-1)
@@ -701,8 +701,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. IMPL
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606TrafficEngineeringTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC7606TrafficEngineeringValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestRFC7606TrafficEngineeringTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606TrafficEngineeringValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.14-1`](#rfc7606-7.14-1)
 
@@ -712,9 +712,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606ExtendedCommunityNonMultipleOf8IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRFC7606ExtendedCommunityNonMultipleOf8IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L39) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606ExtendedCommunityZeroLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L340) | unit/verify | not verified |
-| positive | [`TestRFC7606ExtendedCommunityNonMultipleOf8IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L37) | unit/verify | revert, verified |
+| positive | [`TestRFC7606ExtendedCommunityNonMultipleOf8IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L37) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606ExtendedCommunityValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L309) | unit/verify | not verified |
 
 ### [`RFC7606-7.14-2`](#rfc7606-7.14-2)
@@ -725,7 +725,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7606ExtendedCommunityUnrecognizedType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L369) | unit/verify | revert, verified |
+| positive | [`TestRFC7606ExtendedCommunityUnrecognizedType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L369) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.15-1`](#rfc7606-7.15-1)
 
@@ -735,8 +735,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. IMPL
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606IPv6ExtCommunityBadLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L115) | unit/verify | revert, verified |
-| positive | [`TestRFC7606IPv6ExtCommunityValidLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L142) | unit/verify | revert, verified |
+| negative | [`TestRFC7606IPv6ExtCommunityBadLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L115) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606IPv6ExtCommunityValidLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L142) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.15-2`](#rfc7606-7.15-2)
 
@@ -746,7 +746,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. IMPL
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7606IPv6ExtCommunityUnrecognizedType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L172) | unit/verify | revert, verified |
+| positive | [`TestRFC7606IPv6ExtCommunityUnrecognizedType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L172) | unit/verify | mutant, verified |
 
 ### [`RFC7606-7.16-1`](#rfc7606-7.16-1)
 
@@ -756,16 +756,16 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606AttrSetMalformedInnerAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attribute_envelope_test.go#L89) | unit/verify | revert, verified |
-| negative | [`TestRFC7606AttrSetIncludedASSetKeepsRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L136) | unit/verify | revert, verified |
-| negative | [`TestRFC7606AttrSetInnerMalformedStillWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L79) | unit/verify | revert, verified |
-| negative | [`TestRFC7606AttrSetNestingCapBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestRFC7606AttrSetInnerDiscardWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_discard_test.go#L13) | unit/verify | revert, verified |
+| negative | [`TestRFC7606AttrSetMalformedInnerAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attribute_envelope_test.go#L89) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606AttrSetIncludedASSetKeepsRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L136) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606AttrSetInnerMalformedStillWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L79) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606AttrSetNestingCapBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606AttrSetInnerDiscardWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_discard_test.go#L13) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606AttrSetMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L207) | unit/verify | not verified |
-| negative | [`TestRFC7606AttributeEnvelopeSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go#L21) | unit/verify | revert, verified |
-| positive | [`TestRFC7606AttrSetIncludedASSetKeepsRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L133) | unit/verify | revert, verified |
-| positive | [`TestRFC7606AttrSetInnerASPathAlwaysFourOctet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC7606AttrSetInnerIBGPAttributesOnEBGPSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestRFC7606AttributeEnvelopeSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go#L21) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606AttrSetIncludedASSetKeepsRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L133) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606AttrSetInnerASPathAlwaysFourOctet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606AttrSetInnerIBGPAttributesOnEBGPSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_attrset_context_test.go#L55) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606AttrSetValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_optional_attrs_test.go#L252) | unit/verify | not verified |
 
 ### [`RFC7606-4-3`](#rfc7606-4-3)
@@ -776,8 +776,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606NLRILocatedByTotalAttributeLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_nlri_locate_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestRFC7606NLRILocatedByTotalAttributeLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_nlri_locate_test.go#L23) | unit/verify | revert, verified |
+| negative | [`TestRFC7606NLRILocatedByTotalAttributeLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_nlri_locate_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606NLRILocatedByTotalAttributeLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_nlri_locate_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC7606-4-2`](#rfc7606-4-2)
 
@@ -787,10 +787,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1637) | unit/verify | revert, verified |
-| negative | [`TestRFC7606ValidUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L194) | unit/verify | revert, verified |
-| positive | [`TestRFC7606ZeroLengthAttributeMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L277) | unit/verify | revert, verified |
-| positive | [`TestRFC7606ZeroLengthAttributeActions`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_zero_length_attributes_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestRFC7606SystematicLengthCorruption`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1637) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606ValidUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L194) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606ZeroLengthAttributeMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L277) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606ZeroLengthAttributeActions`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_zero_length_attributes_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.g-2`](#rfc7606-3.g-2)
 
@@ -800,10 +800,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L91) | unit/verify | revert, verified |
+| negative | [`TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L91) | unit/verify | mutant, verified |
 | negative | [`TestRFC7606DuplicateAttributeFirstOccurrenceIsValidated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L566) | unit/verify | not verified |
 | negative | [`TestInjectDuplicateAttributeKeepsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go#L177) | unit/verify | mutant, verified |
-| positive | [`TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_clause_test.go#L89) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606DuplicateAttributeFirstOccurrenceWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L545) | unit/verify | not verified |
 
 ### [`RFC7606-8-1`](#rfc7606-8-1)
@@ -822,10 +822,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606DiagnosticWireAndMPNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L204) | unit/verify | revert, verified |
-| positive | [`TestRFC7606DiagnosticWireAndMPNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L203) | unit/verify | revert, verified |
-| positive | [`TestRFC7606DiagnosticsCoverSessionReset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go#L103) | unit/verify | revert, verified |
-| positive | [`TestRFC7606DiagnosticsListNLRIAndUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestRFC7606DiagnosticWireAndMPNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L204) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606DiagnosticWireAndMPNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L203) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606DiagnosticsCoverSessionReset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go#L103) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606DiagnosticsListNLRIAndUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC7606-3.a-1`](#rfc7606-3.a-1)
 
@@ -858,9 +858,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606NLRIPrefixLengthTooLongIPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L854) | unit/verify | revert, verified |
+| negative | [`TestRFC7606NLRIPrefixLengthTooLongIPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L854) | unit/verify | mutant, verified |
 | negative | [`TestEnforceRFC7606_InvalidTrailingNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L201) | unit/verify | not verified |
-| positive | [`TestRFC7606NLRIMaxPrefixLengthAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L54) | unit/verify | revert, verified |
+| positive | [`TestRFC7606NLRIMaxPrefixLengthAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC7606-5.3-2`](#rfc7606-5.3-2)
 
@@ -870,10 +870,10 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606CoalescedMalformedNLRIBoundaries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L120) | unit/verify | revert, verified |
+| negative | [`TestRFC7606CoalescedMalformedNLRIBoundaries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L120) | unit/verify | mutant, verified |
 | negative | [`TestEnforceRFC7606_InvalidWithdrawnNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L175) | unit/verify | not verified |
 | positive | [`TestRFC7606NLRILastPrefixExactlyFitsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L75) | unit/verify | not verified |
-| positive | [`TestRFC7606CoalescedMalformedNLRIBoundaries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L119) | unit/verify | revert, verified |
+| positive | [`TestRFC7606CoalescedMalformedNLRIBoundaries`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7606_receive_boundary_test.go#L119) | unit/verify | mutant, verified |
 
 ### [`RFC7606-5.3-3`](#rfc7606-5.3-3)
 
@@ -883,8 +883,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606NLRIPrefixLengthTooLongIPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L907) | unit/verify | revert, verified |
-| positive | [`TestRFC7606MPNLRILengthConsistentWithAFIAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L97) | unit/verify | revert, verified |
+| negative | [`TestRFC7606NLRIPrefixLengthTooLongIPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L907) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606MPNLRILengthConsistentWithAFIAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L97) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606MPReachWellFormedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L290) | unit/verify | not verified |
 
 ### [`RFC7606-5.3-4`](#rfc7606-5.3-4)
@@ -896,7 +896,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7606MPReachNLRIOverrunsAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L225) | unit/verify | mutant, verified |
-| positive | [`TestRFC7606MPReachNLRIConsistentWithAFISAFIAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L128) | unit/verify | revert, verified |
+| positive | [`TestRFC7606MPReachNLRIConsistentWithAFISAFIAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L128) | unit/verify | mutant, verified |
 | positive | [`TestRFC7606MPReachWellFormedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L291) | unit/verify | not verified |
 
 ### [`RFC7606-5.3-5`](#rfc7606-5.3-5)
@@ -907,8 +907,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vali
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606MPReachFlagsInconsistentWithRFC4760`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L262) | unit/verify | revert, verified |
-| positive | [`TestRFC7606MPReachWellFormedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L292) | unit/verify | revert, verified |
+| negative | [`TestRFC7606MPReachFlagsInconsistentWithRFC4760`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L262) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606MPReachWellFormedAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_withdraw_test.go#L292) | unit/verify | mutant, verified |
 
 ### [`RFC7606-5.3-6`](#rfc7606-5.3-6)
 
@@ -919,7 +919,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7606MPReachLengthFourIsIncorrect`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_minimum_length_test.go#L9) | unit/verify | not verified |
-| negative | [`TestRFC7606MPUnreachTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1426) | unit/verify | revert, verified |
+| negative | [`TestRFC7606MPUnreachTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L1426) | unit/verify | mutant, verified |
 | negative | [`rfc7606-reset.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc7606-reset.ci#L8) | functional/verify | revert, verified |
 | positive | [`TestRFC7606MPMinimumLengthsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L159) | unit/verify | not verified |
 
@@ -931,8 +931,8 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606StrongestActionWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestRFC7606EqualStrengthErrorsDoNotEscalate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L373) | unit/verify | revert, verified |
+| negative | [`TestRFC7606StrongestActionWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606EqualStrengthErrorsDoNotEscalate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_structural_test.go#L373) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

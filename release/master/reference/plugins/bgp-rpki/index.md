@@ -13,7 +13,7 @@ RPKI origin validation via RTR protocol
 
 ## Configuration
 
-`bgp`
+`bgp`, `network/instance/*/bgp`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ RPKI origin validation via RTR protocol
 ## Used by
 
 - Required dependency for: [`bgp-rpki-decorator`](../bgp-rpki-decorator/index.md)
-- Optional dependency for: None
+- Optional dependency for: [`network-instance`](../network-instance/index.md)
 
 ## Startup ordering
 

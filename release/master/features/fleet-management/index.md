@@ -34,10 +34,10 @@ serves configuration to remote ze instances over TLS.
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, the three trust anchors in order -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter, ProjectFleetHealth -->
 <!-- source: internal/component/host/fleet_inventory.go -- ProjectFleetInventory, collectFleetInventory -->
-<!-- source: internal/component/plugin/server/managed.go -- hub-side config handlers, HandleConfigFetch, ExpectedChainHash -->
-<!-- source: internal/component/plugin/server/managed_chain.go -- ManagedClientChainKey, NewStoreBaseVersionReader, managedChainStore -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate, handleRequest, handleConfigAck -->
-<!-- source: internal/component/plugin/server/fleet_report.go -- handleReport, FleetHealthSummary -->
+<!-- source: internal/component/managed/hub/managed.go -- hub-side config handlers, HandleConfigFetch, ExpectedChainHash -->
+<!-- source: internal/component/managed/hub/managed_chain.go -- ManagedClientChainKey, NewStoreBaseVersionReader, managedChainStore -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedCertificate, handleRequest, handleConfigAck -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, FleetHealthSummary -->
 <!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice -->
 <!-- source: internal/component/managed/cmd_fleet.go -- fleetStatus, readFleetStatus, reportOf -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
@@ -46,12 +46,12 @@ serves configuration to remote ze instances over TLS.
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
 <!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedAuditReceiptGap -->
-<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry -->
+<!-- source: internal/component/managed/hub/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history, container alarms, container audit -->
 <!-- source: internal/component/managed/sample.go -- sessionSampler, FleetSampleMetrics -->
-<!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
-<!-- source: internal/component/plugin/server/managed_alarms_kinds.go -- AlarmKindRegistry, RegisterAlarmKind, ValidateCauses -->
-<!-- source: internal/component/plugin/server/managed_alarms_store.go -- LoadFromStore, FlushOnce, FlushFinal -->
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
+<!-- source: internal/component/managed/hub/managed_alarms_kinds.go -- AlarmKindRegistry, RegisterAlarmKind, ValidateCauses -->
+<!-- source: internal/component/managed/hub/managed_alarms_store.go -- LoadFromStore, FlushOnce, FlushFinal -->
 <!-- source: pkg/fleet/ -- version hash, SHA-1 hash chain, deterministic line diff/patch, RPC envelope, inventory/health report types, and sample vocabulary -->

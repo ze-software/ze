@@ -79,6 +79,7 @@
 <li><a href="#internal-plugins-only">Internal plugins only</a></li>
 <li><a href="#process-supervision">Process supervision</a></li>
 <li><a href="#persistent-storage">Persistent storage</a></li>
+<li><a href="#kernel-build-provenance-and-audit">Kernel build provenance and audit</a></li>
 </ol></li>
 <li><a href="#repo-layout">Repo layout</a>
 <ol>
@@ -138,7 +139,7 @@ but selecting another <code>image.arch</code> does not make a foreign kernel bui
 </tr>
 <tr>
 <td><a href="https://gokrazy.org/" target="_blank" rel="noopener">gokrazy</a> init</td>
-<td>Starts Ze, supervises it, seeds entropy, sends watchdog heartbeat</td>
+<td>Starts Ze, supervises it, seeds entropy</td>
 </tr>
 <tr>
 <td>Ze</td>
@@ -150,6 +151,7 @@ but selecting another <code>image.arch</code> does not make a foreign kernel bui
 </tr>
 </tbody>
 </table>
+<p>The image also includes gokrazy's optional <code>cmd/heartbeat</code> telemetry client. When passed <code>-gus_server &lt;address&gt;</code>, <code>cmd/heartbeat</code> posts machine metadata to that server every minute; Ze passes no <code>-gus_server</code> flag in <code>deploy/appliance/ze/config.json</code>, so <code>cmd/heartbeat</code> exits immediately at boot (status 125) without contacting any server or feeding a watchdog. <code>TestApplianceHeartbeatHasNoServer</code> guards against adding <code>-gus_server</code> to the appliance configuration.</p>
 <p>Ze owns network configuration in the appliance. The gokrazy default DHCP and
 NTP packages are excluded from the image; the shipped Ze seed template enables
 interface DHCP auto-discovery with <code>set interface dhcp-auto true</code> and leaves Ze
@@ -577,7 +579,7 @@ the built-in admin (fail-closed) and prints "local admin login disabled".</p>
 per-appliance overlay exists. The seed database holds no active config that can
 shadow the template, so the appliance builds its effective config on first
 boot.</p>
-<pre><code class="language-ze">set environment log level info
+<pre><code class="language-ze">set system log level info
 set environment web enabled true
 set environment web server default ip 0.0.0.0
 set environment web server default port 8080
@@ -626,9 +628,14 @@ run as the store owner after the daemon stops.</p>
 <td>Log level</td>
 </tr>
 <tr>
-<td><code>ze.log.backend</code></td>
-<td><code>kmsg,stderr</code></td>
-<td>Logs go to kmsg and gokrazy ring buffers</td>
+<td><code>ze.system.log.kmsg.enabled</code></td>
+<td><code>true</code></td>
+<td>Mirror logs to <code>/dev/kmsg</code> (serial console)</td>
+</tr>
+<tr>
+<td><code>ze.system.log.stderr.enabled</code></td>
+<td><code>true</code></td>
+<td>Mirror logs to stderr (gokrazy ring buffers)</td>
 </tr>
 <tr>
 <td><code>ze.gokrazy.enabled</code></td>
@@ -776,6 +783,32 @@ reports what the running filesystem supports (<code>enforced</code>, <code>not-e
 <code>no-feature</code>, or <code>unknown</code>); images built by <code>injectZeFS</code> derive <code>/perm</code> from
 <code>internal/appliance/permformat</code> (including <code>metadata_csum</code> and the stored
 <code>prjquota</code> mount option), so the mounted partition reports <code>enforced</code>.</p>
+<h3 id="kernel-build-provenance-and-audit">Kernel build provenance and audit</h3>
+<p>Every runtime kernel build writes <code>kernel-manifest.json</code> beside <code>vmlinuz</code>,
+<code>config</code>, and <code>kernel.version</code>. Image assembly validates that manifest and
+embeds it at <code>/etc/ze/kernel-manifest.json</code> inside each read-only A/B root slot
+beside <code>/etc/linux-gpl-notice</code> and <code>/etc/ze/image-signing.pub</code> through gokrazy
+<code>ExtraFileContents</code>. Because the manifest lives in the root slot rather than
+shared <code>/perm</code>, upgrades and rollbacks each carry their own slot-matched build
+provenance.</p>
+<p>Run <code>show system kernel</code> (or <code>| status</code>, <code>| provenance</code>, <code>| mitigations</code>,
+<code>| patches</code>, <code>| verification</code>, and <code>| json</code>) on the appliance to compare the
+live running kernel against <code>/etc/ze/kernel-manifest.json</code> and
+<code>/lib/modules/&lt;release&gt;</code>. The <code>provenance.security-backports</code> list records only
+explicit <code>CVE:</code>, <code>Upstream-Commit:</code>, and <code>Security-Backport:</code> patch headers and
+never infers vulnerability resolution from a kernel version number. Sensitive
+parameters in <code>/proc/cmdline</code> are replaced with <code>&lt;redacted&gt;</code> in both
+<code>show system kernel</code> and <code>show host | kernel</code>.</p>
+<p>During normal operation on gokrazy, <code>/boot</code> (partition 1) stays unmounted.
+<code>show system kernel</code> stays read-only and never opens raw block devices, so
+<code>installed-boot-image</code> reports <code>unavailable</code> when <code>/boot</code> is unmounted,
+including after <code>ze appliance push --no-reboot</code> before a reboot.</p>
+<p><code>ze doctor</code> runs the <code>host-kernel-audit</code> pre-config check on appliances. It
+warns with <code>doctor-host-kernel-manifest-malformed</code> (fix:
+<code>show system kernel | provenance</code>) when <code>/etc/ze/kernel-manifest.json</code> is
+corrupt or oversized. It warns with <code>doctor-host-kernel-discrepancy</code> (fix:
+<code>show system kernel | verification</code>) when the running kernel differs from the
+root-slot manifest or <code>/lib/modules</code>.</p>
 <h2 id="repo-layout">Repo layout</h2>
 <pre><code>deploy/appliance/
   .gitignore              # excludes *.img
@@ -791,7 +824,7 @@ reports what the running filesystem supports (<code>enforced</code>, <code>not-e
         go.mod, go.sum    # gokrazy init system version pin
         cmd/dhcp/         # DHCP client
         cmd/ntp/          # NTP client
-        cmd/heartbeat/    # watchdog heartbeat
+        cmd/heartbeat/    # optional gokrazy telemetry client (no -gus_server; exits at boot)
         cmd/randomd/      # entropy seeder
 cmd/ze-serial-shell/        # serial console login gate (replaces serial-busybox)
   main.go                   # gokrazy wrapper: symlink + DontStartOnBoot
@@ -1028,16 +1061,16 @@ ERROR.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>init [--model &lt;model&gt;] [--config &lt;file&gt;] [--managed] [--cert &lt;file&gt; --key &lt;file&gt;] &lt;name&gt;</code></td>
-<td>Create appliance with config + secrets (encrypted when a passphrase is set)</td>
+<td><code>init [--model &lt;model&gt;] [--config &lt;file&gt;] [--managed] [--hub &lt;host:port&gt;] [--system-name-server &lt;servers&gt;] [--cert &lt;file&gt; --key &lt;file&gt;] &lt;name&gt;</code></td>
+<td>Create appliance with config + secrets (encrypted when a passphrase is set). With <code>--managed</code> and a <code>--hub</code> written as a hostname, pass <code>--system-name-server</code> (for example <code>"192.0.2.53 source-address auto"</code>) so the first start can resolve the hub; hostnames as <code>--system-name-server</code> are refused</td>
 </tr>
 <tr>
-<td><code>assemble [--keep] &lt;name&gt;</code></td>
-<td>Build ZeFS database only (auto-deletes; use <code>--keep</code> to retain)</td>
+<td><code>assemble [--keep] [--system-name-server &lt;servers&gt;] &lt;name&gt;</code></td>
+<td>Build ZeFS database only (auto-deletes; use <code>--keep</code> to retain). Stores <code>--system-name-server</code> (or the appliance config's <code>system-name-server</code>) in <code>meta/managed/hub/dns-server</code> for managed first-start lookup</td>
 </tr>
 <tr>
 <td><code>build &lt;name&gt;</code></td>
-<td>Full image: assemble + gok + ext4 inject + checksum + manifest</td>
+<td>Full image: assemble + gok + ext4 inject + checksum + manifest (carries <code>system-name-server</code> into the assembled ZeFS for managed images; gokrazy's packer performs no build-host DNS lookup)</td>
 </tr>
 <tr>
 <td><code>build --all</code></td>
@@ -1415,7 +1448,7 @@ mode with its own <code>init</code>.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-communities-polic
 
 ## Figures
 
-- **MUST bar**: Ze verified 44, Not built 2
-- **Overview bar**: Ze MUST verified 44, SHOULD verified 4, Not owed 3, Tests awaiting verification 2, Not assessed 30, Not built 3
+- **MUST bar**: Ze verified 43, Not built 3
+- **Overview bar**: Ze MUST verified 43, SHOULD verified 4, Not owed 3, Tests awaiting verification 2, Not assessed 30, Not built 4
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-communities-polic
 | Mandatory requirements complete | not complete |
 | MUST rows | 49 |
 | MUST rows kept (the MUST bar) | 46 |
-| Ze verified | 44 |
+| Ze verified | 43 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 2 |
+| Not built | 3 |
 | MUST rows not owed | 3 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -86,7 +86,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | [RFC 7611](../../rfc7611/) | BGP ACCEPT_OWN Community Attribute | Ze verified 5 | Ze MUST verified 5, Not assessed 3 |
 | [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 |
 | [RFC 8092](../../rfc8092/) | BGP Large Communities Attribute | Ze verified 7 | Ze MUST verified 7, Not assessed 4 |
-| [RFC 9234](../../rfc9234/) | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | Ze verified 16, Not built 2 | Ze MUST verified 16, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 2 |
+| [RFC 9234](../../rfc9234/) | Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages | Ze verified 15, Not built 3 | Ze MUST verified 15, SHOULD verified 1, Not owed 1, Not assessed 4, Not built 3 |
 
 ### Level 9
 

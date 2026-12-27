@@ -13,7 +13,7 @@ Route Server
 
 ## Configuration
 
-`bgp`
+`bgp`, `network/instance/*/bgp`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ Route Server
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: [`bgp-gr`](../bgp-gr/index.md)
+- Optional dependency for: [`bgp-gr`](../bgp-gr/index.md), [`network-instance`](../network-instance/index.md)
 
 ## Repository artifacts
 

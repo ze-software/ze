@@ -63,7 +63,7 @@
 <li><a href="#stream-subscription-revocation">STREAM Subscription Revocation</a></li>
 <li><a href="#refused-login-rate-limiting">Refused-Login Rate Limiting</a></li>
 <li><a href="#reload-behavior">Reload Behavior</a></li>
-<li><a href="#source-access-lists">Source Access Lists</a></li>
+<li><a href="#source-access-lists-and-session-lockout">Source Access Lists and Session Lockout</a></li>
 </ol></li>
 <li><a href="#tls">TLS</a></li>
 <li><a href="#supported-rpcs">Supported RPCs</a>
@@ -194,9 +194,10 @@ ze.gnmi.tls.key=/path/to/key.pem
 <p>A request that Ze refuses before it checks a credential does not count, such as one that carries no credential. A wrong password or secret counts, and so does an <code>authorization</code> value that is not <code>Bearer &lt;secret&gt;</code>.</p>
 <p>Ze logs the refusals at the limit with the code <code>doctor-login-limited</code>, at most one line a minute for each client. They have no audit entry. See <a href="../authentication/#refused-login-rate-limiting">refused-login rate limiting</a>.</p>
 <h3 id="reload-behavior">Reload Behavior</h3>
-<p>A running gNMI server keeps its boot <code>auth-mode</code>, <code>secret</code>, <code>tls cert</code>/<code>key</code>, and config-driven <code>enabled</code> state until <code>ze</code> restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy. Live user, profile, <code>login-service</code>, and <code>allow-from</code>/<code>deny-from</code> source access list edits still apply on reload without restarting gNMI.</p>
-<h3 id="source-access-lists">Source Access Lists</h3>
-<p><code>environment gnmi</code> accepts <code>allow-from</code> and <code>deny-from</code> from <code>policy:source-access</code> to gate client connections at <code>Accept</code> before HTTP/2 framing (<code>ze_gnmi_source_refused_total</code>). Source access lists never relax authentication or TLS requirements on non-loopback listeners, and a <code>Set</code> commit that would lock out the committing gNMI client's address is refused. See <a href="../source-access-lists/">Service source access lists</a>.</p>
+<p>A running gNMI server keeps its boot <code>auth-mode</code>, <code>secret</code>, and <code>tls cert</code>/<code>key</code> until <code>ze</code> restarts. A reload that attempts to change any of these on a running gNMI server is refused before applying any changes, naming the changed leaf and the restart remedy.</p>
+<p>Adding, changing, or deleting <code>server</code> entries (including moving a listener into or out of a named <code>network-instance</code>) and toggling config-driven <code>environment gnmi enabled</code> apply live without restarting <code>ze</code>. Disabling gNMI or removing a <code>server</code> entry closes those sockets immediately while keeping the server alive so re-enabling or rolling back reopens them. Each <code>server</code> entry is opened in its declared <code>network-instance</code> (defaulting to <code>default</code>), so two instances can bind the same IP and port at once. Live user, profile, <code>login-service</code>, and <code>allow-from</code>/<code>deny-from</code> source access list edits also apply on reload without restarting gNMI.</p>
+<h3 id="source-access-lists-and-session-lockout">Source Access Lists and Session Lockout</h3>
+<p><code>environment gnmi</code> accepts <code>allow-from</code> and <code>deny-from</code> from <code>policy:source-access</code> to gate client connections at <code>Accept</code> before HTTP/2 framing (<code>ze_gnmi_source_refused_total</code>). Source access lists never relax authentication or TLS requirements on non-loopback listeners. A <code>Set</code> commit that would remove, disable, or move the gNMI listener accepting the session (or lock out the committing client's address) is refused before applying, directing the operator to apply the change with <code>commit confirmed</code> from an SSH or web session, or to add a keeping listener first. See <a href="../source-access-lists/">Service source access lists</a>.</p>
 <h2 id="tls">TLS</h2>
 <p>TLS is <strong>required</strong> on every non-loopback gNMI listener. Both the boot-time management-listener guard and <code>Server.Serve</code> refuse to start a non-loopback listener without both an authenticating mode (<code>user</code> or <code>secret</code>) and TLS credentials (<code>cert</code> and <code>key</code>), so credentials and configuration never cross the network in clear text. At <code>ze start</code>, gNMI is not started and the refusal is reported in the log and <code>ze doctor</code> under <code>doctor-service-not-started</code>, while the rest of Ze keeps running. <code>ze config validate</code> and offline <code>ze doctor</code> still report <code>config-gnmi-invalid</code>. Loopback listeners (<code>127.0.0.1</code> or <code>::1</code>) can run without TLS.</p>
 <p>To enable TLS on the gNMI gRPC transport:</p>
@@ -285,6 +286,18 @@ starts <code>commit: config validation failed:</code>, and each refusal follows 
 block, ending with the <code>set</code> command from the root that fixes it. The shape of
 each block is
 <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#value-refusals" target="_blank" rel="noopener">Value refusals</a>.</p>
+<p><code>Set</code> commits its recorded delta through the shared API config session manager
+rather than writing a whole candidate snapshot. If another commit lands on
+disjoint paths while <code>Set</code> runs, Ze merges the delta onto the latest committed
+configuration and validates (and checks for management lockout on) the merged
+candidate inside commit serialization so both commits survive. If another
+commit changed or removed any overlapping path while <code>Set</code> ran, Ze refuses the
+commit with status <code>Aborted</code>, returns a 3-part operator error naming the
+conflicting paths and directing the client to read the current configuration
+with gNMI <code>Get</code> and retry <code>Set</code>, leaves the prior committed configuration
+intact, and automatically discards the ephemeral session. Setting
+<code>ze-commit-force=true</code> metadata applies only to non-lockout plugin <code>"risk"</code>
+warnings and never bypasses stale conflicts.</p>
 <h3 id="when-a-call-meets-an-internal-defect">When a call meets an internal defect</h3>
 <p>Every call and every Subscribe stream runs behind a panic boundary, outside the
 authentication check. If a Ze defect is reached while one is served, only that call or
@@ -299,7 +312,7 @@ and <code>ze_gnmi_errors_total{code="Internal"}</code>
 <p>Check gNMI server status from the SSH CLI when <code>ze_gnmi</code> is compiled in:</p>
 <pre><code>show gnmi
 </code></pre>
-<p>Returns JSON with: <code>enabled</code>, <code>listen-address</code>, <code>auth-mode</code>, <code>secret-set</code>, <code>tls-configured</code>, and <code>subscribers</code>.</p>
+<p>Returns JSON with: <code>enabled</code>, <code>listeners</code> (each entry carrying <code>name</code>, <code>address</code>, <code>network-instance</code>, and <code>state</code>: <code>listening</code> or <code>waiting</code>), <code>auth-mode</code>, <code>secret-set</code>, <code>tls-configured</code>, and <code>subscribers</code>.</p>
 <h2 id="prometheus-metrics">Prometheus Metrics</h2>
 <table>
 <thead>
@@ -417,7 +430,7 @@ and <code>ze_gnmi_errors_total{code="Internal"}</code>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -1525,7 +1525,7 @@ return(text||"").split(",").map(function(item){
 return columnSelectorClean(item);
 }).filter(Boolean);
 }
-var comparisonPage=/\/compare\/[^/]+\/(?:index\.html)?$/.test(location.pathname);
+var comparisonPage=/\/compare\/[^/]+\/(?:[^/]+\/)?(?:index\.html)?$/.test(location.pathname);
 function initColumnSelector(config){
 var host=config.host;
 if(!host||host.getAttribute("data-column-selector-ready")==="true")return null;
@@ -1834,6 +1834,13 @@ initAutomaticTableColumnSelectors(node);
 });
 observer.observe(document.body,{childList:true,subtree:true});
 }
+function initComparisonPicture(){
+var own=document.querySelector('script[src*="assets/site.js"]');
+if(!own||!document.querySelector("[data-comparison-picture]"))return;
+var script=document.createElement("script");
+script.src=own.src.replace("site.js","comparison-picture.js");
+document.body.appendChild(script);
+}
 function initComparisonFilters(){
 var tools=slice(document.querySelectorAll("[data-compare-filter]"));
 if(!tools.length)return;
@@ -1871,7 +1878,7 @@ var input=tool.querySelector("[data-compare-search]");
 var select=tool.querySelector("[data-compare-section]");
 var status=tool.querySelector("[data-compare-status]");
 var content=tool.closest(".doc-body")||tool.closest(".md-content");
-if(!input||!select||!status||!content)return;
+if(!input||!status||!content)return;
 if(!initColumnControls(tool,content,status)){
 initAutomaticTableColumnSelectors(content,true);
 }
@@ -1893,7 +1900,7 @@ rows.push(row);
 var option=document.createElement("option");
 option.value=String(index);
 option.textContent=heading.textContent.trim();
-select.appendChild(option);
+if(select)select.appendChild(option);
 return{
 heading:heading,
 nodes:nodes,
@@ -1909,7 +1916,7 @@ node.classList.toggle("compare-hidden",hidden);
 }
 function applyFilter(){
 var query=input.value.trim().toLowerCase();
-var wanted=select.value;
+var wanted=select?select.value:"";
 var visibleGroups=0;
 var visibleRows=0;
 var totalRows=0;
@@ -1946,7 +1953,7 @@ status.textContent=visibleRows+" matching table rows in "+visibleGroups+" sectio
 }
 }
 input.addEventListener("input",applyFilter);
-select.addEventListener("change",applyFilter);
+if(select)select.addEventListener("change",applyFilter);
 applyFilter();
 });
 });
@@ -2734,6 +2741,7 @@ initFeatureTooltips();
 initReleaseCellDetails();
 initGenericColumnSelectors();
 initComparisonFilters();
+initComparisonPicture();
 initAutomaticTableColumnSelectors(document);
 observeAutomaticTableColumnSelectors();
 initTerminalDemoPlayers();

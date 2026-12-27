@@ -25,45 +25,45 @@ Generated group for registry entries mapped to the BFD area. Config roots: `bfd`
 - [`bfd`](bfd/index.md): Start after `interface` (order only).
 ## BGP
 
-Generated group for registry entries mapped to the BGP area. Config roots: `bgp`, `environment`. Source area: `internal/component/bgp`.
+Generated group for registry entries mapped to the BGP area. Config roots: `bgp`, `environment`, `network`. Source area: `internal/component/bgp`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`bgp`](bgp/index.md) | BGP routing daemon | `bgp` | `policy` | `internal/component/bgp/plugin` |
-| [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (raw hex replay) | `bgp/pre-policy-rib` | None | `internal/component/bgp/plugins/adj_rib_in` |
+| [`bgp`](bgp/index.md) | BGP routing daemon | `bgp`, `network/instance/*/bgp` | `policy` | `internal/component/bgp/plugin` |
+| [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (raw hex replay) | `bgp/pre-policy-rib`, `network/instance/*/bgp/pre-policy-rib` | None | `internal/component/bgp/plugins/adj_rib_in` |
 | [`bgp-aigp`](bgp-aigp/index.md) | Accumulated IGP Metric (RFC 7311) | None | None | `internal/component/bgp/plugins/aigp` |
 | [`bgp-bmp`](bgp-bmp/index.md) | BMP receiver and sender (RFC 7854, 8671) | `bgp/bmp`, `environment/bmp` | None | `internal/component/bgp/plugins/bmp` |
 | [`bgp-capa`](bgp-capa/index.md) | Core BGP capability decoding (multiprotocol, asn4, add-path, paths-limit, extended-nexthop, extended-message) | None | None | `internal/component/bgp/plugins/capa` |
 | [`bgp-epe`](bgp-epe/index.md) | Native BGP Egress Peer Engineering segments | `bgp/epe` | None | `internal/component/bgp/plugins/epe` |
-| [`bgp-gr`](bgp-gr/index.md) | Graceful Restart capability and mechanism plugin | `bgp` | `bgp`, `bgp-rib`, `policy` | `internal/component/bgp/plugins/gr` |
+| [`bgp-gr`](bgp-gr/index.md) | Graceful Restart capability and mechanism plugin | `bgp`, `network/instance/*/bgp` | `bgp`, `bgp-rib`, `policy` | `internal/component/bgp/plugins/gr` |
 | [`bgp-healthcheck`](bgp-healthcheck/index.md) | Service healthcheck plugin with watchdog route control | `bgp/healthcheck` | `bgp`, `bgp-watchdog` | `internal/component/bgp/plugins/healthcheck` |
-| [`bgp-hostname`](bgp-hostname/index.md) | FQDN capability decoding | `bgp` | `bgp` | `internal/component/bgp/plugins/hostname` |
-| [`bgp-llnh`](bgp-llnh/index.md) | Link-Local Next-Hop capability plugin | `bgp` | `bgp` | `internal/component/bgp/plugins/llnh` |
+| [`bgp-hostname`](bgp-hostname/index.md) | FQDN capability decoding | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/hostname` |
+| [`bgp-llnh`](bgp-llnh/index.md) | Link-Local Next-Hop capability plugin | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/llnh` |
 | [`bgp-ls-export`](bgp-ls-export/index.md) | Export native routing databases through BGP-LS | `bgp/ls-export` | `bgp-nlri-ls` | `internal/component/bgp/plugins/ls_export` |
-| [`bgp-rib`](bgp-rib/index.md) | Route Information Base storage | `bgp` | None | `internal/component/bgp/plugins/rib` |
-| [`bgp-role`](bgp-role/index.md) | RFC 9234 BGP Role capability | `bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/role` |
-| [`bgp-route-refresh`](bgp-route-refresh/index.md) | Route Refresh capability decoding | `bgp` | `bgp` | `internal/component/bgp/plugins/route_refresh` |
-| [`bgp-rpki`](bgp-rpki/index.md) | RPKI origin validation via RTR protocol | `bgp` | `bgp`, `bgp-adj-rib-in` | `internal/component/bgp/plugins/rpki` |
+| [`bgp-rib`](bgp-rib/index.md) | Route Information Base storage | `bgp`, `network/instance/*/bgp` | None | `internal/component/bgp/plugins/rib` |
+| [`bgp-role`](bgp-role/index.md) | RFC 9234 BGP Role capability | `bgp`, `network/instance/*/bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/role` |
+| [`bgp-route-refresh`](bgp-route-refresh/index.md) | Route Refresh capability decoding | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/route_refresh` |
+| [`bgp-rpki`](bgp-rpki/index.md) | RPKI origin validation via RTR protocol | `bgp`, `network/instance/*/bgp` | `bgp`, `bgp-adj-rib-in` | `internal/component/bgp/plugins/rpki` |
 | [`bgp-rpki-decorator`](bgp-rpki-decorator/index.md) | Correlates UPDATE + RPKI events into merged update-rpki events | None | `bgp`, `bgp-rpki` | `internal/component/bgp/plugins/rpki_decorator` |
 | [`bgp-rr`](bgp-rr/index.md) | Route Reflector | None | `bgp-adj-rib-in`, `bgp-rib` | `internal/component/bgp/plugins/rr` |
-| [`bgp-rs`](bgp-rs/index.md) | Route Server | `bgp` | `bgp-rib` | `internal/component/bgp/plugins/rs` |
-| [`bgp-softver`](bgp-softver/index.md) | Software Version capability (code 75) | `bgp` | `bgp` | `internal/component/bgp/plugins/softver` |
+| [`bgp-rs`](bgp-rs/index.md) | Route Server | `bgp`, `network/instance/*/bgp` | `bgp-rib` | `internal/component/bgp/plugins/rs` |
+| [`bgp-softver`](bgp-softver/index.md) | Software Version capability (code 75) | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/softver` |
 | [`bgp-watchdog`](bgp-watchdog/index.md) | Watchdog route management plugin | `bgp` | `bgp` | `internal/component/bgp/plugins/watchdog` |
 
 - [`bgp`](bgp/index.md): Start after `interface`, `firewall` (order only).
 - [`bgp-gr`](bgp-gr/index.md): Start after `bgp-rr`, `bgp-adj-rib-in`, `bgp-rpki` (order only).
 ## BGP Filter
 
-Generated group for registry entries mapped to the BGP Filter area. Config roots: `bgp`, `policy`. Source area: `internal/component/bgp`.
+Generated group for registry entries mapped to the BGP Filter area. Config roots: `bgp`, `network`, `policy`. Source area: `internal/component/bgp`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
 | [`bgp-filter-aspath`](bgp-filter-aspath/index.md) | Named AS-path regex filter (ordered entries, first match wins, accept/reject) | `policy/as-path-list` | `policy` | `internal/component/bgp/plugins/filter_aspath` |
 | [`bgp-filter-aspath-length`](bgp-filter-aspath-length/index.md) | Named AS-path length filter (accept/reject based on hop count) | `policy/as-path-length` | `policy` | `internal/component/bgp/plugins/filter_aspath_length` |
-| [`bgp-filter-community`](bgp-filter-community/index.md) | Community tag/strip filter (standard, large, extended) | `bgp` | `bgp` | `internal/component/bgp/plugins/filter_community` |
+| [`bgp-filter-community`](bgp-filter-community/index.md) | Community tag/strip filter (standard, large, extended) | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/filter_community` |
 | [`bgp-filter-community-match`](bgp-filter-community-match/index.md) | Named community match filter (ordered entries, first match wins, accept/reject) | `policy/community-match` | `policy` | `internal/component/bgp/plugins/filter_community_match` |
 | [`bgp-filter-family`](bgp-filter-family/index.md) | Named address-family policy filter: remove a family's NLRI or tear down the session | `policy/family-filter` | `policy` | `internal/component/bgp/plugins/filter_family` |
-| [`bgp-filter-irr`](bgp-filter-irr/index.md) | IRR-based prefix-list filter for eBGP peers | `bgp` | `bgp`, `irr` | `internal/component/bgp/plugins/filter_irr` |
+| [`bgp-filter-irr`](bgp-filter-irr/index.md) | IRR-based prefix-list filter for eBGP peers | `bgp`, `network/instance/*/bgp` | `bgp`, `irr` | `internal/component/bgp/plugins/filter_irr` |
 | [`bgp-filter-path-asn`](bgp-filter-path-asn/index.md) | Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position | `policy/reject-asn` | `policy` | `internal/component/bgp/plugins/filter_path_asn` |
 | [`bgp-filter-prefix`](bgp-filter-prefix/index.md) | Named prefix-list filter (CIDR + ge/le + accept/reject) | `policy/prefix-list` | `policy` | `internal/component/bgp/plugins/filter_prefix` |
 | [`bgp-filter-remove-private-as`](bgp-filter-remove-private-as/index.md) | Named AS-path action filter that removes RFC 6996 Private Use ASNs | `policy/remove-private-as` | `policy` | `internal/component/bgp/plugins/filter_remove_private_as` |
@@ -106,7 +106,6 @@ Generated group for registry entries mapped to the Connected area. Config roots:
 |--------|----------|--------|------------|-------------|
 | [`connected`](connected/index.md) | Connected routes: redistribute directly connected interface prefixes | `connected` | `policy` | `internal/plugins/connected` |
 
-- [`connected`](connected/index.md): Start after `redistribute-orchestrator` (order only).
 ## Container
 
 Generated group for registry entries mapped to the Container area. Config roots: `container`. Source area: `internal/plugins/container`.
@@ -191,11 +190,11 @@ Generated group for registry entries mapped to the Flowspec Firewall area. Sourc
 
 ## IS-IS
 
-Generated group for registry entries mapped to the IS-IS area. Config roots: `isis`. Source area: `internal/plugins/isis`.
+Generated group for registry entries mapped to the IS-IS area. Config roots: `isis`, `network`. Source area: `internal/plugins/isis`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`isis`](isis/index.md) | Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP | `isis` | `sysctl`, `policy` | `internal/plugins/isis` |
+| [`isis`](isis/index.md) | Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP | `isis`, `network/instance/*/isis` | `sysctl`, `policy` | `internal/plugins/isis` |
 
 - [`isis`](isis/index.md): Start after `interface` (order only).
 ## Interface
@@ -265,11 +264,11 @@ Generated group for registry entries mapped to the Network area. Config roots: `
 
 ## OSPF
 
-Generated group for registry entries mapped to the OSPF area. Config roots: `ospf`. Source area: `internal/plugins/ospf`.
+Generated group for registry entries mapped to the OSPF area. Config roots: `network`, `ospf`. Source area: `internal/plugins/ospf`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`ospf`](ospf/index.md) | Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP | `ospf` | `interface`, `sysctl`, `policy` | `internal/plugins/ospf` |
+| [`ospf`](ospf/index.md) | Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP | `ospf`, `network/instance/*/ospf` | `interface`, `sysctl`, `policy` | `internal/plugins/ospf` |
 
 ## Policy
 

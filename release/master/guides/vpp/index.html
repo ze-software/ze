@@ -58,6 +58,7 @@ production use.</p>
 <li><a href="#how-the-two-halves-fit-together">How the two halves fit together</a>
 <ol>
 <li><a href="#linux-devices-of-vpp-interfaces">Linux devices of VPP interfaces</a></li>
+<li><a href="#ipv6-duplicate-address-detection-and-dhcpv6">IPv6 Duplicate Address Detection and DHCPv6</a></li>
 <li><a href="#routes-that-linux-needs-and-routes-that-linux-adds">Routes that Linux needs and routes that Linux adds</a></li>
 </ol></li>
 <li><a href="#what-ze-does-for-you">What ze does for you</a>
@@ -75,6 +76,7 @@ production use.</p>
 <li><a href="#when-vpp-does-not-answer">When VPP does not answer</a></li>
 <li><a href="#srv6-service-routes">SRv6 service routes</a></li>
 <li><a href="#wireguard-peers">WireGuard peers</a></li>
+<li><a href="#ipsec-on-vpp">IPsec on VPP</a></li>
 </ol></li>
 <li><a href="#system-prerequisites">System prerequisites</a></li>
 <li><a href="#observing-what-vpp-is-doing">Observing what VPP is doing</a></li>
@@ -84,8 +86,9 @@ production use.</p>
 <p><strong>Status:</strong> the VPP component manages the VPP process lifecycle (startup,
 crash recovery, DPDK NIC binding, GoVPP connection), the <code>fib-vpp</code> plugin
 programs routes from ze's system RIB directly into VPP's FIB via the
-GoVPP binary API, and the stats segment is polled for per-interface,
-per-node and system-wide Prometheus metrics.</p>
+GoVPP binary API, and the stats segment is polled for selectable stat groups
+(<code>interfaces</code>, <code>nodes</code>, <code>system</code>, <code>errors</code>, <code>buffer-pools</code>, <code>memory</code>, and
+opt-in <code>workers</code>) exported to Prometheus and reported by <code>show vpp</code>.</p>
 <p>The FIB plugin also programs MPLS label stacks on IP routes. The VPP-native
 interface backend is registered as <code>vpp</code>. The
 <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/fib/fib-depth-4-srv6.md#vpp-backend" target="_blank" rel="noopener">SRv6 path</a> creates a
@@ -232,8 +235,8 @@ table. <code>ip address</code> then shows the device with the addresses of the i
 </tr>
 </tbody>
 </table>
-<p>BGP over a GRE or an IPIP tunnel comes up on VPP v26.06. BGP over VXLAN and over
-WireGuard has the same Linux device, and is not proven yet.</p>
+<p>BGP over GRE, IPIP, VXLAN, and WireGuard tunnels comes up on VPP v26.06 with TTL 1,
+proven by <code>bgp-over-tunnel</code> in <code>./le test deployment vpp-iface</code>.</p>
 <p>BGP needs nothing else for a neighbor on the subnet of the port:</p>
 <pre><code class="language-ze">vpp { enabled true; }
 interface {
@@ -264,22 +267,48 @@ bgp {
 <p>SSH, the web interface and every other service that listens on all addresses are
 reachable through these devices too, as through a Linux port. Restrict them with
 their logins and source lists.</p>
+<p>Control-plane protocols that bind Linux sockets directly -- OSPFv2, OSPFv3,
+IS-IS, LDP, IPv6 Router Advertisement, and DHCPv6 -- resolve their configured
+interfaces through <code>iface.ResolveLinuxControl</code>. On VPP, that binds the settled
+<code>placeOwn</code> LCP TAP device in Ze's network namespace; when no LCP pair exists in
+Ze's namespace, the protocol refuses cleanly with a fix naming
+<code>set vpp lcp enabled true</code> and <code>ze show doctor</code> rather than binding an unrelated
+Linux device.</p>
+<p>Kernel-only dataplane features -- including <code>traffic usage</code>, which registers
+kernel-only <code>DataPlaneFeatures</code> -- are refused at commit, reload, and
+<code>ze config validate</code> while <code>interface backend vpp</code> is selected, and fail closed
+at runtime when a non-kernel backend is active.</p>
 <p>With <code>firewall backend vpp</code>, a chain on <code>forward</code> also filters the packets for the
 router itself, because VPP has <a href="../firewall/#chains-on-vpp">one chain for everything that
 arrives</a>. If the chain drops by default, it blocks BGP and
 SSH to the router until it accepts them. VPP keeps no connection state, so the chain
-also needs a term for the answers to the BGP sessions the router opens:</p>
-<pre><code class="language-ze">term bgp-in {
-  when { source-address 192.0.2.2/32; protocol tcp; destination-port 179; }
-  then { accept; }
-}
-term bgp-answers {
-  when { source-address 192.0.2.2/32; protocol tcp; source-port 179; }
-  then { accept; }
-}
-term ssh-in {
-  when { source-address 198.51.100.0/24; protocol tcp; destination-port 22; }
-  then { accept; }
+also needs a term for the answers to the BGP sessions the router opens. This chain
+accepts BGP and SSH only, so add terms for the traffic the router forwards:</p>
+<pre><code class="language-ze">vpp { enabled true; }
+interface { backend vpp; }
+firewall {
+  backend vpp;
+  table wan {
+    family inet;
+    chain forward {
+      type filter;
+      hook forward;
+      priority 0;
+      policy drop;
+      term bgp-in {
+        when { source-address 192.0.2.2/32; protocol tcp; destination-port 179; }
+        then { accept; }
+      }
+      term bgp-answers {
+        when { source-address 192.0.2.2/32; protocol tcp; source-port 179; }
+        then { accept; }
+      }
+      term ssh-in {
+        when { source-address 198.51.100.0/24; protocol tcp; destination-port 22; }
+        then { accept; }
+      }
+    }
+  }
 }
 </code></pre>
 <p><strong>Some interfaces get no Linux device.</strong> A port, a VLAN or a tunnel without one
@@ -353,6 +382,25 @@ device with the name of the VLAN. VPP would take that device.</li>
 <p>Linux takes no address and no route from an IPv6 router advertisement on these
 interfaces. VPP v26.06 keeps the advertisements that a port receives. Ze also turns
 off <code>accept_ra</code> and <code>autoconf</code> on each device that it asked for, in case one arrives.</p>
+<h3 id="ipv6-duplicate-address-detection-and-dhcpv6">IPv6 Duplicate Address Detection and DHCPv6</h3>
+<p>When the VPP interface monitor starts (<code>StartMonitor</code>), Ze enables VPP v26.06's
+built-in core IPv6 Duplicate Address Detection API (<code>ip6_dad</code> v1.0.0, requiring
+no additional VPP plugin) with RFC 4862 defaults (1 transmit, 1.0 s retransmit
+delay) and subscribes to <code>ip6_dad_event</code> notifications. Newly installed unicast
+IPv6 addresses are pre-marked tentative until VPP reports <code>PREFERRED</code> or
+<code>DUPLICATE</code>. On conflict, Ze marks the address <code>DADFailed</code>, logs an error, and
+removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
+monitor worker so VPP does not leave a conflicting address configured. While DAD
+monitoring is inactive or if VPP refuses <code>ip6_dad</code> setup, <code>DADReported</code> remains
+false so the DHCPv6 client never treats unverified addresses as unique.</p>
+<p>DHCPv6 (<code>ipv6 { dhcpv6 { enabled true; } }</code>) is accepted on VPP-capable
+interface kinds (<code>ethernet</code>, <code>bond</code>, <code>dummy</code>, <code>wireguard</code>, <code>vxlan</code>, and VLAN
+units) while kernel-only interface kinds (<code>pppoe-client</code>, <code>veth</code>, <code>bridge</code>,
+<code>cross-connect</code>, <code>xfrm</code>, <code>sit</code>/<code>ip6tnl</code> tunnels) and IPv4 DHCP remain kernel-only.
+The DHCPv6 client binds its UDP socket on the settled LCP TAP returned by
+<code>iface.ResolveLinuxControl</code>, registers live leases with <code>iface.RegisterLeasedAddresses</code>
+so commits spare zero-lifetime VPP leases, refreshes existing leases idempotently
+on VPP, and sends an RFC 9915 Decline when VPP reports a duplicate address.</p>
 <p><strong>Before an upgrade,</strong> run two checks on the router:</p>
 <ol>
 <li><code>ze doctor config &lt;file&gt;</code>, in the network namespace where Ze will run. It reports
@@ -380,8 +428,11 @@ nothing until it is ready again. While the restart is owed, <code>ze show doctor
 through the address on the Linux device. A neighbor further away, such as the
 loopback address of an iBGP peer, needs a route in Linux, and by default Ze gives
 its routes to VPP only. Linux then uses its default route, such as the one of the
-management port, and the session does not come up. Write both blocks:</p>
-<pre><code class="language-ze">fib {
+management port, and the session does not come up. Write both <code>fib</code> blocks. The
+<code>fib vpp</code> block needs <code>interface backend vpp</code>:</p>
+<pre><code class="language-ze">vpp { enabled true; }
+interface { backend vpp; }
+fib {
   kernel { }
   vpp { }
 }
@@ -499,11 +550,30 @@ them and opens them again when the addresses are back.</li>
 <li>The firewall, the traffic control, and the static routes in named tables. Each
 waits for the interfaces, because it uses them.</li>
 </ol>
-<p>The routes of the main table and of the network instances do not wait: <code>fib-vpp</code>
-sends them as soon as VPP answers.</p>
-<p>Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels of
-<code>vpn ipsec</code> are not put back by this. If VPP refuses a part, Ze keeps running and
-<code>ze show doctor</code> names the part that is missing and the fix:</p>
+<p>The routes of the main table do not wait: <code>fib-vpp</code> sends them as soon as VPP
+answers.</p>
+<p>With <code>firewall backend vpp</code>, the recreated VPP links stay admin down (and
+waiting tunnels carry the <code>ze-hold/deny</code> deny-all ACL) until the firewall
+applies again and binds their ACLs, so VPP does not forward unfiltered traffic
+over them during recovery. Tunnels of <code>vpn ipsec</code> are not put back by this.</p>
+<p>While VPP leaves a firewall apply or link raise unanswered, the waiting links
+stay down, Ze tries again every 30 seconds, <code>doctor-firewall-reapply</code> reports
+the unanswered try and the waiting links, and routing protocols are not told so
+their routes stay in place during recovery. When the finding stays because VPP
+never answers the firewall again, restart VPP. If VPP refuses the rules (or
+refuses to raise a filtered link), Ze stops retrying on a timer, publishes
+<code>interface/down</code> for those links, and <code>ze show doctor</code> names the part that is
+missing and the fix:</p>
+<p>If you commit a <code>firewall</code> or <code>traffic control</code> change while VPP is not
+connected, the commit succeeds immediately without waiting: Ze records the
+tables or QoS configuration, applies them automatically once VPP connects, and
+reports the pending state in <code>ze show doctor</code>. <code>show firewall ruleset</code> does not
+claim VPP holds queued rules until they apply. If VPP still runs while
+disconnected, it continues filtering or policing with the previous rules. When
+VPP reconnects and refuses a queued firewall commit, Ze restores the previous
+firewall so waiting links come up with the previous rules and reports
+<code>doctor-firewall-late-refusal</code> (naming the refused tables, the links, and the
+fix to correct the configuration and commit before Ze restarts).</p>
 <table>
 <thead>
 <tr>
@@ -517,8 +587,20 @@ sends them as soon as VPP answers.</p>
 <td>the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit (<a href="#when-vpp-does-not-answer">When VPP does not answer</a>)</td>
 </tr>
 <tr>
+<td><code>doctor-firewall-pending</code></td>
+<td>the committed firewall is queued because VPP is not connected (listing any waiting links that stay down until VPP connects), or VPP holds the rules but refused to set a filtered link admin up (<code>ze show diagnostic doctor-firewall-pending</code>)</td>
+</tr>
+<tr>
 <td><code>doctor-firewall-reapply</code></td>
-<td>the firewall</td>
+<td>the firewall, or waiting links held down after an unanswered or refused apply (fix: correct what the error names, then commit — do not restart the firewall plugin, which flushes rules on links that are already up)</td>
+</tr>
+<tr>
+<td><code>doctor-firewall-late-refusal</code></td>
+<td>a firewall commit queued while VPP was not connected was refused (or went unanswered) after VPP connected; Ze applied the previous firewall so waiting links came up with it (or left links down when no earlier firewall was accepted). Correct the configuration and commit before Ze restarts</td>
+</tr>
+<tr>
+<td><code>doctor-traffic-pending</code></td>
+<td>the committed <code>traffic control</code> configuration is recorded and waiting for VPP to connect (<code>ze show diagnostic doctor-traffic-pending</code>)</td>
 </tr>
 <tr>
 <td><code>doctor-traffic-reapply</code></td>
@@ -534,6 +616,15 @@ sends them as soon as VPP answers.</p>
 </tr>
 </tbody>
 </table>
+<p>If you turn <code>vpp</code> off (<code>delete vpp</code> or <code>vpp enabled false</code>) beside an external
+VPP while links are still waiting for the firewall, Ze disconnects without
+raising them and leaves them admin down. To bring a waiting link up by hand on
+that external VPP, run <code>vppctl set interface state &lt;name&gt; up</code>. For a waiting
+tunnel that still carries Ze's <code>ze-hold/deny</code> deny-all ACL, find its index with
+<code>vppctl show acl-plugin acl</code>, detach it with
+<code>vppctl set acl-plugin interface &lt;name&gt; input acl &lt;index&gt; del</code>, delete the ACL
+object once no interface binds it with <code>vppctl delete acl-plugin acl index &lt;index&gt;</code>,
+and then run <code>vppctl set interface state &lt;name&gt; up</code>.</p>
 <p>When an external VPP keeps running while Ze restarts, or loses only its
 connection to Ze, the interfaces are still there and Ze does not make them again.
 Ze recognizes them by the tag it writes on each interface it makes, for example
@@ -762,9 +853,11 @@ setting for them:</p>
 </tr>
 </tbody>
 </table>
-<p>Ze loads <code>nat_plugin.so</code> for a chain of <code>type nat</code>, but <a href="../firewall/#vpp-backend-compatibility-and-limits">NAT on VPP does not work
-yet</a>. A router that needs NAT needs
-<code>firewall backend kernel</code> and <code>interface backend kernel</code>.</p>
+<p>Ze loads <code>nat_plugin.so</code> for a chain of <code>type nat</code> and supports single-outside-interface
+IPv4 NAT44-ED (<code>masquerade</code>, <code>snat</code>, and <code>dnat</code> on that interface). See
+<a href="../firewall/#nat-on-vpp">NAT on VPP</a> for accepted forms, warnings, and limits.
+Multiple NAT interfaces or unsupported NAT forms require <code>firewall backend kernel</code>
+and <code>interface backend kernel</code> in one commit.</p>
 <p>VPP loads plugins only when it starts. A commit that uses one of these for the
 first time, or removes the last use, therefore restarts the VPP that Ze
 started, and <strong>VPP forwards nothing until it is ready again</strong>. If the new VPP
@@ -773,8 +866,13 @@ refuses the commit. Later changes to the same feature restart nothing, and
 neither does a commit that needs a plugin another feature already loaded.</p>
 <p>Ze programs the interfaces, the firewall and the traffic control again after such
 a restart (<a href="#after-vpp-restarts">After VPP restarts</a>).</p>
-<p>A later commit that adds a tunnel without a restart does not add the firewall to
-that tunnel until the next firewall commit, so commit a firewall change with it.</p>
+<p>A later commit that adds an interface or tunnel without restarting VPP holds
+the new link admin down (and binds <code>ze-hold/deny</code> on a new tunnel) until Ze
+reapplies the firewall after the commit ends, binds its ACLs, and sets the link
+up — no separate firewall commit is needed. For a tunnel named as the NAT
+outside interface, <code>natEventFollower</code> also watches <code>interface/created</code> and
+<code>interface/up</code> to reapply NAT and filter rules if the interface appears or is
+recreated later.</p>
 <p>With <code>vpp external true</code>, Ze writes no <code>startup.conf</code>: enable the plugin there
 and restart VPP before the commit. Ze does not use a VPP that lacks a plugin
 the config needs, and <code>ze doctor</code> names the plugin and the feature.</p>
@@ -896,19 +994,31 @@ defaults do not fit the workload.</p>
 <td><code>vpp.stats.segment-size</code></td>
 <td>size string</td>
 <td><code>512M</code></td>
-<td>Stats segment shared memory size.</td>
+<td>Stats segment shared memory size. Changing it changes <code>startup.conf</code> and restarts managed VPP.</td>
 </tr>
 <tr>
 <td><code>vpp.stats.socket-path</code></td>
 <td>string</td>
 <td><span class="ev-src"><span class="ev-ref"><code>/run/vpp/stats.sock</code></span></span></td>
-<td>Stats Unix socket path. Separate from the API socket.</td>
+<td>Stats Unix socket path. Separate from the API socket. Changing it changes <code>startup.conf</code> and restarts managed VPP.</td>
 </tr>
 <tr>
 <td><code>vpp.stats.poll-interval</code></td>
 <td>uint16 seconds, 1..3600</td>
 <td><code>30</code></td>
-<td>How often ze reads the stats segment for Prometheus metrics.</td>
+<td>How often ze reads the stats segment for Prometheus metrics. Changes hot-reload in place without restarting managed VPP.</td>
+</tr>
+<tr>
+<td><code>vpp.stats.groups</code></td>
+<td>leaf-list (<code>interfaces</code>, <code>nodes</code>, <code>system</code>, <code>errors</code>, <code>buffer-pools</code>, <code>memory</code>, <code>workers</code>)</td>
+<td><code>[interfaces, nodes, system, errors, buffer-pools, memory]</code></td>
+<td>Stat-segment groups polled into Prometheus. Selecting any group replaces the default six; <code>workers</code> is opt-in. Changes hot-reload in place without restarting managed VPP. Any explicit <code>vpp stats</code> setting is refused at validate, boot, commit, and reload when <code>vpp.enabled</code> is <code>false</code> (fix: <code>set vpp enabled true</code>).</td>
+</tr>
+<tr>
+<td><code>vpp.stats.per-node-counters</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>When <code>true</code>, writes <code>per-node-counters on</code> inside <code>statseg { ... }</code> in <code>startup.conf</code> so VPP populates <code>/sys/node/</code> graph-node counters (<code>ze_vpp_node_*</code>). Omitted from <code>startup.conf</code> when <code>false</code>. Changing this leaf restarts managed VPP. Explicitly selecting <code>nodes</code> in <code>vpp.stats.groups</code> while this leaf is <code>false</code> commits with a non-blocking <code>info</code> warning and raises the post-config <code>vpp-stats-per-node-counters</code> check (<code>doctor-vpp-stats-per-node-counters</code>, fix: <code>set vpp stats per-node-counters true</code>).</td>
 </tr>
 <tr>
 <td><code>vpp.lcp.enabled</code></td>
@@ -980,19 +1090,25 @@ fib {
 <td><code>fib.vpp.table-id</code></td>
 <td>uint32</td>
 <td><code>0</code></td>
-<td>The VPP table that holds the routes of the main table. <code>0</code> is the default VRF. <code>1000</code> to <code>1999</code> are refused, because Ze keeps the routes of each network instance in the VPP table of the instance's number. A new value takes effect when VPP next connects or Ze restarts.</td>
+<td>The VPP table that holds the routes of the main table. <code>0</code> is the default VRF. <code>1000</code> to <code>1999</code> are refused, because Ze keeps these numbers for <a href="../network-instances/">network instances</a>. Network instances themselves do not work with <code>backend vpp</code> yet: Ze refuses a configuration that has one. A new value takes effect when VPP next connects or Ze restarts.</td>
 </tr>
 <tr>
 <td><code>fib.vpp.batch-size</code></td>
-<td>uint16</td>
+<td>uint16 (<code>1..65535</code>)</td>
 <td><code>256</code></td>
-<td>Not implemented. Leave it unset: <code>ze config validate</code> and commit refuse a configuration that writes it.</td>
+<td>Maximum number of coalesced route changes dispatched to VPP per writer lock hold. Rapid updates to the same prefix and table collapse within <code>batch-interval-ms</code>, and chunks of up to <code>batch-size</code> routes release the lock between chunks so <code>show fib vpp</code>, doctor checks, and synchronous MPLS label entries do not starve. Setting <code>1</code> dispatches each change immediately with no cross-emission accumulation. Changes apply live on commit without restarting VPP.</td>
 </tr>
 <tr>
 <td><code>fib.vpp.batch-interval-ms</code></td>
-<td>uint16</td>
+<td>uint16 (<code>1..60000</code> ms)</td>
 <td><code>10</code></td>
-<td>Not implemented. Leave it unset, for the same reason.</td>
+<td>Maximum time in milliseconds to coalesce incoming route changes before dispatching a partial batch. The timer starts when the queue becomes non-empty and never resets on later arrivals. Ignored when <code>batch-size</code> is <code>1</code> and the queue is empty. Changes apply live on commit without restarting VPP.</td>
+</tr>
+<tr>
+<td><code>fib.vpp.srv6.locator</code></td>
+<td>leafref (<code>/segment-routing/srv6/locator/name</code>)</td>
+<td>unset</td>
+<td>Optional selector naming which configured <code>segment-routing srv6 locator</code> prefix supplies local VPP binding SIDs. Optional when one locator is configured (auto-selected); required when multiple locators are configured. Changes apply live on commit without restarting VPP.</td>
 </tr>
 </tbody>
 </table>
@@ -1004,7 +1120,10 @@ deactivating the block does not stop route programming there.</p>
 the new table when VPP next connects or when Ze restarts. Removing the block sets
 the table back to <code>0</code> in the same way. Until then <code>ze show doctor</code> reports
 <code>doctor-fib-vpp-table-id-pending</code>, which names both tables. To use the new table
-now, restart Ze.</p>
+now, restart Ze. Changes to <code>batch-size</code> and <code>batch-interval-ms</code> take effect
+immediately on commit and rollback without restarting VPP or raising a doctor
+warning; removing the <code>fib { vpp }</code> block restores their defaults (<code>256</code> and
+<code>10</code>).</p>
 <p>A restart removes the IP routes Ze left in the old table. It does not remove the
 SRv6 steering entries Ze left there at once: Ze removes the one of a prefix when
 the main route for that prefix is next announced or withdrawn. The replay after
@@ -1125,11 +1244,53 @@ restart VPP: Ze then applies its own configuration to the new process.</p>
 <!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnWedgedDataplane, TestRollbackVerdictMatchesFirewall, TestRefusedCommitCommittedAgainIsApplied, TestEveryRefusedCommitIsTakenBack, TestFirstCommitThatIsRefusedIsTakenBack -->
 <!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart, TestRefusedOperationsAreTakenBack -->
 <h3 id="srv6-service-routes">SRv6 service routes</h3>
-<p>The received egress Service SID is the policy's segment. Ze allocates a separate
-local BSID for steering and shares the policy across prefixes using that SID.
+<p>The received egress Service SID is the policy's segment. Ze allocates a
+deterministic local binding SID (BSID) sequentially inside the active
+configured <code>segment-routing srv6 locator</code> prefix starting at host offset <code>1</code>
+(reserving host offset <code>0</code> and skipping the remote Service SID, owned policies,
+and live VPP policies), and shares the policy across prefixes using that SID.
 Replacement installs new steering before releasing the old policy; withdrawal
 releases a policy only after its final reference. This does not allocate egress
 Service SIDs or install remote endpoint behaviors.</p>
+<p>Configure at least one local SRv6 locator prefix (canonical IPv6 <code>/16</code>..<code>/126</code>,
+disjoint and outside <code>::/96</code>, <code>::ffff:0:0/96</code>, <code>fe80::/10</code>, and <code>ff00::/8</code>).
+<code>fib-vpp</code> reads <code>segment-routing/srv6</code> via <code>ConfigReads</code>, so writing
+<code>segment-routing</code> on a Linux kernel router does not auto-load <code>fib-vpp</code>. The
+<code>fib vpp</code> block needs <code>interface backend vpp</code>:</p>
+<pre><code class="language-ze">vpp { enabled true; }
+interface { backend vpp; }
+
+segment-routing {
+  srv6 {
+    locator local {
+      prefix 2001:db8:96::/64;
+    }
+  }
+}
+
+fib {
+  vpp {
+    srv6 {
+      locator local;
+    }
+  }
+}
+</code></pre>
+<p>When one locator is configured and <code>fib vpp srv6 locator</code> is unset, <code>fib-vpp</code>
+selects that sole locator automatically. When zero locators are configured,
+when multiple locators exist without <code>fib vpp srv6 locator</code>, or when the active
+locator prefix has no free binding SIDs, <code>fib-vpp</code> fails closed before writing
+durable state or calling VPP and reports the exact
+<code>set segment-routing srv6 locator ...</code> or <code>set fib vpp srv6 locator ...</code> fix in
+<code>ze show doctor</code> under <code>doctor-fib-vpp-srv6-refused</code>. Withdrawals and
+SRv6-to-IP replacements still succeed without an active locator.</p>
+<p>Changes to <code>segment-routing srv6 locator</code> and <code>fib vpp srv6 locator</code> apply live
+without restarting VPP or blocking commits. Existing confirmed policies from a
+former locator remain owned and keep forwarding (including across restarts),
+<code>ze show doctor</code> warns under <code>doctor-fib-vpp-srv6-former-locator</code> naming each
+remaining former-locator BSID, and the next announcement for each steered prefix
+migrates it make-before-break onto a policy inside the active locator before
+deleting the former policy once its last reference leaves.</p>
 <p>Provide the IPv6 underlay route, encapsulation source, and required tables.
 <code>fib.vpp.table-id</code> selects the policy and outer IPv6 lookup table, for a route of
 any table. A main route is steered in that same VPP table, and a route of a
@@ -1173,6 +1334,20 @@ interface, so you configure no route for it. A destination outside the prefixes 
 the interface, such as a network behind the peer, needs a route of yours or of a
 protocol, as on Linux. <a href="../../features/interfaces/#routes-to-the-peers-on-vpp">Routes to the peers on
 VPP</a> lists the routes.</p>
+<h3 id="ipsec-on-vpp">IPsec on VPP</h3>
+<p>In a <code>ze_vpp</code> build (post-release), select VPP's IPsec dataplane with
+<code>vpn ipsec backend vpp</code> alongside <code>interface backend vpp</code>. Leaving
+<code>vpn ipsec backend</code> at its <code>kernel</code> default under <code>interface backend vpp</code> is
+refused at <code>ze config validate</code>, commit, and reload with the fix
+<code>set vpn ipsec backend vpp</code> (and leaves <code>vpn</code> off at daemon start under
+<code>doctor-dataplane-mismatch</code>).</p>
+<p>Because VPP has no node-wide SPD, Ze binds its single VPP SPD to
+<code>vpn ipsec interface</code> and enforces VPP's capability limits at validate, commit,
+and reload (<code>vpn ipsec interface</code>, <code>unmatched bypass</code>, per-peer
+<code>icmp-error-check false</code>, no <code>df-bit set</code>, and no <code>esp-group</code> volume lifetimes).
+See <a href="../ipsec/#configuration">Native IKEv2 and IPsec</a> for a full VPP IPsec
+configuration example and <a href="../dataplane-features/">Features by data plane</a> for
+the full capability matrix.</p>
 <h2 id="system-prerequisites">System prerequisites</h2>
 <p>VPP is not a user-space toy; DPDK needs real kernel cooperation. On a
 general-purpose host Ze cannot set kernel boot parameters, so you reserve
@@ -1227,13 +1402,48 @@ and E810 families, plus VirtIO for VMs. Mellanox ConnectX-5 and later use
 RDMA in a bifurcated driver mode; the current ze implementation is DPDK
 only and does not yet bind Mellanox NICs.</p>
 <h2 id="observing-what-vpp-is-doing">Observing what VPP is doing</h2>
-<p>Two places expose VPP state through ze:</p>
+<p>Three places expose VPP state through ze:</p>
 <ol>
 <li>
-<p><strong>Prometheus metrics.</strong> The stats poller exports per-interface
-counters (rx/tx packets, bytes, drops, errors), per-node clocks and
-vectors-per-call, and system-wide vector and input rates. Poll
-interval is configurable via <code>vpp.stats.poll-interval</code>.</p>
+<p><strong>Prometheus metrics.</strong> The stats poller reads VPP's shared-memory stats
+segment and publishes selectable stat groups into Ze's Prometheus registry
+(see <a href="../monitoring/#vpp-metrics">VPP Metrics</a> for the complete metric
+catalog):</p>
+<ul>
+<li><strong>Default six groups (enabled when <code>vpp.stats.groups</code> is omitted):</strong>
+<code>interfaces</code>, <code>nodes</code>, <code>system</code>, <code>errors</code>, <code>buffer-pools</code>, and <code>memory</code>.</li>
+<li><strong>Opt-in group:</strong> <code>workers</code> (per-worker vector rates, excluded by default
+to bound scrape cardinality).</li>
+</ul>
+<p>Selecting any group in <code>vpp.stats.groups</code> replaces the default set. Each
+enabled group polls independently: if one group read fails, Ze sets
+<code>ze_vpp_stats_group_up{group="&lt;name&gt;"}</code> to <code>0</code>, clears that group's stale
+labeled series, and raises <code>doctor-vpp-stats</code> for that subject while every
+other healthy group keeps updating and <code>ze_vpp_stats_up</code> stays <code>1</code>
+(<code>ze_vpp_stats_up</code> drops to <code>0</code> only when the stats connection is down or
+every enabled group fails).</p>
+<pre><code class="language-ze">vpp {
+  enabled true;
+  stats {
+    groups [ interfaces errors buffer-pools memory system workers ];
+    per-node-counters false;
+    poll-interval 15;
+  }
+}
+</code></pre>
+<p>Changing <code>vpp.stats.groups</code> or <code>vpp.stats.poll-interval</code> hot-reloads the
+running poller in place without restarting managed VPP. Changing
+<code>vpp.stats.segment-size</code>, <code>vpp.stats.socket-path</code>, or
+<code>vpp.stats.per-node-counters</code> changes <code>startup.conf</code> and restarts managed
+VPP. Configuring any <code>vpp.stats</code> leaf while <code>vpp.enabled</code> is <code>false</code> is
+refused at <code>ze config validate</code>, boot, commit, and reload with fix
+<code>set vpp enabled true</code>. Explicitly selecting <code>nodes</code> while
+<code>vpp.stats.per-node-counters</code> is <code>false</code> succeeds with a non-blocking
+<code>info</code> commit warning and a <code>ze doctor</code> finding
+(<code>vpp-stats-per-node-counters</code>, code <code>doctor-vpp-stats-per-node-counters</code>,
+fix <code>set vpp stats per-node-counters true</code>); when <code>per-node-counters</code> is
+<code>false</code>, VPP leaves <code>/sys/node/</code> empty and <code>show vpp</code> reports the <code>nodes</code>
+group as <code>empty</code> while <code>ze_vpp_stats_up</code> remains <code>1</code>.</p>
 </li>
 <li>
 <p><strong>The <code>show fib vpp</code> command.</strong> Dumps the routes <code>fib-vpp</code> believes
@@ -1249,8 +1459,10 @@ worked is lost, the rows stay as they were until VPP connects again, so
 they do not show that VPP is down.</p>
 </li>
 <li>
-<p><strong>The <code>show vpp</code> commands.</strong> Each one runs a VPP CLI command and
-returns its text in <code>output</code>. They need a running VPP.</p>
+<p><strong>The <code>show vpp</code> commands.</strong> <code>show vpp</code> reports structured VPP lifecycle
+and stats-segment telemetry status across CLI, SSH, web, REST, gRPC, and
+MCP; the <code>runtime</code> and <code>trace</code> subcommands run VPP CLI commands and return
+their text in <code>output</code> (requiring a running VPP).</p>
 <table>
 <thead>
 <tr>
@@ -1259,6 +1471,18 @@ returns its text in <code>output</code>. They need a running VPP.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>show vpp</code></td>
+<td>Structured VPP lifecycle state (<code>enabled</code>, <code>external</code>, <code>connected</code>, <code>api-socket</code>) and <code>telemetry</code> health (<code>connected</code>, <code>socket-path</code>, <code>poll-interval</code>, <code>per-node-counters</code>, and per-group <code>name</code>, <code>enabled</code>, <code>state</code>, <code>last-poll</code>, <code>last-error</code>)</td>
+</tr>
+<tr>
+<td><code>show vpp | telemetry</code> (shorthand <code>show vpp telemetry</code>)</td>
+<td>Narrow <code>show vpp</code> to the <code>telemetry</code> subtree and per-group status table (<code>ok</code>, <code>empty</code>, <code>error</code>, <code>disabled</code>, <code>pending</code>, or <code>disconnected</code>)</td>
+</tr>
+<tr>
+<td><code>show vpp | json</code></td>
+<td>Identical structured JSON payload across CLI, SSH, web, REST, gRPC, and MCP</td>
+</tr>
 <tr>
 <td><code>show vpp runtime</code></td>
 <td>Statistics for each graph node, to find the node that limits throughput</td>
@@ -1304,12 +1528,12 @@ interface name.</p>
 <tr>
 <td>vpp-3</td>
 <td>MPLS label stacks on IP routes</td>
-<td><code>processMPLSChange</code> dispatches labeled route installs and replacements to <code>addMPLSRoute</code>, and removals to <code>delMPLSRoute</code>. A route that loses its label, or becomes a blackhole, is installed as an IP route in its place, so VPP stops pushing the label. The GoVPP backend sends <code>IPRouteAddDel</code> with a label stack for installs, every label in uniform mode, so the label TTL is copied from the IP TTL. Transit swap and pop entries from LDP and RSVP-TE arrive as <code>(mpls-fib, entry)</code> events: fib-vpp creates MPLS table 0 and installs each entry as two <code>MplsRouteAddDel</code> routes, one per value of the S bit, never in <code>fib.vpp.table-id</code>. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table <code>fib.vpp.table-id</code> of its FEC's family. VPP has no per-route MTU, so an entry's path MTU is not installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. <code>mpls { enabled true; }</code> on a unit enables MPLS input on the VPP interface.</td>
+<td><code>processMPLSChange</code> dispatches labeled route installs and replacements to <code>addMPLSRoute</code>, and removals to <code>delMPLSRoute</code>. A route that loses its label, or becomes a blackhole, is installed as an IP route in its place, so VPP stops pushing the label. The GoVPP backend sends <code>IPRouteAddDel</code> with a label stack for installs, every label in uniform mode, so the label TTL is copied from the IP TTL. Transit swap and pop entries from LDP and RSVP-TE arrive as <code>(mpls-fib, entry)</code> events: fib-vpp creates MPLS table 0 and installs each entry as two <code>MplsRouteAddDel</code> routes, one per value of the S bit, never in <code>fib.vpp.table-id</code>. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table <code>fib.vpp.table-id</code> of its FEC's family. VPP has no per-route MTU, so neither a label entry's nor a labeled ingress route's path MTU is installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. <code>mpls { enabled true; }</code> on a unit enables MPLS input on the VPP interface.</td>
 </tr>
 <tr>
 <td>vpp-4</td>
 <td>VPP-native <code>iface.Backend</code>: managing interfaces directly via GoVPP instead of through the kernel</td>
-<td><strong>In tree.</strong> Backend registers as <code>"vpp"</code> and loads cleanly under <code>interface { backend vpp; }</code>. Interface lifecycle (CreateDummy/Bridge/VLAN, Delete, SetAdminUp/Down, SetMTU), addressing, bridge domains and their ports (in the backend only: the <code>interface bridge</code> list is accepted for the kernel backend alone), query (<code>ListInterfaces</code>, <code>GetInterface</code>, <code>GetMACAddress</code>, <code>SetMACAddress</code>), and monitor (<code>WantInterfaceEvents</code> -&gt; EventBus) all wired against vendored GoVPP. Tunnels (GRE/GRETAP/IPIP + VXLAN as a new kind), mirror (SPAN), wireguard, bonds/LACP (<code>BondEthernet</code> + <code>lacp_plugin.so</code>), and LCP TAP pairs are implemented. GRE tunnels and wireguard interfaces are proven against real VPP 25.10 by <code>internal/le/test/deployment.Answer</code>; 802.3ad bonds, LACP readback, member detachment, and LCP pairing on a bond (with member LCP refused) are proven against real VPP v26.06 by <code>TestVPPBondLACPDeployment</code>. Enable <code>vpp { plugins { lacp true; } }</code> for <code>802.3ad</code> bonds (static bond modes do not need <code>lacp_plugin.so</code>). <code>doctor-vpp-lacp</code> and <code>verifyLACPPluginTree</code> refuse missing <code>vpp.plugins.lacp</code>, and <code>OnDrain</code> detaches <code>802.3ad</code> members only on managed VPP stops (<code>vpp.external</code> false). Kernel-only bond leaves (<code>min-links</code>, <code>primary</code>, <code>primary-reselect</code>, <code>fail-over-mac</code>, <code>miimon</code>, <code>up-delay</code>, <code>down-delay</code>, <code>lacp system-priority</code>, <code>lacp select</code>, and <code>encap2+3</code>/<code>encap3+4</code>/<code>vlan+srcmac</code> hash policies) are rejected under exact-or-reject. An interface apply that runs before the vpp handshake completes is deferred whole and performed when <code>EventConnected</code> fires (<code>docs/features/interfaces.md</code>, VPP backend).</td>
+<td><strong>In tree.</strong> Backend registers as <code>"vpp"</code> and loads cleanly under <code>interface { backend vpp; }</code>. Interface lifecycle (CreateDummy/Bridge/VLAN, Delete, SetAdminUp/Down, SetMTU), addressing, bridge domains and their ports (in the backend only: the <code>interface bridge</code> list is accepted for the kernel backend alone), query (<code>ListInterfaces</code>, <code>GetInterface</code>, <code>GetMACAddress</code>, <code>SetMACAddress</code>), and monitor (<code>WantInterfaceEvents</code> -&gt; EventBus) all wired against vendored GoVPP. During live commit verification, <code>VerifyMACChange</code> inspects <code>SwInterfaceDetails</code> read-only and refuses MAC address changes on zero-<code>L2Address</code> VPP interfaces (such as <code>local0</code> or L3 tunnels) with a <code>delete &lt;config-path&gt; mac address</code> fix before apply modifies any interface; apply-time <code>SetMACAddress</code> refusals return structured <code>*opererr.Error</code> messages naming the interface, VPP device class, requested MAC address, and named VPP API error. Tunnels (GRE/GRETAP/IPIP + VXLAN as a new kind), mirror (SPAN), wireguard, bonds/LACP (<code>BondEthernet</code> + <code>lacp_plugin.so</code>), and LCP TAP pairs are implemented. GRE tunnels and wireguard interfaces are proven against real VPP 25.10 by <code>internal/le/test/deployment.Answer</code>; 802.3ad bonds, LACP readback, member detachment, and LCP pairing on a bond (with member LCP refused) are proven against real VPP v26.06 by <code>TestVPPBondLACPDeployment</code>. Enable <code>vpp { plugins { lacp true; } }</code> for <code>802.3ad</code> bonds (static bond modes do not need <code>lacp_plugin.so</code>). <code>doctor-vpp-lacp</code> and <code>verifyLACPPluginTree</code> refuse missing <code>vpp.plugins.lacp</code>, and <code>OnDrain</code> detaches <code>802.3ad</code> members only on managed VPP stops (<code>vpp.external</code> false). Kernel-only bond leaves (<code>min-links</code>, <code>primary</code>, <code>primary-reselect</code>, <code>fail-over-mac</code>, <code>miimon</code>, <code>up-delay</code>, <code>down-delay</code>, <code>lacp system-priority</code>, <code>lacp select</code>, and <code>encap2+3</code>/<code>encap3+4</code>/<code>vlan+srcmac</code> hash policies) are rejected under exact-or-reject. An interface apply that runs before the vpp handshake completes is deferred whole and performed when <code>EventConnected</code> fires (<code>docs/features/interfaces.md</code>, VPP backend).</td>
 </tr>
 <tr>
 <td>vpp-5</td>
@@ -1444,7 +1668,7 @@ what ze does) skips the kernel route table entirely.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

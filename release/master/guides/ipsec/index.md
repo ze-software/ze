@@ -2,7 +2,7 @@
 
 > **Pre-Alpha.** This page describes behavior that may change.
 
-Ze implements native IKEv2 in Go for route-based IPsec VPN tunnels. It does not require strongSwan, libreswan, or another external IKE daemon. The IKE engine, cryptographic primitives, wire codec, and XFRM dataplane integration are all in-tree. The Ze binary negotiates IKE SAs, installs XFRM policies and states, and programs routes through XFRM interfaces from the same YANG config tree as every other subsystem.
+Ze implements native IKEv2 in Go for route-based and policy-based IPsec VPN tunnels. It does not require strongSwan, libreswan, or another external IKE daemon. The IKE engine, cryptographic primitives, wire codec, and dataplane integration (Linux kernel XFRM by default, and VPP under `ze_vpp`) are all in-tree. The Ze binary negotiates IKE SAs, installs IPsec policies and states in the selected dataplane, and programs routes from the same YANG config tree as every other subsystem.
 
 ## Live IPsec demonstration
 
@@ -137,7 +137,7 @@ The IPsec stack is split across several packages:
 | `internal/core/eap` | EAP-MSCHAPv2, EAP-TLS and EAP MD5-Challenge authentication |
 | `internal/component/ike/engine` | IKE_SA_INIT, IKE_AUTH, CREATE_CHILD_SA, and INFORMATIONAL state machines for initiator and responder roles, rekeying, and DPD |
 | `internal/component/ike/ipsec` | YANG schema, configuration, and validation |
-| `internal/component/ike/dataplane` | XFRM policy and state programming through netlink |
+| `internal/component/ike/dataplane` | Child SA and SPD programming (Linux kernel XFRM via netlink, and VPP via GoVPP under `ze_vpp`) |
 | `internal/component/pki` | X.509 certificate and private-key store |
 
 The IPsec engine is the `ike` plugin, and it runs inside the daemon only. The
@@ -157,7 +157,71 @@ says why it stops. Each gives the `internal` endpoint to write, as in
 
 IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group` blocks hold the IKE and ESP proposals and lifetimes. Each `site-to-site` peer references a group pair, sets its authentication, and binds to an XFRM interface for route-based forwarding. A peer's and `remote-access`'s `ike-group` and `esp-group` are leafrefs: commit, a SIGHUP reload and `ze config validate` refuse a name no group declares, naming the groups that exist, and the editor completes the names.
 
-IPsec programs Linux kernel XFRM states and policies only. Under `interface backend vpp`, any configuration holding `vpn ipsec` is refused at `ze config validate`, commit, reload, and daemon start (and reported by `ze doctor` under `doctor-dataplane-mismatch`), naming `vpn ipsec` with the fix `set interface backend kernel`. See [Features by Data Plane](../dataplane-features/index.md).
+`vpn ipsec backend` selects which IPsec dataplane backend Ze programs:
+
+- `kernel` (the default): programs Linux kernel XFRM states and policies via netlink. This is the first-release production dataplane.
+- `vpp` (post-release, compiled in only with the `ze_vpp` build tag): programs VPP's IPsec SPD and SAD through GoVPP. VPP works, but it is not supported in the first release.
+
+`vpn ipsec backend` must match `interface backend`. Under `interface backend vpp`, leaving `vpn ipsec backend` at `kernel` fails validate, commit, and reload with `set vpn ipsec backend vpp`. At daemon start, Ze leaves `vpn` off in memory and reports `doctor-dataplane-mismatch`. Under `interface backend kernel`, selecting `vpn ipsec backend vpp` is refused with `set vpn ipsec backend kernel`. Retired names such as `xfrm` and test-only backends such as `noop` are refused at validate, commit, reload, and start. In a build without `ze_vpp`, `vpn ipsec backend vpp` is refused as an absent optional provider. See [Features by Data Plane](../dataplane-features/index.md).
+
+Under `vpn ipsec backend vpp`, `ze config validate`, commit, and reload enforce VPP's static capability limits:
+
+- `interface backend vpp` (with `vpp { enabled true; }`) must be selected.
+- `vpn ipsec interface <name>` must be set so Ze can bind VPP's single SPD to that WAN interface.
+- `vpn ipsec unmatched bypass` must be set (VPP has no node-wide catch-all SPD).
+- Every peer must set `icmp-error-check false` (VPP does not perform RFC 4301 Section 6.2 ICMP error checks) and must not set `df-bit set`.
+- Every `esp-group` must omit volume lifetimes (`life-bytes` and `life-packets`).
+
+```ze-security-psk
+vpp {
+    enabled true;
+}
+
+interface {
+    backend vpp;
+    ethernet wan0 {
+        unit default { ipv4 { address [ 198.51.100.2/30 ]; } }
+    }
+}
+
+vpn {
+    ipsec {
+        backend   vpp;
+        interface wan0;
+        unmatched bypass;
+
+        ike-group site-b-ike {
+            lifetime 28800;
+            proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; }
+        }
+
+        esp-group site-b-esp {
+            lifetime 3600;
+            proposal 1 { encryption aes256gcm; }
+        }
+
+        site-to-site {
+            peer site-b {
+                ike-group        site-b-ike;
+                esp-group        site-b-esp;
+                local-address    198.51.100.2;
+                remote-address   198.51.100.1;
+                icmp-error-check false;
+                authentication {
+                    mode              pre-shared-secret;
+                    local-id          "198.51.100.2";
+                    remote-id         "198.51.100.1";
+                    pre-shared-secret "$9$encoded";
+                }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- vpn ipsec backend -->
+<!-- source: internal/component/ike/engine/register.go -- init, DataPlaneSelector, ConfigNeeds -->
+<!-- source: internal/component/ike/dataplane/register_vpp.go -- RegisterProduction, RegisterCapabilities -->
+<!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyStaticBackendCapabilities -->
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
 IPsec runs in the default instance only. Ze refuses an `interface` or a `vti bind` that names
@@ -227,6 +291,16 @@ Keep `remote-id` in every certificate peer. It ties the peer to one identity,
 which its certificate must carry: here the address `198.51.100.1` in the
 `subjectAltName`. Without it, any certificate that `my-ca` issued authenticates
 as this peer.
+
+When a peer's `remote-address`, a certificate URL, or an OCSP responder is
+written as a hostname instead of an IP address, Ze resolves it strictly through
+Ze's own DNS client (never `/etc/resolv.conf`). Configure `system name-server`
+with an explicit `source-address` (or let DHCP/PPPoE/RA provide a learned
+server); without a usable DNS server, resolution fails closed and raises
+`doctor-dns-no-server` until a server is available.
+<!-- source: internal/component/ike/engine/cycle_addr.go -- resolveRemoteFn -->
+<!-- source: internal/component/ike/engine/respond_names.go -- lookupNameFn -->
+<!-- source: internal/component/ike/engine/certurl.go -- certURLClient -->
 
 Traffic selectors constrain which protected networks a peer negotiates.
 Route-based forwarding also needs a route through the bound XFRM interface.
@@ -520,9 +594,7 @@ transient netlink error for example, the policy can still send packets into the
 old tunnel, so its selectors stay reserved and a peer proposing an overlapping
 tunnel is refused. The warning lists, for each policy left, the command that
 removes it in the dataplane's own tool: `ip xfrm policy delete ...` on the Linux
-kernel, `vppctl ipsec policy del ...` on VPP. IKE cannot drive the VPP dataplane
-yet: the VPP backend refuses a policy that names no interface, and IKE names
-none, so the VPP command and the retry below apply once that support lands. Ze tries the removal again each time a peer proposes a tunnel
+kernel, `vppctl ipsec policy del ...` on VPP. Ze tries the removal again each time a peer proposes a tunnel
 and each time a configuration is committed, and releases the selectors as soon
 as the policies are gone. Running the listed commands lets the next proposal
 succeed, and restarting Ze is the last resort. The refusal names no
@@ -1399,7 +1471,7 @@ Rekeying is make-before-break: the replacement SA is installed before the old on
 
 ## Child SA and dataplane
 
-Child SAs define traffic selectors and the ESP proposal. Ze programs XFRM policies and states through netlink. Route-based IPsec uses XFRM interfaces.
+Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec backend kernel`), Ze programs Linux kernel XFRM policies and states through netlink, and route-based IPsec uses XFRM interfaces. Under `vpn ipsec backend vpp` (`ze_vpp` builds, post-release), Ze programs VPP's IPsec SPD and SAD through GoVPP.
 
 | Feature | Detail |
 |---|---|
@@ -1534,10 +1606,10 @@ of the IPsec plugin's offline verifier. A configuration the daemon starts with
 is not verified, so the same conflict is logged at start at Error level and
 reported by `ze doctor` under `config-plugin-verify`.
 
-The VPP dataplane performs neither check. VPP is reached only through the test
-override `ze.test.ike.dataplane`, and there commit refuses a peer whose
-`icmp-error-check` is true (the default, which keeps the RFC 4301 Section 6.2
-processing on Linux), naming `icmp-error-check false` as the fix.
+The VPP dataplane performs neither check. Under `vpn ipsec backend vpp`,
+`ze config validate`, commit, and reload refuse a peer whose `icmp-error-check`
+is `true` (the default, which keeps the RFC 4301 Section 6.2 processing on
+Linux), naming `icmp-error-check false` as the fix.
 
 <!-- source: internal/component/ike/ipsec/config.go -- parseSiteToSitePeer -->
 <!-- source: internal/component/ike/engine/icmp_overlap.go -- refuseICMPErrorBypass, bypassEntryFix, warnICMPOverlapAtStart -->
@@ -1937,9 +2009,9 @@ an `out` or `both` entry decides forwarded traffic leaving Ze, as shown in the
 forwarding table above.
 
 The VPP dataplane compares ports only for TCP, UDP and SCTP, so an ICMP type
-entry there would match every ICMP message. The VPP backend holds a refusal of
-such an entry, but no operator entry reaches it today: see the VPP paragraph
-below.
+entry there would match every ICMP message. The VPP backend refuses an operator
+entry that sets `icmp-type` or `icmp-code` rather than matching every ICMP
+message.
 
 A tunnel can negotiate an ICMP selector too. IKE carries the type in the high
 eight bits of the port and the code in the low eight; Ze programs the type and
@@ -1949,12 +2021,11 @@ On Linux a discard entry is an XFRM policy with action `block` and a bypass is
 `allow` with no template. `show vpn ipsec dataplane` reports the disposition of
 every installed policy, including one another daemon installed.
 
-The VPP dataplane installs no `vpn ipsec policy` entry, discard or bypass. VPP
-has no node-wide policy database, an entry names no interface, and the VPP
-backend refuses a policy that names none. Ze reads that refusal as a platform
-with no IPsec dataplane, so the commit succeeds and the entry is never in force.
-The VPP backend is reached only through a private test override (see the end of
-this page).
+On the VPP dataplane (`vpn ipsec backend vpp`), `vpn ipsec policy` entries
+install into Ze's one VPP SPD bound to the interface `vpn ipsec interface` names
+(`ze config validate`, commit, and reload refuse a VPP configuration that leaves
+`vpn ipsec interface` unset). An entry VPP cannot express fails the apply rather
+than being dropped silently.
 
 Ze installs these entries when the configuration is applied and removes them
 when the entry leaves the configuration or the engine stops. They need no peer,
@@ -2895,8 +2966,16 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   `fwmark` rule to pick up, keeps the fast path off, so no datagram the fast
   path rewrote misses a mark that rule would have set.
 
-  Ze adds no `ipproto` rule and never moves the `local` rule: its own rules
-  select on a source address or on a mark, behind the `local` rule. Where you
+  Ze adds no `ipproto` rule. On a router with no named network instance, the
+  `local` rule stays at priority 0 and all of Ze's rules (MPLS at 1010 and 1011,
+  default-instance policy routing at 10000..19999, and the IPsec source guard at
+  30000) sit behind it. With a named network instance, Ze moves the `local` rule
+  to priority 1001 so that member policy routing fwmark rules (100..999) and the
+  `l3mdev` rule (1000) come before it, while MPLS, default-instance policies,
+  and the IPsec source guard remain behind it. Because no Ze rule selects on
+  `ipproto`, the fast path is unaffected. Where you
+  <!-- source: internal/core/iprule/priorities.go -- LocalPriorityWithInstance, MemberPolicyPriorities, L3mdevPriority -->
+  <!-- source: internal/component/iface/instance_place.go -- placeInterfaces -->
   added such a rule, give UDP from the peer to port 4500 the same priority and
   the same action, keeping any other selector your rule has. For the route
   lookup of the packet itself (the second case):
@@ -3319,17 +3398,22 @@ success. The SA path and the policy path each refuse it on their own.
 <!-- source: internal/component/ike/dataplane/vpp.go -- vppUnsupportedSA -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppProtectMode -->
 
-**The VPP dataplane backend cannot be driven by IKE, and no configuration selects it.**
-It installs security associations, and it refuses every security policy the IKE engine
-produces for them. VPP has no node-wide policy database: a policy lives in a security
-policy database that acts only on the interfaces it is bound to, and nothing tells the
-backend which interface to use. The backend is reached only through a private test
-override, it is compiled in only with the `ze_vpp` build tag, and no test has sent ESP
-through it. Use the XFRM backend, which is the default and the production path.
+**Selecting the VPP dataplane backend (post-release, `ze_vpp`).**
+Set `vpn ipsec backend vpp` alongside `interface backend vpp` in a `ze_vpp`
+build to program VPP's IPsec SPD and SAD instead of Linux kernel XFRM (`kernel`
+is the default and the first-release production path). VPP has no node-wide
+policy database: Ze binds its single VPP SPD to the interface `vpn ipsec
+interface` names and installs both Child SA policies and operator `vpn ipsec
+policy` entries there. Offline `ze config validate`, commit, and reload enforce
+VPP's static capability limits (`vpn ipsec interface`, `unmatched bypass`,
+`icmp-error-check false`, no `df-bit set`, and no `life-bytes` or
+`life-packets`). The private `ze.test.ike.dataplane` environment override still
+takes precedence over `vpn ipsec backend` for unprivileged control-plane tests.
 
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->
+<!-- source: internal/component/ike/dataplane/register_vpp.go -- RegisterProduction, RegisterCapabilities -->
 <!-- source: internal/component/ike/engine/child.go -- childPolicies -->
-<!-- source: internal/component/ike/engine/testport.go -- ikeDataplaneName -->
+<!-- source: internal/component/ike/engine/testport.go -- ikeDataplaneNameFor -->
 
 ## PKI certificate store
 
@@ -3350,9 +3434,11 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 | Command | What it reads |
 |---|---|
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
-| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has), and `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
+| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
+<!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRoleTunnelEncapBypass, policyRoleNames, PolicyInfo.SPDName -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- policyInfoFromVPP, normalizedEncapBypassLocked -->
 
 RFC 4301 Section 4.4 keeps the SPD and the SAD separate, and so does this command tree.
 

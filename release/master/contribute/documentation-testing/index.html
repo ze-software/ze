@@ -590,7 +590,7 @@ that stopped early must not read as a file that broke no rule.</p>
 </tr>
 <tr>
 <td>Stale source anchor path</td>
-<td>Fix or remove the `` path, then rerun <code>./le doc check all</code></td>
+<td>Fix or remove the <code>&lt;!-- source: ... --&gt;</code> path, then rerun <code>./le doc check all</code></td>
 </tr>
 <tr>
 <td><code>CLAIM: ... names 'Sym', which is not declared there</code></td>
@@ -635,7 +635,7 @@ looking for <code>ze:command</code> extensions. For each extension it checks
 (<code>docs/</code>, <code>ai/patterns/</code>, <code>features/</code>, and <code>ai/doors/</code>) and refuses a missing
 source path or undeclared symbol. <code>./le doc index update</code> regenerates the two
 unified bidirectional indexes (<code>ai/CODE-TO-DOCS.md</code> and <code>ai/DOCS-TO-CODE.md</code>)
-from the union of <code>// Design:</code> headers and `` anchors.</p>
+from the union of <code>// Design:</code> headers and <code>&lt;!-- source: --&gt;</code> anchors.</p>
 <p>The check also judges the anchors of the website's own pages: every <code>.md</code> and
 <code>.html</code> file under <code>website/</code>, the comparison pages included, except
 <code>website/AI.md</code>, <code>website/changes/</code>, <code>website/blog/</code>, <code>website/talks/</code> and
@@ -854,7 +854,7 @@ command validation, and changed-file wiring</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

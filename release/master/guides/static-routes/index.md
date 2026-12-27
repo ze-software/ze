@@ -83,6 +83,15 @@ Write the routes of a [network instance](../network-instances/index.md) in a `st
 inside the instance. There is no `table` around them, because the instance has one:
 
 ```ze
+interface {
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
 network {
     instance red {
         table 1001
@@ -98,11 +107,11 @@ network {
 
 Packets that arrive on `eth1` now have a default route. Ze looks up the next hop in
 the instance too, so it must be on a network of the instance. You do not need a
-top-level `static` block. Everything on this page that is true for a main-table
-route is true here, except these three:
+top-level `static` block. A next-hop `bfd` block opens a single-hop BFD session
+in the route's own network instance, using a profile from the top-level `bfd`
+block. Everything on this page that is true for a main-table route is true here,
+except these two:
 
-- `bfd-profile` is refused, because a BFD session of a static route runs in the
-  default instance only.
 - An interface that you name must be in the instance. In the same way, a route of
   the main table or of a named routing table cannot name an interface of an
   instance. No route can name an instance as its interface, and a route of `red`
@@ -115,7 +124,8 @@ route is true here, except these three:
 To see the routes, use `show rib static | limit table red`. If a routing table is
 also named `red`, that command lists the routes of both. `show network instance red
 rib static` lists those of the instance only.
-<!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, refuseInstanceBFD -->
+<!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes -->
+<!-- source: internal/plugins/static/inject.go -- setupBFDLocked -->
 <!-- source: internal/plugins/static/register_interface_use.go -- init, inEachInstance -->
 <!-- source: internal/core/networkinstance/interface_use.go -- deviceInInstanceRefusal -->
 
@@ -255,10 +265,11 @@ This sends 75% of traffic via 10.0.0.1 and 25% via 10.0.0.2.
 
 ### BFD failover
 
-Reference a BFD profile on each next-hop. When the BFD session goes
-down, that next-hop is removed from the ECMP group and the route is
-reprogrammed with the remaining active next-hops. When the session
-recovers, the next-hop is re-added.
+Add a `bfd` block on each next-hop (optionally naming a profile from
+top-level `bfd { profile ... }`, or omitting `profile` to use the BFD
+defaults). When the BFD session goes down, that next-hop is removed from the
+ECMP group and the route is reprogrammed with the remaining active next-hops.
+When the session recovers, the next-hop is re-added.
 
 ```ze
 bfd {
@@ -275,11 +286,15 @@ static {
             next {
                 hop 10.0.0.1 {
                     weight 3
-                    bfd-profile wan-fast
+                    bfd {
+                        profile wan-fast
+                    }
                 }
                 hop 10.0.0.2 {
                     weight 1
-                    bfd-profile wan-fast
+                    bfd {
+                        profile wan-fast
+                    }
                 }
             }
         }
@@ -289,18 +304,26 @@ static {
 
 If all BFD-tracked next-hops go down, the route is withdrawn entirely.
 
-The session to a next-hop is single-hop. The daemon at startup, a commit,
-a SIGHUP reload and `ze config validate` each refuse a `bfd-profile` while
-the `bfd` section is absent or sets `enabled false`, so BFD cannot be
-removed from under a monitored route: remove the `bfd-profile` lines first.
-They also refuse a `bfd-profile` that names no profile under
-`bfd { profile ... }`, naming the profiles that exist (the editor completes
-those names), and one whose profile sets `passive`, because RFC 5881 §3
-requires both ends of a single-hop session to be Active. The passive error
-names the route and the next-hop.
-<!-- source: internal/plugins/static/register.go — checkBFDProfiles -->
-<!-- source: internal/component/bfd/api/profile_check.go — CheckProfile -->
-<!-- source: internal/component/bfd/api/profile_reference.go — profileReference -->
+The session to a next-hop is single-hop and runs in the network instance of the
+route. The daemon at startup, a commit,
+a SIGHUP reload and `ze config validate` each refuse an enabled `bfd` block
+while the `bfd` section is absent or sets `enabled false`, so BFD cannot be
+removed from under a monitored route: remove or disable (`bfd { enabled false; }`)
+the next-hop `bfd` blocks first. They also refuse a `bfd { profile ... }`
+that names no profile under `bfd { profile ... }`, naming the profiles that
+exist (the editor completes those names), and one whose profile sets `passive`,
+because RFC 5881 §3 requires both ends of a single-hop session to be Active.
+For a route inside a named network instance, the refusal names
+`network instance <name> static route <prefix> next hop <addr>`. If BFD refuses
+to open a session when a route applies (for example, an IPv6 next hop while
+`bfd { bind-v6 false }` is set), the next hop stays active without BFD and
+`show warnings` reports `doctor-static-bfd-untracked` naming the instance,
+route, next hop, reason, and fix command.
+<!-- source: internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang -- grouping static-bfd-config -->
+<!-- source: internal/plugins/static/register.go -- checkBFDProfiles, bfdNextHopPath -->
+<!-- source: internal/plugins/static/inject.go -- setupBFDLocked, reportBFDRefusalLocked -->
+<!-- source: internal/component/bfd/api/profile_check.go -- CheckProfile -->
+<!-- source: internal/component/bfd/api/profile_reference.go -- profileReference -->
 
 ### Blackhole and reject
 

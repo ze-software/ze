@@ -13,7 +13,7 @@ IRR-based prefix-list filter for eBGP peers
 
 ## Configuration
 
-`bgp`
+`bgp`, `network/instance/*/bgp`
 
 ## Dependencies
 
@@ -23,7 +23,7 @@ IRR-based prefix-list filter for eBGP peers
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: None
+- Optional dependency for: [`network-instance`](../network-instance/index.md)
 
 ## Repository artifacts
 

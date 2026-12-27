@@ -1099,8 +1099,8 @@ absent direction stays <code>undetermined</code> until then.</p>
 direction RFC 8212 closes on it. The warning names the peer, the direction, and
 the editor command that adds an explicit policy at the level where the peer is
 configured:</p>
-<pre><code class="language-text">level=WARN msg="RFC 8212: this EBGP peer has no import policy, so Ze uses none of the routes it receives from it" subsystem=bgp.reactor.peer peer=transit-a address=192.0.2.1 direction=import fix="set bgp peer transit-a filter import final accept" then="commit now"
-level=WARN msg="RFC 8212: this EBGP peer has no export policy, so Ze sends it no routes" subsystem=bgp.reactor.peer peer=transit-a address=192.0.2.1 direction=export fix="set bgp peer transit-a filter export final accept" then="commit now"
+<pre><code class="language-text">level=WARN msg="RFC 8212: this EBGP peer has no import policy, so Ze uses none of the routes it receives from it" subsystem=bgp.peer peer=transit-a address=192.0.2.1 direction=import fix="set bgp peer transit-a filter import final accept" then="commit now"
+level=WARN msg="RFC 8212: this EBGP peer has no export policy, so Ze sends it no routes" subsystem=bgp.peer peer=transit-a address=192.0.2.1 direction=export fix="set bgp peer transit-a filter export final accept" then="commit now"
 </code></pre>
 <p>A peer in a group gets <code>set bgp group &lt;group&gt; peer &lt;name&gt; ...</code>. A dynamic peer
 gets <code>set bgp group &lt;group&gt; ...</code>, because it exists only through its group.
@@ -1262,7 +1262,7 @@ ze cli -c "show rib bgp | limit peer transit-b"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

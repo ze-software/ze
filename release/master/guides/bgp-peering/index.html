@@ -57,6 +57,12 @@ For an external peer, start with the <a href="#minimal-peer">minimal peer</a>.</
 <li><a href="#minimal-peer">Minimal peer</a></li>
 <li><a href="#groups-and-inheritance">Groups and inheritance</a></li>
 <li><a href="#dynamic-peer-groups">Dynamic peer groups</a></li>
+<li><a href="#a-peer-whose-local-address-is-absent">A peer whose local address is absent</a>
+<ol>
+<li><a href="#an-established-session-that-loses-its-address">An established session that loses its address</a></li>
+<li><a href="#if-you-know-frr-or-bird">If you know FRR or BIRD</a></li>
+</ol></li>
+<li><a href="#what-a-refused-neighbor-reads">What a refused neighbor reads</a></li>
 <li><a href="#ttl-security-and-the-path-to-a-peer">TTL security and the path to a peer</a></li>
 <li><a href="#address-families">Address families</a></li>
 <li><a href="#exchange-srv6-routes">Exchange SRv6 routes</a>
@@ -139,9 +145,15 @@ ze doctor config ze.conf
 <p><a href="#verify-the-session">Verify the session</a> after you apply the configuration.
 This example defines no local announcement. For a test with two advertised
 prefixes, use the <a href="../quickstart/#minimal-config">external peer example</a>.</p>
-<p>BGP runs in the default instance only. Ze refuses a peer whose <code>local ip</code> only an interface
-of a named <a href="../network-instances/">network instance</a> has, and a peer that names such an
-interface.</p>
+<p>To run BGP inside a named <a href="../network-instances/#bgp-in-a-network-instance">network instance</a>
+on Linux, place a <code>bgp</code> block under <code>network { instance &lt;name&gt; { bgp { ... } } }</code> with its
+own <code>router-id</code> and <code>local</code> AS (nothing is inherited from top-level <code>bgp</code>). Named instances
+support <code>ipv4/unicast</code>, <code>ipv6/unicast</code>, filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, per-instance
+redistribution, and Graceful Restart, and refuse non-unicast families and default-only plugins
+(<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, <code>watchdog</code>) by name with the exact <code>delete</code> fix.
+Put <code>network instance &lt;name&gt;</code> after the verb on every BGP command (<code>show network instance red bgp peer</code>, <code>clear network instance red bgp rib out ...</code>, <code>request network instance red peer ...</code>,
+<code>monitor network instance red bgp</code>). A top-level <code>bgp</code> peer still runs in <code>default</code> and is
+refused if its <code>local ip</code> or named interface belongs to a named instance.</p>
 <p>Use the generated <a href="../../reference/configuration/">configuration reference</a> for the current leaf names and constraints.</p>
 <h2 id="groups-and-inheritance">Groups and inheritance</h2>
 <p>Put shared settings in a group and override only what differs on each peer:</p>
@@ -395,13 +407,6 @@ bgp {
         asn {
             local 64500
         }
-        family {
-            ipv4/unicast {
-                prefix {
-                    maximum 200000
-                }
-            }
-        }
     }
     filter {
         import {
@@ -423,6 +428,15 @@ bgp {
                 accept true
             }
         }
+        session {
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 200000
+                    }
+                }
+            }
+        }
     }
     peer customer {
         connection {
@@ -437,6 +451,13 @@ bgp {
             asn {
                 remote 65010
             }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 200000
+                    }
+                }
+            }
         }
     }
 }
@@ -447,6 +468,127 @@ bgp {
 <p>A configuration reload keeps a member's session up when its settings did not change. On a reload, Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised <code>max-peers</code> changes no member and bounces no session.</p>
 <p>When a member's session has ended and its address connects again with another AS, Ze accepts it as it accepted the first one: the same member, <code>dyn-&lt;address&gt;</code>, then shows the new remote AS in <code>show bgp peer</code>, its filters are resolved for that AS, and any route Graceful Restart still kept from the previous AS is withdrawn before the new session starts. While the first session is up, a second connection from the address with another AS is refused with Bad Peer AS. Between the two sessions <code>show bgp peer</code> keeps the AS of the one that ended.</p>
 <p>A member with no session is removed one <code>connect-retry</code> of its group (120 seconds by default) after its last session ended, and its place under <code>max-peers</code> is free again. While Graceful Restart still retains its routes it stays, and keeps that place, until the retention is over. See <a href="../graceful-restart/">graceful-restart.md</a>, "When the engine ends a retention".</p>
+<h2 id="a-peer-whose-local-address-is-absent">A peer whose local address is absent</h2>
+<p>A peer starts only when an interface of this router has its <code>connection local ip</code>.
+While the address is absent, the peer waits. It makes no connection, and it opens no
+BFD session. The peer starts by itself when the address is there.</p>
+<p>Use this for an address that comes later or that moves between routers, such as an
+address from DHCP or a <a href="../vrrp/#requirements-and-limits">VRRP virtual address</a>. Give
+such a peer <code>connection local accept false</code>:</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    peer edge1 {
+        connection {
+            local {
+                ip 192.0.2.1
+                accept false
+            }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000 } } }
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+</code></pre>
+<p>With <code>accept false</code>, Ze connects to the neighbor and does not listen for it, so the
+neighbor must accept connections. The default is <code>accept true</code>, and Ze must then
+open a listener on the address. If no interface has the address and the
+configuration gives it to none, that listener cannot open:</p>
+<ul>
+<li>At startup, BGP does not start.</li>
+<li>A commit that adds the peer is refused.</li>
+</ul>
+<p>The error starts with <code>cannot listen on 192.0.2.1:179 for bgp peer edge1</code>. A peer that
+already runs and then loses its address waits, whatever <code>accept</code> says.</p>
+<p><code>show bgp peer | limit name edge1</code> gives these fields for a peer that waits:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>state</code></td>
+<td><code>idle</code></td>
+</tr>
+<tr>
+<td><code>peer-state</code></td>
+<td><code>idle-hold</code></td>
+</tr>
+<tr>
+<td><code>state-reason</code></td>
+<td><code>address-wait</code></td>
+</tr>
+<tr>
+<td><code>reason-detail</code></td>
+<td><code>no interface has the local address 192.0.2.1; the peer starts when it is there</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>show bgp | summary</code> shows the same peer as <code>idle (address-wait)</code>.</p>
+<p>If you did not expect the wait, do one of these:</p>
+<ol>
+<li>Look for the address with <code>ze show interface | summary</code>, and put it on an interface.</li>
+<li>Change the address of the peer with
+<code>set bgp peer edge1 connection local ip &lt;address&gt;</code>, then commit.</li>
+</ol>
+<p>Ze looks again at once when an address appears on an interface, and every 10 seconds
+otherwise. You do not have to restart the peer. An IPv6 address counts as absent until
+duplicate address detection ends.</p>
+<p>After more than one minute, <code>ze show doctor</code> reports the warning
+<code>doctor-bgp-peer-awaits-address</code>. It names the peer, the address and the time when the
+wait started. The gauge <code>ze_peer_address_wait</code> is 1 for as long as the peer waits.</p>
+<p>Two kinds of peers never wait for an address:</p>
+<ul>
+<li>a peer with <code>connection local ip auto</code></li>
+<li>a member of a <a href="#dynamic-peer-groups">dynamic peer group</a></li>
+</ul>
+<h3 id="an-established-session-that-loses-its-address">An established session that loses its address</h3>
+<p>When the address goes away without a commit, Ze does not end an Established session.
+The session ends when TCP fails or when the hold time ends, and the peer then waits. If
+the address returns before that, the session can continue.</p>
+<p>Ze refuses a commit that removes the address while the peer still uses it. See
+<a href="../config-reload/#an-address-that-bgp-still-uses">An Address That BGP Still Uses</a>.</p>
+<h3 id="if-you-know-frr-or-bird">If you know FRR or BIRD</h3>
+<p>Four things are different in Ze:</p>
+<ul>
+<li>Ze refuses a commit that removes an address a peer uses. FRR accepts it, and BIRD
+does not configure addresses.</li>
+<li>A peer whose local address is absent shows <code>idle</code> with the reason <code>address-wait</code>.
+FRR, and BIRD in multihop mode, show Active and try again and again. Ze tries nothing
+until the address is there.</li>
+<li>An Established session does not end when its local address is lost. It ends when TCP
+fails or the hold time ends. BIRD in direct mode ends it at once when the neighbor is
+in no connected subnet any more.</li>
+<li>A commit that moves an address to another interface, or changes its prefix length,
+restarts the sessions that use it. FRR, and BIRD in multihop mode, do not. See
+<a href="../config-reload/#which-changes-interrupt-a-session">Which Changes Interrupt a Session</a>.</li>
+</ul>
+<h2 id="what-a-refused-neighbor-reads">What a refused neighbor reads</h2>
+<p>When Ze refuses a BGP connection, it sends the NOTIFICATION Cease / Connection Rejected
+(code 6, subcode 5) and then closes the connection. The neighbor reads it when:</p>
+<ul>
+<li>no peer and no dynamic group accepts its address</li>
+<li>it connected to another local address or port than the peer names</li>
+<li>the peer has <code>connection local accept false</code></li>
+<li>the peer waits for its local address</li>
+<li>an operator shut the peer down, or a prefix limit holds it down</li>
+<li>another connection of the same peer replaced this one</li>
+</ul>
+<p>Ze closes without a NOTIFICATION while it stops, and when a session took the connection
+and could not use it. A neighbor with a wrong TCP MD5 password usually reads nothing,
+because the kernel drops its packets before Ze sees a connection.</p>
+<p>On this router, the log has a warning with the code <code>doctor-bgp-inbound-refused</code> and the
+reason. Ze logs at most one a minute for each peer, and one a minute for all unknown
+addresses together. A refusal over the TCP MD5 password is always logged.</p>
 <h2 id="ttl-security-and-the-path-to-a-peer">TTL security and the path to a peer</h2>
 <p>For each peer to which Ze sends with TTL 255 (<code>ttl max</code>, or <code>ttl set 255</code>), Ze
 adds a host route to the kernel. It is a copy of the path to that peer at that
@@ -496,11 +638,11 @@ interface gets a new one.</p>
 </tr>
 <tr>
 <td>You removed <code>bgp</code></td>
-<td>A running Ze removes the routes and the <code>ze_gtsm</code> rules at that commit. <code>ze show doctor</code> reports what it could not remove, with the command that does</td>
+<td>A running Ze removes that instance's routes and <code>ze_gtsm</code> rules at that commit (and withdraws <code>ze_gtsm</code> when the last instance's GTSM rules are removed). <code>ze show doctor</code> reports what it could not remove, with the command that does</td>
 </tr>
 <tr>
 <td>You removed <code>bgp</code> while Ze was stopped</td>
-<td>Nothing removes what the last run left. Run <code>ip -4 route flush table main proto 249; ip -6 route flush table main proto 249</code>, then <code>nft delete table inet ze_gtsm</code> if that table is there</td>
+<td>Nothing removes what the last run left. Run <code>ip -4 route flush table &lt;table-id&gt; proto 249; ip -6 route flush table &lt;table-id&gt; proto 249</code> (<code>main</code> for the default instance, or the instance's table number), then <code>nft delete table inet ze_gtsm</code> if that table is there</td>
 </tr>
 </tbody>
 </table>
@@ -828,7 +970,6 @@ to keep only the session named <code>transit-a</code>.</p>
 <p>To see all peers in remote AS 64496, use <code>| limit asn 64496</code>.
 To see the peer named <code>as65001</code>, use <code>| limit name as65001</code>.</p>
 <p>Use <code>show bgp peer | limit family &lt;afi/safi&gt;</code> to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use <code>request bgp reset all</code>, <code>request bgp reset external &lt;afi&gt; &lt;safi&gt;</code>, or <code>request bgp reset peer-group hard|soft in|out|both &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>.</p>
-<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
 <p>Check that:</p>
 <ol>
 <li>The session is Established.</li>
@@ -841,6 +982,8 @@ To see the peer named <code>as65001</code>, use <code>| limit name as65001</code
 <code>state-reason</code>. For example, <code>connect-refused</code> includes the socket error and
 the deadline while Ze waits to retry. <code>operator-shutdown</code> includes the
 message supplied when the hold began, when one was supplied.
+<code>address-wait</code> means that <a href="#a-peer-whose-local-address-is-absent">no interface has the peer's local address</a>,
+and <code>reason-detail</code> names the address.
 <code>filter-data-wait</code> means that an import filter does not have the data to judge
 the peer's routes yet, so Ze brings up no session. <code>reason-detail</code> says what is
 missing and the command that fetches it. The peer starts by itself once the
@@ -976,7 +1119,7 @@ Then <a href="../quickstart/#stop-and-keep-or-remove-the-lab">stop both daemons<
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

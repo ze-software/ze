@@ -1,0 +1,53 @@
+{
+  "areas": [
+    {
+      "name": "Tests",
+      "parts": [
+        {"name": "Test scenarios", "paths": ["internal/test/fixture"]},
+        {"name": "Interoperability labs", "paths": ["internal/le/interoplab", "internal/le/lab", "internal/le/dockerhost", "internal/test/labconfig"]},
+        {"name": "Test runners", "paths": ["internal/test", "internal/le/test", "internal/le/mock"]},
+        {"name": "Load and fault tests", "paths": ["internal/chaos", "internal/le/chaos", "internal/perf", "internal/le/perf", "internal/mrt", "internal/le/mrt"]}
+      ]
+    },
+    {
+      "name": "Checks",
+      "parts": [
+        {"name": "RFC checks", "paths": ["internal/le/rfc", "internal/le/standards"]},
+        {"name": "Documentation checks", "paths": ["internal/le/doc"]},
+        {"name": "Code checks", "paths": ["internal/le/arch", "internal/analyze", "internal/le/go", "internal/le/plugin", "internal/le/verify", "internal/le/yang", "internal/le/workflowcheck", "internal/le/feature"]},
+        {"name": "Specs and agent rules", "paths": ["internal/le/spec", "internal/le/ai", "internal/le/hookruntime"]}
+      ]
+    },
+    {
+      "name": "Build and release",
+      "parts": [
+        {"name": "Builds", "paths": ["internal/le/build", "internal/le/gokrazy", "internal/le/linuxle"]},
+        {"name": "Repository and commits", "paths": ["internal/le/repo", "internal/le/commit", "internal/le/push", "internal/le/github", "internal/le/deps", "internal/le/vendorpatch"]},
+        {"name": "Machine setup and jobs", "paths": ["internal/le/setup", "internal/le/job", "internal/le/scratch", "internal/le/session"]},
+        {"name": "Other tools", "paths": ["internal/le"]}
+      ]
+    },
+    {
+      "name": "Website",
+      "parts": [
+        {"name": "Website generator", "paths": ["internal/le/site"]},
+        {"name": "Update reports", "paths": ["internal/le/weekly"]}
+      ]
+    },
+    {
+      "name": "Ze code",
+      "parts": [
+        {"name": "BGP", "paths": ["internal/component/bgp", "internal/core/bgp"]},
+        {"name": "Other components", "paths": ["internal/component"]},
+        {"name": "Other plugins", "paths": ["internal/plugins"]},
+        {"name": "Core and appliance", "paths": [""]}
+      ]
+    }
+  ],
+  "libraries": {
+    "name": "Go runtime and libraries",
+    "modules": "Go libraries",
+    "standard": "Go runtime and standard library"
+  },
+  "excluded": []
+}

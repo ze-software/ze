@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Break this network - Ze</title>
+        <meta name="description" content="Cut a link or switch off a router, and watch Ze find another way." />
+        <meta property="og:title" content="Break this network - Ze" />
+        <meta property="og:description" content="Cut a link or switch off a router, and watch Ze find another way." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Break this network - Ze" />
+        <meta name="twitter:description" content="Cut a link or switch off a router, and watch Ze find another way." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/labs/break-this-network/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/labs/break-this-network/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="page.css" />
+        <script src="page.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="site-main-wide" tabindex="-1">
+<div class="break" id="break">
+  <header class="break-head">
+    <h1>Break this network.</h1>
+    <p>Cut a link or switch off a router, and watch Ze find another way. <b>You can cut nine of the twelve links and keep the users online.</b> Which nine?</p>
+  </header>
+  <noscript><p>This page needs JavaScript to run the network.</p></noscript>
+  <div class="controls">
+    <div class="choice" role="group" aria-label="BFD, fast failure detection"><span>BFD</span><div>
+      <button type="button" data-set="bfd=0">Off</button><button type="button" data-set="bfd=1">On</button></div></div>
+    <div class="choice" role="group" aria-label="When something breaks, the ports"><span>When it breaks, the ports</span><div>
+      <button type="button" data-set="dark=0">stay up</button><button type="button" data-set="dark=1">go down</button></div></div>
+    <div class="acts"><button type="button" data-do="undo">Undo</button><button type="button" data-do="reset">Repair all</button></div>
+  </div>
+  <div class="play">
+    <div class="stage"><span class="tally"></span><span class="speed"></span></div>
+    <div class="story-box">
+      <div class="clock"><b>0 s</b><span></span></div>
+      <ol class="steps"></ol>
+      <button type="button" data-do="skip" hidden>Skip to the end</button>
+      <p class="say" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="under">
+    <section class="compare"><h2>The wait is the outage</h2><p></p><ul class="bars"></ul></section>
+    <section class="config"><h2>The lines that matter</h2><p></p><pre tabindex="0" aria-label="Ze configuration"></pre></section>
+  </div>
+  <p class="fine"><b>This is a simulation in your browser, not a measurement.</b> The waits are the longest the timers allow:
+    <a href="../../guides/ospf/">OSPF</a> dead interval 40 s, with a Hello every 10 s, and 50 ms before it works out new routes;
+    <a href="../../guides/bgp-peering/">BGP</a> hold time 90 s; <a href="../../guides/bfd/">BFD</a> 50 ms, three times.
+    These are Ze's defaults, except BFD for BGP: without a profile it uses 300 ms, three times.
+    Ports stay up when a switch or another operator's equipment sits between two routers. The page follows the traffic in one direction only.</p>
+  <section class="real"><div><h2>Now try real routers.</h2><p>The browser lab starts two Ze routers in a virtual machine, in this browser. Nothing to install. Ze is pre-release, so a lab is the right place for it.</p></div>
+    <a href="../../../../#browser-lab">Open the browser lab</a></section>
+</div>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

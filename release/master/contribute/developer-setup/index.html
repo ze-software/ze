@@ -185,6 +185,10 @@ LSP tool to refuse anything and no session to run the slash command in.</p>
 it names fail the same way and have different fixes, so the report says which
 of the two is absent.</p>
 <h3 id="tool-caches-le-exec">Tool caches: <code>le exec</code></h3>
+<p>For mutation testing, use <code>./le job run label gomu command gomu run --help</code>
+to see the options. <code>le exec</code> refuses direct gomu commands because only
+the <a href="../testing/#mutation-tests-gomu">job runner</a> starts
+them with Docker memory limits.</p>
 <p><code>./le exec &lt;path&gt; [args...]</code> runs a program with its caches in the one per-user
 cache, <code>$XDG_CACHE_HOME/ze</code>, else <code>~/.cache/ze</code>, instead of each tool's default
 folder (<code>~/Library/Caches</code> on macOS). It sets four variables, creates their
@@ -768,7 +772,7 @@ preventing the lists from drifting apart.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

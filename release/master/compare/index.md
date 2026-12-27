@@ -6,7 +6,7 @@ Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS a
 
 **Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it. Treat a Ze feature as Experimental unless the [feature status page](https://ze-software.net/release/master/reference/feature-status/) says Supported.
 
-**Last reviewed 22 December 2026.** Each page identifies the software versions or source snapshots behind its findings.
+**Last reviewed 26 December 2026.** Each page identifies the software versions or source snapshots behind its findings.
 
 Download one CSV record per feature and implementation, or use the JSON that generates the tables. The page review date covers the revision as a whole. A blank date in the CSV means no individual review was recorded.
 
@@ -24,16 +24,17 @@ Ze against BIRD, FRR, OpenBGPD, GoBGP, bio-rd, ExaBGP, RustyBGP, rustbgpd, and f
 
 - Best for protocol capability checks.
 - Includes where Ze is behind today.
-- Table filter can narrow by feature or implementation.
+- One page for each section, with a filter by feature or implementation.
 
 **IGP**
 
 ### [OSPF and IS-IS comparison](https://ze-software.net/release/master/compare/igp/)
 
-Ze against FRR and BIRD on OSPF, and against FRR on IS-IS, one feature or standard at a time.
+Ze against FRR, BIRD, freeRtr, OpenBSD and Holo, one feature or standard at a time.
 
 - Best for checking support for one OSPF or IS-IS feature.
 - Includes where Ze is behind today.
+- One page for each section, with a filter by feature or implementation.
 
 **NOS**
 
@@ -43,7 +44,7 @@ Ze against VyOS and freeRtr across routing, interfaces, firewall, NAT, VPN, AAA,
 
 - Best for router/NOS product decisions.
 - Includes source revisions and links to the evidence.
-- Table filter can limit long evidence rows by section and keyword.
+- One page for each section, with a filter for its tables.
 
 ## Reading the pages
 
@@ -51,7 +52,7 @@ Ze against VyOS and freeRtr across routing, interfaces, firewall, NAT, VPN, AAA,
 
 Every finding has an **i** button. Hover over the cell, focus the button or tap it to see the review date, follow the sources and read any explanation. A review date on an **Unclear** finding records when we checked the evidence. The explanation says what remains unresolved.
 
-The search box on the BGP and network OS pages filters rows locally. Use the column controls to choose the implementations you want to compare.
+The search box on each section page filters rows locally. Use the column controls to choose the implementations you want to compare.
 
 ## Evidence and fairness policy
 

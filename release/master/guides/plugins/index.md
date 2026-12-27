@@ -18,11 +18,12 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 | Interface-aware BGP | `iface` + `bgp-rib` | React to OS interface changes -- start/stop BGP listeners when addresses appear/disappear |
 | Static routes | (auto-loaded) | Config-driven static routes with ECMP, weighted load balancing, BFD failover. A route of the main table or of a network instance competes with other protocols on `rib { distance { static } }` and the FIB plugin programs the winner; a named-table route is programmed directly. [Guide](../static-routes/index.md) |
 | Policy library | `policy` (auto-loaded) | Owns `policy {}`, including address groups. It discovers filter types from the `ze:filter` YANG marker and defines the route fields filter chains can use. A `policy {}` section loads it, as does every protocol with a filter attachment through `Dependencies`. Ze refuses to start if the selected data plane would drop any part of `policy {}` |
-| OSPFv2 edge plugin | (auto-loaded) | `ospf {}` starts the native OSPFv2 edge plugin, validates router-id/area/interface config, opens raw IPv4 sockets for active links, runs the Interface and Neighbor State Machines, and handles LSDB flooding |
+| OSPF edge plugin | (auto-loaded) | `ospf {}` or `network { instance <name> { ospf {} } }` loads one VRF-aware `ospf` plugin process serving the default instance and every configured named network instance, isolating per-instance OSPFv2/OSPFv3 engines, LSDBs, routing tables, redistribution, single-hop BFD sessions, Graceful Restart keys, and metrics. [Guide](../ospf/index.md) |
+| IS-IS edge plugin | (auto-loaded) | `isis {}` or `network { instance <name> { isis {} } }` loads one VRF-aware `isis` plugin process serving the default instance and every configured named network instance, isolating per-instance engines, LSDBs, routing tables, redistribution, and metrics. [Guide](../isis/index.md) |
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives, ribBusSends -->
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_capture.go -- commitAdvertise -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
-<!-- source: internal/component/plugin/server/dissemination.go -- ResolveDisseminationOwner -->
+<!-- source: internal/component/plugin/busgraph/dissemination.go -- ResolveDisseminationOwner -->
 
 NLRI family plugins (bgp-nlri-evpn, bgp-nlri-vpn, etc.) are loaded automatically when you configure the corresponding address family. You don't need to declare them.
 <!-- source: internal/component/bgp/plugins/nlri/ -- NLRI plugin registrations with Families field -->
@@ -38,8 +39,9 @@ you select. You need no separate list of these plugins in `bus`.
 | To run | What to configure |
 |--------|-------------------|
 | Interface management without BGP | Use an [interface](../configuration-model/index.md#interface-configuration) block. Leave out `bgp` and any explicit BGP endpoints. |
-| BGP | Add a `bgp` block with a [peer](../bgp-peering/index.md#minimal-peer). |
-| OSPF | Add an [OSPF](../configuration-model/index.md#ospf) block. |
+| BGP | Add a `bgp` block with a [peer](../bgp-peering/index.md#minimal-peer) at the top level or inside a [network instance](../network-instances/index.md). One VRF-aware `bgp` engine and one process per built-in unicast BGP plugin (`bgp-rib`, `bgp-rpki`, `bgp-rpki-decorator`, `bgp-adj-rib-in`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-*`, `bgp-hostname`, `bgp-softver`, `bgp-llnh`, `bgp-route-refresh`, `bgp-aigp`) serve the default instance and every named network instance together, keeping per-VRF RIBs, sessions, policies, and metrics isolated while sharing RPKI/IRR caches. External scripts that serve one VRF attach via `bus { endpoint <name> { network-instance <vrf>; external { ... } } }`. |
+| OSPF | Add an [OSPF](../configuration-model/index.md#ospf) block at the top level or inside a [network instance](../network-instances/index.md). |
+| IS-IS | Add an [IS-IS](../configuration-model/index.md#is-is) block at the top level or inside a [network instance](../network-instances/index.md). |
 | Static routing | Configure [static routes](../static-routes/index.md). Ze selects the forwarding table writer for the data plane when a route producer needs one. Use [FIB settings](../configuration-model/index.md#fib-programming) to configure the writer explicitly. |
 <!-- source: internal/component/iface/register.go -- configRootInterface -->
 <!-- source: internal/component/bgp/plugin/register.go -- configRootBGP -->
@@ -168,6 +170,7 @@ forwarding and recovery behavior.
 | Field | Scope | Description |
 |-------|-------|-------------|
 | `internal` | endpoint | Registry name of a built-in plugin shipped inside the `ze` binary (mutually exclusive with `external`) |
+| `network-instance` | `external` endpoint | Optional declared network instance (VRF) name. Pins an unmodified external plugin or ExaBGP script to that VRF: the daemon delivers only that VRF's events (omitting `network-instance` on the wire), stamps absent `network-instance` on inbound RPCs with the pin, and refuses cross-VRF requests (`doctor-plugin-request-refused`). Refused on `internal` endpoints because built-in plugins serve all configured VRFs from one process |
 | `process` | `internal` endpoint | `in-daemon` (default) runs inside the daemon over an in-memory pipe; `separate` forks the `ze` binary over TLS connect-back while keeping the same registration identity and grants |
 | `external > run` | `external` endpoint | Command to start an external program. Ze runs it as `/bin/sh -c <run>`, so quoting, pipes and variable expansion work |
 | `external > respawn` | `external` endpoint | Whether Ze restarts the process when it exits. Read the section below before you write it |
@@ -177,7 +180,40 @@ forwarding and recovery behavior.
 | `delivery-queue-max` | endpoint | Optional upper bound (`64..1048576`) on the bounded lossless FIFO delivery queue; defaults to `65536` for ordinary endpoints and `256` for cache-consumer forwarding plugins (`bgp-rs`, `bgp-rr`) |
 | `rib` | `endpoint`, `participant` | Optional `rib { to enable\|disable; from enable\|disable; }` block (both `enable` by default). Controls whether an endpoint or BGP participant exchanges routes with the RIB; changing a running endpoint's `rib to` requires restarting `ze` |
 | `receive`, `send` | endpoint | Optional direction-grouped bus filters (`allow`, `from`/`to`, per-message `message <name>`) |
-<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- delivery-queue-max -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- delivery-queue-max, leaf network-instance -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig, parseSingleEndpointConfig -->
+
+### Pinning an External Plugin or ExaBGP Script to a Network Instance
+
+To run an unmodified external plugin or ExaBGP script inside a named VRF, set
+`network-instance <vrf>;` on its `external` endpoint after declaring the
+instance under `network { instance <vrf> { ... } }`:
+
+```ze-bus-external
+network {
+    instance red {
+        table 1001;
+    }
+}
+
+bus {
+    endpoint my-plugin-red {
+        network-instance red;
+        external {
+            run ./my-plugin.py;
+        }
+        encoding json;
+    }
+}
+```
+
+An ExaBGP script uses the same `network-instance red;` leaf alongside
+`run "ze exabgp plugin ...";`. Ze refuses `network-instance` on an `internal`
+endpoint and refuses any undeclared VRF name. Live multi-VRF BGP sessions land
+in the next step (`4e-2+`); `network { instance <vrf> { bgp { ... } } }`
+currently shares the BGP YANG schema for validation.
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
 
 An `external` endpoint needs a shell on the host, because the `run` string is
 given to `/bin/sh -c`. A gokrazy appliance image carries none, so an appliance
@@ -217,13 +253,13 @@ command. `l2tp-pool` refuses with a log line of its own once it has connected.
 
 An external plugin can bring its own YANG modules in its Stage 1 `schemas` list: a `-conf` module for its own configuration root (or an `augment` of a shared container such as `service`), a `-cmd` module for its CLI commands and argument leaves, and an `-api` module for MCP, REST, and gRPC command parameters. At `ze start`, the daemon parses the `bus` and `environment` blocks first (`config.FirstPass`), starts every declared external endpoint, reads each plugin's Stage 1 `schemas` list while holding Stage 1 unanswered, joins and publishes those modules once for the daemon's life, and then parses the full configuration against the combined schema. Each plugin continues its five-stage handshake in its startup tier without being forked a second time, and receives its configuration section at start and on every commit.
 <!-- source: cmd/ze/hub/declared_plugins.go -- joinDeclaredPlugins -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins -->
 <!-- source: internal/component/config/yang/publish.go -- PublishExternalModules -->
 
 External endpoint declarations and their YANG modules are fixed until `ze` restarts. A reload (`SIGHUP` or commit) that adds, removes, or changes a `bus { endpoint <name> { external { run ... } } }` declaration is refused whole under `doctor-config-reload-refused`, leaving the running configuration unchanged. If a running external plugin restarts and declares different YANG modules than the ones published at start, that plugin is failed at Stage 1 under `doctor-plugin-schema-changed` and its commands are released until `ze` restarts. Invalid, clashing, or unheld-registration modules refuse startup and record `doctor-plugin-schema-refused`; a declared plugin that fails to declare records `doctor-plugin-schema-undeclared`.
 <!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations -->
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorPluginSchemaChanged, CodeDoctorPluginSchemaRefused, CodeDoctorPluginSchemaUndeclared -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema -->
+<!-- source: internal/component/plugin/stage1/doctor_codes.go -- CodeDoctorPluginSchemaChanged, CodeDoctorPluginSchemaRefused, CodeDoctorPluginSchemaUndeclared -->
 
 When no `ze` daemon answers, offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) use `PublishDeclaredSchemas` to start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) so Ze publishes their YANG schemas and bus declarations before it parses the config. Offline inspection commands (`doctor`, `support`, and `show plugin declarations`) use best-effort declaration queries so missing or non-executable external binaries can still be diagnosed. Running an external plugin command from the shell (`ze show ...`) forwards to the running daemon and reports the command unavailable when no daemon is running. See [YANG Schema Authoring](../../developers/plugins/schema/index.md) and [Adding Commands](../../developers/plugins/commands/index.md) for module examples and rules.
 <!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins, PublishDeclaredSchemas, PublishDeclaredSchemasForInspection, queryExternalDeclarations -->
@@ -293,7 +329,7 @@ There are two ways back without restarting ze:
   if the candidate configuration no longer needs it).
 <!-- source: internal/component/plugin/server/failure_policy.go -- applyFailurePolicy, retirePolicyExit, retireRefusedExit, retireEndedGeneration -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart -->
-<!-- source: internal/component/plugin/process/stopped.go -- Reenable -->
+<!-- source: internal/component/plugin/process/manager.go -- RestartReenabled -->
 
 
 
@@ -782,7 +818,7 @@ peer. A send command with no identified sender increments once with participant
 `unset` and reaches no peer.
 
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendPermissionDenied, sendNoSenderDenied -->
-<!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused -->
+<!-- source: internal/component/plugin/dispatch/bus_refusal.go -- RecordBusSendRefused -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- selectPeerEntries, collectAuthorizedSessionFacts, buildSessionFactsResponse -->
 
 ### Reading the delivery graph
@@ -803,7 +839,7 @@ every configured endpoint receives and sends what it registered for. When an
 override removes a path or causes a runtime mismatch, the daemon reports it via
 `show doctor` rather than dropping events in silence.
 
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, Inspect -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph, Inspect -->
 <!-- source: internal/component/cmd/show/show.go -- handleShowEventDelivery -->
 <!-- source: internal/component/bgp/reactor/delivery_graph.go -- deliveryPeersFromSettings -->
 
@@ -988,12 +1024,12 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 | Plugin | Config Leaf (default `0`) | Behavior on `stop` | Behavior on `restart` |
 |--------|---------------------------|---------------------|------------------------|
 | `bgp` | `bgp drain-on-shutdown <seconds>` | Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP) at `Session.writeUpdateBody`, replays `bgp-rib` `ribOut`, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; respects `session { community { send [ none ]; } }`) | Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart |
-| `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbor acknowledgments. Otherwise drains as on `stop` |
-| `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
+| `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits across all active instances concurrently | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbor acknowledgments across active instances. Otherwise drains as on `stop` |
+| `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits across all active instances concurrently | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
 
 <!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
 <!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
-<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain, drainEngines -->
 <!-- source: internal/core/redistevents/registry.go -- RegisterProtocol, DrainedBy, NoDrain -->
 
 ### Infrastructure
@@ -1009,7 +1045,7 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 | `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy \| counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
 | `fib-p4` | FIB P4: programs P4 switch from system RIB via gRPC/P4Runtime (noop backend) | -- (Bus events, no peer binding) |
 | `fib-vpp` | FIB VPP: programs VPP FIB from system RIB via GoVPP. MPLS label push (IPRouteAddDel with LabelStack), swap/pop (MplsRouteAddDel), interface enable (SwInterfaceSetMplsEnable). | -- (Bus events, no peer binding) |
-| `address-group` | Sourced `policy address-group` owner (`url`, `dns`, and `country` RIR delegated statistics, `system address-group` defaults, and `system rir delegation-source` `file`/`verify-md5`): downloads HTTP/HTTPS prefix lists with conditional `ETag`/`Last-Modified` requests, resolves DNS names through `resolve:dns` on TTL, fetches or locally imports the five RIR delegated-extended files into chunked `statestore` keys, persists raw datasets and bounded change history, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. Auto-loads only when a `url`, `dns`, or `country` group or `system address-group` is configured (`ConfigReads` on `policy` and `system/rir`) | -- (Config-driven, `resolve:dns`, `address-group:dataset-stored`) |
+| `address-group` | Sourced `policy address-group` owner (`url`, `dns`, and `country` RIR delegated statistics, `system address-group` defaults, and `system rir delegation-source` `file`/`verify-md5`): downloads HTTP/HTTPS prefix lists with conditional `ETag`/`Last-Modified` requests, resolves DNS names through `resolve:dns` on TTL, fetches or locally imports the five RIR delegated-extended files explicitly configured under `system rir delegation-source` (no built-in registry URLs; each `url` requires `source-address`, while local `file` needs none) into chunked `statestore` keys, persists raw datasets and bounded change history, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. Auto-loads only when a `url`, `dns`, or `country` group or `system address-group` is configured (`ConfigReads` on `policy` and `system/rir`) | -- (Config-driven, `resolve:dns`, `address-group:dataset-stored`) |
 | `firewall-vpp` | VPP ACL backend for firewall: translates ze Match/Action types to VPP ACL rules, read-merge-write bindings preserving foreign ACLs | -- (registered as firewall backend) |
 | `firewall-wireguard` | Firewall-enforced [source access lists](../source-access-lists/index.md#wireguard-source-access-through-the-firewall) for `interface wireguard <name>`: augments WireGuard interfaces with `allow-from`/`deny-from` (`ConfigReads` on `policy`), lowers disjoint winning regions into reserved table `ze_wireguard_source_access`, holds boot on data-plane mismatch | -- (Config-driven, depends on firewall, in-process only) |
 | `policy-routes` | Policy-based routing via nftables packet marking and kernel ip rules. Steers traffic to alternate routing tables or next-hops based on L3/L4 match criteria. [Guide](../policy-routing/index.md) | -- (Config-driven, depends on firewall) |
@@ -1887,7 +1923,7 @@ branch of your handler answer the same shape whatever argument it takes. The
 field list, the bounds and the four refusals are in
 [plugin-development/commands](../../developers/plugins/commands/index.md#declaring-what-your-answer-holds).
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandDecl, Registration -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls -->
 
 ### Naming a pipe alias for your own command
 
@@ -1930,7 +1966,8 @@ A declared alias resolves over `ze cli -c "<command>"` and in the interactive
 session a plain ssh client reaches. It does NOT resolve in `ze cli` with no
 command argument, which expands the chain in the client process and answers
 `pipe error: unknown pipe operator: totals`.
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 
 ## Dependencies
@@ -1989,9 +2026,10 @@ evaluators are linked in and run inside the `policy` plugin (see
 `TestPolicyOnlyConfigLoadsNoBGP` derives the plugins a policy-only config
 selects from the registry and refuses one that depends on `bgp`.
 `bgp-filter-irr` owns the `bgp` root and depends on the `irr` plugin, which
-fetches, schedules and stores the IRR prefix lists it enforces, so a config
-using the filter starts `irr` before it; the filter fetches nothing itself and
-reads the stored lists
+fetches (from the explicitly configured `system irr server` and `source-address`,
+with no built-in whois or PeeringDB default), schedules and stores the IRR prefix
+lists it enforces, so a config using the filter starts `irr` before it; the
+filter fetches nothing itself and reads the stored lists
 (see [IRR filtering](../irr-filtering/index.md), "After a restart"). A peer that runs the
 filter starts only once its lists are stored. A chain names it
 alone, `bgp-filter-irr`, for each session's own AS-SET, or with one,
@@ -2076,7 +2114,7 @@ Each handshake stage is bounded by progress, not by wall clock. A stage fails on
 
 The wait stays bounded three ways: a repeated stage completion is ignored, so a looping plugin cannot hold the window open; a wedged tier trips within one timeout of the last progress; and shutdown ends the wait. Worst case is `(plugins + 1) x timeout` per stage.
 <!-- source: internal/component/plugin/startup_coordinator.go -- WaitForStageProgress -->
-<!-- source: internal/component/plugin/server/server.go -- ze.plugin.stage.timeout -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- ze.plugin.stage.timeout -->
 
 ## Debugging Plugins
 

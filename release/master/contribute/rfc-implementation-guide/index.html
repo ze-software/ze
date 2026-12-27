@@ -864,10 +864,12 @@ from HEAD too.</p>
 <h3 id="the-judges-approval-lives-in-the-commit">The judge's approval lives in the commit</h3>
 <p>An author cannot approve their own change, and the question is never put to
 Thomas. An independent agent running the <code>ze-test-judge</code> skill
-(<code>ai/skills/ze-test-judge.md</code>) reads the old and new test, the producing code
-and the cited RFC text, and approves only when the old expectation is wrong
-against the RFC sentence it quotes, or the new test proves at least what the
-old one did. On APPROVE the judge records its verdict, once:</p>
+(<code>ai/skills/ze-test-judge.md</code>) on the primary model (<code>inherit</code>) uses staged
+disclosure: it reads the cited RFC text and the HEAD test first to derive
+expected behavior, then evaluates the proposed diff, producing code, and author
+explanation, approving only when the old expectation is wrong against the RFC
+sentence it quotes, or the new test proves at least what the old one did. On
+APPROVE the judge records its verdict, once:</p>
 <pre><code>./le rfc approve unit &lt;package&gt;.&lt;TestName&gt; reason "&lt;the judge's verdict&gt;"
 </code></pre>
 <p>On REFUSE the refusal stands, and the author fixes the code.</p>
@@ -1150,7 +1152,7 @@ func (n *MyNLRI) SupportsAddPath() bool { return true }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

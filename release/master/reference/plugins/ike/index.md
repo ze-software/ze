@@ -18,7 +18,7 @@ IKEv2 engine for native IPsec VPN
 ## Dependencies
 
 - Required: [`firewall`](../firewall/index.md)
-- Optional: None
+- Optional: [`vpp`](../vpp/index.md)
 
 ## Used by
 

@@ -53,6 +53,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Dataplane drift](#dataplane-drift) | `show system drift` |
 | [Firewall packet decision](#firewall-decision-trace) | `show firewall trace table <name> ...` |
 | [Malformed wire frames](#bad-packet-reproducers) | `show system bad-packets` |
+| [Kernel audit and build provenance](#kernel-audit-and-build-provenance) | `show system kernel \| status` |
 | [DNS failure](#12-dns-resolution-failure) | `show dns lookup <name> type A` |
 | [Latency or reachability](#18-latency-and-reachability) | `monitor ping <destination>` |
 | [Process killed](#9-process-killed-oom-signal) | Check the service log and `journalctl -k -b` on a systemd host |
@@ -215,11 +216,15 @@ unavailable, the start command reports why it could not start the capture.
 
 Replace `eth0` and `179` with the interface and TCP port used by the peer.
 Choose the text summary for a quick look or a timed capture for later analysis.
+Capture filters accept IPv4/IPv6 addresses, CIDR prefixes, port names (such as
+`bgp`), and hardware addresses, and refuse hostnames before BPF compilation so
+live capture never performs a DNS lookup.
 
 ```
 show capture interface eth0 format text tcp port 179 | first 20
 show capture interface eth0 duration 10s format pcap tcp port 179
 ```
+<!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface, compileBPF -->
 
 ### 3. BGP Routes Not Received
 
@@ -661,6 +666,11 @@ show route lookup <internet-ip>
 show ping <internet-ip>
 ```
 
+These commands test the default [network instance](../network-instances/index.md). If the WAN
+interface is in the instance `red`, use
+`show network instance red route lookup <internet-ip>`. `show ping` cannot send from
+`red`, so test from a host on a network of `red`.
+
 - **The WAN interface is down or has no address**. Check the
   [link](#10-interface-down-link-flap). A working PPPoE client shows the state
   `up` and a `local-ip`. If its state is different, run
@@ -748,6 +758,19 @@ Confirm that the client has an address. Then restore the log level with
 `request log level dhcpserver warn`.
 
 ### 12. DNS Resolution Failure
+
+Every Ze name lookup routes strictly through Ze's own DNS client (never
+`/etc/resolv.conf`). `show dns lookup` and `| resolve` refuse when no DNS
+client or usable server is configured rather than falling back to the host
+resolver. Inside the daemon, `show doctor` reports `doctor-dns-no-server` when
+one or more features need DNS with no usable server; `ze doctor` also probes
+each configured `system name-server` directly through Ze's DNS client
+(`doctor-dns-resolver`), and offline `ze doctor` reports hostname reachability
+targets as `"not checked, no DNS server in the configuration"` instead of
+unreachable when no usable DNS server is configured.
+<!-- source: internal/component/config/system/doctor.go -- dnsServerResponds -->
+<!-- source: internal/component/config/system/dns_no_server.go -- checkDNSNoServer -->
+<!-- source: internal/core/diagnostic/doctor_probe.go -- DoctorNoDNSServerReason -->
 
 **Test resolution directly:**
 
@@ -1199,7 +1222,9 @@ scrape error. Confirm that a fresh sample arrives after the fix.
 
 ### 18. Latency and Reachability
 
-Choose one command at a time. Stop it before you try another.
+Choose one command at a time. Stop it before you try another. Both commands send from
+the default [network instance](../network-instances/index.md). To test the path of another
+instance, use a host on its network.
 
 **Continuous ping to measure latency and loss:**
 
@@ -1322,7 +1347,8 @@ When a stall occurs outside the 30-second cooldown window, the watchdog captures
 
 Built-in operator command handlers run with a 60-second execution deadline. A handler that does not return before its deadline is recorded in `hung-handlers`, triggers a flight-recorder capture, and raises `doctor-command-handler-hung`.
 <!-- source: internal/core/watchdog/watchdog.go -- Start, Status, defaultInterval, defaultStallThreshold, defaultCooldown, maxStallRecords, maxStackBytes -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- defaultHandlerTimeout, txLockStallThreshold, invokeHandlerBounded, registerWatchdogProbes -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- DefaultHandlerTimeout, invokeHandlerBounded -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- txLockStallThreshold, registerWatchdogProbes -->
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 
 ## Reload History and Operation Correlation
@@ -1495,6 +1521,41 @@ The `mutex` and `block` profiles include their active `sampling-rate` metadata. 
 
 CPU profiling is mutex-protected. A second concurrent request returns an error. This prevents resource contention from overlapping profiles.
 
+## Kernel Audit and Build Provenance
+
+`show system kernel` is a strictly read-only audit command that needs no OS
+shell access. It separates live runtime facts read from `/proc` and `/sys`
+(`runtime`) from root-slot build provenance in `/etc/ze/kernel-manifest.json`
+(`provenance`) and running-versus-installed checks (`verification`).
+
+```
+show system kernel
+show system kernel | status
+show system kernel | mitigations
+show system kernel | mitigations | where status == vulnerable
+show system kernel | verification
+show system kernel | json
+```
+
+Every missing, unreadable, or unmounted source appears in `unavailable` with a
+reason. Sensitive `/proc/cmdline` parameters are replaced with `<redacted>`,
+and `provenance.security-backports` lists only explicit patch headers rather
+than inferring vulnerability resolution from a kernel version number.
+
+On Ze appliances, `ze doctor` and `show doctor` run the `host-kernel-audit`
+pre-config check. A corrupt or oversized manifest raises
+`doctor-host-kernel-manifest-malformed` (fix:
+`show system kernel | provenance`), and a running-versus-manifest or
+`/lib/modules` mismatch raises `doctor-host-kernel-discrepancy` (fix:
+`show system kernel | verification`). Verified appliances and externally
+managed Linux hosts (`host-managed`) emit no warning.
+
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- handleShowSystemKernel -->
+<!-- source: internal/component/host/kernel_audit.go -- detectKernelAuditFromRoot -->
+<!-- source: internal/component/host/kernel_audit_verify.go -- readKernelManifest, verifyKernelAudit -->
+<!-- source: internal/plugins/host-cmd/cmd/kernel_audit_doctor.go -- checkKernelAudit, kernelAuditDoctorCheck -->
+<!-- source: internal/plugins/host-cmd/cmd/register_doctor_codes.go -- codeDoctorHostKernelManifestMalformed, codeDoctorHostKernelDiscrepancy -->
+
 ## Platform Detection
 
 `show host | platform` reports the runtime platform type and capability flags:
@@ -1516,7 +1577,7 @@ Platform information is also included in `ze doctor` checks (for example, gokraz
 
 ## Platform Notes
 
-Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
+Commands that read `/proc` (`sockets`, `kernel`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
 
 
 ## Related tasks

@@ -180,6 +180,14 @@ backend refuses, so neither the default nor the RADIUS rate is enforced.
 <code>ze doctor</code> lists each such session under <code>doctor-l2tp-shaper-not-applied</code>. A CoA
 rate change for it is answered with a CoA-NAK, because the backend refuses the
 upload policer of the new rate too.</p>
+<p>With <code>firewall { backend vpp; }</code>, PPP negotiation completes as usual, while
+subscriber data traffic starts only after the firewall backend binds ACLs to the
+new session interface (no commit is needed). Until those ACLs are bound, the
+session stays admin down with its IPv4 and IPv6 receive gates closed. Do not
+configure <code>limit-rate</code> in the VPP firewall beside a PPPoE server on VPP: the VPP
+firewall backend refuses rate limits when VPP holds a session interface, which
+keeps new PPPoE sessions closed and reports them under
+<code>doctor-firewall-reapply</code>.</p>
 <h3 id="changing-the-configuration">Changing the configuration</h3>
 <p>A committed change to the <code>pppoe</code> block applies to the running access
 concentrator as below. The backend's startup requirements must already be
@@ -727,7 +735,7 @@ ID for L2TP) and SessionID.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

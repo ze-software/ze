@@ -165,9 +165,9 @@
     "launcher": {
       "assets": {
         "cast": {
-          "bytes": 23351,
+          "bytes": 22414,
           "path": "launcher.cast",
-          "sha256": "ce8175dd5ba7e23bd8075e31b765305dadcee1fa53b3e647a4b4514ca6d798b9"
+          "sha256": "532959ba8f3b699ec0c9586728a1df086af42deb0a2b49c272deccec5cd63f89"
         },
         "transcript": {
           "bytes": 304,
@@ -175,28 +175,28 @@
           "sha256": "0399dbc59fbbfdee8888bb77391b8bced88bf87314cfc41e95195c2108b01b9d"
         }
       },
-      "binary-sha256": "bb839071749e1e4f3847e67efdb2b9ce84acd7439ef87a41c8f27adc4be99bdc",
+      "binary-sha256": "7f409523d5885456227aef09ad72009034b738887e903dcee514e944b19a5882",
       "definition-sha256": "49cee80568899e457bc1696f98b0ba1daac2f4725a67ae237d2ad78a54ff86b6",
-      "release": "dev-26.51.50",
-      "source-sha256": "3b169514e8396ff8212c37396dce347fa87c634001b60963f938a11729367430"
+      "release": "dev-26.52.70",
+      "source-sha256": "379514826626140a08e401b966c5853c1244e31232f8fc33927a6a02afeabaca"
     },
     "ospf-adjacency": {
       "assets": {
         "cast": {
-          "bytes": 85172,
+          "bytes": 71342,
           "path": "ospf-adjacency.cast",
-          "sha256": "08fc0bb1d30f8b50498c88bfcbb2dbdba6e829668dd63cc4c8375bd037ec5556"
+          "sha256": "b26cb8817e9297a74c8da91f2fd77ec90c750ab07845d877df83f6800cdd6ddf"
         },
         "transcript": {
-          "bytes": 1983,
+          "bytes": 1802,
           "path": "ospf-adjacency.txt",
-          "sha256": "6a8d2f466f11f11938c8b90777e5881b62d0212a3847b672d3361916c8931ddd"
+          "sha256": "dd65297893513946e2d84901e3c1c4f73938d563e5cfcc285fb2e3a28dadf589"
         }
       },
-      "binary-sha256": "4e2a74558a6b2b680f39efd8d759b935fd7bc89e085bb3871aada7e8546de569",
-      "definition-sha256": "c76cff1229af60ac4253633d97edfddbf74f1d8fefa770ab3ffb570b632e5318",
-      "release": "a16790b4c3",
-      "source-sha256": "d798d7a18521a365592c9bee2f03e97e9e124e76824076dccddd1147dcfb4e01"
+      "binary-sha256": "0d2600d1507571615ed22b5de57c06e0362e6c7c696fce263593a2605458c810",
+      "definition-sha256": "0e45b36f7753713887bf437e4b1d32f7c6cb4c98be61849d37bb718d2f58f1ba",
+      "release": "dev-26.52.70",
+      "source-sha256": "7a358ffa2e32df058ae0aa23e3fba8ee1868d3c8cbd4695b59208a0475ca0d49"
     },
     "rbac": {
       "assets": {

@@ -267,7 +267,7 @@ and every intermediate the entry holds, on every endpoint that serves HTTPS:</p>
 <ul>
 <li><strong>Browser login (<code>/lg/*</code>)</strong>: An unauthenticated request redirects (<code>303 See Other</code>, or <code>HX-Redirect</code> for HTMX requests) to <code>/lg/login?return_to=&lt;sanitized&gt;</code>. <code>GET /lg/login</code> renders the sign-in form; <code>POST /lg/login</code> validates credentials, issues an <code>HttpOnly</code>, <code>SameSite=Strict</code> <code>ze-lg-session</code> cookie (with <code>Secure</code> on HTTPS), and redirects back to <code>return_to</code>. Refused form logins redirect back to <code>/lg/login?failed=1</code> with one fixed notice (<code>Invalid username or password.</code>). <code>POST /lg/logout</code> invalidates the session and clears the cookie.</li>
 <li><strong>API &amp; Basic Auth (<code>/api/looking-glass/*</code>, <code>/.well-known/looking-glass/*</code>)</strong>: Accepts either a valid <code>ze-lg-session</code> cookie or per-request <code>Authorization: Basic &lt;base64(user:pass)&gt;</code> (which creates no cookie). Missing or refused credentials answer HTTP <code>401</code> with <code>WWW-Authenticate: Basic realm="looking glass"</code> and a JSON or JSend error body. HTTP Basic Auth is also accepted on <code>/lg/*</code> routes; refused Basic credentials return <code>401</code> with the Basic challenge.</li>
-<li><strong>Per-command RBAC</strong>: Every command the looking glass dispatches is checked against the authenticated caller's authorization profile. Denied commands return HTTP <code>403 Forbidden</code> across HTML pages, HTMX fragments, <code>/api/looking-glass/*</code> JSON, <code>/.well-known/looking-glass/*</code> JSend, and <code>/lg/events</code> SSE. One graceful exception: if <code>resolve cymru asn-name</code> is denied, the looking glass degrades cleanly to bare AS numbers without failing the page or graph.</li>
+<li><strong>Per-command RBAC</strong>: Every command the looking glass dispatches is checked against the authenticated caller's authorization profile. Denied commands return HTTP <code>403 Forbidden</code> across HTML pages, HTMX fragments, <code>/api/looking-glass/*</code> JSON, <code>/.well-known/looking-glass/*</code> JSend, and <code>/lg/events</code> SSE. One graceful exception: if <code>resolve cymru asn-name</code> is denied by RBAC (or when <code>system asn-lookup zone</code> is not configured), the looking glass degrades cleanly to bare AS numbers without failing the page or graph or raising a warning.</li>
 <li><strong>SSE stream revocation (<code>/lg/events</code>)</strong>: Open <code>/lg/events</code> streams for local users are re-checked continuously against live local users (<code>UserGeneration</code>) and <code>login-service</code> sets. Removing a user, rotating its credentials/profiles, or excluding <code>looking-glass</code> from its <code>login-service</code> set (except for the exempt local recovery account) terminates the SSE stream promptly without delivering post-reload updates. Remote AAA streams are re-checked only against their <code>login-service</code> set.</li>
 </ul>
 </li>
@@ -303,7 +303,7 @@ endpoint whose entry says <code>tls false</code>). Access depends on <code>auth-
 <tr>
 <td>Peers tab</td>
 <td><code>/lg/peers</code></td>
-<td>All peers with state, session history, remote AS, route counts. The remote AS cell shows the number; its AS name (from Team Cymru, through <code>resolve cymru asn-name</code>) shows when the pointer rests on the cell. An AS it names nothing for, such as a private AS number, or a lookup that failed, has no name to show. Live SSE updates.</td>
+<td>All peers with state, session history, remote AS, route counts. The remote AS cell shows the number; when <code>system asn-lookup zone</code> is configured, its AS name (through <code>resolve cymru asn-name</code>) shows when the pointer rests on the cell. Without <code>system asn-lookup zone</code>, or for an AS with no record (such as a private AS number), bare AS numbers are shown with no warning. Live SSE updates.</td>
 </tr>
 <tr>
 <td>Lookup tab</td>
@@ -328,7 +328,7 @@ endpoint whose entry says <code>tls false</code>). Access depends on <code>auth-
 <tr>
 <td>AS path graph</td>
 <td><code>/lg/graph?prefix=X</code></td>
-<td>Server-side SVG topology from all peers (auto-loaded on lookup). Each AS is labelled <code>AS&lt;n&gt;</code>, and its name, when Team Cymru gives one, shows on mouse-over only, so a name never widens a node. The text form (<code>format=text</code>), read by scripts, still writes the name, as it always did.</td>
+<td>Server-side SVG topology from all peers (auto-loaded on lookup). Each AS is labelled <code>AS&lt;n&gt;</code>, and its name (when <code>system asn-lookup zone</code> is configured and answers one) shows on mouse-over only, so a name never widens a node. Without <code>system asn-lookup zone</code>, bare AS numbers are shown with no warning. The text form (<code>format=text</code>), read by scripts, still writes the name when available.</td>
 </tr>
 </tbody>
 </table>
@@ -960,7 +960,7 @@ without rebinding. See <a href="../source-access-lists/">Service source access l
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

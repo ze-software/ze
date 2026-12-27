@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 2 | of 157 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 157 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 157 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 464 | 464 of 625 tests linked to requirements, 161 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 464 | 464 of 625 tests linked to requirements, 161 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -316,7 +316,7 @@ Source: [data/rfc/rfc4271.json](../../../../../data/rfc/rfc4271.json).
 | `RFC4271-9.1.2.2-3` | For IBGP- learned routes, the MULTI_EXIT_DISC MUST be used in route comparisons that reach this step in the Decision Process. (§9.1.2.2) | MUST | 9.1.2.2 | **positive:** `unit/verify` [`TestBestPath_MED_SameNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L329). **positive:** `unit/verify` [`TestRFC4271IBGPAggregatesLedByASSetsCompareMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L63). **positive:** `unit/verify` [`TestRFC4271IBGPLocallyOriginatedRoutesCompareMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L42). **negative:** `unit/verify` [`TestBestPath_MED_SameNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L332). **negative:** `unit/verify` [`TestRFC4271IBGPMEDIsNotSkippedWhenLaterStepsDisagree`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L60). **negative:** `unit/verify` [`TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L83) |
 | `RFC4271-9.1.2.2-4` | Routes that do not have the MULTI_EXIT_DISC attribute are considered to have the lowest possible MULTI_EXIT_DISC value (§9.1.2.2) | MUST | 9.1.2.2 | **positive:** `unit/verify` [`TestAbsentMedStillComparesAsZeroInPhaseTwo`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L246). **negative:** `unit/verify` [`TestAbsentMedTiesAnExplicitMedOfZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L278) |
 | `RFC4271-9.2-2` | A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table. (§9.1.3) | SHALL NOT | 9.1.3 | **positive:** `unit/verify` [`TestRFC4271ForkedRemotePublicationForwardableAtStableRevision`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L421). **positive:** `unit/verify` [`TestRFC4271OrdinaryOutputRequiresForwardableRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forwardability_session_test.go#L37). **negative:** `unit/verify` [`TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L484). **negative:** `unit/verify` [`TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L536). **negative:** `unit/verify` [`TestRFC4271OrdinaryOutputRequiresForwardableRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forwardability_session_test.go#L92). **negative:** `unit/verify` [`TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forwardability_session_test.go#L167) |
-| `RFC4271-9.2-3` | If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (§9.1.3) | MUST | 9.1.3 | **positive:** `unit/verify` [`TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L20). **positive:** `unit/verify` [`TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L135). **positive:** `unit/verify` [`TestRFC4271OrdinarySelectedExportDenialWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go#L228). **positive:** `unit/verify` [`TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L498). **positive:** `unit/verify` [`TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L325). **positive:** `unit/verify` [`TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L417). **negative:** `unit/verify` [`TestRFC4271AcceptedGenerationRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L49). **negative:** `unit/verify` [`TestRFC4271SelectedExclusionAllowsAcceptedControl`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L545) |
+| `RFC4271-9.2-3` | If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (§9.1.3) | MUST | 9.1.3 | **positive:** `unit/verify` [`TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L20). **positive:** `unit/verify` [`TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L136). **positive:** `unit/verify` [`TestRFC4271OrdinarySelectedExportDenialWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go#L228). **positive:** `unit/verify` [`TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L499). **positive:** `unit/verify` [`TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L326). **positive:** `unit/verify` [`TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L418). **negative:** `unit/verify` [`TestRFC4271AcceptedGenerationRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L49). **negative:** `unit/verify` [`TestRFC4271SelectedExclusionAllowsAcceptedControl`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L546) |
 | `RFC4271-9.2-4` | If a BGP speaker receives overlapping routes, the Decision Process MUST consider both routes based on the configured acceptance policy. (§9.1.4) | MUST | 9.1.4 | **positive:** `unit/verify` [`TestRFC4271OverlappingReceivedRoutesAreBothInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L290). **positive:** `unit/verify` [`TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L132). **negative:** `unit/verify` [`TestRFC4271OverlappingRouteArrivalDisplacesNeither`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L317). **negative:** `unit/verify` [`TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L158) |
 | `RFC4271-9.2-5` | If both a less and a more specific route are accepted, then the Decision Process MUST install, in Loc-RIB, either both the less and the more specific routes or aggregate the two routes and install, in Loc-RIB, the aggregated route, provided that both routes have the same value of the NEXT_HOP attribute. (§9.1.4) | MUST | 9.1.4 | **positive:** `unit/verify` [`TestRFC4271OverlappingReceivedRoutesAreBothInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L293). **negative:** `unit/verify` [`TestRFC4271OverlappingRouteArrivalDisplacesNeither`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L319) |
 | `RFC4271-9.2.1.1-2` | Two UPDATE messages sent by a BGP speaker to a peer that advertise feasible routes and/or withdrawal of unfeasible routes to some common set of destinations MUST be separated by at least MinRouteAdvertisementIntervalTimer. (§9.2.1.1) | MUST | 9.2.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze has no MinRouteAdvertisementIntervalTimer, so successive UPDATEs to a common set of destinations are not spaced. The Timers type holds the ConnectRetry, Hold, Keepalive, DelayOpen and BFD timers, and its doc comment records the omission: "MinRouteAdvertisementIntervalTimer (Section 9.2.1.1) - not implemented here"; internal/component/bgp/fsm/timer.go::Timers |
@@ -399,9 +399,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EveryMessageSentWithAllOnesMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EveryMessageSentWithAllOnesMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L56) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271MarkerNotAllOnesRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L43) | unit/verify | not verified |
-| positive | [`TestRFC4271EveryMessageSentWithAllOnesMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L54) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EveryMessageSentWithAllOnesMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L54) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271MarkerAllOnesOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L20) | unit/verify | not verified |
 
 ### [`RFC4271-4.1-2`](#rfc4271-4.1-2)
@@ -412,9 +412,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EveryMessageSentWithSmallestLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L130) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EveryMessageSentWithSmallestLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L130) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271NonSmallestLengthRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L96) | unit/verify | not verified |
-| positive | [`TestRFC4271EveryMessageSentWithSmallestLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L128) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EveryMessageSentWithSmallestLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L128) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271SmallestLengthOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L63) | unit/verify | not verified |
 
 ### [`RFC4271-4.1-3`](#rfc4271-4.1-3)
@@ -425,9 +425,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271UpdatesSentWithinLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestRFC4271UpdatesSentWithinLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L88) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271MessageLengthOutOfBounds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L151) | unit/verify | not verified |
-| positive | [`TestRFC4271UpdatesSentWithinLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L86) | unit/verify | revert, verified |
+| positive | [`TestRFC4271UpdatesSentWithinLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L86) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271MessageLengthWithinBounds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L125) | unit/verify | not verified |
 
 ### [`RFC4271-4.3-1`](#rfc4271-4.3-1)
@@ -450,9 +450,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271PartialBitClearedOnReadvertisedWellKnown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L47) | unit/verify | not verified |
-| negative | [`TestRFC4271PartialClearedWhenTheRailReadvertises`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc4271_partial_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC4271PartialClearedWhenTheRailReadvertises`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc4271_partial_test.go#L75) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271PartialNotStampedOnExcludedClasses`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L171) | unit/verify | not verified |
-| positive | [`TestRFC4271PartialClearedOnTheRelayedWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L48) | unit/verify | revert, verified |
+| positive | [`TestRFC4271PartialClearedOnTheRelayedWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L48) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271PartialNotSetOnRecognizedOrNonTransitive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1360) | unit/verify | not verified |
 | positive | [`TestRFC4271PartialBitClearOnSend`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L55) | unit/verify | not verified |
 
@@ -464,9 +464,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271WriteLeavesCleanFlagsUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestRFC4271WriteClearsLowNibbleEveryAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RelayedLowNibbleClearedOnBothRails`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC4271WriteLeavesCleanFlagsUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271WriteClearsLowNibbleEveryAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RelayedLowNibbleClearedOnBothRails`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go#L28) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271AttributeFlagsLowNibbleZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L80) | unit/verify | not verified |
 | positive | [`rfc4271-attr-flags-low-nibble-relay.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc4271-attr-flags-low-nibble-relay.ci#L4) | functional/verify | mutant, verified |
 
@@ -480,7 +480,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 |---|---|---|---|
 | negative | [`TestRFC4271AttrFlagsHighBitsNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L260) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271AttrFlagsLowNibbleIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L233) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271RelayedLowNibbleClearedOnBothRails`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go#L27) | unit/verify | revert, verified |
+| positive | [`TestRFC4271RelayedLowNibbleClearedOnBothRails`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go#L27) | unit/verify | mutant, verified |
 | positive | [`rfc4271-attr-flags-low-nibble-relay.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc4271-attr-flags-low-nibble-relay.ci#L5) | functional/verify | mutant, verified |
 
 ### [`RFC4271-4.4-1`](#rfc4271-4.4-1)
@@ -505,9 +505,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sess
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestKeepaliveWithZeroHoldTime`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_test.go#L365) | unit/verify | not verified |
-| negative | [`TestRFC4271ZeroNegotiatedHoldSendsNoPeriodicKeepalive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_keepalive_session_test.go#L92) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ZeroNegotiatedHoldSendsNoPeriodicKeepalive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_keepalive_session_test.go#L92) | unit/verify | mutant, verified |
 | positive | [`TestTimersKeepaliveTimer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_test.go#L144) | unit/verify | not verified |
-| positive | [`TestRFC4271NonZeroNegotiatedHoldSendsPeriodicKeepalives`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_keepalive_session_test.go#L70) | unit/verify | revert, verified |
+| positive | [`TestRFC4271NonZeroNegotiatedHoldSendsPeriodicKeepalives`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_keepalive_session_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6-1`](#rfc4271-6-1)
 
@@ -575,7 +575,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 BGP implementations MUST recognize all well-known attributes (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/rfc7606.go moved. Independent rejudgment against full RFC 4271 Section 5 ("BGP implementations MUST recognize all well-known attributes."), Section 4.3 attribute definitions, and RFC 7606 after commit c80065f769 changed internal/core/bgp/attribute/attribute.go. The single-line edit in attribute.go (attrLenWithContext line 386 calling Unwrap(attr)) does not touch attrCodeNames, recognizedCodes, markRecognized, RegisterName, or Recognized(). All five RFC 4271 well-known codes (ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF, ATOMIC_AGGREGATE) remain declared in coreAttributes (flags_spec.go) with WellKnownFlags() and marked recognized in register.go init() via RegisterName. Both tagged test units are unchanged and were re-read: positive TestRFC4271WellKnownAttributesAreRecognized passes a complete valid iBGP/ASN4 bundle containing all five well-known attributes (plus optional MED and AGGREGATOR) through ValidateUpdateRFC7606 and requires exact RFC7606ActionNone, where ValidateUpdateRFC7606Peer immediately session-resets (NOTIFICATION 3/2) any well-known code failing Recognized(); negative TestRFC4271WellKnownAttributeErrorsAreCaught provides the accurately scoped supplementary listed-malformation and ORIGIN-flags/absence controls (not claiming independent per-code recognition or malformed AS_PATH). Both mutant discrimination records (attribute.go::Recognized and rfc7606.go::validateMEDAttr) remain intact.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 4271 Section 5, by reading. Required: all well-known attributes are recognized. The producer change adds a length validator for code 35 (OTC), an optional attribute that neither tagged test sends; it does not touch the recognition guard. TestRFC4271WellKnownAttributesAreRecognized sends ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF and ATOMIC_AGGREGATE and requires exactly RFC7606ActionNone. It goes red when Recognized() loses one of the five, because ValidateUpdateRFC7606Peer then answers session reset. TestRFC4271WellKnownAttributeErrorsAreCaught goes red when a listed malformed length or ORIGIN flag is accepted; its claim says that it does not prove recognition of each code.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -590,10 +590,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-requi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go#L30) | unit/verify | revert, verified |
-| negative | [`TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_mandatory_send_test.go#L26) | unit/verify | revert, verified |
+| negative | [`TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go#L30) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_mandatory_send_test.go#L26) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271WellKnownAttributeErrorsAreCaught`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L508) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_mandatory_send_test.go#L23) | unit/verify | revert, verified |
+| positive | [`TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_mandatory_send_test.go#L23) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271WellKnownAttributesAreRecognized`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L472) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5-3`](#rfc4271-5-3)
@@ -637,8 +637,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271TheNonTransitiveDropSparesEveryOtherClass`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1495) | unit/verify | revert, verified |
-| positive | [`TestRFC4271UnrecognizedNonTransitiveIsNotPassedAlong`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1454) | unit/verify | revert, verified |
+| negative | [`TestRFC4271TheNonTransitiveDropSparesEveryOtherClass`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1495) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271UnrecognizedNonTransitiveIsNotPassedAlong`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1454) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5-6`](#rfc4271-5-6)
 
@@ -648,9 +648,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_out_of_order_receive_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_out_of_order_receive_test.go#L29) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271OutOfOrderDoesNotMaskMalformation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L324) | unit/verify | not verified |
-| positive | [`TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_out_of_order_receive_test.go#L26) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_out_of_order_receive_test.go#L26) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271AttributesOutOfOrderAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L294) | unit/verify | not verified |
 
 ### [`RFC4271-4.3-5`](#rfc4271-4.3-5)
@@ -717,11 +717,11 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ThirdPartyNextHopDisableFailsClosed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L377) | unit/verify | revert, verified |
-| negative | [`TestRFC4271NextHopSelfWithNoLocalAddressWithholdsTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestRFC4271ThirdPartyNextHopCanBeDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L345) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ThirdPartyNextHopDisableFailsClosed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L377) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271NextHopSelfWithNoLocalAddressWithholdsTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271ThirdPartyNextHopCanBeDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L345) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271NextHopSelfDisablesThirdPartyNextHopOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L41) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L106) | unit/verify | revert, verified |
+| positive | [`TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5.1.4-1`](#rfc4271-5.1.4-1)
 
@@ -732,16 +732,16 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestForwardKeepsFilterSetMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L298) | unit/verify | not verified |
-| negative | [`TestForwardSuppressesReceivedMEDToAnotherAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L202) | unit/verify | revert, verified |
+| negative | [`TestForwardSuppressesReceivedMEDToAnotherAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L202) | unit/verify | mutant, verified |
 | negative | [`TestForwardWritesLocallySetMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L265) | unit/verify | not verified |
 | negative | [`TestMEDPropagationAllowedTo`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L402) | unit/verify | not verified |
-| negative | [`TestRFC4271OriginatedMEDEstablishedBuildUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L97) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OriginatedMEDEstablishedPlanBatchAttrs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L139) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OriginatedMEDEstablishedWriteAnnounceUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OriginatedMEDEstablishedBuildUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L97) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OriginatedMEDEstablishedPlanBatchAttrs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L139) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OriginatedMEDEstablishedWriteAnnounceUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L56) | unit/verify | mutant, verified |
 | negative | [`checkMEDAcrossAS`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L243) | interop/nightly | mutant, verified |
 | negative | [`med-locally-set-reaches-peer.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-locally-set-reaches-peer.ci#L4) | functional/verify | not verified |
 | negative | [`med-not-propagated-across-as.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-not-propagated-across-as.ci#L8) | functional/verify | not verified |
-| positive | [`TestForwardSuppressesReceivedMEDToAnotherAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L197) | unit/verify | revert, verified |
+| positive | [`TestForwardSuppressesReceivedMEDToAnotherAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L197) | unit/verify | mutant, verified |
 | positive | [`checkMEDAcrossAS`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L239) | interop/nightly | mutant, verified |
 | positive | [`med-not-propagated-across-as.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-not-propagated-across-as.ci#L4) | functional/verify | not verified |
 
@@ -753,9 +753,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestStatementMEDRemoveConfigAndExecution`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestStatementMEDRemoveConfigAndExecution`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L29) | unit/verify | mutant, verified |
 | negative | [`checkMEDRemovalConfiguration`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L362) | interop/nightly | not verified |
-| positive | [`TestStatementMEDRemoveConfigAndExecution`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L24) | unit/verify | revert, verified |
+| positive | [`TestStatementMEDRemoveConfigAndExecution`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L24) | unit/verify | mutant, verified |
 | positive | [`checkMEDRemovalConfiguration`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L358) | interop/nightly | mutant, verified |
 | positive | [`med-removal-configured.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-configured.ci#L4) | functional/verify | not verified |
 
@@ -767,10 +767,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestStatementMEDRemoveIsImportOnly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L169) | unit/verify | revert, verified |
+| negative | [`TestStatementMEDRemoveIsImportOnly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L169) | unit/verify | mutant, verified |
 | negative | [`med-removal-before-decision.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-before-decision.ci#L10) | functional/verify | not verified |
 | negative | [`med-removal-export-refused.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-export-refused.ci#L4) | functional/verify | not verified |
-| positive | [`TestStatementMEDRemoveIsImportOnly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L163) | unit/verify | revert, verified |
+| positive | [`TestStatementMEDRemoveIsImportOnly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L163) | unit/verify | mutant, verified |
 | positive | [`med-removal-before-decision.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-before-decision.ci#L4) | functional/verify | not verified |
 | positive | [`med-removal-configured.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-configured.ci#L8) | functional/verify | not verified |
 
@@ -783,10 +783,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestForwardLocalPrefStrippedToExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go#L45) | unit/verify | not verified |
-| negative | [`TestRFC4271ForwardAddsLocalPrefTowardInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L51) | unit/verify | revert, verified |
-| negative | [`TestAnnounceStripsLocalPrefTowardExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go#L307) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ForwardAddsLocalPrefTowardInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L51) | unit/verify | mutant, verified |
+| negative | [`TestAnnounceStripsLocalPrefTowardExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go#L307) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271LocalPrefOmittedForExternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L110) | unit/verify | not verified |
-| positive | [`TestRFC4271ForwardAddsLocalPrefTowardInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L50) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ForwardAddsLocalPrefTowardInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L50) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271LocalPrefIncludedForInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L83) | unit/verify | not verified |
 
 ### [`RFC4271-5.1.5-2`](#rfc4271-5.1.5-2)
@@ -803,7 +803,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | negative | [`local-pref-strip-ebgp.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/local-pref-strip-ebgp.ci#L19) | functional/verify | not verified |
 | positive | [`TestForwardLocalPrefStripBeatsAFilterSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go#L113) | unit/verify | not verified |
 | positive | [`TestForwardLocalPrefStrippedToExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go#L41) | unit/verify | not verified |
-| positive | [`TestAnnounceStripsLocalPrefTowardExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go#L305) | unit/verify | revert, verified |
+| positive | [`TestAnnounceStripsLocalPrefTowardExternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go#L305) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271LocalPrefOmittedForExternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L107) | unit/verify | not verified |
 | positive | [`checkLocalPrefStrip`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L95) | interop/nightly | mutant, verified |
 | positive | [`local-pref-strip-ebgp.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/local-pref-strip-ebgp.ci#L14) | functional/verify | not verified |
@@ -819,9 +819,9 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271LocalPrefIgnoredOnExternalSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L601) | unit/verify | not verified |
-| negative | [`TestRFC4271LocalPrefFromExternalPeerNeverReachesTheRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go#L179) | unit/verify | revert, verified |
+| negative | [`TestRFC4271LocalPrefFromExternalPeerNeverReachesTheRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go#L179) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271LocalPrefKeptOnInternalSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L579) | unit/verify | not verified |
-| positive | [`TestRFC4271LocalPrefFromExternalPeerNeverReachesTheRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go#L177) | unit/verify | revert, verified |
+| positive | [`TestRFC4271LocalPrefFromExternalPeerNeverReachesTheRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go#L177) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5.1.5-4`](#rfc4271-5.1.5-4)
 
@@ -831,14 +831,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sele
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBestPath_LocalPref`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L209) | unit/verify | revert, verified |
-| positive | [`TestBestPath_LocalPref`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L207) | unit/verify | revert, verified |
+| negative | [`TestBestPath_LocalPref`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L209) | unit/verify | mutant, verified |
+| positive | [`TestBestPath_LocalPref`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L207) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5.1.6-1`](#rfc4271-5.1.6-1)
 
 A BGP speaker that receives a route with the ATOMIC_AGGREGATE attribute MUST NOT make any NLRI of that route more specific (as defined in 9.1.4) when advertising this route to other BGP speakers. (§5.1.6)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent audit after reading RFC 4271 Sections 5.1.6 and 9.1.4, rfc/short/rfc4271.md, all six tagged test units across rfc4271_atomic_aggregate_relay_proof_test.go, rfc4271_atomic_aggregate_policy_rewrite_test.go and rfc4271_atomic_aggregate_mp_replay_proof_test.go, producing code (atomicAggregatePolicyAllowed, runLibraryChain, atomicAggregatePolicyRemovals, buildModifiedPayloadWithLimit and callers), and all six discrimination records. All policy-driven advertising paths converge on runLibraryChain, which enforces canonical native-key subset membership and retained ATOMIC_AGGREGATE against the original chain input; non-policy builders never lengthen prefixes. Legacy IPv4 and IPv6 MP_REACH_NLRI positive controls prove exact /17, /24 and /48 preservation (standalone and mixed), zero-length ATOMIC_AGGREGATE, rebuilt MED, and MP_UNREACH_NLRI retirement of omitted subset keys on both cached and native-RS socket rails; independent unmarked /25 and /32 routes remain advertisable. Negative socket matrices prove raw export /24-to-/25 and /48-to-/49 deaggregation of marked routes (marker retained or stripped) never reaches the socket on either rail, leaves fresh refusals silent, and withdraws prior advertisements via legacy withdrawal or MP_UNREACH_NLRI while identical unmarked controls emit /25 and /49. A native-family census proves subset acceptance and new-identity refusal across every registered family with and without ADD-PATH. Stored-route replay after verified cache eviction proves IPv4 and IPv6 deaggregation refusal with prior-route withdrawal alongside marked attribute-only and unmarked controls. All six tagged units carry distinct verified producer-break mutant records.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Sections 5.1.6 and 9.1.4, standards/rfc/short/rfc4271.md, all six tagged test units across rfc4271_atomic_aggregate_mp_replay_proof_test.go, rfc4271_atomic_aggregate_policy_rewrite_test.go and rfc4271_atomic_aggregate_relay_proof_test.go, and producing code (atomicAggregatePolicyAllowed, atomicAggregatePolicyRemovals, runLibraryChain). TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws switched its fixture sender call from keytest.Default("aigp-forwarder") to single-name "aigp-forwarder" while retaining identical protocol inputs, cache-eviction check, and wire assertions. All policy-driven advertising paths converge on runLibraryChain, enforcing canonical native-key subset membership and retained zero-length ATOMIC_AGGREGATE against the original chain input. Legacy IPv4 and IPv6 MP_REACH_NLRI positive controls prove exact /17, /24, and /48 preservation (standalone and mixed) with rebuilt MED and MP_UNREACH_NLRI retirement of omitted subset keys on both general and native-RS rails; independent unmarked /25 and /32 routes remain advertisable. Negative matrices prove raw export /24-to-/25 and /48-to-/49 deaggregation of marked routes (marker retained or stripped) never reaches the socket, leaves fresh refusals silent, and withdraws prior advertisements while unmarked controls emit /25 and /49; the native-family census covers every registered family with and without ADD-PATH; and stored-route replay after cache expiry enforces the same refusal and withdrawal for IPv4 and IPv6.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -857,11 +857,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Ever
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271MessageHeaderAtTheBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L174) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestRFC4271MessageHeaderBadLengthIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC4271UnknownMessageTypeIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L158) | unit/verify | revert, verified |
+| negative | [`TestRFC4271MessageHeaderAtTheBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L174) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271MessageHeaderBadLengthIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271UnknownMessageTypeIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L158) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.1-2`](#rfc4271-6.1-2)
 
@@ -871,8 +871,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L202) | unit/verify | revert, verified |
-| positive | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L202) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.1-3`](#rfc4271-6.1-3)
 
@@ -882,11 +882,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go#L49) | unit/verify | revert, verified |
-| negative | [`TestRFC4271MessageHeaderAtTheBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L203) | unit/verify | revert, verified |
-| positive | [`TestRFC4271MessageHeaderBadLengthIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L129) | unit/verify | revert, verified |
-| positive | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go#L49) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271MessageHeaderAtTheBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L203) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271MessageHeaderBadLengthIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L129) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.1-4`](#rfc4271-6.1-4)
 
@@ -896,8 +896,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Prev
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271MessageHeaderAtTheBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L176) | unit/verify | revert, verified |
-| positive | [`TestRFC4271UnknownMessageTypeIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159) | unit/verify | revert, verified |
+| negative | [`TestRFC4271MessageHeaderAtTheBoundsIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L176) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271UnknownMessageTypeIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.2-3`](#rfc4271-6.2-3)
 
@@ -924,10 +924,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConformantUpdateSendsNoUpdateError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L937) | unit/verify | not verified |
-| positive | [`TestRFC4271EstablishedUpdateErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L130) | unit/verify | revert, verified |
-| positive | [`TestSessionRFC4271RetainedUpdateNotifications`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L160) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EstablishedUpdateErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestSessionRFC4271RetainedUpdateNotifications`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L160) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271UpdateErrorReportedAsUpdateMessageError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L874) | unit/verify | not verified |
-| positive | [`TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go#L32) | unit/verify | revert, verified |
+| positive | [`TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.7-1`](#rfc4271-6.7-1)
 
@@ -937,15 +937,15 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedUpdateErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L131) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenConfirmUpdateIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L95) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenSentUnexpectedMessageIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L58) | unit/verify | revert, verified |
-| negative | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L239) | unit/verify | revert, verified |
-| negative | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L32) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenSentErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedUpdateErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L131) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenConfirmUpdateIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L95) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenSentUnexpectedMessageIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L58) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L239) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271MessageHeaderErrorIsReported`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L32) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenSentErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L126) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271UpdateErrorReportedAsUpdateMessageError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L877) | unit/verify | not verified |
-| negative | [`TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L723) | unit/verify | revert, verified |
-| positive | [`TestRFC4271PrefixLimitTeardownSendsCease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90) | unit/verify | revert, verified |
+| negative | [`TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L723) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271PrefixLimitTeardownSendsCease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90) | unit/verify | mutant, verified |
 | positive | [`TestPrefixExceedTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L116) | unit/verify | not verified |
 
 ### [`RFC4271-8.2.1-1`](#rfc4271-8.2.1-1)
@@ -956,8 +956,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271PerPeerFSMDoesNotShareTimers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L239) | unit/verify | revert, verified |
-| positive | [`TestRFC4271SeparateFSMPerPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L215) | unit/verify | revert, verified |
+| negative | [`TestRFC4271PerPeerFSMDoesNotShareTimers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L239) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271SeparateFSMPerPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L215) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.1-2`](#rfc4271-8.2.1-2)
 
@@ -967,10 +967,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ExplicitPortOverridesDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L326) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ExplicitPortOverridesDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L326) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ListensOn179ByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_tcp_port_test.go#L109) | unit/verify | not verified |
 | positive | [`TestRFC4271PeerWithoutPortIsDialedOn179`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_tcp_port_test.go#L81) | unit/verify | not verified |
-| positive | [`TestRFC4271DefaultBGPPortIs179`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L310) | unit/verify | revert, verified |
+| positive | [`TestRFC4271DefaultBGPPortIs179`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L310) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.1-3`](#rfc4271-8.2.1-3)
 
@@ -992,8 +992,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271HoldTimerNotYetExpiredSendsNoNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1077) | unit/verify | revert, verified |
-| positive | [`TestRFC4271HoldTimerExpirySendsNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1048) | unit/verify | revert, verified |
+| negative | [`TestRFC4271HoldTimerNotYetExpiredSendsNoNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1077) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271HoldTimerExpirySendsNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1048) | unit/verify | mutant, verified |
 | positive | [`deadpeer-holddown.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/deadpeer-holddown.ci#L3) | functional/verify | not verified |
 
 ### [`RFC4271-8.2.2-2`](#rfc4271-8.2.2-2)
@@ -1004,9 +1004,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L260) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L260) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271NoHoldExpiryLeavesTheSessionIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1242) | unit/verify | not verified |
-| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L235) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L235) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271HoldExpiryRunsTheEvent10ActionList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1170) | unit/verify | not verified |
 
 ### [`RFC4271-8.2.2-3`](#rfc4271-8.2.2-3)
@@ -1017,9 +1017,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L261) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L261) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271NoHoldExpiryLeavesTheSessionIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1244) | unit/verify | not verified |
-| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L236) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L236) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271HoldExpiryRunsTheEvent10ActionList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1173) | unit/verify | not verified |
 
 ### [`RFC4271-8.2.2-4`](#rfc4271-8.2.2-4)
@@ -1030,11 +1030,11 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L262) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L262) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271NoHoldExpiryLeavesTheSessionIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1247) | unit/verify | not verified |
-| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L237) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L237) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271HoldExpiryRunsTheEvent10ActionList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1176) | unit/verify | not verified |
-| positive | [`TestHoldExpiryClosesBehindStuckWriter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L280) | unit/verify | revert, verified |
+| positive | [`TestHoldExpiryClosesBehindStuckWriter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L280) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-5`](#rfc4271-8.2.2-5)
 
@@ -1044,9 +1044,9 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L263) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L263) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271NoHoldExpiryLeavesTheSessionIntact`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1249) | unit/verify | not verified |
-| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L238) | unit/verify | revert, verified |
+| positive | [`TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L238) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271HoldExpiryRunsTheEvent10ActionList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1179) | unit/verify | not verified |
 
 ### [`RFC4271-8.2.2-7`](#rfc4271-8.2.2-7)
@@ -1057,9 +1057,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Afte
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ConnectRetryCounterSurvivesDampedStart`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ConnectRetryCounterSurvivesDampedStart`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L75) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterZeroedOnManualStart`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L42) | unit/verify | not verified |
-| positive | [`TestRFC4271ManualStartZeroesTheCounterAndDials`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L296) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ManualStartZeroesTheCounterAndDials`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L296) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-20`](#rfc4271-8.2.2-20)
 
@@ -1069,12 +1069,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271AutomaticStartZeroesOnlyFromIdle`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L703) | unit/verify | revert, verified |
-| negative | [`TestRFC4271FailedCycleAfterEstablishedKeepsCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L244) | unit/verify | revert, verified |
+| negative | [`TestRFC4271AutomaticStartZeroesOnlyFromIdle`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L703) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271FailedCycleAfterEstablishedKeepsCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L244) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271FailedCycleInboundShortenedBackoffKeepsCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L485) | unit/verify | mutant, verified |
-| negative | [`TestRFC4271FailedCycleRestartKeepsCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L191) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AutomaticStartZeroesConnectRetryCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L674) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AutomaticStartEvent3ZeroesCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L141) | unit/verify | revert, verified |
+| negative | [`TestRFC4271FailedCycleRestartKeepsCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L191) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AutomaticStartZeroesConnectRetryCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L674) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AutomaticStartEvent3ZeroesCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L141) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271HoldExpiryInboundShortenedBackoffZeroesCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L503) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271PassiveAutomaticStartReconnectZeroesCounter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L524) | unit/verify | mutant, verified |
 
@@ -1087,10 +1087,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Abso
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConnectRetryCounterNotZeroedByIdleManualStop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L130) | unit/verify | not verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L198) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L198) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterZeroedOnManualStop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L108) | unit/verify | not verified |
-| positive | [`TestRFC4271OpenSentManualStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestShutdownNotifySendsCeaseFromEveryConnectedState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L176) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OpenSentManualStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestShutdownNotifySendsCeaseFromEveryConnectedState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L176) | unit/verify | mutant, verified |
 | positive | [`signal-stop-cease.ci`](https://github.com/ze-software/ze/blob/main/test/reload/signal-stop-cease.ci#L3) | functional/verify | revert, verified |
 
 ### [`RFC4271-8.2.2-9`](#rfc4271-8.2.2-9)
@@ -1101,10 +1101,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ConnectRetryCounterQuietOnHealthyEstablishedTraffic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L174) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L199) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ConnectRetryCounterQuietOnHealthyEstablishedTraffic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L174) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L199) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterIncrementsOnHoldTimerExpiry`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L151) | unit/verify | not verified |
-| positive | [`TestRFC4271OpenSentHoldTimerExpiryReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L115) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OpenSentHoldTimerExpiryReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L115) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-10`](#rfc4271-8.2.2-10)
 
@@ -1114,10 +1114,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ConnectRetryCounterNotIncrementedByIdleErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L236) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L197) | unit/verify | revert, verified |
-| positive | [`TestRFC4271ConnectRetryCounterIncrementsOnHeaderAndOpenErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L210) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenSentErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L125) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ConnectRetryCounterNotIncrementedByIdleErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L236) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L197) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271ConnectRetryCounterIncrementsOnHeaderAndOpenErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L210) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenSentErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L125) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-11`](#rfc4271-8.2.2-11)
 
@@ -1128,9 +1128,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConnectRetryCounterStepsByExactlyOnePerNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L293) | unit/verify | not verified |
-| negative | [`TestRFC4271OpenConfirmKeepaliveKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L195) | unit/verify | revert, verified |
-| positive | [`TestRFC4271ConnectRetryCounterIncrementsOnNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L262) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenConfirmNotificationOrTCPFailureReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L154) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenConfirmKeepaliveKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L195) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271ConnectRetryCounterIncrementsOnNotification`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L262) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenConfirmNotificationOrTCPFailureReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L154) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-12`](#rfc4271-8.2.2-12)
 
@@ -1141,10 +1141,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConnectRetryCounterQuietOnVersionErrorInOpenStates`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L342) | unit/verify | not verified |
-| negative | [`TestRFC4271EstablishedGoodMessagesKeepTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L157) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedGoodMessagesKeepTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L157) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterOnVersionErrorPerState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L318) | unit/verify | mutant, verified |
-| positive | [`TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestRFC4271EstablishedNotificationOrTCPFailureReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L85) | unit/verify | revert, verified |
+| positive | [`TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go#L52) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271EstablishedNotificationOrTCPFailureReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-13`](#rfc4271-8.2.2-13)
 
@@ -1167,10 +1167,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConnectRetryCounterQuietOnGoodUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L441) | unit/verify | not verified |
-| negative | [`TestRFC4271EstablishedGoodMessagesKeepTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L158) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedGoodMessagesKeepTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L158) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterIncrementsOnUpdateError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L421) | unit/verify | not verified |
-| positive | [`TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC4271EstablishedUpdateErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L129) | unit/verify | revert, verified |
+| positive | [`TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271EstablishedUpdateErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-15`](#rfc4271-8.2.2-15)
 
@@ -1180,15 +1180,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ConnectActiveUnlistedEventKeepsTheState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_any_other_event_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ConnectActiveUnlistedEventKeepsTheState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_any_other_event_test.go#L78) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271ConnectRetryCounterIdleDefaultArmCountsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L499) | unit/verify | mutant, verified |
-| negative | [`TestRFC4271ActiveDuplicateStartKeepsThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L98) | unit/verify | revert, verified |
-| negative | [`TestRFC4271ConnectDuplicateStartDuringTheDialKeepsThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go#L165) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ActiveDuplicateStartKeepsThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L98) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271ConnectDuplicateStartDuringTheDialKeepsThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go#L165) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271ConnectDuplicateStartPreservesRunningDelayOpen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_catchall_peer_test.go#L96) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectActiveAnyOtherEventCountsAndDropsToIdle`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_any_other_event_test.go#L44) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterIncrementsOnAnyOtherEvent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L464) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271ActiveAutomaticStopReleasesThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L62) | unit/verify | revert, verified |
-| positive | [`TestRFC4271ConnectAutomaticStopDuringTheDialReleasesThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go#L126) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ActiveAutomaticStopReleasesThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L62) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271ConnectAutomaticStopDuringTheDialReleasesThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go#L126) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectCatchAllStopsRunningDelayOpen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_catchall_peer_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-21`](#rfc4271-8.2.2-21)
@@ -1199,8 +1199,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Acti
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ActiveDuplicateStartKeepsThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC4271ActiveAutomaticStopReleasesThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ActiveDuplicateStartKeepsThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271ActiveAutomaticStopReleasesThePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L63) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-22`](#rfc4271-8.2.2-22)
 
@@ -1210,9 +1210,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Open
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OpenConfirmWithoutManualStopKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenConfirmManualStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestShutdownNotifySendsCeaseFromEveryConnectedState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenConfirmWithoutManualStopKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L52) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenConfirmManualStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestShutdownNotifySendsCeaseFromEveryConnectedState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-23`](#rfc4271-8.2.2-23)
 
@@ -1222,9 +1222,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Esta
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedWithoutManualStopKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L126) | unit/verify | revert, verified |
-| positive | [`TestRFC4271EstablishedManualStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestShutdownNotifySendsCeaseFromEveryConnectedState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L185) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedWithoutManualStopKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L126) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271EstablishedManualStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestShutdownNotifySendsCeaseFromEveryConnectedState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L185) | unit/verify | mutant, verified |
 | positive | [`signal-stop-cease.ci`](https://github.com/ze-software/ze/blob/main/test/reload/signal-stop-cease.ci#L8) | functional/verify | revert, verified |
 
 ### [`RFC4271-8.2.2-24`](#rfc4271-8.2.2-24)
@@ -1235,9 +1235,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ExpectedMessagesRaiseNoFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L127) | unit/verify | revert, verified |
-| negative | [`TestRFC4271VersionErrorNotificationReleasesQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenSentUnexpectedMessageIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ExpectedMessagesRaiseNoFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L127) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271VersionErrorNotificationReleasesQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenSentUnexpectedMessageIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-25`](#rfc4271-8.2.2-25)
 
@@ -1247,8 +1247,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ExpectedMessagesRaiseNoFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenConfirmUpdateIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ExpectedMessagesRaiseNoFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenConfirmUpdateIsAnFSMError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-26`](#rfc4271-8.2.2-26)
 
@@ -1258,8 +1258,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OtherOpenErrorNotificationIsNotAVersionError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestRFC4271VersionErrorNotificationReleasesQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OtherOpenErrorNotificationIsNotAVersionError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271VersionErrorNotificationReleasesQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-27`](#rfc4271-8.2.2-27)
 
@@ -1269,8 +1269,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OtherOpenErrorNotificationIsNotAVersionError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestRFC4271VersionErrorNotificationReleasesQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OtherOpenErrorNotificationIsNotAVersionError`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271VersionErrorNotificationReleasesQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L56) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-28`](#rfc4271-8.2.2-28)
 
@@ -1280,8 +1280,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271EstablishedValidHeaderKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestRFC4271EstablishedHeaderErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC4271EstablishedValidHeaderKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271EstablishedHeaderErrorReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-29`](#rfc4271-8.2.2-29)
 
@@ -1520,9 +1520,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConnectRetryCounterAutomaticStopIsNotAManualStop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L597) | unit/verify | not verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L200) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L200) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterIncrementsOnAutomaticStop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L571) | unit/verify | not verified |
-| positive | [`TestRFC4271OpenSentAutomaticStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L76) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OpenSentAutomaticStopReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-17`](#rfc4271-8.2.2-17)
 
@@ -1533,9 +1533,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271ConnectRetryCounterCollisionDumpIsQuietInIdle`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L652) | unit/verify | not verified |
-| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L204) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenSentWellFormedOpenKeepsTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L204) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ConnectRetryCounterIncrementsOnOpenCollisionDump`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L628) | unit/verify | not verified |
-| positive | [`TestRFC4271OpenSentCollisionDumpReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L96) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OpenSentCollisionDumpReleasesTheConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L96) | unit/verify | mutant, verified |
 
 ### [`RFC4271-10-1`](#rfc4271-10-1)
 
@@ -1545,9 +1545,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271HoldTimeUnconfiguredPeerKeepsTheDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_hold_time_config_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC4271HoldTimeUnconfiguredPeerKeepsTheDefault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_hold_time_config_test.go#L75) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271PerPeerHoldTimeSurvivesNegotiation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L288) | unit/verify | not verified |
-| positive | [`TestRFC4271HoldTimeConfiguredPerPeerFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_hold_time_config_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestRFC4271HoldTimeConfiguredPerPeerFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_hold_time_config_test.go#L53) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271HoldTimeConfigurablePerPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L263) | unit/verify | not verified |
 
 ### [`RFC4271-5-7`](#rfc4271-5-7)
@@ -1558,12 +1558,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_attr_order_send_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_attr_order_send_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestSplitMP_PreservesAscendingAttributeOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_update_split_attr_order_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_attr_order_send_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_attr_order_send_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestSplitMP_PreservesAscendingAttributeOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_update_split_attr_order_test.go#L75) | unit/verify | mutant, verified |
 | positive | [`TestAnnounceBatchRail_AS4PathOrderedAgainstLargeCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go#L335) | unit/verify | not verified |
 | positive | [`TestAnnounceBatchRail_AscendingTypeCodeOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go#L275) | unit/verify | not verified |
-| positive | [`TestAnnounceQueuedRail_AscendingTypeCodeOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go#L296) | unit/verify | revert, verified |
+| positive | [`TestAnnounceQueuedRail_AscendingTypeCodeOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go#L296) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-2`](#rfc4271-6.3-2)
 
@@ -1573,11 +1573,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L52) | unit/verify | revert, verified |
-| negative | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L52) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L94) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271SelfNextHopRouteIsNotInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_self_nexthop_test.go#L53) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L51) | unit/verify | revert, verified |
-| positive | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L93) | unit/verify | revert, verified |
+| positive | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L51) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-18`](#rfc4271-6.3-18)
 
@@ -1598,12 +1598,12 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPolicyReloadRelaySendsOnlyChangedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L126) | unit/verify | revert, verified |
-| negative | [`TestSelectedReceivedDuplicateIPv4Unicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestPolicyReloadRelaySendsOnlyChangedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L126) | unit/verify | mutant, verified |
+| negative | [`TestSelectedReceivedDuplicateIPv4Unicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L51) | unit/verify | mutant, verified |
 | negative | [`TestSelectedOriginDuplicateIPv4FlowSpec`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L53) | unit/verify | mutant, verified |
 | negative | [`TestSelectedOriginDuplicateIPv4Unicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L21) | unit/verify | mutant, verified |
-| positive | [`TestPolicyReloadRelaySendsOnlyChangedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L125) | unit/verify | revert, verified |
-| positive | [`TestSelectedReceivedDuplicateIPv4Unicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L50) | unit/verify | revert, verified |
+| positive | [`TestPolicyReloadRelaySendsOnlyChangedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L125) | unit/verify | mutant, verified |
+| positive | [`TestSelectedReceivedDuplicateIPv4Unicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L50) | unit/verify | mutant, verified |
 | positive | [`TestSelectedOriginDuplicateIPv4FlowSpec`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L52) | unit/verify | mutant, verified |
 | positive | [`TestSelectedOriginDuplicateIPv4Unicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L20) | unit/verify | mutant, verified |
 
@@ -1630,10 +1630,10 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L167) | unit/verify | revert, verified |
-| negative | [`TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L92) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L167) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L92) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271ForwardExportASPathEditsSkipInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L318) | unit/verify | mutant, verified |
-| negative | [`TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L234) | unit/verify | revert, verified |
+| negative | [`TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L234) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L101) | unit/verify | mutant, verified |
 | negative | [`TestRouteServerIBGPASPathExportEdits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go#L125) | unit/verify | mutant, verified |
 | negative | [`TestRouteServerIBGPASPathProtocolEdits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go#L146) | unit/verify | mutant, verified |
@@ -1657,11 +1657,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | negative | [`TestForwardWithdrawalDoesNotCreateASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_withdraw_aspath_pair_test.go#L25) | unit/verify | mutant, verified |
 | negative | [`TestASPathSlotPrependOnlyWhenAdvertising`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_advertise_test.go#L99) | unit/verify | not verified |
 | negative | [`checkRelayWithdrawalShape`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L471) | interop/nightly | mutant, verified |
-| positive | [`TestForwardPresentEmptyASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_aspath_empty_test.go#L23) | unit/verify | revert, verified |
+| positive | [`TestForwardPresentEmptyASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_aspath_empty_test.go#L23) | unit/verify | mutant, verified |
 | positive | [`TestEstablishedAnnounce_ExplicitASPath_PrependsLocalAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_batch_test.go#L542) | unit/verify | not verified |
 | positive | [`TestASPathSlotPrependOnlyWhenAdvertising`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_advertise_test.go#L97) | unit/verify | not verified |
-| positive | [`TestASPathSlotPrependsBeforeALeadingASSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_aspath_slot_test.go#L358) | unit/verify | revert, verified |
-| positive | [`TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_aspath_slot_test.go#L392) | unit/verify | revert, verified |
+| positive | [`TestASPathSlotPrependsBeforeALeadingASSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_aspath_slot_test.go#L358) | unit/verify | mutant, verified |
+| positive | [`TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_aspath_slot_test.go#L392) | unit/verify | mutant, verified |
 | positive | [`checkRelayWithdrawalShape`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L470) | interop/nightly | revert, verified |
 
 ### [`RFC4271-5.1.4-3`](#rfc4271-5.1.4-3)
@@ -1672,8 +1672,8 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_med_ingress_test.go#L42) | unit/verify | revert, verified |
-| positive | [`TestRFC4271MEDAlterationHappensAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L459) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_med_ingress_test.go#L42) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271MEDAlterationHappensAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L459) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5.1.5-5`](#rfc4271-5.1.5-5)
 
@@ -1684,9 +1684,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271DegreeOfPreferenceNotAHardcodedConstant`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L189) | unit/verify | not verified |
-| negative | [`TestRFC4271ExternalRouteWithoutPolicyStillAdvertisesAPreferenceInternally`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ExternalRouteWithoutPolicyStillAdvertisesAPreferenceInternally`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go#L126) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ExternalRouteDegreeOfPreferenceFromLocalPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L162) | unit/verify | not verified |
-| positive | [`TestRFC4271ExternalRoutePreferenceFromPolicyReachesRIBAndInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go#L94) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ExternalRoutePreferenceFromPolicyReachesRIBAndInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC4271-5.1.7-1`](#rfc4271-5.1.7-1)
 
@@ -1696,21 +1696,21 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L387) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L386) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L387) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L386) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.7-4`](#rfc4271-6.7-4)
 
 If the BGP speaker decides to terminate its BGP connection with a neighbor because the number of address prefixes received from the neighbor exceeds the locally-configured, upper bound, then the speaker MUST send the neighbor a NOTIFICATION message with the Error Code Cease. (§6.7)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Peer level: running Peer Established with ipv4/unicast maximum 2 and teardown default, far end announces 3 prefixes -> exactly one NOTIFICATION 6/1 (Cease, Maximum Number of Prefixes Reached) read off the socket, then EOF (TestRFC4271PrefixLimitTeardownSendsCease). Negative: teardown false, same 3 prefixes -> no NOTIFICATION in 500 ms, connection up, Established, so the Cease is bound to the decision to terminate. checkPrefixLimits break observed red both polarities. Closes 'the send to the neighbor is not exercised'. HEAD units TestPrefixExceedTeardown/TestPrefixExceedDrop stay supplementary (return-value level). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit's doc comment; every assertion is byte-identical, so the judgement stands.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop, internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown moved. Peer level: running Peer Established with ipv4/unicast maximum 2 and teardown default, far end announces 3 prefixes -> exactly one NOTIFICATION 6/1 (Cease, Maximum Number of Prefixes Reached) read off the socket, then EOF (TestRFC4271PrefixLimitTeardownSendsCease). Negative: teardown false, same 3 prefixes -> no NOTIFICATION in 500 ms, connection up, Established, so the Cease is bound to the decision to terminate. checkPrefixLimits break observed red both polarities. Closes 'the send to the neighbor is not exercised'. HEAD units TestPrefixExceedTeardown/TestPrefixExceedDrop stay supplementary (return-value level). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit's doc comment; every assertion is byte-identical, so the judgement stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271PrefixLimitWithoutTeardownSendsNoCease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestRFC4271PrefixLimitWithoutTeardownSendsNoCease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L114) | unit/verify | mutant, verified |
 | negative | [`TestPrefixExceedDrop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L150) | unit/verify | not verified |
-| positive | [`TestRFC4271PrefixLimitTeardownSendsCease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestRFC4271PrefixLimitTeardownSendsCease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L89) | unit/verify | mutant, verified |
 | positive | [`TestPrefixExceedTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L113) | unit/verify | not verified |
 
 ### [`RFC4271-6.8-1`](#rfc4271-6.8-1)
@@ -1722,7 +1722,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestCollisionOpenSentNoCollision`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/collision_test.go#L169) | unit/verify | not verified |
-| positive | [`TestRFC4271CollisionClosesExactlyOneConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L52) | unit/verify | revert, verified |
+| positive | [`TestRFC4271CollisionClosesExactlyOneConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.8-2`](#rfc4271-6.8-2)
 
@@ -1733,9 +1733,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestCollisionNonCollisionStates`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/collision_test.go#L506) | unit/verify | not verified |
-| negative | [`TestRFC4271ReceivedOpenWithNoOpenConfirmConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go#L130) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ReceivedOpenWithNoOpenConfirmConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go#L130) | unit/verify | mutant, verified |
 | positive | [`TestCollisionOpenConfirmLocalWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/collision_test.go#L122) | unit/verify | not verified |
-| positive | [`TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9-1`](#rfc4271-9-1)
 
@@ -1745,24 +1745,24 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ReceivedWithdrawalRemovesOnlyTheNamedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L124) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ReceivedWithdrawalRemovesOnlyTheNamedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L124) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271WithdrawRemovesFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L210) | unit/verify | not verified |
-| positive | [`TestRFC4271ReceivedWithdrawalRemovesTheRouteFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L98) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ReceivedWithdrawalRemovesTheRouteFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L98) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271WithdrawRemovesFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L205) | unit/verify | not verified |
 
 ### [`RFC4271-9-2`](#rfc4271-9-2)
 
 If the UPDATE message contains a feasible route, the Adj-RIB-In will be updated with this route as follows: if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service. (§9)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged after 519cb7e04b against RFC 4271 Section 9 ('if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service.'). New positive reactor TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath drives notifyMessageReceiver into the real running bgp-adj-rib-in plugin and reads its stored routes back through its command callback: an accepting import filter first stores 203.0.113.0/24, 198.51.100.0/24 and ADD-PATH paths 7 and 8 of 2001:db8::/32 (exact four-entry precondition, which also fails an over-broad replacement keyed on prefix without path id), then rejected replacements of 203.0.113.0/24 (legacy) and path 7 (MP_REACH_NLRI) plus a rejected never-announced 192.0.2.0/24 leave exactly 198.51.100.0/24 and path 8. The exact list asserts the 'implicitly withdrawing the older route from service' clause on the denial path (producer enqueueFilteredIngress) and, through path 8 and the unrelated prefix, that a non-identical NLRI is not replaced; Ze's Adj-RIB-In is post-policy, so the rejected new route is correctly not stored. Unchanged RIB tests: TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder (Len stays 1, Loc-RIB next hop becomes 10.0.0.2) and TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter (older shorter AS_PATH route leaves service, which a keep-both or keep-better store fails); storage TestRFC4271SamePrefixReplacesRatherThanAccumulates (one entry with the newer attributes) and TestRFC4271WithdrawRemovesFromAdjRIBIn (exact-NLRI keying). The negative tags are weaker than their label (one is a harder positive, one is a withdrawal-keying check); the outside-the-clause case is proven by the new test's body. The new tag carries no discrimination record yet: a ./le rfc record is owed.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Section 9 ('if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service.'), standards/rfc/short/rfc4271.md, all five tagged test units across rfc4271_receive_decision_test.go, storage/rfc4271_test.go, and rfc4271_denied_replacement_test.go, and producing code (enqueueFilteredIngress, FamilyRIB.InsertAt, FamilyRIB.Remove). TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath switched its ProcessManager lookup from keytest.Default("bgp-adj-rib-in") to "bgp-adj-rib-in" while keeping all protocol inputs, preconditions, and assertions unchanged: driving notifyMessageReceiver into the running bgp-adj-rib-in plugin, it seeds 203.0.113.0/24, 198.51.100.0/24, and ADD-PATH paths 7 and 8 of 2001:db8::/32 (exact four-entry precondition), then verifies policy-rejected replacements of 203.0.113.0/24 and path 7 plus a rejected never-announced 192.0.2.0/24 leave exactly 198.51.100.0/24 and path 8. Unchanged RIB and storage tests prove identical-NLRI replacement in Adj-RIB-In and Loc-RIB (even when the older route had a shorter AS_PATH) and exact-NLRI keying without blanket removal.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L171) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L171) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271WithdrawRemovesFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L207) | unit/verify | not verified |
-| positive | [`TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L150) | unit/verify | revert, verified |
+| positive | [`TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L150) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271SamePrefixReplacesRatherThanAccumulates`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L179) | unit/verify | not verified |
-| positive | [`TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L53) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9-3`](#rfc4271-9-3)
 
@@ -1772,8 +1772,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271AdjRIBInUpdateThatDisplacesTheBestReselects`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L213) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AdjRIBInUpdateRunsTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L193) | unit/verify | revert, verified |
+| negative | [`TestRFC4271AdjRIBInUpdateThatDisplacesTheBestReselects`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L213) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AdjRIBInUpdateRunsTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L193) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.1-1`](#rfc4271-9.1.1-1)
 
@@ -1784,7 +1784,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271DegreeOfPreferenceFollowsOwnAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L94) | unit/verify | not verified |
-| positive | [`TestRFC4271DegreeOfPreferenceIgnoresOtherRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L35) | unit/verify | revert, verified |
+| positive | [`TestRFC4271DegreeOfPreferenceIgnoresOtherRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.1-2`](#rfc4271-9.1.1-2)
 
@@ -1794,9 +1794,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestRFC4271LocalPrefIncludedForInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271LocalPrefIncludedForInternalPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.2-1`](#rfc4271-9.1.2-1)
 
@@ -1830,8 +1830,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271LocRIBHoldsOnlyTheReplacingRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L262) | unit/verify | revert, verified |
-| positive | [`TestRFC4271SelectedRouteReplacesTheLocRIBRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L238) | unit/verify | revert, verified |
+| negative | [`TestRFC4271LocRIBHoldsOnlyTheReplacingRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L262) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271SelectedRouteReplacesTheLocRIBRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L238) | unit/verify | mutant, verified |
 | positive | [`TestLocRIBMirror`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go#L1633) | unit/verify | not verified |
 
 ### [`RFC4271-9.1.2-3`](#rfc4271-9.1.2-3)
@@ -1868,8 +1868,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271BGPRouteWithAnUnresolvedNextHopLeavesTheFIB`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4271_nexthop_resolution_test.go#L137) | unit/verify | revert, verified |
-| positive | [`TestRFC4271BGPNextHopResolvedToTheImmediateNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4271_nexthop_resolution_test.go#L99) | unit/verify | revert, verified |
+| negative | [`TestRFC4271BGPRouteWithAnUnresolvedNextHopLeavesTheFIB`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4271_nexthop_resolution_test.go#L137) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271BGPNextHopResolvedToTheImmediateNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4271_nexthop_resolution_test.go#L99) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.2.1-2`](#rfc4271-9.1.2.1-2)
 
@@ -1897,12 +1897,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 | negative | [`TestBestPath_MED_SameNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L325) | unit/verify | not verified |
 | negative | [`TestBestPathEqualBGPIdentifiersOnTheJSONRailFallThroughToPeerAddress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go#L111) | unit/verify | mutant, verified |
 | negative | [`TestBestPathEqualBGPIdentifiersFallThroughToPeerAddress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go#L120) | unit/verify | mutant, verified |
-| negative | [`TestRFC4271WholeSetMEDEarlierCriteria`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L103) | unit/verify | revert, verified |
+| negative | [`TestRFC4271WholeSetMEDEarlierCriteria`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L103) | unit/verify | mutant, verified |
 | positive | [`TestBestPath_FullTiebreak`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L540) | unit/verify | not verified |
 | positive | [`TestBestPathStepFComparesThePeerBGPIdentifierOnTheJSONRail`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go#L82) | unit/verify | mutant, verified |
 | positive | [`TestBestPathStepFComparesThePeerBGPIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go#L91) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC4271WholeSetMEDBeforeLaterCriteria`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L43) | unit/verify | revert, verified |
+| positive | [`TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271WholeSetMEDBeforeLaterCriteria`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L43) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271WholeSetMEDRIBBestChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L187) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.2.2-2`](#rfc4271-9.1.2.2-2)
@@ -1913,10 +1913,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go#L48) | unit/verify | mutant, verified |
 | negative | [`checkMEDIBGPOrdinaryPostSelectionRemovalGoBGP`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/register_med_ibgp_ordinary.go#L36) | interop/nightly | mutant, verified |
 | negative | [`med-ibgp-ordinary-post-selection-removal.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-ibgp-ordinary-post-selection-removal.ci#L12) | functional/verify | revert, verified |
-| positive | [`TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go#L42) | unit/verify | mutant, verified |
 | positive | [`checkMEDIBGPOrdinaryPostSelectionRemovalGoBGP`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/register_med_ibgp_ordinary.go#L32) | interop/nightly | mutant, verified |
 | positive | [`med-ibgp-ordinary-post-selection-removal.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-ibgp-ordinary-post-selection-removal.ci#L8) | functional/verify | revert, verified |
 
@@ -1929,11 +1929,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestBestPath_MED_SameNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L332) | unit/verify | not verified |
-| negative | [`TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L83) | unit/verify | revert, verified |
-| negative | [`TestRFC4271IBGPMEDIsNotSkippedWhenLaterStepsDisagree`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L83) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271IBGPMEDIsNotSkippedWhenLaterStepsDisagree`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L60) | unit/verify | mutant, verified |
 | positive | [`TestBestPath_MED_SameNeighborAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L329) | unit/verify | not verified |
-| positive | [`TestRFC4271IBGPAggregatesLedByASSetsCompareMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC4271IBGPLocallyOriginatedRoutesCompareMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestRFC4271IBGPAggregatesLedByASSetsCompareMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271IBGPLocallyOriginatedRoutesCompareMED`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L42) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.2.2-4`](#rfc4271-9.1.2.2-4)
 
@@ -1943,14 +1943,14 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAbsentMedTiesAnExplicitMedOfZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L278) | unit/verify | revert, verified |
-| positive | [`TestAbsentMedStillComparesAsZeroInPhaseTwo`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L246) | unit/verify | revert, verified |
+| negative | [`TestAbsentMedTiesAnExplicitMedOfZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L278) | unit/verify | mutant, verified |
+| positive | [`TestAbsentMedStillComparesAsZeroInPhaseTwo`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L246) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2-2`](#rfc4271-9.2-2)
 
 A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table. (§9.1.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 4271 Section 9.1.3 ('A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table.') after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestRFC4271OrdinaryOutputRequiresForwardableRoute and TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute changed only setting.NextHopMode = NextHopAuto to setting.ExportPolicy = setExportNextHopAuto(setting.ExportPolicy). All stable-revision Routing-Table forwardability checks (forwardabilityWire checking destination host and emitted NEXT_HOP resolution at one unchanged locrib.Revision() matched against captured history), unresolved exclusion alongside resolvable control, reachability-loss withdrawal and recovery without a new UPDATE, replacement-session non-resurrection, and all three unchanged forked-plugin JSON-RPC tests (TestRFC4271ForkedRemotePublicationForwardableAtStableRevision, TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes, TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss) remain intact.
+Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute, internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute#2, internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute moved. Independent re-judgment against RFC 4271 Section 9.1.3 ('A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table.') after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestRFC4271OrdinaryOutputRequiresForwardableRoute and TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute changed only setting.NextHopMode = NextHopAuto to setting.ExportPolicy = setExportNextHopAuto(setting.ExportPolicy). All stable-revision Routing-Table forwardability checks (forwardabilityWire checking destination host and emitted NEXT_HOP resolution at one unchanged locrib.Revision() matched against captured history), unresolved exclusion alongside resolvable control, reachability-loss withdrawal and recovery without a new UPDATE, replacement-session non-resurrection, and all three unchanged forked-plugin JSON-RPC tests (TestRFC4271ForkedRemotePublicationForwardableAtStableRevision, TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes, TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss) remain intact.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -1965,18 +1965,18 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (§9.1.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 4271 Section 9.1.3 ("If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message") after bus registration/delivery-graph updates in TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute and helper/header cleanups in rfc4271_selected_exclusion_boundary_proof_test.go, rfc4271_egress_exclusion_withdraw_proof_test.go, and rfc4271_selected_advertisement_test.go. All 8 tagged tests (6 positive, 2 negative) retain identical wire UPDATE withdrawal assertions for excluded previously advertised routes across ordinary in-process RIB/Loc-RIB, framed forked JSON socket RPC SelectRoutes (!HasBridge()), mixed-origin transitions, GR/LLGR/BoRR..EoRR replay, and general/RS forwarding rails while keeping accepted controls announced.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Section 9.1.3 ('If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (see 9.2).'), standards/rfc/short/rfc4271.md, and all eight tagged test units (6 positive, 2 negative) across rfc4271_egress_exclusion_withdraw_proof_test.go, rfc4271_selected_advertisement_test.go, and rfc4271_selected_exclusion_boundary_proof_test.go. Commit c8bc62b2ec updated TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute from []pluginserver.DeliveryPeer to []busgraph.DeliveryPeer during the plugin/busgraph extraction with zero change to the framed forked JSON socket RPC (!HasBridge()), protocol inputs, or wire UPDATE assertions. All six positive units prove exact wire UPDATE withdrawal of excluded previously advertised routes across general and RS relay rails, ordinary Loc-RIB/Adj-RIB-Out, framed forked SelectRoutes, mixed received/local-origin transitions, GR/LLGR stale replay, and BoRR..EoRR Enhanced Route Refresh, while both negative controls prove accepted routes remain announced without spurious withdrawal.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC4271AcceptedGenerationRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L49) | unit/verify | mutant, verified |
-| negative | [`TestRFC4271SelectedExclusionAllowsAcceptedControl`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L545) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271SelectedExclusionAllowsAcceptedControl`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L546) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L20) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271OrdinarySelectedExportDenialWithdraws`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go#L228) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L135) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L498) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L325) | unit/verify | mutant, verified |
-| positive | [`TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L417) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L136) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L499) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L326) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L418) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2-4`](#rfc4271-9.2-4)
 
@@ -1986,10 +1986,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OverlappingRouteArrivalDisplacesNeither`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L317) | unit/verify | revert, verified |
-| negative | [`TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L158) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OverlappingReceivedRoutesAreBothInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L290) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L132) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OverlappingRouteArrivalDisplacesNeither`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L317) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L158) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OverlappingReceivedRoutesAreBothInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L290) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L132) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2-5`](#rfc4271-9.2-5)
 
@@ -1999,8 +1999,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OverlappingRouteArrivalDisplacesNeither`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OverlappingReceivedRoutesAreBothInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L293) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OverlappingRouteArrivalDisplacesNeither`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OverlappingReceivedRoutesAreBothInstalled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L293) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.1.1-2`](#rfc4271-9.2.1.1-2)
 
@@ -2018,8 +2018,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L242) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L242) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-2`](#rfc4271-9.2.2.2-2)
 
@@ -2029,8 +2029,8 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L244) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L243) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L244) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteAggregationMEDAndOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L243) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-3`](#rfc4271-9.2.2.2-3)
 
@@ -2040,8 +2040,8 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L381) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L380) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L381) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L380) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-4`](#rfc4271-9.2.2.2-4)
 
@@ -2051,8 +2051,8 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L383) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L382) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L383) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L382) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-5`](#rfc4271-9.2.2.2-5)
 
@@ -2062,8 +2062,8 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L385) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L384) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L385) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RouteAggregationNextHopAtomicAndAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L384) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-7`](#rfc4271-9.2.2.2-7)
 
@@ -2073,8 +2073,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271AggregateASPathDropsUnsharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L90) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AggregateASPathKeepsSharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestRFC4271AggregateASPathDropsUnsharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L90) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AggregateASPathKeepsSharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-8`](#rfc4271-9.2.2.2-8)
 
@@ -2084,8 +2084,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271AggregateASPathDropsUnsharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AggregateASPathKeepsSharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC4271AggregateASPathDropsUnsharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AggregateASPathKeepsSharedTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L56) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.2.2.2-9`](#rfc4271-9.2.2.2-9)
 
@@ -2103,10 +2103,10 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMD5PeersForListener`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2280) | unit/verify | revert, verified |
+| negative | [`TestMD5PeersForListener`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2280) | unit/verify | mutant, verified |
 | negative | [`TestRFC2385KeyOnOneEndOnlyCarriesNoSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L180) | unit/verify | revert, verified |
-| positive | [`TestMD5PeersForListener`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2278) | unit/verify | revert, verified |
-| positive | [`TestRFC2385ConfiguredKeyReachesBothSockets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L44) | unit/verify | revert, verified |
+| positive | [`TestMD5PeersForListener`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2278) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385ConfiguredKeyReachesBothSockets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L44) | unit/verify | mutant, verified |
 | positive | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L86) | unit/verify | revert, verified |
 
 ### [`RFC4271-9.2.1.1-3`](#rfc4271-9.2.1.1-3)
@@ -2161,9 +2161,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_own_as_change_test.go#L128) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_own_as_change_test.go#L128) | unit/verify | mutant, verified |
 | negative | [`TestRFC4271OwnASUnreachabilityChangeAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L433) | unit/verify | not verified |
-| positive | [`TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_own_as_change_test.go#L102) | unit/verify | revert, verified |
+| positive | [`TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_own_as_change_test.go#L102) | unit/verify | mutant, verified |
 | positive | [`TestRFC4271OwnASReachabilityChangeAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L405) | unit/verify | not verified |
 
 ### [`RFC4271-9.2-10`](#rfc4271-9.2-10)
@@ -2174,10 +2174,10 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271FittingRouteIsAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L434) | unit/verify | revert, verified |
-| negative | [`TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OversizeSingleRouteNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L405) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRFC4271FittingRouteIsAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L434) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OversizeSingleRouteNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L405) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.2-5`](#rfc4271-9.1.2-5)
 
@@ -2187,10 +2187,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDetectASLoop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestDetectASLoop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L114) | unit/verify | mutant, verified |
 | negative | [`TestDetectASLoop_ASSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L125) | unit/verify | not verified |
 | negative | [`loop-as.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/loop-as.ci#L7) | functional/verify | not verified |
-| positive | [`TestDetectASLoop_NotPresent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L136) | unit/verify | revert, verified |
+| positive | [`TestDetectASLoop_NotPresent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L136) | unit/verify | mutant, verified |
 
 ### [`RFC4271-9.1.2.1-5`](#rfc4271-9.1.2.1-5)
 
@@ -2200,8 +2200,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271UncoveredNextHopIsNotLoggedAsRecursion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go#L246) | unit/verify | revert, verified |
-| positive | [`TestRFC4271NextHopRecursionIsLoggedOnce`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go#L68) | unit/verify | revert, verified |
+| negative | [`TestRFC4271UncoveredNextHopIsNotLoggedAsRecursion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go#L246) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271NextHopRecursionIsLoggedOnce`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go#L68) | unit/verify | mutant, verified |
 
 ### [`RFC4271-4.3-7`](#rfc4271-4.3-7)
 
@@ -2211,7 +2211,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271MixedUpdateStillAppliesItsOtherWithdrawals`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L353) | unit/verify | revert, verified |
+| negative | [`TestRFC4271MixedUpdateStillAppliesItsOtherWithdrawals`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L353) | unit/verify | mutant, verified |
 | positive | [`TestRIBInjectSamePrefixInWithdrawnAndNLRIInstallsTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_rib_mixed_update_test.go#L113) | unit/verify | mutant, verified |
 | positive | [`TestRIBPoolPathSamePrefixInWithdrawnAndNLRIInstallsTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_rib_mixed_update_test.go#L81) | unit/verify | mutant, verified |
 | positive | [`TestRIBSamePrefixInWithdrawnAndNLRIInstallsTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_rib_mixed_update_test.go#L37) | unit/verify | mutant, verified |
@@ -2235,8 +2235,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.2-6`](#rfc4271-6.2-6)
 
@@ -2246,8 +2246,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.2-7`](#rfc4271-6.2-7)
 
@@ -2257,8 +2257,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.2-8`](#rfc4271-6.2-8)
 
@@ -2268,8 +2268,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271OpenErrorSubcodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.2-9`](#rfc4271-6.2-9)
 
@@ -2301,8 +2301,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-5`](#rfc4271-6.3-5)
 
@@ -2312,9 +2312,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Revi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L53) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L53) | unit/verify | mutant, verified |
 | negative | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L103) | unit/verify | not verified |
-| positive | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L52) | unit/verify | revert, verified |
+| positive | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L52) | unit/verify | mutant, verified |
 | positive | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L102) | unit/verify | not verified |
 
 ### [`RFC4271-6.3-6`](#rfc4271-6.3-6)
@@ -2325,12 +2325,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Revi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271LocalPrefLengthFromInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go#L32) | unit/verify | revert, verified |
-| negative | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestRFC4271LocalPrefLengthFromInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L104) | unit/verify | revert, verified |
+| negative | [`TestRFC4271LocalPrefLengthFromInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go#L32) | unit/verify | mutant, verified |
+| negative | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271LocalPrefLengthFromInternalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L104) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-7`](#rfc4271-6.3-7)
 
@@ -2388,10 +2388,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. crit
 |---|---|---|---|
 | negative | [`TestSessionRFC4271NextHopSemantics`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L207) | unit/verify | not verified |
 | negative | [`TestSessionRFC4271IBGPNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L63) | unit/verify | not verified |
-| negative | [`TestSessionRFC4271NextHopMixedUpdateAndAddressChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L16) | unit/verify | revert, verified |
+| negative | [`TestSessionRFC4271NextHopMixedUpdateAndAddressChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L16) | unit/verify | mutant, verified |
 | positive | [`TestSessionRFC4271NextHopSemantics`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L206) | unit/verify | not verified |
 | positive | [`TestSessionRFC4271IBGPNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L62) | unit/verify | not verified |
-| positive | [`TestSessionRFC4271NextHopMixedUpdateAndAddressChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L15) | unit/verify | revert, verified |
+| positive | [`TestSessionRFC4271NextHopMixedUpdateAndAddressChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-12`](#rfc4271-6.3-12)
 
@@ -2412,8 +2412,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271LeftmostASMismatchIsMalformedASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestRFC4271LeftmostASMismatchIsMalformedASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRFC4271LeftmostASMismatchIsMalformedASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271LeftmostASMismatchIsMalformedASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-14`](#rfc4271-6.3-14)
 
@@ -2423,9 +2423,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Revi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L57) | unit/verify | mutant, verified |
 | negative | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L115) | unit/verify | not verified |
-| positive | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L56) | unit/verify | revert, verified |
+| positive | [`TestRFC4271RecognizedAttributeErrorsBeyondTheFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L56) | unit/verify | mutant, verified |
 | positive | [`TestSessionRFC4271RevisedAttributeErrors`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L114) | unit/verify | not verified |
 
 ### [`RFC4271-6.3-15`](#rfc4271-6.3-15)
@@ -2436,9 +2436,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Revi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L61) | unit/verify | revert, verified |
-| positive | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L61) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271UpdateMalformedAttributeList`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC4271-6.3-16`](#rfc4271-6.3-16)
 
@@ -2459,8 +2459,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271UpdateWithoutNLRIIsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC4271UpdateWithoutNLRIIsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L125) | unit/verify | revert, verified |
+| negative | [`TestRFC4271UpdateWithoutNLRIIsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271UpdateWithoutNLRIIsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L125) | unit/verify | mutant, verified |
 
 ### [`RFC4271-8.2.2-19`](#rfc4271-8.2.2-19)
 
@@ -2481,8 +2481,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4271AdjRIBInPlacesNewRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC4271AdjRIBInPlacesNewRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestRFC4271AdjRIBInPlacesNewRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC4271AdjRIBInPlacesNewRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go#L41) | unit/verify | mutant, verified |
 
 ### [`RFC4271-10-4`](#rfc4271-10-4)
 
@@ -2492,8 +2492,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTimersRFC4271Jitter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_jitter_test.go#L12) | unit/verify | revert, verified |
-| positive | [`TestTimersRFC4271Jitter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_jitter_test.go#L11) | unit/verify | revert, verified |
+| negative | [`TestTimersRFC4271Jitter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_jitter_test.go#L12) | unit/verify | mutant, verified |
+| positive | [`TestTimersRFC4271Jitter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_jitter_test.go#L11) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

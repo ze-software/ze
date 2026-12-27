@@ -127,7 +127,7 @@ way to start the listener. Keep the authentication settings in your
 configuration. A port flag alone supplies no credential, and Ze opens no MCP
 listener without one, on `127.0.0.1` either. Each setting below therefore needs
 [authentication](#authentication) in the configuration, or a shared secret from
-`ZE_MCP_SECRET` or `--mcp-token`.
+`ZE_MCP_SECRET` or `--mcp-secret`.
 <!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
 
@@ -234,11 +234,11 @@ environment {
 
 The `secret` leaf is sensitive and masked in `show config`. A secret
 without an explicit mode selects `secret`. With neither setting, and no
-secret from outside the file, Ze opens no MCP listener. The flag `--mcp-token`
+secret from outside the file, Ze opens no MCP listener. The flag `--mcp-secret`
 and `ZE_MCP_SECRET` (the shell spelling of `ze.mcp.secret`) override the file's
-shared secret. A token in a flag can appear in process arguments.
+shared secret. A secret in a flag can appear in process arguments.
 
-A daemon started with `--mcp-token` counts that token when it judges a commit, so
+A daemon started with `--mcp-secret` counts that secret when it judges a commit, so
 the configuration needs no secret of its own. A check that runs outside the
 daemon cannot see the flag. It refuses an enabled MCP block that has no
 credential, unless `ZE_MCP_SECRET` is set in the environment you run it in.
@@ -283,7 +283,9 @@ OAuth `required-scopes` apply only in OAuth mode.
 
 Use the URL that clients call as the audience. Replace the issuer,
 audience and TLS paths below. Give the Ze account read access to the
-private key and remove all group and other permissions on it.
+private key and remove all group and other permissions on it. The required
+`source-address` is the address Ze contacts the authorization server from,
+and `auto` lets the operating system choose it.
 
 ```ze
 environment {
@@ -295,6 +297,7 @@ environment {
             authorization-server https://auth.example/
             audience             https://mcp.example/mcp
             required-scopes      [ mcp.admin ]
+            source-address       auto
         }
         tls {
             cert /etc/ze/mcp.pem
@@ -397,19 +400,21 @@ in both secret modes. It reads the entire secret list even after a match.
 
 ### Configuration reload
 
-MCP listen addresses can migrate on a configuration reload. Authentication,
-OAuth discovery settings and TLS material are fixed when the listener starts.
-A reload that changes them, even a secret rotation within the same auth mode,
-is rejected with a restart-required error before listener migration. If the
-configuration determined whether MCP started, changing `enabled` also
-requires a restart.
+MCP listen addresses and the `enabled` leaf apply live on a configuration
+reload. Authentication, OAuth discovery settings and TLS material remain fixed
+when the listener starts: a reload that changes them, even a secret rotation
+within the same auth mode, is rejected with a restart-required error before
+listener migration.
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
 
-A secret supplied by a flag or environment variable keeps its startup
-precedence over the config-file secret. Removing the entire MCP block leaves
-the existing listener and its credentials in place.
+Setting `enabled false` or removing the `environment mcp` block closes the open
+MCP listeners (unless `--mcp`, `ze.mcp.listen`, or `ze.mcp.enabled` keeps MCP
+active) while retaining the fixed boot credentials so re-enabling or rolling
+back reopens the listeners cleanly. A secret supplied by a flag or environment
+variable keeps its startup precedence over the config-file secret.
 
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader, mcpFixedSettings -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- (*listenerMigrator).buildChanges -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->
 
 ### Checking OAuth over HTTP
@@ -659,7 +664,7 @@ The daemon can serve local commands such as `show env list`,
 `show doctor` (the daemon form of `ze doctor`). Configuration file
 arguments refer to the daemon's configuration directories. A client
 cannot use stdin for those files. See [daemon commands](../../../architecture/api/commands/index.md).
-<!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData -->
+<!-- source: internal/component/plugin/dispatch/local_bridge.go -- loadLocalData -->
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
 <!-- source: internal/component/command/caller_path.go -- CallerPath -->
 

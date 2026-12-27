@@ -32,7 +32,7 @@ so a verb whose role changes there changes the section its commands land in.
 The five noun-first roots predate the verb-first grammar and are the only names
 this decision holds of its own.
 <!-- source: internal/component/command/verbs.go -- Verbs, verbRole, IsReadOnlyVerb -->
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath, legacyReadRoots -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, LegacyReadRoots -->
 
 ### Entries
 
@@ -269,9 +269,9 @@ who types the hidden command is refused, with the line that selects the
 provider as the fix. A line the dispatcher refuses while it reads it, such
 as a `| limit` value of the wrong type, is refused before authorization.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatch -->
-<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placePathValues -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatch -->
+<!-- source: internal/component/plugin/dispatch/selector_keyword.go -- placeSelector, placePathValues -->
 
 For peer-scoped commands dispatched through the typed command system,
 the canonical authorization string prepends `"peer"` to the command
@@ -284,7 +284,7 @@ For operational commands entered at the CLI (the common case), the
 authorization string is that line as read: `show bgp peer`,
 `clear counters`, etc. Configuration mode is different, and the next section
 covers it.
-<!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
+<!-- source: internal/component/plugin/dispatch/command.go -- isAuthorized -->
 
 **Every command now starts with its verb, so profile entries must too.** The bare
 forms that once worked without a verb (`bgp summary`, `system memory`, `daemon
@@ -347,7 +347,7 @@ allow `request support archive` only for a user who may see every instance.
 <!-- source: internal/component/web/page_ip_routes.go -- readableInstances -->
 <!-- source: internal/plugins/ddos/observe/store.go -- incident -->
 <!-- source: internal/component/support/support.go -- collectRoutes -->
-<!-- source: internal/component/plugin/server/instance_command.go -- deniesInstance -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance -->
 <!-- source: internal/component/authz/full_line.go -- Store.DeniesFullLine, Section.judgeFullLine -->
 <!-- test: cmd/ze/hub/aaa_full_line_test.go TestInstanceDenyThroughEachAuthorizer -->
 
@@ -524,7 +524,7 @@ Here `noc` can run every read command except `show audit`, and one command that
 changes state: `clear interface counters all`. A `clear`, `request` or other
 command that changes state is judged in `edit`, so an entry for it under `run`
 decides nothing.
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath -->
 
 ### Assigning profiles to users
 
@@ -572,7 +572,7 @@ See `tacacs.md` for full TACACS+ configuration.
 
 ### Login-service sets
 
-Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`, `gnmi`, `looking-glass`) that an account can authenticate through.
+Define named login-service sets under `system authorization login-service` beside `profile`. Each set lists the registered login doors (`ssh`, `web`, `rest`, `grpc`, `mcp`, `gnmi`, `looking-glass`) that an account can authenticate through. The RADIUS server in this example needs a `source-address`, the address Ze sends from; `auto` lets the operating system choose it.
 
 ```ze-security-login
 system {
@@ -605,6 +605,7 @@ system {
             server 10.0.0.1 {
                 port 1812
                 key "$9$encrypted-key"
+                source-address auto
             }
             default-profile [ read-only ]
             login-service ops-ssh-web
@@ -651,7 +652,7 @@ denies configuration changes and commands such as `restart`, `kill`, `clear`,
 `debug`, `delete data key`, `update data key`, `update data config` and
 `request data repair`. Use a narrower profile if the user needs only
 [`show version`](../operator-access-rbac/index.md).
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath -->
 <!-- source: internal/test/fixture/storage_live_authz_fixture.go -- storageLiveAuthzReadOnly -->
 
 | Section | Default | Entries |
@@ -947,8 +948,8 @@ fix: set system authorization profile test run entry 10 match "<a regular expres
 | Store (thread-safe registry) | `internal/component/authz/authz.go` |
 | StoreAuthorizer adapter | `internal/component/authz/register.go` |
 | Canonical command builder | `internal/component/aaa/command_args.go` (`CanonicalCommand`, `ExplicitAuthorizer`, `AuthorizeExplicit`) |
-| Read-only verb classification | `internal/component/plugin/server/command.go` (`IsReadOnlyPath`) |
-| Dispatcher authorization check | `internal/component/plugin/server/command.go` (`isAuthorized`, `isAuthorizedExplicit`, `isAuthorizedCommandArgs`) |
+| Read-only verb classification | `internal/component/plugin/dispatch/command.go` (`IsReadOnlyPath`) |
+| Dispatcher authorization check | `internal/component/plugin/dispatch/command.go` (`isAuthorized`, `isAuthorizedExplicit`, `isAuthorizedCommandArgs`) |
 | Configuration-mode permission table | `internal/component/cli/config_permission.go` (`ConfigPermission`) |
 | SSH editor authorizer binding | `cmd/ze/hub/session_factory.go` (`buildSessionModelFactory`) |
 | Built-in admin profile | `internal/component/authz/authz.go` (`builtinAdminProfile`) |
@@ -964,7 +965,7 @@ fix: set system authorization profile test run entry 10 match "<a regular expres
 <!-- source: internal/component/authz/authz.go -- Entry.matches, Section.evaluate, Store.AuthorizeExplicit -->
 <!-- source: internal/component/authz/register.go -- StoreAuthorizer -->
 <!-- source: internal/component/aaa/command_args.go -- CanonicalCommand, ExplicitAuthorizer, AuthorizeExplicit -->
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath, isAuthorized, isAuthorizedExplicit -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, isAuthorized, isAuthorizedExplicit -->
 
 
 ## Feature overviews

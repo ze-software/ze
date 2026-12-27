@@ -69,6 +69,7 @@ Every entry, regardless of severity or source, has the same shape:
 | Field | What it tells you |
 |-------|-------------------|
 | `source` | Which subsystem raised it (`bgp`, `config`, `iface`, ...). Use this to filter or join with other diagnostics. |
+| `network-instance` | Optional: the named [network instance](../network-instances/index.md) when the issue belongs to a VRF. Omitted for the default instance. |
 | `code` | Stable identifier of the condition or event. Scripts should match on `code`, not `message`. |
 | `severity` | `"warning"` or `"error"`. Same as the verb used to query. |
 | `subject` | What the issue is about: usually a peer address, file path, or transaction id. Used as the primary "which thing is affected" key. |
@@ -78,11 +79,11 @@ Every entry, regardless of severity or source, has the same shape:
 | `raised` | RFC 3339 UTC timestamp of the first observation. |
 | `updated` | For warnings, the most recent re-raise. For errors, equals `raised`. |
 
-`detail` and `fix` are omitted entirely when empty, so consumers should treat
-an absent key and an empty one as equivalent. An entry with no `fix` is still
-listed by `show doctor`, with `show errors` or `show warnings` as its fix line.
+`network-instance`, `detail`, and `fix` are omitted entirely when empty, so consumers
+should treat an absent key and an empty one as equivalent. An entry with no `fix` is
+still listed by `show doctor`, with `show errors` or `show warnings` as its fix line.
 
-<!-- source: internal/core/report/report.go -- Issue struct with json tags, copyDetail empty normalization, RaiseWarningFix, RaiseErrorFix -->
+<!-- source: internal/core/report/report.go -- Issue struct with json tags, normalizeNetworkInstance, copyDetail empty normalization, RaiseWarningFix, RaiseErrorFix -->
 
 ## BGP vocabulary
 
@@ -90,6 +91,15 @@ The tables below hold the BGP codes. Other subsystems push their own
 (FIB, firewall, plugin, interface): [Health Checks](../system-readiness/index.md) lists
 every code. Any subsystem can add its own by calling the push API documented
 in the architecture reference.
+
+When BGP raises a warning or error for a peer in a named
+[network instance](../network-instances/index.md#bgp-in-a-network-instance), the entry
+carries `network-instance` set to that instance's name, and warnings deduplicate
+by `(source, network-instance, code, subject)`. Identical peer addresses in
+`default` and a named instance keep separate entries, so resolving an issue in
+one instance clears only that instance's entry. Printed `fix` commands use the
+`network instance <name>` form.
+<!-- source: internal/core/report/report.go -- warningKey, normalizeNetworkInstance -->
 
 ### Warnings (BGP)
 
@@ -151,7 +161,7 @@ In addition to protocol-specific events, core runtime guards raise structured is
 | `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: `ze show system goroutines \| limit mode blocked`. |
 <!-- source: internal/core/taskguard/guard.go -- Guard.record -->
 <!-- source: internal/core/watchdog/watchdog.go -- recordStall -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- invokeHandlerBounded -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- invokeHandlerBounded -->
 
 Two warning behaviors are shared across `show warnings` and `show doctor`:
 
@@ -243,13 +253,14 @@ debug level.
 | Field | Max bytes |
 |-------|-----------|
 | `source` | 64 |
+| `network-instance` | 15 (Linux VRF device name limit) |
 | `code` | 64 |
 | `subject` | 256 |
 | `message` | 1024 |
 | `detail` keys | 16 entries (no per-value length check; pass only primitive types) |
 | `fix` | 256 |
 
-<!-- source: internal/core/report/report.go -- validFields, SourceMax, CodeMax, SubjectMax, MessageMax, maxDetailKeys, FixMax -->
+<!-- source: internal/core/report/report.go -- validFields, SourceMax, NetworkInstanceMax, CodeMax, SubjectMax, MessageMax, maxDetailKeys, FixMax -->
 
 ## See also
 

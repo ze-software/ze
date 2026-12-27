@@ -47,13 +47,17 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Guide</span>
     <h1 id="environment-variables">Environment Variables</h1>
-    <p>Ze reads environment variables for daemon-wide settings and BGP protocol
-tuning. Config-backed keys have matching paths under <code>environment { }</code>.
-Bootstrap, safety, and test keys can be environment-only.</p>
+    <p>Ze reads environment variables and auto-derived GNU command-line options for
+daemon-wide settings, bootstrap selectors, and schema-driven <code>ze.&lt;config-path&gt;</code>
+overrides of writable YANG configuration nodes. Bootstrap, safety, and test
+keys can be environment-only (<code>ze.config.dir</code>, <code>ze.config.file</code>).</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
-<li><a href="#priority-for-config-backed-keys">Priority for Config-Backed Keys</a></li>
+<li><a href="#priority-order">Priority Order</a></li>
+<li><a href="#automatic-gnu-cli-options">Automatic GNU CLI Options</a></li>
+<li><a href="#config-path-overrides-zeconfig-path">Config-Path Overrides (ze.&lt;config-path&gt;)</a></li>
+<li><a href="#boot-time-environment-scan">Boot-Time Environment Scan</a></li>
 <li><a href="#common-variables">Common Variables</a></li>
 <li><a href="#config-block-syntax">Config Block Syntax</a></li>
 <li><a href="#vpp-reply-timeouts">VPP Reply Timeouts</a></li>
@@ -62,90 +66,166 @@ Bootstrap, safety, and test keys can be environment-only.</p>
 </ol></details></nav><div class="doc-body">
 <p>See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/environment.md" target="_blank" rel="noopener">environment.md</a> for the
 authoritative list.</p>
-<h2 id="priority-for-config-backed-keys">Priority for Config-Backed Keys</h2>
+<h2 id="priority-order">Priority Order</h2>
+<p>Every setting that accepts an environment variable follows one strict order:</p>
 <ol>
-<li>OS environment variable (shell, systemd <code>EnvironmentFile</code>, container runtime)</li>
-<li>Config file <code>environment { ... }</code> block</li>
-<li>Built-in default</li>
+<li>Command-line option (<code>--&lt;kebab&gt;</code> / <code>--no-&lt;kebab&gt;</code>, automatically derived from the setting name)</li>
+<li>OS environment variable (shell, systemd <code>EnvironmentFile</code>, container runtime; dotted spelling beats underscore spelling, canonical beats alias)</li>
+<li>Configuration file</li>
+<li>Built-in or YANG default</li>
 </ol>
-<p>An OS env var is never overwritten by a config value.</p>
+<p>A higher-priority layer is never overwritten by a lower-priority layer. Normal
+cross-layer overrides (<code>CLI &gt; env</code>, <code>CLI &gt; config</code>, <code>env &gt; config</code>) log an
+informational <code>INFO</code> message (never echoing secret values) and raise no warning
+or doctor finding.</p>
+<h2 id="automatic-gnu-cli-options">Automatic GNU CLI Options</h2>
+<p>Every registered <code>ze.*</code> environment variable automatically gets a matching GNU
+long option on <code>ze</code> by stripping <code>ze.</code> and replacing <code>.</code> / <code>_</code> with <code>-</code> (plus
+<code>--no-&lt;kebab&gt;</code> for booleans). Writable YANG configuration paths accept the same
+<code>--&lt;config-path&gt;</code> spelling before the command verb:</p>
+<pre><code class="language-sh">ze --config-file /etc/ze/edge.conf --system-dns-timeout 3 start
+ze --mcp 9718 --mcp-secret "$SECRET" start
+</code></pre>
+<p>Passing a secret via a CLI option prints a stderr warning about process-list
+visibility without echoing the secret; prefer the environment variable or config
+file in production.</p>
+<h2 id="config-path-overrides-zeconfig-path">Config-Path Overrides (<code>ze.&lt;config-path&gt;</code>)</h2>
+<p>Normal configuration settings stay in their own configuration blocks rather than
+moving into <code>environment { ... }</code>. Override any writable leaf, leaf-list,
+presence flag, or list with sub-leaves by prepending <code>ze.</code> (or <code>ZE_</code>):</p>
+<pre><code class="language-sh"># Scalar leaf under system { dns { timeout ...; } }
+export ZE_SYSTEM_DNS_TIMEOUT=5
+
+# Leaf-list (comma-separated members)
+export ZE_SYSTEM_CONNTRACK_MODULE="ftp,tftp"
+
+# Presence container / flag
+export ZE_SYSTEM_LOG_SYSLOG_LOCAL=true
+
+# List with sub-leaves (comma-separated entries)
+export ZE_SYSTEM_NAME_SERVER="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 source-address auto"
+export ZE_SYSTEM_LOG_SYSLOG_HOST="192.0.2.100 port 514 source-address 192.0.2.1"
+</code></pre>
+<h2 id="boot-time-environment-scan">Boot-Time Environment Scan</h2>
+<p>At startup, Ze scans all <code>ze.*</code> / <code>ZE_*</code> variables (<code>le.*</code> harness variables are
+ignored) and logs a <code>WARN</code> line — also reported by <code>ze show doctor</code> and
+<code>ze config validate --limit environment</code> — for four fault classes:</p>
+<ul>
+<li><strong><code>doctor-env-invalid-value</code>:</strong> unparsable, out-of-range, or schema-invalid value</li>
+<li><strong><code>doctor-env-unknown-key</code>:</strong> unrecognized key (with a "did you mean?" suggestion)</li>
+<li><strong><code>doctor-env-non-overridable</code>:</strong> read-only (<code>config false</code>) or container-only path</li>
+<li><strong><code>doctor-env-key-overlap</code>:</strong> two or more env variables set for the same setting (such as <code>ze.system.dns.timeout</code> and <code>ZE_SYSTEM_DNS_TIMEOUT</code>; dot still wins and the fix names <code>unset</code> for the shadowed variable)</li>
+</ul>
 <h2 id="common-variables">Common Variables</h2>
 <table>
 <thead>
 <tr>
 <th>Variable</th>
+<th>CLI Option</th>
 <th>Purpose</th>
 </tr>
 </thead>
 <tbody>
 <tr>
+<td><code>ze.config.dir</code></td>
+<td><code>--config-dir</code></td>
+<td>Override default config directory</td>
+</tr>
+<tr>
+<td><code>ze.config.file</code></td>
+<td><code>--config-file</code></td>
+<td>Override default config filename (env/CLI only; no config-file leaf). Also selects the standard local <code>ze.conf</code> that offline CLI commands read for <code>system { name-server }</code></td>
+</tr>
+<tr>
+<td><code>ze.system.name-server</code> (<code>ZE_SYSTEM_NAME_SERVER</code>)</td>
+<td><code>--system-name-server</code></td>
+<td>Override router and offline CLI DNS servers under <code>CLI &gt; env &gt; config</code> precedence using comma-separated entry specs (for example <code>"192.0.2.53 source-address auto"</code>). Never reads <code>/etc/resolv.conf</code>; hostnames as DNS servers are refused</td>
+</tr>
+<tr>
 <td><code>ze.user</code></td>
+<td><code>--user</code></td>
 <td>User to drop to after binding privileged ports</td>
 </tr>
 <tr>
 <td><code>ze.pid.file</code></td>
+<td><code>--pid-file</code></td>
 <td>Path to PID file written at startup, removed at clean shutdown</td>
 </tr>
 <tr>
 <td><code>ze.pprof</code></td>
+<td><code>--pprof</code></td>
 <td>Bind pprof HTTP server (e.g.). The host must be a loopback address. Empty disables. <span class="ev-src"><span class="ev-ref"><code>127.0.0.1:6060</code></span></span></td>
 </tr>
 <tr>
 <td><code>ze.hide-version</code></td>
+<td><code>--hide-version</code></td>
 <td>Keep the <code>X-Ze-Version</code> build banner off every HTTP response. Default false</td>
 </tr>
 <tr>
 <td><code>ze.bgp.openwait</code></td>
+<td><code>--bgp-openwait</code></td>
 <td>Seconds to wait for peer OPEN after TCP connect</td>
 </tr>
 <tr>
 <td><code>ze.bgp.announce.delay</code></td>
+<td><code>--bgp-announce-delay</code></td>
 <td>Duration to block between reactor Ready and first UPDATE</td>
 </tr>
 <tr>
 <td><code>exabgp.api.ack</code></td>
+<td><code>--exabgp-api-ack</code></td>
 <td>ExaBGP bridge: emit <code>done</code>/<code>error</code> ack lines on plugin stdin</td>
 </tr>
 <tr>
 <td><code>ze.web.certificate</code></td>
+<td><code>--web-certificate</code></td>
 <td>PKI store entry the web HTTPS listener serves. Empty means self-signed</td>
 </tr>
 <tr>
 <td><code>ze.gnmi.auth-mode</code></td>
+<td><code>--gnmi-auth-mode</code></td>
 <td>gNMI authentication mode: <code>user</code> (default) or <code>secret</code></td>
 </tr>
 <tr>
 <td><code>ze.gnmi.secret</code></td>
+<td><code>--gnmi-secret</code></td>
 <td>gNMI shared secret when <code>auth-mode</code> is <code>secret</code> (replaces <code>ze.gnmi.token</code>, no alias)</td>
 </tr>
 <tr>
 <td><code>ze.looking-glass.auth-mode</code></td>
+<td><code>--looking-glass-auth-mode</code></td>
 <td>Looking glass authentication mode: <code>open</code>, <code>secret</code>, or <code>user</code> (required when enabled)</td>
 </tr>
 <tr>
 <td><code>ze.looking-glass.secret</code></td>
+<td><code>--looking-glass-secret</code></td>
 <td>Looking glass shared secret when <code>auth-mode</code> is <code>secret</code> (replaces <code>ze.looking-glass.token</code>, no alias)</td>
 </tr>
 <tr>
 <td><code>ze.looking-glass.certificate</code></td>
+<td><code>--looking-glass-certificate</code></td>
 <td>PKI store entry the looking glass serves. Empty means self-signed</td>
 </tr>
 <tr>
 <td><code>ze.mcp.secret</code></td>
-<td>MCP shared secret for <code>auth-mode=secret</code> (replaces <code>ze.mcp.token</code>, no alias)</td>
+<td><code>--mcp-secret</code></td>
+<td>MCP shared secret for <code>auth-mode=secret</code> (replaces <code>--mcp-token</code> and <code>ze.mcp.token</code>, no alias)</td>
 </tr>
 <tr>
 <td><code>ze.api-server.token</code></td>
+<td><code>--api-server-token</code></td>
 <td>Token of the REST and gRPC API, used when the config sets none</td>
 </tr>
 <tr>
 <td><code>ze.chaos.mcp.token</code></td>
+<td><code>--chaos-mcp-token</code></td>
 <td>Token of the MCP servers that <code>./le chaos run</code> starts. Empty means a random one, printed at start</td>
 </tr>
 </tbody>
 </table>
 <h2 id="config-block-syntax">Config Block Syntax</h2>
-<p>The same knobs can be expressed in the config file:</p>
+<p>Daemon-bootstrap environment knobs live in <code>environment { ... }</code> (logging lives
+under <code>system { log { ... } }</code>):</p>
 <pre><code class="language-ze">environment {
     daemon {
         pid "/run/ze.pid"
@@ -168,10 +248,6 @@ authoritative list.</p>
     }
     reactor {
         cache-ttl 60
-    }
-    log {
-        level INFO
-        bgp.routes debug
     }
 }
 </code></pre>
@@ -353,7 +429,7 @@ ones so an operator can audit an ExaBGP env file before commit.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

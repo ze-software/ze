@@ -60,7 +60,16 @@ account for its reads and detail requests.
 
 ```
 ze cli -c "monitor event"
+ze cli -c "monitor network instance red bgp"
+ze cli -c "monitor network instance red event"
 ```
+
+Bare `monitor bgp` and `monitor event` stream events from the default instance.
+Put `network instance <name>` directly after `monitor` to stream BGP events for
+one named [network instance](../network-instances/index.md#bgp-in-a-network-instance)
+alone. Authorization judges the bare command while START/STOP accounting
+records the full instance-form line.
+<!-- source: internal/component/bgp/plugins/cmd/monitor/monitor.go -- StreamMonitorInInstance -->
 
 In an interactive CLI session, command output and log-style monitors retain the
 most recent 512 KiB of display text. When older output is removed, the view starts
@@ -82,7 +91,7 @@ at most once:
 
 | Filter | Example | Description |
 |--------|---------|-------------|
-| `peer` | `\| limit peer upstream1` | Show events by peer address, name, address list, glob or remote AS (`as65001`). Prefix a name or address with `!` to exclude it. <!-- source: internal/component/plugin/server/command.go -- selectorMatchesPeer --> |
+| `peer` | `\| limit peer upstream1` | Show events by peer address, name, address list, glob or remote AS (`as65001`). Prefix a name or address with `!` to exclude it. <!-- source: internal/component/plugin/dispatch/command.go -- selectorMatchesPeer --> |
 | `event` | `\| limit event update,state` | Keep the listed event types (comma-separated) |
 | `event` | `\| limit event !keepalive` | Leave the listed event types out |
 | `direction` | `\| limit direction received` | Only received or sent events |
@@ -206,11 +215,13 @@ The plugin receives events through its `OnEvent` callback. See [Plugins guide](.
 
 ## Prometheus Metrics
 
-Ze exposes Prometheus metrics when `telemetry { prometheus { ... } }` is configured. BGP metrics are refreshed every 10 seconds. By default the HTTP listener binds to `127.0.0.1:9273`; configure an explicit server address to expose it to remote scrapers.
+Ze exposes Prometheus metrics when `telemetry { prometheus { ... } }` is configured. BGP metrics are refreshed every 10 seconds. By default the HTTP listener binds to `127.0.0.1:9273`; configure one or more `server <name> { ip; port; network-instance; }` entries to expose it to remote scrapers or bind it inside a named network instance (such as `mgmt`). Adding, changing, or removing `server` entries and toggling `enabled` apply live on reload without restarting `ze`, closing removed sockets immediately and keeping the exporter alive so re-enabling or rollback reopens them.
 
-Without BGP, Ze installs the metrics registry before plugins start. Their
-startup counters then use the same registry that the exporter serves.
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig; cmd/ze/hub/main_system.go -- startStandaloneTelemetry -->
+Without BGP, Ze installs the metrics registry before plugins start and binds
+the HTTP listeners after network-instance devices are up, so startup counters
+share the same registry that the exporter serves.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig; cmd/ze/hub/main_system.go -- prepareStandaloneTelemetry -->
+<!-- source: internal/component/telemetry/exporter/server.go -- server.Reconfigure -->
 
 For the system RIB, `show doctor` includes `rib-routing-view` in both plugin
 placements. It reports an initializing or unavailable routing view and names
@@ -463,7 +474,8 @@ at zero from the moment the component has a metrics registry.
 <!-- source: internal/component/plugin/process/panic_guard.go -- runnerPanics -->
 | `plugin` | `engine-op` | One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served |
 | `plugin` | `managed-client` | One managed client's connection: it closes and the client's name is released; the client connects again on its own schedule, and every other client keeps its connection |
-<!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics, managedPanics -->
+<!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics -->
+<!-- source: internal/component/managed/hub/panic_guard.go -- managedPanics -->
 | `bfd` | `receive` | One received BFD packet, dropped: the socket reader reads the next one, and no session changes state |
 <!-- source: internal/component/bfd/transport/panic_guard.go -- receiveGuard -->
 | `bfd` | `express` | The BFD session the loop was serving, when it was serving one: it goes Down with diagnostic 0 (No Diagnostic) and comes back Up through the three-way handshake; every other session on the loop keeps running |
@@ -617,16 +629,26 @@ Ze counts every login attempt refused by `system authorization login-service` as
 <!-- source: internal/component/lg/metrics.go -- bindLGMetrics, countLGLoginRefused -->
 
 ### BGP Metrics
-<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, metricLabelNetworkInstance -->
+
+Every per-instance and per-peer BGP reactor, BGP RIB, Adj-RIB-In, RPKI
+validation, community-filter, and redistribute-replay Prometheus metric carries
+the `network_instance` label, set to `"default"` on the default instance and to
+the VRF name on named [network instances](../network-instances/index.md#bgp-in-a-network-instance).
+Process-wide gauges (`ze_uptime_seconds`, `ze_cache_entries`,
+`ze_forward_workers_active`, `ze_bgp_pool_used_ratio`, `ze_attr_pool_*`,
+`ze_rpki_vrps_cached`, `ze_rpki_sessions_active`) report the shared single
+process across all instances and omit `network_instance`. Removing a named
+instance's `bgp` block deletes its per-instance gauge series.
 
 #### Instance
 
-| Metric | Type | Description |
-|--------|------|-------------|
-| `ze_info` | gauge | Instance info (labels: `version`, `router_id`, `local_as`) |
-| `ze_uptime_seconds` | gauge | Seconds since reactor started |
-| `ze_peers_configured` | gauge | Number of configured peers |
-| `ze_cache_entries` | gauge | UPDATE cache entry count |
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_info` | gauge | `version`, `router_id`, `local_as`, `network_instance` | Instance info |
+| `ze_uptime_seconds` | gauge | - | Seconds since reactor started |
+| `ze_peers_configured` | gauge | `network_instance` | Number of configured peers |
+| `ze_cache_entries` | gauge | - | UPDATE cache entry count |
 
 #### Selected output
 
@@ -635,14 +657,14 @@ time series per route or Session. These gauges use the RIB's existing ten-second
 refresh. A failed batch remains owed until final reconciliation; completed
 suppression counts as a completed batch because its old output was retired.
 
-| Metric | Type | Description |
-|--------|------|-------------|
-| `ze_rib_selected_current_keys` | gauge | Current selected native keys |
-| `ze_rib_selected_destinations` | gauge | Admitted destination Sessions |
-| `ze_rib_selected_pending_keys` | gauge | Pending reconciliation keys across current destinations |
-| `ze_rib_selected_inflight_keys` | gauge | Keys in final-writer batches currently in flight |
-| `ze_rib_selected_failed_destinations` | gauge | Current destinations with an unresolved output failure |
-| `ze_rib_selected_batches_total` | counter | Batches by `outcome`: `completed` or `failed` |
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_rib_selected_current_keys` | gauge | `network_instance` | Current selected native keys |
+| `ze_rib_selected_destinations` | gauge | `network_instance` | Admitted destination Sessions |
+| `ze_rib_selected_pending_keys` | gauge | `network_instance` | Pending reconciliation keys across current destinations |
+| `ze_rib_selected_inflight_keys` | gauge | `network_instance` | Keys in final-writer batches currently in flight |
+| `ze_rib_selected_failed_destinations` | gauge | `network_instance` | Current destinations with an unresolved output failure |
+| `ze_rib_selected_batches_total` | counter | `outcome`, `network_instance` | Batches by `outcome`: `completed` or `failed` |
 
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- SetMetricsRegistry -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_metrics.go -- updateSelectedMetrics, recordSelectedBatch -->
@@ -651,20 +673,24 @@ suppression counts as a completed batch because its old output was retired.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_peer_state` | gauge | `peer` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
-| `ze_peer_fsm_state` | gauge | `peer` | BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established) |
-| `ze_peer_filter_data_wait` | gauge | `peer` | 1 while an import filter without its data keeps the peer from starting, before Ze dials or before it sends its OPEN; 0 otherwise |
-| `ze_peer_messages_received_total` | counter | `peer`, `type` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
-| `ze_peer_messages_sent_total` | counter | `peer`, `type` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
+| `ze_peer_state` | gauge | `peer`, `network_instance` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
+| `ze_peer_fsm_state` | gauge | `peer`, `network_instance` | BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established) |
+| `ze_peer_filter_data_wait` | gauge | `peer`, `network_instance` | 1 while an import filter without its data keeps the peer from starting, before Ze dials or before it sends its OPEN; 0 otherwise |
+| `ze_peer_address_wait` | gauge | `peer`, `network_instance` | 1 while the peer does not start because no interface has its local address; 0 otherwise |
+| `ze_peer_messages_received_total` | counter | `peer`, `type`, `network_instance` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
+| `ze_peer_messages_sent_total` | counter | `peer`, `type`, `network_instance` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
 
-The label of `ze_peer_fsm_state` and `ze_peer_filter_data_wait` identifies the
-remote endpoint, including the BGP port (`192.0.2.7:179` or
-`[2001:db8::7]:179`). A configured or learned peer without an attached session
-reports Idle. Ze removes both series when the peer leaves the reactor.
+The label of `ze_peer_fsm_state`, `ze_peer_filter_data_wait` and
+`ze_peer_address_wait` identifies the remote endpoint, including the BGP port
+(`192.0.2.7:179` or `[2001:db8::7]:179`). A configured or learned peer without an
+attached session reports Idle. Ze removes the three series when the peer leaves
+the reactor.
 
 A new peer can wait for a short time while its lists are fetched. After one
 minute `ze show doctor` also reports it as `doctor-bgp-peer-awaits-filter-data`, with
-the reason and the command that repairs it.
+the reason and the command that repairs it. A peer that waits one minute for its
+local address is reported as `doctor-bgp-peer-awaits-address`.
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- setAddressWaitLocked, addressWaitFinding -->
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges, deletePeerGauges -->
 <!-- source: internal/component/bgp/reactor/peer_readiness.go -- setFilterWaitLocked, filterWaitFinding -->
 <!-- source: internal/core/bgp/fsmstate/fsmstate.go -- State.Number -->
@@ -673,15 +699,15 @@ the reason and the command that repairs it.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_peer_sessions_established_total` | counter | `peer` | Times the session reached Established |
-| `ze_peer_session_flaps_total` | counter | `peer` | Sessions dropped from Established |
-| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to` | Peer lifecycle transitions. The state labels are `stopped`, `connecting`, `passive`, `established` and `idle-hold`. |
-| `ze_peer_notifications_sent_total` | counter | `peer`, `code`, `subcode` | NOTIFICATION messages sent |
-| `ze_peer_notifications_received_total` | counter | `peer`, `code`, `subcode` | NOTIFICATION messages received |
-| `ze_peer_session_duration_seconds` | gauge | `peer` | Seconds since the session established |
-| `ze_bgp_open_in_established_total` | counter | `peer` | OPEN messages refused because the connection was already in Established or OpenConfirm |
-| `ze_bgp_open_rejected_bad_peer_as_total` | counter | `peer` | OPEN messages refused with NOTIFICATION 2/2 Bad Peer AS |
-| `ze_bgp_connect_retry_counter` | gauge | `peer` | RFC 4271 ConnectRetryCounter: times this peer has tried to establish a session since the last operator start or stop |
+| `ze_peer_sessions_established_total` | counter | `peer`, `network_instance` | Times the session reached Established |
+| `ze_peer_session_flaps_total` | counter | `peer`, `network_instance` | Sessions dropped from Established |
+| `ze_peer_state_transitions_total` | counter | `peer`, `from`, `to`, `network_instance` | Peer lifecycle transitions. The state labels are `stopped`, `connecting`, `passive`, `established` and `idle-hold`. |
+| `ze_peer_notifications_sent_total` | counter | `peer`, `code`, `subcode`, `network_instance` | NOTIFICATION messages sent |
+| `ze_peer_notifications_received_total` | counter | `peer`, `code`, `subcode`, `network_instance` | NOTIFICATION messages received |
+| `ze_peer_session_duration_seconds` | gauge | `peer`, `network_instance` | Seconds since the session established |
+| `ze_bgp_open_in_established_total` | counter | `peer`, `network_instance` | OPEN messages refused because the connection was already in Established or OpenConfirm |
+| `ze_bgp_open_rejected_bad_peer_as_total` | counter | `peer`, `network_instance` | OPEN messages refused with NOTIFICATION 2/2 Bad Peer AS |
+| `ze_bgp_connect_retry_counter` | gauge | `peer`, `network_instance` | RFC 4271 ConnectRetryCounter: times this peer has tried to establish a session since the last operator start or stop |
 
 Match `passive` in lifecycle transition queries that used to match `active`.
 
@@ -723,10 +749,10 @@ Read the same number per peer with `show bgp peer | limit ip <address>`, field
 |--------|------|--------|-------------|
 | `ze_plugin_startup_seconds` | histogram | - | WaitForPluginStartupComplete duration |
 | `ze_api_ready_seconds` | histogram | - | WaitForAPIReady duration |
-| `ze_peer_dial_seconds` | histogram | `peer`, `result` | TCP dial duration (result: ok, fail) |
-| `ze_peer_connect_attempt_seconds` | histogram | `peer` | Full connection attempt (runOnce) duration |
-| `ze_peer_connect_attempts_total` | counter | `peer` | Connection attempts |
-| `ze_peer_backoff_seconds` | histogram | `peer` | Backoff wait duration before retry |
+| `ze_peer_dial_seconds` | histogram | `peer`, `result`, `network_instance` | TCP dial duration (result: ok, fail) |
+| `ze_peer_connect_attempt_seconds` | histogram | `peer`, `network_instance` | Full connection attempt (runOnce) duration |
+| `ze_peer_connect_attempts_total` | counter | `peer`, `network_instance` | Connection attempts |
+| `ze_peer_backoff_seconds` | histogram | `peer`, `network_instance` | Backoff wait duration before retry |
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->
 
 #### Forward Pool / Congestion
@@ -735,15 +761,15 @@ Read the same number per peer with `show bgp peer | limit ip <address>`, field
 |--------|------|--------|-------------|
 | `ze_forward_workers_active` | gauge | - | Active forward pool workers |
 | `ze_bgp_pool_used_ratio` | gauge | - | Global overflow pool utilization (0.0 = empty, 1.0 = full) |
-| `ze_bgp_overflow_items` | gauge | `peer` | Items in per-destination overflow buffer |
-| `ze_bgp_overflow_ratio` | gauge | `source` | Per-source overflow ratio: overflowed / (forwarded + overflowed) |
+| `ze_bgp_overflow_items` | gauge | `peer`, `network_instance` | Items in per-destination overflow buffer |
+| `ze_bgp_overflow_ratio` | gauge | `source`, `network_instance` | Per-source overflow ratio: overflowed / (forwarded + overflowed) |
 
 #### Attribute Index
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_update_span_spill_total` | counter | `peer` | Received UPDATEs whose attribute count exceeded the inline span capacity |
-| `ze_bgp_update_nlri_malformed_total` | counter | `peer`, `action` | Received typed NLRIs (BGP-MUP) with a malformed body: `withdrawn` when treated as withdrawn, `discarded` when no route key forms to withdraw them by |
+| `ze_bgp_update_span_spill_total` | counter | `peer`, `network_instance` | Received UPDATEs whose attribute count exceeded the inline span capacity |
+| `ze_bgp_update_nlri_malformed_total` | counter | `peer`, `action`, `network_instance` | Received typed NLRIs (BGP-MUP) with a malformed body: `withdrawn` when treated as withdrawn, `discarded` when no route key forms to withdraw them by |
 
 Ze indexes the path attributes of every received UPDATE once, on the receive
 goroutine, and holds the first 8 spans inline. A 9th attribute puts the remainder
@@ -766,7 +792,7 @@ does not measure the untouched wire attribute set.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_update_modify_failed_total` | counter | `reason` | An egress modification could not be applied to a route |
+| `ze_bgp_update_modify_failed_total` | counter | `reason`, `network_instance` | An egress modification could not be applied to a route |
 
 A non-zero value means a configured modification (a next-hop rewrite, a community
 strip, a private-ASN removal) did not fit the route it applied to. The `reason`
@@ -786,7 +812,7 @@ the RFC 9494 stale re-advertise rail.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_wellknown_community_suppressed_total` | counter | `community` | A route was withheld from one destination peer by an RFC 1997 well-known community |
+| `ze_bgp_wellknown_community_suppressed_total` | counter | `community`, `network_instance` | A route was withheld from one destination peer by an RFC 1997 well-known community |
 
 An increment means a route ze received carrying NO_EXPORT, NO_ADVERTISE or
 NO_EXPORT_SUBCONFED was not advertised to a peer that community forbids. One
@@ -799,9 +825,9 @@ the only place an operator sees it.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_adj_rib_out_suppressed_total` | counter | `peer` | Routes not sent to the peer because it already held them with the same attributes |
-| `ze_bgp_adj_rib_out_withheld_total` | counter | `peer` | Route withdrawals not sent to the peer because the session had advertised nothing for them to name |
-| `ze_bgp_adj_rib_out_held_for_rib_total` | counter | `peer` | Direct route withdrawals held back from the peer because the RIB's selected route holds the prefix |
+| `ze_bgp_adj_rib_out_suppressed_total` | counter | `peer`, `network_instance` | Routes not sent to the peer because it already held them with the same attributes |
+| `ze_bgp_adj_rib_out_withheld_total` | counter | `peer`, `network_instance` | Route withdrawals not sent to the peer because the session had advertised nothing for them to name |
+| `ze_bgp_adj_rib_out_held_for_rib_total` | counter | `peer`, `network_instance` | Direct route withdrawals held back from the peer because the RIB's selected route holds the prefix |
 
 Each counter names one reason a route produced no UPDATE toward a peer, so a
 peer that received nothing can be told apart from a route that was dropped.
@@ -824,7 +850,7 @@ resets and are removed with the peer.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_as_set_withdrawn_total` | counter | none | A route was written to a peer as a withdrawal because its AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET |
+| `ze_bgp_as_set_withdrawn_total` | counter | `network_instance` | A route was written to a peer as a withdrawal because its AS_PATH or AS4_PATH held an AS_SET or AS_CONFED_SET |
 
 RFC 9774 Section 3 forbids advertising a set, so the writer sends the
 withdrawal form of such an UPDATE instead, whatever produced it (a static route
@@ -884,20 +910,20 @@ rising. The same counter records other refused bus messages, so select the BGP
 message when investigating peer output. An operator's BGP command is authorized
 through AAA and bypasses the plugin send filter.
 <!-- source: internal/component/bgp/reactor/send_permission.go -- filterPermittedPeers, sendPermissionDenied, sendNoSenderDenied -->
-<!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused, ReportBusSendRefusal -->
+<!-- source: internal/component/plugin/dispatch/bus_refusal.go -- RecordBusSendRefused, ReportBusSendRefusal -->
 
 #### Prefix Limits (RFC 4486)
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_bgp_prefix_count` | gauge | `peer`, `family`, `mode` | Current prefix count |
-| `ze_bgp_prefix_maximum` | gauge | `peer`, `family` | Configured hard maximum |
-| `ze_bgp_prefix_warning` | gauge | `peer`, `family` | Warning threshold |
-| `ze_bgp_prefix_warning_exceeded` | gauge | `peer`, `family`, `mode` | 1 if count >= warning |
-| `ze_bgp_prefix_ratio` | gauge | `peer`, `family`, `mode` | count / maximum (0.0 to 1.0+) |
-| `ze_bgp_prefix_maximum_exceeded_total` | counter | `peer`, `family`, `mode` | Times maximum exceeded |
-| `ze_bgp_prefix_teardown_total` | counter | `peer` | Sessions torn down for prefix limit |
-| `ze_bgp_prefix_stale` | gauge | `peer` | 1 if prefix data older than 6 months |
+| `ze_bgp_prefix_count` | gauge | `peer`, `family`, `mode`, `network_instance` | Current prefix count |
+| `ze_bgp_prefix_maximum` | gauge | `peer`, `family`, `network_instance` | Configured hard maximum |
+| `ze_bgp_prefix_warning` | gauge | `peer`, `family`, `network_instance` | Warning threshold |
+| `ze_bgp_prefix_warning_exceeded` | gauge | `peer`, `family`, `mode`, `network_instance` | 1 if count >= warning |
+| `ze_bgp_prefix_ratio` | gauge | `peer`, `family`, `mode`, `network_instance` | count / maximum (0.0 to 1.0+) |
+| `ze_bgp_prefix_maximum_exceeded_total` | counter | `peer`, `family`, `mode`, `network_instance` | Times maximum exceeded |
+| `ze_bgp_prefix_teardown_total` | counter | `peer`, `network_instance` | Sessions torn down for prefix limit |
+| `ze_bgp_prefix_stale` | gauge | `peer`, `network_instance` | 1 if prefix data older than 6 months |
 
 The `mode` label carries the closed per-family counting mode (`offered` or `installed`) configured via `session { family { <afi/safi> { prefix { count offered|installed; } } } }`. Static limit gauges (`ze_bgp_prefix_maximum`, `ze_bgp_prefix_warning`) and peer-level metrics (`ze_bgp_prefix_teardown_total`, `ze_bgp_prefix_stale`) omit `mode`. When a peer is removed or reloaded with a different `count` mode, obsolete `(peer, family, mode)` series are deleted so scrapes reflect only the active mode.
 
@@ -921,7 +947,7 @@ persistence metrics:
 | `ze_managed_config_held_total` | counter | `result` | Held config uploads recorded on the hub |
 | `ze_managed_chain_mismatches_total` | counter | | Managed configuration SHA-1 hash chain mismatches observed by the hub on client messages and replies |
 | `ze_managed_chain_resyncs_total` | counter | `method`, `result` | Hub hash chain resync outcomes (`method`: `diff`, `full`, `reanchor`, `result`: `ok`, `failed`) |
-<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer -->
 
 A managed client exports its local hash-chain counters on its own Prometheus endpoint:
 
@@ -990,6 +1016,57 @@ operator context.
 | `ze_container_instance_health_checks_total` | counter | `name`, `result` | Total completed health-check probes by outcome (`healthy`, `unhealthy`, `timeout`, `error`) |
 
 <!-- source: internal/plugins/container/metrics.go -- bindMetrics, syncStateMetrics, deleteInstanceMetrics, setInstanceHealthy, incInstanceHealthCheck, deleteInstanceHealthMetrics, addOOMKills, incRestarts -->
+
+### VPP Metrics
+
+In builds with the `ze_vpp` tag and `vpp { enabled true; }`, Ze polls the VPP
+stats segment on `vpp.stats.poll-interval` (default 30s) and exports selectable
+stat groups to the shared Prometheus registry. When `vpp.stats.groups` is
+omitted, Ze polls six default groups (`interfaces`, `nodes`, `system`,
+`errors`, `buffer-pools`, `memory`); `workers` is opt-in. Selecting any group
+replaces the default six, and changes to `groups` or `poll-interval` apply live
+without restarting managed VPP. See [VPP Data Plane](../vpp/index.md#observing-what-vpp-is-doing)
+for configuration, `per-node-counters`, and commit/doctor checks.
+
+Each enabled group polls independently. A failing group sets
+`ze_vpp_stats_group_up{group}` to `0`, clears its stale labeled series, and
+raises `doctor-vpp-stats` while healthy groups keep updating and
+`ze_vpp_stats_up` stays `1`. Disabled groups emit no series and have their
+`ze_vpp_stats_group_up` label deleted. `ze_vpp_error_count_total` uses a
+`GaugeVec` with `_total` because VPP statseg error counters are raw cumulative
+dataplane counters summed across worker threads that reset on VPP restart.
+
+| Metric | Type | Labels | Group | Description |
+|--------|------|--------|-------|-------------|
+| `ze_vpp_stats_up` | gauge | - | connection | `1` while the stats segment is connected and at least one enabled group succeeded; `0` when disconnected or every enabled group failed |
+| `ze_vpp_stats_group_up` | gauge | `group` | all enabled | `1` when the named group's last poll succeeded; `0` on poll failure (deleted when the group is disabled) |
+| `ze_vpp_interface_rx_packets` | counter | `interface` | `interfaces` | VPP interface received packets |
+| `ze_vpp_interface_tx_packets` | counter | `interface` | `interfaces` | VPP interface transmitted packets |
+| `ze_vpp_interface_rx_bytes` | counter | `interface` | `interfaces` | VPP interface received bytes |
+| `ze_vpp_interface_tx_bytes` | counter | `interface` | `interfaces` | VPP interface transmitted bytes |
+| `ze_vpp_interface_drops` | counter | `interface` | `interfaces` | VPP interface dropped packets |
+| `ze_vpp_interface_rx_errors` | counter | `interface` | `interfaces` | VPP interface receive errors |
+| `ze_vpp_interface_tx_errors` | counter | `interface` | `interfaces` | VPP interface transmit errors |
+| `ze_vpp_node_clocks` | gauge | `node` | `nodes` | VPP graph node clock cycles (requires `vpp stats per-node-counters true` to populate) |
+| `ze_vpp_node_vectors` | gauge | `node` | `nodes` | VPP graph node vectors processed (requires `vpp stats per-node-counters true` to populate) |
+| `ze_vpp_node_calls` | gauge | `node` | `nodes` | VPP graph node calls (requires `vpp stats per-node-counters true` to populate) |
+| `ze_vpp_system_vector_rate` | gauge | - | `system` | VPP system vector rate |
+| `ze_vpp_system_input_rate` | gauge | - | `system` | VPP system input rate |
+| `ze_vpp_error_count_total` | gauge | `node`, `reason` | `errors` | VPP `/err/<node>/<reason>` dataplane error counters summed across worker threads (raw cumulative dataplane counter) |
+| `ze_vpp_buffer_pool_cached` | gauge | `pool` | `buffer-pools` | VPP buffer pool cached buffers |
+| `ze_vpp_buffer_pool_used` | gauge | `pool` | `buffer-pools` | VPP buffer pool used buffers |
+| `ze_vpp_buffer_pool_available` | gauge | `pool` | `buffer-pools` | VPP buffer pool available buffers |
+| `ze_vpp_memory_heap_total_bytes` | gauge | `heap` | `memory` | VPP memory heap total size in bytes (`heap`: `main`, `stat-segment`) |
+| `ze_vpp_memory_heap_used_bytes` | gauge | `heap` | `memory` | VPP memory heap used size in bytes (`heap`: `main`, `stat-segment`) |
+| `ze_vpp_memory_heap_free_bytes` | gauge | `heap` | `memory` | VPP memory heap free size in bytes (`heap`: `main`, `stat-segment`) |
+| `ze_vpp_worker_vector_rate` | gauge | `worker` | `workers` | Opt-in per-worker vector rate (`worker`: `"0"` for main thread, `"1"`.. for worker threads) |
+
+Run `show vpp | telemetry` (or `show vpp | json`) on CLI, SSH, web, REST, gRPC,
+or MCP to inspect stats-segment connectivity, active `poll-interval`,
+`per-node-counters`, and per-group health (`ok`, `empty`, `error`, `disabled`,
+`pending`, or `disconnected`).
+<!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, statGroupRegistry, statsPoller.poll -->
+<!-- source: internal/component/vpp/show_status.go -- VPPStatusPayload, handleShowVPP -->
 
 ---
 

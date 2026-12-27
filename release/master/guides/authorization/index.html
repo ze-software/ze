@@ -716,7 +716,7 @@ level using <code>tacacs-profile</code>:</p>
 </code></pre>
 <p>See <code>tacacs.md</code> for full TACACS+ configuration.</p>
 <h3 id="login-service-sets">Login-service sets</h3>
-<p>Define named login-service sets under <code>system authorization login-service</code> beside <code>profile</code>. Each set lists the registered login doors (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>, <code>gnmi</code>, <code>looking-glass</code>) that an account can authenticate through.</p>
+<p>Define named login-service sets under <code>system authorization login-service</code> beside <code>profile</code>. Each set lists the registered login doors (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>, <code>gnmi</code>, <code>looking-glass</code>) that an account can authenticate through. The RADIUS server in this example needs a <code>source-address</code>, the address Ze sends from; <code>auto</code> lets the operating system choose it.</p>
 <pre><code class="language-ze-security-login">system {
     authorization {
         login-service ops-ssh-web {
@@ -747,6 +747,7 @@ level using <code>tacacs-profile</code>:</p>
             server 10.0.0.1 {
                 port 1812
                 key "$9$encrypted-key"
+                source-address auto
             }
             default-profile [ read-only ]
             login-service ops-ssh-web
@@ -1103,11 +1104,11 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
 </tr>
 <tr>
 <td>Read-only verb classification</td>
-<td><code>internal/component/plugin/server/command.go</code> (<code>IsReadOnlyPath</code>)</td>
+<td><code>internal/component/plugin/dispatch/command.go</code> (<code>IsReadOnlyPath</code>)</td>
 </tr>
 <tr>
 <td>Dispatcher authorization check</td>
-<td><code>internal/component/plugin/server/command.go</code> (<code>isAuthorized</code>, <code>isAuthorizedExplicit</code>, <code>isAuthorizedCommandArgs</code>)</td>
+<td><code>internal/component/plugin/dispatch/command.go</code> (<code>isAuthorized</code>, <code>isAuthorizedExplicit</code>, <code>isAuthorizedCommandArgs</code>)</td>
 </tr>
 <tr>
 <td>Configuration-mode permission table</td>
@@ -1221,7 +1222,7 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

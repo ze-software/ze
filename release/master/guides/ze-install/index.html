@@ -1272,7 +1272,7 @@ manually and running <code>ze start &lt;config-file&gt;</code>.</p>
 <p>Each of the three services must name the interfaces it listens on when it is
 enabled. Name one interface, or repeat <code>listen-interface</code> for each network. This
 image server serves two install networks:</p>
-<pre><code>service {
+<pre><code class="language-ze">service {
     image-server {
         enabled true
         listen-interface eth1
@@ -1286,8 +1286,9 @@ never listens on an interface you did not name. An <code>allow-from</code> list 
 replace <code>listen-interface</code>.</p>
 <p>If an enabled image server names no interface, <code>ze config validate</code>, a commit
 and a reload refuse the configuration. <code>ze start</code> still starts Ze, but leaves
-the image server stopped. The log and <code>ze doctor</code> then give the command to run:</p>
-<pre><code>set service image-server listen-interface &lt;interface&gt;
+the image server stopped. The log and <code>ze doctor</code> then give the command to run,
+with the name of the interface to serve:</p>
+<pre><code class="language-ze">set service image-server listen-interface eth1
 </code></pre>
 <p><code>ze doctor</code> also warns, under <code>doctor-image-listen</code>, about a named interface
 that does not exist or has no IPv4 address.</p>
@@ -1816,7 +1817,7 @@ real network and <code>./bin/ze-host install remote</code> on port 80.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

@@ -116,7 +116,7 @@
             {
               "href": "release/master/compare/igp/",
               "label": "IGP comparison",
-              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+              "desc": "OSPF and IS-IS in Ze and five other projects."
             },
             {
               "href": "release/master/compare/nos/",
@@ -161,7 +161,7 @@
             {
               "href": "release/master/compare/igp/",
               "label": "IGP comparison",
-              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+              "desc": "OSPF and IS-IS in Ze and five other projects."
             },
             {
               "href": "release/master/compare/nos/",
@@ -295,6 +295,11 @@
               "href": "release/master/compare/bgp/",
               "label": "BGP daemon comparison",
               "desc": "Protocol-only comparison across BGP implementations."
+            },
+            {
+              "href": "release/master/compare/igp/",
+              "label": "IGP comparison",
+              "desc": "OSPF and IS-IS in Ze and five other projects."
             }
           ]
         },
@@ -473,46 +478,6 @@
               "href": "release/master/docs/",
               "label": "Documentation",
               "desc": "Turn a change note into usage guidance."
-            }
-          ]
-        }
-      ]
-    },
-    "project/activity/": {
-      "eyebrow": "Journey",
-      "groups": [
-        {
-          "title": "Explain the graph",
-          "links": [
-            {
-              "href": "project/changes/",
-              "label": "Changes",
-              "desc": "Narrative for the commits shown here."
-            },
-            {
-              "href": "project/milestones/",
-              "label": "Milestones",
-              "desc": "Major outcomes of the work."
-            },
-            {
-              "href": "project/roadmap/",
-              "label": "Roadmap",
-              "desc": "Where the cadence is heading."
-            }
-          ]
-        },
-        {
-          "title": "Trust checks",
-          "links": [
-            {
-              "href": "release/master/quality/",
-              "label": "Quality",
-              "desc": "How changes to Ze are tested."
-            },
-            {
-              "href": "release/master/reference/dependencies/",
-              "label": "Dependencies",
-              "desc": "What the project relies on."
             }
           ]
         }
@@ -955,101 +920,6 @@
               "href": "release/master/guides/pppoe/",
               "label": "PPPoE guide",
               "desc": "Configuration and operator behavior."
-            }
-          ]
-        }
-      ]
-    },
-    "release/master/use-cases/": {
-      "eyebrow": "Use cases",
-      "groups": [
-        {
-          "title": "Examples",
-          "links": [
-            {
-              "href": "release/master/use-cases/as112/",
-              "label": "AS112 anycast DNS",
-              "desc": "Ze config, peer configs, and lab evidence together."
-            },
-            {
-              "href": "release/master/use-cases/exabgp-migration/",
-              "label": "ExaBGP migration",
-              "desc": "Convert configs and bridge existing process scripts."
-            },
-            {
-              "href": "release/master/use-cases/bgp-performance/",
-              "label": "BGP performance testing with Ze",
-              "desc": "Use Ze as the tester for route-server performance runs inspired by bgperf."
-            },
-            {
-              "href": "release/master/use-cases/route-server/",
-              "label": "IXP route server",
-              "desc": "Member policy, validation, and operational checks."
-            },
-            {
-              "href": "release/master/use-cases/transit-edge-rpki/",
-              "label": "Transit edge with RPKI",
-              "desc": "Dual-transit routing policy and tested failover."
-            },
-            {
-              "href": "release/master/use-cases/flowspec-injection/",
-              "label": "FlowSpec injection",
-              "desc": "Authorized, atomic, and reversible mitigation routes."
-            },
-            {
-              "href": "release/master/use-cases/chaos-tested-peering/",
-              "label": "Chaos-tested peering",
-              "desc": "Deterministic faults, replay, shrink, and recovery."
-            },
-            {
-              "href": "release/master/use-cases/as-path-topology/",
-              "label": "AS-path topology",
-              "desc": "Investigate route visibility in the Looking Glass."
-            },
-            {
-              "href": "release/master/use-cases/fttp-cpe/",
-              "label": "Home and SMB FTTP CPE",
-              "desc": "PPPoE, DHCPv6-PD, RA, DHCPv4, LAN DNS, and NAT."
-            },
-            {
-              "href": "release/master/use-cases/site-to-site-vpn/",
-              "label": "Site-to-site IPsec and WireGuard",
-              "desc": "Route-based IKEv2 XFRM and WireGuard tunnels."
-            },
-            {
-              "href": "release/master/use-cases/igp-edge/",
-              "label": "Campus and IGP edge",
-              "desc": "OSPF with BFD or dual-stack IS-IS plus VRRPv3."
-            },
-            {
-              "href": "release/master/use-cases/fleet-management/",
-              "label": "Fleet configuration management",
-              "desc": "Central TLS hub, live pushes, and audited divergence."
-            },
-            {
-              "href": "release/master/use-cases/appliance-lifecycle/",
-              "label": "Immutable appliance lifecycle",
-              "desc": "Gokrazy A/B testboot, commit confirmed, and ZeFS backup."
-            }
-          ]
-        },
-        {
-          "title": "Reference nearby",
-          "links": [
-            {
-              "href": "release/master/guides/as112/",
-              "label": "AS112 feature guide",
-              "desc": "Config leaves, commands, and RFC notes."
-            },
-            {
-              "href": "release/master/features/bgp-protocol/",
-              "label": "BGP feature guide",
-              "desc": "Protocol behavior behind the peer examples."
-            },
-            {
-              "href": "release/master/labs/",
-              "label": "Lab evidence",
-              "desc": "Interop evidence from real daemons."
             }
           ]
         }

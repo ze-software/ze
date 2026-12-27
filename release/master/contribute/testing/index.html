@@ -557,15 +557,33 @@ their per-package scores to the committed history.</p>
 is a signal that a test could be stronger, not a blocking failure.</p>
 <p>One consumer reads a gomu report for a narrower question. <code>./le rfc discriminate &lt;selector&gt; report &lt;path&gt;</code> scopes the report to ONE RFC-tagged test: it keeps the
 KILLED mutants that lie in code that test's own coverage profile executes, and
-offers them as candidate breaks. <code>./le rfc record</code> then applies one,
-runs that test alone, and records the red it observed. gomu's status stays
-unchanged, because nothing in <code>./le rfc check</code> starts a mutation run: the gate
-reads a stored record. See <code>docs/contributing/rfc-conformance-gates.md</code>, "The
-discrimination record".</p>
+offers them as candidate breaks. Adding <code>upgrade</code>
+(<code>./le rfc discriminate stem &lt;stem&gt; report &lt;path&gt; upgrade</code>) proposes KILLED
+covered mutants for existing verified <code>revert</code> records on mutatable Go unit
+carriers instead of unproven tags. <code>./le rfc record</code> then applies one mutant,
+runs that test alone twice under the same overlay to confirm reproducibility,
+and records the red it observed. gomu's status stays unchanged, because nothing
+in <code>./le rfc check</code> starts a mutation run: the gate reads a stored record. See
+<code>docs/contributing/rfc-conformance-gates.md</code>, "The discrimination record".</p>
 <p>Files with custom build tags and <code>cmd/ze/</code> are excluded via <code>.gomuignore</code> because
 gomu has no <code>--tags</code> support. Reports land in <code>tmp/</code> (gitignored). Mutation score
 history is tracked in <code>test/mutation/history.ndjson</code>.</p>
-<p>gomu is vendored and runs through <code>go run</code>, so it needs no install.</p>
+<p>Run gomu through <code>./le job run</code>. It starts the vendored version in a
+temporary Linux container on the current Docker daemon. Docker needs cgroup
+v2, memory and swap accounting, and access to the checkout at its host path.
+The first run may pull the Go image matching this checkout. The container
+has no network access. It writes reports in the checkout as your user.</p>
+<p>Docker caps the whole run at 8 GiB with swap disabled. The supervisor checks
+every test process in the container every 250 ms, including tests left
+behind after a timeout. It stops the run if a test exceeds 2 GiB of resident
+memory or the kernel kills a process for lack of memory. Use only reports
+from a successful run. A memory stop says nothing about whether a test
+detected the mutation. Inspect the mutation for a loop that keeps allocating.
+For aggregate pressure, try a smaller package or <code>--workers 1</code>.</p>
+<p>Keep <code>gomu run</code> immediately after <code>command</code>. The direct
+<code>go run github.com/sivchari/gomu/cmd/gomu run</code> spelling there gets the same
+isolation. A missing Docker service or an unenforced limit stops the run.
+Running gomu outside the job runner bypasses these safeguards.</p>
 <table>
 <thead>
 <tr>
@@ -575,11 +593,15 @@ history is tracked in <code>test/mutation/history.ndjson</code>.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental=false --fail-on-gate=false</code></td>
+<td><code>./le job run label gomu command gomu run --output json --incremental=false --fail-on-gate=false ./&lt;pkg&gt;</code></td>
+<td>Per-package mutation run for targeted RFC discrimination proofs and upgrades</td>
+</tr>
+<tr>
+<td><code>./le job run label gomu command gomu run --output json --incremental=false --fail-on-gate=false</code></td>
 <td>Full advisory mutation run</td>
 </tr>
 <tr>
-<td><code>go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental --base-branch=main --fail-on-gate=false</code></td>
+<td><code>./le job run label gomu command gomu run --output json --incremental --base-branch=main --fail-on-gate=false</code></td>
 <td>Changed-file advisory mutation run</td>
 </tr>
 <tr>
@@ -663,8 +685,14 @@ refuses the weakening, names the test, and prints the command that records the
 verdict.</p>
 <p>The route, in order:</p>
 <ol>
-<li>Hand the test, the diff and your reason to a fresh agent running
-<code>ze-test-judge</code>.</li>
+<li>Hand ONLY the unit, its authoritative source (RFC + section, spec AC, or
+contract doc), and the HEAD test to a fresh agent running <code>ze-test-judge</code> on
+the primary model (<code>inherit</code>, never a lightweight model), without your diff
+or explanation. Once the judge returns its independently derived
+expectations, send the proposed diff for a provisional verdict and then your
+one-paragraph reason and producing code (for RFC-tagged or security-critical
+tests, send the diff before the explanation). Stage 1's derived obligation
+cannot be overturned without a verbatim normative quote that Stage 1 missed.</li>
 <li>On APPROVE the judge records its verdict, for one test at a time:
 <code>./le test weakened approve unit &lt;package&gt;.&lt;TestName&gt; reason "&lt;the judge's verdict&gt;"</code>.
 The row goes to <code>tmp/commit-weakening-approved-&lt;session&gt;.md</code>, keyed on the
@@ -1420,7 +1448,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

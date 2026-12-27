@@ -9,16 +9,18 @@ Use this for a customer or peer that should only announce prefixes registered to
 
 ## Complete example
 
-This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and `AS-CUSTOMER` with values for your network.
+This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and `AS-CUSTOMER` with values for your network. Neither `system irr` nor `system peeringdb` has a built-in server default: write `server`/`url` and `source-address` explicitly (`system peeringdb` is only required when a filter resolves bare AS numbers without an explicit `as-set`).
 
 ```ze
 system {
     irr {
         server whois.radb.net
+        source-address auto
         refresh-interval 3600
     }
     peeringdb {
         url https://www.peeringdb.com
+        source-address auto
     }
 }
 
@@ -90,6 +92,7 @@ $ sudo systemctl stop ze.service
 $ ze config cat ze.conf |
 > ze config set - bus endpoint bgp-filter-irr internal bgp-filter-irr |
 > ze config set - system irr server whois.radb.net |
+> ze config set - system irr source-address auto |
 > ze config set - system irr refresh-interval 3600 |
 > ze config set - bgp peer customer-a session irr as-set AS-CUSTOMER |
 > ze config set - bgp peer customer-a filter import filters bgp-filter-irr |
@@ -135,6 +138,13 @@ Tab completes the name. On the peer's `session irr as-set`, on the firewall's AS
 A customer can have two sessions with you and register different prefixes for each. Name one AS-SET per peer. One group chain filters both:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     group customers {
@@ -176,6 +186,13 @@ Peer `london` accepts the prefixes of AS-LON, and peer `paris` those of AS-PAR. 
 A filter can name its AS-SET. The peer then needs no `session irr` block:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     peer customer-b {
@@ -215,9 +232,20 @@ Do not give a policy statement the name `bgp-filter-irr`. The chain would run th
 
 ### Listen ranges
 
-A dynamic group takes the same filter. Each member is filtered by its group's `as-set`, or by the set of the AS it connected with:
+A dynamic group takes the same filter. Each member is filtered by its group's `as-set`, or by the set of the AS it connected with. This group names no `as-set`, so Ze asks PeeringDB for the set of each AS and needs `system peeringdb`:
 
 ```ze
+system {
+    irr {
+        server whois.radb.net
+        source-address auto
+    }
+    peeringdb {
+        url https://www.peeringdb.com
+        source-address auto
+    }
+}
+
 bgp {
     router-id 192.0.2.1
     group members {
@@ -264,7 +292,7 @@ When an address connects again with another AS number, its row changes to the ne
 A listen range with no member listed has no row. If its group or its filter names an AS-SET, `ze show doctor` reports a list that is missing or cannot be read, and names the range. `show irr` shows whether each AS-SET is stored.
 <!-- source: internal/component/bgp/plugins/filter_irr/snapshot.go -- newSession, irrSnapshot -->
 <!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- sessionsLocked, sessionSelected -->
-<!-- source: internal/component/bgp/plugins/filter_irr/doctor.go -- judgedListsLocked, membersFullFinding -->
+<!-- source: internal/component/bgp/plugins/filter_irr/doctor.go -- judgedListsLocked, membersFullFindings -->
 
 ### Take a peer out of IRR filtering
 

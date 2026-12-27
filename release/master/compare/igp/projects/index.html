@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>The OSPF and IS-IS projects, IGP comparison: OSPF and IS-IS - Ze</title>
+        <meta name="description" content="Licenses, languages and releases of the OSPF and IS-IS projects." />
+        <meta property="og:title" content="The OSPF and IS-IS projects, IGP comparison: OSPF and IS-IS - Ze" />
+        <meta property="og:description" content="Licenses, languages and releases of the OSPF and IS-IS projects." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="The OSPF and IS-IS projects, IGP comparison: OSPF and IS-IS - Ze" />
+        <meta name="twitter:description" content="Licenses, languages and releases of the OSPF and IS-IS projects." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/igp/projects/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/igp/projects/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="the-ospf-and-is-is-projects">The OSPF and IS-IS projects</h1>
+    <p>9 entries across 6 products, each with a source or an explanation.</p>
+</div>
+<nav class="cmp-tabs sets" aria-label="Comparisons">
+<a href="../../nos/">Network OS</a>
+<a href="../../bgp/">BGP daemons</a>
+<a href="../" aria-current="true">OSPF and IS-IS</a>
+</nav>
+<nav class="cmp-tabs parts" aria-label="Sections of this comparison">
+<a href="../">Overview</a>
+<a href="../ospf/" data-tables="ospf" data-holds="ospf-in-daily-use ospf ospf-areas-and-authentication">OSPF</a>
+<a href="../ospf-extensions/" data-tables="ospf-extensions" data-holds="ospf-extensions ospf-standards">OSPF extensions</a>
+<a href="../isis/" data-tables="isis" data-holds="is-is-in-daily-use is-is">IS-IS</a>
+<a href="../isis-extensions/" data-tables="isis-extensions" data-holds="is-is-extensions is-is-standards">IS-IS extensions</a>
+<a href="../operations/" data-tables="operations" data-holds="ospf-and-is-is-in-operation daily-operation">Operation</a>
+<a href="./" data-tables="project" data-holds="the-ospf-and-is-is-projects the-projects" aria-current="page">Projects</a>
+</nav>
+<div class="cmp-notice"><p><b>AI wrote this comparison.</b> We apologise for any mistakes. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report one</a> and we will correct it. Ze is pre-release: a yes for Ze means the feature exists, not that production use has proven it.</p></div>
+<div class="comparison-picture" data-comparison-picture="project"></div>
+<div class="doc-body">
+<div class="compare-tools" data-compare-filter>
+  <label class="compare-field">Find in this page
+    <input type="search" data-compare-search autocomplete="off" placeholder="a feature, a product or a word" />
+  </label>
+  <p class="compare-status" data-compare-status aria-live="polite"></p>
+</div>
+<h2 id="the-projects">The projects</h2>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Ze</th>
+<th><span class="concept-software">FRR</span></th>
+<th><span class="concept-software">BIRD</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+<th><span class="concept-software">OpenBSD</span></th>
+<th><span class="concept-software">Holo</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Source license</td>
+<td>GNU AGPL, version 3 only <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/LICENSE#L1-L2" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/NOTICE#L4" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Parts have various licenses; the project says the binary can be shared under GPL 2 or later <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note">The COPYING file calls this the understanding of the community and not a legal statement. <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/COPYING#L1-L11" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>GPL 2 or later <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note">Stated in the README of both releases. <a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Creative Commons BY-SA 4.0; a beer-ware license for a selected group of people <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/util/version.java#L61-L68" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>ISC-style terms in the source files <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/openbsd/src/blob/602ee8824480aca2191b6b95b205b3e38018438d/usr.sbin/ospfd/ospfd.c#L8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>MIT <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Source license"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/LICENSE" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Contributor agreement</td>
+<td>Required; contributors keep copyright and let the maintainer license the work under any terms <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">The agreement says that the maintainer may offer the project under a commercial license. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/CLA.md#L24-L36" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>None; each commit needs a Signed-off-by line (Developer Certificate of Origin) <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/workflow.rst#L523" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>None stated in the CONTRIBUTING.md file of BIRD 3 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>None mentioned in the contribution section of the readme <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">The section invites patches on the mailing list. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L120" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">The source of the daemons does not state contributor terms.</span></details></td>
+<td>None; contributions come under the MIT license with no extra terms <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L308" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Who stands behind it</td>
+<td>Thomas Mangin, with time supported by Exa Networks; no paid support offered <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Who stands behind it"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/website/faq/faq.md#L137-L138" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>An open project, forked from Quagga; anyone may contribute <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Who stands behind it"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/index.rst#L18" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Developed by CZ.NIC <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Who stands behind it"><span aria-hidden="true">i</span></summary><span class="comparison-note">The README gives the copyright holder. <a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>An open project with a mailing list <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Who stands behind it"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Part of the OpenBSD project <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Who stands behind it"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/ospfd.8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>An open source project funded through NGI Zero Core of the NLnet foundation <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Who stands behind it"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L287" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Implementation language</td>
+<td>Go <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod#L1-L60" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_packet.h#L59" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Java <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrOspf4.java#L44" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/openbsd/src/blob/602ee8824480aca2191b6b95b205b3e38018438d/usr.sbin/ospfd/ospfd.c#L8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Rust <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Implementation language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L30" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Forwarding plane</td>
+<td>Linux kernel; VPP works, but the first release does not support it <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/route-installation.md#L19-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>The kernel; the kernel features differ between Linux and the BSDs <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/about.rst#L105" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>The kernel of the host <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note">The kernel protocol of BIRD writes routes to it. <a href="https://bird.nic.cz/doc/bird-2.20.1.html#krt" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/doc/bird-3.4.1.html#krt" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Its own Java forwarding; can send its tables to other data planes <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>OpenBSD kernel <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/ospfd.8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://man.openbsd.org/OpenBSD-7.8/ospf6d.8" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Linux kernel <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Forwarding plane"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/holo-routing/src/netlink.rs#L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L120" target="_blank" rel="noopener">Source 2</a></span></details></td>
+</tr>
+<tr>
+<td>Protocols covered on this page</td>
+<td>OSPFv2, OSPFv3 and IS-IS <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Protocols covered on this page"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>OSPFv2, OSPFv3 and IS-IS <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Protocols covered on this page"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/README.md#L19" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>OSPFv2 and OSPFv3 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Protocols covered on this page"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#ospf" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/doc/bird-3.4.1.html#ospf" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>OSPFv2, OSPFv3 and IS-IS <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Protocols covered on this page"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L4" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>OSPFv2 in ospfd and OSPFv3 in ospf6d <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Protocols covered on this page"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/ospfd.8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://man.openbsd.org/OpenBSD-7.8/ospf6d.8" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>OSPFv2, OSPFv3 and IS-IS <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Protocols covered on this page"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L213" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L218" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/holo-routing/holo/blob/v0.9.0/README.md#L173" target="_blank" rel="noopener">Source 3</a></span></details></td>
+</tr>
+<tr>
+<td>Maturity of the project</td>
+<td>Pre-release, no published version; some features are incomplete or experimental <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Maturity of the project"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/README.md#L61-L66" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Released; version 10.7.1 reviewed <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Maturity of the project"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/tree/frr-10.7.1" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Released; versions 2.20.1 and 3.4.1 reviewed <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Maturity of the project"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Released as dated versions; 26.3.25 at the reviewed commit <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Maturity of the project"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Released as part of OpenBSD 7.8 <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Maturity of the project"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://cdn.openbsd.org/pub/OpenBSD/7.8/src.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Released; version 0.9.0 reviewed <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Maturity of the project"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/holo-routing/holo/tree/v0.9.0" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Maturity of OSPF and IS-IS</td>
+<td>Both experimental, and marked partial on the feature list <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Maturity of OSPF and IS-IS"><span aria-hidden="true">i</span></summary><span class="comparison-note">Experimental means built, but without all the evidence that the project asks for before it calls a feature supported. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/ospf.md#L13" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/is-is.md#L12" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>No warning on the protocols; segment routing and OSPF TI-LFA are marked experimental <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Maturity of OSPF and IS-IS"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1241" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L414" target="_blank" rel="noopener">Source 2</a> <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1313" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td>No warning found in the OSPF chapter; the project has no IS-IS <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Maturity of OSPF and IS-IS"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#ospf" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/doc/bird-3.4.1.html#ospf" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Maturity of OSPF and IS-IS"><span aria-hidden="true">i</span></summary><span class="comparison-note">We did not find a statement of maturity for these protocols.</span></details></td>
+<td>The manuals list missing parts: virtual links, and several areas in ospf6d <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Maturity of OSPF and IS-IS"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/ospfd.8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://man.openbsd.org/OpenBSD-7.8/ospf6d.8" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Maturity of OSPF and IS-IS"><span aria-hidden="true">i</span></summary><span class="comparison-note">The readme gives compliance lists and test results. We did not find a statement of maturity for these protocols.</span></details></td>
+</tr>
+<tr>
+<td>Project age</td>
+<td>First commit on 19 December 2025 <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/commit/ea3969d5785bcee44c7e56ad835d38129f9ed489" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note">The manual says that FRR is a fork of Quagga. It gives no date there.</span></details></td>
+<td>Version 0.0.0 on 13 May 2000 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note">Stated in the NEWS file. <a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Earliest changelog entry on 6 August 2012 <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note">This is not a first release date. The project can be older than its changelog. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>ospfd first appeared in OpenBSD 3.7, and ospf6d in OpenBSD 4.2 <details class="comparison-evidence"><summary aria-label="Evidence for OpenBSD, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/ospfd.8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://man.openbsd.org/OpenBSD-7.8/ospf6d.8" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>The license carries a 2023 copyright <details class="comparison-evidence"><summary aria-label="Evidence for Holo, Project age"><span aria-hidden="true">i</span></summary><span class="comparison-note">We did not look up the first commit. <a href="https://github.com/holo-routing/holo/blob/v0.9.0/LICENSE" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+</tbody>
+</table>
+<p>The license facts come from the license file, the README or the file headers of each
+project. This table is a summary and not legal advice.</p>
+<p><strong>Last reviewed 26 December 2026.</strong> <a href="../../../../../data/comparisons/igp.csv">Download CSV</a> · <a href="../../../../../data/comparisons/igp.json">Download JSON</a></p>
+</div>
+
+<nav class="cmp-turn" aria-label="Previous and next section">
+<a href="../operations/"><small>Previous</small> OSPF and IS-IS in operation</a>
+<a href="../"><small>Back to</small> Overview</a>
+</nav>
+
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

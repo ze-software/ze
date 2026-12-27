@@ -1261,6 +1261,7 @@ them writes an <code>attributes exclude</code> container beside <code>server</co
             server main {
                 address 10.0.0.10;
                 key "$9$encrypted-key";
+                source-address auto;
             }
             attributes {
                 exclude {
@@ -1355,6 +1356,7 @@ Delegated-IPv6-Prefix.</p>
                 port 1812;
                 accounting-port 1813;
                 key radiussecret;
+                source-address auto;
             }
         }
     }
@@ -1366,7 +1368,9 @@ the Access-Request packets, and <code>accounting-port</code> (default 1813, the 
 Interim-Update and Stop. A server that takes both kinds on one socket needs
 <code>accounting-port</code> set to the same value as <code>port</code>, because without it the
 accounting goes to 1813, where that server is not listening. The two ports share
-the entry's address, shared key and failover position.</p>
+the entry's address, shared key and failover position. Each server entry also
+needs a <code>source-address</code>, the IPv4 address Ze sends from; <code>auto</code> lets the
+operating system choose it.</p>
 <p>Ze signs every Access-Request with a Message-Authenticator, and by default it
 discards any answer to one that carries no Message-Authenticator: this closes
 BlastRADIUS (CVE-2024-3596), where an attacker forges an Access-Accept from an
@@ -2754,7 +2758,7 @@ goroutine-per-tunnel.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
                 </div>
             </div>
         </footer>

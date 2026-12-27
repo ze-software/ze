@@ -1301,6 +1301,7 @@ l2tp {
             server main {
                 address 10.0.0.10;
                 key "$9$encrypted-key";
+                source-address auto;
             }
             attributes {
                 exclude {
@@ -1374,6 +1375,7 @@ l2tp {
                 port 1812;
                 accounting-port 1813;
                 key radiussecret;
+                source-address auto;
             }
         }
     }
@@ -1386,7 +1388,9 @@ the Access-Request packets, and `accounting-port` (default 1813, the port RFC
 Interim-Update and Stop. A server that takes both kinds on one socket needs
 `accounting-port` set to the same value as `port`, because without it the
 accounting goes to 1813, where that server is not listening. The two ports share
-the entry's address, shared key and failover position.
+the entry's address, shared key and failover position. Each server entry also
+needs a `source-address`, the IPv4 address Ze sends from; `auto` lets the
+operating system choose it.
 
 <!-- source: internal/component/l2tp/plugins/authradius/config.go -- parseConfigFromTree, serverPort -->
 <!-- source: internal/component/l2tp/plugins/authradius/register.go -- activateRadiusConfig -->
@@ -1648,7 +1652,7 @@ two is refused.
 
 <!-- source: internal/component/l2tp/plugins/authradius/yang/ze-l2tp-auth-radius-conf.yang -- coa-port -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa.go -- admitRequest, answerRequest, unsupportedAttr, unsupportedAttrValue, readCoAChange, applySubscriberCoA, oneSession -->
-<!-- source: internal/component/l2tp/plugins/authradius/register.go -- startCoAListener -->
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- reconcileCoAListener, startCoAListenerLocked -->
 <!-- source: internal/component/radius/packet.go -- VerifyCoARequestAuth, VerifyCoAMessageAuthenticator -->
 
 

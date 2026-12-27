@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>The projects in detail, BGP implementation comparison - Ze</title>
+        <meta name="description" content="The BGP projects in words, with their test evidence and what each one is for." />
+        <meta property="og:title" content="The projects in detail, BGP implementation comparison - Ze" />
+        <meta property="og:description" content="The BGP projects in words, with their test evidence and what each one is for." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="The projects in detail, BGP implementation comparison - Ze" />
+        <meta name="twitter:description" content="The BGP projects in words, with their test evidence and what each one is for." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/bgp/projects/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/bgp/projects/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="the-projects-in-detail">The projects in detail</h1>
+    <p>7 entries across 11 products, each with a source or an explanation.</p>
+</div>
+<nav class="cmp-tabs sets" aria-label="Comparisons">
+<a href="../../nos/">Network OS</a>
+<a href="../" aria-current="true">BGP daemons</a>
+<a href="../../igp/">OSPF and IS-IS</a>
+</nav>
+<nav class="cmp-tabs parts" aria-label="Sections of this comparison">
+<a href="../">Overview</a>
+<a href="../address-families/" data-tables="address-families" data-holds="address-families address-families_1">Address families</a>
+<a href="../core/" data-tables="core" data-holds="core-protocol core-protocol_1">Core protocol</a>
+<a href="../policy/" data-tables="policy" data-holds="policy-and-route-manipulation policy-route-manipulation cross-protocol-redistribute">Policy</a>
+<a href="../selection/" data-tables="selection" data-holds="best-path-selection best-path-selection_1">Best path</a>
+<a href="../security/" data-tables="security" data-holds="security security_1">Security</a>
+<a href="../monitoring/" data-tables="monitoring" data-holds="monitoring-and-observability monitoring-observability">Monitoring</a>
+<a href="../api/" data-tables="api" data-holds="api-and-programmability api-programmability">API</a>
+<a href="../operations/" data-tables="operations" data-holds="operations operations_1">Operations</a>
+<a href="../management/" data-tables="management" data-holds="management-and-configuration management-and-configuration_1">Management</a>
+<a href="./" data-tables="overview" data-holds="the-projects-in-detail overview engineering-evidence positioning" aria-current="page">Projects</a>
+</nav>
+<div class="cmp-notice"><p><b>AI wrote this comparison.</b> We apologise for any mistakes. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report one</a> and we will correct it. Ze is pre-release: a yes for Ze means the feature exists, not that production use has proven it.</p></div>
+<div class="comparison-picture" data-comparison-picture="overview"></div>
+<div class="doc-body">
+<div class="compare-tools" data-compare-filter>
+  <label class="compare-field">Find in this page
+    <input type="search" data-compare-search autocomplete="off" placeholder="a feature, a product or a word" />
+  </label>
+  <p class="compare-status" data-compare-status aria-live="polite"></p>
+</div>
+<h2 id="overview">Overview</h2>
+<p>The <a href="../">version table</a> gives the sources for each column. A link on a row names one
+example of the operation. A cell can describe a narrower role. The language and
+concurrency rows describe implementation choices. They do not predict throughput.
+A first commit can be older or newer than the first release of a project.</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Ze</th>
+<th><span class="concept-software">BIRD 3</span></th>
+<th><span class="concept-software">BIRD 2</span></th>
+<th><span class="concept-software">FRR</span></th>
+<th><span class="concept-software">OpenBGPD</span></th>
+<th><span class="concept-software">GoBGP</span></th>
+<th><span class="concept-software">bio-rd</span></th>
+<th><span class="concept-software">ExaBGP</span></th>
+<th><span class="concept-software">RustyBGP</span></th>
+<th><span class="concept-software">rustbgpd</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Language</td>
+<td>Go <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod#L1-L60" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_packet.c#L317-L334" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>C <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/openbsd/src/blob/602ee8824480aca2191b6b95b205b3e38018438d/usr.sbin/bgpd/bgpd.c#L1-L22" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Go <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/server.go#L225-L247" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Go <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/go.mod#L1-L4" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Python <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/pyproject.toml#L8-L10" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Rust <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md#L3" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Rust <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/README.md#L9-L15" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Java <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Language"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java#L879-L907" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+</tr>
+<tr>
+<td>License</td>
+<td>AGPL 3.0 only <details class="comparison-evidence"><summary aria-label="Evidence for Ze, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/NOTICE#L4-L6" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>GPL 2.0 or later <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>GPL 2.0 or later <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Mixed licences. FRR describes the combined binary as distributable under GPLv2 or later <details class="comparison-evidence"><summary aria-label="Evidence for FRR, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/COPYING#L1-L11" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>ISC-style terms in the source files <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/openbsd/src/blob/602ee8824480aca2191b6b95b205b3e38018438d/usr.sbin/bgpd/bgpd.c#L1-L22" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Apache 2.0 <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/LICENSE#L1-L12" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Apache 2.0 <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/LICENSE#L1-L4" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>BSD 3-Clause <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/pyproject.toml" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Apache 2.0 <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/LICENSE#L1-L4" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>MIT or Apache 2.0 <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/LICENSES.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>CC BY-SA 4.0, and a beer-ware license for a selected group of people <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, License"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/util/version.java#L61-L68" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Primary interface</td>
+<td>CLI, SSH, REST, gRPC <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/api.md#L1-L9" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>CLI <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-3.4.1.html#remote-control-overview" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>CLI <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#remote-control-overview" target="_blank" rel="noopener">Source. Reviewed 2026-12-22</a></span></details></td>
+<td>vtysh <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/vtysh.rst#L7-L13" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>bgpctl <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/bgpctl.8#DESCRIPTION" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>CLI and gRPC <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/grpc-client.md#L1-L16" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>gRPC <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/cmd/bio-rd/main.go#L91-L101" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>CLI and process API <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md#L46-L50" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>GoBGP CLI and gRPC <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md#L3-L26" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>rbgp and gRPC <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/README.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>CLI and NETCONF <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Primary interface"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userExec.java#L2057" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+</tr>
+<tr>
+<td>Concurrency</td>
+<td>Goroutines <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/route-reflection.md#L311-L317" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Thread groups <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-3.4.1.html#global-thread-setup" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Main event loop for BGP <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>I/O and keepalive threads <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/process-architecture.rst#L243-L299" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Separate processes <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://man.openbsd.org/OpenBSD-7.8/bgpd.8#DESCRIPTION" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Goroutines <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/pkg/server/server.go#L225-L247" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Goroutines <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/protocols/bgp/server/server.go#L186-L198" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>asyncio with external helpers <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md#L46-L50" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Multicore design goal <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md#L3" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Tokio tasks <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/src/main.rs#L5814-L5858" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Java threads <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Concurrency"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+</tr>
+<tr>
+<td>Maturity</td>
+<td>Pre-release, not released yet. The project says some features are incomplete or experimental <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/README.md#L61-L66" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Release 3.4.1 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Release 2.20.1 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Release 10.7.1 <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/releases/tag/frr-10.7.1" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Part of the OpenBSD 7.8 release <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://cdn.openbsd.org/pub/OpenBSD/7.8/src.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Released. The reviewed commit follows 4.10.0 <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/README.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note">Release 0.1.10 exists. We did not find a statement of maturity in the project documents.</span></details></td>
+<td>Stable 5.0 branch. The reviewed <code>main</code> branch is development for 6.0 <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md#L67-L68" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note">Release 0.2.0 exists. We did not find a statement of maturity in the project documents.</span></details></td>
+<td>Public alpha overall, with a narrower stable contract <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/stability.md#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Maturity"><span aria-hidden="true">i</span></summary><span class="comparison-note">The project publishes dated versions. We did not find a statement of maturity.</span></details></td>
+</tr>
+<tr>
+<td>Contributor agreement</td>
+<td>CLA required. Contributors keep copyright and let the maintainer license the work under any terms <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/CLA.md#L24-L36" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>None stated in CONTRIBUTING.md <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>None stated in CONTRIBUTING.md <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> CLA. Commits need a Signed-off-by line (Developer Certificate of Origin) <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/workflow.rst#L523" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note">The source of the daemon does not state contributor terms.</span></details></td>
+<td>None stated in CONTRIBUTING.md <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/CONTRIBUTING.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> CLA stated. Contributions come under the Apache 2.0 license <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/CONTRIBUTING.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> CLA stated. Contributions come under the BSD license <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/CONTRIBUTING.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> CLA stated. Commits need a Signed-off-by line <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/CONTRIBUTING.md#L27" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> CLA stated. Contributions come under both MIT and Apache 2.0 <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/CONTRIBUTING.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>None stated in the readme <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Contributor agreement"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+<tr>
+<td>Project start</td>
+<td>First commit December 2025 <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/commit/ea3969d5785bcee44c7e56ad835d38129f9ed489" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>First public development release 0.0.0 in May 2000. BIRD 3.0.0 in December 2024 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-3.4.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>First public development release 0.0.0 in May 2000. BIRD 2.0.0 in December 2017 <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/download/bird-2.20.1.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note">The manual says that FRR is a fork of Quagga. It gives no date there.</span></details></td>
+<td>First appeared in OpenBSD 3.5. The source carries a 2003 copyright <details class="comparison-evidence"><summary aria-label="Evidence for OpenBGPD, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://cdn.openbsd.org/pub/OpenBSD/7.8/src.tar.gz" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>First commit September 2014 <details class="comparison-evidence"><summary aria-label="Evidence for GoBGP, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/gobgp/commit/bd30509c17f19de0512149c4980f060a74b38772" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>First commit April 2018 <details class="comparison-evidence"><summary aria-label="Evidence for bio-rd, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/bio-routing/bio-rd/commit/0f8968cbe99bf2d4235ff5d3498538a749ab8ee9" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Copyright from 2009. Version 1.0.1 in September 2010 <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/doc/HISTORY.rst#L1405" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>First commit November 2019 <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/commit/c17879b432aa87b53e91598134fc462c306bf0e8" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>First commit February 2026 <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/commit/db4ba6d3d878395c877743bd1a13afcfdbd6c10d" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+<td>Changelog entries from August 2012 <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Project start"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/changelog.txt#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
+</tr>
+</tbody>
+</table>
+<p>FRR's <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/process-architecture.rst" target="_blank" rel="noopener">bgpd threads</a> handle work such as I/O and keepalives.
+<a href="https://man.openbsd.org/OpenBSD-7.8/bgpd.8" target="_blank" rel="noopener">OpenBGPD</a> separates the session engine, decision process and parent
+by privilege. Process separation answers a different question from threading.</p>
+<h2 id="engineering-evidence">Engineering evidence</h2>
+<p>A test definition describes what a project can run. A harness
+does not establish continuous coverage or independent certification.</p>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>Evidence</th>
+<th>What the evidence covers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze</td>
+<td><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/deploy/netlab/ze.yml" target="_blank" rel="noopener">netlab definition</a></td>
+<td>In the Ze repository. No upstream netlab integration run was verified.</td>
+</tr>
+<tr>
+<td>BIRD</td>
+<td><a href="https://github.com/ipspace/netlab/blob/release_26.08/netsim/daemons/bird.yml" target="_blank" rel="noopener">netlab 26.08</a> and <a href="https://netlab.tools/caveats/" target="_blank" rel="noopener">current build instructions</a></td>
+<td>The 26.08 recipe pins 2.19.1. The online guide describes a BIRD 3 build. Check the recipe in the installed netlab release.</td>
+</tr>
+<tr>
+<td>FRR</td>
+<td><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/fuzzing.rst" target="_blank" rel="noopener">Fuzzing</a> and <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/developer/topotests.rst" target="_blank" rel="noopener">Topotests</a></td>
+<td>The guide describes AFL on a separate branch and BGP tests with ExaBGP.</td>
+</tr>
+<tr>
+<td>GoBGP</td>
+<td><a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/CONTRIBUTING.md#L152" target="_blank" rel="noopener">Fuzz targets</a> and <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/test/scenario_test/README.md" target="_blank" rel="noopener">scenario tests</a></td>
+<td>Includes BGP and BMP parsers. The Zebra tests exercise Quagga integration.</td>
+</tr>
+<tr>
+<td>rustbgpd</td>
+<td><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/receipts.md" target="_blank" rel="noopener">Interop records</a></td>
+<td>The project identifies the counterpart and workload for individual runs.</td>
+</tr>
+<tr>
+<td>freeRtr</td>
+<td><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.ftr" target="_blank" rel="noopener">Feature report</a></td>
+<td>The project records results for individual configurations, including BGP policy.</td>
+</tr>
+<tr>
+<td>Ze</td>
+<td><a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/test/interop" target="_blank" rel="noopener">Interoperability scenarios</a> and <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/performance.md" target="_blank" rel="noopener">propagation measurements</a></td>
+<td>The scenarios define peer behavior. The timed run used two peers.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="positioning">Positioning</h2>
+<p><strong>Ze</strong> combines BGP, Linux route installation and interface configuration. Its
+<a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin" target="_blank" rel="noopener">plugin interface</a> exposes commands and routing events. The project
+is pre-release. Check feature maturity and reproduce the intended workload.</p>
+<p><strong>BIRD</strong> applies its <a href="https://bird.nic.cz/doc/bird-3.4.1.html" target="_blank" rel="noopener">filter language</a> to protocol channels. <a href="https://bird.nic.cz/doc/bird-2.20.1.html" target="_blank" rel="noopener">BIRD 2</a>
+and BIRD 3 both support route-server policy. BIRD 3 adds configurable thread groups.</p>
+<p><strong>FRR</strong> combines <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst" target="_blank" rel="noopener">BGP</a> with <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst" target="_blank" rel="noopener">OSPF</a> and <a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst" target="_blank" rel="noopener">IS-IS</a>.
+Zebra coordinates routes across protocols. Check the specific daemon and enabled modules.</p>
+<p><strong>OpenBGPD</strong> uses <a href="https://man.openbsd.org/OpenBSD-7.8/bgpd.8" target="_blank" rel="noopener">privilege separation</a>. Operators can change
+announcements with <a href="https://man.openbsd.org/OpenBSD-7.8/bgpctl.8" target="_blank" rel="noopener">bgpctl</a> or serve queries through <a href="https://man.openbsd.org/OpenBSD-7.8/bgplgd.8" target="_blank" rel="noopener">bgplgd</a>.</p>
+<p><strong>GoBGP</strong> offers a <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/lib.md" target="_blank" rel="noopener">Go library</a>, <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/grpc-client.md" target="_blank" rel="noopener">gRPC</a> and a CLI.
+It can work with <a href="https://github.com/osrg/gobgp/blob/e7967171a7ee22fe22ba8be1d6777a5b3edd9f05/docs/sources/zebra.md" target="_blank" rel="noopener">Zebra</a> for routing table integration.</p>
+<p><strong>bio-rd</strong> exposes a <a href="https://pkg.go.dev/github.com/bio-routing/bio-rd@v0.1.10/protocols/bgp/api" target="_blank" rel="noopener">Go API</a>. Its <a href="https://github.com/bio-routing/bio-rd/blob/14a8de966e8b3f488a207aa0d02454a447ed5c99/RFCs.md" target="_blank" rel="noopener">RFC list</a> includes route
+server operation, route reflection, BMP and BGP Roles.</p>
+<p><strong>ExaBGP</strong> exchanges announcements and events with scripts. Its <a href="https://github.com/Exa-Networks/exabgp/wiki/Command-Reference" target="_blank" rel="noopener">commands</a>
+expose Adj-RIB-In and Adj-RIB-Out. These are the routes exchanged with peers,
+independent of the task of selecting a forwarding path.</p>
+<p><strong>RustyBGP</strong> uses the GoBGP configuration format and client. The <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md" target="_blank" rel="noopener">project</a>
+documents Linux FIB programming, ECMP, route reflection, route servers and
+confederations. Separate EVPN relay from MAC-VRF import and export.</p>
+<p><strong>rustbgpd</strong> documents <a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/README.md" target="_blank" rel="noopener">route-server and reflector roles</a>, including
+<a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/limitations.md" target="_blank" rel="noopener">family-specific limits</a>. Its opt-in Linux FIB integration falls
+outside its stable API contract.</p>
+<p><strong>freeRtr</strong> provides <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md" target="_blank" rel="noopener">routing and forwarding</a> in a router process and
+can export forwarding tables to external data planes. Its <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/rtr.ftr" target="_blank" rel="noopener">test inventory</a>
+identifies individual routing and policy scenarios.</p>
+<p><strong>Last reviewed 26 December 2026.</strong> <a href="../../../../../data/comparisons/bgp.csv">Download CSV</a> · <a href="../../../../../data/comparisons/bgp.json">Download JSON</a></p>
+</div>
+
+<nav class="cmp-turn" aria-label="Previous and next section">
+<a href="../management/"><small>Previous</small> Management and configuration</a>
+<a href="../"><small>Back to</small> Overview</a>
+</nav>
+
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:40 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

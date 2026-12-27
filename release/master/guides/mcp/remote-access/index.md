@@ -271,6 +271,7 @@ environment {
             authorization-server https://auth.example/;
             audience             https://mcp.example/mcp;
             required-scopes      [ mcp.admin ];
+            source-address       auto;
         }
         tls {
             cert /etc/ze/mcp.pem;
@@ -292,6 +293,8 @@ use HTTPS, have a host and contain no userinfo or fragment; the issuer cannot
 have a query. The audience may have a query, which also appears in the
 protected-resource metadata URL.
 
+The required `source-address` is the address Ze contacts the authorization
+server from, and `auto` lets the operating system choose it.
 Discovery and JWKS fetches require trusted HTTPS, including every redirect.
 Loopback HTTP for the MCP listener behind a tunnel does not relax those
 outbound requirements. See [Checking OAuth over HTTP](../overview/index.md#checking-oauth-over-http)
@@ -341,7 +344,7 @@ environment {
 The two exposure rows are the management-listener rule gNMI follows
 ([Remote management listener guard](../../authentication/index.md#remote-management-listener-guard)).
 At `ze start`, Ze applies that rule to the addresses MCP would bind from the
-config, `--mcp`, or `ze.mcp.listen`, and it counts a secret from `--mcp-token`.
+config, `--mcp`, or `ze.mcp.listen`, and it counts a secret from `--mcp-secret`.
 With no credential, no address is started. With a credential and no TLS, only
 the loopback addresses are started. Ze keeps running in both cases. An
 unparseable `ze.mcp.listen` or an inconsistent `environment mcp` block leaves
@@ -370,7 +373,7 @@ and a partial TLS configuration is never ignored.
 - With WireGuard + socat, every peer in `AllowedIPs`, and every user on the
   router, can reach the socat listener. Only the credential keeps them out, so
   use `auth-mode secret-list` to give each caller its own.
-- `ze start --mcp` without `--mcp-token` adds no credential. Set `auth-mode` and
+- `ze start --mcp` without `--mcp-secret` adds no credential. Set `auth-mode` and
   its secret in the configuration, or set `ZE_MCP_SECRET`. Without one, Ze opens
   no MCP listener.
 - Rotate WireGuard keys periodically. Revoke a peer by removing its `[Peer]`

@@ -100,7 +100,8 @@
     "name": "bgp",
     "description": "BGP routing daemon",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "policy"
@@ -120,7 +121,8 @@
     "name": "bgp-adj-rib-in",
     "description": "Adj-RIB-In storage (raw hex replay)",
     "config_roots": [
-      "bgp/pre-policy-rib"
+      "bgp/pre-policy-rib",
+      "network/instance/*/bgp/pre-policy-rib"
     ],
     "dependencies": [],
     "optional_dependencies": [],
@@ -216,7 +218,8 @@
     "name": "bgp-filter-community",
     "description": "Community tag/strip filter (standard, large, extended)",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp"
@@ -266,7 +269,8 @@
     "name": "bgp-filter-irr",
     "description": "IRR-based prefix-list filter for eBGP peers",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp",
@@ -337,7 +341,8 @@
     "name": "bgp-gr",
     "description": "Graceful Restart capability and mechanism plugin",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp",
@@ -379,7 +384,8 @@
     "name": "bgp-hostname",
     "description": "FQDN capability decoding",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp"
@@ -395,7 +401,8 @@
     "name": "bgp-llnh",
     "description": "Link-Local Next-Hop capability plugin",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp"
@@ -543,7 +550,8 @@
     "name": "bgp-rib",
     "description": "Route Information Base storage",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [],
     "optional_dependencies": [
@@ -560,7 +568,8 @@
     "name": "bgp-role",
     "description": "RFC 9234 BGP Role capability",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp",
@@ -578,7 +587,8 @@
     "name": "bgp-route-refresh",
     "description": "Route Refresh capability decoding",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp"
@@ -595,7 +605,8 @@
     "name": "bgp-rpki",
     "description": "RPKI origin validation via RTR protocol",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp",
@@ -641,7 +652,8 @@
     "name": "bgp-rs",
     "description": "Route Server",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp-rib"
@@ -660,7 +672,8 @@
     "name": "bgp-softver",
     "description": "Software Version capability (code 75)",
     "config_roots": [
-      "bgp"
+      "bgp",
+      "network/instance/*/bgp"
     ],
     "dependencies": [
       "bgp"
@@ -700,9 +713,7 @@
     "optional_dependencies": [
       "interface"
     ],
-    "start_after": [
-      "redistribute-orchestrator"
-    ],
+    "start_after": [],
     "source_dir": "internal/plugins/connected",
     "yang_files": [
       "internal/plugins/connected/yang/ze-connected-cmd.yang",
@@ -1088,7 +1099,9 @@
     "dependencies": [
       "firewall"
     ],
-    "optional_dependencies": [],
+    "optional_dependencies": [
+      "vpp"
+    ],
     "start_after": [],
     "source_dir": "internal/component/ike/engine",
     "yang_files": []
@@ -1152,7 +1165,8 @@
     "name": "isis",
     "description": "Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP",
     "config_roots": [
-      "isis"
+      "isis",
+      "network/instance/*/isis"
     ],
     "dependencies": [
       "sysctl",
@@ -1308,6 +1322,21 @@
       "interface"
     ],
     "optional_dependencies": [
+      "bgp",
+      "bgp-adj-rib-in",
+      "bgp-filter-community",
+      "bgp-filter-irr",
+      "bgp-gr",
+      "bgp-hostname",
+      "bgp-llnh",
+      "bgp-rib",
+      "bgp-role",
+      "bgp-route-refresh",
+      "bgp-rpki",
+      "bgp-rs",
+      "bgp-softver",
+      "isis",
+      "ospf",
       "redistribute-orchestrator",
       "static"
     ],
@@ -1337,7 +1366,8 @@
     "name": "ospf",
     "description": "Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP",
     "config_roots": [
-      "ospf"
+      "ospf",
+      "network/instance/*/ospf"
     ],
     "dependencies": [
       "interface",
@@ -1395,7 +1425,9 @@
     "dependencies": [
       "policy"
     ],
-    "optional_dependencies": [],
+    "optional_dependencies": [
+      "connected"
+    ],
     "start_after": [
       "bgp"
     ],
@@ -1556,7 +1588,8 @@
     "start_after": [],
     "source_dir": "internal/component/vpp",
     "yang_files": [
-      "internal/component/vpp/yang/ze-vpp-conf.yang"
+      "internal/component/vpp/yang/ze-vpp-conf.yang",
+      "internal/component/vpp/yang/ze-vpp-status-cmd.yang"
     ]
   },
   {

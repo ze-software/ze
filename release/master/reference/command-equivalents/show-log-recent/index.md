@@ -20,10 +20,10 @@ Vendor map last reviewed 21 December 2026.
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
-- Command pipes: `first <value>`: Limit returned log entries to the newest N; `limit <level|component|plugin|operation> <value>`: Narrow recent log entries by level\, component\, plugin endpoint \(its own process log\)\, or operation ID
+- Command pipes: `first <value>`: Limit returned log entries to the newest N; `limit <level|component|plugin|operation|state|host> <value>`: Narrow recent log entries by level\, component\, plugin endpoint\, operation ID\, pending syslog state\, or syslog target host
 - Pipe aliases: none
 
-Returns newest log entries first from the in\-memory ring\. Narrow with \'\| limit level \<lvl\>\'\, \'\| limit component \<name\>\'\, \'\| limit plugin \<name\>\'\, \'\| limit operation \<id\>\'\, and \'\| first \<N\>\'\. Useful when you cannot access the log file directly\.
+Returns newest log entries first from the in\-memory ring\. Narrow with \'\| limit level \<lvl\>\'\, \'\| limit component \<name\>\'\, \'\| limit plugin \<name\>\'\, \'\| limit operation \<id\>\'\, \'\| limit state pending\'\, \'\| limit host \<addr\>\'\, and \'\| first \<N\>\'\. Includes pending\-count and dropped\-count when syslog targets are configured or pending state is requested\.
 
 ## Arguments
 

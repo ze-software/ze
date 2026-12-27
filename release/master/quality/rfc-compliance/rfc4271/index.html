@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 157 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 157 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 157 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>464</strong><b>464 of 625 tests linked to requirements, 161 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>464</strong><b>464 of 625 tests linked to requirements, 161 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -2099,13 +2099,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>9.1.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9.2-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L20" title="internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L135" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L136" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go#L228" title="internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinarySelectedExportDenialWithdraws</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L498" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L325" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L417" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L499" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L326" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L418" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L49" title="internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AcceptedGenerationRemainsAnnounced</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L545" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L546" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-9.2-4">RFC4271-9.2-4</code></td><td colspan="3"><span class="rfc-subject">If a BGP speaker receives overlapping routes, the Decision Process MUST consider both routes based on the configured acceptance policy. (§9.1.4)</span></td></tr>
@@ -2710,7 +2710,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L56" title="internal/component/bgp/message/rfc4271_header_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271EveryMessageSentWithAllOnesMarker</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L43" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271MarkerNotAllOnesRejected</code></a></td>
@@ -2720,7 +2720,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L54" title="internal/component/bgp/message/rfc4271_header_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271EveryMessageSentWithAllOnesMarker</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L20" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271MarkerAllOnesOnSend</code></a></td>
@@ -2740,7 +2740,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L130" title="internal/component/bgp/message/rfc4271_header_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271EveryMessageSentWithSmallestLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L96" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271NonSmallestLengthRejected</code></a></td>
@@ -2750,7 +2750,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L128" title="internal/component/bgp/message/rfc4271_header_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271EveryMessageSentWithSmallestLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L63" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SmallestLengthOnSend</code></a></td>
@@ -2770,7 +2770,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L88" title="internal/component/bgp/message/rfc4271_header_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdatesSentWithinLengthBounds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L151" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageLengthOutOfBounds</code></a></td>
@@ -2780,7 +2780,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_header_send_test.go#L86" title="internal/component/bgp/message/rfc4271_header_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdatesSentWithinLengthBounds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L125" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageLengthWithinBounds</code></a></td>
@@ -2825,7 +2825,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc4271_partial_test.go#L75" title="internal/component/bgp/rib/rfc4271_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedWhenTheRailReadvertises</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L171" title="internal/core/bgp/attribute/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialNotStampedOnExcludedClasses</code></a></td>
@@ -2835,7 +2835,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L48" title="internal/component/bgp/reactor/rfc4271_relay_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOnTheRelayedWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1360" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialNotSetOnRecognizedOrNonTransitive</code></a></td>
@@ -2860,17 +2860,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go#L142" title="internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go" target="_blank" rel="noopener"><code>TestRFC4271WriteLeavesCleanFlagsUnchanged</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go#L116" title="internal/component/bgp/reactor/rfc4271_attr_flags_egress_test.go" target="_blank" rel="noopener"><code>TestRFC4271WriteClearsLowNibbleEveryAttribute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go#L28" title="internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go" target="_blank" rel="noopener"><code>TestRFC4271RelayedLowNibbleClearedOnBothRails</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L80" title="internal/core/bgp/attribute/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271AttributeFlagsLowNibbleZeroOnSend</code></a></td>
@@ -2905,7 +2905,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go#L27" title="internal/component/bgp/reactor/rfc4271_attr_flags_relay_test.go" target="_blank" rel="noopener"><code>TestRFC4271RelayedLowNibbleClearedOnBothRails</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rfc4271-attr-flags-low-nibble-relay.ci#L5" title="test/plugin/rfc4271-attr-flags-low-nibble-relay.ci" target="_blank" rel="noopener"><code>rfc4271-attr-flags-low-nibble-relay.ci</code></a></td>
@@ -2960,7 +2960,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_keepalive_session_test.go#L92" title="internal/component/bgp/reactor/rfc4271_keepalive_session_test.go" target="_blank" rel="noopener"><code>TestRFC4271ZeroNegotiatedHoldSendsNoPeriodicKeepalive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_test.go#L144" title="internal/component/bgp/fsm/rfc4271_timer_test.go" target="_blank" rel="noopener"><code>TestTimersKeepaliveTimer</code></a></td>
@@ -2970,7 +2970,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_keepalive_session_test.go#L70" title="internal/component/bgp/reactor/rfc4271_keepalive_session_test.go" target="_blank" rel="noopener"><code>TestRFC4271NonZeroNegotiatedHoldSendsPeriodicKeepalives</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3092,7 +3092,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-5-1"><code>RFC4271-5-1</code></a></h3>
 <p>BGP implementations MUST recognize all well-known attributes (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/rfc7606.go moved. Independent rejudgment against full RFC 4271 Section 5 (&#34;BGP implementations MUST recognize all well-known attributes.&#34;), Section 4.3 attribute definitions, and RFC 7606 after commit c80065f769 changed internal/core/bgp/attribute/attribute.go. The single-line edit in attribute.go (attrLenWithContext line 386 calling Unwrap(attr)) does not touch attrCodeNames, recognizedCodes, markRecognized, RegisterName, or Recognized(). All five RFC 4271 well-known codes (ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF, ATOMIC_AGGREGATE) remain declared in coreAttributes (flags_spec.go) with WellKnownFlags() and marked recognized in register.go init() via RegisterName. Both tagged test units are unchanged and were re-read: positive TestRFC4271WellKnownAttributesAreRecognized passes a complete valid iBGP/ASN4 bundle containing all five well-known attributes (plus optional MED and AGGREGATOR) through ValidateUpdateRFC7606 and requires exact RFC7606ActionNone, where ValidateUpdateRFC7606Peer immediately session-resets (NOTIFICATION 3/2) any well-known code failing Recognized(); negative TestRFC4271WellKnownAttributeErrorsAreCaught provides the accurately scoped supplementary listed-malformation and ORIGIN-flags/absence controls (not claiming independent per-code recognition or malformed AS_PATH). Both mutant discrimination records (attribute.go::Recognized and rfc7606.go::validateMEDAttr) remain intact.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Audited 2026-12-25 against RFC 4271 Section 5, by reading. Required: all well-known attributes are recognized. The producer change adds a length validator for code 35 (OTC), an optional attribute that neither tagged test sends; it does not touch the recognition guard. TestRFC4271WellKnownAttributesAreRecognized sends ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF and ATOMIC_AGGREGATE and requires exactly RFC7606ActionNone. It goes red when Recognized() loses one of the five, because ValidateUpdateRFC7606Peer then answers session reset. TestRFC4271WellKnownAttributeErrorsAreCaught goes red when a listed malformed length or ORIGIN flag is accepted; its claim says that it does not prove recognition of each code.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3120,12 +3120,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go#L30" title="internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go" target="_blank" rel="noopener"><code>TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_mandatory_send_test.go#L26" title="internal/component/bgp/message/rfc4271_mandatory_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L508" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WellKnownAttributeErrorsAreCaught</code></a></td>
@@ -3135,7 +3135,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_mandatory_send_test.go#L23" title="internal/component/bgp/message/rfc4271_mandatory_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L472" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WellKnownAttributesAreRecognized</code></a></td>
@@ -3250,12 +3250,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1495" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271TheNonTransitiveDropSparesEveryOtherClass</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1454" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnrecognizedNonTransitiveIsNotPassedAlong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3270,7 +3270,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_out_of_order_receive_test.go#L29" title="internal/component/bgp/message/rfc4271_out_of_order_receive_test.go" target="_blank" rel="noopener"><code>TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L324" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271OutOfOrderDoesNotMaskMalformation</code></a></td>
@@ -3280,7 +3280,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_out_of_order_receive_test.go#L26" title="internal/component/bgp/message/rfc4271_out_of_order_receive_test.go" target="_blank" rel="noopener"><code>TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L294" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271AttributesOutOfOrderAccepted</code></a></td>
@@ -3475,17 +3475,17 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L377" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271ThirdPartyNextHopDisableFailsClosed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L147" title="internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go" target="_blank" rel="noopener"><code>TestRFC4271NextHopSelfWithNoLocalAddressWithholdsTheRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L345" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271ThirdPartyNextHopCanBeDisabled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L41" title="internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go" target="_blank" rel="noopener"><code>TestRFC4271NextHopSelfDisablesThirdPartyNextHopOnTheWire</code></a></td>
@@ -3495,7 +3495,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go#L106" title="internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go" target="_blank" rel="noopener"><code>TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3515,7 +3515,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L202" title="internal/component/bgp/reactor/forward_med_test.go" target="_blank" rel="noopener"><code>TestForwardSuppressesReceivedMEDToAnotherAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L265" title="internal/component/bgp/reactor/forward_med_test.go" target="_blank" rel="noopener"><code>TestForwardWritesLocallySetMED</code></a></td>
@@ -3530,17 +3530,17 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L97" title="internal/component/bgp/reactor/rfc4271_originated_med_established_test.go" target="_blank" rel="noopener"><code>TestRFC4271OriginatedMEDEstablishedBuildUnicast</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L139" title="internal/component/bgp/reactor/rfc4271_originated_med_established_test.go" target="_blank" rel="noopener"><code>TestRFC4271OriginatedMEDEstablishedPlanBatchAttrs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_originated_med_established_test.go#L56" title="internal/component/bgp/reactor/rfc4271_originated_med_established_test.go" target="_blank" rel="noopener"><code>TestRFC4271OriginatedMEDEstablishedWriteAnnounceUpdate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L243" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkMEDAcrossAS</code></a></td>
@@ -3560,7 +3560,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L197" title="internal/component/bgp/reactor/forward_med_test.go" target="_blank" rel="noopener"><code>TestForwardSuppressesReceivedMEDToAnotherAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L239" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkMEDAcrossAS</code></a></td>
@@ -3585,7 +3585,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L29" title="internal/component/bgp/policychain/rfc4271_statement_modify_test.go" target="_blank" rel="noopener"><code>TestStatementMEDRemoveConfigAndExecution</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L362" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkMEDRemovalConfiguration</code></a></td>
@@ -3595,7 +3595,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L24" title="internal/component/bgp/policychain/rfc4271_statement_modify_test.go" target="_blank" rel="noopener"><code>TestStatementMEDRemoveConfigAndExecution</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L358" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkMEDRemovalConfiguration</code></a></td>
@@ -3620,7 +3620,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L169" title="internal/component/bgp/policychain/rfc4271_statement_modify_test.go" target="_blank" rel="noopener"><code>TestStatementMEDRemoveIsImportOnly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-before-decision.ci#L10" title="test/plugin/med-removal-before-decision.ci" target="_blank" rel="noopener"><code>med-removal-before-decision.ci</code></a></td>
@@ -3635,7 +3635,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc4271_statement_modify_test.go#L163" title="internal/component/bgp/policychain/rfc4271_statement_modify_test.go" target="_blank" rel="noopener"><code>TestStatementMEDRemoveIsImportOnly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/med-removal-before-decision.ci#L4" title="test/plugin/med-removal-before-decision.ci" target="_blank" rel="noopener"><code>med-removal-before-decision.ci</code></a></td>
@@ -3665,12 +3665,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L51" title="internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForwardAddsLocalPrefTowardInternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go#L307" title="internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go" target="_blank" rel="noopener"><code>TestAnnounceStripsLocalPrefTowardExternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L110" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefOmittedForExternalPeers</code></a></td>
@@ -3680,7 +3680,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L50" title="internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForwardAddsLocalPrefTowardInternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L83" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefIncludedForInternalPeers</code></a></td>
@@ -3730,7 +3730,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go#L305" title="internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go" target="_blank" rel="noopener"><code>TestAnnounceStripsLocalPrefTowardExternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L107" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefOmittedForExternalPeers</code></a></td>
@@ -3767,7 +3767,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go#L179" title="internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefFromExternalPeerNeverReachesTheRIB</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L579" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefKeptOnInternalSession</code></a></td>
@@ -3777,7 +3777,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go#L177" title="internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefFromExternalPeerNeverReachesTheRIB</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3792,19 +3792,19 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L209" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L207" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc4271-5.1.6-1"><code>RFC4271-5.1.6-1</code></a></h3>
 <p>A BGP speaker that receives a route with the ATOMIC_AGGREGATE attribute MUST NOT make any NLRI of that route more specific (as defined in 9.1.4) when advertising this route to other BGP speakers. (§5.1.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent audit after reading RFC 4271 Sections 5.1.6 and 9.1.4, rfc/short/rfc4271.md, all six tagged test units across rfc4271_atomic_aggregate_relay_proof_test.go, rfc4271_atomic_aggregate_policy_rewrite_test.go and rfc4271_atomic_aggregate_mp_replay_proof_test.go, producing code (atomicAggregatePolicyAllowed, runLibraryChain, atomicAggregatePolicyRemovals, buildModifiedPayloadWithLimit and callers), and all six discrimination records. All policy-driven advertising paths converge on runLibraryChain, which enforces canonical native-key subset membership and retained ATOMIC_AGGREGATE against the original chain input; non-policy builders never lengthen prefixes. Legacy IPv4 and IPv6 MP_REACH_NLRI positive controls prove exact /17, /24 and /48 preservation (standalone and mixed), zero-length ATOMIC_AGGREGATE, rebuilt MED, and MP_UNREACH_NLRI retirement of omitted subset keys on both cached and native-RS socket rails; independent unmarked /25 and /32 routes remain advertisable. Negative socket matrices prove raw export /24-to-/25 and /48-to-/49 deaggregation of marked routes (marker retained or stripped) never reaches the socket on either rail, leaves fresh refusals silent, and withdraws prior advertisements via legacy withdrawal or MP_UNREACH_NLRI while identical unmarked controls emit /25 and /49. A native-family census proves subset acceptance and new-identity refusal across every registered family with and without ADD-PATH. Stored-route replay after verified cache eviction proves IPv4 and IPv6 deaggregation refusal with prior-route withdrawal alongside marked attribute-only and unmarked controls. All six tagged units carry distinct verified producer-break mutant records.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Sections 5.1.6 and 9.1.4, standards/rfc/short/rfc4271.md, all six tagged test units across rfc4271_atomic_aggregate_mp_replay_proof_test.go, rfc4271_atomic_aggregate_policy_rewrite_test.go and rfc4271_atomic_aggregate_relay_proof_test.go, and producing code (atomicAggregatePolicyAllowed, atomicAggregatePolicyRemovals, runLibraryChain). TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws switched its fixture sender call from keytest.Default(&#34;aigp-forwarder&#34;) to single-name &#34;aigp-forwarder&#34; while retaining identical protocol inputs, cache-eviction check, and wire assertions. All policy-driven advertising paths converge on runLibraryChain, enforcing canonical native-key subset membership and retained zero-length ATOMIC_AGGREGATE against the original chain input. Legacy IPv4 and IPv6 MP_REACH_NLRI positive controls prove exact /17, /24, and /48 preservation (standalone and mixed) with rebuilt MED and MP_UNREACH_NLRI retirement of omitted subset keys on both general and native-RS rails; independent unmarked /25 and /32 routes remain advertisable. Negative matrices prove raw export /24-to-/25 and /48-to-/49 deaggregation of marked routes (marker retained or stripped) never reaches the socket, leaves fresh refusals silent, and withdraws prior advertisements while unmarked controls emit /25 and /49; the native-family census covers every registered family with and without ADD-PATH; and stored-route replay after cache expiry enforces the same refusal and withdrawal for IPv4 and IPv6.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3852,27 +3852,27 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L174" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L201" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L128" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderBadLengthIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L29" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L158" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3887,12 +3887,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L202" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L30" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3907,27 +3907,27 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go#L49" title="internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L203" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L129" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderBadLengthIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L31" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3942,12 +3942,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L176" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4012,12 +4012,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L130" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedUpdateErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L160" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RetainedUpdateNotifications</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L874" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateErrorReportedAsUpdateMessageError</code></a></td>
@@ -4027,7 +4027,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go#L32" title="internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go" target="_blank" rel="noopener"><code>TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4042,32 +4042,32 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L131" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedUpdateErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L95" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmUpdateIsAnFSMError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L58" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentUnexpectedMessageIsAnFSMError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L239" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L32" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L126" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L877" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateErrorReportedAsUpdateMessageError</code></a></td>
@@ -4077,12 +4077,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L723" title="internal/component/bgp/reactor/session_bfd_strict_test.go" target="_blank" rel="noopener"><code>TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L116" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></td>
@@ -4102,12 +4102,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L239" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PerPeerFSMDoesNotShareTimers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L215" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SeparateFSMPerPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4122,7 +4122,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L326" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExplicitPortOverridesDefault</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_tcp_port_test.go#L109" title="internal/component/bgp/reactor/rfc4271_tcp_port_test.go" target="_blank" rel="noopener"><code>TestRFC4271ListensOn179ByDefault</code></a></td>
@@ -4137,7 +4137,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L310" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271DefaultBGPPortIs179</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4177,12 +4177,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1077" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldTimerNotYetExpiredSendsNoNotification</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1048" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldTimerExpirySendsNotification</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/deadpeer-holddown.ci#L3" title="test/plugin/deadpeer-holddown.ci" target="_blank" rel="noopener"><code>deadpeer-holddown.ci</code></a></td>
@@ -4202,7 +4202,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L260" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1242" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271NoHoldExpiryLeavesTheSessionIntact</code></a></td>
@@ -4212,7 +4212,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L235" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1170" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldExpiryRunsTheEvent10ActionList</code></a></td>
@@ -4232,7 +4232,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L261" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1244" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271NoHoldExpiryLeavesTheSessionIntact</code></a></td>
@@ -4242,7 +4242,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L236" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1173" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldExpiryRunsTheEvent10ActionList</code></a></td>
@@ -4262,7 +4262,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L262" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1247" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271NoHoldExpiryLeavesTheSessionIntact</code></a></td>
@@ -4272,7 +4272,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L237" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1176" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldExpiryRunsTheEvent10ActionList</code></a></td>
@@ -4282,7 +4282,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_wedge_test.go#L280" title="internal/component/bgp/reactor/session_wedge_test.go" target="_blank" rel="noopener"><code>TestHoldExpiryClosesBehindStuckWriter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4297,7 +4297,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L263" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1249" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271NoHoldExpiryLeavesTheSessionIntact</code></a></td>
@@ -4307,7 +4307,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L238" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1179" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldExpiryRunsTheEvent10ActionList</code></a></td>
@@ -4327,7 +4327,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L75" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterSurvivesDampedStart</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L42" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterZeroedOnManualStart</code></a></td>
@@ -4337,7 +4337,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L296" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ManualStartZeroesTheCounterAndDials</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4352,12 +4352,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L703" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271AutomaticStartZeroesOnlyFromIdle</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L244" title="internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271FailedCycleAfterEstablishedKeepsCounter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L485" title="internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271FailedCycleInboundShortenedBackoffKeepsCounter</code></a></td>
@@ -4367,17 +4367,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L191" title="internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271FailedCycleRestartKeepsCounter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L674" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271AutomaticStartZeroesConnectRetryCounter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L141" title="internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271AutomaticStartEvent3ZeroesCounter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go#L503" title="internal/component/bgp/reactor/rfc4271_automatic_start_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldExpiryInboundShortenedBackoffZeroesCounter</code></a></td>
@@ -4407,7 +4407,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L198" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L108" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterZeroedOnManualStop</code></a></td>
@@ -4417,12 +4417,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L54" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentManualStopReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L176" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/reload/signal-stop-cease.ci#L3" title="test/reload/signal-stop-cease.ci" target="_blank" rel="noopener"><code>signal-stop-cease.ci</code></a></td>
@@ -4442,12 +4442,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L174" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterQuietOnHealthyEstablishedTraffic</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L199" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L151" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIncrementsOnHoldTimerExpiry</code></a></td>
@@ -4457,7 +4457,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L115" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentHoldTimerExpiryReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4472,22 +4472,22 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L236" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterNotIncrementedByIdleErrors</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L197" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L210" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIncrementsOnHeaderAndOpenErrors</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L125" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4507,17 +4507,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L195" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmKeepaliveKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L262" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIncrementsOnNotification</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L154" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmNotificationOrTCPFailureReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4537,7 +4537,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L157" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedGoodMessagesKeepTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L318" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterOnVersionErrorPerState</code></a></td>
@@ -4547,12 +4547,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go#L52" title="internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go" target="_blank" rel="noopener"><code>TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L85" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedNotificationOrTCPFailureReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4597,7 +4597,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L158" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedGoodMessagesKeepTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L421" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIncrementsOnUpdateError</code></a></td>
@@ -4607,12 +4607,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go#L56" title="internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go" target="_blank" rel="noopener"><code>TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L129" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedUpdateErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4627,7 +4627,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_any_other_event_test.go#L78" title="internal/component/bgp/fsm/rfc4271_connect_any_other_event_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectActiveUnlistedEventKeepsTheState</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L499" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIdleDefaultArmCountsNothing</code></a></td>
@@ -4637,12 +4637,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L98" title="internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ActiveDuplicateStartKeepsThePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go#L165" title="internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectDuplicateStartDuringTheDialKeepsThePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_catchall_peer_test.go#L96" title="internal/component/bgp/reactor/rfc4271_delay_open_catchall_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectDuplicateStartPreservesRunningDelayOpen</code></a></td>
@@ -4662,12 +4662,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L62" title="internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ActiveAutomaticStopReleasesThePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go#L126" title="internal/component/bgp/reactor/rfc4271_connect_any_other_event_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectAutomaticStopDuringTheDialReleasesThePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_catchall_peer_test.go#L55" title="internal/component/bgp/reactor/rfc4271_delay_open_catchall_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectCatchAllStopsRunningDelayOpen</code></a></td>
@@ -4687,12 +4687,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L99" title="internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ActiveDuplicateStartKeepsThePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go#L63" title="internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ActiveAutomaticStopReleasesThePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4707,17 +4707,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L52" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmWithoutManualStopKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L29" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmManualStopReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L184" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4732,17 +4732,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L126" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedWithoutManualStopKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go#L83" title="internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedManualStopReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go#L185" title="internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go" target="_blank" rel="noopener"><code>TestShutdownNotifySendsCeaseFromEveryConnectedState</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/reload/signal-stop-cease.ci#L8" title="test/reload/signal-stop-cease.ci" target="_blank" rel="noopener"><code>signal-stop-cease.ci</code></a></td>
@@ -4762,17 +4762,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L127" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExpectedMessagesRaiseNoFSMError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L57" title="internal/component/bgp/reactor/rfc4271_version_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271VersionErrorNotificationReleasesQuietly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L57" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentUnexpectedMessageIsAnFSMError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4787,12 +4787,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L128" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExpectedMessagesRaiseNoFSMError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L94" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmUpdateIsAnFSMError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4807,12 +4807,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L84" title="internal/component/bgp/reactor/rfc4271_version_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OtherOpenErrorNotificationIsNotAVersionError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L55" title="internal/component/bgp/reactor/rfc4271_version_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271VersionErrorNotificationReleasesQuietly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4827,12 +4827,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L85" title="internal/component/bgp/reactor/rfc4271_version_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OtherOpenErrorNotificationIsNotAVersionError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_version_error_peer_test.go#L56" title="internal/component/bgp/reactor/rfc4271_version_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271VersionErrorNotificationReleasesQuietly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4847,12 +4847,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go#L77" title="internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedValidHeaderKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go#L31" title="internal/component/bgp/reactor/rfc4271_established_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHeaderErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5276,7 +5276,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L200" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L571" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIncrementsOnAutomaticStop</code></a></td>
@@ -5286,7 +5286,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L76" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentAutomaticStopReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5306,7 +5306,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L204" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_connect_retry_test.go#L628" title="internal/component/bgp/fsm/rfc4271_connect_retry_test.go" target="_blank" rel="noopener"><code>TestRFC4271ConnectRetryCounterIncrementsOnOpenCollisionDump</code></a></td>
@@ -5316,7 +5316,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L96" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentCollisionDumpReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5331,7 +5331,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_hold_time_config_test.go#L75" title="internal/component/bgp/reactor/rfc4271_hold_time_config_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldTimeUnconfiguredPeerKeepsTheDefault</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L288" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PerPeerHoldTimeSurvivesNegotiation</code></a></td>
@@ -5341,7 +5341,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_hold_time_config_test.go#L53" title="internal/component/bgp/reactor/rfc4271_hold_time_config_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldTimeConfiguredPerPeerFromConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L263" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271HoldTimeConfigurablePerPeer</code></a></td>
@@ -5361,17 +5361,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_attr_order_send_test.go#L27" title="internal/component/bgp/message/rfc4271_attr_order_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_attr_order_send_test.go#L24" title="internal/component/bgp/message/rfc4271_attr_order_send_test.go" target="_blank" rel="noopener"><code>TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_update_split_attr_order_test.go#L75" title="internal/component/bgp/message/rfc4271_update_split_attr_order_test.go" target="_blank" rel="noopener"><code>TestSplitMP_PreservesAscendingAttributeOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go#L335" title="internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go" target="_blank" rel="noopener"><code>TestAnnounceBatchRail_AS4PathOrderedAgainstLargeCommunity</code></a></td>
@@ -5386,7 +5386,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go#L296" title="internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go" target="_blank" rel="noopener"><code>TestAnnounceQueuedRail_AscendingTypeCodeOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5401,12 +5401,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L52" title="internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L94" title="internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_self_nexthop_test.go#L53" title="internal/component/bgp/plugins/rib/rfc4271_self_nexthop_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelfNextHopRouteIsNotInstalled</code></a></td>
@@ -5416,12 +5416,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L51" title="internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go#L93" title="internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5456,12 +5456,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L126" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestPolicyReloadRelaySendsOnlyChangedRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L51" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedReceivedDuplicateIPv4Unicast</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L53" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4FlowSpec</code></a></td>
@@ -5476,12 +5476,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L125" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestPolicyReloadRelaySendsOnlyChangedRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_received_duplicate_test.go#L50" title="internal/component/bgp/reactor/rfc4271_received_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedReceivedDuplicateIPv4Unicast</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go#L52" title="internal/component/bgp/reactor/rfc4271_selected_origin_duplicate_test.go" target="_blank" rel="noopener"><code>TestSelectedOriginDuplicateIPv4FlowSpec</code></a></td>
@@ -5546,12 +5546,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L167" title="internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L92" title="internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L318" title="internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForwardExportASPathEditsSkipInternalPeers</code></a></td>
@@ -5561,7 +5561,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go#L234" title="internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go" target="_blank" rel="noopener"><code>TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go#L101" title="internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer</code></a></td>
@@ -5646,7 +5646,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_aspath_empty_test.go#L23" title="internal/component/bgp/reactor/rfc4271_aspath_empty_test.go" target="_blank" rel="noopener"><code>TestForwardPresentEmptyASPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_batch_test.go#L542" title="internal/component/bgp/reactor/rfc4271_reactor_batch_test.go" target="_blank" rel="noopener"><code>TestEstablishedAnnounce_ExplicitASPath_PrependsLocalAS</code></a></td>
@@ -5661,12 +5661,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_aspath_slot_test.go#L358" title="internal/component/bgp/wireu/rfc4271_aspath_slot_test.go" target="_blank" rel="noopener"><code>TestASPathSlotPrependsBeforeALeadingASSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4271_aspath_slot_test.go#L392" title="internal/component/bgp/wireu/rfc4271_aspath_slot_test.go" target="_blank" rel="noopener"><code>TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L470" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRelayWithdrawalShape</code></a></td>
@@ -5686,12 +5686,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_med_ingress_test.go#L42" title="internal/component/bgp/reactor/rfc4271_med_ingress_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L459" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271MEDAlterationHappensAtIngress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5711,7 +5711,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go#L126" title="internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExternalRouteWithoutPolicyStillAdvertisesAPreferenceInternally</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L162" title="internal/component/bgp/plugins/rib/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExternalRouteDegreeOfPreferenceFromLocalPolicy</code></a></td>
@@ -5721,7 +5721,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go#L94" title="internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExternalRoutePreferenceFromPolicyReachesRIBAndInternalPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5736,24 +5736,24 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L387" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L386" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go#L34" title="internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go" target="_blank" rel="noopener"><code>TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc4271-6.7-4"><code>RFC4271-6.7-4</code></a></h3>
 <p>If the BGP speaker decides to terminate its BGP connection with a neighbor because the number of address prefixes received from the neighbor exceeds the locally-configured, upper bound, then the speaker MUST send the neighbor a NOTIFICATION message with the Error Code Cease. (§6.7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Peer level: running Peer Established with ipv4/unicast maximum 2 and teardown default, far end announces 3 prefixes -&gt; exactly one NOTIFICATION 6/1 (Cease, Maximum Number of Prefixes Reached) read off the socket, then EOF (TestRFC4271PrefixLimitTeardownSendsCease). Negative: teardown false, same 3 prefixes -&gt; no NOTIFICATION in 500 ms, connection up, Established, so the Cease is bound to the decision to terminate. checkPrefixLimits break observed red both polarities. Closes &#39;the send to the neighbor is not exercised&#39;. HEAD units TestPrefixExceedTeardown/TestPrefixExceedDrop stay supplementary (return-value level). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit&#39;s doc comment; every assertion is byte-identical, so the judgement stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedDrop, internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown moved. Peer level: running Peer Established with ipv4/unicast maximum 2 and teardown default, far end announces 3 prefixes -&gt; exactly one NOTIFICATION 6/1 (Cease, Maximum Number of Prefixes Reached) read off the socket, then EOF (TestRFC4271PrefixLimitTeardownSendsCease). Negative: teardown false, same 3 prefixes -&gt; no NOTIFICATION in 500 ms, connection up, Established, so the Cease is bound to the decision to terminate. checkPrefixLimits break observed red both polarities. Closes &#39;the send to the neighbor is not exercised&#39;. HEAD units TestPrefixExceedTeardown/TestPrefixExceedDrop stay supplementary (return-value level). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit&#39;s doc comment; every assertion is byte-identical, so the judgement stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -5761,7 +5761,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L114" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitWithoutTeardownSendsNoCease</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L150" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedDrop</code></a></td>
@@ -5771,7 +5771,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L89" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L113" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></td>
@@ -5796,7 +5796,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L52" title="internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go" target="_blank" rel="noopener"><code>TestRFC4271CollisionClosesExactlyOneConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5816,7 +5816,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go#L130" title="internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedOpenWithNoOpenConfirmConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/collision_test.go#L122" title="internal/component/bgp/reactor/collision_test.go" target="_blank" rel="noopener"><code>TestCollisionOpenConfirmLocalWins</code></a></td>
@@ -5826,7 +5826,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go#L89" title="internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5841,7 +5841,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L124" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedWithdrawalRemovesOnlyTheNamedRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L210" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
@@ -5851,7 +5851,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L98" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedWithdrawalRemovesTheRouteFromAdjRIBIn</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L205" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
@@ -5863,7 +5863,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-9-2"><code>RFC4271-9-2</code></a></h3>
 <p>If the UPDATE message contains a feasible route, the Adj-RIB-In will be updated with this route as follows: if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service. (§9)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged after 519cb7e04b against RFC 4271 Section 9 (&#39;if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service.&#39;). New positive reactor TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath drives notifyMessageReceiver into the real running bgp-adj-rib-in plugin and reads its stored routes back through its command callback: an accepting import filter first stores 203.0.113.0/24, 198.51.100.0/24 and ADD-PATH paths 7 and 8 of 2001:db8::/32 (exact four-entry precondition, which also fails an over-broad replacement keyed on prefix without path id), then rejected replacements of 203.0.113.0/24 (legacy) and path 7 (MP_REACH_NLRI) plus a rejected never-announced 192.0.2.0/24 leave exactly 198.51.100.0/24 and path 8. The exact list asserts the &#39;implicitly withdrawing the older route from service&#39; clause on the denial path (producer enqueueFilteredIngress) and, through path 8 and the unrelated prefix, that a non-identical NLRI is not replaced; Ze&#39;s Adj-RIB-In is post-policy, so the rejected new route is correctly not stored. Unchanged RIB tests: TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder (Len stays 1, Loc-RIB next hop becomes 10.0.0.2) and TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter (older shorter AS_PATH route leaves service, which a keep-both or keep-better store fails); storage TestRFC4271SamePrefixReplacesRatherThanAccumulates (one entry with the newer attributes) and TestRFC4271WithdrawRemovesFromAdjRIBIn (exact-NLRI keying). The negative tags are weaker than their label (one is a harder positive, one is a withdrawal-keying check); the outside-the-clause case is proven by the new test&#39;s body. The new tag carries no discrimination record yet: a ./le rfc record is owed.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Section 9 (&#39;if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service.&#39;), standards/rfc/short/rfc4271.md, all five tagged test units across rfc4271_receive_decision_test.go, storage/rfc4271_test.go, and rfc4271_denied_replacement_test.go, and producing code (enqueueFilteredIngress, FamilyRIB.InsertAt, FamilyRIB.Remove). TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath switched its ProcessManager lookup from keytest.Default(&#34;bgp-adj-rib-in&#34;) to &#34;bgp-adj-rib-in&#34; while keeping all protocol inputs, preconditions, and assertions unchanged: driving notifyMessageReceiver into the running bgp-adj-rib-in plugin, it seeds 203.0.113.0/24, 198.51.100.0/24, and ADD-PATH paths 7 and 8 of 2001:db8::/32 (exact four-entry precondition), then verifies policy-rejected replacements of 203.0.113.0/24 and path 7 plus a rejected never-announced 192.0.2.0/24 leave exactly 198.51.100.0/24 and path 8. Unchanged RIB and storage tests prove identical-NLRI replacement in Adj-RIB-In and Loc-RIB (even when the older route had a shorter AS_PATH) and exact-NLRI keying without blanket removal.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -5871,7 +5871,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L171" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L207" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
@@ -5881,7 +5881,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L150" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L179" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SamePrefixReplacesRatherThanAccumulates</code></a></td>
@@ -5891,7 +5891,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L53" title="internal/component/bgp/reactor/rfc4271_denied_replacement_test.go" target="_blank" rel="noopener"><code>TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5906,12 +5906,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L213" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271AdjRIBInUpdateThatDisplacesTheBestReselects</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L193" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271AdjRIBInUpdateRunsTheDecisionProcess</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5931,7 +5931,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L35" title="internal/component/bgp/plugins/rib/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271DegreeOfPreferenceIgnoresOtherRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5946,17 +5946,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go#L67" title="internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go#L66" title="internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L89" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefIncludedForInternalPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6056,12 +6056,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L262" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocRIBHoldsOnlyTheReplacingRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L238" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRouteReplacesTheLocRIBRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go#L1633" title="internal/component/bgp/plugins/rib/rfc4271_rib_bestchange_test.go" target="_blank" rel="noopener"><code>TestLocRIBMirror</code></a></td>
@@ -6141,12 +6141,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4271_nexthop_resolution_test.go#L137" title="internal/component/sysrib/rfc4271_nexthop_resolution_test.go" target="_blank" rel="noopener"><code>TestRFC4271BGPRouteWithAnUnresolvedNextHopLeavesTheFIB</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4271_nexthop_resolution_test.go#L99" title="internal/component/sysrib/rfc4271_nexthop_resolution_test.go" target="_blank" rel="noopener"><code>TestRFC4271BGPNextHopResolvedToTheImmediateNextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6216,7 +6216,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L103" title="internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271WholeSetMEDEarlierCriteria</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L540" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_FullTiebreak</code></a></td>
@@ -6236,12 +6236,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go#L44" title="internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go" target="_blank" rel="noopener"><code>TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L43" title="internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271WholeSetMEDBeforeLaterCriteria</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L187" title="internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271WholeSetMEDRIBBestChange</code></a></td>
@@ -6261,7 +6261,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go#L48" title="internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/register_med_ibgp_ordinary.go#L36" title="internal/le/interoplab/bgp/register_med_ibgp_ordinary.go" target="_blank" rel="noopener"><code>checkMEDIBGPOrdinaryPostSelectionRemovalGoBGP</code></a></td>
@@ -6276,7 +6276,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go#L42" title="internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/register_med_ibgp_ordinary.go#L32" title="internal/le/interoplab/bgp/register_med_ibgp_ordinary.go" target="_blank" rel="noopener"><code>checkMEDIBGPOrdinaryPostSelectionRemovalGoBGP</code></a></td>
@@ -6306,12 +6306,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L83" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L60" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPMEDIsNotSkippedWhenLaterStepsDisagree</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L329" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
@@ -6321,12 +6321,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L63" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPAggregatesLedByASSetsCompareMED</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L42" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPLocallyOriginatedRoutesCompareMED</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6341,19 +6341,19 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L278" title="internal/component/bgp/plugins/rib/rfc4271_test.go" target="_blank" rel="noopener"><code>TestAbsentMedTiesAnExplicitMedOfZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_test.go#L246" title="internal/component/bgp/plugins/rib/rfc4271_test.go" target="_blank" rel="noopener"><code>TestAbsentMedStillComparesAsZeroInPhaseTwo</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc4271-9.2-2"><code>RFC4271-9.2-2</code></a></h3>
 <p>A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table. (§9.1.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 4271 Section 9.1.3 (&#39;A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table.&#39;) after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestRFC4271OrdinaryOutputRequiresForwardableRoute and TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute changed only setting.NextHopMode = NextHopAuto to setting.ExportPolicy = setExportNextHopAuto(setting.ExportPolicy). All stable-revision Routing-Table forwardability checks (forwardabilityWire checking destination host and emitted NEXT_HOP resolution at one unchanged locrib.Revision() matched against captured history), unresolved exclusion alongside resolvable control, reachability-loss withdrawal and recovery without a new UPDATE, replacement-session non-resurrection, and all three unchanged forked-plugin JSON-RPC tests (TestRFC4271ForkedRemotePublicationForwardableAtStableRevision, TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes, TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss) remain intact.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute, internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryOutputRequiresForwardableRoute#2, internal/component/bgp/reactor/rfc4271_forwardability_session_test.go::TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute moved. Independent re-judgment against RFC 4271 Section 9.1.3 (&#39;A route SHALL NOT be installed in the Adj-Rib-Out unless the destination, and NEXT_HOP described by this route, may be forwarded appropriately by the Routing Table.&#39;) after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestRFC4271OrdinaryOutputRequiresForwardableRoute and TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute changed only setting.NextHopMode = NextHopAuto to setting.ExportPolicy = setExportNextHopAuto(setting.ExportPolicy). All stable-revision Routing-Table forwardability checks (forwardabilityWire checking destination host and emitted NEXT_HOP resolution at one unchanged locrib.Revision() matched against captured history), unresolved exclusion alongside resolvable control, reachability-loss withdrawal and recovery without a new UPDATE, replacement-session non-resurrection, and all three unchanged forked-plugin JSON-RPC tests (TestRFC4271ForkedRemotePublicationForwardableAtStableRevision, TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes, TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss) remain intact.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -6393,7 +6393,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 </div>
 <h3><a href="#rfc4271-9.2-3"><code>RFC4271-9.2-3</code></a></h3>
 <p>If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (§9.1.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 4271 Section 9.1.3 (&#34;If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message&#34;) after bus registration/delivery-graph updates in TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute and helper/header cleanups in rfc4271_selected_exclusion_boundary_proof_test.go, rfc4271_egress_exclusion_withdraw_proof_test.go, and rfc4271_selected_advertisement_test.go. All 8 tagged tests (6 positive, 2 negative) retain identical wire UPDATE withdrawal assertions for excluded previously advertised routes across ordinary in-process RIB/Loc-RIB, framed forked JSON socket RPC SelectRoutes (!HasBridge()), mixed-origin transitions, GR/LLGR/BoRR..EoRR replay, and general/RS forwarding rails while keeping accepted controls announced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Section 9.1.3 (&#39;If a route in Loc-RIB is excluded from a particular Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE message (see 9.2).&#39;), standards/rfc/short/rfc4271.md, and all eight tagged test units (6 positive, 2 negative) across rfc4271_egress_exclusion_withdraw_proof_test.go, rfc4271_selected_advertisement_test.go, and rfc4271_selected_exclusion_boundary_proof_test.go. Commit c8bc62b2ec updated TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute from []pluginserver.DeliveryPeer to []busgraph.DeliveryPeer during the plugin/busgraph extraction with zero change to the framed forked JSON socket RPC (!HasBridge()), protocol inputs, or wire UPDATE assertions. All six positive units prove exact wire UPDATE withdrawal of excluded previously advertised routes across general and RS relay rails, ordinary Loc-RIB/Adj-RIB-Out, framed forked SelectRoutes, mixed received/local-origin transitions, GR/LLGR stale replay, and BoRR..EoRR Enhanced Route Refresh, while both negative controls prove accepted routes remain announced without spurious withdrawal.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -6404,7 +6404,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L545" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L546" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6419,22 +6419,22 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L135" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></td>
-<td>unit/verify</td>
-<td>revert, verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L498" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L136" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L325" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L499" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L417" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L326" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L418" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6451,22 +6451,22 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L317" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271OverlappingRouteArrivalDisplacesNeither</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L158" title="internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go" target="_blank" rel="noopener"><code>TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L290" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271OverlappingReceivedRoutesAreBothInstalled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go#L132" title="internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go" target="_blank" rel="noopener"><code>TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6481,12 +6481,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L319" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271OverlappingRouteArrivalDisplacesNeither</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L293" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271OverlappingReceivedRoutesAreBothInstalled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6505,12 +6505,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L242" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationMEDAndOrigin</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L241" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationMEDAndOrigin</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6525,12 +6525,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L244" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationMEDAndOrigin</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L243" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationMEDAndOrigin</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6545,12 +6545,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L381" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L380" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6565,12 +6565,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L383" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L382" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6585,12 +6585,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L385" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L384" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteAggregationNextHopAtomicAndAggregator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6605,12 +6605,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L90" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go" target="_blank" rel="noopener"><code>TestRFC4271AggregateASPathDropsUnsharedTuples</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L55" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go" target="_blank" rel="noopener"><code>TestRFC4271AggregateASPathKeepsSharedTuples</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6625,12 +6625,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L91" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go" target="_blank" rel="noopener"><code>TestRFC4271AggregateASPathDropsUnsharedTuples</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go#L56" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go" target="_blank" rel="noopener"><code>TestRFC4271AggregateASPathKeepsSharedTuples</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6649,7 +6649,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2280" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L180" title="internal/core/network/md5_rfc2385_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2385KeyOnOneEndOnlyCarriesNoSession</code></a></td>
@@ -6659,12 +6659,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L2278" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestMD5PeersForListener</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L44" title="internal/component/bgp/reactor/rfc2385_test.go" target="_blank" rel="noopener"><code>TestRFC2385ConfiguredKeyReachesBothSockets</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L86" title="internal/core/network/md5_rfc2385_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2385MatchingKeysCarryASignedSession</code></a></td>
@@ -6763,7 +6763,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_own_as_change_test.go#L128" title="internal/component/bgp/reactor/rfc4271_own_as_change_test.go" target="_blank" rel="noopener"><code>TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L433" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271OwnASUnreachabilityChangeAdvertised</code></a></td>
@@ -6773,7 +6773,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_own_as_change_test.go#L102" title="internal/component/bgp/reactor/rfc4271_own_as_change_test.go" target="_blank" rel="noopener"><code>TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L405" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271OwnASReachabilityChangeAdvertised</code></a></td>
@@ -6793,22 +6793,22 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L434" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271FittingRouteIsAdvertised</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go#L40" title="internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go" target="_blank" rel="noopener"><code>TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4271_test.go#L405" title="internal/component/bgp/message/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271OversizeSingleRouteNotAdvertised</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go#L38" title="internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go" target="_blank" rel="noopener"><code>TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6823,7 +6823,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L114" title="internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go" target="_blank" rel="noopener"><code>TestDetectASLoop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L125" title="internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go" target="_blank" rel="noopener"><code>TestDetectASLoop_ASSet</code></a></td>
@@ -6838,7 +6838,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go#L136" title="internal/component/bgp/reactor/loopdetect/rfc4271_loop_test.go" target="_blank" rel="noopener"><code>TestDetectASLoop_NotPresent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6853,12 +6853,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go#L246" title="internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go" target="_blank" rel="noopener"><code>TestRFC4271UncoveredNextHopIsNotLoggedAsRecursion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go#L68" title="internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go" target="_blank" rel="noopener"><code>TestRFC4271NextHopRecursionIsLoggedOnce</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6873,7 +6873,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L353" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271MixedUpdateStillAppliesItsOtherWithdrawals</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_rib_mixed_update_test.go#L113" title="internal/component/bgp/plugins/rib/rfc4271_rib_mixed_update_test.go" target="_blank" rel="noopener"><code>TestRIBInjectSamePrefixInWithdrawnAndNLRIInstallsTheRoute</code></a></td>
@@ -6923,12 +6923,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L56" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L54" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6943,12 +6943,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L59" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L57" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6963,12 +6963,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L63" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L61" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -6983,12 +6983,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L66" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_open_error_test.go#L64" title="internal/component/bgp/reactor/rfc4271_session_open_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenErrorSubcodes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7043,12 +7043,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L57" title="internal/component/bgp/reactor/rfc4271_session_update_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateMalformedAttributeList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L54" title="internal/component/bgp/reactor/rfc4271_session_update_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateMalformedAttributeList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7063,7 +7063,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L53" title="internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go" target="_blank" rel="noopener"><code>TestRFC4271RecognizedAttributeErrorsBeyondTheFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L103" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RevisedAttributeErrors</code></a></td>
@@ -7073,7 +7073,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L52" title="internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go" target="_blank" rel="noopener"><code>TestRFC4271RecognizedAttributeErrorsBeyondTheFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L102" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RevisedAttributeErrors</code></a></td>
@@ -7093,32 +7093,32 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go#L32" title="internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefLengthFromInternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L55" title="internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go" target="_blank" rel="noopener"><code>TestRFC4271RecognizedAttributeErrorsBeyondTheFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L105" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RevisedAttributeErrors</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go#L31" title="internal/component/bgp/reactor/rfc4271_reactor_a_local_pref_length_test.go" target="_blank" rel="noopener"><code>TestRFC4271LocalPrefLengthFromInternalPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L54" title="internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go" target="_blank" rel="noopener"><code>TestRFC4271RecognizedAttributeErrorsBeyondTheFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L104" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RevisedAttributeErrors</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7233,7 +7233,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L16" title="internal/component/bgp/reactor/rfc4271_session_next_hop_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271NextHopMixedUpdateAndAddressChange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L206" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271NextHopSemantics</code></a></td>
@@ -7248,7 +7248,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_next_hop_test.go#L15" title="internal/component/bgp/reactor/rfc4271_session_next_hop_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271NextHopMixedUpdateAndAddressChange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7283,12 +7283,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L38" title="internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go" target="_blank" rel="noopener"><code>TestRFC4271LeftmostASMismatchIsMalformedASPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L35" title="internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go" target="_blank" rel="noopener"><code>TestRFC4271LeftmostASMismatchIsMalformedASPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7303,7 +7303,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L57" title="internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go" target="_blank" rel="noopener"><code>TestRFC4271RecognizedAttributeErrorsBeyondTheFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L115" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RevisedAttributeErrors</code></a></td>
@@ -7313,7 +7313,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go#L56" title="internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go" target="_blank" rel="noopener"><code>TestRFC4271RecognizedAttributeErrorsBeyondTheFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_core4271_test.go#L114" title="internal/component/bgp/reactor/rfc4271_session_core4271_test.go" target="_blank" rel="noopener"><code>TestSessionRFC4271RevisedAttributeErrors</code></a></td>
@@ -7333,17 +7333,17 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L61" title="internal/component/bgp/reactor/rfc4271_session_update_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateMalformedAttributeList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L59" title="internal/component/bgp/reactor/rfc4271_session_update_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateMalformedAttributeList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go#L31" title="internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go" target="_blank" rel="noopener"><code>TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7378,12 +7378,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L128" title="internal/component/bgp/reactor/rfc4271_session_update_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateWithoutNLRIIsValid</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_session_update_error_test.go#L125" title="internal/component/bgp/reactor/rfc4271_session_update_error_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateWithoutNLRIIsValid</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7418,12 +7418,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go#L44" title="internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go" target="_blank" rel="noopener"><code>TestRFC4271AdjRIBInPlacesNewRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go#L41" title="internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go" target="_blank" rel="noopener"><code>TestRFC4271AdjRIBInPlacesNewRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -7438,12 +7438,12 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_jitter_test.go#L12" title="internal/component/bgp/fsm/rfc4271_timer_jitter_test.go" target="_blank" rel="noopener"><code>TestTimersRFC4271Jitter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/fsm/rfc4271_timer_jitter_test.go#L11" title="internal/component/bgp/fsm/rfc4271_timer_jitter_test.go" target="_blank" rel="noopener"><code>TestTimersRFC4271Jitter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -8111,7 +8111,7 @@ Pending note: use the preceding RFC quote, population, assertions and producer c
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 24 December 2026 22:20 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
                 </div>
             </div>
         </footer>

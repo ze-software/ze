@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 56 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 56 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 56 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>117</strong><b>117 of 152 tests linked to requirements, 35 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>117</strong><b>117 of 152 tests linked to requirements, 35 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -916,15 +916,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>8.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-8.3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L389" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceRunsStreamingHandler</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1318" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountingWithoutUsername</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L390" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceRunsStreamingHandler</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1319" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountingWithoutUsername</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L256" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L46" title="internal/component/tacacs/rfc8907_accountant_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingSaturationRetainsEveryStart</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L117" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L118" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L184" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907TrustedDispatchIdentitiesReachWire</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L34" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TypedDispatchAccountsDeniedCommand</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L456" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceAuthorizesReadOnly</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1382" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountsRefusedCommands</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L35" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TypedDispatchAccountsDeniedCommand</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L457" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceAuthorizesReadOnly</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1383" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountsRefusedCommands</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L123" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRequiresDestination</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L90" title="internal/component/tacacs/rfc8907_accountant_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingStopDrainsAcceptedStarts</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L350" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC8907BundleRetirementWaitsForAccountingPair</code></a></span></div>
@@ -955,7 +955,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>10.5.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-10.5.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretConfigBuildAndDisplay</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L91" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L92" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L149" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretCommandRedaction</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L87" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretDiagnosticRedaction</code></a></span></div>
 </div></td>
@@ -1415,7 +1415,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8907-3.7-2"><code>RFC8907-3.7-2</code></a></h3>
 <p>All other text fields in TACACS+ MUST be treated as printable byte arrays of US-ASCII as defined by [RFC0020]. The term &#34;printable&#34; used here means the fields MUST exclude the &#34;Control Characters&#34; defined in Section 5.2 of [RFC0020]. (§3.7, Treatment of Text Strings)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-20 after c1c56c4a97 changed TestRFC8907TrustedDispatchIdentitiesReachWire only in how its own fake show command registers: RegisterWithOptions with one rest-of-line leaf (wireCommandText), because the dispatcher now refuses a word no declared leaf takes (RFC-approved in that commit). Re-read RFC 8907 Section 3.7: text fields &#39;MUST be treated as printable byte arrays of US-ASCII ... MUST exclude the &#34;Control Characters&#34;&#39;. The input (show café), the START and STOP pair, the wire identities and the printable US-ASCII check on every argument decoded off the wire are unchanged. The other four units are unchanged: TestRFC8907ControlCharactersRefusedInEveryField refuses NUL, 0x1f, DEL and a non-ASCII byte in every text field Ze writes or reads with every other field valid, so validateText is the refusing check; TestRFC8907PrintableTextInEveryField carries all 95 printable characters through each field; the validation pair round-trips printable text and refuses non-printable text. Authentication reply data and START/CONTINUE data are correctly excluded (not a printable text encoding).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166) updated TestRFC8907TrustedDispatchIdentitiesReachWire to qualify plugindispatch.NewDispatcher, plugindispatch.CommandContext, and wireCommandText() returning plugindispatch.RegisterOptions (RFC-approved; mutant discrimination record refreshed on asciiCommandValue). Blind-read RFC 8907 Section 3.7: all non-username, non-arbitrary-data text fields MUST be printable US-ASCII (0x20-0x7E) excluding RFC 20 Section 5.2 control characters. Verified all 5 tagged units in full: TestRFC8907TrustedDispatchIdentitiesReachWire dispatches &#39;show café&#39; through the real dispatcher, accountant, authorizer, and TCP wire server, verifying the handler receives &#39;café&#39; while every wire packet carries reversible printable ASCII (&#39;cmd-arg=caf\u00e9&#39;) passing validateText; TestRFC8907PrintableTextInEveryField carries all 95 printable US-ASCII bytes through outgoing AuthenStart/AuthorRequest/AcctRequest and incoming AuthorResponse/AcctReply text fields; TestRFC8907PrintableTextRoundTrip round-trips printable ASCII ServerMsg and PAP password punctuation over obfuscated TCP while keeping binary AuthenReply.Data intact; negatives TestRFC8907ControlCharactersRefusedInEveryField and TestRFC8907NonPrintableTextRejected reject NUL, 0x1F, LF, DEL (0x7F), and non-ASCII bytes in every outgoing and incoming text field with clean control replies proving isolation.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1438,7 +1438,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L185" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907TrustedDispatchIdentitiesReachWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L108" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907PrintableTextRoundTrip</code></a></td>
@@ -2139,7 +2139,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8907-8.3-4"><code>RFC8907-8.3-4</code></a></h3>
 <p>To support this mode of operation, TACACS+ client devices MUST be configured to send an accounting start packet for every command entered, irrespective of how the commands were authorized. (§8.3, Accounting Arguments)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-20. Re-read RFC 8907 Section 8.3: &#39;TACACS+ client devices MUST be configured to send an accounting start packet for every command entered, irrespective of how the commands were authorized.&#39; Five units changed, each in its fixture only, each RFC-approved or test-judged in its commit: TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap calls installHubAAADispatch, the same body moved from installNoBGPAAADispatch (e491218213); TestAPIStreamSourceRunsStreamingHandler and TestRFC8907PluginDispatchAccountsCommand declare a rest-of-line leaf for their fixture command through withModelFreeText, since the dispatcher refuses an undeclared word (6c8967905d); TestRFC8907TrustedDispatchIdentitiesReachWire and TestRFC8907OversizedCommandAccountingStillReachesWire register their fake show command with one rest-of-line leaf (c1c56c4a97). Every input and assertion is unchanged: exactly one START and one matching STOP per line across the AAA bundle swap, for a streaming API handler, for plugin dispatch (args [alpha], done), on the wire with trusted identities, and bounded with digest and task id for oversized commands that are also refused (ErrUnauthorized). The other eight tagged units are unchanged and cover denied, unknown, malformed, anonymous, saturated, shutdown and reload paths, so a command entered on any of them that produced no START fails a unit.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166, 6485299145) updated package qualifiers from pluginserver/unqualified to plugindispatch/dispatch across 8 of the 13 tagged units (RFC-approved; mutant discrimination records refreshed on commandStop, accountingArguments, and commandStart). Blind-read RFC 8907 Section 8.3: TACACS+ client devices MUST be configured to send an accounting START packet for every command entered, irrespective of how the commands were authorized. Verified all 13 tagged units in full: inputs, assertions, and wire/hook checks are intact across builtin dispatch, plugin IPC dispatch (TestRFC8907PluginDispatchAccountsCommand), typed inter-plugin dispatch (TestRFC8907TypedDispatchAccountsDeniedCommand), API streaming (TestAPIStreamSourceRunsStreamingHandler, TestAPIStreamSourceAuthorizesReadOnly), anonymous/nil-context dispatch (TestDispatcherAccountingWithoutUsername), refused/unknown/malformed commands (TestDispatcherAccountsRefusedCommands), live AAA bundle swap and retirement (TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap, TestRFC8907BundleRetirementWaitsForAccountingPair), real TCP wire accounting for trusted identities and oversized commands (TestRFC8907TrustedDispatchIdentitiesReachWire, TestRFC8907OversizedCommandAccountingStillReachesWire), queue saturation and shutdown drain (TestRFC8907AccountingSaturationRetainsEveryStart, TestRFC8907AccountingStopDrainsAcceptedStarts), and config validation refusing accounting without a destination (TestRFC8907AccountingRequiresDestination).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2150,12 +2150,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L456" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceAuthorizesReadOnly</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L457" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceAuthorizesReadOnly</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1382" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountsRefusedCommands</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1383" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountsRefusedCommands</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -2167,7 +2167,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L325" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907OversizedCommandAccountingStillReachesWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L123" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRequiresDestination</code></a></td>
@@ -2177,25 +2177,25 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L256" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L389" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceRunsStreamingHandler</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L390" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceRunsStreamingHandler</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L117" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L118" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L34" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TypedDispatchAccountsDeniedCommand</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L35" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TypedDispatchAccountsDeniedCommand</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1318" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountingWithoutUsername</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1319" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountingWithoutUsername</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -2207,7 +2207,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L184" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907TrustedDispatchIdentitiesReachWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2238,13 +2238,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC8907-10.5-1, so there is no linked test.</p>
 <h3><a href="#rfc8907-10.5.1-1"><code>RFC8907-10.5.1-1</code></a></h3>
 <p>TACACS+ servers and clients MUST treat shared secrets as sensitive data to be managed securely, as would be expected for other sensitive data such as identity credential information. (§10.5.1, Shared Secrets)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-24 after be76d27791 added source-address auto; to TestRFC8907SharedSecretConfigBuildAndDisplay (rfc8907_security_config_test.go); no secret masking or redaction code or assertion changed. Read RFC 8907 Section 10.5.1 (shared secrets MUST be treated as sensitive data). Positive TestRFC8907SharedSecretConfigBuildAndDisplay drives a $9$-encoded key through parseTacacsConfig and Build into a real accounting START exchange (server decrypts cmd=show), verifies Config MaskSecrets replaces key with SecretDataPlaceholder, and confirms live ExtractConfig retains the key. Negatives: TestRFC8907SharedSecretDiagnosticRedaction checks fmt (%v/%+v/%#v), json.Marshal, and slog JSON hide key, base64, and decimal bytes while retaining 192.0.2.1:49; TestRFC8907SharedSecretCommandRedaction checks DisplayCommand masks quoted and unclosed secrets; TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution checks dispatch redacts the key in START/STOP while preserving handler input.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166, 6485299145) updated TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution to qualify dispatch.NewDispatcher, dispatch.CommandContext, and dispatch.RegisterOptions (RFC-approved). Blind-read RFC 8907 Section 10.5.1: TACACS+ clients MUST treat shared secrets as sensitive data managed securely like identity credentials. Verified all 4 tagged units in full: positive TestRFC8907SharedSecretConfigBuildAndDisplay drives a $9$-encoded 32-char secret through parseTacacsConfig and Build into a live obfuscated accounting START exchange decrypted by the server, verifies config.MaskSecrets replaces the key with SecretDataPlaceholder, and confirms live ExtractConfig retains the key; negatives TestRFC8907SharedSecretDiagnosticRedaction verifies fmt (%v/%+v/%#v), json.Marshal, and slog JSON hide plaintext, base64, and decimal byte-list forms while retaining 192.0.2.1:49; TestRFC8907SharedSecretCommandRedaction verifies config.DisplayCommand masks quoted and unclosed secrets while leaving non-secret config intact; TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution verifies dispatch replaces the quoted secret with redact.Placeholder in both START and STOP accounting tokens while delivering the unredacted secret to the command handler.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L91" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L92" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -3068,7 +3068,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 24 December 2026 22:20 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
                 </div>
             </div>
         </footer>

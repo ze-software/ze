@@ -23,14 +23,7 @@ Connected routes: redistribute directly connected interface prefixes
 ## Used by
 
 - Required dependency for: None
-- Optional dependency for: [`bgp-rib`](../bgp-rib/index.md)
-
-## Startup ordering
-
-Order only when both plugins are selected; never auto-loads a plugin.
-
-- Start after: [`redistribute-orchestrator`](../redistribute-orchestrator/index.md)
-- Starts before: None
+- Optional dependency for: [`bgp-rib`](../bgp-rib/index.md), [`redistribute-orchestrator`](../redistribute-orchestrator/index.md)
 
 ## Repository artifacts
 

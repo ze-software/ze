@@ -66,7 +66,10 @@
 <h3 id="every-command-starts-with-its-verb">Every command starts with its verb</h3>
 <p>Registered operational commands start with a verb. For example, <code>show</code>
 reads state, <code>create</code> adds a runtime resource, and <code>send</code> transmits a message.
-The words after the verb follow the command's declared path. A bare form with no verb is not in the
+The words after the verb follow the command's declared path. Some commands also
+take <code>network instance &lt;name&gt;</code> right after the verb, and then answer for that
+<a href="../../guides/network-instances/#run-a-command-in-one-instance">network instance</a>
+alone: <code>show network instance red rib</code>. Ze refuses the others. A bare form with no verb is not in the
 command tree, and the dispatcher answers <code>unknown command</code> for it. <code>daemon reload</code> is now <code>request reload</code>, <code>daemon status</code> is <code>show status</code>, <code>daemon quit</code>
 is <code>request halt</code>, <code>daemon shutdown</code> is <code>request shutdown</code>, and <code>bgp summary</code> is
 <code>show bgp peer</code>.</p>
@@ -366,7 +369,7 @@ accounting and response completion.</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Ping and traceroute:</strong> <code>show ping</code> and <code>show traceroute</code> run one-shot ICMP checks from the router itself using ze's internal engine -- no daemon required, they work as local handlers. <code>monitor ping</code> and <code>monitor traceroute</code> open a live, continuously-updating view (Ctrl-C to stop); pipe either through <code>| log</code> for scrollback, or add <code>| resolve</code> / <code>| origin</code> to enrich traceroute hops with reverse DNS or ASN info.
+<p><strong>Ping and traceroute:</strong> <code>show ping</code> and <code>show traceroute</code> run one-shot ICMP checks from the router itself using ze's internal engine -- no daemon required, they work as local handlers. <code>monitor ping</code> and <code>monitor traceroute</code> open a live, continuously-updating view (Ctrl-C to stop); pipe either through <code>| log</code> for scrollback, or add <code>| resolve</code> / <code>| origin</code> to enrich traceroute hops with reverse DNS or ASN info. They send from the default <a href="../../guides/network-instances/">network instance</a> only.
 <code>size</code> sets the ICMP payload length (1-65507), not the total packet: unlike <code>ping(8)</code>'s "64 bytes" (56 payload + 8 header), <code>size 1400</code> sends 1400 payload bytes on top of the ICMP and IP headers. Both <code>show ping</code> and <code>monitor ping</code> take <code>count</code> (1-100) and <code>size</code>; omitting <code>count</code> on <code>monitor ping</code> is what makes it stream until Ctrl-C, and it additionally takes <code>interval</code> (100ms-30s).</p>
 <pre><code>ze show ping 8.8.8.8 count 5 timeout 3s
 ze show ping 8.8.8.8 size 1400
@@ -501,7 +504,7 @@ owners keep the documented whole-snapshot overwrite behavior.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
                 </div>
             </div>
         </footer>

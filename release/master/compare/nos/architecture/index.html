@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Architecture and extensibility, Open Source Network OS comparison - Ze</title>
+        <meta name="description" content="How Ze, VyOS and freeRtr are built and extended, with the evidence for each finding." />
+        <meta property="og:title" content="Architecture and extensibility, Open Source Network OS comparison - Ze" />
+        <meta property="og:description" content="How Ze, VyOS and freeRtr are built and extended, with the evidence for each finding." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Architecture and extensibility, Open Source Network OS comparison - Ze" />
+        <meta name="twitter:description" content="How Ze, VyOS and freeRtr are built and extended, with the evidence for each finding." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/nos/architecture/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/nos/architecture/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-platform">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="architecture-and-extensibility">Architecture and extensibility</h1>
+    <p>2 entries across 3 products, each with a source or an explanation.</p>
+</div>
+<nav class="cmp-tabs sets" aria-label="Comparisons">
+<a href="../" aria-current="true">Network OS</a>
+<a href="../../bgp/">BGP daemons</a>
+<a href="../../igp/">OSPF and IS-IS</a>
+</nav>
+<nav class="cmp-tabs parts" aria-label="Sections of this comparison">
+<a href="../">Overview</a>
+<a href="../routing/" data-tables="routing routing-evidence" data-holds="routing-and-control-plane routing-and-control-plane-matrix evidence-appendix-routing-and-control-plane feature-inventory gaps-and-unclear-items">Routing</a>
+<a href="../interfaces/" data-tables="interfaces" data-holds="interfaces-l2-l3-and-dataplane interfaces-l2-l3-and-dataplane-matrix evidence-appendix-interfaces-l2-l3-and-dataplane architecture-summary ipv6-customer-edge-router">Interfaces</a>
+<a href="../security/" data-tables="security security-evidence" data-holds="firewall-security-vpn-and-aaa firewall-security-vpn-and-aaa-matrix evidence-appendix-security-firewall-nat-vpn-and-aaa feature-inventory_1 gaps-and-unclear-items_1">Security</a>
+<a href="../services/" data-tables="services services-evidence" data-holds="network-services-and-operations network-services-and-operations-matrix evidence-appendix-network-services-and-operations feature-inventory_2 gaps-and-unclear-items_2">Services</a>
+<a href="../management/" data-tables="management management-evidence" data-holds="management-automation-ui-and-api management-automation-ui-and-api-matrix evidence-appendix-management-automation-ui-and-api feature-inventory_3 gaps-and-unclear-items_3">Management</a>
+<a href="../platform/" data-tables="platform platform-evidence" data-holds="platform-packaging-and-appliance platform-packaging-and-appliance-matrix evidence-appendix-platform-packaging-and-appliance feature-inventory_4 gaps-and-unclear-items_4">Platform</a>
+<a href="../observability/" data-tables="observability observability-evidence" data-holds="observability-diagnostics-and-testing observability-diagnostics-and-testing-matrix evidence-appendix-observability-diagnostics-and-testing feature-inventory_5 path-mtu-measurements gaps-and-unclear-items_5">Observability</a>
+<a href="./" data-tables="architecture architecture-evidence" data-holds="architecture-and-extensibility architecture-and-extensibility-matrix the-software-vyos-configures evidence-appendix-architecture-extensibility-and-implementation-model feature-inventory_6 adding-a-command gaps-and-unclear-items_6" aria-current="page">Architecture</a>
+<a href="../products/" data-tables="project snapshot" data-holds="the-products-in-detail the-projects product-model-snapshot source-roots-inspected">Products</a>
+</nav>
+<div class="cmp-notice"><p><b>AI wrote this comparison.</b> We apologise for any mistakes. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report one</a> and we will correct it. Ze is pre-release: a yes for Ze means the feature exists, not that production use has proven it.</p><ul class="cmp-models"><li><b>Ze</b> Implements the routing protocols itself, in Go. In the first release, the Linux kernel forwards the packets.</li><li><b>VyOS</b> Configures existing Unix services, such as FRR for routing, and ships them as an immutable appliance based on Debian. It does not implement the protocols itself. Its Yes means that VyOS can configure the feature.</li><li><b>freeRtr</b> Implements the routing protocols and services itself, in Java.</li></ul></div>
+<div class="comparison-picture" data-comparison-picture="architecture"></div>
+<div class="doc-body">
+<div class="compare-tools" data-compare-filter>
+  <label class="compare-field">Find in this page
+    <input type="search" data-compare-search autocomplete="off" placeholder="a feature, a product or a word" />
+  </label>
+  <p class="compare-status" data-compare-status aria-live="polite"></p>
+</div>
+<h2 id="architecture-and-extensibility-matrix">Architecture and extensibility matrix</h2>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Ze</th>
+<th><span class="concept-software">VyOS</span></th>
+<th><span class="concept-software">freeRtr</span></th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Schema validation</td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Schema validation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/yang/validator.go#L161-L182" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> <span class="comparison-with">own code</span> <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Schema validation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L38" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td class="cell-partial"><span role="img" aria-label="Partial">∿</span> (checks against the CLI grammar) <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Schema validation"><span aria-hidden="true">i</span></summary><span class="comparison-note">Configuration loading checks commands against the CLI grammar before execution. The same help tree can generate YANG, which does not establish independent validation against YANG. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userNetconf.java#L104" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userHelp.java#L1243" target="_blank" rel="noopener">Source 2</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java#L1162" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td>Ze validates YANG; VyOS validates XML/RNG; freeRtr CLI/help schema is embedded and can generate YANG.</td>
+</tr>
+<tr>
+<td>Routing protocol implementation</td>
+<td>Go components <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Routing protocol implementation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/ldp/register.go#L8-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>FRR and other services <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Routing protocol implementation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py#L26" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Java classes <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Routing protocol implementation"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java#L71" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Integration through a separate service can supply the same operation.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-software-vyos-configures">The software VyOS configures</h2>
+<p>VyOS brings these programs together under one configuration. Each row links the
+VyOS file that shows it. A version is given where the VyOS build selects one.</p>
+<details>
+<summary>Show all 75 programs</summary>
+<!-- table-columns: off -->
+<table>
+<thead>
+<tr>
+<th>Software</th>
+<th>What it does in VyOS</th>
+<th>Version</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md#L1" target="_blank" rel="noopener">VyOS</a></td>
+<td>Commands, commit and rollback, HTTP API, image builder and installer, failover routes, uplink tests</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/frr/package.toml#L14" target="_blank" rel="noopener">FRR</a></td>
+<td>BGP, OSPF, IS-IS, RIP, Babel, OpenFabric, LDP, BFD, PIM, NHRP, EVPN, static routes</td>
+<td>9d7b378b80fed (stable/10.7)</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/data/defaults.toml#L17" target="_blank" rel="noopener">Linux kernel</a></td>
+<td>Forwarding, interfaces, bridges, VLANs, tunnels, WireGuard, VRF, MPLS, traffic shaping</td>
+<td>6.18.68</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/vpp/package.toml#L10" target="_blank" rel="noopener">VPP</a></td>
+<td>Optional faster forwarding outside the kernel</td>
+<td>stable/2510</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L350" target="_blank" rel="noopener">DPDK</a></td>
+<td>Network card drivers for VPP</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/netfilter/package.toml#L8" target="_blank" rel="noopener">nftables</a></td>
+<td>Firewall, NAT, address groups, packet marking</td>
+<td>1.0.9</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L162" target="_blank" rel="noopener">conntrack-tools</a></td>
+<td>Shows, clears and synchronises connection state</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L318" target="_blank" rel="noopener">Jool</a></td>
+<td>NAT64</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/strongswan/package.toml#L3" target="_blank" rel="noopener">strongSwan</a></td>
+<td>IPsec and IKE</td>
+<td>6.0.7</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/openvpn/package.toml#L3" target="_blank" rel="noopener">OpenVPN</a></td>
+<td>OpenVPN tunnels</td>
+<td>2.7.10</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/linux-kernel/package.toml#L21" target="_blank" rel="noopener">accel-ppp</a></td>
+<td>PPPoE, IPoE, L2TP, PPTP and SSTP servers</td>
+<td>accel-ppp-ng d7ea740</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L327" target="_blank" rel="noopener">ocserv</a></td>
+<td>OpenConnect VPN server</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/systemd/ppp@.service#L6" target="_blank" rel="noopener">pppd</a></td>
+<td>PPPoE client</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/isc-kea/package.toml#L3" target="_blank" rel="noopener">Kea</a></td>
+<td>DHCP servers for IPv4 and IPv6</td>
+<td>3.0.3</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/isc-dhcp/package.toml#L3" target="_blank" rel="noopener">ISC DHCP</a></td>
+<td>DHCPv4 client, DHCPv4 and DHCPv6 relay</td>
+<td>4.4.3-P1</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/wide-dhcpv6/package.toml#L3" target="_blank" rel="noopener">WIDE-DHCPv6</a></td>
+<td>DHCPv6 client and prefix delegation</td>
+<td>20080615-23</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/radvd/package.toml#L3" target="_blank" rel="noopener">radvd</a></td>
+<td>IPv6 router advertisements</td>
+<td>2.20</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/ndppd/package.toml#L3" target="_blank" rel="noopener">ndppd</a></td>
+<td>IPv6 neighbor discovery proxy</td>
+<td>0.2.5</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L199" target="_blank" rel="noopener">igmpproxy</a></td>
+<td>IGMP proxy</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/keepalived/package.toml#L3" target="_blank" rel="noopener">keepalived</a></td>
+<td>VRRP and virtual servers</td>
+<td>2.3.3</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/haproxy/package.toml#L3" target="_blank" rel="noopener">HAProxy</a></td>
+<td>Load balancing</td>
+<td>3.0.29</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/pdns-recursor/package.toml#L3" target="_blank" rel="noopener">PowerDNS Recursor</a></td>
+<td>DNS resolver and local zones</td>
+<td>4.8.8</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/ddclient/package.toml#L3" target="_blank" rel="noopener">ddclient</a></td>
+<td>Dynamic DNS updates</td>
+<td>ae21b1deee</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L160" target="_blank" rel="noopener">Avahi</a></td>
+<td>mDNS repeater</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/udp-broadcast-relay/package.toml#L3" target="_blank" rel="noopener">udp-broadcast-relay</a></td>
+<td>UDP broadcast relay</td>
+<td>9a0f13b4b593</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L324" target="_blank" rel="noopener">chrony</a></td>
+<td>NTP client and server</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/net-snmp/package.toml#L3" target="_blank" rel="noopener">Net-SNMP</a></td>
+<td>SNMP agent</td>
+<td>5.9.4</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L235" target="_blank" rel="noopener">lldpd</a></td>
+<td>LLDP</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L269" target="_blank" rel="noopener">tftpd-hpa</a></td>
+<td>TFTP server</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L238" target="_blank" rel="noopener">nginx</a></td>
+<td>HTTPS in front of the API</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/squid/package.toml#L3" target="_blank" rel="noopener">Squid</a></td>
+<td>Web proxy and its LDAP login</td>
+<td>7.6</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L399" target="_blank" rel="noopener">stunnel</a></td>
+<td>TLS proxy</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L206" target="_blank" rel="noopener">conserver</a></td>
+<td>Serial console server</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/dropbear/package.toml#L3" target="_blank" rel="noopener">Dropbear</a></td>
+<td>SSH access to a serial console</td>
+<td>2022.83</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L330" target="_blank" rel="noopener">rsyslog</a></td>
+<td>Local and remote logs</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/linux-kernel/package.toml#L99" target="_blank" rel="noopener">ipt-netflow</a></td>
+<td>NetFlow and IPFIX export</td>
+<td>3cc6a62</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/hsflowd/package.toml#L3" target="_blank" rel="noopener">Host sFlow</a></td>
+<td>sFlow export</td>
+<td>2.1.21-1</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L241" target="_blank" rel="noopener">OpenSSH</a></td>
+<td>SSH server</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L52" target="_blank" rel="noopener">Linux PAM</a></td>
+<td>Local login</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/libpam-radius-auth/package.toml#L3" target="_blank" rel="noopener">pam_radius</a></td>
+<td>RADIUS login</td>
+<td>vyos/libpam-radius-auth, rolling branch</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/tacacs/package.toml#L8" target="_blank" rel="noopener">pam_tacplus</a></td>
+<td>TACACS+ login</td>
+<td>vyos/libpam-tacplus, rolling branch</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L202" target="_blank" rel="noopener">Certbot</a></td>
+<td>Certificates from a public authority</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/openssl/package.toml#L3" target="_blank" rel="noopener">OpenSSL</a></td>
+<td>Cryptography, FIPS module</td>
+<td>3.0.22</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/linux-kernel/package.toml#L32" target="_blank" rel="noopener">Intel QAT driver</a></td>
+<td>Hardware encryption</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L214" target="_blank" rel="noopener">Suricata</a></td>
+<td>Intrusion detection</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/hostap/package.toml#L9" target="_blank" rel="noopener">wpa_supplicant</a></td>
+<td>802.1X login, MACsec keys, wireless client</td>
+<td>525bbfca3</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/hostap/package.toml#L9" target="_blank" rel="noopener">hostapd</a></td>
+<td>Wireless access point</td>
+<td>525bbfca3</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L172" target="_blank" rel="noopener">ModemManager</a></td>
+<td>Mobile network modems</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/podman/package.toml#L174" target="_blank" rel="noopener">Podman</a></td>
+<td>Guest containers</td>
+<td>5.8.8</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/iso-to-oci#L142" target="_blank" rel="noopener">Docker</a></td>
+<td>Runs the VyOS image as a container on another host</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/tools/cloud-init/AWS/cloud-init.list.chroot#L1" target="_blank" rel="noopener">cloud-init</a></td>
+<td>First configuration on cloud images</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L103" target="_blank" rel="noopener">systemd</a></td>
+<td>Service manager and hardware watchdog</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L292" target="_blank" rel="noopener">cron</a></td>
+<td>Scheduled scripts</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L140" target="_blank" rel="noopener">GRUB</a></td>
+<td>Boot menu</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/shim-signed/package.toml#L3" target="_blank" rel="noopener">shim</a></td>
+<td>Secure Boot loader</td>
+<td>vyos/shim-signed, rolling branch</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L136" target="_blank" rel="noopener">mdadm</a></td>
+<td>Software RAID</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L146" target="_blank" rel="noopener">Minisign</a></td>
+<td>Checks image signatures</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L392" target="_blank" rel="noopener">tpm2-tools</a></td>
+<td>Keeps the encryption key in the TPM</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L391" target="_blank" rel="noopener">cryptsetup</a></td>
+<td>Encrypts the configuration volume</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/image-build/build-vyos-image#L18" target="_blank" rel="noopener">live-build</a></td>
+<td>Debian tool that assembles the image</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/check-qemu-install#L145" target="_blank" rel="noopener">QEMU</a></td>
+<td>Boots test images</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/node_exporter/package.toml#L3" target="_blank" rel="noopener">node_exporter</a></td>
+<td>System metrics for Prometheus</td>
+<td>1.9.1</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/frr_exporter/package.toml#L3" target="_blank" rel="noopener">frr_exporter</a></td>
+<td>FRR metrics for Prometheus</td>
+<td>1.12.0</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/telegraf/package.toml#L3" target="_blank" rel="noopener">Telegraf</a></td>
+<td>Collects and sends metrics</td>
+<td>1.28.3</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L266" target="_blank" rel="noopener">Zabbix agent</a></td>
+<td>Zabbix monitoring</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L386" target="_blank" rel="noopener">bmon</a></td>
+<td>Live bandwidth display</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L114" target="_blank" rel="noopener">kdump-tools</a></td>
+<td>Kernel crash dumps</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L366" target="_blank" rel="noopener">smartmontools</a></td>
+<td>Disk health</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L463" target="_blank" rel="noopener">Nmap</a></td>
+<td>Path MTU test</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L155" target="_blank" rel="noopener">iputils</a></td>
+<td>Ping</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L357" target="_blank" rel="noopener">traceroute</a></td>
+<td>Traceroute</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L397" target="_blank" rel="noopener">MTR</a></td>
+<td>MTR</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L359" target="_blank" rel="noopener">tcpdump</a></td>
+<td>Packet capture</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L376" target="_blank" rel="noopener">iperf</a></td>
+<td>Bandwidth test</td>
+<td>Not pinned</td>
+</tr>
+<tr>
+<td><a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/owamp/package.toml#L3" target="_blank" rel="noopener">perfSONAR OWAMP</a></td>
+<td>One-way and two-way delay measurement</td>
+<td>4.4.6</td>
+</tr>
+</tbody>
+</table>
+</details>
+<h2 id="evidence-appendix-architecture-extensibility-and-implementation-model">Evidence appendix: architecture, extensibility, and implementation model</h2>
+<details>
+<summary>Show evidence tables and source citations</summary>
+<h3 id="feature-inventory_6">Feature inventory</h3>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Feature</th>
+<th>Ze evidence</th>
+<th><span class="concept-software">VyOS</span> evidence</th>
+<th><span class="concept-software">freeRtr</span> evidence</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Implementation language and runtime</td>
+<td>Primary implementation language/runtime</td>
+<td>Go module declares <code>module github.com/ze-software/ze</code> and <code>go 1.27.5</code> in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod" target="_blank" rel="noopener">go.mod</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Primary implementation language/runtime"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod#L1-L60" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Python is first-class: <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control" target="_blank" rel="noopener">debian/control</a> requires <code>python3 (&gt;= 3.10)</code>, and conf mode scripts are Python, for example <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">src/conf_mode/protocols_bgp.py</a> shebang. OCaml helper package exists in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/ocaml/vyos-1x.opam" target="_blank" rel="noopener">src/ocaml/vyos-1x.opam</a>, and C/lib build dependencies are listed in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control" target="_blank" rel="noopener">debian/control</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Primary implementation language/runtime"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L12" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Java entry point: <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/router.java" target="_blank" rel="noopener">src/org/freertr/router.java</a>, plus source package tree under <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr" target="_blank" rel="noopener">src/org/freertr</a>. Build scripts call Java/JAR paths, for example <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/docker/scripts/freertr.sh" target="_blank" rel="noopener">misc/docker/scripts/freertr.sh</a> runs <code>java -jar ... rtr.jar</code>. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Primary implementation language/runtime"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/router.java#L23" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze is a compiled Go daemon with internal Go packages and external Go SDK. VyOS is a Debian/Linux integration layer built around Python scripts, XML schemas, C/OCaml helpers, and system packages. freeRtr is an in-process Java router with optional native-image packaging.</td>
+</tr>
+<tr>
+<td>Dependency model</td>
+<td>Language and system dependencies</td>
+<td><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod" target="_blank" rel="noopener">go.mod</a> lists direct Go dependencies including Bubble Tea, goyang, nftables, DHCP, DNS, Prometheus, netlink library, govpp, WireGuard control, gRPC/protobuf. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Language and system dependencies"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod#L1-L60" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control" target="_blank" rel="noopener">debian/control</a> lists build deps, including gcc, libzmq3-dev, Python libs, protobuf compiler, lxml, xmltodict. Runtime depends on system packages and Python libraries in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control" target="_blank" rel="noopener">debian/control</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Language and system dependencies"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The package manifest lists build and runtime requirements. This describes packaging dependencies and leaves a per-module dependency graph open. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian1/control#L1" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Language and system dependencies"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian1/control#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/readme.md#L36" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Ze lists Go modules. VyOS and freeRtr list Debian package dependencies.</td>
+</tr>
+<tr>
+<td>Modularity</td>
+<td>How the code is divided into modules</td>
+<td>Components and plugins are split under <a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/internal/component" target="_blank" rel="noopener">internal/component</a> and <a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins" target="_blank" rel="noopener">internal/plugins</a>, discovered by registries and generated imports. Generated import root states it imports plugins and schema packages to trigger <code>init()</code> registration in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go" target="_blank" rel="noopener">internal/component/plugin/all/all.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, How the code is divided into modules"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go#L1-L16" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Each feature is typically an XML definition plus a conf mode script. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in" target="_blank" rel="noopener">interface-definitions/protocols_bgp.xml.in</a> binds <code>protocols bgp</code> to <code>${vyos_conf_scripts_dir}/protocols_bgp.py</code>, with priority. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, How the code is divided into modules"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Static global registries in <code>cfgAll</code>: routers at <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java" target="_blank" rel="noopener">src/org/freertr/cfg/cfgAll.java</a>, interfaces and policy objects around, service daemon lists around. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, How the code is divided into modules"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L153" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze modularity is registry and generated composition-root based. VyOS modularity is command-owner/script based. freeRtr modularity is class/package based but centrally anchored in global registries.</td>
+</tr>
+<tr>
+<td>Plugin/component model</td>
+<td>Internal plugins and external plugins</td>
+<td>Each <code>bus endpoint &lt;name&gt;</code> selects a compiled-in plugin with <code>internal</code> or supplies a command under <code>external</code>. For example, <code>set bus endpoint bgp-rr internal bgp-rr</code> selects the route reflector. See <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/yang/ze-plugin-conf.yang" target="_blank" rel="noopener">internal/component/plugin/yang/ze-plugin-conf.yang</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Internal plugins and external plugins"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/yang/ze-plugin-conf.yang#L204-L212" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>No general plugin framework found in inspected sources. Extensibility is via XML definitions with owner scripts, generated command templates, and Python module loading. Evidence: XML <code>owner</code> in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in" target="_blank" rel="noopener">protocols_bgp.xml.in</a>; configdep loads target scripts dynamically in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/configdep.py" target="_blank" rel="noopener">python/vyos/configdep.py</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Internal plugins and external plugins"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md#L15" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The router maintains script and scheduler registries. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L293" target="_blank" rel="noopener">cfgAll.java</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Internal plugins and external plugins"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L293" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze supports plugin processes. VyOS connects commands to scripts and freeRtr registers classes.</td>
+</tr>
+<tr>
+<td>Registration patterns</td>
+<td>Startup and command registration</td>
+<td>Ze plugin command registry validates names, blocks built-in shadowing, and records owning process in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/server/command_registry.go" target="_blank" rel="noopener">internal/component/plugin/server/command_registry.go</a>. Static plugin registers by <code>init()</code> with <code>registry.Registration</code> in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/static/register.go" target="_blank" rel="noopener">internal/plugins/static/register.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Startup and command registration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/server/command_registry.go#L304-L322" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>XML owner and priority drive CLI generation, as shown by <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in" target="_blank" rel="noopener">interface-definitions/protocols_bgp.xml.in</a>. Runtime dependencies call script lifecycle functions dynamically in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/configdep.py" target="_blank" rel="noopener">python/vyos/configdep.py</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Startup and command registration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in#L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>A registry creates services dynamically. The CLI dispatches commands separately. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servGenList.java#L49" target="_blank" rel="noopener">servGenList.java</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Startup and command registration"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servGenList.java#L49" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L153" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>Service creation and CLI dispatch have separate registration paths.</td>
+</tr>
+<tr>
+<td>Generated composition roots</td>
+<td>Generated imports or command lists</td>
+<td><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go" target="_blank" rel="noopener">internal/component/plugin/all/all.go</a> is generated by <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/le/plugin/imports/pluginimports.go" target="_blank" rel="noopener">internal/le/plugin/imports/pluginimports.go</a> and imports all internal plugins/schema packages. <code>./le plugin imports update</code> regenerates the composition root, and <code>./le plugin imports check</code> rejects drift. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Generated imports or command lists"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go#L1-L16" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile" target="_blank" rel="noopener">Makefile</a> generates XML templates and reftree cache. VyOS's <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/scripts/generate-configd-include-json.py" target="_blank" rel="noopener">generate-configd-include-json.py</a> generates the configd include file from <a href="https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode" target="_blank" rel="noopener">src/conf_mode</a>. VyOS's <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/scripts/generate-activation-scripts-json.py" target="_blank" rel="noopener">generate-activation-scripts-json.py</a> generates activation lists. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Generated imports or command lists"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L27" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L137" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>The build invokes javac directly on the checked-in Java sources. The service factory and typed service registries are already present when compilation starts. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/c.sh#L1" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Generated imports or command lists"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/c.sh#L1" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/cj.sh#L1" target="_blank" rel="noopener">Source 2</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/compiler.txt#L6" target="_blank" rel="noopener">Source 3</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L373" target="_blank" rel="noopener">Source 4</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servGenList.java#L304" target="_blank" rel="noopener">Source 5</a></span></details></td>
+<td>The Ze build generates imports. VyOS generates include data for configd.</td>
+</tr>
+<tr>
+<td>Schema generation and validation</td>
+<td>Schema source and validation model</td>
+<td>YANG validator uses <a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/vendor/github.com/openconfig/goyang/pkg/yang" target="_blank" rel="noopener">github.com/openconfig/goyang/pkg/yang</a> in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/yang/validator.go" target="_blank" rel="noopener">internal/component/config/yang/validator.go</a>, maps config prefixes to modules, and validates YANG types. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Schema source and validation model"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/yang/validator.go#L161-L182" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>XML definitions are transcluded and converted to command templates by <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile" target="_blank" rel="noopener">Makefile</a>, then caches are generated by <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/xml_ref/generate_cache.py" target="_blank" rel="noopener">python/vyos/xml_ref/generate_cache.py</a> in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile" target="_blank" rel="noopener">Makefile</a>. The README confirms node.def files are generated from unified XML and schemas at <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/README.md" target="_blank" rel="noopener">README.md</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Schema source and validation model"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L27" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>freeRtr generates YANG from its embedded CLI/help tree: <code>userHelp.getYang</code> (<a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userHelp.java" target="_blank" rel="noopener">user/userHelp.java</a>), <code>userNetconf.makeYang</code> (<a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userNetconf.java" target="_blank" rel="noopener">user/userNetconf.java</a>), exposed as CLI <code>yangconfig</code>/<code>yangsensor</code> (<a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userExec.java" target="_blank" rel="noopener">user/userExec.java</a>); the help and defaults themselves are Java-embedded, for example <code>cfgRtr.defaultF</code> at <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgRtr.java" target="_blank" rel="noopener">cfg/cfgRtr.java</a> and <code>servGenList.srvHelp</code> at <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servGenList.java" target="_blank" rel="noopener">serv/servGenList.java</a>. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Schema source and validation model"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userNetconf.java#L104" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze and VyOS have machine-checkable schema layers. freeRtr encodes schema/help in Java code, which keeps code and config close and generates external YANG on demand from that embedded schema.</td>
+</tr>
+<tr>
+<td>Code generation</td>
+<td>protobuf and generated code</td>
+<td>Ze has API protobuf schema in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/api/proto/ze.proto" target="_blank" rel="noopener">api/proto/ze.proto</a> defining <code>ZeService</code> and <code>ZeConfigService</code>; generated plugin aggregator in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go" target="_blank" rel="noopener">internal/component/plugin/all/all.go</a>. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod" target="_blank" rel="noopener">go.mod</a> includes grpc/protobuf. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, protobuf and generated code"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/api/proto/ze.proto#L8-L16" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS uses XML to templates/cache generation and configd/activation JSON generation: <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile" target="_blank" rel="noopener">Makefile</a>, <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile" target="_blank" rel="noopener">Makefile</a>, VyOS's <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/scripts/generate-configd-include-json.py" target="_blank" rel="noopener">generate-configd-include-json.py</a>, VyOS's <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/scripts/generate-activation-scripts-json.py" target="_blank" rel="noopener">generate-activation-scripts-json.py</a>. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control" target="_blank" rel="noopener">debian/control</a> lists the protobuf compiler for serialization functions; VyOS ships a protobuf-over-Unix-socket IPC client (<a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/proto/vyconf_client.py" target="_blank" rel="noopener">python/vyos/proto/vyconf_client.py</a>, generated <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/proto/vyconf_pb2.py" target="_blank" rel="noopener">python/vyos/proto/vyconf_pb2.py</a>), not gRPC. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, protobuf and generated code"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L27" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The telemetry sensor fills numbered protobuf fields directly. The Java encoder writes each key and value to the packet. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgSensor.java#L985-L1004" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, protobuf and generated code"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgSensor.java#L985-L1004" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/enc/encPrtbuf.java#L278-L288" target="_blank" rel="noopener">Source 2</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/enc/encPrtbuf.java#L7-L12" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td>A schema, a code generator and a wire encoder serve different purposes. The freeRtr example covers telemetry encoding.</td>
+</tr>
+<tr>
+<td>External SDKs and API boundaries</td>
+<td>SDK/API offered to extensions</td>
+<td>Ze SDK package documents plugin communication over YANG RPC, net.Pipe for internal plugins, TLS for external, MuxConn, and five-stage startup in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go" target="_blank" rel="noopener">pkg/plugin/sdk/sdk.go</a>. Callback registry is in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go" target="_blank" rel="noopener">sdk.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, SDK/API offered to extensions"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go#L13-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The configuration API serves internal callers. A public extension SDK remains unclear. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config.py#L19" target="_blank" rel="noopener">config.py</a> <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, SDK/API offered to extensions"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config.py#L19" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Tcl scripts can run CLI commands when permitted. The named Java module exports no packages. A separate public plugin SDK remains unconfirmed. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userScript.java#L573-L605" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, SDK/API offered to extensions"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userScript.java#L573-L605" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/lookingglass/rou4.tcl#L1-L7" target="_blank" rel="noopener">Source 2</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/module-info.java#L6-L14" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td>Ze documents a plugin SDK. Scripting hooks and internal interfaces provide different kinds of access.</td>
+</tr>
+<tr>
+<td>API boundaries</td>
+<td>CLI, RPC, web, config</td>
+<td>Ze hub startup resolves web, looking glass, MCP, config file, env, and CLI precedence in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/main.go" target="_blank" rel="noopener">cmd/ze/hub/main.go</a>; plugin server is created and registered as dispatcher/event bus. Protobuf API includes Execute, Stream, ListCommands, DescribeCommand, Complete in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/api/proto/ze.proto" target="_blank" rel="noopener">api/proto/ze.proto</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, CLI, RPC, web, config"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/api/proto/ze.proto#L10-L18" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS API boundary is command scripts and process execution. Conf mode script <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">protocols_bgp.py</a> uses <code>get_config</code>, <code>verify</code>, <code>generate</code>, <code>apply</code>, then main calls all four in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">src/conf_mode/protocols_bgp.py</a>. Process boundary uses <code>subprocess.Popen</code> wrapper in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/utils/process.py" target="_blank" rel="noopener">python/vyos/utils/process.py</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, CLI, RPC, web, config"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py#L36" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>freeRtr API boundary is mostly in-process CLI/config classes and services. Main entry <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/router.java" target="_blank" rel="noopener">router.java</a> calls <code>cfgInit.doMain(args)</code>. <code>servGeneric</code> implements common service config and protocol flags in <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/serv/servGeneric.java" target="_blank" rel="noopener">serv/servGeneric.java</a>. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, CLI, RPC, web, config"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userConfig.java#L285" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze centralizes API fan-in through hub/plugin server. VyOS distributes API behavior across per-feature scripts and system commands. freeRtr keeps APIs in a monolithic JVM object model.</td>
+</tr>
+<tr>
+<td>Process model</td>
+<td>Daemon and child process model</td>
+<td>Ze <code>cmdStart</code> starts daemon or managed client, then calls <code>hub.Run</code> or <code>hub.RunWithManagedClient</code> in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go" target="_blank" rel="noopener">cmd/ze/ze_core_start.go</a>. ProcessManager starts plugin processes with context and stores them in a map in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go" target="_blank" rel="noopener">manager.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Daemon and child process model"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go#L247-L257" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS conf scripts are executable Python scripts with lifecycle functions and <code>if __name__ == '__main__'</code> path in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">protocols_bgp.py</a>. System services are managed via systemd commands, for example <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py" target="_blank" rel="noopener">container.py</a> systemctl calls in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py" target="_blank" rel="noopener">src/conf_mode/container.py</a>, HA reload at <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/high-availability.py" target="_blank" rel="noopener">high-availability.py</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Daemon and child process model"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py#L36" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The JVM runs a main loop and the host provides a systemd service. Child restart policy remains unclear. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java#L606" target="_blank" rel="noopener">cfgInit.java</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Daemon and child process model"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java#L606" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze owns its Go process and plugin subprocess lifecycle. VyOS delegates most long-running services to systemd or external daemons. freeRtr is a single long-lived in-process router with Java threads.</td>
+</tr>
+<tr>
+<td>Daemon supervision</td>
+<td>Respawn and supervision</td>
+<td>Ze plugin manager enforces per-window respawn limit 5/60s and cumulative max 20 in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go" target="_blank" rel="noopener">manager.go</a> (<code>RespawnLimit</code>, <code>RespawnWindow</code>, <code>MaxTotalRespawns</code>); <code>Respawn</code> disables processes and reports warnings past those bounds. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Respawn and supervision"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go#L32-L42" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS writes <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py#L57" target="_blank" rel="noopener">Quadlet definitions</a> under <code>/run/containers/systemd</code>, <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py#L634-L686" target="_blank" rel="noopener">generates network and container units</a>, reloads systemd and restarts the units. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Respawn and supervision"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py#L57" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The JVM runs a main loop and the host provides a systemd service. Child restart policy remains unclear. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java#L606" target="_blank" rel="noopener">cfgInit.java</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Respawn and supervision"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java#L606" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>A host service manager can supervise the main process independently of its children.</td>
+</tr>
+<tr>
+<td>Protocol implementation model</td>
+<td>Own implementations vs external reuse</td>
+<td>Ze implements protocol engines/plugins in Go and also imports protocol-related libs for integration. Evidence: plugin registration and SDK engine in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/redistribute/register.go" target="_blank" rel="noopener">internal/plugins/redistribute/register.go</a>; dependencies include <a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/vendor/github.com/miekg/dns" target="_blank" rel="noopener">github.com/miekg/dns</a>, DHCP, netlink library, govpp, WireGuard control in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod" target="_blank" rel="noopener">go.mod</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Own implementations vs external reuse"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/ldp/register.go#L8-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS often renders external daemon configs and applies them. BGP conf mode uses <code>FRRender</code> in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">protocols_bgp.py</a> and <code>generate/apply</code> call <code>FRRender().generate/apply()</code>; system services are restarted via systemd as shown above. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Own implementations vs external reuse"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py#L26" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>freeRtr has many in-tree protocol classes by package names and fields, for example <code>cfgRtr</code> fields <code>rtrOspf4</code>, <code>rtrOspf6</code>, <code>rtrIsis</code>, <code>rtrBgp</code>, <code>rtrRpki</code> in <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgRtr.java" target="_blank" rel="noopener">cfg/cfgRtr.java</a>; no external Java imports found by dependency scan. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Own implementations vs external reuse"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java#L71" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze is mixed: own control-plane code plus Go libraries for OS/protocol helpers. VyOS is primarily orchestration over Linux and daemons such as FRR, nftables, strongSwan, VPP, etc. freeRtr is closest to an own-stack protocol implementation in inspected sources.</td>
+</tr>
+<tr>
+<td>Zero-copy and performance patterns</td>
+<td>Avoiding allocations and copies</td>
+<td>The BGP forwarding path shares the source bytes on the channel. Overflow can require a copy. <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/forward_pool.go#L15-L21" target="_blank" rel="noopener">forward_pool.go</a> <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Avoiding allocations and copies"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/forward_pool.go#L15-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/reactor/forward_pool.go#L11-L25" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td>No single implementation can represent VyOS. The Linux kernel or <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/vpp.xml.in#L3-L5" target="_blank" rel="noopener">VPP</a> forwards traffic, and <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/utils/process.py#L34" target="_blank" rel="noopener">separate processes</a> such as <a href="https://docs.vyos.io/en/rolling/configuration/system/frr.html" target="_blank" rel="noopener">FRR</a> handle protocol packets. Each manages its own buffers. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Avoiding allocations and copies"><span aria-hidden="true">i</span></summary><span class="comparison-note">VyOS configures other software to handle packets. The Linux kernel forwards traffic unless VPP is enabled, and FRR and other daemons handle protocol packets. Each has its own buffers, so no single one represents VyOS. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/vpp.xml.in#L3-L5" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Packet holders reset header and payload arrays. Pooling remains unconfirmed. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/pack/packHolder.java#L35" target="_blank" rel="noopener">packHolder.java</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Avoiding allocations and copies"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/pack/packHolder.java#L35" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Packet storage, reuse and overflow behaviour depend on the forwarding implementation.</td>
+</tr>
+<tr>
+<td>Testability seams</td>
+<td>Unit and integration seams</td>
+<td>Ze has explicit seams: <code>ProcessManager.AddProcess</code> is documented as used by tests to inject mock processes in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go" target="_blank" rel="noopener">manager.go</a>; SDK callbacks are maps, not switches, in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go" target="_blank" rel="noopener">sdk.go</a>; generated build-tag tests are present in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/build_tag_protocols_absent_test.go" target="_blank" rel="noopener">cmd/ze/hub/build_tag_protocols_absent_test.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Unit and integration seams"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go#L806-L821" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The interface resolver test replaces physical interface discovery and the monotonic clock to reproduce changing hardware and a timeout. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/tests/test_net_name_resolve.py#L388" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Unit and integration seams"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/tests/test_net_name_resolve.py#L388" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The test passes an interface implementation into its table exercise. Different implementations select forward, reverse or random insertion and deletion orders. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userTest.java#L1036" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Unit and integration seams"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userTest.java#L1036" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The freeRtr table checks accept different implementations for inserting and deleting routes.</td>
+</tr>
+<tr>
+<td>Configuration transaction model</td>
+<td>Verify/generate/apply or verify/apply/rollback</td>
+<td>Ze plugin SDK supports config verify/configure/apply/rollback callbacks in static plugin registration: <code>OnConfigVerify</code>, <code>OnConfigure</code>, <code>OnConfigApply</code>, and <code>OnConfigRollback</code> appear in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/static/register.go" target="_blank" rel="noopener">internal/plugins/static/register.go</a>; rollback journal uses <code>sdk.NewJournal()</code>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Verify/generate/apply or verify/apply/rollback"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/static/register.go#L633-L697" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS conf scripts implement <code>get_config</code>, <code>verify</code>, <code>generate</code>, <code>apply</code>, then execute in main, <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">protocols_bgp.py</a>. Dependencies can run target scripts with verify/generate/apply via <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/configdep.py" target="_blank" rel="noopener">configdep.py</a>. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Verify/generate/apply or verify/apply/rollback"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py#L175" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Configuration supports immediate and buffered edits and rollback on disconnect. Validation before apply remains unclear. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userConfig.java#L285" target="_blank" rel="noopener">userConfig.java</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Verify/generate/apply or verify/apply/rollback"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userConfig.java#L285" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze and VyOS have explicit staged config lifecycles. Ze has rollback callbacks in plugin SDK. VyOS scripts raise ConfigError before generate/apply but rollback behavior is outside inspected snippets. freeRtr changes appear object-oriented and live.</td>
+</tr>
+<tr>
+<td>Configuration storage and config tree</td>
+<td>Storage abstractions and tree representations</td>
+<td>Ze <code>cmdStart</code> opens the <code>database/</code> tree beside the configuration, creating it for <code>ze start &lt;file&gt;</code> when none exists and refusing a <code>database.zefs</code> where the live store belongs, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_start.go" target="_blank" rel="noopener">ze_core_start.go</a>; hub reads active/candidate configs and writes active versions in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/main.go" target="_blank" rel="noopener">hub/main.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Storage abstractions and tree representations"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/zefs-format.md#L635-L641" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>VyOS Config API describes running/session config semantics in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config.py" target="_blank" rel="noopener">python/vyos/config.py</a>; <code>Config.__init__</code> chooses <code>ConfigSourceVyconfSession</code> or <code>ConfigSourceSession</code> and stores running/session trees. <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Storage abstractions and tree representations"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/config_mgmt.py#L202" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>freeRtr stores global state in static Java registries, such as <code>cfgAll.routers</code>, <code>cfgAll.ifaces</code>, daemon lists at <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java" target="_blank" rel="noopener">cfgAll.java</a>; config file handling exists in <code>cfgInit</code> fields <code>cfgFileHw</code>/<code>cfgFileSw</code> at <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java" target="_blank" rel="noopener">cfgInit.java</a>. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Storage abstractions and tree representations"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java#L153" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Ze has explicit storage backends and versioned active/candidate behavior. VyOS has running/session tree sources. freeRtr represents runtime config as live Java objects backed by config files.</td>
+</tr>
+<tr>
+<td>External process integration</td>
+<td>Calling out to OS or subprocesses</td>
+<td>Ze external plugins use process manager, context cancellation, TLS acceptor, and net.Pipe/TLS SDK, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager.go" target="_blank" rel="noopener">manager.go</a>, <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/pkg/plugin/sdk/sdk.go" target="_blank" rel="noopener">pkg/plugin/sdk/sdk.go</a>. Ze also imports netlink/nftables/govpp/wgctrl in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/go.mod" target="_blank" rel="noopener">go.mod</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Calling out to OS or subprocesses"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/process/manager_shutdown.go#L62-L96" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The process wrapper runs external commands and handles their output. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/utils/process.py#L34" target="_blank" rel="noopener">process.py</a> <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Calling out to OS or subprocesses"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/utils/process.py#L34" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>freeRtr has Java process execution and shell helpers in imports, for example <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java" target="_blank" rel="noopener">cfgInit.java</a> imports pipeShell, pipeTcp, pipeConsole, userExec, etc., but no generic external SDK found. <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Calling out to OS or subprocesses"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java#L428" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>All three can integrate with other processes. The integration points differ.</td>
+</tr>
+<tr>
+<td>Feature gating and compile-out</td>
+<td>Optional feature inclusion</td>
+<td>Ze build-tag tests prove protocols compile out, for example <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/build_tag_protocols_absent_test.go" target="_blank" rel="noopener">cmd/ze/hub/build_tag_protocols_absent_test.go</a>; dispatch comments mention gated CLI imports in <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/ze_core_dispatch.go" target="_blank" rel="noopener">cmd/ze/ze_core_dispatch.go</a>. <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Optional feature inclusion"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/build_tag_protocols_absent_test.go#L1-L21" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>The build removes selected EIGRP command templates and excludes their paths from the generated cache. This documents a fixed build choice. <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L44" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for VyOS, Optional feature inclusion"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile#L44" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
+<td>Native forwarding builds define or clear a preprocessor flag that controls whether cryptographic processing is included. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/native/p4emu_nocr.c#L10" target="_blank" rel="noopener">Source</a> <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Optional feature inclusion"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/native/p4emu_nocr.c#L10" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/native/p4emu_full.c#L10" target="_blank" rel="noopener">Source 2</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/native/p4emu_fwd.h#L413" target="_blank" rel="noopener">Source 3</a></span></details></td>
+<td>Ze uses build tags. VyOS excludes selected command templates. freeRtr builds variants of its native forwarding code.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="adding-a-command">Adding a command</h3>
+<p>Ze uses command registration and YANG metadata. VyOS binds XML definitions
+to scripts and templates. freeRtr uses Java command handlers and registries.
+The evidence here describes where contributors make changes. We did not
+measure the effort or performance of these approaches.</p>
+<h3 id="gaps-and-unclear-items_6">Gaps and unclear items</h3>
+<ul>
+<li>VyOS generic plugin model: not found in inspected sources. I found XML owner/script extensibility and dynamic Python module loading, not a general third-party plugin process SDK.</li>
+<li>freeRtr external SDK or plugin model: not found in inspected sources. I found in-process Java class registries and service/router lists.</li>
+<li>The freeRtr <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian1/control#L1" target="_blank" rel="noopener">Debian manifest</a> lists build and runtime dependencies. We could not establish a separate per-module dependency graph.</li>
+<li>VyOS zero-copy: no application-level zero-copy buffer management in VyOS Python; the only reference is a VPP memif mode toggle (<a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/python/vyos/vpp/control_vpp.py" target="_blank" rel="noopener">python/vyos/vpp/control_vpp.py</a>). C helpers and external daemons are out of scope here.</li>
+<li>freeRtr schema generation: freeRtr generates YANG from its embedded help/CLI schema (<code>userHelp.getYang</code> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userHelp.java" target="_blank" rel="noopener">user/userHelp.java</a>, <code>userNetconf.makeYang</code> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/user/userNetconf.java" target="_blank" rel="noopener">user/userNetconf.java</a>); the help/defaults themselves are Java-embedded.</li>
+<li>Ze full generated-protobuf outputs: proto schema is at <a href="https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/api/proto/ze.proto" target="_blank" rel="noopener">api/proto/ze.proto</a> (defines <code>ZeService</code> and <code>ZeConfigService</code>); generated <code>.pb.go</code> outputs are out of scope here.</li>
+<li>Runtime behavior of VyOS configd itself is only indirectly evidenced here through generated include JSON and guards such as <code>is_systemd_service_running('vyos-configd.service')</code> in <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/protocols_bgp.py" target="_blank" rel="noopener">protocols_bgp.py</a>; the configd daemon implementation itself is out of scope here.</li>
+</ul>
+</details>
+<p><strong>Last reviewed 27 December 2026.</strong> <a href="../../../../../data/comparisons/nos.csv">Download CSV</a> · <a href="../../../../../data/comparisons/nos.json">Download JSON</a></p>
+</div>
+
+<nav class="cmp-turn" aria-label="Previous and next section">
+<a href="../observability/"><small>Previous</small> Observability, diagnostics and testing</a>
+<a href="../products/"><small>Next</small> The products in detail</a>
+</nav>
+
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 27 December 2026 10:41 UTC · Updated 27 December 2026 11:03 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

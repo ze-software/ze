@@ -60,7 +60,7 @@
   },
   "blog_articles": 14,
   "changes": 49,
-  "cli_commands": 552,
+  "cli_commands": 554,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
@@ -103,10 +103,10 @@
     "show-policy": 5,
     "show-rsvp-te": 4,
     "show-schema": 5,
-    "show-system": 21,
+    "show-system": 22,
     "show-traffic": 4,
     "show-vpn": 4,
-    "show-vpp": 4,
+    "show-vpp": 5,
     "system": 7,
     "thanks": 2,
     "update-other": 12,
@@ -114,7 +114,7 @@
     "update-system": 5
   },
   "cli_groups": 50,
-  "config_sections": 37,
+  "config_sections": 38,
   "dependencies": 70,
   "equivalents": {
     "groups": {
@@ -181,7 +181,7 @@
       "show": {
         "equivalent": 89,
         "reviewed": 120,
-        "total": 294
+        "total": 296
       },
       "system": {
         "equivalent": 0,
@@ -235,7 +235,7 @@
     },
     "core_experimental": 85
   },
-  "generated_at": "2026-12-24",
+  "generated_at": "2026-12-27",
   "github_stars": 91,
   "health": {
     "adoption": {
@@ -247,7 +247,7 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "885",
+          "packages": "896",
           "with_ci": "38",
           "with_fuzz": "56",
           "with_rfc_tag": "157"
@@ -259,13 +259,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "65154",
+        "denominator": "66301",
         "numerator": "106",
         "percent": "0.2"
       },
       "value": {
         "1": "106",
-        "2": "65154",
+        "2": "66301",
         "3": "106"
       }
     },
@@ -280,14 +280,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "14444",
+        "1": "14830",
         "2": "126",
         "3": "176",
-        "4": "4125",
-        "5": "247"
+        "4": "4248",
+        "5": "249"
       },
       "value": {
-        "1": "65211"
+        "1": "66368"
       }
     },
     "known-failures": {
@@ -300,13 +300,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "14444",
-        "numerator": "6226",
-        "percent": "43.1"
+        "denominator": "14830",
+        "numerator": "6442",
+        "percent": "43.4"
       },
       "value": {
-        "1": "6226",
-        "2": "14444"
+        "1": "6442",
+        "2": "14830"
       },
       "worst": {
         "1": {
@@ -325,7 +325,7 @@
           "percent": "0.0"
         },
         "3": {
-          "files": "6",
+          "files": "8",
           "negative": "0",
           "percent": "0.0"
         },
@@ -472,20 +472,20 @@
   "interop": {
     "protocols": {
       "as112": 6,
-      "bfd": 6,
-      "bgp": 190,
+      "bfd": 8,
+      "bgp": 193,
       "bmp": 4,
       "dhcpv4": 4,
       "dhcpv6": 2,
       "dns": 2,
       "gtsm": 1,
-      "ipsec": 93,
+      "ipsec": 94,
       "isis": 17,
       "l2tp": 20,
       "ldp": 3,
       "ospfv2": 38,
       "ospfv3": 23,
-      "other": 3,
+      "other": 6,
       "pppoe": 18,
       "radius": 17,
       "rpki": 3,
@@ -493,13 +493,13 @@
       "topology": 18,
       "vrrp": 2
     },
-    "scenario_dirs_raw": 480,
-    "scenarios": 480,
-    "scenarios_display": "480",
+    "scenario_dirs_raw": 489,
+    "scenarios": 489,
+    "scenarios_display": "480+",
     "suite_count": 8,
     "suites": {
-      "interop": 304,
-      "interop-ipsec": 93,
+      "interop": 312,
+      "interop-ipsec": 94,
       "interop-l2tp": 20,
       "interop-pppoe": 18,
       "interop-radius": 9,
@@ -511,20 +511,20 @@
     "targets": 15
   },
   "plugin_registrations": 99,
-  "published_at": "2026-12-24T22:15:34Z",
+  "published_at": "2026-12-27T12:41:42Z",
   "release": null,
   "repo": {
-    "design_comments": 18695,
-    "design_comments_display": "18,600+",
-    "detail_comments": 21082,
-    "detail_comments_display": "21,000+",
-    "go_packages": 1158,
+    "design_comments": 19388,
+    "design_comments_display": "19,300+",
+    "detail_comments": 22231,
+    "detail_comments_display": "22,200+",
+    "go_packages": 1169,
     "go_packages_display": "1,100+",
-    "go_source_lines": 2655985,
-    "go_source_lines_display": "2.66 million",
-    "go_test_lines": 3238481,
-    "go_test_lines_display": "3.24 million",
-    "go_vendor_lines": 2733672,
+    "go_source_lines": 2772731,
+    "go_source_lines_display": "2.77 million",
+    "go_test_lines": 3362045,
+    "go_test_lines_display": "3.36 million",
+    "go_vendor_lines": 2734159,
     "go_vendor_lines_display": "2.73 million"
   },
   "rfc": {
@@ -594,13 +594,13 @@
     "summaries_display": "241"
   },
   "tests": {
-    "e2e": 4125,
-    "e2e_display": "4,100+",
-    "editor": 247,
+    "e2e": 4248,
+    "e2e_display": "4,200+",
+    "editor": 249,
     "editor_display": "240+",
     "fuzz": 126,
     "fuzz_display": "120+",
-    "unit": 65211,
-    "unit_display": "65,200+"
+    "unit": 66368,
+    "unit_display": "66,300+"
   }
 }
