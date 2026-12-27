@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // bgpSessionPathOf names the global bgp leaves a BGP session consumes, each
@@ -53,28 +55,81 @@ var bgpSessionPathOf = map[string]string{
 // session and does nothing, so it requires neither leaf (owner, 2026-10-16;
 // EverySessionCarries).
 func bgpMandatoryFailures(validator *yang.Validator, tree *Tree) []SectionValidationError {
-	bgp := tree.GetContainer(string(ConfigTypeBGP))
-	if bgp == nil {
-		return nil
-	}
-	data := bgp.ToMap()
-
 	var found []SectionValidationError
-	for _, ve := range validator.ValidateTreeAllModules(string(ConfigTypeBGP), data) {
-		if ve.Type != yang.ErrTypeMissing {
-			continue
+	for _, block := range BGPBlocks(tree) {
+		data := block.Tree.ToMap()
+		for _, ve := range validator.ValidateTreeAllModules(string(ConfigTypeBGP), data) {
+			if ve.Type != yang.ErrTypeMissing {
+				continue
+			}
+			// Guard: an entry path such as bgp/peer[p1]/required never matches
+			// here. EverySessionCarries looks its first segment, peer[p1], up as a
+			// field of each session, and no session holds a field named with a list
+			// key, so a node missing inside an entry always stays a failure.
+			// TestEverySessionCarriesNeverMatchesAnEntryPath holds that.
+			if block.Instance == "" {
+				if EverySessionCarries(data, ve.Path) {
+					continue
+				}
+				found = append(found, SectionValidationError{Section: string(ConfigTypeBGP), Err: ve})
+				continue
+			}
+			// A named network instance's bgp block always requires an explicit
+			// router-id on the block itself (nothing is inherited from top-level bgp).
+			if ve.Path == string(ConfigTypeBGP)+"/router-id" {
+				found = append(found, instanceMissingRouterIDFailure(block))
+				continue
+			}
+			if EverySessionCarries(data, ve.Path) {
+				continue
+			}
+			found = append(found, rewriteInstanceBGPMandatoryFailure(block, ve))
 		}
-		// Guard: an entry path such as bgp/peer[p1]/required never matches
-		// here. EverySessionCarries looks its first segment, peer[p1], up as a
-		// field of each session, and no session holds a field named with a list
-		// key, so a node missing inside an entry always stays a failure.
-		// TestEverySessionCarriesNeverMatchesAnEntryPath holds that.
-		if EverySessionCarries(data, ve.Path) {
-			continue
-		}
-		found = append(found, SectionValidationError{Section: string(ConfigTypeBGP), Err: ve})
 	}
 	return found
+}
+
+// instanceMissingRouterIDFailure builds the mandatory-failure entry for a named
+// network instance's bgp block that omits router-id.
+func instanceMissingRouterIDFailure(block BGPBlock) SectionValidationError {
+	var pathTB, msgTB textbuf.Buffer
+	pathTB.Str(networkinstance.ConfigRoot).Byte('/').
+		Str(networkinstance.InstanceListKey).Byte('[').Str(block.Instance).Str("]/").
+		Str(string(ConfigTypeBGP)).Str("/router-id")
+	opLeaf := block.OperatorPath + " router-id"
+	msgTB.Str(opLeaf).Str(": missing, and every peer needs one\nfix: set ").Str(opLeaf).Str(" <address>")
+	return SectionValidationError{
+		Section: networkinstance.ConfigRoot,
+		Err: yang.ValidationError{
+			Path:    pathTB.String(),
+			Type:    yang.ErrTypeMissing,
+			Message: msgTB.String(),
+		},
+	}
+}
+
+// rewriteInstanceBGPMandatoryFailure rewrites a top-level bgp/... mandatory
+// failure into the named network instance's YANG path and operator fix wording.
+func rewriteInstanceBGPMandatoryFailure(block BGPBlock, ve yang.ValidationError) SectionValidationError {
+	var prefixTB textbuf.Buffer
+	instPrefix := prefixTB.Str(networkinstance.ConfigRoot).Byte('/').
+		Str(networkinstance.InstanceListKey).Byte('[').Str(block.Instance).Str("]/").String()
+	oldPath := ve.Path
+	ve.Path = instPrefix + oldPath
+	ve.Message = strings.ReplaceAll(ve.Message, oldPath, ve.Path)
+	ve.Message = strings.ReplaceAll(ve.Message, "`set bgp ", "`set "+block.OperatorPath+" ")
+	return SectionValidationError{Section: networkinstance.ConfigRoot, Err: ve}
+}
+
+// isInstanceBGPMandatoryPath reports whether a YANG validation error path under
+// the `network` section points inside `network/instance[<name>]/bgp/...`, whose
+// mandatory checks are owned by bgpMandatoryFailures so EverySessionCarries and
+// the per-instance router-id rule apply consistently without duplicate errors.
+func isInstanceBGPMandatoryPath(path string) bool {
+	if !strings.HasPrefix(path, networkinstance.ConfigRoot+"/"+networkinstance.InstanceListKey+"[") {
+		return false
+	}
+	return strings.Contains(path, "]/"+string(ConfigTypeBGP)+"/")
 }
 
 // EverySessionCarries reports whether every BGP session source in the bgp

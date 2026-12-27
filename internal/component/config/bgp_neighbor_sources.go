@@ -103,12 +103,19 @@ func (r BGPRemoteRangeResult) Dormant() bool {
 // intact). Explicit nobody (none, a group holding none, or EmptyComplements)
 // returns Present=true with zero Ranges and Dormant()=true.
 func BGPRemoteRanges(groupName string, remote map[string]any, groups policygroup.Lookup) (BGPRemoteRangeResult, error) {
+	return BGPRemoteRangesInInstance("", groupName, remote, groups)
+}
+
+// BGPRemoteRangesInInstance resolves `connection > remote > range` for a
+// dynamic group in the given network instance (empty for the default instance),
+// naming the instance in operator-facing error messages and fixes.
+func BGPRemoteRangesInInstance(instance, groupName string, remote map[string]any, groups policygroup.Lookup) (BGPRemoteRangeResult, error) {
 	value, present := remote["range"]
 	// refuse-by-default: guards BGPNeighborSources -- absent range leaf returns Present=false so callers refuse a dynamic group with no range.
 	if !present {
 		return BGPRemoteRangeResult{}, nil
 	}
-	leaf := bgpRemoteRangeLeaf(groupName)
+	leaf := bgpRemoteRangeLeafInInstance(instance, groupName)
 	members, err := extractAddressMembers(leaf, value)
 	if err != nil {
 		return BGPRemoteRangeResult{}, err
@@ -129,14 +136,15 @@ func BGPRemoteRanges(groupName string, remote map[string]any, groups policygroup
 	}, nil
 }
 
-// bgpRemoteRangeLeaf returns the operator-facing config path for groupName's
-// remote range leaf-list, matching editor repair commands.
-func bgpRemoteRangeLeaf(groupName string) string {
+// bgpRemoteRangeLeafInInstance returns the operator-facing config path for
+// groupName's remote range leaf-list in instance, matching editor repair commands.
+func bgpRemoteRangeLeafInInstance(instance, groupName string) string {
+	base := BGPOperatorPath(instance)
 	if groupName == "" {
-		return "bgp group connection remote range"
+		return base + " group connection remote range"
 	}
 	var tb textbuf.Buffer
-	return tb.Str("bgp group ").Str(configtext.QuoteCommandWord(groupName)).Str(" connection remote range").String()
+	return tb.Str(base).Str(" group ").Str(configtext.QuoteCommandWord(groupName)).Str(" connection remote range").String()
 }
 
 // extractAddressMembers converts a lowered leaf-list value into its raw member
@@ -197,42 +205,71 @@ func invalidAddressMemberTypeError(leaf string) error {
 // local device and sourced from an address not known or permitted to become a
 // BGP neighbor."
 func BGPNeighborSources(bgp map[string]any, groups policygroup.Lookup) ([]netip.Prefix, error) {
+	return BGPNeighborSourcesInInstance("", bgp, groups)
+}
+
+// BGPNeighborSourcesInInstance extracts every BGP neighbor source prefix from
+// one bgp block (default when instance is empty, or a named network instance).
+func BGPNeighborSourcesInInstance(instance string, bgp map[string]any, groups policygroup.Lookup) ([]netip.Prefix, error) {
 	var sources []netip.Prefix
+	prefix := "bgp/"
+	if instance != "" {
+		prefix = BGPOperatorPath(instance) + "/"
+	}
 
 	for name, peer := range listEntriesByKey(bgp, "peer") {
-		prefix, err := bgpStaticPeerSource(peer, nil, bgp)
+		srcPrefix, err := bgpStaticPeerSource(peer, nil, bgp)
 		if err != nil {
-			return nil, fmt.Errorf("bgp/peer %s: %w", name, err)
+			return nil, fmt.Errorf("%speer %s: %w", prefix, name, err)
 		}
-		sources = append(sources, prefix)
+		sources = append(sources, srcPrefix)
 	}
 
 	for groupName, group := range listEntriesByKey(bgp, "group") {
 		if IsDynamicBGPGroup(group) {
 			remote, _ := BGPRemote(group) // IsDynamicBGPGroup answered true, so the container exists.
-			rangeRes, err := BGPRemoteRanges(groupName, remote, groups)
+			rangeRes, err := BGPRemoteRangesInInstance(instance, groupName, remote, groups)
 			if err != nil {
-				return nil, fmt.Errorf("bgp/group %s: %w", groupName, err)
+				return nil, fmt.Errorf("%sgroup %s: %w", prefix, groupName, err)
 			}
 			if !rangeRes.Present {
-				return nil, fmt.Errorf("bgp/group %s: ip dynamic requires at least one range", groupName)
+				return nil, fmt.Errorf("%sgroup %s: ip dynamic requires at least one range", prefix, groupName)
 			}
 			if len(rangeRes.Ranges) == 0 && !rangeRes.Dormant() {
-				return nil, fmt.Errorf("bgp/group %s: ip dynamic requires at least one valid range", groupName)
+				return nil, fmt.Errorf("%sgroup %s: ip dynamic requires at least one valid range", prefix, groupName)
 			}
 			sources = append(sources, rangeRes.Ranges...)
 		}
 		for peerName, peer := range listEntriesByKey(group, "peer") {
-			prefix, err := bgpStaticPeerSource(peer, group, bgp)
+			srcPrefix, err := bgpStaticPeerSource(peer, group, bgp)
 			if err != nil {
-				return nil, fmt.Errorf("bgp/group %s peer %s: %w", groupName, peerName, err)
+				return nil, fmt.Errorf("%sgroup %s peer %s: %w", prefix, groupName, peerName, err)
 			}
-			sources = append(sources, prefix)
+			sources = append(sources, srcPrefix)
 		}
 	}
 
 	slices.SortFunc(sources, comparePrefix)
 	return slices.Compact(sources), nil
+}
+
+// BGPNeighborSourcesByInstance extracts BGP neighbor sources for every BGP
+// block in tree, keyed by network instance name ("" for the default instance,
+// or the VRF name for each named instance).
+func BGPNeighborSourcesByInstance(tree *Tree, groups policygroup.Lookup) (map[string][]netip.Prefix, error) {
+	blocks := BGPBlocks(tree)
+	if len(blocks) == 0 {
+		return map[string][]netip.Prefix{}, nil
+	}
+	byInstance := make(map[string][]netip.Prefix, len(blocks))
+	for _, block := range blocks {
+		sources, err := BGPNeighborSourcesInInstance(block.Instance, block.Tree.ToMap(), groups)
+		if err != nil {
+			return nil, err
+		}
+		byInstance[block.Instance] = sources
+	}
+	return byInstance, nil
 }
 
 // bgpStaticPeerSource answers one static peer's source as a host prefix.

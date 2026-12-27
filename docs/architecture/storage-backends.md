@@ -306,6 +306,18 @@ holds the published record. `database.gr-stage` is the private inode for the
 next update. Only the owner of the current `database` directory may use them.
 A backup copies keys inside the database. Neither file travels with it.
 
+The 4096-byte `ZGR2` record carries a magic header (`"ZGR2"`), mode, sequence,
+database directory identity, router restart Unix timestamp, optional private
+recovery digest, a 2-byte (`uint16`) RFC 4724 restart window (`0..4095`
+seconds, `0` meaning no restart window) for the default routing table (`254`)
+and every VRF routing table (`1000..1999`), zero padding, and a trailing
+SHA-256 checksum over the preceding 4064 bytes. `PrepareRestartMarkerTables`
+and `ConsumeRestartMarkerTables` publish and consume per-table deadlines, while
+`PrepareRestartMarker` and `ConsumeRestartMarker` operate on table `254`. An
+intact record carrying an unknown format version (such as an older `ZGR1` or a
+future version) logs at WARN and cold-starts without granting any restart
+window, and reservation replaces the pair with a cold `ZGR2` pair.
+
 Before accepting a planned restart, the owner writes the complete record to
 the staging file, syncs it, exchanges the two names atomically, then syncs
 their directory. A partial staging write leaves the published record intact.
@@ -319,6 +331,9 @@ replacement of the database directory. Restoring the same backup separately
 starts cold. An old `meta/bgp/gr-marker` key in an artifact grants nothing.
 The storage tests inject write and sync failures. Capacity under physical
 disk exhaustion has yet to be demonstrated.
+<!-- source: internal/component/config/storage/restart_record.go -- restartMagic, MaxGRRestartSeconds, restartMarkerRecord.encode, readRestartRecord -->
+<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerStorage, PrepareRestartMarkerTables, ConsumeRestartMarkerTables, PrepareRestartMarker, ConsumeRestartMarker -->
+<!-- test: internal/component/config/storage/restart_record_test.go TestRestartMarkerServesEachSet -->
 
 ### Database keys
 

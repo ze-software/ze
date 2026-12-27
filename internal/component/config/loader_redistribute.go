@@ -7,8 +7,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/redistribute"
@@ -46,40 +44,19 @@ type redistributeBlock struct {
 // what its `table` leaf says and is not judged here. It is 0 for a leaf that is absent
 // or no number.
 func redistributeBlocks(tree *Tree) []redistributeBlock {
-	var blocks []redistributeBlock
-	if block := tree.GetContainer(redistributeRoot); block != nil {
-		blocks = append(blocks, redistributeBlock{
-			path: redistributeRoot, table: networkinstance.DefaultTableID, block: block, scope: tree,
-		})
+	raw := instanceConfigBlocks(tree, redistributeRoot)
+	if len(raw) == 0 {
+		return nil
 	}
-	network := tree.GetContainer(networkinstance.ConfigRoot)
-	if network == nil {
-		return blocks
-	}
-	instances := network.GetList(networkinstance.InstanceListKey)
-	names := make([]string, 0, len(instances))
-	for name := range instances {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		scope := instances[name]
-		block := scope.GetContainer(redistributeRoot)
-		if block == nil {
-			continue
+	blocks := make([]redistributeBlock, len(raw))
+	for i := range raw {
+		blocks[i] = redistributeBlock{
+			instance: raw[i].instance,
+			path:     raw[i].operatorPath,
+			table:    raw[i].tableID,
+			block:    raw[i].block,
+			scope:    raw[i].scope,
 		}
-		var table uint32
-		if text, held := scope.Get(networkinstance.TableLeaf); held {
-			if id, err := strconv.ParseUint(text, 10, 32); err == nil {
-				table = uint32(id)
-			}
-		}
-		blocks = append(blocks, redistributeBlock{
-			instance: name,
-			path: networkinstance.ConfigRoot + " " + networkinstance.InstanceListKey + " " +
-				configtext.QuoteCommandWord(name) + " " + redistributeRoot,
-			table: table, block: block, scope: scope,
-		})
 	}
 	return blocks
 }
@@ -214,15 +191,28 @@ func RefuseRedistributeRules(tree *Tree) error {
 }
 
 // refuse answers the refusals of rules, the rules of the block. For each rule the
-// source is judged before the destination.
+// source is judged before the destination. When every import under a destination
+// is refused, the source refusal offers deleting the destination rather than a
+// single import (which would leave an empty destination block that fails validation).
 func (b *redistributeBlock) refuse(rules []redistribute.ImportRule) []error {
+	totalByDest := make(map[string]int)
+	refusedByDest := make(map[string]int)
+	for i := range rules {
+		rule := &rules[i]
+		totalByDest[rule.Destination]++
+		if src, ok := redistribute.LookupSource(rule.Source); ok && b.sourceIsRefused(src) {
+			refusedByDest[rule.Destination]++
+		}
+	}
+
 	var refusals []error
 	// A destination is refused once, however many imports sit under it.
 	refusedDestinations := make(map[string]bool)
 	for i := range rules {
 		rule := &rules[i]
 		if src, ok := redistribute.LookupSource(rule.Source); ok {
-			if refusal := b.refuseSource(src, rule); refusal != nil {
+			allRefused := totalByDest[rule.Destination] > 0 && refusedByDest[rule.Destination] == totalByDest[rule.Destination]
+			if refusal := b.refuseSource(src, rule, allRefused); refusal != nil {
 				refusals = append(refusals, refusal)
 			}
 		}
@@ -237,22 +227,37 @@ func (b *redistributeBlock) refuse(rules []redistribute.ImportRule) []error {
 	return refusals
 }
 
+// sourceIsRefused reports whether src cannot supply routes to b.scope.
+func (b *redistributeBlock) sourceIsRefused(src *redistribute.RouteSource) bool {
+	if src.ConfigRoot != "" && b.scope.GetContainer(src.ConfigRoot) == nil {
+		return true
+	}
+	return b.instance != "" && !src.InstanceRoutes
+}
+
 // refuseSource answers the refusal of the source of rule, and nil when the source can
-// give a route to the table of the block.
-func (b *redistributeBlock) refuseSource(src *redistribute.RouteSource, rule *redistribute.ImportRule) error {
-	absent := b.refuseAbsentRoot(src.ConfigRoot, `"import `+rule.Source+`" under "destination `+rule.Destination+`"`, "import "+rule.Source)
+// give a route to the table of the block. When allImportsRefused is true, the fix
+// deletes the whole destination entry rather than leaving an empty destination block.
+func (b *redistributeBlock) refuseSource(src *redistribute.RouteSource, rule *redistribute.ImportRule, allImportsRefused bool) error {
+	destPath := b.path + " destination " + configtext.QuoteCommandWord(rule.Destination)
+	importPath := destPath + " import " + configtext.QuoteCommandWord(rule.Source)
+	remove := "import " + rule.Source
+	deleteTarget := importPath
+	if allImportsRefused {
+		remove = "destination " + rule.Destination
+		deleteTarget = destPath
+	}
+	absent := b.refuseAbsentRoot(src.ConfigRoot, `"import `+rule.Source+`" under "destination `+rule.Destination+`"`, remove)
 	if b.instance == "" {
 		return absent
 	}
 	if src.InstanceRoutes {
 		return absent
 	}
-	statement := b.path + " destination " + configtext.QuoteCommandWord(rule.Destination) +
-		" import " + configtext.QuoteCommandWord(rule.Source)
 	return opererr.New(
-		statement+": the source "+rule.Source+" has no route in the table of a network instance",
+		importPath+": the source "+rule.Source+" has no route in the table of a network instance",
 		"its routes are in the default instance only, so this rule would move no route",
-		"delete "+statement,
+		"delete "+deleteTarget,
 	)
 }
 

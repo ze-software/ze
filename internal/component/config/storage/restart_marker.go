@@ -7,7 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/iprule"
+	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // RestartMarkerStorage owns one router's restart authorization outside the
@@ -16,6 +21,8 @@ type RestartMarkerStorage interface {
 	ReserveRestartMarker() error
 	PrepareRestartMarker(expiry time.Time, recoveryID string) error
 	ConsumeRestartMarker(now time.Time) (time.Time, error)
+	PrepareRestartMarkerTables(restartAt time.Time, tables map[uint32]uint16, recoveryID string) error
+	ConsumeRestartMarkerTables(now time.Time) (map[uint32]time.Time, error)
 }
 
 type restartMarkerState struct {
@@ -77,14 +84,55 @@ func (s *store) ReserveRestartMarker() error {
 	return reserveRestartFiles(s.tree)
 }
 
-// PrepareRestartMarker durably publishes one local restart. A recoveryID
-// binds the grant to an accepted private restore and prevents its use on the
-// original tree if the daemon stops before the replacement takes effect.
+// PrepareRestartMarker durably publishes one local restart for the default
+// routing table (table 254). A recoveryID binds the grant to an accepted
+// private restore and prevents its use on the original tree if the daemon
+// stops before the replacement takes effect.
 func (s *store) PrepareRestartMarker(expiry time.Time, recoveryID string) error {
 	if expiry.Unix() <= 0 {
 		return errors.New("restart marker expiry must be after the Unix epoch")
 	}
-	record := restartMarkerRecord{mode: markerLocal, expiry: expiry.Unix()}
+	record := restartMarkerRecord{
+		mode:      markerLocal,
+		restartAt: expiry.Unix() - 1,
+	}
+	record.tables[0] = 1
+	return s.prepareRestartRecord(&record, recoveryID)
+}
+
+// PrepareRestartMarkerTables durably publishes one local restart carrying
+// per-table RFC 4724 Graceful Restart windows inside the 4 KiB ZGR2 record.
+// restartAt records the router restart time; each entry maps a valid routing
+// table (254 for default, or 1000..1999 for a named network instance) to its
+// restart window in seconds (0..4095, where 0 means no restart window).
+func (s *store) PrepareRestartMarkerTables(restartAt time.Time, tables map[uint32]uint16, recoveryID string) error {
+	if restartAt.Unix() <= 0 {
+		return errors.New("restart marker timestamp must be after the Unix epoch")
+	}
+	record := restartMarkerRecord{
+		mode:      markerLocal,
+		restartAt: restartAt.Unix(),
+	}
+	for tableID, seconds := range tables {
+		slot, ok := restartTableSlot(tableID)
+		if !ok {
+			return fmt.Errorf(
+				"restart marker table %d is outside valid tables (%d or %d..%d)",
+				tableID, networkinstance.DefaultTableID, iprule.VRFTables.First, iprule.VRFTables.Last,
+			)
+		}
+		if seconds > MaxGRRestartSeconds {
+			return fmt.Errorf(
+				"restart marker table %d restart time %d exceeds maximum %d seconds",
+				tableID, seconds, MaxGRRestartSeconds,
+			)
+		}
+		record.tables[slot] = seconds
+	}
+	return s.prepareRestartRecord(&record, recoveryID)
+}
+
+func (s *store) prepareRestartRecord(record *restartMarkerRecord, recoveryID string) error {
 	if recoveryID != "" {
 		if len(recoveryID) != sha256.Size*2 {
 			return errors.New("restart marker has an invalid private recovery identity")
@@ -106,7 +154,7 @@ func (s *store) PrepareRestartMarker(expiry time.Time, recoveryID string) error 
 		if s.marker.memory == nil {
 			return errMarkerNotReserved
 		}
-		*s.marker.memory = record
+		*s.marker.memory = *record
 		return nil
 	}
 	root, err := recoveryIdentity(s.tree.root)
@@ -133,71 +181,118 @@ func (s *store) PrepareRestartMarker(expiry time.Time, recoveryID string) error 
 	return nil
 }
 
-// ConsumeRestartMarker returns an unexpired grant only after cold was made
-// durable. The target tree must match the one the storage owner armed.
+// ConsumeRestartMarker returns an unexpired grant for the default routing
+// table (table 254) only after cold was made durable. The target tree must
+// match the one the storage owner armed.
 func (s *store) ConsumeRestartMarker(now time.Time) (time.Time, error) {
+	deadlines, err := s.ConsumeRestartMarkerTables(now)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return deadlines[networkinstance.DefaultTableID], nil
+}
+
+// ConsumeRestartMarkerTables returns each routing table's unexpired restart
+// deadline only after cold was made durable. An intact record carrying an
+// unknown format version (such as ZGR1 or a future version) logs at WARN and
+// cold-starts with empty deadlines and a nil error.
+func (s *store) ConsumeRestartMarkerTables(now time.Time) (map[uint32]time.Time, error) {
+	return s.consumeRestartMarkerTables(now, slogutil.Logger("storage"))
+}
+
+func (s *store) consumeRestartMarkerTables(now time.Time, log *slog.Logger) (map[uint32]time.Time, error) {
 	s.runtime.Lock()
 	defer s.runtime.Unlock()
 	if err := s.restartMarkerAccess(); err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
 	if s.tree == nil {
 		if s.marker.memory == nil {
-			return time.Time{}, nil
+			return map[uint32]time.Time{}, nil
 		}
 		record := *s.marker.memory
 		*s.marker.memory = restartMarkerRecord{}
-		return record.localExpiry(now, nodeIdentity{}), nil
+		return record.localDeadlines(now, nodeIdentity{}), nil
 	}
 	record, err := readRestartPair(s.tree.folder)
 	if errors.Is(err, errMarkerNotReserved) {
-		return time.Time{}, nil
+		return map[uint32]time.Time{}, nil
+	}
+	if unknown, ok := errors.AsType[*unknownRestartVersionError](err); ok {
+		warnUnknownRestartVersion(log, unknown)
+		return map[uint32]time.Time{}, nil
 	}
 	if err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
 	if record.mode == markerCold {
-		return time.Time{}, nil
+		return map[uint32]time.Time{}, nil
 	}
 	root, err := recoveryIdentity(s.tree.root)
 	if err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
 	// An accepted restore still on the old tree can be replayed by its owner.
 	if record.mode == markerPendingRestore {
-		return time.Time{}, nil
+		return map[uint32]time.Time{}, nil
 	}
 	if record.tree != root {
-		return time.Time{}, errors.New("the restart record belongs to another database; check which database should be live before retrying")
+		return nil, errors.New("the restart record belongs to another database; check which database should be live before retrying")
 	}
 	if err := makeRestartFileCold(s.tree); err != nil {
 		if !errors.Is(err, errRestartExchangeNotSynced) {
-			return time.Time{}, err
+			return nil, err
 		}
 		s.marker.suppressed = true
 		if coldErr := makeRestartFileCold(s.tree); coldErr != nil {
-			return time.Time{}, errors.Join(err, fmt.Errorf("restart marker durability is indeterminate: %w", coldErr))
+			return nil, errors.Join(err, fmt.Errorf("restart marker durability is indeterminate: %w", coldErr))
 		}
-		return time.Time{}, err
+		return nil, err
 	}
 	if s.marker.suppressed {
-		return time.Time{}, nil
+		return map[uint32]time.Time{}, nil
 	}
-	return record.localExpiry(now, root), nil
+	return record.localDeadlines(now, root), nil
 }
 
-func (r restartMarkerRecord) localExpiry(now time.Time, root nodeIdentity) time.Time {
+func warnUnknownRestartVersion(log *slog.Logger, unknown *unknownRestartVersionError) {
+	if log == nil {
+		return
+	}
+	// Literal doctor code avoids importing internal/core/diagnostic, which
+	// imports this package (doctor_registry.go).
+	log.Warn("unknown BGP graceful-restart marker version; starting cold",
+		"code", "doctor-store-integrity",
+		"path", unknown.path,
+		"version", unknown.version,
+		"expected", restartMagic,
+		"why", "the restart marker was written by another Ze version whose layout this binary does not read, so BGP starts cold without setting the Restart State bit",
+		"fix", "no action needed; Ze refreshes the marker automatically on the next startup reservation")
+}
+
+func (r *restartMarkerRecord) localDeadlines(now time.Time, root nodeIdentity) map[uint32]time.Time {
 	switch r.mode {
 	case markerLocal, markerRestored:
 	case markerCold, markerPendingRestore:
-		return time.Time{}
+		return nil
 	}
 	if r.tree != root {
-		return time.Time{}
+		return nil
 	}
-	expiry := time.Unix(r.expiry, 0)
-	if !expiry.After(now) {
-		return time.Time{}
+	var deadlines map[uint32]time.Time
+	for slot := range restartTableSlots {
+		seconds := r.tables[slot]
+		if seconds == 0 {
+			continue
+		}
+		expiry := time.Unix(r.restartAt+int64(seconds), 0)
+		if !expiry.After(now) {
+			continue
+		}
+		if deadlines == nil {
+			deadlines = make(map[uint32]time.Time)
+		}
+		deadlines[restartSlotTableID(slot)] = expiry
 	}
-	return expiry
+	return deadlines
 }

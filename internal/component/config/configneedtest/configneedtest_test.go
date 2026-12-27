@@ -38,6 +38,7 @@ func TestPathFaultRefusesEveryPathANeedCannotHoldOn(t *testing.T) {
 		{"traffic", "control", "backend"},
 		{"traffic", "control", "interface", registry.AnyEntry, "rate"},
 		{"traffic", "control", "interface", registry.AnyEntry, "queue", "depth"},
+		{"traffic", "control", "interface"},
 	}
 	for _, path := range accepted {
 		if fault := PathFault(schema, path); fault != nil {

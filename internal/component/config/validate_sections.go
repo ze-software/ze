@@ -225,6 +225,9 @@ func validateCustomSectionsSchema(tree *Tree, leftOut func([]string) error) ([]S
 			continue
 		}
 		for _, ve := range validator.ValidateTreeAllModules(section, data) {
+			if section == "network" && ve.Type == yang.ErrTypeMissing && isInstanceBGPMandatoryPath(ve.Path) {
+				continue
+			}
 			found = append(found, SectionValidationError{Section: section, Err: ve})
 		}
 	}

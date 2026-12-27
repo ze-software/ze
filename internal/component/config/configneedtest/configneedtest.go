@@ -23,9 +23,10 @@ import (
 )
 
 // RequirePathsInSchemaForTest fails t unless every ConfigNeed of the plugin
-// registered as owner names a leaf of the loaded YANG schema (or a container
-// when Value is registry.AnyValue), reached through containers and lists
-// followed by registry.AnyEntry. A plugin that is not registered, or that
+// registered as owner names a leaf of the loaded YANG schema, a YANG list
+// (when Value is a literal entry key rather than registry.AnyValue), or a
+// container (when Value is registry.AnyValue), reached through containers and
+// lists followed by registry.AnyEntry. A plugin that is not registered, or that
 // declares no need, fails too: the caller asked for a check that has nothing
 // to judge.
 //
@@ -67,11 +68,12 @@ var errEntryWithoutList = errors.New(`follows a node that is not a YANG list, so
 	registry.AnyEntry + `" has no entries to stand for`)
 
 // PathFault answers why path cannot carry a config need in schema: an element
-// the schema does not hold, a list not followed by registry.AnyEntry, an
-// AnyEntry after a node that is not a list, a leaf or other non-container node
-// before the last element, or a last element that is not a leaf. It answers
-// nil when path names a leaf reached through containers, and through lists
-// each followed by AnyEntry. The walk is bounded by len(path).
+// the schema does not hold, a mid-path list not followed by registry.AnyEntry,
+// an AnyEntry after a node that is not a list, a leaf or other non-container
+// node before the last element, or a last element that is neither a leaf nor a
+// YANG list (for literal entry-key matching). It answers nil when path names a
+// leaf or trailing YANG list reached through containers, and through mid-path
+// lists each followed by AnyEntry. The walk is bounded by len(path).
 func PathFault(schema *config.Schema, path []string) error {
 	return pathFault(schema, path, false)
 }
@@ -122,6 +124,11 @@ func pathFault(schema *config.Schema, path []string, allowContainer bool) error 
 	}
 	if allowContainer && leaf.Kind() == config.NodeContainer {
 		return nil
+	}
+	if !allowContainer {
+		if _, isList := listEntries(leaf); isList {
+			return nil
+		}
 	}
 	return fmt.Errorf("%q is not a leaf, so no value of it can hold the need", path[last])
 }

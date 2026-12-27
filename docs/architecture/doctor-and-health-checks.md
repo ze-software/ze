@@ -3029,6 +3029,17 @@ against its soft limit. `bgpRuntimeFindings` judges that value alone, so each
 problem class is a block there over state the snapshot carries, and its test
 needs no reactor.
 
+Both the config-phase BGP checks (walking every top-level and named-instance
+BGP block via `config.BGPBlocks`, including listener probes in
+`internal/component/doctor/checks_listener.go` and kernel-capability checks in
+`internal/component/kernelcap/predicate.go`) and the runtime check cover every
+configured network instance: findings and fix commands for a peer or listener
+in a named instance carry the `network instance <name>` form, so a
+BGP-in-VRF-only router with no top-level `bgp` block is checked completely.
+<!-- source: internal/component/config/bgp_blocks.go -- BGPBlocks -->
+<!-- source: internal/component/doctor/checks_listener.go -- extractBGPListeners, listenerProbeFinding -->
+<!-- source: internal/component/kernelcap/predicate.go -- SRv6InUse, mplsConfigured -->
+
 | Code | Severity | Reports | Fix |
 |------|----------|---------|-----|
 | `doctor-bgp-peers-not-started` | error | `StartPeers` refused because a configured peer names a family that neither the engine nor a loaded plugin decodes. The report names every peer held behind the startup barrier in rows of up to eight peers. Each row carries the cause and repair. When neighbors share an address, each held endpoint includes its port. An accepted correction starts the repaired peers. Once every family has a decoder, the remaining waiting peers start | `delete bgp peer <name> session family <family>` (`delete bgp group <name> ...` for a dynamic member). Commit the correction |

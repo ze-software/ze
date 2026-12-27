@@ -1252,6 +1252,11 @@ func (p *SetParser) unknownField(lineNum int, name string, parent Node, rest []s
 	if err := nodeOfAnotherOS(parent, parentLabel(p.schema, parent), name, lineNum); err != nil {
 		return err
 	}
+	if before, ok := p.keywordsBefore(name, rest); ok {
+		if err := defaultOnlyInstanceKeyRefusal(p.schema, lineNum, "", before, name); err != nil {
+			return err
+		}
+	}
 	return unknownNodeLinef(lineNum, "unknown field: %s%s", name, p.unknownFieldHint(name, parent, rest))
 }
 

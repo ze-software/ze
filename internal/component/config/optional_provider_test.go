@@ -469,3 +469,66 @@ func TestConfigNeedAnyValuePresence(t *testing.T) {
 		}
 	}
 }
+
+// TestRefuseAbsentProviderListKey proves AC-44 at unit level: a ConfigNeed
+// whose Path ends at a YANG list (not followed by "*") holds when that list
+// contains an entry keyed by Value, prints the full setting including the list
+// key on refusal, and does not hold when the key is absent or mapped to a
+// non-map scalar.
+//
+// VALIDATES: leafCarries list-key branch, ConfigNeedHolds, refusalOfUnmetNeed.
+// PREVENTS: `import connected` under `redistribute/destination/*/import` or
+// `network/instance/*/redistribute/destination/*/import` failing to match.
+func TestRefuseAbsentProviderListKey(t *testing.T) {
+	topPath := []string{"redistribute", "destination", registry.AnyEntry, "import"}
+	instPath := []string{"network", "instance", registry.AnyEntry, "redistribute", "destination", registry.AnyEntry, "import"}
+
+	topTree := NewTree()
+	topDest := NewTree()
+	topDest.AddListEntry("import", "connected", NewTree())
+	topTree.GetOrCreateContainer("redistribute").AddListEntry("destination", "ospf", topDest)
+
+	instTree := NewTree()
+	red := NewTree()
+	red.Set("table", "1001")
+	redDest := NewTree()
+	redDest.AddListEntry("import", "connected", NewTree())
+	red.GetOrCreateContainer("redistribute").AddListEntry("destination", "bgp", redDest)
+	instTree.GetOrCreateContainer("network").AddListEntry("instance", "red", red)
+
+	staticOnlyTree := NewTree()
+	staticDest := NewTree()
+	staticDest.AddListEntry("import", "static", NewTree())
+	staticOnlyTree.GetOrCreateContainer("redistribute").AddListEntry("destination", "ospf", staticDest)
+
+	t.Run("top-level import connected", func(t *testing.T) {
+		isolateRegistry(t)
+		registerNeedOwner(t, topPath, "connected", "connected")
+		err := refuseAbsentOptionalProviders(configOf(topTree.ToPluginMap()))
+		if !errors.Is(err, ErrAbsentOptionalProvider) {
+			t.Fatalf("err = %v, want ErrAbsentOptionalProvider", err)
+		}
+		firstLine, _, _ := strings.Cut(err.Error(), "\n")
+		want := `config: "redistribute destination ospf import connected" needs plugin connected, and this build does not include it`
+		if firstLine != want {
+			t.Fatalf("problem line = %q, want %q", firstLine, want)
+		}
+		if err := refuseAbsentOptionalProviders(configOf(staticOnlyTree.ToPluginMap())); err != nil {
+			t.Fatalf("static-only import should not hold connected need: %v", err)
+		}
+	})
+
+	t.Run("network-instance import connected", func(t *testing.T) {
+		isolateRegistry(t)
+		registerNeedOwner(t, instPath, "connected", "connected")
+		err := refuseAbsentOptionalProviders(configOf(instTree.ToPluginMap()))
+		if !errors.Is(err, ErrAbsentOptionalProvider) {
+			t.Fatalf("err = %v, want ErrAbsentOptionalProvider", err)
+		}
+		firstLine, _, _ := strings.Cut(err.Error(), "\n")
+		want := `config: "network instance red redistribute destination bgp import connected" needs plugin connected, and this build does not include it`
+		if firstLine != want {
+			t.Fatalf("problem line = %q, want %q", firstLine, want)
+		}
+	})
+}

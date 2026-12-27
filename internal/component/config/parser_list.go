@@ -78,6 +78,8 @@ func (p *Parser) parseList(tree *Tree, name string, node *ListNode) error {
 func (p *Parser) parseListFieldBlock(tree *Tree, name string, node *ListNode, key string, keyLine int) error {
 	start := len(p.refusals)
 	defer p.prefixRefusals(start, key)
+	p.fullPath = append(p.fullPath, key)
+	defer func() { p.fullPath = p.fullPath[:len(p.fullPath)-1] }()
 	entry := NewTree()
 	comments := p.newCommentScope(entry)
 
@@ -112,6 +114,9 @@ func (p *Parser) parseListFieldBlock(tree *Tree, name string, node *ListNode, ke
 		fieldNode := node.Get(fieldName)
 		if fieldNode == nil {
 			if err := nodeOfAnotherOS(node, name, fieldName, tok.line); err != nil {
+				return err
+			}
+			if err := defaultOnlyInstanceKeyRefusal(p.schema, tok.line, name, p.fullPath, fieldName); err != nil {
 				return err
 			}
 			hint := node.retiredHint(fieldName)

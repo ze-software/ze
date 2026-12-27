@@ -316,27 +316,29 @@ func dedupeListeners(listeners []serviceListener) []serviceListener {
 }
 
 func extractBGPListeners(tree *config.Tree) []serviceListener {
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
+	blocks := config.BGPBlocks(tree)
+	if len(blocks) == 0 {
 		return nil
 	}
 
 	var listeners []serviceListener
-	for _, p := range bgp.GetListOrdered("peer") {
-		listeners = appendBGPListener(listeners, nil, p.Value)
-	}
-	for _, g := range bgp.GetListOrdered("group") {
-		if remoteIP, _ := nestedValue(g.Value, "connection", "remote", "ip"); remoteIP == "dynamic" {
-			listeners = appendBGPListener(listeners, nil, g.Value)
+	for _, block := range blocks {
+		for _, p := range block.Tree.GetListOrdered("peer") {
+			listeners = appendBGPListener(listeners, block.Instance, nil, p.Value)
 		}
-		for _, p := range g.Value.GetListOrdered("peer") {
-			listeners = appendBGPListener(listeners, g.Value, p.Value)
+		for _, g := range block.Tree.GetListOrdered("group") {
+			if remoteIP, _ := nestedValue(g.Value, "connection", "remote", "ip"); remoteIP == "dynamic" {
+				listeners = appendBGPListener(listeners, block.Instance, nil, g.Value)
+			}
+			for _, p := range g.Value.GetListOrdered("peer") {
+				listeners = appendBGPListener(listeners, block.Instance, g.Value, p.Value)
+			}
 		}
 	}
 	return listeners
 }
 
-func appendBGPListener(listeners []serviceListener, parent, node *config.Tree) []serviceListener {
+func appendBGPListener(listeners []serviceListener, instance string, parent, node *config.Tree) []serviceListener {
 	if accept, ok := inheritedValue(parent, node, "connection", "local", "accept"); ok && accept == "false" {
 		return listeners
 	}
@@ -354,7 +356,9 @@ func appendBGPListener(listeners []serviceListener, parent, node *config.Tree) [
 		port = "179"
 	}
 
-	return append(listeners, tcpListener("bgp", host, port, diagnostic.CodeDoctorBGPListen))
+	l := tcpListener("bgp", host, port, diagnostic.CodeDoctorBGPListen)
+	l.device = instance
+	return append(listeners, l)
 }
 
 func extractBFDListeners(tree *config.Tree) []serviceListener {

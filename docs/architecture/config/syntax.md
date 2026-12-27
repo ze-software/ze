@@ -1570,6 +1570,11 @@ network {
             router-id <ipv4>;
             ...
         }
+        bgp {
+            router-id <ipv4>;
+            session { asn { local <asn>; } }
+            ...
+        }
         redistribute {
             destination <protocol> { import <source>; }
         }
@@ -1585,18 +1590,26 @@ network {
 | `static` | The routes of the instance, as in `static { table default { ... } }` and with no `table` around them. The static plugin owns the block. A `bfd-profile` and an interface outside the instance are refused |
 | `isis` | IS-IS (Level 1 and Level 2, IPv4 and IPv6) inside the instance, reusing `grouping isis-instance-config` and `policy:igp-export-filter` (omitting `filter import` and default-only SRv6 locator publication). The `isis` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
 | `ospf` | OSPFv2 and OSPFv3 inside the instance, reusing `grouping ospf-config` and `policy:igp-export-filter` (omitting `filter import` and refusing default-only extensions: `segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`, `ldp-sync`, and OSPFv3 `ipsec`). The `ospf` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
-| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. Each rule's destination must have its block in the same instance (such as `destination isis` or `destination ospf`), and each imported source must declare `InstanceRoutes: true` (`connected`, `static`, `isis`, `ospf`) ([Redistribute Block](#redistribute-block)) |
+| `bgp` | BGP inside the instance, reusing `grouping bgp-instance-config` with its own mandatory `router-id` (nothing is inherited from top-level `bgp`). Unicast families registered with `SupportsNetworkInstance` (`ipv4/unicast`, `ipv6/unicast`) and VRF-capable plugins (`registry.PluginSupportsNetworkInstance`) or external bus endpoints pinned to the same VRF (`bus endpoint <name> { network-instance <vrf>; }`) are accepted; non-instance families, default-only plugins, and router-global top-level-only keys (`bmp`, `ls-export`, `epe`, `healthcheck`, `as-notation`, `drain-on-shutdown`, `rpki` cache servers, `route-server` worker queue size) are refused by name with the exact `delete` fix |
+| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. Each rule's destination must have its block in the same instance (such as `destination isis`, `destination ospf`, or `destination bgp`), and each imported source must declare `InstanceRoutes: true` (`connected`, `static`, `isis`, `ospf`, `bgp`) ([Redistribute Block](#redistribute-block)). When every import of a destination is refused, the fix deletes the destination (`delete ... destination <proto>`); when only a subset is refused, the fix deletes the individual import (`delete ... import <source>`) |
 
 A block that breaks a rule is refused for that rule. A correct one is accepted on
 Linux with the kernel data plane. On another system the last check of the block
 refuses it with `network instance <name>: network instances need Linux`. The `vpp`
 backend is refused too. On a Linux kernel without VRF support, the refusal names
-the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`,
-`import`, `route-distinguisher`, `route-target`) is an unknown field, and the
-refusal names the keys an instance accepts.
+the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`import`,
+`route-distinguisher`, `route-target`) is an unknown field, and the refusal names
+the keys an instance accepts. A router-global BGP key placed inside
+`network instance <name> bgp` is diagnosed from the schema at top-level `bgp`,
+naming the full path, stating that the key runs in the default instance only,
+and giving the `delete` fix.
 <!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment of /network/instance -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment of /network/instance -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment of /network/instance -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- augment of /network/instance -->
+<!-- source: internal/component/config/bgp_blocks.go -- BGPBlocks, WalkBGPBlocks -->
+<!-- source: internal/component/config/parser_default_only.go -- defaultOnlyInstanceKeyRefusal -->
+<!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks -->
 
 A service or protocol of the default instance cannot use an interface of a named
 one. These uses are refused on every system, with the path of the
@@ -1875,11 +1888,12 @@ bgp {
 | Rule | Detail |
 |------|--------|
 | Required | Every peer must have a name (it is the list key) |
-| Unique | Two peers with the same name produce a config validation error |
+| Unique | Peer-name uniqueness is enforced per BGP block (within one network instance): two peers with the same name in the same BGP block produce a config validation error, while distinct network instances (e.g. `red` and `blue`) may each define a peer with the same name |
 | First character | ASCII letter, digit, or underscore (`[a-zA-Z0-9_]`) |
 | Subsequent characters | ASCII letter, digit, underscore, hyphen, or dot (`[a-zA-Z0-9_.-]`) |
 | CLI usage | `peer <name> <command>` selects the peer |
 <!-- source: internal/component/bgp/config/resolve.go -- validatePeerName -->
+<!-- source: internal/component/bgp/config/instance_validate.go -- checkInstancePeerNameUniqueness -->
 
 #### A single peer and a dynamic group's range
 

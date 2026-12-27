@@ -58,6 +58,9 @@ func replaceRestartTree(parent *os.File, intent importIntent, recovery *recovery
 	if errors.Is(err, errMarkerNotReserved) {
 		return nil
 	}
+	if _, ok := errors.AsType[*unknownRestartVersionError](err); ok {
+		return discardRestartFiles(parent)
+	}
 	if err != nil {
 		return err
 	}
@@ -75,13 +78,13 @@ func replaceRestartTree(parent *os.File, intent importIntent, recovery *recovery
 			// a second tree. Only this exact still-armed recovery may follow.
 			if record.tree == intent.Tree.identity() {
 				record.tree = intent.newTree()
-				return publishRestartFile(t, record)
+				return publishRestartFile(t, &record)
 			}
 		case markerPendingRestore:
 			if record.tree == intent.Tree.identity() {
 				record.mode = markerRestored
 				record.tree = intent.newTree()
-				return publishRestartFile(t, record)
+				return publishRestartFile(t, &record)
 			}
 		case markerCold, markerLocal:
 		}

@@ -33,7 +33,8 @@ var ErrConfigNeedUnevaluated = errors.New("config: config need cannot be evaluat
 // when some compiled-in registration declares a registry.ConfigNeed, so a build
 // with no need pays for no lowering.
 //
-// A need holds when the leaf at its Path carries its Value, in any entry of a
+// A need holds when the leaf at its Path carries its Value (or when Path ends
+// at a YANG list and the list has an entry keyed by Value), in any entry of a
 // list the path crosses (registry.AnyEntry). A held need is met
 // when any of its providers is registered in this build. The verdict is about
 // the build only: whether the provider is configured is not judged here, so an
@@ -132,10 +133,13 @@ func appendHeldSettings(held [][]string, node any, path, setting []string, value
 }
 
 // leafCarries reports whether leaf, as ToPluginMap lowers it, carries value: a
-// leaf whose string is value, or a leaf-list with value among its members. When
-// value is registry.AnyValue, any present non-empty string leaf, non-empty
-// leaf-list, or non-nil container holds the need. Any other node (absent, empty
-// string, empty slice) does not carry it.
+// leaf whose string is value, a leaf-list with value among its members, or a
+// YANG list (map of entry key to entry map) containing an entry keyed by value.
+// Requiring the entry value to be a map distinguishes a YANG list from a
+// container whose child leaf happens to have the same name as value. When value
+// is registry.AnyValue, any present non-empty string leaf, non-empty leaf-list,
+// or non-nil container holds the need. Any other node (absent, empty string,
+// empty slice) does not carry it.
 func leafCarries(leaf any, value string) bool {
 	if value == registry.AnyValue {
 		return leafPresent(leaf)
@@ -145,6 +149,14 @@ func leafCarries(leaf any, value string) bool {
 	}
 	if members, isLeafList := leaf.([]string); isLeafList {
 		return slices.Contains(members, value)
+	}
+	if entries, isList := leaf.(map[string]any); isList {
+		entry, exists := entries[value]
+		if !exists {
+			return false
+		}
+		entryMap, isEntryMap := entry.(map[string]any)
+		return isEntryMap && entryMap != nil
 	}
 	return false
 }

@@ -84,13 +84,74 @@ func TestRedistributeSourceWithoutInstanceRouteRefused(t *testing.T) {
 			before := strings.Index(text, refusal)
 			require.GreaterOrEqual(t, before, 0, "%s of %s: %s", door, source, text)
 			assert.Less(t, before, at, "%s of %s names the source first", door, source)
-			assert.Contains(t, text, "fix: delete "+statement+" import "+source, "%s of %s", door, source)
+			// Because this is the sole import under destination, AC-43 prints
+			// deleting the destination rather than leaving an empty destination.
+			assert.Contains(t, text[:at], "fix: delete "+statement, "%s of %s", door, source)
+			assert.NotContains(t, text, "fix: delete "+statement+" import "+source, "%s of %s", door, source)
 		}
 	}
 
 	plain := rootNeedTree(rootNeedDestination, rootNeedPlainSource, true)
 	assert.NoError(t, RefuseRedistributeRules(plain), "the top level accepts a source that states nothing")
 	assert.Empty(t, VerifyPluginConfigMapTransition(nil, plain.ToPluginMap()))
+}
+
+// TestRefusedImportFixIsAccepted verifies AC-43: when every import of a
+// destination is refused, the fix prints `delete ... destination <proto>` and
+// applying it leaves a valid config; when only a subset is refused, the fix
+// prints `delete ... import <source>` and applying it leaves a valid config.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-43 -- refused-import destination
+// fix in both named network instances and the top-level redistribute block.
+// PREVENTS: a fix line that deletes the last import under a destination and
+// leaves behind an empty destination block that fails validation.
+func TestRefusedImportFixIsAccepted(t *testing.T) {
+	registerInstanceRouteSource(t)
+
+	// Case 1: Named instance where EVERY import of destination is refused.
+	allRefused := instanceRuleTree(rootNeedDestination, rootNeedPlainSource, rootNeedRoot)
+	err := RefuseRedistributeRules(allRefused)
+	require.Error(t, err)
+	const wantDestFix = "fix: delete network instance red redistribute destination " + rootNeedDestination
+	assert.Contains(t, err.Error(), wantDestFix)
+	assert.NotContains(t, err.Error(), wantDestFix+" import "+rootNeedPlainSource)
+
+	// Applying the fix (deleting the destination entry) yields an accepted tree.
+	redRedist := allRefused.GetContainer(networkinstance.ConfigRoot).
+		GetList(networkinstance.InstanceListKey)["red"].
+		GetContainer(redistributeRoot)
+	redRedist.RemoveListEntry("destination", rootNeedDestination)
+	assert.NoError(t, RefuseRedistributeRules(allRefused), "applying destination delete fix must pass")
+
+	// Case 2: Named instance where ONLY A SUBSET of imports is refused.
+	partial := instanceRuleTree(rootNeedDestination, rootNeedPlainSource, rootNeedRoot)
+	partialDest := partial.GetContainer(networkinstance.ConfigRoot).
+		GetList(networkinstance.InstanceListKey)["red"].
+		GetContainer(redistributeRoot).
+		GetList("destination")[rootNeedDestination]
+	partialDest.AddListEntry("import", instanceRouteSource, NewTree())
+
+	err = RefuseRedistributeRules(partial)
+	require.Error(t, err)
+	const wantImportFix = "fix: delete network instance red redistribute destination " + rootNeedDestination + " import " + rootNeedPlainSource
+	assert.Contains(t, err.Error(), wantImportFix)
+
+	// Applying the fix (deleting only the refused import) keeps the valid import and passes.
+	partialDest.RemoveListEntry("import", rootNeedPlainSource)
+	assert.NoError(t, RefuseRedistributeRules(partial), "applying partial import delete fix must pass")
+
+	// Case 3: Top-level redistribute where EVERY import is refused vs partial.
+	topAll := rootNeedTree(rootNeedPlainDestination, rootNeedSource, false)
+	err = RefuseRedistributeRules(topAll)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `remove "destination `+rootNeedPlainDestination+`" from the redistribute block`)
+
+	topPartial := rootNeedTree(rootNeedPlainDestination, rootNeedSource, false)
+	topPartial.GetContainer(redistributeRoot).GetList("destination")[rootNeedPlainDestination].
+		AddListEntry("import", rootNeedPlainSource, NewTree())
+	err = RefuseRedistributeRules(topPartial)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `remove "import `+rootNeedSource+`" from the redistribute block`)
 }
 
 // VALIDATES: a rule of an instance is accepted when its source can have a route there and

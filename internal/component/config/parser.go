@@ -35,6 +35,10 @@ type Parser struct {
 	// KeywordHint whether a compiled-out plugin owns it there. parseNode
 	// pushes and pops it; ParseAt seeds it with the context.
 	path []string
+	// fullPath holds the full operator path including list entry keys (e.g.
+	// ["network", "instance", "red", "bgp"]), so defaultOnlyInstanceKeyRefusal
+	// can name the exact instance and fix path.
+	fullPath []string
 	// inactiveDepth is the len(path) of the statement an `inactive:` prefix
 	// marks while that statement parses, and 0 outside one. The marker lands
 	// on the entry only after its body parsed (applyInactive), so the
@@ -83,6 +87,7 @@ func (p *Parser) Parse(input string) (*Tree, error) {
 	p.stmtTree = nil
 	p.statements = nil
 	p.path = nil
+	p.fullPath = nil
 	tree, err := p.refuseUnterminated(p.parseRoot())
 	return tree, namedRefusal(err)
 }
@@ -130,6 +135,7 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 	p.statements = nil
 	context := slices.Clip(slices.Clone(contextPath))
 	p.path = slices.Clone(context)
+	p.fullPath = slices.Clone(context)
 	block, _ := p.schema.LookupTokenPath(context).(ChildProvider) // nil: a leaf holds no keys
 	// A fragment never skips, even when its schema comes from the first pass.
 	tree, err := p.refuseUnterminated(p.parseBody("unknown keyword", func(name string) string {
@@ -206,6 +212,9 @@ func (p *Parser) parseBody(unknown string, hint func(name string) string, lookup
 				}
 				comments.drop()
 				continue
+			}
+			if err := defaultOnlyInstanceKeyRefusal(p.schema, tok.line, "", p.fullPath, name); err != nil {
+				return nil, err
 			}
 			return nil, unknownNodeLinef(tok.line, "%s: %s%s", unknown, name, hint(name))
 		}
@@ -498,7 +507,9 @@ func applyInactive(tree *Tree, name string, node Node, p *Parser, line int) {
 func (p *Parser) parseNode(tree *Tree, name string, node Node) error {
 	start := len(p.refusals)
 	p.path = append(p.path, name)
+	p.fullPath = append(p.fullPath, name)
 	err := p.parseNodeValue(tree, name, node)
+	p.fullPath = p.fullPath[:len(p.fullPath)-1]
 	p.path = p.path[:len(p.path)-1]
 	p.prefixRefusals(start, name)
 	return p.collectValueRefusal(prependSyntaxPath(err, name), node)
@@ -733,6 +744,9 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 				continue
 			}
 			if err := nodeOfAnotherOS(node, name, fieldName, tok.line); err != nil {
+				return err
+			}
+			if err := defaultOnlyInstanceKeyRefusal(p.schema, tok.line, name, p.fullPath, fieldName); err != nil {
 				return err
 			}
 			hint, moved := node.relocatedHint(fieldName)

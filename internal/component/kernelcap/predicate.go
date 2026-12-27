@@ -146,14 +146,15 @@ func SRv6InUse(tree *config.Tree) bool {
 	if !kernelFIBLoads(tree) {
 		return false
 	}
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
-		return false
+	for _, block := range config.BGPBlocks(tree) {
+		if len(block.Tree.GetListOrdered(listPeer)) > 0 {
+			return true
+		}
+		if len(block.Tree.GetListOrdered("group")) > 0 {
+			return true
+		}
 	}
-	if len(bgp.GetListOrdered(listPeer)) > 0 {
-		return true
-	}
-	return len(bgp.GetListOrdered("group")) > 0
+	return false
 }
 
 // mplsConfigured reports whether any MPLS-forwarding config is present,
@@ -165,22 +166,20 @@ func mplsConfigured(tree *config.Tree) bool {
 	if interfaceMPLSEnabled(tree.GetContainer("interface")) {
 		return true
 	}
-	bgp := tree.GetContainer("bgp")
-	if bgp == nil {
-		return false
-	}
-	if peersLabeled(bgp) {
-		return true
-	}
-	for _, group := range bgp.GetListOrdered("group") {
-		// A group carries the full peer-fields grouping
-		// (internal/component/bgp/yang/ze-bgp-conf.yang `list group { uses
-		// peer-fields; }`), so the family may be declared ONCE on the group and
-		// on none of its peers; ResolveBGPTree deep-merges it into every member
-		// (internal/component/bgp/config/resolve.go). Checking only the group's
-		// peers misses that shape, and it is the idiomatic one.
-		if sessionLabeled(group.Value) || peersLabeled(group.Value) {
+	for _, block := range config.BGPBlocks(tree) {
+		if peersLabeled(block.Tree) {
 			return true
+		}
+		for _, group := range block.Tree.GetListOrdered("group") {
+			// A group carries the full peer-fields grouping
+			// (internal/component/bgp/yang/ze-bgp-conf.yang `list group { uses
+			// peer-fields; }`), so the family may be declared ONCE on the group and
+			// on none of its peers; ResolveBGPTree deep-merges it into every member
+			// (internal/component/bgp/config/resolve.go). Checking only the group's
+			// peers misses that shape, and it is the idiomatic one.
+			if sessionLabeled(group.Value) || peersLabeled(group.Value) {
+				return true
+			}
 		}
 	}
 	return false
