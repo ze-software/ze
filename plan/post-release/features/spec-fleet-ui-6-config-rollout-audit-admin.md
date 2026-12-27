@@ -890,6 +890,28 @@ the whole group edge, 12 devices. You selected 5 of them." The number is for
 display only, from 1 to `DevicesMax`, and a value outside that range is left out.
 The target stays the whole group. Package 4b builds this.
 
+**Who sees a change control of an administration page.** This completes "The
+administration pages". The Config tab asks, before it draws an edit control, for
+the permission the server asks when the change is posted. An administration page
+asks the same question for the hub's own configuration, which has no file name.
+
+- `changeAction` and `removeAction` of `handler_admin.go` build every such
+  control, so they ask the question. The creating action of a section asks it
+  too. Package 6a builds this, and the pages of 6b and 7b use it.
+- An account without the right reads the page with no add, edit, remove, rename,
+  reorder or change control. The address of the add form (`id=add`) answers the
+  unauthorized state.
+- The server asks again when a change is posted. It refuses the change, and the
+  candidate stays as it was.
+- A saved filter is the state of the account that saved it. Its actions declare
+  that they need no right on the configuration.
+- Add device in the header of the estate pages is `fleet-ui-2` package 8b, by the
+  same question.
+
+**How many rows an administration page draws.** The Devices and Labels pages draw
+one page of rows, with the pagination of the devices table (25, 50 or 100),
+because a hub can declare 4,096 devices. Package 6a builds this.
+
 **What a device mount leaves out.** "The addresses of a mounted editor" lists what
 a device's editor does not draw. Three more rules belong to it:
 
@@ -984,11 +1006,13 @@ account and the address of each call.
 | `TestRestoreExistsOnlyWithTheDifference` | `internal/component/web/fleetui/config_edit_test.go` | AC-3: both hashes, the typed name on the server, no Restore without a difference | |
 | `TestManagePagesSayWhatTheHubDoesNotHold` | `internal/component/web/fleetui/config_edit_test.go` | AC-16, one row per value of that criterion | |
 | `TestRolloutFormUsesPrepare` | `internal/component/web/fleetui/rollout_form_test.go` | AC-4: counts and batches are the hub's; Start needs the digest. AC-27: the refusal of a start is shown with its commands, and the preview stays. Opened with `selected`, the form shows the count of the group and the count selected, and `prepare` still gets the whole group. A `selected` of 0, above `DevicesMax` or not a number is left out | |
-| `TestRolloutControlsPerState` | `internal/component/web/fleetui/manage_test.go` | AC-5, AC-19 | |
+| `TestRolloutControlsPerState` | `internal/component/web/fleetui/manage_test.go` | AC-5, AC-19. AC-9 of the umbrella: a control the account may not use is not drawn, and its post is refused all the same | |
 | `TestRolloutBatchTask` | the rollout worker test of `fleet-5` | One task per batch, and Force complete ends its targets as Skipped | |
 | `TestAuditFilterWalksHubPages` | `internal/component/web/fleetui/manage_test.go` | AC-6, AC-15: a bare word, the stop after 10,000 entries and its words, the export's bound and header | |
 | `TestAdminWritesTheCandidateOnly` | `internal/component/web/fleetui/admin_edit_test.go` | AC-7: each page's write is pending, and the running configuration is unchanged | |
 | `TestAddDeviceNeverRepeatsTheSecret` | `internal/component/web/fleetui/admin_edit_test.go` | AC-8, AC-14; the join text commits on a device | |
+| `TestAdminPagesHideChangesWithoutRight` | `internal/component/web/fleetui/admin_edit_test.go` | AC-9 of the umbrella. Walks every page of the administration kind in the page registry, with the side panels its rows and its creating action open, as an account with the right and as one without. For the second, no section has a creating action and no control submits an action that needs the right on the configuration. Each change the first was offered is then posted as the second: it is refused, and the candidate is unchanged. A control that posts an undeclared action fails the test. A page registered later is judged without a list | |
+| `TestAdminDeviceListsArePaged` | `internal/component/web/fleetui/admin_edit_test.go` | AC-6 of the umbrella: with 4,096 devices, the Devices and Labels pages each draw one page of rows, and the pager reaches the rest | |
 | `TestAccessTableAgreesWithTheAuthorizer` | `internal/component/web/fleetui/manage/parts_test.go` | AC-20: each cell against the decision of the command itself | |
 | `TestTemplatePreviewOfACandidate` | `internal/component/managed/hub/template_preview_test.go` | AC-18, AC-14: a staged group, a device with its own file, a device that cannot be rendered; a count that stops early says so, and a second count of one account ends the first | |
 | `TestFleetManageAbsentByDefault` | `cmd/ze/hub/build_tag_fleet_ui_dormant_test.go` | AC-10 | |
@@ -1009,6 +1033,13 @@ account and the address of each call.
 ### Functional Tests
 The `.ci` and `.wb` files of the wiring table. The `.wb` files need the
 `fleet-hub` server kind of `fleet-ui-2`, package 4.
+
+Package 8 adds the Config and Rollouts tabs and the administration pages to
+`TestFleetPagesNarrowAndKeyboard` in
+`internal/component/web/testing/fleet_pages_integration_test.go`, the shared
+browser check that `fleet-ui-2` package 10a creates. It proves AC-7 (narrow
+windows) and AC-8 (the keyboard) of the umbrella on them. These are the last
+pages, so package 8 also deletes the open list of that check.
 
 ## Files to Modify
 - `internal/component/managed/cmd_divergence_show.go`, `internal/component/managed/cmd_divergence.go`, `internal/component/managed/cmd_divergence_test.go` - the caller's devices in the two divergence reads and the two decisions; `adopt` takes and checks the hub's version
@@ -1202,6 +1233,7 @@ No choice is open. Under the delegation of 2026-12-27 this design took these:
 | `docs/architecture/aaa-tacacs.md`, `docs/architecture/doctor-and-health-checks.md` | The `adopt` line as a server reads it, and the fix line of `managed-diverged` | 1d |
 | `website/use-cases/fleet-management/index.md` | The `adopt` line | 1d |
 | `docs/features/fleet-management.md` | The feature entry | 8 |
+| `docs/guide/status.md` | Its fleet row names the fleet interface and the commands that the children of the umbrella add. This package lands last of them | 8 |
 | `docs/guide/fleet-interface.md` | Four sections of the guide page that `fleet-ui-2` package 3b creates. "Device configuration": read and history in 3b, Keep, Restore and Return to template in 3f, Edit and commit in 3c, the first configuration and Roll back in 3g. "Rollouts": 4b, with what Push config opens. "Audit trail": 5. "Administration": devices, labels, tree views and saved filters in 6a, settings, history and access in 6b, templates in 7b | 3b, 3c, 3f, 3g, 4b, 5, 6a, 6b, 7b |
 | `docs/comparison.md` | The fleet management interface, marked Experimental, beside the other router software. The umbrella asks for it, and this child writes it because it lands last | 8 |
 
@@ -1237,11 +1269,11 @@ first. "Waits for" names a package of this spec, or of another one.
 | 4b | The rollout table, page, form and controls. The form that Push config opens shows the count of the group and the count selected. "Rollouts" in the guide page | AC-4, AC-5, AC-19, AC-27 | `TestRolloutFormUsesPrepare`, `TestRolloutControlsPerState`, `fleet-rollout-live.wb` | `fleet-5` packages 10, 13 and 15, `fleet-ui-2` packages 2b, 4 and 8c, 3e |
 | 4c | The task of a rollout batch | the Start row of "Rollouts tab" | `TestRolloutBatchTask` | `fleet-5` package 8, `fleet-ui-9` packages 3a and 3c |
 | 5 | The audit page, the device's audit section, the export, the Recent changes card. "Audit trail" in the guide page | AC-6, AC-14, AC-15 | `TestAuditFilterWalksHubPages`, `fleet-audit-live.wb` | 1b, 3a, `fleet-ui-9` packages 4c and 12, `fleet-ui-2` package 4 |
-| 6a | Devices, labels, tree views and saved filters. Starts "Administration" in the guide page | AC-7, AC-8, AC-14 | `TestAdminWritesTheCandidateOnly`, `TestAddDeviceNeverRepeatsTheSecret`, `fleet-admin-live.wb` | 3a, `fleet-ui-2` packages 4, 6a, 7b, 8a and 8b |
-| 6b | Settings, history and access, and their text in "Administration" of the guide page | AC-7 (settings), AC-20 | `TestAccessTableAgreesWithTheAuthorizer`, and the settings rows of `TestAdminWritesTheCandidateOnly` | 6a, `fleet-ui-9` package 10, the history part of `fleet-ui-3`. Two columns need `fleet-9` WP8 and read "Not available" before it |
+| 6a | Devices, labels, tree views and saved filters. "Who sees a change control of an administration page", in the builders that every administration page shares, and "How many rows an administration page draws". Starts "Administration" in the guide page | AC-7, AC-8, AC-14; AC-6 and AC-9 of the umbrella | `TestAdminWritesTheCandidateOnly`, `TestAddDeviceNeverRepeatsTheSecret`, `TestAdminPagesHideChangesWithoutRight`, `TestAdminDeviceListsArePaged`, `fleet-admin-live.wb` | 3a, `fleet-ui-2` packages 4, 6a, 7b, 8a and 8b |
+| 6b | Settings, history and access, and their text in "Administration" of the guide page. Their change controls ask the question of 6a | AC-7 (settings), AC-20; AC-9 of the umbrella | `TestAccessTableAgreesWithTheAuthorizer`, `TestAdminPagesHideChangesWithoutRight`, and the settings rows of `TestAdminWritesTheCandidateOnly` | 6a, `fleet-ui-9` package 10, the history part of `fleet-ui-3`. Two columns need `fleet-9` WP8 and read "Not available" before it |
 | 7a | The preview and the count of a candidate template | AC-18, AC-14 (function) | `TestTemplatePreviewOfACandidate` | `fleet-2` packages 5 and 7, `fleet-5` package 5 |
-| 7b | The Templates page, and its text in "Administration" of the guide page | AC-18, AC-7 (templates) | `fleet-template-preview.wb` | 7a, 6a, `fleet-2` packages 11, 12 and 16, `fleet-5` package 1 |
-| 8 | The registry walk of `fleet-ui-2` over every page of this spec, the feature entry, the fleet management interface in `docs/comparison.md`, and a check that the pages agree with the code | AC-10, AC-14, AC-16 over the whole | `TestEveryAbsentPartRendersNotAvailable` of `fleet-ui-2` | 3d, 4b, 4c, 5, 6b, 7b, `fleet-ui-2` package 2m |
+| 7b | The Templates page, and its text in "Administration" of the guide page. Its Change control asks the question of 6a | AC-18, AC-7 (templates); AC-9 of the umbrella | `fleet-template-preview.wb`, `TestAdminPagesHideChangesWithoutRight` | 7a, 6a, `fleet-2` packages 11, 12 and 16, `fleet-5` package 1 |
+| 8 | The registry walk of `fleet-ui-2` over every page of this spec, the feature entry, the fleet management interface in `docs/comparison.md`, the fleet row of `docs/guide/status.md`, and a check that the pages agree with the code. The pages of this spec in the shared browser check, whose open list goes | AC-10, AC-14, AC-16 over the whole | `TestEveryAbsentPartRendersNotAvailable` and `TestFleetPagesNarrowAndKeyboard` of `fleet-ui-2` | 3d, 4b, 4c, 5, 6b, 7b, `fleet-ui-2` packages 2m and 10a, and the last packages of `fleet-ui-3`, `fleet-ui-4` and `fleet-ui-9` that add pages to that check |
 
 Packages 1a, 1b, 2a, 2c, 2d, 2e, 2f, 2g and 2h wait for no other spec. 1a, 1b, 2a
 and 2c may start at once. 2e and 2g edit `editor.go` and `graphical_actions.go`

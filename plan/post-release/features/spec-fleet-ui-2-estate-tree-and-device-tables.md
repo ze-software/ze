@@ -1168,6 +1168,9 @@ Keep preference writes scoped to the authenticated account. A private filter str
 | `TestUnavailablePortalServiceLeftOut` | `internal/component/web/handler_portal_test.go` | A service that answers no is in no menu and no mode switch, and `/portal/<key>` answers 404; it comes back when it answers yes. A service without the question is always listed | |
 | `TestPushConfigTargetsOneStagedGroup` | `internal/component/web/fleetui/handler_devices_test.go` | AC-21, one case per row of "Push config targets one group", with ticked rows and with every match. The form that opens names the group, its count and the count selected. Each refusal names its reason and what to do, and leaves the rows ticked. A `selected` of 0, above `DevicesMax` or not a number is left out. With two groups `Edge` and `edge`, both staged: devices of both are refused as two groups, and devices of `edge` alone open a form whose count, preview, batches and Start hold the devices of `edge` only. With a device of the group that the operator may not read, the form says that the group holds devices he may not see, with no number and no name; without one it does not say it. On a build with no `rollout` block, the refusal says that staged rollouts are not in this build and names no block; with the block, the fix gives the full path | |
 | `TestEstatePartAnswersStagedGroups` | `internal/component/web/fleetui/estate/estate_test.go` | A group with an empty `rollout` block is staged, a group without one is not. With a schema that has no such block, the part answers an error, never an empty list. The question about hidden devices answers yes for a group with a device the viewer may not read, and no for a group he reads whole and for one of which he reads no device | |
+| `TestDevicesTableHasNoRemoveAction` | `internal/component/web/fleetui/handler_devices_test.go` | No Devices tab and no side panel draws "Remove from the estate", and a post of `estate-remove` is refused as an unknown action | |
+| `TestBulkActionsHiddenWithoutRight` | `internal/component/web/fleetui/handler_devices_test.go` | AC-9 of the umbrella: Add label, Remove label and Push config are drawn for an account that holds the right and left out for one that does not, whose post is refused all the same | |
+| `TestAddDeviceHiddenWithoutRight` | `internal/component/web/fleetui/presentation_test.go` | AC-9 of the umbrella. Walks the page registry and asks for every estate page that has a primary action, as an account with the right and as one without. The Add device link is there for the first and absent for the second. A page registered later joins without a list. `TestEstatePagesShowAddDevice` stays, for an account with the right | |
 
 ### Additions to the registry walk
 
@@ -1208,6 +1211,20 @@ spec, first, and does not list `fleet-5` among its dependencies
 `fleet-5`. A wait here would keep this spec open and hold phases 9, 3 and 4
 behind it.
 
+### Additions for the actions of the devices table and for every page
+
+The umbrella gives these duties to this spec ("Owner of each criterion" in
+`spec-fleet-ui-0-umbrella.md`).
+
+| Point | Rule | In |
+|-------|------|----|
+| Run diagnostic | `fleet-ui-9` owns it: package 15a builds the command `request fleet tool id <tool> run <device> [<device> ...]`, and package 15b the pages. One start takes 1 to 200 devices, ticked or by "every match", and a larger selection is refused with its number. "The devices table" draws it as a button of the bulk bar. It is one entry of the More menu, where its three sample entries are today, and one entry of the Actions menu that a row and the side panel share (`devicesMenu`). Until 15b lands, both do what they do today, as "Implementation Steps" lists | `fleet-ui-9` |
+| Remove from the estate | The entry `estate-remove` of `devicesActions` goes, with its confirm dialog. No page and no decision asks for it. A device leaves the estate when its entry leaves the hub's configuration. A post that names the old key is refused as any unknown action. The confirm dialog that asks for a typed count stays a component, proven in the gallery | 8c |
+| A control the account may not use | It is not drawn, and the server still refuses its post. Add label and Remove label are drawn for an account that may edit the label of at least one device of the table. Push config is drawn for an account that may run `request fleet rollout prepare`; in a build without that command it is drawn, so that its refusal can say why | 8b for the labels, 8c for Push config |
+| Add device in the header of the estate pages | `estatePrimary` draws it on every estate page with no check today. It is drawn only for an account that may add a client to the hub's configuration: the question the label edits ask, and the one the web editor asks for the same change. The link changes nothing by itself. The server refuses the change when it is posted (`fleet-ui-6` package 6a) | 8b |
+| Narrow windows and the keyboard | One browser check for the fleet pages of every child, `TestFleetPagesNarrowAndKeyboard`. It serves the pages over the sample in process and opens each address of one list twice in a real browser. At 900 px wide the page does not scroll sideways, the sidebar opens over the page, the cards stand in one column, an open side panel is as wide as the window, and each control can be brought into the window. At 1,280 px each control takes the focus by Tab, or by the arrow keys inside a tree or a menu, and shows an outline. The control that an entry names is used by keyboard, and its effect is seen | 10a |
+| The list of that check | It is compared with the page registry. A registered page that is missing from it fails the test, unless it stands on an open list that names the child that owes it. This spec adds the Devices tabs of the estate and of a group, with the side panel, the tree and the column menu. `fleet-ui-9`, `fleet-ui-3`, `fleet-ui-4` and `fleet-ui-6` each add their pages, and the last package of `fleet-ui-6` deletes the open list | 10a |
+
 ### Boundary Tests
 
 | Input | Accepted | Refused |
@@ -1229,6 +1246,7 @@ behind it.
 | `fleet-absent-web-only` | `test/web/fleet-absent-web-only.wb` (`option=server:kind=web`, which starts `--web-only`; `ze_fleet_ui` present, `ze_fleet_ui_sample` absent) | `/fleet/` says that this Ze runs no configuration and how to start the daemon | |
 | Existing sample suite | The thirteen `test/web/fleet-*.wb` from before this spec, sample build | AC-2, AC-3, AC-7 on 44 devices; AC-15 | |
 | `fleet-estate-live` | `test/web/fleet-estate-live.wb` (`option=server:kind=fleet-hub`, `ze_fleet_ui` present, `ze_fleet_ui_sample` absent) | AC-11: a real managed client listed online with its config version, in the state its own health report gives ("Unknown" until work package 5b); the Alarms card not available | |
+| `TestFleetPagesNarrowAndKeyboard` | `internal/component/web/testing/fleet_pages_integration_test.go`, run by the sample build of the `fleet-web` action | AC-7 and AC-8 of the umbrella on the pages of this spec. Red when a page has no entry and stands on no open list, and red on a fixture page that scrolls sideways or holds a control without focus | |
 
 ## Files to Modify
 - `internal/component/web/fleetui/register.go`, `source.go`, `source_devices.go`, `source_activity.go`, `source_config.go`, `source_history.go`, `source_views.go`, `source_events.go` - interfaces regrouped per part, `MustRegisterSource` deleted, the viewer put into each request's context
@@ -1239,7 +1257,7 @@ behind it.
 - `internal/component/web/fleetui/handler_tree.go`, `handler_devices.go`, `handler_devices_action.go`, `table.go`, `url.go`, `page_devices.templ` - the last valid filter, the default saved filter, the label edits, the chosen columns
 - `internal/component/web/fleetui/register.go`, `internal/component/web/handler_portal.go`, `internal/component/web/component_breadcrumb.templ` - also the question whether the hub declares a device, asked before every fleet route and at every drawing of the menus
 - `internal/component/web/fleetui/handler_devices_action.go`, `handler_action.go`, `handler_rollouts.go`, `url.go`, `page_rollouts.templ`, `internal/component/web/fleetui/sample/estate.go` - also Push config for one staged group: the judgment, the answer that opens a page, the sentence of the form, and the staged group of the sample
-- `internal/component/web/fleetui/devices_test.go`, `golden_shell_test.go` - the first pins the toast "Push config, 113 devices" and the second the button with its confirm dialog. Both expectations change with 8c, as do the golden files of the devices table, with a `ze-test-judge` verdict. The proof that an action over every match counts every device stays, on another action
+- `internal/component/web/fleetui/devices_test.go`, `golden_shell_test.go` - the first pins the toast "Push config, 113 devices" and the second the button with its confirm dialog. Both expectations change with 8c, as do the golden files of the devices table, with a `ze-test-judge` verdict. The proof that an action over every match counts every device stays, on another action. The cases that post `estate-remove` move to another action too, under the same verdict, because 8c removes that entry
 - `internal/component/web/fleetui/component_table.templ`, `component_table.go` - the key of each column on the devices table's header and cells, which the script reads. No cell names its column today
 - `internal/component/web/fleetui/assets/fleet-components.js`, `fleet.js` - the label field of the confirm dialog in the first; the chosen columns in the second, which keeps the other browser settings
 - `internal/component/web/fleetui/sample/source.go`, `internal/component/web/fleetui/sample/estate.go`, `internal/component/web/fleetui/sample/register/register.go`, `internal/component/web/fleetui/sample/register/register_test.go` - the sample answers and registers every part
@@ -1342,6 +1360,7 @@ and stay true, so this work does not edit them.
 - `cmd/ze/hub/register_fleet_ui_estate.go` - the blank import under `ze_web && ze_fleet_ui && !ze_fleet_ui_sample`
 - `cmd/ze/hub/fleet_ui_bounds_test.go`, `fleet_ui_perf_test.go` - AC-10 and AC-6
 - `internal/le/test/functional/fleetweb.go`, `fleetweb_test.go` - the two tagged builds and their runs
+- `internal/component/web/testing/fleet_pages_integration_test.go` - the shared browser check of narrow windows and of the keyboard, with its list of pages
 - `test/web/fleet-estate-live.wb`, `fleet-labels-commit.wb`, `fleet-saved-filter.wb`, `fleet-sign-out.wb` - the browser tests on a real build
 - `test/web/fleet-device-columns.wb` - the chosen columns, on the sample build
 - `test/web/fleet-absent-on-device.wb` - no fleet on a Ze that serves no managed client, on a real build
@@ -1425,7 +1444,8 @@ reruns the sample `.wb` suite after every package that edits `fleetui`, so
 AC-15 still holds at the end. Work packages 1a to 1e land before any other work
 on the fleet pages, because every later fleet spec registers into those slots
 and reads the viewer. The After column gives the order, and the tree compiles
-after every package. Ten states last for a few packages only:
+after every package. Ten states last for a few packages only, and the last row
+until another spec lands:
 
 | State | From, until | What holds meanwhile |
 |-------|-------------|----------------------|
@@ -1439,6 +1459,7 @@ after every package. Ten states last for a few packages only:
 | The label-edit part is registered, and the dialog of Add label and Remove label is empty: no state, because the part is there, and no field yet. This one reaches a real build | 8a, 8b | A confirmed label action carries no label key, so it is refused with a message that labels cannot be edited from this page yet and are edited in the configuration editor. Nothing is staged. The pending change bar comes in 8b |
 | A hub that declares no device serves an empty estate. This one reaches a real build | 3, 3b | The pages show no device, and change nothing. The comment and the start message of `zem` still say that the pages wait for a data source, until 3b corrects them |
 | Push config answers that nothing was changed. This one reaches a real build | 3, 8c | The toast of today, and no rollout starts |
+| Run diagnostic starts no diagnostic. In the More menu its three sample entries answer that nothing was changed. In the Actions menu of a row and of the side panel (`devicesMenu`) the entry is a link that opens the Tasks tab of the device. This one reaches a real build | 3, `fleet-ui-9` package 15b | No command runs. `fleet-ui-9` owns the menu of tools and the task |
 
 An agent that reaches its call limit hands the same package on; it drops no
 criterion.
@@ -1475,11 +1496,12 @@ criterion.
 | 7b | Saved filters: the store key, the three writes, the default filter, the menu | The saved filter rules of "Filter language"; the browser proof of AC-3 and AC-4 on a real build | `views_test.go`, whose tests replace `TestSavedFiltersBeforeStoreNotAvailable`; the boundary row of saved filters; `fleet-saved-filter.wb` | 6a, 7a |
 | 7c | The chosen columns: the column menu, and the choice kept and applied by `fleet.js`. It and 7b edit the same page, so they run one after the other, in either order | AC-18 | `fleet-device-columns.wb` | 7a |
 | 8a | The label edit part: the right asked, the edits staged on every declaring block, the skipped devices, the pending count over an opened editor, the dropped edits of undeclared devices, and the direct commit that is refused. Until 8b gives the dialog its fields, the page's label action is refused | AC-5: staging and skipping; R-3 | `labels_test.go`, `TestLabelActionWithoutKeyRefused` | 3 |
-| 8b | The label fields of the dialog, the pending bar, review and commit | AC-5 complete | `fleet-labels-commit.wb` | 4, 6b, 8a |
-| 8c | "Push config targets one group": `StagedGroups` in the estate part and in the sample, the judgment of the selection, the answer that opens the form, and the sentence of the form with its two counts. The rows of 8c in "Additions to the device question and to Push config": the exact group name, the note about hidden devices, the message of a build without staged rollouts. It does not wait for `fleet-5` | AC-21 | `TestPushConfigTargetsOneStagedGroup`, `TestEstatePartAnswersStagedGroups`, the boundary row of `selected`; the sample `.wb` suite unchanged | 6a, 7a, 8b |
+| 8b | The label fields of the dialog, the pending bar, review and commit. Add label and Remove label are not drawn for an account without the right, and neither is Add device in the header of the estate pages | AC-5 complete; AC-9 of the umbrella for these controls | `fleet-labels-commit.wb`, the label cases of `TestBulkActionsHiddenWithoutRight`, `TestAddDeviceHiddenWithoutRight` | 4, 6b, 8a |
+| 8c | "Push config targets one group": `StagedGroups` in the estate part and in the sample, the judgment of the selection, the answer that opens the form, and the sentence of the form with its two counts. The rows of 8c in "Additions to the device question and to Push config": the exact group name, the note about hidden devices, the message of a build without staged rollouts. It does not wait for `fleet-5`. "Remove from the estate" goes, and Push config is not drawn for an account without the right ("Additions for the actions of the devices table and for every page") | AC-21 | `TestPushConfigTargetsOneStagedGroup`, `TestEstatePartAnswersStagedGroups`, `TestDevicesTableHasNoRemoveAction`, the Push config case of `TestBulkActionsHiddenWithoutRight`, the boundary row of `selected`; the sample `.wb` suite unchanged | 6a, 7a, 8b |
 | 9a | Fleet in the mode switch of every shell, with the fixtures it changes, and only while the hub declares a device | The carried row "Fleet as a web mode"; AC-20 complete | `TestModeSwitchListsRegisteredMode`, the switch case of `TestUnavailablePortalServiceLeftOut`, `fleet-absent-on-device.wb`, red with the question left out of the switch and green with it | 3b |
 | 9b | The sign-out route and its entry in every shell | The carried row "Sign out" | `TestSignOutEndsSession`, `TestSignOutHiddenWhenInsecure`, `fleet-sign-out.wb` | 4, 9a |
 | 10 | The `fleet-web` functional action and its CI stage: one sample build, one real build, each running its own cases, selected by a change that reaches the fleet interface, with the failed case and the rerun command in the failure text | The carried row "Fleet browser tests in CI" | `fleetweb_test.go`, the stage population tests of `internal/le/verify/engine` | 4 |
+| 10a | The shared browser check of narrow windows and of the keyboard, with the pages of this spec, the open list for the pages of the later children, and the corrections of what it finds on the pages of this spec. The sample build of the `fleet-web` action runs it | AC-7 and AC-8 of the umbrella, for the pages of this spec | `TestFleetPagesNarrowAndKeyboard`; the case of `fleetweb_test.go` that finds it in the sample run | 7c, 8b, 8c, 9b, 10 |
 | 11 | The 2,000-device measurement, with the hub's CPU time and memory when idle and during the run. A miss is reported with its numbers and gets a work package of its own; AC-6 stays open until the measurement passes | AC-6 | `TestFleetPagesP95At2000Devices` | 6b, 7b, 7c |
 
 ## Checklist

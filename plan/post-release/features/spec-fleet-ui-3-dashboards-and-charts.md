@@ -1050,6 +1050,12 @@ failure: it comes once, on one node, and gives a wait of 3 seconds in place of
 10, so the words can be read and the chart is drawn within the 15 seconds that a
 browser step waits.
 
+Package 10 also adds the estate, group and device dashboards to
+`TestFleetPagesNarrowAndKeyboard` in
+`internal/component/web/testing/fleet_pages_integration_test.go`, the shared
+browser check that `fleet-ui-2` package 10a creates. It proves AC-7 (narrow
+windows) and AC-8 (the keyboard) of the umbrella on them.
+
 ### How these tests run in CI
 
 | Tests | Where they run |
@@ -1201,7 +1207,7 @@ Each package is at most about 60 tool calls. A package starts when every package
 | 7a | The chart script, second part: the band, the legend entry and the sentence of a partial period, the queue of the page, the wait for a busy hub, `data-chart-partial` and `data-chart-parallel`; the busy answer of the sample; the words in the component gallery; its text in the same guide section | AC-23 on the page; AC-26 | `fleet-dashboard-charts.wb`, the changed golden files | 6, 7 |
 | 8 | Age marks, old readings in totals and in Busiest, the text for sampling off; its text in the same guide section | AC-3; AC-19 | `TestLatestFigureShowsItsAge`, `TestDashboardEstatePageRendersEveryCard`, `TestChartWithoutSamplesNamesTheSetting`, the registry walk | 2; `fleet-ui-2` 2m, 5b |
 | 9 | The `health` field, the two lines of the Devices card and the last reported health in Quick info; every count against its linked rows; the failed card; its text in the same guide section | AC-1; AC-5; AC-8 | `TestDevicesCardCountsDegraded`, `TestDevicesCardAgreesWithFleetHealth`, the count tests of `dashboard_test.go` and `links_test.go`, `TestDashboardFailingCardKeepsThePage`, the registry walk, `fleet-dashboard-history.wb` | 2; `fleet-ui-2` 2m, 5b, 7a |
-| 10 | The live dashboard: a state change on a real hub, and no chart query with it. The Alarms card and count over the activity part. Its text in the same guide section | AC-2; AC-15 | `TestDashboardCardsFollowADeviceEvent`, `fleet-dashboard-live.wb`, the registry walk | 6, 7, 9; `fleet-ui-2` 10; `fleet-ui-9` 7, 9b, 13 |
+| 10 | The live dashboard: a state change on a real hub, and no chart query with it. The Alarms card and count over the activity part. Its text in the same guide section | AC-2; AC-15 | `TestDashboardCardsFollowADeviceEvent`, `fleet-dashboard-live.wb`, the registry walk, the three dashboards in `TestFleetPagesNarrowAndKeyboard` | 6, 7, 9; `fleet-ui-2` 10 and 10a; `fleet-ui-9` 7, 9b, 13 |
 | 11 | The tagged Go tests of `./cmd/ze/hub/` in the real build of the `fleet-web` action, so AC-8 on a real build is checked in CI, and the row of `docs/functional-tests.md` | The CI half of AC-8 | A case in `fleetweb_test.go`: the real build runs the browser cases and the tagged Go tests, and a failure of either fails the action and names its rerun command | 9; `fleet-ui-2` 10 |
 
 Packages 1 and 2 come first on the web side. 3, 3b, 3a, 4 and 5 run one after the

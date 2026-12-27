@@ -1027,7 +1027,7 @@ therefore shown as granted. Only the profile's name is shown.
 | `TestDeviceTimedSectionsRefreshOnTheirInterval` | same | AC-24. The test exists and expects 10 and 5 seconds. It expects the one five-minute constant and the visible condition instead, with a `ze-test-judge` verdict | |
 | `TestInterfaceFigureNotReported` | same | AC-11: the cells and the sort order | |
 | `TestRoutingSubTabsFollowAnswers` | same | AC-4: unknown, not running and failed protocols; a refresh asks one sub-tab | |
-| `TestDeviceToolRequests` | `internal/component/web/fleetui/device_tool_test.go` | Unknown tool, a name that carries a pipe or a quote, class, GET refused, a flush and a teardown without confirmation that get their question and reach no device, and the old `device-tool` fragment gone. Each read tool of a peer with no configured name reaches the device as `limit ip` with its address. For the ping destination and for its source alike: text that is no address, an address with a zone, a pipe or a quote in either, and a valid address that reaches the command in the hub's own writing | |
+| `TestDeviceToolRequests` | `internal/component/web/fleetui/device_tool_test.go` | Unknown tool, a name that carries a pipe or a quote, class, a tool of a class the operator lacks that is not drawn on the row and is refused when posted (AC-9 of the umbrella), GET refused, a flush and a teardown without confirmation that get their question and reach no device, and the old `device-tool` fragment gone. Each read tool of a peer with no configured name reaches the device as `limit ip` with its address. For the ping destination and for its source alike: text that is no address, an address with a zone, a pipe or a quote in either, and a valid address that reaches the command in the hub's own writing | |
 | `TestConsoleClassAndMode` | `internal/component/web/fleetui/console_test.go` | AC-15: console class, Read, Operate, no automatic repeat | |
 | `TestConsoleKeepsNoSecret` | same | AC-16: URL, logs, audit entry and headers, with a marked line. With a recording authorizer and accountant on the hub: for a line with a credential keyword, the value after it is in no start and no stop record, the authorizer receives the line as typed, and neither receives any output | |
 | `TestConsoleCompletionOnRequest` | `internal/component/web/testing/fleet_repeat_integration_test.go` | AC-5 and AC-24 for the Console, over the shipped terminal script: typing sends no request, Tab sends one, `?` sends help, and `?` inside an open quote is typed | |
@@ -1050,6 +1050,7 @@ therefore shown as granted. Only the profile's name is shown.
 | `fleet-device-console-live` | `test/web/fleet-device-console-live.wb` | AC-5, AC-12, AC-13, AC-15, AC-16. AC-24: a line typed letter by letter adds no audit entry on either side, and the Tab after it adds one on each | |
 | `fleet-interface-history` | `test/managed/fleet-interface-history.ci` | AC-9, AC-10, AC-20, AC-22 | |
 | `monitor-log` | `test/plugin/monitor-log.ci` | AC-21 at the device's own command line | |
+| `TestFleetPagesNarrowAndKeyboard` | `internal/component/web/testing/fleet_pages_integration_test.go`, which `fleet-ui-2` package 10a creates | AC-7 (narrow windows) and AC-8 (the keyboard) of the umbrella, on the System, Interfaces, Routing, Logs and Console tabs | |
 
 ## Files to Modify
 
@@ -1262,7 +1263,7 @@ that package 3 needs.
 | 9 | The interface store: rates, gaps, budgets, checkpoint, load, deletion, the measured size | AC-10, AC-22; the store half of AC-9 | `TestInterfaceSeriesRates`, `TestInterfaceSeriesBudgets`, `TestInterfaceSeriesRestartAndRemoval` | 8b |
 | 10 | `show fleet sample interface`, the storage counts, and the functional test of the history | AC-9 for the query | `TestShowFleetSampleInterface`, `fleet-interface-history.ci` | 9 |
 | 11 | `InterfaceHistoryPart` with its slot, its sample answer and its not-available element, and the chart of the Interfaces panel; its text in "Device tabs" of the guide page | AC-9; AC-23 for `InterfaceHistoryPart` | `TestInterfaceChartFragment`, `TestEveryAbsentPartRendersNotAvailable`; the chart case of `fleet-device-live.wb` | 7c, 10 |
-| 12 | The remaining end-to-end cases on a real hub, the measured audit rate, and the guides. Both live tests join the `fleet-web` CI stage | Re-proves AC-1 to AC-26 where the functional tests reach them | `fleet-device-live.wb`, `fleet-device-console-live.wb` complete | 1d, 5b, 7b, 7c, 11; fleet-9 WP13; fleet-ui-2 10 |
+| 12 | The remaining end-to-end cases on a real hub, the measured audit rate, and the guides. Both live tests join the `fleet-web` CI stage | Re-proves AC-1 to AC-26 where the functional tests reach them | `fleet-device-live.wb`, `fleet-device-console-live.wb` complete; the System, Interfaces, Routing, Logs and Console tabs in `TestFleetPagesNarrowAndKeyboard` | 1d, 5b, 7b, 7c, 11; fleet-9 WP13; fleet-ui-2 10 and 10a |
 
 ## Checklist
 
