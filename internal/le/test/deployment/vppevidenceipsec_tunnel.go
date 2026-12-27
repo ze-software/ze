@@ -729,25 +729,75 @@ func (v *VPP) verifyIPsecTunnelTraffic(
 	return passVPPCheck(ipsecTunnelCheckTraffic, detail.String(), tailLines(peerXFRMOut)...), nil
 }
 
-// ipsecTunnelTrafficDiagnostics captures VPP SA/SPD/error counters and
-// ipsec-peer Linux XFRM counters when encrypted traffic fails so the failure
-// evidence pinpoints the exact drop hop.
+// ipsecTunnelTrafficDiagnostics captures compact VPP SA/error/FIB counters and
+// ipsec-peer Linux XFRM state counters when encrypted traffic fails so every
+// hop counter fits inside failure evidence without truncation.
 func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 	var b textbuf.Buffer
-	for _, query := range []string{vppShowIPsecSACmd, ipsecTunnelShowIPsecAllCmd, "show errors", "show interface addr", "show ip fib"} {
-		out, _ := v.vppctl(container, query)
-		b.Str("== vppctl ").Str(query).Str(" ==\n").Str(out).Byte('\n')
+	if out, _ := v.vppctl(container, "show errors"); out != "" {
+		b.Str("== show errors ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
-	for _, cmd := range [][]string{
-		{"ip", "-n", ipsecTunnelNSPeer, "-s", ipsecTunnelXFRMWord, ipsecTunnelStateWord},
-		{"ip", "-n", ipsecTunnelNSPeer, "-s", ipsecTunnelXFRMWord, ipsecTunnelPolicyWord},
-		{"ip", "-n", ipsecTunnelNSPeer, fwWaitIPRoute},
-		{"ip", "-n", ipsecTunnelNSLan, fwWaitIPRoute},
-	} {
-		out, _ := v.containerText(container, cmd...)
-		b.Str("== ").Str(strings.Join(cmd, " ")).Str(" ==\n").Str(out).Byte('\n')
+	for _, saIdx := range []string{"0", "1"} {
+		out, _ := v.vppctl(container, vppCommand(vppShowIPsecSACmd, saIdx))
+		b.Str("== show ipsec sa ").Str(saIdx).Str(" ==\n")
+		for line := range strings.SplitSeq(out, "\n") {
+			t := strings.TrimSpace(line)
+			if keepIPsecSADiagLine(t) {
+				b.Str(t).Byte('\n')
+			}
+		}
+	}
+	if out, _ := v.vppctl(container, "show ip fib 10.151.2.2"); out != "" {
+		b.Str("== show ip fib 10.151.2.2 ==\n").Str(strings.TrimSpace(out)).Byte('\n')
+	}
+	if out, _ := v.containerText(container, "ip", "-n", ipsecTunnelNSPeer, "-s", ipsecTunnelXFRMWord, ipsecTunnelStateWord); out != "" {
+		b.Str("== peer xfrm state ==\n")
+		for line := range strings.SplitSeq(out, "\n") {
+			t := strings.TrimSpace(line)
+			if keepPeerXFRMDiagLine(t) {
+				b.Str(t).Byte('\n')
+			}
+		}
 	}
 	return b.String()
+}
+
+func keepIPsecSADiagLine(t string) bool {
+	if t == "" {
+		return false
+	}
+	if strings.HasPrefix(t, "[") {
+		return true
+	}
+	if strings.Contains(t, "seq ") {
+		return true
+	}
+	if strings.Contains(t, "tx/rx:") {
+		return true
+	}
+	if strings.Contains(t, "tunnel ") {
+		return true
+	}
+	if strings.Contains(t, ":[packets:") && !strings.HasSuffix(t, ":[packets:0]") {
+		return true
+	}
+	return false
+}
+
+func keepPeerXFRMDiagLine(t string) bool {
+	if strings.HasPrefix(t, "src ") {
+		return true
+	}
+	if strings.HasPrefix(t, "proto ") {
+		return true
+	}
+	if strings.Contains(t, "(bytes)") {
+		return true
+	}
+	if strings.Contains(t, "replay") {
+		return true
+	}
+	return false
 }
 
 func (v *VPP) verifyIPsecTunnelReadback(
