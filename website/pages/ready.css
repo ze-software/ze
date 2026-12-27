@@ -1,4 +1,4 @@
-/* website/preview/ready.html. Colors are the site's own tokens plus three state colors, in both themes. */
+/* website/pages/ready.html. Colors are the site's own tokens plus three state colors, in both themes. */
 .ready { --yes: #2fb196; --half: #e7a441; --no: #f0717f; max-width: 1280px; margin: 0 auto; padding: 1.4rem 1.5rem 6rem; }
 :root[data-theme="light"] .ready { --yes: #1b8069; --half: #b8700f; --no: #c22f45; }
 .ready :is(ul, ol, dl, dd) { list-style: none; margin: 0; padding: 0; }

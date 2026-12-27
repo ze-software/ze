@@ -1,4 +1,4 @@
-// Design: website/AI.md -- the page under review shows all that today's home page shows
+// Design: website/AI.md -- the home page shows its whole body, cut into slides
 package site
 
 import (
@@ -7,34 +7,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// VALIDATES: a home page body moves down the site with every address it holds,
-// and nothing else of it changes.
-// PREVENTS: dead links, pictures and map data on the page under review, and
-// in-page anchors that leave the page.
-func TestFrontRebase(t *testing.T) {
-	for _, test := range []struct{ name, body, want string }{
-		{"link", `<a class="x" href="features/#routing">href="a/" in text</a>`, `<a class="x" href="../../features/#routing">href="a/" in text</a>`},
-		{"picture and script", `<img src='a.svg' alt="b/c"/><script src="s.js?v=1">"src=a/"</script>`, `<img src='../../a.svg' alt="b/c"/><script src="../../s.js?v=1">"src=a/"</script>`},
-		{"map data", `<div data-vis-file="data/map.json">`, `<div data-vis-file="../../data/map.json">`},
-		{"data the script finds from the root", `<div data-ze-history-file="data/h.json">`, `<div data-ze-history-file="data/h.json">`},
-		{"two in one tag", `<a href="x/" data-cast-src="y.cast">`, `<a href="../../x/" data-cast-src="../../y.cast">`},
-		{"anchor", `<a href="#lab"><use href="#node"/></a>`, `<a href="#lab"><use href="#node"/></a>`},
-		{"other places", `<a href="https://example.net/"></a><a href="//example.net/"></a><a href="/x/"></a><a href=""></a>`,
-			`<a href="https://example.net/"></a><a href="//example.net/"></a><a href="/x/"></a><a href=""></a>`},
-		{"without a script", `<noscript><a href="x/">y</a></noscript>`, `<noscript><a href="../../x/">y</a></noscript>`},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := frontRebase(test.body, "../../")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != test.want {
-				t.Errorf("rebased to %s, want %s", got, test.want)
-			}
-		})
-	}
-}
 
 // frontTestPlan is a plan of one chapter that shows the named elements.
 func frontTestPlan(names ...string) *frontPlan {
@@ -117,7 +89,7 @@ func TestFrontCutMap(t *testing.T) {
 	if class != "uses wide" {
 		t.Errorf("classes %q", class)
 	}
-	for _, want := range []string{`viewBox="0 0 1 1"`, `href="../tmp/preview/use-cases/#edge"`, `href="../x/"`} {
+	for _, want := range []string{`viewBox="0 0 1 1"`, `href="../use-cases/#edge"`, `href="../x/"`} {
 		if !strings.Contains(box, want) {
 			t.Errorf("the map lacks %s: %s", want, box)
 		}
@@ -138,57 +110,45 @@ func TestFrontCutMap(t *testing.T) {
 	}
 }
 
-// frontFixture is the home page's test site with the checkout's own page
-// under review. A test passes its own map, because the real one links pages
-// this small site does not publish.
-func frontFixture(t *testing.T) (paths Paths, page *previewPage) {
-	t.Helper()
-	paths = homeFixture(t)
-	source := filepath.Join(repositoryRoot(t), "website", previewSource)
-	for _, extension := range []string{".html", ".css", ".js", ".json"} {
-		copyFixture(t, filepath.Join(source, frontPreviewName+extension),
-			filepath.Join(paths.Source, previewSource, frontPreviewName+extension))
-	}
-	copyFixture(t, filepath.Join(source, frontMapPage+".css"), filepath.Join(paths.Source, previewSource, frontMapPage+".css"))
-	for index := range previewPages {
-		if previewPages[index].Name == frontPreviewName {
-			return paths, &previewPages[index]
-		}
-	}
-	t.Fatal("no page under review is named " + frontPreviewName)
-	return paths, nil
-}
-
-// VALIDATES: the page under review holds the whole body of today's home page
-// in its markup, so a reader without JavaScript loses nothing, and the
-// checkout's own plan shows every part of it.
-// PREVENTS: a second copy of the home page that falls behind the first.
-func TestFrontPageHoldsTodaysHomePage(t *testing.T) {
-	paths, page := frontFixture(t)
-	writeArtifactFile(t, paths.Output, homeRFCSquaresFile, `{"rfcs":[]}`)
-	root := pageRoot(page.dest())
+// VALIDATES: the published home page holds the whole body in its markup, so a
+// reader without JavaScript and the Markdown mirror lose nothing.
+// PREVENTS: a home page that asks search engines to pass it over, or that
+// links the review area.
+func TestFrontPageHoldsTheWholeBody(t *testing.T) {
+	paths := homeFixture(t)
 	home, err := homePageBody(paths)
 	if err != nil {
 		t.Fatal(err)
 	}
-	slots, err := frontFill(paths, root, home, "map", "<p>Map</p>")
+	slots, err := frontSlots(paths, homeRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.ReplaceAll(slots[1], root, ""); got != home {
-		t.Error("the body differs from today's home page by more than its addresses")
+	if slots[1] != home {
+		t.Error("the page changes the body")
 	}
-	beside := filepath.Join(paths.Output, filepath.FromSlash(previewDirectory), frontPreviewName, filepath.FromSlash(homeRFCSquaresFile))
-	if _, err := os.Stat(beside); err != nil {
-		t.Errorf("home-visuals.js cannot fetch the squares from this page: %v", err)
+	if _, err := renderHome(paths); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"page.css", "page.js"} {
+		if _, err := os.Stat(filepath.Join(paths.Output, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	page := readArtifact(t, paths.Output, homeDest)
+	if strings.Contains(page, "noindex") || strings.Contains(page, previewDirectory) {
+		t.Error("the page still reads as a page under review")
+	}
+	if !strings.Contains(page, `href="release/master/use-cases/#`) {
+		t.Error("the map does not link the use cases")
 	}
 }
 
-// VALIDATES: a block added to the home page stops the build of the page under
-// review until a slide shows it.
+// VALIDATES: a block added to the home page stops the build
+// until a slide shows it.
 // PREVENTS: the loss Thomas found twice in the mockup.
 func TestFrontPlanCoversTheHomeTemplate(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join(repositoryRoot(t), "website", previewSource, frontPreviewName+".json"))
+	content, err := os.ReadFile(filepath.Join(repositoryRoot(t), "website", drawnSource, frontName+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +156,7 @@ func TestFrontPlanCoversTheHomeTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths, _ := frontFixture(t)
+	paths := homeFixture(t)
 	home, err := homePageBody(paths)
 	if err != nil {
 		t.Fatal(err)

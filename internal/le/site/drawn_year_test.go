@@ -48,7 +48,7 @@ func readYearFixture(t *testing.T, old, changed string) (*yearRecords, error) {
 	paths := Paths{Repository: root, Source: filepath.Join(root, "website")}
 	writeFixtureFile(t, filepath.Join(root, "test", "interop", "scenarios", "one", "ze.conf"), "bgp\n")
 	writeFixtureFile(t, filepath.Join(paths.Source, blogSourceDirectory, "a-post.md"), "# A post\n")
-	writeFixtureFile(t, filepath.Join(paths.Source, previewSource, yearRecordsFile), strings.Replace(yearFixture, old, changed, 1))
+	writeFixtureFile(t, filepath.Join(paths.Source, drawnSource, yearRecordsFile), strings.Replace(yearFixture, old, changed, 1))
 	records := &yearRecords{}
 	if err := readYearJSON(paths.Source, yearRecordsFile, records); err != nil {
 		return nil, err
@@ -171,8 +171,8 @@ func TestYearWords(t *testing.T) {
 		`<a href="` + codeHostTree + `test/interop/scenarios/one">FRR, 28 January.</a>`,
 		`<a href="../blog/a-post/">Since 30 December 2025, on February.</a>`,
 		`<time datetime="2026-01-10">week of 10 January</time>`,
-		`3 scenarios at the end of the month`,
-		`1,200 scenarios so far`,
+		`Scenarios at the end of the month: 3<`,
+		`Scenarios so far: 1,200<`,
 		`<img src="2026-01.webp"`,
 		`1,200 pages`,
 	} {
@@ -270,18 +270,18 @@ func TestYearRefusesAWrongMeasurement(t *testing.T) {
 func TestYearPageRendersFromItsRecords(t *testing.T) {
 	root := repositoryRoot(t)
 	paths := Paths{Repository: root, Source: filepath.Join(root, "website"), Output: t.TempDir()}
-	index := slices.IndexFunc(previewPages, func(page previewPage) bool { return page.Name == "year" })
+	index := slices.IndexFunc(drawnPages, func(page drawnPage) bool { return page.Name == "year" })
 	if index < 0 {
-		t.Fatal("no page under review is named year")
+		t.Fatal("no drawn page is named year")
 	}
-	if err := previewPages[index].write(paths); err != nil {
+	if _, err := drawnPages[index].publish(paths); err != nil {
 		t.Fatal(err)
 	}
 	var records yearRecords
 	if err := readYearJSON(paths.Source, yearRecordsFile, &records); err != nil {
 		t.Fatal(err)
 	}
-	directory := filepath.Join(paths.Output, filepath.FromSlash(previewDirectory), "year")
+	directory := filepath.Join(paths.Output, "project", "year")
 	page, err := os.ReadFile(filepath.Join(directory, pageIndexFile))
 	if err != nil {
 		t.Fatal(err)

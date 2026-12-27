@@ -1,5 +1,5 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview.go renders the page this file computes.
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn.go renders the page this file computes.
 // Related: home_interop_history.go counts the scenarios of a day for the home page.
 package site
 
@@ -82,7 +82,7 @@ func (day yearDay) element(before string) string {
 	return `<time datetime="` + at.Format(dataDateLayout) + `">` + before + at.Format("2 January") + `</time>`
 }
 
-// yearRecords is website/preview/year.json.
+// yearRecords is website/pages/year.json.
 type yearRecords struct {
 	Sources  string        `json:"sources"`
 	Start    yearDay       `json:"start"`
@@ -153,14 +153,14 @@ type yearCheck struct {
 }
 
 // yearPicture is the home page of the site on one day. Its file is
-// website/preview/year.<YYYY-MM>.webp.
+// website/pages/year.<YYYY-MM>.webp.
 type yearPicture struct {
 	Date  yearDay `json:"date"`
 	Text  string  `json:"text"`
 	Pages int     `json:"pages"`
 }
 
-// yearInterop is website/preview/year.interop.json.
+// yearInterop is website/pages/year.interop.json.
 type yearInterop struct {
 	Sources string             `json:"sources"`
 	Months  []yearInteropMonth `json:"months"`
@@ -173,9 +173,8 @@ type yearInteropMonth struct {
 	Programs map[string]int `json:"programs"`
 }
 
-// yearPreviewSlots answers the computed parts of website/preview/year.html, and
-// puts the pictures of the page beside it.
-func yearPreviewSlots(paths Paths, root string) ([]string, error) {
+// yearSlots answers the computed parts of website/pages/year.html.
+func yearSlots(paths Paths, root string) ([]string, error) {
 	var records yearRecords
 	if err := readYearJSON(paths.Source, yearRecordsFile, &records); err != nil {
 		return nil, err
@@ -196,9 +195,6 @@ func yearPreviewSlots(paths Paths, root string) ([]string, error) {
 	}
 	if err := interop.checkPrograms(totals); err != nil {
 		return nil, fmt.Errorf("%s: %w", yearInteropFile, err)
-	}
-	if err := writeYearPictures(paths, records.Pictures); err != nil {
-		return nil, err
 	}
 	growth, err := interop.growth(totals)
 	if err != nil {
@@ -226,7 +222,7 @@ func yearPreviewSlots(paths Paths, root string) ([]string, error) {
 // readYearJSON decodes one record file of the page. A field the page does not
 // read is refused, because what it holds would never reach a reader.
 func readYearJSON(source, name string, target any) error {
-	content, err := os.ReadFile(filepath.Join(source, previewSource, name)) //nolint:gosec // a site build reads the checkout it was pointed at
+	content, err := os.ReadFile(filepath.Join(source, drawnSource, name)) //nolint:gosec // a site build reads the checkout it was pointed at
 	if err != nil {
 		return err
 	}
@@ -697,7 +693,9 @@ func (records *yearRecords) proof(out *textbuf.Buffer, root string, month yearMo
 		if month == records.last() {
 			when = "so far"
 		}
-		out.Str(`<p class="sum">`).Str(groupThousands(total)).Str(` scenarios `).Str(when).Str(`</p>`)
+		// The count belongs to that month. The site's own count of today is a
+		// marked fact, and a figure before the word would read as a copy of it.
+		out.Str(`<p class="sum">Scenarios `).Str(when).Str(`: `).Str(groupThousands(total)).Str(`</p>`)
 	}
 	for index := range records.Checks {
 		check := &records.Checks[index]
@@ -736,19 +734,22 @@ func (records *yearRecords) picture(out *textbuf.Buffer, month yearMonth) {
 
 func yearPictureFile(month yearMonth) string { return month.key() + ".webp" }
 
-// writeYearPictures puts the pictures beside the page, which nothing publishes.
-func writeYearPictures(paths Paths, pictures []yearPicture) error {
-	for index := range pictures {
-		file := yearPictureFile(pictures[index].Date.month())
-		content, err := os.ReadFile(filepath.Join(paths.Source, previewSource, "year."+file)) //nolint:gosec // a site build reads the checkout it was pointed at
-		if err != nil {
-			return err
-		}
-		if err := writePreviewFile(paths, previewDirectory+"/year/"+file, string(content)); err != nil {
-			return err
-		}
+// yearPictures answers the pictures that stand beside the page.
+func yearPictures(paths Paths) (map[string][]byte, error) {
+	var records yearRecords
+	if err := readYearJSON(paths.Source, yearRecordsFile, &records); err != nil {
+		return nil, err
 	}
-	return nil
+	files := map[string][]byte{}
+	for index := range records.Pictures {
+		file := yearPictureFile(records.Pictures[index].Date.month())
+		content, err := os.ReadFile(filepath.Join(paths.Source, drawnSource, "year."+file)) //nolint:gosec // a site build reads the checkout it was pointed at
+		if err != nil {
+			return nil, err
+		}
+		files[file] = content
+	}
+	return files, nil
 }
 
 // The map.

@@ -1,5 +1,5 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview_ready.go joins these records with the declarations.
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn_ready.go joins these records with the declarations.
 package site
 
 import (
@@ -16,9 +16,9 @@ import (
 
 // readyRecordsFile holds what no program can compute: plain names, one-line
 // gaps, the needs of each job, and what each test with other software proves.
-const readyRecordsFile = previewSource + "/ready.json"
+const readyRecordsFile = drawnSource + "/ready.json"
 
-// readyRecords is the whole of website/preview/ready.json.
+// readyRecords is the whole of website/pages/ready.json.
 type readyRecords struct {
 	Sources  []string     `json:"sources"`
 	Notes    []readyNote  `json:"notes"`

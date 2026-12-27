@@ -1,4 +1,4 @@
-// Design: website/AI.md -- the page under review shows all that today's home page shows.
+// Design: website/AI.md -- the slides of the home page show all of its body.
 package browsertest
 
 import (
@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// frontPieces answers what a reader sees on today's home page and on each
-// slide of the page under review: every text, and every link, control and
+// frontPieces answers what a reader sees on the home page without its script and
+// on each of its slides: every text, and every link, control and
 // picture. Digits become one mark, because a figure may be filled in later.
 // The groups' own arrows are left out: the picker beside them offers each
 // group, and the progress line has the front page's own controls.
@@ -40,8 +41,8 @@ const frontPieces = `window.frontPieces = () => {
     return [...out];
 }; true`
 
-// VALIDATES: a reader reaches, on some slide of the page under review, all
-// that today's home page shows, a link to a section opens its slide, and the
+// VALIDATES: a reader reaches, on some slide of the home page, all
+// that its body holds, a link to a section opens its slide, and the
 // arrow keys, the edges of the window and a swipe turn one slide.
 // PREVENTS: a text, link or picture of the home page lost in the slides, and a
 // reader who can turn them only with the small arrows of the progress line.
@@ -55,8 +56,18 @@ func TestFrontPageReachesAllOfTheHomePage(t *testing.T) {
 	}
 	copyBrowserInput(t, filepath.Join(paths.Source, "assets", "zeledon.svg"), filepath.Join(paths.Output, "assets", "zeledon.svg"))
 	renderBrowserProducer(t, paths, "home")
-	renderBrowserProducer(t, paths, "preview")
-	server := httptest.NewServer(http.FileServer(http.Dir(paths.Output)))
+	renderBrowserProducer(t, paths, "year")
+	// Without its script the page stands as one long page, so it shows all it holds.
+	var frontScriptAnswers atomic.Bool
+	files := http.FileServer(http.Dir(paths.Output))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Path == "/page.js" && !frontScriptAnswers.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 	browser, cancel := context.WithTimeout(newSiteBrowser(t), 180*time.Second)
 	t.Cleanup(cancel)
@@ -71,16 +82,18 @@ func TestFrontPageReachesAllOfTheHomePage(t *testing.T) {
 			if _, err := chromedp.Run(browser, chromedp.EmulateViewport(size.width, size.height)); err != nil {
 				t.Fatal(err)
 			}
-			today := frontRead(t, browser, server.URL+"/", `[data-product-showcase][data-enhanced="true"]`, frontReadToday)
-			slides := frontRead(t, browser, server.URL+"/tmp/preview/front/", ".front-ready", frontReadSlides)
+			frontScriptAnswers.Store(false)
+			whole := frontRead(t, browser, server.URL+"/", `[data-product-showcase][data-enhanced="true"]`, frontReadToday)
+			frontScriptAnswers.Store(true)
+			slides := frontRead(t, browser, server.URL+"/", ".front-ready", frontReadSlides)
 			reached := map[string]bool{}
 			for _, piece := range slides {
 				reached[piece] = true
 			}
-			if len(today) == 0 {
-				t.Fatal("today's home page shows nothing, so the comparison proves nothing")
+			if len(whole) == 0 {
+				t.Fatal("the page without its slides shows nothing, so the comparison proves nothing")
 			}
-			for _, piece := range today {
+			for _, piece := range whole {
 				if !reached[piece] {
 					t.Errorf("no slide shows %s", piece)
 				}
@@ -101,8 +114,8 @@ func TestFrontPageReachesAllOfTheHomePage(t *testing.T) {
 			}
 		})
 	}
-	t.Run("squares", func(t *testing.T) { frontSquaresFollowThePointer(t, browser, server.URL+"/tmp/preview/front/#trust") })
-	t.Run("year", func(t *testing.T) { yearPageTurns(t, browser, server.URL+"/tmp/preview/year/") })
+	t.Run("squares", func(t *testing.T) { frontSquaresFollowThePointer(t, browser, server.URL+"/#trust") })
+	t.Run("year", func(t *testing.T) { yearPageTurns(t, browser, server.URL+"/project/year/") })
 }
 
 func frontRead(t *testing.T, ctx context.Context, address, ready, read string) []string {

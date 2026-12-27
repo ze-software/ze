@@ -1,4 +1,4 @@
-// VALIDATES: the activity preview splits the figures of today's page into parts, and adds up to them.
+// VALIDATES: the activity page splits the recorded figures into parts, and adds up to them.
 // PREVENTS: two pages that state different sizes or a different number of commits for one repository.
 package site
 
@@ -151,7 +151,7 @@ func TestActivityLogRefusals(t *testing.T) {
 }
 
 // VALIDATES: the parts of a recorded day add up to the total the size history holds.
-// PREVENTS: a preview that states another size than today's page.
+// PREVENTS: a page that states another size than the record.
 func TestActivitySizesMustMatchTheHistory(t *testing.T) {
 	log, err := activityTestLog(activityFirst + activityNewZe)
 	if err != nil {
@@ -176,7 +176,7 @@ func TestActivitySizesMustMatchTheHistory(t *testing.T) {
 	}
 }
 
-// VALIDATES: the calendar of the preview is the calendar of today's page.
+// VALIDATES: the page's calendar is the measured calendar.
 // PREVENTS: two pages that count the commits of one repository differently.
 func TestActivityMustAgreeWithTodaysPage(t *testing.T) {
 	log, err := activityTestLog(activityFirst + activityNewZe)
@@ -263,14 +263,14 @@ func TestActivityPreviewRenders(t *testing.T) {
 	buildClock = func() time.Time { return activityFixtureDay }
 	t.Cleanup(func() { buildClock = previous })
 	paths := Paths{Repository: repository, Source: filepath.Join(repositoryRoot(t), "website"), Output: t.TempDir()}
-	var page *previewPage
-	for index := range previewPages {
-		if previewPages[index].Name == "activity" {
-			page = &previewPages[index]
+	var page *drawnPage
+	for index := range drawnPages {
+		if drawnPages[index].Name == "activity" {
+			page = &drawnPages[index]
 		}
 	}
 	if page == nil {
-		t.Fatal("no preview is named activity")
+		t.Fatal("no drawn page is named activity")
 	}
 	if _, err := page.render(paths); !errors.Is(err, sitehistory.ErrNoHistory) {
 		t.Errorf("without a size history the page answers %v", err)

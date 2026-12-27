@@ -1,5 +1,5 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview_ready.go joins these figures with the features.
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn_ready.go joins these figures with the features.
 // Related: home_release.go counts the same work for the home page.
 package site
 

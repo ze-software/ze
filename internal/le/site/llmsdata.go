@@ -246,6 +246,18 @@ func writeLLMSDocumentation(out *textbuf.Buffer, paths Paths) error {
 			return err
 		}
 	}
+	// A drawn page has no Markdown source, so its own description stands for it.
+	for index := range drawnPages {
+		page := &drawnPages[index]
+		if page.Review {
+			continue
+		}
+		if page.Route == homeRoute {
+			continue
+		}
+		out.Str("- [").Str(strings.TrimSuffix(page.Title, " - Ze")).Str("](").Str(mirrorURL(page.Route)).Str("): ").
+			Str(page.Description).Str(" (web: ").Str(pageURL(page.Route)).Str(")\n")
+	}
 	for _, page := range useCasePages {
 		href := strings.TrimSuffix(page.Dest, pageIndexFile)
 		if err := writeDocumentationEntry(out, paths, page.Source, href); err != nil {

@@ -412,15 +412,15 @@ func TestReadyHistory(t *testing.T) {
 func TestReadyPageOfThisRepository(t *testing.T) {
 	repository := repositoryRoot(t)
 	paths := Paths{Repository: repository, Source: filepath.Join(repository, "website"), Output: t.TempDir()}
-	slots, err := readyPreviewSlots(paths, "../../../")
+	slots, err := readySlots(paths, "../../../")
 	if err != nil {
 		t.Fatal(err)
 	}
-	template, err := os.ReadFile(filepath.Join(paths.Source, previewSource, "ready.html"))
+	template, err := os.ReadFile(filepath.Join(paths.Source, drawnSource, "ready.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fillPreview(string(template), "../../../", slots); err != nil {
+	if _, err := fillDrawn(string(template), "../../../", slots); err != nil {
 		t.Fatal(err)
 	}
 	var page struct {

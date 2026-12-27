@@ -18,12 +18,6 @@ import (
 	sitehistory "github.com/ze-software/ze/internal/le/site/history"
 )
 
-// The activity page registers from here. A build discovers it through the
-// registry rather than through a call it states by name.
-func init() {
-	registerProducer(Producer{Name: activityProducer, Render: renderActivityPage})
-}
-
 // Where the activity page publishes, and the name it claims its route under.
 //
 // The producer is named for the page rather than for its directory, because

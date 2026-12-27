@@ -65,6 +65,9 @@ func homeFixture(t *testing.T) Paths {
 	releaseFixtureGit(t, root, "", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
 		"--date=2025-01-02T10:00:00Z", "-m", "Before the last year")
 	writeArtifactFile(t, source, "data/"+milestonesDataFile, `{"intro":"i","milestones":[]}`)
+	for _, name := range []string{"front.html", "front.css", "front.js", "front.json", "use-cases.html", "use-cases.css"} {
+		copyFixture(t, filepath.Join(repository, "website", drawnSource, name), filepath.Join(source, drawnSource, name))
+	}
 	// The scenario card names its areas from the checkout's own areas file.
 	copyFixture(t, filepath.Join(repository, "website", "data", interopAreasFile),
 		filepath.Join(source, "data", interopAreasFile))
@@ -1023,15 +1026,12 @@ func TestTheHomepageCarriesTheShellAndItsMirror(t *testing.T) {
 		`<link rel="stylesheet" href="assets/site.css" />`,
 		`<link rel="stylesheet" href="assets/vendor/asciinema-player.css" />`,
 		`<div id="site-header-mount" data-header-src="assets/header.html"`,
-		"<noscript>", `<main id="top" tabindex="-1">`,
+		"<noscript>", `<main id="top" class="site-main-wide" tabindex="-1">`,
 		"<footer>", `<span class="footer-published">`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the homepage carries no %s", want)
 		}
-	}
-	if strings.Contains(page, `<main id="top" tabindex="-1" class=`) {
-		t.Error("the homepage opened <main> with a class; it carries no sidebar and asks for no width")
 	}
 	mirrorText := markdownVisibleText(t, mirror)
 	for _, want := range []string{

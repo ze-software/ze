@@ -1,4 +1,4 @@
-/* website/preview/front.html. The script adds front-ready and the front-* classes, so without it only the map of the
+/* website/pages/front.html. The script adds front-ready and the front-* classes, so without it only the map of the
    last section takes a style from here. The !important marks beat the home page's own rules, which stay as they are. */
 .front-ready #top { width: min(1420px, calc(100% - 2rem)); max-width: none; margin-block: 0; padding-block: 0; }
 .front-ready .site-home { width: 100%; max-width: none; margin: 0; padding: 0; }

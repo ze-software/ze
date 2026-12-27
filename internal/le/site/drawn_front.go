@@ -1,6 +1,6 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview.go renders the page this file computes.
-// Related: home.go answers the home page body this page turns into slides.
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn.go renders the page this file computes.
+// Related: home.go publishes the page and answers the body it turns into slides.
 package site
 
 import (
@@ -9,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,21 +23,17 @@ import (
 
 // The parts of the markup the front page reads by name.
 const (
-	frontNoscript = "noscript"
-	frontClass    = "class"
-	frontHref     = "href"
+	frontClass = "class"
+	frontHref  = "href"
 )
 
 const (
-	frontPreviewName = "front"
-	// frontMapPage is the page under review whose map this page shows.
+	frontName = "front"
+	// frontMapPage is the page whose map this page shows.
 	frontMapPage = "use-cases"
-	// frontVisFile names a data file of home-visuals.js, which fetches it
-	// relative to the page.
-	frontVisFile = "data-vis-file"
 )
 
-// frontPlan is website/preview/front.json: which blocks of the page stand on
+// frontPlan is website/pages/front.json: which blocks of the page stand on
 // which slide. The page's script follows the same plan the build checks.
 type frontPlan struct {
 	Source   string         `json:"source"`
@@ -59,12 +53,17 @@ type frontSlide struct {
 	Shows []string `json:"shows"`
 }
 
-// frontPreviewHead answers the scripts of the home page.
-func frontPreviewHead(root string) string { return homePageHead(root) }
+// frontHead answers the player, the drawings and the feeds of the home page.
+func frontHead(root string) string {
+	return demoPlayerHead(root) +
+		"        <script src=\"" + root + "assets/" + homeVisualsScript + "\" defer></script>\n" +
+		"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Updates\" href=\"" + root + "project/changes/feed.xml\" />\n" +
+		"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Blog\" href=\"" + root + "blog/feed.xml\" />\n"
+}
 
-// frontPreviewSlots answers the computed parts of website/preview/front.html:
-// today's home page body, the map of the use cases page and the slide plan.
-func frontPreviewSlots(paths Paths, root string) ([]string, error) {
+// frontSlots answers the computed parts of website/pages/front.html: the
+// blocks of the home page, the map of the use cases page and the slide plan.
+func frontSlots(paths Paths, root string) ([]string, error) {
 	home, err := homePageBody(paths)
 	if err != nil {
 		return nil, err
@@ -79,128 +78,50 @@ func frontPreviewSlots(paths Paths, root string) ([]string, error) {
 // frontFill answers the slots for one home page body and one map, and refuses
 // a body with a part that no slide shows.
 func frontFill(paths Paths, root, home, mapClass, mapBox string) ([]string, error) {
-	body, err := frontRebase(home, root)
-	if err != nil {
-		return nil, err
-	}
 	mapStyle, err := frontMapStyle(paths)
 	if err != nil {
 		return nil, err
 	}
-	if err := frontStageSquares(paths); err != nil {
-		return nil, err
-	}
-	directory := filepath.Join(paths.Source, previewSource)
-	content, err := os.ReadFile(filepath.Join(directory, frontPreviewName+".json")) //nolint:gosec // the generator names its own source
+	directory := filepath.Join(paths.Source, drawnSource)
+	content, err := os.ReadFile(filepath.Join(directory, frontName+".json")) //nolint:gosec // the generator names its own source
 	if err != nil {
 		return nil, err
 	}
 	plan, err := frontReadPlan(content)
 	if err != nil {
-		return nil, fmt.Errorf("%s.json: %w", frontPreviewName, err)
+		return nil, fmt.Errorf("%s.json: %w", frontName, err)
 	}
 	chapters, err := json.Marshal(plan.Chapters)
 	if err != nil {
 		return nil, err
 	}
 	slots := []string{
-		"{home_body}", body, "{map_class}", html.EscapeString(mapClass), "{map_box}", mapBox,
+		"{home_body}", home, "{map_class}", html.EscapeString(mapClass), "{map_box}", mapBox,
 		"{map_style}", mapStyle, "{plan}", string(chapters),
 	}
-	template, err := os.ReadFile(filepath.Join(directory, frontPreviewName+".html")) //nolint:gosec // the generator names its own source
+	template, err := os.ReadFile(filepath.Join(directory, frontName+".html")) //nolint:gosec // the generator names its own source
 	if err != nil {
 		return nil, err
 	}
-	page, err := fillPreview(string(template), root, slots)
+	page, err := fillDrawn(string(template), root, slots)
 	if err != nil {
 		return nil, err
 	}
 	if err := plan.check(page); err != nil {
-		return nil, fmt.Errorf("%s.json: %w", frontPreviewName, err)
+		return nil, fmt.Errorf("%s.json: %w", frontName, err)
 	}
 	return slots, nil
 }
 
-// frontRebase points the addresses of the home page body, which are written
-// for the site root, at the root of a page further down. A base element would
-// do it too, but it would also send the in-page anchors to the site root.
-func frontRebase(body, root string) (string, error) {
-	var out strings.Builder
-	tokenizer := xhtml.NewTokenizer(strings.NewReader(body))
-	offset := 0
-	// Each step takes at least one byte of the body or ends the loop.
-	for {
-		kind := tokenizer.Next()
-		raw := body[offset : offset+len(tokenizer.Raw())]
-		offset += len(raw)
-		if kind == xhtml.ErrorToken {
-			if errors.Is(tokenizer.Err(), io.EOF) {
-				return out.String(), nil
-			}
-			return "", tokenizer.Err()
-		}
-		if kind == xhtml.StartTagToken || kind == xhtml.SelfClosingTagToken {
-			if name, _ := tokenizer.TagName(); string(name) == frontNoscript {
-				tokenizer.NextIsNotRawText()
-			}
-			raw = frontRebaseTag(raw, root)
-		}
-		out.WriteString(raw)
-	}
-}
-
-// frontRebaseTag leaves data-ze-history-file alone: site.js finds the site
-// root by itself and adds it to that name.
-func frontRebaseTag(tag, root string) string {
-	var out strings.Builder
-	offset := 0
-	for _, match := range pageAttribute.FindAllStringSubmatchIndex(tag, -1) {
-		start, end := match[4], match[5]
-		if tag[start] == '"' || tag[start] == '\'' {
-			start++
-			end--
-		}
-		name, value := strings.ToLower(tag[match[2]:match[3]]), tag[start:end]
-		moves := name == frontVisFile || pageRouteAttribute(name, value)
-		if moves && frontFromRoot(value) {
-			out.WriteString(tag[offset:start])
-			out.WriteString(root)
-			offset = start
-		}
-	}
-	out.WriteString(tag[offset:])
-	return out.String()
-}
-
-// frontFromRoot says whether an address is written from the site root: not an
-// anchor, a query of this page, a path from the host or another site.
-func frontFromRoot(address string) bool {
-	if address == "" {
-		return false
-	}
-	if strings.ContainsAny(address[:1], "#?/") {
-		return false
-	}
-	first, _, _ := strings.Cut(address, "/")
-	return !strings.Contains(first, ":")
-}
-
 // frontMapBox answers the map of the use cases page, with its links pointed at
 // that page, and the classes around it, which that page's stylesheet may name.
+// The use cases page checks its own links when it is rendered.
 func frontMapBox(paths Paths, root string) (class, box string, err error) {
-	template, err := os.ReadFile(filepath.Join(paths.Source, previewSource, frontMapPage+".html"))
+	page, err := os.ReadFile(filepath.Join(paths.Source, drawnSource, frontMapPage+".html"))
 	if err != nil {
 		return "", "", err
 	}
-	slots, err := useCasesPreviewSlots(paths, root)
-	if err != nil {
-		return "", "", fmt.Errorf("%s: %w", frontMapPage, err)
-	}
-	page, err := fillPreview(string(template), root, slots)
-	if err != nil {
-		return "", "", fmt.Errorf("%s.html: %w", frontMapPage, err)
-	}
-	return frontCutMap(page, root)
+	return frontCutMap(strings.ReplaceAll(string(page), drawnRootSlot, root), root)
 }
 
 func frontCutMap(page, root string) (class, box string, err error) {
@@ -226,7 +147,7 @@ func frontCutMap(page, root string) (class, box string, err error) {
 		for index := range node.Attr {
 			link := &node.Attr[index]
 			if link.Key == frontHref && strings.HasPrefix(link.Val, "#") {
-				link.Val = root + previewDirectory + "/" + frontMapPage + "/" + link.Val
+				link.Val = root + useCasesRoute + link.Val
 			}
 		}
 	}
@@ -239,7 +160,7 @@ func frontCutMap(page, root string) (class, box string, err error) {
 
 // frontMapStyle answers the stylesheet of the use cases page, held to the map.
 func frontMapStyle(paths Paths) (string, error) {
-	style, err := os.ReadFile(filepath.Join(paths.Source, previewSource, frontMapPage+".css"))
+	style, err := os.ReadFile(filepath.Join(paths.Source, drawnSource, frontMapPage+".css"))
 	if err != nil {
 		return "", err
 	}
@@ -248,20 +169,6 @@ func frontMapStyle(paths Paths) (string, error) {
 		return "", fmt.Errorf("%s.css: %w", frontMapPage, err)
 	}
 	return "@scope (#front-map) {" + string(minified) + "}", nil
-}
-
-// frontStageSquares puts the RFC squares beside the page, because
-// home-visuals.js fetches them by a name relative to the page. An artifact
-// that holds none shows the script's own message there, as today's page does.
-func frontStageSquares(paths Paths) error {
-	squares, err := os.ReadFile(filepath.Join(paths.Output, filepath.FromSlash(homeRFCSquaresFile)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return writePreviewFile(paths, previewDirectory+"/"+frontPreviewName+"/"+homeRFCSquaresFile, string(squares))
 }
 
 func frontReadPlan(content []byte) (*frontPlan, error) {

@@ -77,11 +77,11 @@ func checkUseCasesError(t *testing.T, name string, err error, want string) {
 
 // VALIDATES: the real page passes its checks and reaches every published use case.
 // PREVENTS: a use case that today's overview links and this page loses.
-func TestUseCasesPreviewRendersFromTheRealSources(t *testing.T) {
+func TestUseCasesPageRendersFromTheRealSources(t *testing.T) {
 	repository := repositoryRoot(t)
 	paths := Paths{Repository: repository, Source: filepath.Join(repository, "website"), Output: t.TempDir()}
-	for index := range previewPages {
-		page := &previewPages[index]
+	for index := range drawnPages {
+		page := &drawnPages[index]
 		if page.Name != "use-cases" {
 			continue
 		}
@@ -91,11 +91,11 @@ func TestUseCasesPreviewRendersFromTheRealSources(t *testing.T) {
 		}
 		for _, example := range useCasePages {
 			route := strings.TrimSuffix(example.Dest, pageIndexFile)
-			if route != useCasesRoute && !strings.Contains(content, versionPath(route)+`"`) {
+			if !strings.Contains(content, `"../`+route+`"`) {
 				t.Errorf("the page does not link %s", route)
 			}
 		}
 		return
 	}
-	t.Fatal("previewPages has no use-cases page")
+	t.Fatal("drawnPages has no use-cases page")
 }

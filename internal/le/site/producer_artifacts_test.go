@@ -23,6 +23,10 @@ var dynamicArtifactNames = map[string]string{
 	// The loop writes the feed under changesFeedDest and changesLegacyFeedDest,
 	// both constants namedArtifacts lists.
 	"changes.go renderChanges dest": "the loop variable over the two feed names",
+	// A drawn page's style and its pictures. The page links the first and shows
+	// the others, and the link check of ./le site check follows both.
+	`drawn.go writeBeside path.Join(directory, "page.css")`: "the stylesheet beside a drawn page",
+	"drawn.go writeBeside path.Join(directory, name)":       "a file a drawn page shows, named by the page",
 	// The looking-glass replay's frame and transcript sit in a directory
 	// joined from lgReplayPage at run time. namedArtifacts does not list them.
 	`lgreplay.go renderLGReplay directory + "/" + lgReplayFrame`:      "the replay frame, beside the page that carries it",

@@ -1,4 +1,4 @@
-// website/preview/ready.html. internal/le/site/preview_ready.go computes the data this draws.
+// website/pages/ready.html. internal/le/site/drawn_ready.go computes the data this draws.
 (() => {
     const root = document.getElementById("ready"), workBox = document.getElementById("work"), source = document.getElementById("ready-data");
     if (!root || !workBox || !source) return;

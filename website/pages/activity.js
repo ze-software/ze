@@ -1,7 +1,7 @@
 (() => {
     const $ = id => document.getElementById(id);
     const data = JSON.parse($("act-data").textContent), days = data.days, parts = data.parts, last = days.length - 1;
-    // Numbers of the parts, as preview_activity.go lists them.
+    // Numbers of the parts, as drawn_activity.go lists them.
     const OURS = [0, 1, 2, 3, 4, 5], OTHERS = [6, 7];
     const full = n => Math.round(n).toLocaleString("en-GB");
     const size = n => Math.abs(n) >= 999500 ? (n / 1e6).toFixed(1) + " million" : Math.abs(n) >= 1000 ? full(Math.round(n / 1000) * 1000) : full(n);

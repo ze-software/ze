@@ -1,5 +1,5 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview.go renders the page this file computes.
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn.go renders the page this file computes.
 package site
 
 import (
@@ -37,10 +37,10 @@ type useCasesParts struct {
 	Configurations []string
 }
 
-// useCasesPreviewSlots answers the computed parts of website/preview/use-cases.html,
+// useCasesSlots answers the computed parts of website/pages/use-cases.html,
 // after it checked the numbers and the links written there by hand.
-func useCasesPreviewSlots(paths Paths, root string) ([]string, error) {
-	markup, err := os.ReadFile(filepath.Join(paths.Source, previewSource, "use-cases.html"))
+func useCasesSlots(paths Paths, root string) ([]string, error) {
+	markup, err := os.ReadFile(filepath.Join(paths.Source, drawnSource, "use-cases.html"))
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func useCasesPreviewSlots(paths Paths, root string) ([]string, error) {
 	if err := parts.checkNumbers(); err != nil {
 		return nil, err
 	}
-	published, err := previewPublished(paths)
+	published, err := drawnLinks(paths)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,31 @@ func useCasesPreviewSlots(paths Paths, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []string{"{other_cases}", others}, nil
+	examples, err := useCasesExamples(paths)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"{other_cases}", others, "{examples}", examples}, nil
+}
+
+// useCasesExamplesFile is the table of every example: the role of Ze, the
+// routers beside it and its tests. Its links start at the page.
+const useCasesExamplesFile = "use-cases.examples.md"
+
+// useCasesExamples renders the table, and refuses one that lacks an example.
+func useCasesExamples(paths Paths) (string, error) {
+	source, err := os.ReadFile(filepath.Join(paths.Source, drawnSource, useCasesExamplesFile))
+	if err != nil {
+		return "", err
+	}
+	for _, page := range useCasePages {
+		link := "(" + strings.TrimPrefix(strings.TrimSuffix(page.Dest, pageIndexFile), useCasesRoute) + ")"
+		if !strings.Contains(string(source), link) {
+			return "", fmt.Errorf("%s has no row that links %s", useCasesExamplesFile, link)
+		}
+	}
+	body, _, err := renderMarkdown(source)
+	return body, err
 }
 
 func useCasesRead(markup string) (useCasesParts, error) {
@@ -90,9 +114,9 @@ func useCasesRead(markup string) (useCasesParts, error) {
 				}
 				continue
 			}
-			route, rooted := strings.CutPrefix(href, previewRootSlot)
+			route, rooted := strings.CutPrefix(href, drawnRootSlot)
 			if !rooted {
-				return parts, fmt.Errorf("the link %q must start with %s or #", href, previewRootSlot)
+				return parts, fmt.Errorf("the link %q must start with %s or #", href, drawnRootSlot)
 			}
 			route, _, _ = strings.Cut(route, "#")
 			parts.Links = append(parts.Links, route)
@@ -181,9 +205,6 @@ func useCasesOthers(paths Paths, root string, linked []string) (string, error) {
 	var list textbuf.Buffer
 	for _, page := range useCasePages {
 		route := strings.TrimSuffix(page.Dest, pageIndexFile)
-		if route == useCasesRoute {
-			continue
-		}
 		if slices.Contains(linked, route) {
 			continue
 		}

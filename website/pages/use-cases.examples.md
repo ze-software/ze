@@ -1,12 +1,6 @@
-# Use Cases
-
 Use these pages when you want Ze to play a concrete role in a network.
 
 Each example brings together the Ze configuration, the neighboring router configuration, and the lab checks for that setup. The feature guides describe individual settings; these pages explain how to combine them for a network role.
-
-To see how complete each use case is, the [completion by use case](../quality/rfc-compliance/profiles/) page counts the RFC requirements verified by its tests.
-
-## Examples
 
 | Example | Ze role | Network side | Evidence |
 | --- | --- | --- | --- |
@@ -24,9 +18,7 @@ To see how complete each use case is, the [completion by use case](../quality/rf
 | [Fleet configuration management](fleet-management/) | Central TLS hub enrolling managed devices, pushing live configs, and resolving divergence | Managed Ze devices booting from hub or local cache | Managed-fleet `.ci` tests covering enrollment, freeze, live push, adopt, and revert |
 | [Immutable appliance A/B lifecycle](appliance-lifecycle/) | Gokrazy read-only appliance with `--testboot` A/B OTA, `commit confirmed`, and ZeFS backups | Operator workstation running `./bin/ze-host` over HTTPS and SSH | QEMU `appliance-ota` and `appliance-config` labs plus commit-confirmed and backup `.ci` tests |
 
-## What belongs here
-
-Each use case includes:
+What each example holds:
 
 - A topology with clear addresses and ASNs.
 - A full Ze config for the role.

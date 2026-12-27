@@ -1,7 +1,7 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview.go renders the page this file computes.
-// Related: preview_ready_records.go -- the plain words and judgements written by hand
-// Related: preview_ready_sources.go -- the test runs, the history and the work left
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn.go renders the page this file computes.
+// Related: drawn_ready_records.go -- the plain words and judgements written by hand
+// Related: drawn_ready_sources.go -- the test runs, the history and the work left
 package site
 
 import (
@@ -43,8 +43,8 @@ const (
 )
 
 // readyStateWords is how the page's script and its style name each state.
-// readyPreviewName is the page's name in its sources and its address.
-const readyPreviewName = "ready"
+// readyName is the page's name in its sources and its address.
+const readyName = "ready"
 
 // readyNoneWord is the class of an answer that is No. readyPageOrigin marks a
 // need that a page states, as against one written for this page.
@@ -167,7 +167,7 @@ func newReadyLinks(paths Paths, root string, features map[string]*feature.Declar
 		return nil, err
 	}
 	maps.Copy(manifest, authored)
-	pages, err := previewPublished(paths)
+	pages, err := drawnLinks(paths)
 	if err != nil {
 		return nil, err
 	}
@@ -209,8 +209,8 @@ func (l *readyLinks) guide(declaration *feature.Declaration) (string, error) {
 	return "", nil
 }
 
-// readyPreviewSlots answers the computed parts of website/preview/ready.html.
-func readyPreviewSlots(paths Paths, root string) ([]string, error) {
+// readySlots answers the computed parts of website/pages/ready.html.
+func readySlots(paths Paths, root string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), releaseHistoryTimeout)
 	defer cancel()
 	records, err := readReadyRecords(paths.Source)

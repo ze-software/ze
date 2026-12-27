@@ -1,4 +1,4 @@
-/* website/preview/break.html. Colors are the site's own tokens where it has them, so both themes work. */
+/* website/pages/break.html. Colors are the site's own tokens where it has them, so both themes work. */
 .break { max-width: 1320px; margin: 0 auto; padding: 1.4rem 1.5rem 6rem; --ig: #35b98f; --bad: #f0717f; --go: #ffcf4a; }
 :root[data-theme="light"] .break { --ig: #0b7f60; --bad: #c22f45; --go: #e39a00; }
 .break :is(ul, ol) { list-style: none; margin: 0; padding: 0; }

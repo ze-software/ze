@@ -1,5 +1,5 @@
-// Design: website/AI.md -- a new page is reviewed at its own address before it replaces one
-// Related: preview.go renders the page this file computes.
+// Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
+// Related: drawn.go renders the page this file computes.
 // Related: activity.go is today's page. Both read the size history and MeasureCommittedActivity.
 package site
 
@@ -613,8 +613,8 @@ type activityData struct {
 	Commits map[sitehistory.Date]*activityLogDay `json:"commits"`
 }
 
-// activityPreviewSlots answers the computed parts of website/preview/activity.html.
-func activityPreviewSlots(paths Paths, root string) ([]string, error) {
+// activitySlots answers the computed parts of website/pages/activity.html.
+func activitySlots(paths Paths, root string) ([]string, error) {
 	ctx := context.Background()
 	history, err := sitehistory.ReadHistory(paths.Repository)
 	if errors.Is(err, sitehistory.ErrNoHistory) {

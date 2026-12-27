@@ -186,15 +186,15 @@ func TestEveryDocsProducerSourceExists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pages: %v", err)
 	}
-	// 148 recovered pages, less project/roadmap/, project/ and
+	// 148 recovered pages, less project/roadmap/, project/, use-cases/ and
 	// reference/feature-status/ (owned by their dedicated producers), plus
 	// legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP
 	// use cases, guides/dataplane-features/, guides/ssh-ai-assistant/,
 	// guides/network-instances/ and 11
 	// more guides, plus compare/igp/ and the 25 section pages of the
 	// comparisons.
-	if len(pages) != 194 {
-		t.Errorf("the docs producer publishes %d pages, want 194 (145 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, compare/igp/, 25 comparison sections and 11 more guides)", len(pages))
+	if len(pages) != 193 {
+		t.Errorf("the docs producer publishes %d pages, want 193 (144 recovered pages plus legal/, project/ai-development/, Docker, guides/ai-agent/, the 5 non-BGP use cases, guides/dataplane-features/, guides/ssh-ai-assistant/, guides/network-instances/, compare/igp/, 25 comparison sections and 11 more guides)", len(pages))
 	}
 	destinations := map[string]string{}
 	for _, page := range pages {

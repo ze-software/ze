@@ -30,6 +30,7 @@
                 [
                     {"label_only": "Capabilities and fit"},
                     {"href": "features/", "icon": "🧩", "title": "Features", "desc": "Explore {{ze:features.core_experimental}} features by category and maturity", "feature": true},
+                    {"href": "ready/", "icon": "🚦", "title": "What is ready?", "desc": "See what Ze has for your kind of router, and what is missing"},
                     {"href": "compare/", "icon": "⚖️", "title": "Compare", "desc": "Compare Ze with BIRD, FRR, VyOS, and more"},
                     {"href": "performance/", "icon": "⚡", "title": "Performance", "desc": "Measured BGP benchmarks and reports"}
                 ],
@@ -70,7 +71,7 @@
             "columns": [
                 [
                     {"label_only": "Use cases"},
-                    {"href": "use-cases/", "icon": "🧰", "title": "Use cases", "desc": "Complete examples for real network roles", "feature": true},
+                    {"href": "use-cases/", "icon": "🧰", "title": "Use cases", "desc": "Eight places for Ze in a network, and every complete example", "feature": true},
                     {"href": "use-cases/route-server/", "icon": "🔀", "title": "IXP route server", "desc": "Member policy, RPKI validation, and replay"},
                     {"href": "use-cases/transit-edge-rpki/", "icon": "🔏", "title": "Transit edge with RPKI", "desc": "Dual-transit policy and tested failover"},
                     {"href": "use-cases/flowspec-injection/", "icon": "🛡️", "title": "FlowSpec injection", "desc": "Authorized, atomic, reversible mitigation routes"},
@@ -82,6 +83,7 @@
                 [
                     {"label_only": "Labs and demonstrations"},
                     {"href": "labs/", "icon": "🧪", "title": "Testing labs", "desc": "Interop labs you can run against real daemons", "feature": true},
+                    {"href": "labs/break-this-network/", "icon": "✂️", "title": "Break this network", "desc": "Cut a link in your browser and watch Ze find another way"},
                     {"href": "labs/bgp-interop/", "icon": "🌐", "title": "BGP interop", "desc": "FRR, BIRD, GoBGP, and Teraplane sessions"},
                     {"href": "labs/netlab/", "icon": "🧪", "title": "netlab topology", "desc": "Three-node templates with a live routing and traffic check"},
                     {"href": "labs/ipsec-interop/", "icon": "🔒", "title": "IPsec and IKEv2", "desc": "Ze IKE initiator against strongSwan"},
@@ -117,7 +119,8 @@
                 [
                     {"label_only": "Progress and history"},
                     {"href": "project/", "icon": "🧭", "title": "Project overview", "desc": "Progress, history, talks, and contribution paths", "feature": true},
-                    {"href": "project/activity/", "icon": "📈", "title": "Activity", "desc": "A year of commits, at a glance"},
+                    {"href": "project/activity/", "icon": "📈", "title": "Activity", "desc": "What the repository holds, and a year of commits"},
+                    {"href": "project/year/", "icon": "📅", "title": "One year of Ze", "desc": "Month by month, what Ze could do and what was tested"},
                     {"href": "project/milestones/", "icon": "🏁", "title": "Milestones", "desc": "Landmark features, newest to oldest"},
                     {"href": "project/changes/", "icon": "🧾", "title": "Changes", "desc": "{{ze:changes}} update reports, what shipped"},
                     {"href": "project/history/", "icon": "🕰️", "title": "Project history", "desc": "How ExaBGP's programmable model grew into Ze"},

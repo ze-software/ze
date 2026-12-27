@@ -1,4 +1,4 @@
-// website/preview/year.html. It opens on the whole year: the network as it is
+// website/pages/year.html. It opens on the whole year: the network as it is
 // now, and the year in words below. A month then shows the page as it was in
 // that month. Every word comes from the page, which holds it all without this script.
 (() => {

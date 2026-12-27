@@ -235,28 +235,42 @@ is published".
 <!-- source: internal/le/site/nightlyreview.go -- keywordNightly, namedReviewNightly, checkNightlyBase -->
 <!-- source: internal/le/site/actions.go -- buildWhy, runProducerBuild -->
 
-### Pages under review
+### Drawn pages
 
-A new page, or a new design of a published one, is reviewed at its own
-address first. The published page stays as it is until Thomas approves the
-new one.
-
-`previewPages` in `internal/le/site/preview.go` lists the pages. Each has its
-markup in `website/preview/<name>.html`, its own `<name>.css` and `<name>.js`,
+A drawn page has its own layout: the home page, One year of Ze, What is ready,
+the use cases overview, Activity and Break this network. `allDrawnPages` in
+`internal/le/site/drawn.go` lists them with their addresses. Each has its
+markup in `website/pages/<name>.html`, its own `<name>.css` and `<name>.js`,
 and the Go function that computes its figures. The markup names a computed
 part as `{slot}` and the way to the site root as `{root}`. The render refuses
-a slot nothing fills and a value no slot takes.
+a slot nothing fills and a value no slot takes. The style and the script are
+published beside the page as `page.css` and `page.js`, and the Markdown mirror
+is made from the finished page.
 
-Render them with `./le --name session site build producer preview` and open
-`tmp/preview/` on the local site. It lists every page and the published page
-each would replace. The artifact's ignore file keeps its `tmp/` directory off
-the published branch. The sitemap, the search index and `./le site check`
-pass it over, and a full build does not write these pages.
+The home page is the body `homePageBody` answers, cut into the slides of
+`website/pages/front.json`. A block of the body that no slide shows stops the
+build, so a new block needs a slide. Without its script the page stands as one
+long page, and the mirror holds all of it.
 
-To publish an approved page, move its sources beside the page it replaces,
-give it a producer and a Markdown mirror, and remove its row from
-`previewPages`.
-<!-- source: internal/le/site/preview.go -- previewPages, renderPreviews, fillPreview -->
+Each page has a producer of its name, and the home page belongs to the `home`
+producer: `./le --name session site build producer ready` renders one page.
+
+A new page, or a new design of a published one, is reviewed at its own address
+first. Give it a row with `Review: true`, render it with
+`./le --name session site build producer preview` and open `tmp/preview/` on
+the local site, which lists every page under review. The artifact's ignore
+file keeps its `tmp/` directory off the published branch. The sitemap, the
+search index and `./le site check` pass it over, and a full build does not
+write these pages. Once Thomas approves the page, remove `Review` from its
+row, add its menu entry to `website/data/nav.json`, and remove the page it
+replaces.
+
+The home page is the exception. Its body is written for the site root, so its
+own row never takes `Review`, and the `home` producer refuses it. Review a new
+home page design under a row with another name.
+<!-- source: internal/le/site/drawn.go -- allDrawnPages, drawnPage, fillDrawn -->
+<!-- source: internal/le/site/drawn_front.go -- frontSlots, frontPlan -->
+<!-- source: internal/le/site/preview.go -- writePreviews -->
 <!-- source: internal/le/site/producer.go -- Producer.OnRequest -->
 
 ### Website architecture

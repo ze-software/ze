@@ -1,4 +1,4 @@
-/* website/preview/year.html. Colors are the site's own tokens where it has them, so both themes work.
+/* website/pages/year.html. Colors are the site's own tokens where it has them, so both themes work.
    :where() keeps every rule inside the page without making it any stronger. */
 @keyframes year-packet { 0% { stroke-dashoffset: 7; opacity: 1; } 90% { opacity: 1; } 100% { stroke-dashoffset: -100; opacity: 0; } }
 

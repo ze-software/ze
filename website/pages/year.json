@@ -1,5 +1,5 @@
 {
- "sources": "Dates are commit dates of the Ze repository and of its website, or the update report of that week. A date in braces is the day a result was recorded, in a commit message or an update report. preview_year.go checks this file when the page is made.",
+ "sources": "Dates are commit dates of the Ze repository and of its website, or the update report of that week. A date in braces is the day a result was recorded, in a commit message or an update report. drawn_year.go checks this file when the page is made.",
  "start": "2025-12-19",
  "months": [
   {"month": "2025-12", "title": "Ze starts to speak BGP.", "events": [

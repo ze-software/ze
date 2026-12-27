@@ -112,9 +112,9 @@ func pathWithin(parent, child string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// previewSource holds the authored parts of each page under review, under
+// drawnSource holds the authored parts of each drawn page (drawn.go), under
 // website/.
-const previewSource = "preview"
+const drawnSource = "pages"
 
 // sourceOnlyDirectories are directories under website/ that must not be
 // published. The list is DEFENSIVE: an entry naming nothing costs nothing and
@@ -135,10 +135,11 @@ const previewSource = "preview"
 // it with every other source file and this entry trims it before deployment.
 //
 // `compare` holds only Markdown sources. Its pages publish under the release
-// directory (versionRoute). `preview` holds the parts of the pages under review.
+// directory (versionRoute). `pages` holds the parts the drawn pages are
+// made from.
 var sourceOnlyDirectories = []string{
 	".claude", ".github", "assets/css", "assets/js", "blog/posts",
-	"changes/discord", "changes/fragments", "changes/posts", "compare", previewSource, "presentations/tools", "tools",
+	"changes/discord", "changes/fragments", "changes/posts", "compare", drawnSource, "presentations/tools", "tools",
 }
 
 var sourceOnlyFiles = map[string]bool{

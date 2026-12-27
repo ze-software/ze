@@ -1,4 +1,4 @@
-/* website/preview/use-cases.html. Colors are the site's own tokens where it has them, so both themes work. */
+/* website/pages/use-cases.html. Colors are the site's own tokens where it has them, so both themes work. */
 .use-cases { max-width: 1280px; margin: 0 auto; padding: 1.4rem 1.5rem 6rem; --ig: #35b98f; --tun: #a78bfa; --wg: #e06bb8; --warn: #f5a35c; --bad: #f0717f; }
 :root[data-theme="light"] .use-cases { --ig: #0b7f60; --tun: #6d4fd0; --warn: #b45f12; --bad: #c22f45; }
 .use-cases a { text-decoration: none; }
@@ -83,3 +83,11 @@
     .use-cases .job-art { padding: 0.9rem 0.5rem; }
     .use-cases .others ul { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The table of every example, closed until a reader opens it. */
+.use-cases .fold { margin-top: 2rem; border-top: 1px solid var(--line); }
+.use-cases .fold summary { padding: 1rem 0; font-size: 1.08rem; font-weight: 600; cursor: pointer; }
+.use-cases .fold ul { display: block; margin: 0; padding: 0 0 0.6rem 1.2rem; list-style: disc; }
+.use-cases .fold .rows { overflow-x: auto; }
+.use-cases .fold table { min-width: 44rem; margin-block: 1rem; border-collapse: collapse; }
+.use-cases .fold :is(th, td) { padding: 0.6rem 1rem 0.6rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 0.94rem; line-height: 1.5; }

@@ -98,6 +98,12 @@ type audienceLink struct {
 // producer runs. One derivation, so the homepage and every page carrying a
 // {{ze:...}} token state one number.
 func renderHome(paths Paths) ([]string, error) {
+	page := drawnPageNamed(frontName)
+	// Its body is written for the site root, and a review address is not the root:
+	// the links would break there, and / would stay unwritten.
+	if page.Review {
+		return nil, fmt.Errorf("the home page cannot be under review: its links are written for the site root; remove Review from the %s row of allDrawnPages, and review a new design under a row of its own", frontName)
+	}
 	if paths.producerReview {
 		if err := renderCSS(paths.Source, paths.Output); err != nil {
 			return nil, err
@@ -122,44 +128,12 @@ func renderHome(paths Paths) ([]string, error) {
 			return nil, err
 		}
 	}
-	body, err := homePageBody(paths)
-	if err != nil {
-		return nil, err
-	}
-	shell := pageShell{
-		Title: "Ze - Configuration and Protocol Engine for Internet Infrastructure",
-		Description: "Ze is an open-source configuration and protocol engine. The network " +
-			"operating system built on it speaks BGP, manages Linux interfaces, " +
-			"programs the FIB, and serves config over SSH, web, API, and MCP.",
-		SocialDescription: "Open-source configuration and protocol engine with a " +
-			"protocol-agnostic core, YANG-modeled subsystems, operator " +
-			"interfaces, runnable labs, and an ExaBGP migration path.",
-		Root: homeRoot,
-		Path: homeDest,
-		ExtraHead: homePageHead(homeRoot) +
-			"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Updates\" href=\"project/changes/feed.xml\" />\n" +
-			"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Blog\" href=\"blog/feed.xml\" />\n",
-	}
-	page := shell.render(body)
-	mirror, err := homeMirror(page)
-	if err != nil {
-		return nil, err
-	}
-	if err := writePublishedPage(paths.Output, homeDest, page, mirror); err != nil {
-		return nil, err
-	}
-	return []string{homeRoute}, nil
-}
-
-// homePageHead answers the stylesheet and the scripts the body needs, for a
-// page at the given root.
-func homePageHead(root string) string {
-	return demoPlayerHead(root) + `        <script src="` + root + `assets/` + homeVisualsScript + "\" defer></script>\n"
+	// The page is one drawn page: the body below, cut into slides (drawn_front.go).
+	return page.publish(paths)
 }
 
 // homePageBody answers the body of the homepage, with its addresses written
-// for the site root. The page under review (preview_front.go) shows the same
-// body, so the two cannot drift. It publishes the history files the body reads.
+// for the site root. It publishes the history files the body reads.
 func homePageBody(paths Paths) (string, error) {
 	var audience audienceData
 	if err := readSourceJSON(paths.Source, audienceDataFile, &audience); err != nil {
@@ -307,24 +281,6 @@ func homeRouterLabDownload(output string) (string, error) {
 		"{terminal_bytes}", digits.Int(terminalBytes).String(),
 		"{reading}", routerLabSizeReading,
 	).Replace(routerLabSizeTemplate), nil
-}
-
-// homeMirror answers the homepage's index.md.
-//
-// It is converted back from the rendered page rather than written a second
-// time, because the homepage has no Markdown source: the copy lives in
-// homeTemplate and the numbers come from the snapshot. A hand-written mirror
-// would be a second statement of both, and the two would drift.
-//
-// The retired build published no mirror here at all, and `./le site check`
-// refuses a published route that carries none, so the homepage was the one
-// route the mirror contract never covered.
-func homeMirror(page string) (string, error) {
-	main, err := extractMain(page)
-	if err != nil {
-		return "", err
-	}
-	return htmlToMarkdown(main, pageCanonicalURL(homeDest))
 }
 
 // homeHeroSlots answers the homepage's demonstration slots from the selected

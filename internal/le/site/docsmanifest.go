@@ -270,10 +270,10 @@ var hubPages = []sitePage{
 	{Source: "website/demos/index.md", Dest: "demos/index.html", Desc: "Recorded workflows, runnable labs, netlab topologies, and deployment examples.", Category: categoryObserve},
 }
 
-// useCasePages are the deployment examples. Each one takes the same eyebrow,
+// useCasePages are the deployment examples. Their overview is a drawn page
+// (drawn_use_cases.go). Each one takes the same eyebrow,
 // so the label is stated rather than derived from the destination.
 var useCasePages = []sitePage{
-	{Source: "website/use-cases/index.md", Dest: "use-cases/index.html", Desc: "Deployment examples for using Ze in a real network, with adjacent router configs and the lab evidence behind each setup.", Journey: journeyUseCase},
 	{Source: "website/use-cases/as112/index.md", Dest: "use-cases/as112/index.html", Desc: "Use Ze as an AS112 anycast DNS node inside a network, with peer configs for FRR, BIRD, VyOS, Junos, and Cisco IOS XR.", Category: categoryServices, Journey: journeyUseCase},
 	{Source: "website/use-cases/exabgp-migration/index.md", Dest: "use-cases/exabgp-migration/index.html", Desc: "Convert an ExaBGP config and run existing process scripts with Ze.", Category: categoryAutomate, Journey: journeyUseCase},
 	{Source: "website/use-cases/bgp-performance/index.md", Dest: "use-cases/bgp-performance/index.html", Desc: "Route-server performance tests with le perf sender, receiver, and JSON reports.", Category: categoryAutomate, Journey: journeyUseCase},
