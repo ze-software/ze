@@ -257,16 +257,8 @@ func (p *Parser) parseFlexValue(tree *Tree, name string, node *FlexNode, tok tok
 
 			fieldNode := node.Get(fieldName)
 			if fieldNode == nil {
-				// Unknown field - store as value
-				p.warnings = append(p.warnings, "unknown field in "+AppendPath(name, key)+": "+fieldName)
-				// Consume until semicolon
-				for p.tok.peek().kind != tokenSemicolon && p.tok.peek().kind != tokenEOF {
-					p.tok.next()
-				}
-				if p.tok.peek().kind == tokenSemicolon {
-					p.tok.next()
-				}
-				continue
+				return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", AppendPath(name, key), fieldName,
+					KeywordHint(p.path, fieldName, node))
 			}
 
 			if err := p.parseNode(child, fieldName, fieldNode); err != nil {
@@ -358,8 +350,15 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 				return p.errorf(tok, "expected attribute name in inline %s, got %s", name, tok.kind)
 			}
 
-			attrName := tok.value
+			attrTok := tok
+			attrName := attrTok.value
 			p.tok.next()
+
+			fieldNode := node.Get(attrName)
+			if fieldNode == nil {
+				return unknownNodeLinef(attrTok.line, "unknown field in %s: %s%s", name, attrName,
+					KeywordHint(p.path, attrName, node))
+			}
 
 			// Get value - can be word, string, array [ ... ], parenthesized ( ... ), or flag
 			tok = p.tok.peek()
@@ -409,19 +408,17 @@ func (p *Parser) parseInlineList(tree *Tree, name string, node *InlineListNode) 
 				panic("BUG: invalid config token kind")
 			}
 
-			// Validate if we know this attribute (skip for arrays since values are joined)
-			if fieldNode := node.Get(attrName); fieldNode != nil {
-				if leaf, ok := fieldNode.(*LeafNode); ok {
-					// Only validate non-array simple values
-					if tok.kind != tokenLBracket {
-						refusal := ValidateLeafValue(leaf, []string{attrName}, attrValue)
-						if p.refusesValue(refusal) {
-							return p.valueRefusal(tok, refusal, fileFix(attrName+" ", ";"), []string{key, attrName},
-								"invalid value for %s.%s: %v", name, attrName, refusal)
-						}
-						if refusal == nil {
-							attrValue = NormalizeLeafNodeValue(leaf, attrValue)
-						}
+			// Validate attribute (skip for arrays since values are joined).
+			if leaf, ok := fieldNode.(*LeafNode); ok {
+				// Only validate non-array simple values
+				if tok.kind != tokenLBracket {
+					refusal := ValidateLeafValue(leaf, []string{attrName}, attrValue)
+					if p.refusesValue(refusal) {
+						return p.valueRefusal(tok, refusal, fileFix(attrName+" ", ";"), []string{key, attrName},
+							"invalid value for %s.%s: %v", name, attrName, refusal)
+					}
+					if refusal == nil {
+						attrValue = NormalizeLeafNodeValue(leaf, attrValue)
 					}
 				}
 			}
