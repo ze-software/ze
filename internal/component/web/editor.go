@@ -485,6 +485,13 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 	return result, nil
 }
 
+// storedName answers the name of the configuration this manager edits, as the
+// store holds it: "other.conf". The permissions of a named configuration carry
+// this name.
+func (m *EditorManager) storedName() (string, error) {
+	return storage.StoredConfigName(m.store, m.configPath)
+}
+
 // committedConfig returns the current committed configuration file content.
 // This is the on-disk config (the baseline the daemon runs), not any user's
 // pending draft. Used by the web config-download endpoint (AC-3).

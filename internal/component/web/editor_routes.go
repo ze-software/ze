@@ -48,7 +48,8 @@ type editorRoute struct {
 	// catchAll marks an address the general mount MUST NOT register. The hub
 	// registers "/" itself, and passes every such address to
 	// EditorMount.CatchAll. Registering "/show/" would make ServeMux redirect
-	// "/show", which answers a page.
+	// "/show", which answers a page. The mount of another file has a mux of its
+	// own, where the mark has no effect (EditorMount.fileMux).
 	catchAll bool
 	// build answers the bare handler of the row on one mount.
 	build func(*EditorMount) http.Handler

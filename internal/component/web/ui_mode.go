@@ -1,6 +1,7 @@
 // Design: docs/architecture/web-interface.md -- UI mode selection
 // Related: handler.go -- URL routing
 // Related: render.go -- Template rendering
+// Related: editor_mount_file.go -- the mount that serves the YANG editor alone
 
 package web
 
@@ -75,4 +76,14 @@ func ReadUIModeFromRequest(r *http.Request, fallback UIMode) UIMode {
 		return fallback
 	}
 	return parseUIMode(c.Value)
+}
+
+// workbenchAsked reports whether the address of r asks for a fragment drawn for
+// the Workbench. The mount of another configuration file serves the YANG editor
+// alone, so the question has no effect there, and neither has the switch cookie.
+func workbenchAsked(r *http.Request) bool {
+	if mount, mounted := editorMountFrom(r.Context()); mounted && mount.file != "" {
+		return false
+	}
+	return r.URL.Query().Get("ui") == uiModeTokenWorkbench
 }

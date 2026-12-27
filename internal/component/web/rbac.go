@@ -1,5 +1,6 @@
 // Design: docs/architecture/web-interface.md -- role-based access control
 // Related: auth.go -- session profiles + request-context plumbing
+// Related: editor_mount.go -- the mount whose file a permission names
 
 package web
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // webCommandConfigEdit is the representative command the route gate authorizes
@@ -36,7 +38,39 @@ func authorizeRequest(r *http.Request, fallback aaa.Authorizer, command string, 
 	if authorizer == nil {
 		return true
 	}
-	return authorizer.Authorize(GetUsernameFromRequest(r), r.RemoteAddr, command, isReadOnly)
+	return authorizer.Authorize(GetUsernameFromRequest(r), r.RemoteAddr, mountPermission(r, command), isReadOnly)
+}
+
+// mountPermission answers the permission that running command asks for on the
+// editor r reached. The mount of another configuration file adds the file's
+// name, as an SSH session on that file does. On the hub's own editor, and on a
+// route that is not an editor's, it is command itself.
+//
+// A profile entry matches the words a permission begins with. So an entry
+// "config commit" covers every file, and an entry "config commit other.conf"
+// covers that file and not the hub's own configuration.
+func mountPermission(r *http.Request, command string) string {
+	mount, mounted := editorMountFrom(r.Context())
+	if !mounted {
+		return command
+	}
+	return mount.permission(command)
+}
+
+// refusedOnFileMount writes the refusal of an account that may not run command,
+// and reports true, when r reached the mount of another configuration file. The
+// refusal names the missing permission, because the account may well hold the
+// one of the hub's own configuration. Everywhere else it writes nothing and
+// reports false, and the caller MUST write the refusal.
+func refusedOnFileMount(w http.ResponseWriter, r *http.Request, command string) bool {
+	permission := mountPermission(r, command)
+	if permission == command {
+		return false
+	}
+	http.Error(w, opererr.New(plugin.UnauthorizedMessage+": "+permission,
+		"Your authorization profile does not allow this operation on this configuration file. Nothing was changed.",
+		"Ask an administrator for a profile whose edit section allows `"+permission+"`").Error(), http.StatusForbidden)
+	return true
 }
 
 // canEdit reports whether the request's authenticated user may edit config.
@@ -59,6 +93,9 @@ func RequireEditAuthz(authorizer aaa.Authorizer, next http.Handler) http.Handler
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if canEdit(r, authorizer) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if refusedOnFileMount(w, r, webCommandConfigEdit) {
 			return
 		}
 		http.Error(w, "forbidden: this account has read-only access", http.StatusForbidden)

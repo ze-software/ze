@@ -115,13 +115,19 @@ type LeafField struct {
 	OldValue     string // previous value before modification
 }
 
+// authorizeWebConfigMutation reports whether username may run command on the
+// configuration of the editor r reached (mountPermission). When it may not, the
+// refusal is already written.
 func authorizeWebConfigMutation(w http.ResponseWriter, r *http.Request, authorizer aaa.Authorizer, username, command string) bool {
 	authorizer = authorizerForRequest(r, authorizer)
 	if authorizer == nil {
 		return true
 	}
-	if authorizer.Authorize(username, r.RemoteAddr, command, false) {
+	if authorizer.Authorize(username, r.RemoteAddr, mountPermission(r, command), false) {
 		return true
+	}
+	if refusedOnFileMount(w, r, command) {
+		return false
 	}
 	http.Error(w, "forbidden", http.StatusForbidden)
 	return false

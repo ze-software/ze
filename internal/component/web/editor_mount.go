@@ -1,5 +1,6 @@
 // Design: docs/architecture/web-interface.md -- the editor mount and its table of routes
 // Detail: editor_routes.go -- the table of the editor's routes
+// Detail: editor_mount_file.go -- the mount of a configuration file other than the hub's own
 // Related: rbac.go -- RequireEditAuthz, one of the checks a row takes
 // Related: ui_mode.go -- the UI mode the view handler reads
 
@@ -64,13 +65,20 @@ type HubHandlers struct {
 }
 
 // EditorMount is one configuration editor at one address prefix. The general
-// mount edits the hub's own configuration, and its prefix is empty.
+// mount edits the hub's own configuration, and its prefix is empty. Every other
+// mount edits one other stored configuration file (NewFileEditorMount).
 //
 // Safe for concurrent use once built.
 type EditorMount struct {
+	// prefix is what every address of the mount starts with, percent-encoded as
+	// url.PathEscape writes each segment, and with no slash at its end.
 	prefix string
-	parts  EditorParts
-	hub    HubHandlers
+	// file is the stored configuration the mount edits, as parts.Manager names
+	// it, and the name its permissions carry. Empty means the hub's own
+	// configuration, whose permissions carry no name.
+	file  string
+	parts EditorParts
+	hub   HubHandlers
 	// detail is the YANG editor, which also answers the htmx detail requests
 	// of both UI modes, so one out-of-band swap protocol serves both.
 	detail http.Handler
@@ -78,7 +86,7 @@ type EditorMount struct {
 	view http.Handler
 }
 
-// MountedRoute is one route of a mount, with every check already around its
+// MountedRoute is one route of a mount, with its checks already around its
 // handler.
 type MountedRoute struct {
 	Pattern string
@@ -104,19 +112,24 @@ func NewGeneralEditorMount(parts EditorParts, hub HubHandlers) *EditorMount {
 // rows CatchAll answers: the caller MUST pass every request no other route
 // takes to CatchAll.
 func (m *EditorMount) Routes() []MountedRoute {
-	return m.mounted(false)
+	return m.mounted(registeredRow, m.protect)
 }
+
+// registeredRow and catchAllRow split the table between Routes and CatchAll.
+func registeredRow(row editorRoute) bool { return !row.catchAll }
+
+func catchAllRow(row editorRoute) bool { return row.catchAll }
 
 // CatchAll answers the requests no registered route takes, from the catch-all
 // rows of the table. A row whose pattern ends in "/" takes every address below
 // it, and the longest pattern wins, as in http.ServeMux. The decoded path
 // decides, so "/show%2Fbgp" is a page below "/show/".
 func (m *EditorMount) CatchAll() http.Handler {
-	routes := m.mounted(true)
+	routes := m.mounted(catchAllRow, m.protect)
 	slices.SortFunc(routes, func(a, b MountedRoute) int { return cmp.Compare(len(b.Pattern), len(a.Pattern)) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, route := range routes {
-			if catchAllTakes(m.prefix+route.Pattern, r.URL.Path) {
+			if catchAllTakes(route.Pattern, r.URL.Path) {
 				route.Handler.ServeHTTP(w, r)
 				return
 			}
@@ -133,30 +146,34 @@ func catchAllTakes(pattern, path string) bool {
 	return path == pattern
 }
 
-// mounted builds the catch-all rows, or the registered ones, with the checks of
-// each row around its handler. It is the only reader of a row, so no row is
-// served without the access it states.
-func (m *EditorMount) mounted(catchAll bool) []MountedRoute {
+// mounted builds the rows that serves selects, and puts the checks of each row
+// around its handler with wrap, which is protect or checks. It is the only
+// reader of a row, so no row is served without the access it states.
+func (m *EditorMount) mounted(serves func(editorRoute) bool, wrap func(editorRouteAccess, http.Handler) http.Handler) []MountedRoute {
 	var routes []MountedRoute
 	for _, row := range editorRoutes() {
-		if row.catchAll != catchAll {
+		if !serves(row) {
 			continue
 		}
 		handler := row.build(m)
 		if handler == nil {
 			panic("BUG: web: the editor route " + row.pattern + " has no handler")
 		}
-		routes = append(routes, MountedRoute{Pattern: row.pattern, Handler: m.protect(row.access, handler)})
+		routes = append(routes, MountedRoute{Pattern: row.pattern, Handler: wrap(row.access, handler)})
 	}
 	return routes
 }
 
-// protect puts the checks of one row around its handler. A request meets them
-// in this order: authentication, the mount in its context, the removal of the
-// prefix, the edit permission, the origin, the handler. The prefix goes after
-// authentication because the login page returns the browser to the address it
-// asked for, which includes the prefix.
+// protect puts every check of one row around its handler. A request meets them
+// in this order: authentication, the removal of the prefix, the mount in its
+// context, the edit permission, the origin, the handler.
 func (m *EditorMount) protect(access editorRouteAccess, handler http.Handler) http.Handler {
+	return m.enter(m.checks(access, handler))
+}
+
+// checks puts the edit permission and the origin around handler, as access
+// asks. It authenticates nobody, so the result MUST be served behind enter.
+func (m *EditorMount) checks(access editorRouteAccess, handler http.Handler) http.Handler {
 	switch access {
 	case editorRouteRead:
 	case editorRouteChange:
@@ -170,9 +187,23 @@ func (m *EditorMount) protect(access editorRouteAccess, handler http.Handler) ht
 	default:
 		panic("BUG: web: an editor route states an unknown access")
 	}
-	stripped := http.StripPrefix(m.prefix, handler)
+	return handler
+}
+
+// enter authenticates a request, removes the prefix and puts the mount in the
+// request's context, before next. The prefix goes after authentication because
+// the login page returns the browser to the address it asked for, which
+// includes the prefix.
+func (m *EditorMount) enter(next http.Handler) http.Handler {
 	return m.parts.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stripped.ServeHTTP(w, r.WithContext(withEditorMount(r.Context(), m)))
+		address, found := m.belowPrefix(r)
+		if !found {
+			m.notFound(w, r)
+			return
+		}
+		inside := r.WithContext(withEditorMount(r.Context(), m))
+		inside.URL = address
+		next.ServeHTTP(w, inside)
 	}))
 }
 

@@ -433,7 +433,7 @@ func HandleConfigAddForm(mgr *EditorManager, schema *config.Schema, renderer *Re
 		listName := strings.ToUpper(listPath[len(listPath)-1][:1]) + listPath[len(listPath)-1][1:]
 		keyless := listNode.KeyName == ""
 		displayKey := listNode.DisplayKey
-		workbench := r.URL.Query().Get("ui") == uiModeTokenWorkbench
+		workbench := workbenchAsked(r)
 		heading := "New " + listName
 		// The key input takes the first key value; a multi-leaf key's other
 		// key leaves are posted as fields (below) and complete the address.

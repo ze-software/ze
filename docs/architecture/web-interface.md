@@ -46,6 +46,7 @@ same TLS rule.
 | `editor.go` | Per-user `EditorManager`, working tree isolation, change tracking |
 | `editor_routes.go` | The one table of the editor's routes: the pattern, the checks and the handler of each |
 | `editor_mount.go` | `EditorMount`: serves the table at one address prefix, with the checks of each row around its handler |
+| `editor_mount_file.go` | `NewFileEditorMount`: the mount of one other configuration file, with its prefix, its 404 answers and its permission names |
 | `render.go` | `Renderer`: embedded assets, decorators, and the entry points the hub calls (`RenderLayout`, `RenderLogin`, `RenderWorkbench`, `RenderField`, `RenderDiffModal`) |
 | `sse.go` | `EventBroker`, SSE client management (each client under its user), config change broadcast, `SendTo` one user |
 | `window_notices.go` | `WindowNotices`: one worker pushing each user the confirm window status and forced-commit discard notices the SSH status line shows |
@@ -486,12 +487,12 @@ marks as served by the hub alone. A route under `/config/`, `/show`,
 `/fragment/`, `/monitor`, `/cli`, `/tools/`, `/admin/` or `/events` is a row of
 that table and is registered nowhere else.
 
-An `EditorMount` serves the table at one address prefix. Only the general mount
-is served now: it is the hub's own editor, and its prefix is empty. A row
-states its access and wraps nothing itself. The mount applies the checks, and a
-request meets them in this order: authentication, the mount in the request's
-context, the removal of the prefix, the edit permission, the origin, the
-handler. A row that states no access stops the server at start.
+An `EditorMount` serves the table at one address prefix. The general mount is
+the hub's own editor, and its prefix is empty. It is the only mount the hub
+registers now. A row states its access and wraps nothing itself. The mount
+applies the checks, and a request meets them in this order: authentication, the
+removal of the prefix, the mount in the request's context, the edit permission,
+the origin, the handler. A row that states no access stops the server at start.
 
 The table marks the page addresses as catch-all rows. The general mount does
 not register them: the hub's `/` passes them to `EditorMount.CatchAll`. A
@@ -500,6 +501,43 @@ a page. A catch-all row takes the checks of its own access, as a registered row
 does. The row with the longest matching pattern answers. The row `/` answers
 every address no other row takes, with the YANG editor.
 
+`NewFileEditorMount` builds the mount of one other stored configuration file,
+below an address prefix. It differs from the general mount in these ways:
+
+- It serves the rows of every mount and none that the hub alone serves. Any
+  other address below the prefix answers 404. The prefix itself redirects to
+  its own `/show/`.
+- It has a `ServeMux` of its own, which sees addresses without the prefix.
+  `ServeMux` would redirect `/config/set` to `/config/set/` and lose the
+  prefix, so the mount answers such an address with 404.
+- The prefix is compared one segment at a time, after decoding, so a segment
+  may hold an encoded character. The encoding of the rest of the address is
+  kept. An address with an empty, `.` or `..` segment, encoded or not, answers
+  404.
+- It always serves the YANG editor. The switch cookie, the startup mode and
+  `?ui=workbench` have no effect.
+- It has no event broker, so a commit there shows no banner on the hub's pages.
+- It reads and changes its file through its own `EditorManager` alone, and never
+  shows the hub's committed tree.
+- Every permission it asks for ends with the name of its file, which it takes
+  from that manager. Where the general mount asks for `config commit`, it asks
+  for `config commit other.conf`. A refusal names the missing permission.
+
+A profile entry matches the words a permission begins with, as it does for an
+SSH session on a named configuration. An entry `config commit` therefore covers
+every file. An entry `config commit other.conf` covers that file alone: it
+grants nothing on the hub's own configuration.
+
+The hub registers no such mount yet, because three things are missing:
+
+- The links and redirects that the editor's handlers write carry no prefix.
+- The mount does not check the right to read. An account that logged in can read
+  its pages with no `config enter other.conf` permission.
+- The audit entries of its changes do not name the file.
+
+<!-- source: internal/component/web/editor_mount_file.go -- NewFileEditorMount, fileMux, belowPrefix, permission -->
+<!-- source: internal/component/web/rbac.go -- mountPermission, refusedOnFileMount -->
+<!-- source: internal/component/web/ui_mode.go -- workbenchAsked -->
 <!-- source: internal/component/web/editor_routes.go -- editorRoutes, EditorRoutePatterns -->
 <!-- source: internal/component/web/editor_mount.go -- EditorMount, NewGeneralEditorMount, protect, CatchAll -->
 <!-- source: cmd/ze/hub/service_web.go -- startWebServer -->

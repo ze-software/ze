@@ -55,7 +55,12 @@ unmarshal it back into a `map[string]any` for template rendering.
    `Reconfigure`.
 4. **Auth gate.** `EditorMount.protect` puts the checks a row's access names
    around its handler: authentication always, then `RequireEditAuthz`, then
-   `RequireSameOrigin`. Feature routes take `authWrap` or `mutationWrap` by
+   `RequireSameOrigin`. `NewFileEditorMount`
+   (`internal/component/web/editor_mount_file.go`) builds the mount of another
+   configuration file, which authenticates once in front of a mux of its own and
+   asks for permissions that end with the name of its manager's file
+   (`mountPermission`,
+   `internal/component/web/rbac.go`). The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
    their `WrapKind`. Authentication is `authWrap`, built on
    `AuthMiddlewareWithAudit` (`internal/component/web/auth.go`): a valid
    `ze-session` cookie wins, else Basic Auth. An `Authorization` header that is
@@ -219,6 +224,7 @@ unmarshal it back into a `map[string]any` for template rendering.
 | `cmd/ze/hub/register_web.go`, `register_lg.go` | `//go:build ze_web`/`ze_lg` `init()` registering each factory |
 | `cmd/ze/hub/service_web.go` | `buildWebService`, `startWebServer`: builds the hub's own handlers and registers every route |
 | `internal/component/web/editor_routes.go`, `editor_mount.go` | `editorRoutes`: the one table of the editor's routes; `EditorMount`: its checks, prefix and catch-all |
+| `internal/component/web/editor_mount_file.go` | `NewFileEditorMount`: the editor of one other configuration file below a prefix; YANG editor only, 404 for a hub-only row |
 | `cmd/ze/hub/service_lg.go` | `buildLGService`: wraps the shared dispatcher for `lg.LGConfig.Dispatch` |
 | `cmd/ze/hub/main_servers.go` | `serverDispatcherWithSurface`: the `CommandDispatcher` shared by web/SSH/MCP/CLI |
 | `internal/component/web/server.go` | `WebServer`: multi-listener TLS transport, `Handle`/`HandleFunc`, `Reconfigure` |
@@ -300,7 +306,9 @@ unmarshal it back into a `map[string]any` for template rendering.
   `ze-ui-mode` switch cookie first; the legacy `ze-ui` cookie is ignored so
   stale browser state cannot strand an operator on Finder. `/fragment/detail`
   is served by the Finder handler unconditionally for both UIs so the OOB
-  contract stays identical (`internal/component/web/editor_mount.go`).
+  contract stays identical (`internal/component/web/editor_mount.go`). The
+  mount of another configuration file ignores the cookie and `?ui=workbench`
+  (`workbenchAsked`, `internal/component/web/ui_mode.go`).
 - **`ze_web` gates the whole package; `ze_lg` gates only wiring.**
   `service_web.go` itself carries `//go:build ze_web` (the entire web daemon
   is compiled out); lg's server/handlers are always compiled, only

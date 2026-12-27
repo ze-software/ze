@@ -256,7 +256,7 @@ func HandleFragment(renderer *Renderer, schema *config.Schema, tree *config.Tree
 		data.Insecure = insecure
 		data.Services = PortalServices()
 		data.Monitor = strings.HasPrefix(r.URL.Path, "/monitor/")
-		if r.URL.Query().Get("ui") == uiModeTokenWorkbench {
+		if workbenchAsked(r) {
 			data.ActiveUI = uiModeTokenWorkbench
 		}
 
