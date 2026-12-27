@@ -2,360 +2,729 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
+| Scope | tooling |
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Complete native VPP stub coverage and fault evidence for the existing supported backend, not a new dataplane implementation. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-12-26 |
+| Handoff | - |
+| Updated | 2026-12-27 |
+
+Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Post-Compaction Recovery
 
 Read this spec, `docs/functional-tests.md`,
-`docs/architecture/traffic/followup-vpp-traffic.md`, and the native stub and
-fixture producers named below. The July inventory is retained as a coverage
-obligation, not a current handler count.
+`docs/architecture/traffic/followup-vpp-traffic.md`,
+`docs/architecture/traffic/fw-7b-backend-hardening.md`,
+`docs/architecture/le-tooling.md`, and the native stub (`internal/test/cli/cmd_vpp_stub*.go`),
+fixture (`internal/test/fixture/misc_fixture_vpp.go`), and repo-check
+(`internal/le/repo/repository.go`) producers. Every historical July row is
+accounted for below alongside the refreshed HEAD inventory (`127` production
+`RequestMessage` types: `35` handled, `92` missing).
 
 ## Task
 
-Extend the native VPP binary-API emulator at
-`internal/test/cli/cmd_vpp_stub.go` and its compiled drivers at
-`internal/test/fixture/misc_fixture_vpp.go`, with the `test/vpp/*.ci` coverage
-needed for the full VPP request surface. The Python helper was retired on
-2026-08-28; `le test vpp stub` is the current emulator. No Python helper is to be
-restored.
+Extend the native VPP binary-API emulator (`le test vpp stub` at
+`internal/test/cli/cmd_vpp_stub.go`), its compiled functional drivers
+(`internal/test/fixture/`), explicit BGP route withdrawal support in
+`internal/test/peer`, the repository parity gate in `internal/le/repo`, and
+the `test/vpp/*.ci` functional suite so the full production VPP request surface
+is covered end to end. The Python helper was retired on 2026-08-28; no Python
+helper is restored.
 
-The approved 2026-07-10 goal was complete, correct VPP support. This spec keeps
-its full request-coverage, stateful dump, event, telemetry and fault-injection
-obligations. Stub tests prove wiring and regressions; real-VPP deployment
-evidence remains the semantic correctness gate. Neither replaces the other.
+The approved 2026-07-10 goal holds in full: complete native VPP stub coverage
+with stateful tables and dumps, event push (`sw_interface_event`), stats-segment
+emulation, strict mode (`--strict`), count-after/retval fault injection, a
+source-to-handler parity gate (`./le repo check`), and the accepted-but-unanswered
+traffic reply-timeout proof inherited from
+`spec-traffic-vpp-deferred-reply-timeout` (AC-16). Real-VPP deployment
+evidence (`./le test deployment vpp`) remains the semantic correctness gate;
+stub tests prove GoVPP request wiring, error handling, restart recovery, and
+regressions without substituting for real VPP.
 
-The original work includes interface lifecycle, all backend request handlers,
-route add/withdraw/dump, process restart, tunnel and WireGuard state, SPAN/LCP,
-traffic and firewall Apply, event subscription, stats-segment emulation, a
-source-to-handler parity gate and runtime strict mode. It also owns the
-silent-reply proof transferred by
-spec-traffic-vpp-deferred-reply-timeout (closed 2026-10-15): accept a traffic
-request, withhold the reply, observe a bounded identifiable timeout, then prove
-that another apply can proceed (AC-16).
-
-The ready Python recipe has returned to design because its implementation
-substrate was retired. Refresh the native request/handler difference before
-implementation; preserve every original AC and account for every historical
-inventory row. Existing native handlers reduce implementation work, not proof
-obligations.
+**AC-17 scope split (per 2026-12-26 Disposition):** `acl_stats_intf_counters_enable`
+uses the already-vendored `go.fd.io/govpp/binapi/acl` package and is implemented
+now. The unvendored `sflow`, `dev`, and `flow` packages belong to unimplemented
+private edge specs (`plan/private/spec-vpp-edge-2-sampled-telemetry.md`,
+`plan/private/spec-vpp-edge-3-native-device-driver.md`,
+`plan/private/spec-vpp-edge-5-hw-drop-offload.md`) and are dependency-gated onto
+those specs; once they vendor those binapi packages and add production callers,
+the AC-1 parity gate will automatically require their stub handlers.
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `docs/functional-tests.md` - native VPP suite and compiled fixture execution
-- [ ] `docs/architecture/traffic/followup-vpp-traffic.md` - apply-tier correctness remains real-VPP evidence
-- [ ] `docs/architecture/traffic/fw-7b-backend-hardening.md` - traffic reply-timeout contract
-- [ ] `docs/architecture/core-design.md` - backend and session ownership
+- [ ] `ai/doors/system.md` - Platform-wide boundaries, compile tags, `ze`/`le` separation, and process boundaries
+  → Constraint: Shipped `ze` never links `internal/le` or `internal/test/fixture/...`; `le` stays separate from product engines (`ruling-le-and-ze-are-separate-programs.md`).
+- [ ] `docs/functional-tests.md` - Native VPP suite, existing stub tables, `--inject`, `--stats-socket`, and real-VPP evidence boundary
+  → Decision: Extend `vppStubSilence` (`--inject`), `vppStubStatsServer` (`--stats-socket`), and existing `vppStub*Table` stores rather than adding parallel mechanisms.
+  → Constraint: Real-VPP deployment tests (`./le test deployment vpp`) remain mandatory for dataplane forwarding and semantics.
+- [ ] `docs/architecture/testing/runner-architecture.md` - Suite discovery, `Runner.runTest`, process-group reaping, and `le test` wrappers
+  → Constraint: `internal/le/test/vpp/register.go` exposes `le test vpp` and `le test vpp stub`; new `.ci` files under `test/vpp/` join discovery automatically.
+- [ ] `docs/architecture/testing/ci-format.md` - `.ci` syntax, `$PORT` leasing, `option=needs-linux`, and `tmpfs=` / `expect=` directives
+  → Constraint: Never hardcode port numbers; use `$PORT`..`$PORT3` or `runner.ReservePorts`; mark Linux-only features (`traffic/vpp`, `firewall/vpp`, `netns`/`lcp`) with `option=needs-linux`.
+- [ ] `docs/architecture/traffic/fw-7b-backend-hardening.md` - `vppOps` seam and `ze.traffic.vpp.reply-timeout` reply deadline contract
+  → Decision: `newGovppOps` (`timeout_linux.go`) installs `[1s, 60s]` clamped reply timeouts (default `10s`) on pooled channels because `Channel.ReceiveReply` ignores `ctx`.
+  → Constraint: AC-16 proves bounded timeout return and subsequent lock release when `policer_add_del` is accepted and left unanswered while health pings continue.
+- [ ] `docs/architecture/traffic/followup-vpp-traffic.md` - VPP DSCP/protocol classify chains, `PolicerOutput`, and slot claims
+  → Constraint: Stub traffic handlers must track classify tables, sessions, policers, and interface attachments cleanly across add/update/reconcile/delete.
+- [ ] `docs/architecture/le-tooling.md` - `le` boundaries, `./le repo check` family, and `zone_scoped` `le_inputs` contract
+  → Constraint: `internal/test/cli` imports from `internal/` must stay permitted by `TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep` and `./le arch tier check`.
+- [ ] `docs/architecture/core-design.md` - Six post-verify checks in `internal/le/repo`, data-plane selector rules, and failure handling
+  → Constraint: The VPP stub parity check joins `repo.Run` as the seventh tree-wide check rather than creating a separate binary or second `repository.go`.
+- [ ] `docs/research/vpp-deployment-reference.md` - VPP v26.06 API contracts, statseg layouts, interface delete scrub, and `lcp` facts
+  → Constraint: Stub state machines (`vrrp`, `ip6_dad`, `wireguard`, `vxlan`, `lcp`, `policer`, `nat44_ed`) must model v26.06 reply shapes and non-secret logging accurately.
+- [ ] `docs/architecture/vpp-host-tuning.md` - Host resource warning vs refusal policy (2026-11-23 decision)
+  → Decision: Host resource warnings never refuse VPP startup or test boot.
 
 ### Source Contracts
-- [ ] `internal/test/cli/cmd_vpp_stub.go` - `cmdVPPStub`, `newVPPStubState`, `serveVPPClient`, `handle`
-- [ ] `internal/test/fixture/misc_fixture_vpp.go` - registered drivers, `startVPPStub` and request-log assertions
-- [ ] `internal/test/cli/cmd_vpp.go` and `internal/le/functional/suites.go` - suite entry points
-- [ ] `vendor/go.fd.io/govpp/adapter/statsclient/` - seqpacket, fd-passing and versioned shared-memory contract
-- [ ] `internal/component/vpp/` and the iface/fib/static/traffic/firewall VPP backends - current request constructors and consumers
+- [ ] `internal/test/cli/cmd_vpp_stub.go` - `CmdVPPStub`, `newVPPStubState`, `runVPPStub`, `serveVPPClient`, `vppStubState.handle`
+- [ ] `internal/test/cli/cmd_vpp_stub_interfaces.go` - `vppStubInterfaceTable`, `serveInterfaceDump`
+- [ ] `internal/test/cli/cmd_vpp_stub_acl.go` - `vppStubACLTable`, `serveACLDump`
+- [ ] `internal/test/cli/cmd_vpp_stub_srv6.go` - `vppStubSRv6Table`, `serveSRv6Dump`
+- [ ] `internal/test/cli/cmd_vpp_stub_mpls.go` - `vppStubLabelTable`, `serveMPLSRouteDump`
+- [ ] `internal/test/cli/cmd_vpp_stub_inject.go` - `vppStubSilence`, `refusalReplyBody`, `defaultReplyBody`
+- [ ] `internal/test/cli/cmd_vpp_stub_stats_linux.go` - `vppStubStatsServer`, `startVPPStubStats`
+- [ ] `internal/test/fixture/misc_fixture_vpp.go` - `startVPPStub`, `vppWorkPaths`, `vppLogMatches`
+- [ ] `internal/test/fixture/vpp_fixture_wedged.go` - `startWedgedVPP` (AC-16 reference rig)
+- [ ] `internal/test/peer/expect.go` & `peer.go` - `peerValueArms["update"]`, `runMessageLoop`
+- [ ] `internal/le/repo/repository.go` - `Run`, `ChangedFiles`, `Report`
+- [ ] `internal/component/vpp/conn.go` - `Connector.Connect` retry/reconnect contract
+
+**Key insights:**
+- Half the emulator surface already landed modularly across `cmd_vpp_stub_{interfaces,acl,mpls,srv6,inject,stats_linux}.go`; every new handler and flag extends those existing files and types.
+- Production `internal/` currently references `127` distinct `api.RequestMessage` types across `vendor/go.fd.io/govpp/binapi/` and `3` local `.ba.go` packages (`ip6_dad`, `pppoe`, `feature`): `35` are explicitly handled at HEAD and `92` remain unhandled.
+- Importing `internal/plugins/iface/vpp/binapi/ip6_dad` and `internal/component/l2tp/pppoe/dataplane/vpp/binapi/{pppoe,feature}` into `internal/test/cli` imports only generated leaf binapi packages (no product engines, no `internal/plugins/vpp`, and no `internal/component/l2tp` domain code), while `go.fd.io/govpp/binapi/memclnt` already satisfies `memclnt`.
 
 ## Current Behavior (MANDATORY)
 
-Source read on 2026-09-19: `startVPPStub` launches `le test vpp stub` with a
-socket, JSONL log and deadline. `newVPPStubState` derives negotiated message
-names and CRCs from the registered govpp API and assigns sorted IDs.
-`handle` explicitly handles session setup, route add, MPLS, route lookup,
-classify table, loopback creation and address add/delete requests.
-`serveVPPClient` logs unhandled requests and emits a generic retval reply when
-that reply name exists. Dump requests without such a reply finish without
-details when the client sends its control ping.
+### Source files read
+- [ ] `internal/test/cli/cmd_vpp_stub.go` — Registers `CmdVPPStub` (`--socket`, `--log`, `--deadline`, `--verbose`, `--stats-socket`, `--stats-per-node-counters`, `--stats-error-bump-file`, `--inject`). Imports `acl`, `classify`, `fib`, `interface`, `interface_types`, `ip`, `ipip`, `l2`, `memclnt`, `mpls`, `nat44_ed`, `policer`, `qos`, `sr`. Explicitly handles `35` requests (`sockclnt_create`, `sockclnt_delete`, `control_ping`, `ip_route_add_del`, `ip_route_add_del_v2`, `fib_source_add`, `mpls_route_add_del`, `mpls_table_add_del`, `sw_interface_set_mpls_enable`, `ip_route_lookup_v2`, `classify_table_ids`, `classify_add_del_table`, 5 ACL messages, 4 SRv6/IP-table messages, 10 interface/IPIP messages, 4 dump dispatchers). Lacks `--strict` exit failure on fallback use.
+- [ ] `internal/test/cli/cmd_vpp_stub_inject.go` — `vppStubSilence` supports `<msg>:no-reply:while=<path>`, `<msg>:refuse:while=<path>`, `<msg>:refuse-once:while=<path>`. Lacks count/retval syntax `<msg>:retval=<N>:after=<K>`.
+- [ ] `internal/test/cli/cmd_vpp_stub_stats_linux.go` — Serves Linux V2 memfd statseg with SO_PEERPIDFD compatibility and `/if/`, `/sys/`, `/err/`, `/buffer-pools/`, `/mem/` metrics (`vpp-telemetry-groups.ci` green).
+- [ ] `internal/test/fixture/misc_fixture_vpp.go` — Runs `vpp-boot`, `vpp-fib-route`, `vpp-fib-route-lookup`, `vpp-iface-create`, `vpp-mpls-push`, `fib-dummy-vpp-backend`; sibling files drive `vpp-shutdown`, `vpp-telemetry-groups`, `vpp-loopback-mac`, `vpp-srv6-service-policy`, `vpp-fib-vrf-table`, `vpp-fib-batching`, `vpp-fib-ecmp`, `vpp-wedged-*`, and 9 `vpp-firewall-*` tests (25 `.ci` files total).
+- [ ] `internal/test/peer/expect_keys.go` — `peerValueArms["update"]` supports `send-bulk`, `send-default-route`, and `send-route`, with no explicit `withdraw-route` directive.
+- [ ] `internal/le/repo/repository.go` — Runs 6 checks in `repo.Run` with no VPP stub parity gate.
 
-The July count of 49 missing handlers is therefore not current: loopback and
-address handlers now exist. The native command has socket/log/deadline/verbose
-flags, but no strict, injection or stats-socket flags. This reading does not
-claim that any scenario passed, and a current full request inventory is still
-owed at design.
+### Refreshed Request Inventory (HEAD: `127` handled/missing across `internal/` non-test code)
 
-**Behaviour to preserve:** existing native fixtures, request-log fields,
-message negotiation, and generic fallback for genuinely unknown traffic. Empty
-initial tables remain valid. New strict runs must expose fallback use rather
-than silently accepting it.
+Every row of the 2026-07-10 table plus all post-July VPP backends (`bond`, `lacp`, `ipsec`, `pppoe`, `feature`, `vrrp`, `ip6_dad`, `vlib`, `urpf`, `l2`, `nat44_ed` expansions):
 
-**Behaviour to change:** implement the remaining behaviours in AC-1 through
-AC-16 on the native substrate, with no backend semantics weakened for a stub.
+1. **Already explicitly handled at HEAD (`35` requests):**
+   - Session (`3`): `sockclnt_create`, `sockclnt_delete`, `control_ping`
+   - FIB / MPLS / SRv6 (`12`): `ip_route_add_del`, `ip_route_add_del_v2`, `fib_source_add`, `ip_route_lookup_v2`, `ip_table_add_del`, `ip_table_dump`, `mpls_route_add_del`, `mpls_route_dump`, `mpls_table_add_del`, `sw_interface_set_mpls_enable`, `sr_policy_add`, `sr_policy_del`, `sr_policies_dump`, `sr_steering_add_del`, `sr_steering_pol_dump`
+   - Interfaces & IPIP (`13`): `create_loopback`, `delete_loopback`, `create_vlan_subif`, `delete_subif`, `ipip_add_tunnel`, `ipip_del_tunnel`, `ipip_tunnel_dump`, `sw_interface_set_flags`, `sw_interface_set_mac_address`, `sw_interface_add_del_address`, `sw_interface_tag_add_del`, `sw_interface_dump`, `ip_address_dump`
+   - ACL (`5`): `acl_add_replace`, `acl_del`, `acl_dump`, `acl_interface_list_dump`, `acl_interface_set_acl_list`
+   - Classify (`2`): `classify_add_del_table`, `classify_table_ids`
+   - Note: `ip_route_add_del`, `ip_route_add_del_v2`, `ip_route_lookup_v2` are handled at HEAD with logging/fixed `10.` lookup, and still need a stateful route table + `ip_route_v2_dump`/`ip_route_dump` for AC-5. `classify_table_ids` returns empty slice and needs real table tracking for AC-11. `ipip_add_tunnel` needs distinct non-collision `sw_if_index` allocation alongside `gre` and `vxlan` for AC-7.
+2. **Missing at HEAD (`92` production `RequestMessage` types + `1` AC-17 ACL stats request = `93` handlers to add):**
+   - FIB (`3`): `fib_source_dump`, `ip_route_dump`, `ip_route_v2_dump`
+   - Interface Core / Neighbor / MPLS / DAD (`10` requests + push): `hw_interface_set_mtu`, `sw_interface_set_mtu`, `sw_interface_clear_stats`, `sw_interface_get_table`, `sw_interface_set_table`, `want_interface_events`, `ip_neighbor_dump`, `mpls_interface_dump`, `ip6_dad_enable_disable`, `want_ip6_dad_events`, plus `sw_interface_event` push on `sw_interface_set_flags`
+   - Tunnels / WireGuard / SPAN / LCP (`16`): `gre_tunnel_add_del`, `gre_tunnel_dump`, `vxlan_add_del_tunnel_v3`, `vxlan_tunnel_v2_dump`, `add_node_next`, `wireguard_interface_create`, `wireguard_interface_delete`, `wireguard_interface_dump`, `wireguard_peer_add`, `wireguard_peer_remove`, `wireguard_peers_dump`, `sw_interface_span_enable_disable`, `sw_interface_span_dump`, `lcp_itf_pair_add_del`, `lcp_itf_pair_get_v2`, `lcp_default_ns_get`
+   - Traffic / Policer / Classify / Feature Arc (`15`): `policer_add`, `policer_add_del`, `policer_update`, `policer_del`, `policer_dump`, `policer_dump_v2`, `policer_input_v2`, `policer_output`, `policer_output_v2`, `classify_add_del_session`, `classify_session_dump`, `classify_table_info`, `policer_classify_set_interface`, `feature_enable_disable`, `feature_is_enabled`
+   - Firewall NAT44 + AC-17 ACL stats (`14`): `acl_stats_intf_counters_enable`, `nat44_ed_plugin_enable_disable`, `nat44_forwarding_enable_disable`, `nat44_add_del_address_range`, `nat44_add_del_interface_addr`, `nat44_add_del_static_mapping_v2`, `nat44_ed_add_del_output_interface`, `nat44_interface_add_del_feature`, `nat44_address_dump`, `nat44_interface_addr_dump`, `nat44_interface_dump`, `nat44_ed_output_interface_get`, `nat44_static_mapping_dump`, `nat44_show_running_config`
+   - Bond / LACP (`7`): `bond_create2`, `bond_delete`, `bond_add_member`, `bond_detach_member`, `sw_bond_interface_dump`, `sw_member_interface_dump`, `sw_interface_lacp_dump`
+   - Bridge / L2 (`4`): `bridge_domain_add_del_v2`, `bridge_domain_dump`, `sw_interface_set_l2_bridge`, `l2_xconnect_dump`
+   - QoS (`5`): `qos_egress_map_update`, `qos_egress_map_delete`, `qos_mark_enable_disable`, `qos_record_enable_disable`, `qos_record_dump`
+   - uRPF (`2`): `urpf_update`, `urpf_interface_dump`
+   - IPsec (`8`): `ipsec_sad_entry_add_del_v3`, `ipsec_sa_v3_dump`, `ipsec_sa_v5_dump`, `ipsec_spd_add_del`, `ipsec_spd_dump`, `ipsec_spds_dump`, `ipsec_spd_entry_add_del_v2`, `ipsec_interface_add_del_spd`
+   - PPPoE (`4`): `pppoe_add_del_session`, `pppoe_session_dump`, `pppoe_add_del_cp`, `pppoe_cp_binding_dump`
+   - VRRP (`5`): `vrrp_vr_add_del`, `vrrp_vr_start_stop`, `vrrp_vr_track_if_add_del`, `vrrp_vr_dump`, `want_vrrp_vr_events`
+3. **Note on July 2026-07-10 filenames:** `ifacevpp.go`, `query.go`, `monitor.go`, `neighbor.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`, `mirror.go`, `lcp.go`, `fib.go` now live under `internal/plugins/iface/vpp/`, and `policer`/`acl`/`nat44` live under `internal/plugins/traffic/vpp/` and `internal/plugins/firewall/vpp/`. Every single July 2026-07-10 message name still exists in current producers (`internal/plugins/fib/vpp/{backend.go,mpls.go,srv6.go}`, `internal/plugins/static/vpp/backend.go`, `internal/plugins/iface/vpp/`, `internal/plugins/traffic/vpp/ops_linux.go`, `internal/plugins/firewall/vpp/`).
 
-### Historical message inventory (2026-07-10)
+### Behavior to preserve
+- Existing 25 `test/vpp/*.ci` scenarios and compiled drivers (`vpp/vpp-boot`, `vpp/vpp-fib-route`, `vpp/vpp-fib-route-lookup`, `vpp/vpp-iface-create`, `vpp/vpp-mpls-push`, `vpp/fib-dummy-vpp-backend`, `vpp/vpp-shutdown`, `vpp/vpp-telemetry-groups`, `vpp/vpp-loopback-mac`, `vpp/vpp-srv6-service-policy`, `vpp/vpp-fib-vrf-table`, `vpp/vpp-fib-batching`, `vpp/vpp-fib-ecmp`, `vpp-wedged-*`, `vpp-firewall-*`).
+- Existing `--inject <msg>:no-reply|refuse|refuse-once:while=<path>` and `--inject stats:<group>:fail:while=<path>` behavior, JSONL log schema (`ts`, `msg`, `context`, `fields`), `0600` socket permissions, and generic fallback for unknown non-strict traffic.
+- `vpp/vpp-fib-route-lookup` fallback response when no explicit route is in `vppStubRouteTable` for `10.*`.
 
-Reply-shape legend: `retval` = reply carries only Retval i32 (the generic fallback produced a wire-correct reply on 2026-07-10, but logs `unhandled: true` and decodes no fields); `retval+X` = reply carries extra fields (fallback reply is undecodable -- request failed in the 2026-07-10 stub); `dump` = stream request answered by `*_details` messages (fallback sends nothing -- stream silently ends EMPTY).
-
-Session layer (handled):
-
-| Message | Constructed at | Reply shape | Stub on 2026-07-10 |
-|---------|----------------|-------------|------------|
-| sockclnt_create | govpp socketclient (vendored) | table reply | handled :285 |
-| sockclnt_delete | govpp socketclient | retval | handled :292 |
-| control_ping | govpp core (keepalive + stream terminator) | retval+pid | handled :300 |
-
-FIB / routes (fib/vpp = `internal/plugins/fib/vpp`, static/vpp = `internal/plugins/static/vpp`, iface = `internal/plugins/iface/vpp`):
-
-| Message | Constructed at | Reply shape | Stub on 2026-07-10 |
-|---------|----------------|-------------|------------|
-| ip_route_add_del | fib/vpp/backend.go,141,183; mpls.go,100; static/vpp/backend.go | retval+stats_index | handled :316 |
-| ip_route_lookup_v2 | iface/fib.go | retval+route | handled :446 |
-| mpls_route_add_del | fib/vpp/mpls.go,156 | retval+stats_index | handled :381 |
-| sw_interface_set_mpls_enable | fib/vpp/mpls.go | retval | handled :427 |
-| sr_steering_add_del | fib/vpp/srv6.go,95 | retval | MISSING |
-| ip_route_v2_dump | iface/fib.go (ListKernelRoutes) | dump | MISSING |
-
-Interface core (iface/vpp):
-
-| Message | Constructed at | Reply shape | Stub on 2026-07-10 |
-|---------|----------------|-------------|------------|
-| create_loopback | ifacevpp.go (CreateDummy) | retval+sw_if_index | MISSING |
-| delete_loopback | ifacevpp.go | retval | MISSING |
-| create_vlan_subif | ifacevpp.go (CreateVLAN) | retval+sw_if_index | MISSING |
-| delete_subif | ifacevpp.go | retval | MISSING |
-| sw_interface_add_del_address | ifacevpp.go,536 | retval | MISSING |
-| sw_interface_set_flags | ifacevpp.go,603 (SetAdminUp/Down) | retval | MISSING |
-| sw_interface_set_mtu | ifacevpp.go | retval | MISSING |
-| sw_interface_clear_stats | ifacevpp.go | retval | MISSING |
-| sw_interface_set_mac_address | query.go | retval | MISSING |
-| sw_interface_dump | query.go,57; traffic ops_linux.go; firewall backend_linux.go | dump (sw_interface_details) | MISSING |
-| want_interface_events | monitor.go,134 | retval | MISSING |
-| bridge_domain_add_del_v2 | ifacevpp.go (CreateBridge) | retval+bd_id | MISSING |
-| sw_interface_set_l2_bridge | ifacevpp.go,710 (BridgeAdd/DelPort) | retval | MISSING |
-| qos_egress_map_update | ifacevpp.go,418 | retval | MISSING |
-| qos_mark_enable_disable | ifacevpp.go,428 | retval | MISSING |
-| qos_record_enable_disable | ifacevpp.go | retval | MISSING |
-| ip_neighbor_dump | neighbor.go (ListNeighbors) | dump | MISSING |
-
-Interface tunnels / wireguard / mirror / LCP (iface/vpp, added by the wave):
-
-| Message | Constructed at | Reply shape | Stub on 2026-07-10 |
-|---------|----------------|-------------|------------|
-| gre_tunnel_add_del | tunnel.go | retval+sw_if_index | MISSING |
-| ipip_add_tunnel | tunnel.go | retval+sw_if_index | MISSING |
-| ipip_del_tunnel | tunnel.go | retval | MISSING |
-| vxlan_add_del_tunnel_v3 | vxlan.go | retval+sw_if_index | MISSING |
-| wireguard_interface_create | wireguard.go | retval+sw_if_index | MISSING |
-| wireguard_interface_delete | wireguard.go | retval | MISSING |
-| wireguard_peer_add | wireguard.go | retval+peer_index | MISSING |
-| wireguard_peer_remove | wireguard.go | retval | MISSING |
-| wireguard_interface_dump | wireguard.go | dump | MISSING |
-| wireguard_peers_dump | wireguard.go | dump | MISSING |
-| sw_interface_span_enable_disable | mirror.go | retval | MISSING |
-| lcp_itf_pair_add_del | lcp.go | retval | MISSING |
-
-Traffic (traffic/vpp = `internal/plugins/traffic/vpp/ops_linux.go`):
-
-| Message | Constructed at | Reply shape | Stub on 2026-07-10 |
-|---------|----------------|-------------|------------|
-| policer_add_del | ops_linux.go (also firewall :729) | retval+policer_index | MISSING |
-| policer_del | ops_linux.go | retval | MISSING |
-| policer_dump | ops_linux.go | dump | MISSING |
-| policer_output | ops_linux.go | retval | MISSING |
-| classify_add_del_table | ops_linux.go (also firewall :637) | retval+new_table_index | handled :517 |
-| classify_add_del_session | ops_linux.go (also firewall :658) | retval | MISSING |
-| policer_classify_set_interface | ops_linux.go (also firewall :701) | retval | MISSING |
-
-Firewall (firewall/vpp = `internal/plugins/firewall/vpp/backend_linux.go`; NOT in skeleton scope, discovered at design):
-
-| Message | Constructed at | Reply shape | Stub on 2026-07-10 |
-|---------|----------------|-------------|------------|
-| acl_add_replace | backend_linux.go | acl_index+retval | MISSING |
-| acl_del | backend_linux.go | retval | MISSING |
-| acl_dump | backend_linux.go | dump | MISSING |
-| acl_interface_list_dump | backend_linux.go | dump | MISSING |
-| acl_interface_set_acl_list | backend_linux.go | retval | MISSING |
-| classify_set_interface_ip_table | backend_linux.go | retval | MISSING |
-| nat44_ed_plugin_enable_disable | backend_linux.go | retval | MISSING |
-| nat44_add_del_address_range | backend_linux.go | retval | MISSING |
-| nat44_add_del_static_mapping_v2 | backend_linux.go | retval | MISSING |
-| nat44_ed_add_del_output_interface | backend_linux.go | retval | MISSING |
-| nat44_interface_add_del_feature | backend_linux.go | retval | MISSING |
-| nat44_static_mapping_dump | backend_linux.go | dump | MISSING |
-
-**Totals: 57 unique request messages; 8 handled, 49 missing.** All reply shapes above verified against the vendored binapi structs 2026-07-10 (e.g. CreateLoopbackReply `vendor/go.fd.io/govpp/binapi/interface/interface.ba.go`, PolicerAddDelReply `policer.ba.go`, ACLAddReplaceReply `acl.ba.go`, LcpItfPairAddDelReply retval-only `lcp.ba.go`; the 25 remaining "retval" replies batch-verified retval-only).
-
-Beyond requests, two non-request surfaces are unemulated:
-
-- **sw_interface_event** (server push, consumed at `monitor.go` via SubscribeNotification; enabled by want_interface_events) -- the stub never emits it, so the VPP-to-EventBus monitor path had no CI coverage in that inventory.
-- **Stats segment** (seqpacket socket + SCM_RIGHTS fd + mmap, `statsclient.go`) -- a different protocol from the binary API; consumed by the telemetry poller (`telemetry.go`). No emulation; `vpp.go` degrades to a warning.
-
-The historical inventory remains the minimum coverage account. At design,
-classify each row against the current request producer and native handler,
-include newly sent requests, and record any retired producer with evidence.
-A vanished file name alone cannot discharge its behaviour.
+### Behavior to change
+- Implement all `93` missing/new native stub handlers with bounded stateful tables, full dump replies, `sw_interface_event` push on armed connections, `--strict` exit failure on unhandled fallback requests, and `--inject <msg>:retval=<i32>:after=<uint>`.
+- Wire the Go AST binapi request-to-stub-handler parity check into `internal/le/repo/repository.go` (`repo.Run`).
+- Add `withdraw-route` to `internal/test/peer`, compiled drivers in `internal/test/fixture/`, and `test/vpp/*.ci` scenarios covering AC-2 through AC-16.
 
 ## Existing Mechanisms (MANDATORY)
 
-Every mechanism this work needs exists already. The work extends each one in
-place; it builds no second emulator, runner or checker.
-
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Native GoVPP binary-API stub | `internal/test/cli/cmd_vpp_stub.go` `CmdVPPStub`, `newVPPStubState`, `serveVPPClient`, `vppStubState.handle`; served as `le test vpp stub` by `internal/le/test/vpp/register.go` | Takes message names and CRCs from the registered GoVPP API, answers session setup, route add, MPLS, route lookup, classify table, loopback and address requests, logs each request as JSONL, and answers an unhandled request with the generic retval reply | Extends: the remaining handlers, stateful tables and dumps, interface events, strict mode, fault injection and the stats socket join this one emulator (AC-2 to AC-16). The retired Python helper is not restored |
-| Compiled VPP fixtures | `internal/test/fixture/misc_fixture_vpp.go`, the drivers it registers (`vpp/vpp-boot` and the others), `startVPPStub` | Start Ze, a peer where needed, and the stub, then assert Ze's result and the stub's request log | Extends: each new scenario gets a driver under the same registration and the same request-log assertions |
-| The `vpp` functional suite | `internal/test/cli/cmd_vpp.go` `CmdVpp`; `internal/le/test/functional/suites.go` `suiteVpp`; discovery of `test/vpp/*.ci` | Runs the stub-backed scenarios through `./le test functional vpp`. The file `internal/le/functional/suites.go` named in Required Reading now lives at `internal/le/test/functional/suites.go` | Extends: the new `.ci` files join the suite by discovery. No second runner |
-| Post-verify repository checks | `internal/le/repo/repository.go`, package `repo` | The post-verify validation gate: six checks, each derived from a defect pattern in `plan/learned/RECURRING-PATTERNS.md` | Extends: the request-to-handler parity is one more check of this gate (AC-1), not a second `repository.go` program |
-| Test BGP peer | `internal/test/peer` | Speaks BGP to Ze in the functional tests | Extends only if it has no explicit UPDATE withdrawal yet (AC-3) |
-| GoVPP stats client | `vendor/go.fd.io/govpp/adapter/statsclient/statsclient.go` `NewStatsClient` | The parser that Ze's telemetry poller uses for the stats segment, over a seqpacket socket with a passed file descriptor | Does not apply as a change: the stub's stats emulation is judged by this unmodified consumer (AC-13) |
-| Traffic reply-timeout contract | `docs/architecture/traffic/fw-7b-backend-hardening.md`, "The `vppOps` seam" | States the reply deadline that the traffic VPP backend binds on its GoVPP channel, its default and its bounds | Extends: AC-16 proves that bound against a stub that withholds the reply |
-| Real VPP deployment evidence | `internal/le/test/deployment/vppevidence.go` `VPP.Run`, run as `./le test deployment vpp` | Runs the real VPP deployment scenarios in Docker | Does not apply as a substitute: it stays the semantic correctness gate, and stub evidence does not replace it (R-1) |
+| Native GoVPP binary-API stub | `internal/test/cli/cmd_vpp_stub.go` (`CmdVPPStub`, `newVPPStubState`, `serveVPPClient`, `vppStubState.handle`) & `internal/le/test/vpp/register.go` | Negotiates sorted message IDs/CRCs, handles 35 messages, logs JSONL, falls back for unhandled requests | **Extends** — adds `--strict`, frame-size bound, imports remaining vendored + local binapi packages, and delegates the 93 new handlers across focused `cmd_vpp_stub_*.go` tables (AC-2..AC-16). |
+| Landed stateful stub tables | `cmd_vpp_stub_interfaces.go`, `cmd_vpp_stub_acl.go`, `cmd_vpp_stub_mpls.go`, `cmd_vpp_stub_srv6.go` | Hold bounded mutex-guarded interface/IPIP, ACL, MPLS, and SRv6/IP tables with multipart `*_details` dumps | **Extends** — adds remaining interface/neighbor/DAD/MPLS-interface handlers (`_interfaces.go`), `acl_stats_intf_counters_enable` (`_acl.go`), and sibling tables (`_routes.go`, `_events.go`, `_tunnels.go`, `_wireguard.go`, `_lcp_span.go`, `_traffic.go`, `_nat44.go`, `_protocols.go`). |
+| Native fault-injection engine | `internal/test/cli/cmd_vpp_stub_inject.go` (`vppStubSilence`, `refusalReplyBody`, `defaultReplyBody`) | Intercepts named requests via `--inject <msg>:no-reply\|refuse\|refuse-once:while=<path>` | **Extends** — adds `<msg>:retval=<N>:after=<K>` mode with per-rule mutex-guarded counters under the same `--inject` flag (AC-6, AC-16). |
+| Native V2 memfd stats-segment server | `internal/test/cli/cmd_vpp_stub_stats_linux.go` (`vppStubStatsServer`, `startVPPStubStats`) | Serves `SOCK_SEQPACKET` + `memfd` V2 statseg with `0600` socket perms, `/if/`, `/sys/`, `/err/`, `/buffer-pools/`, `/mem/` | **Does not change** (AC-13 already landed in `deb428cb71`/`2acc3bdcaf`; retained in test verification). |
+| Compiled VPP fixtures & wedged rig | `internal/test/fixture/misc_fixture_vpp.go` (`startVPPStub`, `vppWorkPaths`, `vppLogMatches`) & `vpp_fixture_wedged.go` (`startWedgedVPP`) | Launches `ze`, `le test peer`, and `le test vpp stub`, polls stub JSONL, and drives unanswered-request timeouts | **Extends** — adds new scenario drivers (`vpp-iface-loopback`, `vpp-fib-withdraw`, `vpp-restart`, `vpp-route-dump`, `vpp-fault-injection`, `vpp-iface-tunnel`, `vpp-iface-wireguard`, `vpp-iface-mirror-lcp`, `vpp-iface-monitor-event`, `vpp-traffic-apply`, `vpp-firewall-acl-nat`, `vpp-traffic-reply-timeout`). |
+| The `vpp` functional suite | `internal/test/cli/cmd_vpp.go` (`CmdVpp`), `internal/le/test/functional/suites.go`, `test/vpp/*.ci` | Discovers and runs all `test/vpp/*.ci` tests through `./le test functional vpp` / `./le test vpp -a` | **Extends** — newly promoted `.ci` files under `test/vpp/` join discovery automatically with `--strict` assertions. |
+| Post-verify repository checker | `internal/le/repo/repository.go` (`Run`, `Actions`) | Runs 6 tree-wide and changed-file static repository invariant checks (`./le repo check`) | **Extends** — adds `checkVPPStubParity` (`vpp_stub_parity.go`) as the 7th tree-wide check in `repo.Run` (AC-1). |
+| Test BGP peer | `internal/test/peer` (`expect_keys.go`, `expect.go`, `message.go`, `peer.go`) | Speaks BGP in functional tests, supports `send-route`, `send-default-route`, `send-bulk`, and wire expectations | **Extends** — adds explicit `withdraw-route` (`prefix`, `after-file`) under `option=update` so tests observe true RFC 4271 UPDATE withdrawal (AC-3). |
+| Traffic `vppOps` timeout seam | `internal/plugins/traffic/vpp/timeout_linux.go` (`newGovppOps`, `ze.traffic.vpp.reply-timeout`) | Binds per-round-trip deadline `[1s, 60s]` on every GoVPP channel in `Apply` | **Does not change** (verified as target consumer by AC-16 `vpp-traffic-reply-timeout.ci`). |
+| Real VPP deployment runner | `internal/le/test/deployment/vppevidence.go` (`VPP.Run`, `./le test deployment vpp`) | Runs live Docker VPP v26.06 integration scenarios | **Does not apply as replacement** — stays the semantic correctness gate alongside stub wiring tests. |
 
-## Data Flow (MANDATORY)
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | The core knows nothing, and everything registers | system door | "Shipped `ze` never links `internal/le` or `internal/test/fixture/...`" | agrees | All stub, parity, peer, and fixture edits live inside `internal/test/` and `internal/le/`; no shipped `ze` build imports them. |
+| `docs/functional-tests.md` | Facts | `// Design:` page of `internal/test/cli/cmd_vpp_stub.go` | "In Ze mode, a migration allowance requires the declared diagnostic in the refused migration process’s stderr, and a wire allowance requires the mock to complete the fixture." | agrees | Touches no ExaBGP migration mock; preserves existing stub-backed tests and extends native harness surfaces. |
+| `docs/architecture/traffic/fw-7b-backend-hardening.md` | The `vppOps` seam | Required Reading | "`newGovppOps` is the one place that builds the production adapter, and it installs the reply deadline on the channel before it returns." | agrees | AC-16 verifies `ze.traffic.vpp.reply-timeout` end-to-end against `--inject policer_add_del:no-reply`. |
+| `docs/architecture/le-tooling.md` | Where it sits | subsystem page for `internal/le/repo` | "never links an `internal/le` package or `internal/test/fixture/...`" | agrees | `vpp_stub_parity.go` parses Go AST sources on disk without linking product engines; `internal/test/cli` imports only generated leaf `binapi` packages. |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | derived (`2026-12-22`, plan/handover/2026-12-22-documentation-fixes.md) | "A RADIUS or TACACS+ server that stops answering is handled as Nokia SR OS handle" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/address-group-owner.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "Replace `firewall domain-group` with an address group: a list fed by DNS names b" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/address-group-owner.md` | Design decisions | derived (`2026-12-14`, plan/post-release/features/spec-firewall-remote-group.md) | "Move the bounded change log for sourced address groups" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-bus-2-implied-display-and-grant-refusals.md) | "When `\| implied` modifies an existing config line (such as inserting automatic" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "Everything on the bus is a participant named by its configuration path. A partic" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "A `send > to` list written on a participant replaces the destinations its messag" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "A `receive > from` list limits who may address a participant. Absent means every" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "A send and a receive allow-list of message names" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "What is written on the participant and what is written in the `bus` section comp" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "The bus does not arbitrate between participants: no exclusive-role rule, no comm" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "One display shows every registered default beside what the operator wrote, the d" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-11-24`, 0969ff2894) | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1) only, while continuin" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-12-22`, plan/handover/2026-12-22-documentation-fixes.md) | "REST, gRPC and gNMI give no access to a caller that did not log in, on loopback" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-12-04`, plan/release/fixes/spec-exabgp-origin-intake-compatibility.md) | "Route distribution that is not normal BGP distribution is controlled on the bus" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-12-08`, plan/release/validation/spec-interop-suite-red.md) | "An origin NLRI that carries an explicit `path-information` (Path Identifier 0 in" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-12-08`, plan/post-release/engineering/spec-bus-graph-peer-classes.md) | "The dissemination role graph is compiled once per input generation (the publishe" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/architecture.md` | Design decisions | derived (`2026-12-14`, plan/release/fixes/spec-api-config-session-commit-conflicts.md) | "An API config session (REST, gRPC, gNMI) commits its recorded changes (delta aga" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-08-21`, plan/records/audit-command-pipe-vs-subcommand.md, plan/records/audit-presentation-pipes.md) | "The pipe wins: a command path names the subject and stops; scope, presentation a" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-11-30`, 69944ce197, a3e50d5b37, 938a56772d, 2e8d9c853b) | "A pipe operation works on the answer of the command before it. It may narrow tha" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-01`, plan/records/ruling-bgp-graceful-restart-marker.md) | "When BGP graceful restart is enabled, reserve storage for its restart marker bef" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-06`, plan/records/ruling-cli-table-layout-and-single-row.md) | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-cli-table-layout-and-single-row.md, plan/records/ruling-cli-structured-tree-and-pipes.md) | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-06`, plan/records/ruling-no-request-interface-mutations.md) | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migratio" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-ze-interface-mutations-follow-config.md) | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay: they change" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-07`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Each operational subject owns one rich, logically nested data tree. Its bare def" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-07`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "`\| status` and `\| summary` are standard pipe commands across subjects. Server-" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-07`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally. Ze us" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-show-bgp-decoration-inside-keyed-rows.md, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze. Every oper" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-11-24`, plan/records/ruling-show-bgp-peer-and-address-keys.md, 8be63d3119) | "`peer` vs `address` field names across all five `show bgp` peer-row commands: Ca" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-17`, plan/records/ruling-show-bgp-rib-attributes-nested.md, 8be63d3119) | "Uniform route payload shape and pipe lookup: every BGP route row, `\| best` incl" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-09`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Every command that has `\| limit` keys declares one default selector: one of its" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-09`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "When the one word typed after a command names a view that command registers (one" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-09`, ai/rules/principles.md, ai/META-DECISIONS.md "Goal and scope") | "A word left over after a command's declared grammar, and after the view-word or" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-10`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Every command declares, for each of its `\| limit` keys, the type of the key's v" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-10`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP addres" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Before the first release Ze owes no backward compatibility to its own earlier co" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-10`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "A command may not register a view (a pipe operation or a pipe alias of that comm" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "A configured object whose name is the word of a child command, below a command t" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "The one word typed after `show bgp rib` is an IP form and only an IP form, as on" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "`\| limit` is pre-processing: it narrows the command's own data, in the daemon o" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "The BGP peers are their own subject, `show bgp peer`, singular as every command" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "`show bgp peer` answers the peer rows themselves, a list, not the overview recor" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-cli-structured-tree-and-pipes.md) | ". Everything in this row but his quoted words is the main session's reading, not" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "the session state name when the session is not established, in lower case" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-15`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "names the configured peer in `name`, not `peer`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-17`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Every operational JSON key and every displayed CLI table heading is plain Englis" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-19`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "On `show bgp peer`, the default key is `name`." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-19`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "Thomas said (voice-transcribed) “we also want to be able to filter per the desti" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-19`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "selects peers in remote AS 65001." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-19`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "On `show bgp peer`, `name` selects a configured name only. A remote address, lis" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/commands.md` | Design decisions | derived (`2026-12-21`, internal/component/bgp/plugins/cmd/commit/announce.go) | "A named commit holds announcements through its own action" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "Every engine operation names the message it carries or `none` with a reason, and" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived (`2026-11-25`, plan/release/fixes/spec-bus-observer-delivery-decoupling.md) | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived (`2026-11-28`, plan/records/ruling-optional-plugin-boot-failure.md) | "At boot, a plugin that only an optional dependency edge loads (one the config do" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived (`2026-12-06`, ad3635b590, ai/META-DECISIONS-SITUATIONAL.md "ExaBGP compatibility") | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/appliance/self-update.md` | Design decisions | derived (`2026-11-28`, plan/release/delivery/spec-release-build.md) | "The automatic update is for Linux only. The appliance is immutable infrastructur" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | derived (`2026-12-22`, plan/records/ruling-bgp-irr-list-before-session.md) | "A peer filtered by IRR does not start until its list is downloaded. On a listen" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | derived (`2026-12-22`, plan/records/ruling-bgp-irr-list-before-session.md) | "Lists refresh at the configured interval. A refresh that fails keeps the stored" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived (`2026-12-02`, cdabe863df) | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. This" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived (`2026-11-22`, bf104f2713) | "Interface and neighbor change re-advertisement runs the first flip immediately," | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived (`2026-11-30`, 1aa3014b9a) | "The unit of an interface or neighbor change re-advertisement is the candidate fa" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived (`2026-11-30`, 1aa3014b9a) | "A peer's link scope is published by the watch fan-out, the configuration reload" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "A commit that removes an address BGP uses is refused. When the address goes away" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "The loss of its local address does not stop an established session. When the ses" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | derived (`2026-12-01`, plan/records/ruling-bgp-route-refusal-accounting.md) | "Record the exact count, latest reason and time for each peer and route refusal c" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/cli/command-completion.md` | Design decisions | derived (`2026-12-10`, plan/records/ruling-cli-structured-tree-and-pipes.md) | "A keyed `\| limit` key that declares a value check completes its value from that" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-env-cli-config-precedence.md, plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md) | "Whenever a setting has an environment variable, precedence is strictly: (1) comm" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-env-config-path-override.md) | "Configuration settings remain in their own configuration blocks rather than bein" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md) | "The precedence order in the first 2026-12-24 row above is superseded: precedence" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-cli-standard-ze-conf-and-config-file-env.md) | "An environment-only bootstrap variable (with its automatic matching command-line" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-syslog-memory-buffer-flush.md) | "Syslog accepts hostnames as well as addresses (resolving them through Ze's own D" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-system-log-block-and-subsystem-names.md) | "Logging configuration lives under `system { log { ... } }`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/environment.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-syslog-multiple-hosts-no-exabgp-log-compat.md) | "`system { log { syslog { ... } } }` supports multiple syslog hosts (each with it" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-04`, docs/architecture/config/syntax.md, c52041836e) | "The short form at the edge of the tree is a screen display only. On a screen an" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-04`, docs/architecture/config/syntax.md, c52041836e) | "A list the printer groups into one multi-entry block prints its entry on the lis" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-05`, plan/post-release/features/spec-finish-web-cli-ux.md) | "A validation hint whose line is the line that opens a context (`peer edge {`, fo" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-05`, plan/release/fixes/spec-editor-refusal-names-the-active-entry.md) | "A deactivated list entry never shares its key with another entry of the same lis" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-session-adoption-and-file-mode-stored-name.md) | "`ze config edit -f` refuses a config name the folder's store holds as a stored c" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-18`, plan/records/ruling-bgp-md5-password-bound-to-the-peer-address.md) | "`connection md5` of a BGP peer, a group and a dynamic group holds `password` alo" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-23`, docs/architecture/config/syntax.md) | ". The reason is that a peer Ze does not run was otherwise admitted by the group," | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/syntax.md` | Design decisions | derived (`2026-12-25`, plan/records/ruling-bgp-peer-failures-and-retry.md) | "A duplicate watchdog route, or a watchdog route of an address family Ze does not" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/system-update.md` | Design decisions | derived (`2026-12-09`, plan/records/ruling-release-name-iso-week.md) | "A Ze release is named YY.WW.DR: the two-digit ISO 8601 week-numbering year, the" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/system-update.md` | Design decisions | derived (`2026-12-17`, plan/records/ruling-build-number-of-the-day.md) | ". The agent's reading of them: the digit only increases, each new build taking o" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-01`, c232618b64) | "we should use/store the hash of the yang we pre-compiled and check against it to" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-01`, e850df41b4) | "A fresh download generates the built-in YANG cache on its first build. Git track" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-02`, docs/guide/cli.md) | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cance" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-10-12`, plan/records/ruling-yang-client-settings-owned-by-feature.md, 2e906bc21b) | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP p" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-11-24`, plan/records/ruling-bgp-bfd-leaves-in-bfd-augment.md, 8be63d3119) | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-11-24`, plan/records/ruling-bfd-client-grammar-one-form.md, 8be63d3119) | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize all" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-session-adoption-and-file-mode-stored-name.md, e3bdadf591) | "A session editor (SSH, attached console) offers adoption when it opens: it lists" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-session-adoption-and-file-mode-stored-name.md, e3bdadf591) | "The adoption offer is by identity (account and origin). It does not check whethe" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-session-adoption-and-file-mode-stored-name.md, e3bdadf591) | "Adopting requires the `config set` permission, the one typing the same changes n" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-08`, plan/records/ruling-session-adoption-and-file-mode-stored-name.md, e3bdadf591) | "Only the sessions of the same user and the same origin are offered for adoption" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-09`, plan/records/ruling-session-adoption-and-file-mode-stored-name.md) | "The config editor's session verbs are verb first: `show sessions` lists the edit" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-service-source-lists-checked-on-the-socket.md) | "The allow and deny source lists of a service are checked by the service itself," | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-service-source-lists-checked-on-the-socket.md) | "wireguard should allow this rule and merge it with the firewall if the firewall" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "`policy { address-group <name> }` is Ze's one named list of addresses and prefix" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "is superseded where it refuses a blocking rule naming a group that holds `none`:" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Every named definition a config references by `@name` lives under `policy`, and" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "An address group names each source of its members by the form of its entries" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "A list may name a defined empty group alongside other members." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` wi" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "A nonempty group with no address of the table’s family is refused even beside us" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "The longest matching prefix wins across service `allow-from` and `deny-from`. A" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Equal-length matches on both service lists deny access. This applies to literals" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "A management access change that would lock out the committing session requires a" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Protect the entire `policy` root against data-plane pruning at startup. Refuse s" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Investigate chained set lookups and XFRM marks before setting any expansion limi" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "An address group has at most one membership source" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "An address group `url` accepts HTTP and HTTPS without a scheme warning. HTTPS ve" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Use the group-level `invert yes` modifier for the complement of membership. The" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`. Refuse in" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-policy-address-group-everywhere.md) | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-18`, plan/records/ruling-policy-address-group-everywhere.md) | "through `policy-address-pair-group`. Correlated" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-18`, plan/records/ruling-policy-address-group-everywhere.md) | "Add `external` as a 6th mutually exclusive firewall-augmented membership source" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-20`, plan/records/ruling-policy-address-group-everywhere.md) | "The two 2026-12-18 rows above are superseded" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-21`, 5916dd6dc3) | "When the same YANG structure or type is needed in two places, factor it into a r" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-yang-reuse.md) | "Use `tcp-mss` for the fixed MSS in firewall and policy routing rules" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-22`, ai/META-DECISIONS.md "Code and dependencies") | "Every service that contacts a configured server states the source address of its" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-22`, ai/META-DECISIONS.md "Code and dependencies") | "The source address of the row above is set on each server, not once for the serv" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-22`, ai/META-DECISIONS.md "Code and dependencies") | "Ze has no built-in server. It contacts no outside service, a DNS or whois server" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-22`, ai/META-DECISIONS.md "Code and dependencies") | "An IPsec peer that Ze connects to follows the source address rule of a server: i" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-22`, ai/META-DECISIONS.md "Code and dependencies") | "Completion lists the well-known public DNS servers (Google, Cloudflare and other" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-24`, 1cb2f6f1df) | "On a service that binds its own listeners" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived (`2026-12-24`, plan/release/fixes/spec-start-from-an-accepted-configuration.md) | "The 2026-12-12 `policy` root protection row above stands with the earlier-config" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/container/image-store.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-container-storage-warning-at-90-percent.md) | "`ze doctor` warns when a container's writable layer or volume reaches 90% of its" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/container/image-store.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-container-storage-larger-cap-first.md) | "For a container's writable layer near its cap, `ze doctor` proposes a larger cap" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 1f82b2727d) | "A commit fails when it configures a feature that programs only the Linux kernel," | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 1f82b2727d) | "A configuration that holds such a mismatch is refused at daemon start as well as" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 1f82b2727d) | "The VPP firewall verifier, not a YANG annotation" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 1f82b2727d) | "Every data-plane selector names the plane it programs" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, a7f7eb14d2) | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, no" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-04`, 390086adb8, ce33b20113) | "Egress export chains configure next-hop rewriting" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 390086adb8) | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engi" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 390086adb8) | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-04`, 390086adb8, ce33b20113) | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, 390086adb8) | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and pres" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-23`, ee8d115eb6, plan/release/fixes/spec-bus-2-implied-display-and-grant-refusals.md) | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-26`, plan/records/ruling-ze-always-starts.md) | "Ze always starts. The configuration of one service never makes `ze start` exit o" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-26`, plan/records/ruling-ze-always-starts.md) | "is superseded for the start: ze starts, that feature stays off" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-29`, plan/records/ruling-essential-services-hold-boot.md) | "The two rows of 2026-11-26 above hold for the additional services only. The esse" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-30`, plan/records/ruling-essential-services-hold-boot.md) | "Each plugin registers its own implied entry in `plugin { mandatory { } }`. The o" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-30`, 081d7ffaab) | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-essential-services-hold-boot.md) | "Keep existing plugin failure handling. This supersedes both plugin proposals of" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-30`, plan/records/ruling-filter-definition-subscriber-peer-list.md) | "reaches the peers without the reactor lock `r.mu`." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-18`, plan/records/ruling-reactor-lock-released-before-peer-write.md) | "The two reactor commands that write to a peer's session under the reactor lock" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-01`, plan/records/ruling-bgp-peer-failures-and-retry.md) | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-01`, plan/records/ruling-bgp-peer-failures-and-retry.md) | "An accepted configuration commit retries every BGP neighbour whose effective def" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-04`, plan/records/ruling-firewall-address-leaf-list.md) | "A firewall term's `source-address` and `destination-address` are leaf-lists, so" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-11-28`, 3785954002) | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid rou" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-09`, plan/records/ruling-authz-builtin-profiles.md) | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-11`, plan/records/ruling-policy-address-group-everywhere.md) | "A BGP prefix-list entry may name an address group (`policy address-group`) in pl" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-22`, plan/records/ruling-shared-router-id-default.md) | "Ze accepts by default a second BGP session whose neighbor presents a router-id t" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-23`, plan/release/fixes/spec-start-from-an-accepted-configuration.md) | "Ze never starts with a policy route (`policy route`) left out because its config" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/core-design.md` | Design decisions | derived (`2026-12-24`, plan/release/fixes/spec-start-from-an-accepted-configuration.md) | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuratio" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived (`2026-12-04`, plan/release/fixes/spec-exabgp-origin-intake-compatibility.md) | "A peer with `rib from disable` answers a route refresh the way ExaBGP does: Ze r" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived (`2026-12-03`, plan/release/fixes/spec-exabgp-bridge-show-neighbor.md) | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived (`2026-11-23`, plan/release/fixes/spec-explicit-plugin-and-attach-config.md) | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge c" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived (`2026-12-05`, plan/release/fixes/spec-exabgp-origin-intake-compatibility.md) | "The routes of a migrated ExaBGP script skip the RIB, and the switch is on the bu" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | derived (`2026-11-27`, website/changes/fragments/exabgp-raw-text-event-transport.md) | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE deliver" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived (`2026-12-12`, plan/records/ruling-policy-address-group-everywhere.md) | "Static policy groups hold values without per-entry expiry. This applies when pol" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-policy-address-group-everywhere.md) | "All firewall tables referencing a dynamic policy group share its learned address" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-policy-address-group-everywhere.md) | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-policy-address-group-everywhere.md) | "The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` lim" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-policy-address-group-everywhere.md) | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-alarms.md` | Design decisions | derived (`2026-11-25`, plan/release/features/spec-fleet-ui-5-alarm-list.md) | "For a declared device that has never connected, Thomas chose “After the configur" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived (`2026-11-23`, plan/release/features/spec-fleet-1-device-registry.md) | "A reload that changes the certificate a serving hub's managed listener presents" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-config.md` | Design decisions | derived (`2026-11-25`, plan/post-release/features/spec-fleet-ui-6-config-rollout-audit-admin.md) | "Thomas chose “Allow first provisioning and later edits from the device’s web Con" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived (`2026-11-25`, plan/release/features/spec-fleet-ui-8-alarm-causes.md) | "The proposed alarm defaults apply together. A missing relay grant stays visible" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived (`2026-11-25`, plan/release/features/spec-fleet-ui-8-alarm-causes.md) | "Thomas chose the following rule for Resource high at reconnect. “End the old occ" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived (`2026-11-25`, plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md) | "When a critical alarm becomes visible again after its cause clears, show its toa" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived (`2026-11-25`, plan/post-release/features/spec-fleet-5-staged-rollout.md) | "For Force complete on a staged rollout, Thomas chose “Leave unstarted devices on" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived (`2026-11-25`, plan/post-release/features/spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md) | "Thomas chose “Add the device Alarms tab”. The post-release device page offers th" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/fleet-interface.md` | Design decisions | derived (`2026-12-07`, ai/META-DECISIONS.md "Goal and scope") | "Do not build the fleet interface in ze by default; build it in zem (and zem-demo" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/hub-architecture.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-essential-services-hold-boot.md) | "Start interfaces first, then configured SSH independently of BGP, then routing p" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/hub-architecture.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-essential-services-hold-boot.md) | "Start eligible routing protocols in ascending order of configured `rib distance`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/hub-architecture.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-essential-services-hold-boot.md) | "Start configured SSH without waiting for VPP firewall programming. Enforce servi" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/hub-architecture.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-essential-services-hold-boot.md) | "Stagger eligible routing protocol starts by one second, starting the first immed" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/hub-architecture.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-essential-services-hold-boot.md) | "The three ordering decisions of 2026-12-13 govern configuration apply order on b" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/hub-architecture.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-essential-services-hold-boot.md) | "Order BGP in the routing configuration apply sequence by `rib distance ebgp` (de" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | derived (`2026-12-18`, plan/post-release/engineering/spec-system-plugins-in-process-only.md) | "an engine in a separate process installs live tunnels that show, clear, the health check and redistribution do not see." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-pppoe-vpp-dataplane.md, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rul" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-pppoe-vpp-dataplane.md) | "When Ze adopts the VPP, retained owners are read back by exact identity over the" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-pppoe-vpp-dataplane.md, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "Adoption happens only inside the single VPP loss timer: a reconnect to the same" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-pppoe-vpp-dataplane.md, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/le-tooling.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-website-documentation-versions.md) | "Publish development documentation under `release/master/`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/le-tooling.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-website-feature-guides.md) | "Use the feature catalogue for discovery, a primary operator guide for instructio" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/le-tooling.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-website-config-validation.md) | "Validate rendered examples using the checkout's daemon and the CLI parser for la" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/le-tooling.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-codex-live-hooks.md) | "For Codex CLI, use the in-process adapter and verified reads. Keep one check cha" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/le-tooling.md` | Design decisions | derived (`2026-12-26`, plan/records/ruling-le-and-ze-are-separate-programs.md) | "`le` and `ze` are separate programs, and `le` contains no tool that loads Ze. A" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/le-tooling.md` | Design decisions | derived (`2026-12-26`, plan/records/ruling-le-and-ze-are-separate-programs.md) | "`le` hands the building of an appliance image to `ze-host`. Of Ze's component co" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/meta/role.md` | Design decisions | derived (`2026-12-07`, plan/records/ruling-otc-private-asn-follows-rfc-9234.md) | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge: the rou" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived (`2026-11-23`, plan/records/ruling-looking-glass-http-and-https.md) | ": the choice is the `tls` leaf of each `server` entry, default true, and the env" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived (`2026-11-23`, plan/release/features/spec-fleet-1-device-registry.md) | "The web and looking glass use the shared `listenerTLSMaterial` precedence. The a" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived (`2026-11-26`, plan/records/ruling-ze-always-starts.md) | "A certificate that cannot be presented never stops ze from starting. A web serve" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | derived (`2026-11-30`, plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md) | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on e" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | derived (`2026-12-19`, plan/records/ruling-exabgp-gate-depends-on-bgp.md) | "`ze_exabgp` is a dependent gate of `ze_bgp`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-feature-gates-default-on-compile-out.md, ai/META-DECISIONS.md "Goal and scope") | "Every shipped optional feature is default-on and compile-out-able" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived (`2026-12-01`, 52d4c03aec, fb60a51531) | "With no daemon running, a command that parses a config starts each declared exte" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived (`2026-12-25`, plan/records/ruling-vrf-single-process-protocols.md) | "runs as one VRF-aware process serving all network instances (Option B2)" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | derived (`2026-12-04`, plan/records/ruling-rib-selected-output-prefix-order.md) | "The RIB owes no order between different prefixes it sends together: selected out" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/resolve.md` | Design decisions | derived (`2026-12-14`, plan/records/ruling-appliance-no-resolv-conf.md) | "Ze itself never reads or uses `resolv.conf` at runtime on any platform: the daem" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/resolve.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-cli-dns-from-local-config.md) | "Ze CLI commands obtain their DNS servers from the local Ze configuration rather" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/resolve.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-cli-standard-ze-conf-and-config-file-env.md) | "Local CLI DNS configuration lives in the standard `ze.conf`" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | derived (`2026-12-16`, plan/release/features/spec-show-rib-3-sysrib.md) | "The RIB code the reactor code are based on the same commit compile and therefore" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/route-selection.md` | Design decisions | derived (`2026-11-28`, plan/records/ruling-bgp-rib-loads-connected.md) | "The BGP RIB resolves next hops against directly connected networks without the o" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived (`2026-12-01`, fb60a51531) | "Configuration restore uses the active saved filter records in an existing backup" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived (`2026-12-01`, fb60a51531) | "During a live configuration restore, stage the selected configuration with its f" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/storage-backends.md` | Design decisions | derived (`2026-12-01`, plan/records/ruling-bgp-graceful-restart-marker.md) | "Keep the BGP graceful-restart marker beside the database: a private host-local r" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived (`2026-11-23`, plan/records/ruling-interop-scoped-kernel-capabilities.md) | "Each Docker interop suite and scenario checks only the kernel capabilities it ac" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived (`2026-11-30`, e5f81a992f, 64fdde8592) | "End the historical 4.2 api-flow comparison when the first route has been added b" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/testing/interop.md` | Design decisions | derived (`2026-11-30`, ede0b9630d, 5844138922) | "Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it withi" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/update-building.md` | Design decisions | derived (`2026-11-23`, ai/META-DECISIONS.md "Protocol and RFC scope", rfc/corrections/rfc8955.md) | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/update-building.md` | Design decisions | derived (`2026-11-30`, 1aa3014b9a, 5ed2251524) | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session writ" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-hardware-capacity-profile.md) | "When Ze does not believe the host has enough resources for VPP to remain stable," | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-24`, 0969ff2894) | "No default: refuse to start Looking Glass unless auth-mode (open, token, or user" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-24`, 0969ff2894) | "Login form + session cookie (matching the web UI), plus header auth for scripts/" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-24`, 0969ff2894) | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-24`, 0969ff2894) | "Enforce each authenticated user's RBAC profile against the underlying show comma" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-30`, plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md) | "A browser that presents no credential to the web UI" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-30`, plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md) | "The shared-secret authentication mode, and the leaf that holds its value, are bo" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-30`, plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md) | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/architecture/web-interface.md` | Design decisions | derived (`2026-11-30`, plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md) | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/contributing/rfc-conformance-gates.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-positive-test-proves-lower-layer-requirement.md) | "A requirement the kernel or a library meets for Ze counts as proven once a posit" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/contributing/rfc-conformance-gates.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-new-rfc-waits-for-scope.md) | "A commit whose shipped Go code starts to follow an RFC that no profile lists wai" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/contributing/running-commands.md` | Design decisions | derived (`2026-12-07`, plan/records/ruling-go-temp-dir-on-the-cache-drive.md) | "Every Go command le starts, a test run included, keeps its temp dirs in one dire" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/contributing/running-commands.md` | Design decisions | derived (`2026-12-07`, plan/records/ruling-go-cache-floor-ninety-minutes.md) | "The age floor below which the store trim and `./le scratch clean` never remove a" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/contributing/running-commands.md` | Design decisions | derived (`2026-12-21`, plan/records/ruling-build-load-on-the-shared-machine.md) | "The Go build cache budget (`ze.le.store.go-cache-budget`) is 40G by default, rep" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/contributing/spec-workflow.md` | Design decisions | derived (`2026-12-13`, plan/records/ruling-design-approval-carry-over.md, ai/META-DECISIONS.md "How agents work") | "A change to an approved design that only writes in a choice Thomas himself made" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/features/interfaces.md` | Design decisions | derived (`2026-11-22`, plan/records/ruling-ze-init-claims-discovered-devices.md) | "`ze init` claims every discovered device by default, including the ones another" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/features/interfaces.md` | Design decisions | derived (`2026-11-22`, plan/records/ruling-ze-init-claims-discovered-devices.md) | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`. Anyt" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/features/interfaces.md` | Design decisions | derived (`2026-12-06`, plan/records/ruling-no-request-interface-mutations.md) | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migratio" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/guide/graceful-restart.md` | Design decisions | derived (`2026-11-22`, 3c2a055fd9, plan/records/rfc-verdict-test-fix-pass-rulings.md) | "Graceful Restart and Long-Lived Graceful Restart use symmetric `short-lived` and" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/guide/graceful-restart.md` | Design decisions | derived (`2026-10-14`, plan/records/ruling-llgr-stale-preserved-unconditionally.md, 3a51a0d55e) | "Preserve LLGR_STALE on every further advertisement of a route whose received COM" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/guide/graceful-restart.md` | Design decisions | derived (`2026-10-14`, plan/records/ruling-llgr-no-export-survives-send-community.md, 3a51a0d55e) | "Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/l2tpv2-ze-integration.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "The rate of a subscriber has one setting for every backend. In Thomas's words (v" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "Ze knows how to manage and restart an external VPP: through a systemd unit, or b" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "After a failure, when the VPP process is alive, forwarding continued, and Ze rec" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own mod" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "One timer: the alive test and the loss declaration use the same time, and a prob" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "As soon as a loss is declared, Ze makes sure the process is terminal (kill throu" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "has exactly two forms. (1) Inside the single timer Ze reconnects to the same pid" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed int" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "systemd configuration: Ze cannot be sure that an OS update will not change the u" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "Two limits. The alive test and the loss declaration use the same time: a probe m" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "). Inside the reconnect-and-verify limit, the same pidfd-proven process answerin" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound re" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP r" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-23`, plan/post-release/features/spec-vpp-failure-lifecycle.md) | "We should report but not refuse if the customers have changed the software, for" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-28`, plan/release/delivery/spec-vpp-embedded-runtime.md) | "Ze's own VPP build is always installed with Ze: no installation of Ze is without" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-28`, plan/release/delivery/spec-vpp-embedded-runtime.md) | "Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in i" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-28`, plan/release/delivery/spec-vpp-embedded-runtime.md) | "Every Ze patch is ported to VPP version 26, and that one version is used everywh" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-28`, plan/release/delivery/spec-vpp-embedded-runtime.md) | "Every appliance image carries Ze's VPP, test images included, by one path and wi" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-28`, plan/release/delivery/spec-release-build.md) | "changes, (A) nFPM stays, the package follows Debian Policy for file locations, m" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-11-28`, plan/post-release/features/spec-vpp-embedded-runtime.md) | "VPP is post-release. The first release ships the Linux kernel data plane and car" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "Ze starts VPP only in a way that it controls: it spawns the process itself, whic" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "Who starts VPP and which VPP runs are two questions. Ze controls how VPP runs an" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "On a Linux server the `ze` program carries Ze's VPP and the hashes of its files," | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "Without Ze's own VPP, Ze refuses to run the VPP backend. In Thomas's words (voic" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "A DEB, an RPM and every other package carry the same single `ze` program, with V" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "We changed the requirement because the patching situation of VPP changed and is" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "The time between two tries to start VPP doubles, up to a maximum that is not lon" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | derived (`2026-12-24`, plan/records/ruling-vpp-control-and-recovery.md) | "After a withdrawal for repeated crashes, the VPP-backed interfaces come up in Ze" | agrees | Test harness (`internal/test/`, `internal/le/repo`, `test/vpp/`) follows standing architecture and alters no production behavior governed by this decision. |
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-`./le test functional vpp` runs `test/vpp/*.ci`; compiled fixtures start Ze, peers
-where needed, and `le test vpp stub`. A parity check compares production request
-construction against explicit emulator handling.
+- `./le repo check` / `./le repo check tree` -> `internal/le/repo.Run` -> `checkVPPStubParity` scans production Go sources and compares used `api.RequestMessage` wire names against `internal/test/cli/cmd_vpp_stub*.go`.
+- `./le test vpp` (`CmdVpp`) -> discovers `test/vpp/*.ci` -> invokes compiled drivers in `internal/test/fixture/` -> spawns `ze`, `le test peer` (with optional `withdraw-route`), and `le test vpp stub --strict [--inject ...] [--stats-socket ...]`.
 
 ### Transformation Path
-1. Ze sends govpp requests over the emulator socket.
-2. Native handlers decode the fields the scenarios observe and update emulator state.
-3. Dumps return that state; event subscriptions receive correctly framed events.
-4. Fixtures assert both Ze's observable result and the request log.
-5. Stats use a separate seqpacket socket and an fd-backed segment readable by govpp.
-6. Fault modes return a configured retval or withhold a chosen reply; tests observe the backend result and continued availability.
+1. GoVPP binary-API client (`ze`) connects to the Unix socket (chmod `0600`) and performs `sockclnt_create`.
+2. `serveVPPClient` validates frame length (`<= 16 MiB`), decodes `msg_id`, `client_index`, `context`, checks `vppStubSilence.active` (`:no-reply`, `:refuse`, `:refuse-once`, `:retval=N:after=K`), routes dump messages (`serveInterfaceDump`, `serveACLDump`, `serveSRv6Dump`, `serveMPLSRouteDump`, `serveRouteDump`, `serveTunnelDump`, `serveWireguardDump`, `serveTrafficDump`, `serveNAT44Dump`, `serveProtocolDump`), or dispatches mutations into `state.handle`.
+3. State mutations decode validated wire bodies into JSONL fields (omitting WireGuard private keys), mutate bounded mutex-protected tables, push `sw_interface_event` frames to armed subscribers on interface flag updates, and marshal typed `*_reply` payloads.
+4. At shutdown, `--strict` fails nonzero if any request hit the unhandled fallback.
+5. For `peer` withdrawals, `internal/test/peer` awaits optional `after-file` while answering KEEPALIVEs, then writes an RFC 4271 withdrawal UPDATE (`WithdrawnRoutes` or `MP_UNREACH_NLRI`).
 
 ### Boundaries Crossed
-| Boundary | Contract | Proof owed |
-|----------|----------|------------|
-| Ze to native stub | negotiated govpp framing | all request handlers and strict mode |
-| Native stub to Ze | dump/event frames and shared-memory stats | state readback, event and telemetry ACs |
-| Source to parity gate | request type to wire name to explicit handler | missing-handler and non-request discrimination |
+| Boundary | How | Verified |
+|----------|-----|----------|
+| Production Go sources -> `internal/le/repo` | Read-only AST scan over `internal/` + `vendor/.../binapi` (`checkVPPStubParity`) | Unit tests in `vpp_stub_parity_test.go` + `./le repo check tree` |
+| `ze` GoVPP channel -> `le test vpp stub` | GoVPP length-prefixed UNIX stream frames + `0600` socket | `cmd_vpp_stub*_test.go` + `test/vpp/*.ci` |
+| `ze` statseg client -> `vppStubStatsServer` | `SOCK_SEQPACKET` + `memfd` SCM_RIGHTS (`SO_PEERPIDFD`) | `cmd_vpp_stub_stats_linux_test.go` + `test/vpp/vpp-telemetry-groups.ci` |
+| `ze-peer` -> `ze` BGP FSM | TCP BGP UPDATE withdrawal (`withdraw-route`) | `withdraw_route_test.go` + `vpp-fib-withdraw.ci` |
+
+### Changed-Wire Census
+
+**Search evidence:** Searched `internal/` (excluding `internal/test`, `internal/le`), `vendor/go.fd.io/govpp/binapi/`, and `internal/test/peer/` for `binapi/`, `api.RequestMessage`, `sw_interface_event`, and `option=update:value=`. Verified `0` production GoVPP wire formats change; only the emulator's internal JSONL test log, `le test vpp stub` CLI flags, and `internal/test/peer`'s `.ci` script option `withdraw-route` extend test-harness surfaces.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| GoVPP binary API (`*Request` / `*Reply` / `*_details` / `sw_interface_event`) | Writer (`ze` plugins) / Reader+Responder (`cmd_vpp_stub*.go`) | 127 production `api.RequestMessage` sites under `internal/{component,plugins}` & `internal/test/cli/cmd_vpp_stub*.go` (`serveVPPClient`, `handle`) | Exhaustive scan found 35 handled + 92 missing `RequestMessage` types against vendored + 3 local `.ba.go` packages | Preserve upstream GoVPP wire formats byte-for-byte; implement matching `Unmarshal`/`Marshal` in stub handlers. |
+| Stub JSONL log (`ts`, `msg`, `context`, `fields`) | Writer (`cmd_vpp_stub.go` `writeLog`) / Reader (`internal/test/fixture/*`) | `vppStubState.writeLog` & `vppLogMatches`, `vpp_fixture_firewall_wait_log.go`, `vpp_fixture_wedged.go`, `vpp_srv6_service_policy_fixture.go` | Grepped `vppLogMatches` and stub `.jsonl` readers across `internal/test/fixture/` | Preserve existing keys/field names (`is_add`, `prefix`, `sw_if_index`, `acl_index`, `withheld`, `refused`, `unhandled`); add decoded fields cleanly and omit WireGuard secret bytes. |
+| Test peer `option=update:value=withdraw-route` | Writer (`internal/test/peer/message.go`) / Reader (`internal/test/peer/expect.go`, `.ci`) | `expect_keys.go` (`peerValueArms["update"]`), `expect.go`, `peer.go` (`runMessageLoop`) | Searched `internal/test/peer/` for `send-route`; existing options (`send-route`, `send-default-route`, `send-bulk`) unchanged | Add additive optional key `withdraw-route:prefix=...:after-file=...`; existing `.ci` files unaffected. |
 
 ### Integration Points
-The native CLI stub, compiled VPP fixtures, existing `test/vpp` discovery,
-`internal/test/peer` for explicit withdraw, and the owning native repository
-check for parity. Choose the parity implementation within the existing checker
-architecture; the old proposal to create a second `repository.go` program is
-superseded.
+- `internal/test/cli/cmd_vpp_stub.go` & new `cmd_vpp_stub_*.go` files — stub flags, binapi imports, stateful handlers, dumps, events.
+- `internal/test/cli/cmd_vpp_stub_inject.go` — `vppStubSilence` count/retval fault injection.
+- `internal/le/repo/repository.go` (`Run`) & `vpp_stub_parity.go` — AC-1 parity gate.
+- `internal/test/peer/{expect_keys,expect,message,peer}.go` — AC-3 explicit BGP UPDATE withdrawal.
+- `internal/test/fixture/` — new compiled VPP scenario drivers.
+- `test/vpp/*.ci` — discovered scenarios for AC-2..AC-16 (Linux-only scenarios marked `option=needs-linux`).
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers | Yes | Production plugins drive GoVPP unchanged; fixtures invoke `ze` + `le test vpp stub` + `le test peer` over real IPC sockets. |
+| No unintended coupling | Yes | `internal/test/cli` imports only generated leaf `binapi` packages, never `internal/plugins/vpp` or `internal/component/vpp`; `internal/le/repo` uses static Go AST parsing. |
+| No duplicated functionality | Yes | Extends `vppStubSilence`, existing 4 `vppStub*Table` stores, `vppStubStatsServer`, `startWedgedVPP`, `internal/test/peer`, and `repo.Run`. |
+| Zero-copy preserved where applicable | Yes | Test emulator & repo checker only; zero changes to BGP datapath or `WriteTo` pools. |
+| Registration over hardcoding, outbound | Yes | Fixtures register via `fixture.Register`; `.ci` files auto-discover under `test/vpp/`; parity derives request universe from `binapi` files dynamically. |
+| Registration over hardcoding, inbound | Yes | Parity gate checks `internal/test/cli` AST directly against indexed `binapi` `RequestMessage` types without duplicating a hardcoded request table. |
 
 ## Risks & Assumptions
 
 ### Assumptions
-| ID | Assumption | Basis | Validation | Status |
-|----|------------|-------|------------|--------|
-| A-1 | The complete request set can be compared with explicit native handlers | govpp registered message names and production constructors | refresh each historical row and derive the current difference | unvalidated |
-| A-2 | Restart reconnects to a fresh stub process within the current retry window | historical govpp reconnect design | read current connector and prove AC-4 | unvalidated |
-| A-3 | Stats emulation can satisfy the vendored client | statsclient is the consuming parser | exercise interface, node and system counters through the metrics endpoint | unvalidated |
-| A-4 | The native fault mode can isolate a missing reply from connection failure | AC-16 requires accepted-but-unanswered traffic | prove the request was accepted and the connection stayed up until timeout | unvalidated |
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | Every production `RequestMessage` under `internal/` can be mapped statically to its wire name via GoVPP `.ba.go` definitions | Audited all 800+ types across 36 vendored + 3 local `.ba.go` packages | Dynamic wrappers/aliased types missed by AST scan | `vpp_stub_parity_test.go` + `./le repo check tree` | unvalidated |
+| A-2 | Ze's `vpp.Connector` reconnects cleanly when a stub process is SIGKILLed and replaced on the same socket path | Read `internal/component/vpp/conn.go` (`Connect`) and `vpp-firewall-links-wait-restart` | Reconnect stalls or misses replay | `test/vpp/vpp-restart.ci` | unvalidated |
+| A-3 | `cmd_vpp_stub_stats_linux.go` already satisfies `vendor/go.fd.io/govpp/adapter/statsclient/` for interface/node/system/error stats | Landed `deb428cb71`/`2acc3bdcaf` and `test/vpp/vpp-telemetry-groups.ci` | Missing counter family in telemetry endpoint | `test/vpp/vpp-telemetry-groups.ci` on Linux (`Rex Claude`) | unvalidated |
+| A-4 | `--inject policer_add_del:no-reply:while=...` leaves socket and GoVPP keepalive pings healthy while holding `traffic/vpp`'s `b.mu` until `ze.traffic.vpp.reply-timeout` expires | Read `internal/test/cli/cmd_vpp_stub_inject.go` and `internal/plugins/traffic/vpp/timeout_linux.go` | Health check tears down socket instead of testing reply timeout | `test/vpp/vpp-traffic-reply-timeout.ci` on Linux (`Rex Claude`) | unvalidated |
+| A-5 | Importing leaf `internal/plugins/iface/vpp/binapi/ip6_dad` and `internal/component/l2tp/pppoe/dataplane/vpp/binapi/{pppoe,feature}` in `internal/test/cli` complies with `arch tier check` and `TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep` | Checked `internal/le/arch/tier/gates.go` and `cmd/ze/ze_le_personality_test.go` | Tier/zone check flags `internal/test/cli` import | `./le arch tier check` + `TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep` | unvalidated |
 
 ### Risks
-| ID | Risk | Mitigation |
-|----|------|------------|
-| R-1 | Stub state differs from VPP semantics | retain real-VPP deployment evidence as the correctness gate |
-| R-2 | Timing-dependent fixtures fail under load | bounded observation of state/log facts; no widened sleeps or weakened assertions |
-| R-3 | Parity counts replies or misses aliased request constructors | map govpp RequestMessage types to wire names and test both missing and non-request cases |
-| R-4 | A restart test accidentally claims monitor re-arming | AC-4 proves FIB reprogramming; separately inspect the current event re-subscription path before claiming it |
-| R-5 | Config-unreachable requests disappear from coverage | retain parity coverage for them and document the reachability reason |
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | Stub semantics diverge from real VPP v26.06 | Real VPP deployment fails after stub passes | Keep `./le test deployment vpp` mandatory for semantic proofs; model v26.06 return codes/limits accurately. |
+| R-2 | Race or timing flake under parallel load (`--parallel`) | Failure in 20x stress run | Poll state/JSONL/metrics strictly with `Poll` and `after-file`; zero sleeps. |
+| R-3 | Parity check misses aliased imports or counts `ReplyMessage` / `EventMessage` | False positive/negative in `vpp_stub_parity_test.go` | Resolve import aliases per file via `go/ast` and filter strictly to `api.RequestMessage`. |
+| R-4 | Restart test claims event re-arming without verifying monitor path | Log shows reconnect without re-arm | Inspect monitor re-arming in `iface/vpp` and assert post-restart route add + reconnect explicitly. |
+| R-5 | Config-unreachable requests (e.g. legacy/guard paths) lack functional tests | Parity checks fail if tied to `.ci` presence alone | AC-1 checks stub handler coverage for all compiled `RequestMessage` calls regardless of YANG reachability; document reachability in spec/docs. |
 
-## Wiring Test
+## Blast Radius
 
-Each functional AC below must have a native driver and a discovered `.ci`.
-The parity gate needs a fixture that is red for a missing request handler.
-AC-16 needs a driver that receives no reply while the socket remains connected,
-and then observes another apply after the timeout.
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | Only `le test`, `le repo check`, and `test/vpp/*.ci` test harness behavior; production `ze` binaries never link `internal/test` or `internal/le` (enforced by `TestNormalZeLinksNoInternalLe`). |
+| How is it reverted? | Revert the spec's implementation commits cleanly (`git revert` on dev branch or drop uncommitted edits). |
+| Who else touches this path? | Currently disjoint from active specs (`ipsec-12-esn`, `vrf-4e-2`, `config-verify`, `vpp-numa-smt`). Future `plan/private/spec-vpp-edge-*` specs will extend the stub when vendoring `sflow`/`dev`/`flow`. |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `./le repo check tree` | → | `internal/le/repo.checkVPPStubParity` scans `internal/` vs `cmd_vpp_stub*.go` | `TestVPPStubParityFailsOnMissingAndIgnoresNonRequest` & `./le repo check tree` |
+| `le test vpp stub --strict --inject ...` | → | `CmdVPPStub`, `vppStubSilence`, all `cmd_vpp_stub_*.go` handlers & event pusher | `TestVPPStubStrictAndRetvalAfterInjection` + `TestVPPStubInterfaceEvents` + all `test/vpp/*.ci` |
+| `le test peer` `withdraw-route` | → | `internal/test/peer` `buildWithdrawMsg` + `runMessageLoop` | `TestPeerWithdrawRoute` + `test/vpp/vpp-fib-withdraw.ci` |
+| `le test fixture vpp/vpp-traffic-reply-timeout` | → | `cmd_vpp_stub_inject.go` `:no-reply` -> `traffic/vpp` `newGovppOps` timeout -> next Apply succeeds | `test/vpp/vpp-traffic-reply-timeout.ci` |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | `./le repo check` | Scans non-test `internal/` Go for binapi RequestMessage constructions, maps type -> wire name via vendored binapi, asserts each has an explicit native stub handler; RED while any request in the refreshed inventory is missing, GREEN at completion; wired into the `./le verify current mode full` check family; has `--selftest` + Go test like the sibling checks |
-| AC-2 | ze applies `interface { backend vpp; loopback { unit ... address ... } }` against the stub (008) | Stub interface table allocates sw_if_index; create_loopback / sw_interface_set_flags / sw_interface_add_del_address / sw_interface_set_mtu handled with decoded fields in JSONL; `sw_interface_dump` streams the live table; 006 stays green (empty table at boot) |
-| AC-3 | peer announces then withdraws 10.20.0.0/24 (003) | JSONL shows ip_route_add_del is_add=true then is_add=false for the prefix; driver exit 0; uses an explicit peer withdraw directive; reuse the current producer if already available |
-| AC-4 | stub SIGKILLed and a new instance bound on the same socket within the reconnect window (004) | govpp reconnects (A-2); a route announced after restart appears in the NEW instance's JSONL; ze does not crash or exit |
-| AC-5 | routes installed via ip_route_add_del, then `show route` dispatched (014) | Stub route table records add/del with state across calls; ip_route_v2_dump streams exactly the live routes per family; ze output contains the installed prefix |
-| AC-6 | `--inject ip_route_add_del:retval=-1:after=N` (015) | First N adds succeed, N+1th returns retval=-1; fib-vpp logs the programming failure and does not count the route installed; ze stays up; flag syntax generalizes to any handled message |
-| AC-7 | gre + ipip + vxlan tunnel config under backend vpp (009) | Each add handler returns a DISTINCT sw_if_index; JSONL fields include decoded src/dst (and vni for vxlan); delete handlers (ipip_del_tunnel, gre/vxlan is_add=false) handled |
-| AC-8 | wireguard interface + one peer under backend vpp with `vpp.plugins.wireguard true` (010) | wireguard_interface_create logged (port, key presence -- never the key bytes), wireguard_peer_add returns peer_index and logs endpoint/allowed-ips; wireguard_interface_dump / wireguard_peers_dump stream recorded state |
-| AC-9 | mirror config + lcp.enabled loopback (011) | sw_interface_span_enable_disable logged with src/dst sw_if_index + state; lcp_itf_pair_add_del logged with host if-name and netns; both retval=0 from real handlers |
-| AC-10 | events armed, then admin-state change (013) | After want_interface_events, the stub emits sw_interface_event on each sw_interface_set_flags; ze's monitor translates it (observable via the ifacevpp event log line / EventBus-driven log); no event emitted before arming |
-| AC-11 | traffic config with class filter reaching Apply against the stub (016) | Apply COMPLETES (no "vpp not connected"): sw_interface_dump resolves the seeded interface, policer_add_del returns policer_index, classify_add_del_session's HitNextIndex equals that index in JSONL, policer_classify_set_interface binds it; reconcile path (config removal) deletes what it created |
-| AC-12 | firewall rules + nat44 under backend vpp reaching Apply (017) | acl_add_replace returns acl_index; acl_interface_set_acl_list, nat44_ed_plugin_enable_disable, nat44_add_del_static_mapping_v2 handled + logged; Apply completes against the stub |
-| AC-13 | ze boots with metrics enabled + stub stats socket (012) | Stub serves seqpacket socket + memfd stat segment readable by govpp statsclient; `ze_vpp_stats_up` is 1 and `ze_vpp_interface_rx_packets` (seeded counters) present on the metrics endpoint |
-| AC-14 | any new-suite stub run | Drivers pass `--strict`: stub exits nonzero at shutdown if any request hit the unhandled fallback; JSONL `unhandled:true` also asserted absent by drivers |
-| AC-15 | remaining reachable iface messages (mtu/mac/clear-stats/neighbor/vlan+qos/sr_steering) | Real handlers (not fallback) log decoded fields; covered inside 008 (mtu/addresses/flags), 014 (neighbor dump alongside route dump), and the parity gate for the config-unreachable rest (bridge/l2 -- see Known Limitations) |
-| AC-16 | The native stub accepts a traffic request and deliberately withholds its reply | Traffic Apply returns an identifiable reply-timeout within the configured bound; a subsequent apply can acquire the backend lock and proceed. Prove the bounded result fails when timeout binding is removed; retain AC-11 success-path coverage |
-| AC-17 | Added 2026-12-18 for the `spec-vpp-edge-0-umbrella.md` set (Items A, B, C, E, G): VPP edge clients call `acl_stats_intf_counters_enable` (plus stats-segment `combined_acl_counters`), `sflow` (`sflow_enable_disable`, `sflow_sampling_rate_set`, `sflow_header_bytes_set`, `sflow_direction_set`), `dev` (`dev_attach`, `dev_detach`, `dev_create_port_if`, `dev_remove_port_if`), and `flow` (`flow_add_v2`, `flow_enable`, `flow_disable`, `flow_del`, patched `flow_counter_get`, `flow_dump`) against the stub | Every listed message has an explicit stateful native handler covered by the AC-1 parity gate, `flow_enable` supports `--inject` table-full fault injection (for Child 5 ACL fallback tests), and `flow_counter_get` returns seeded monotonic hit counts (for Child 5 Item F lifetime tests). Proof boundary (Item G): stub tests prove GoVPP request wiring, fallback, reconciliation, and lifetime logic ONLY; real VPP (`ze-vpp-deployment`) remains mandatory for ACL evaluation order, `sflow`->`psample`, and API wire semantics, and physical ET2700-2P2S hardware remains mandatory for silicon drop-rate/capacity gates G-1..G-5 |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | `./le repo check` / `./le repo check tree` runs against the repository | `checkVPPStubParity` scans non-test `internal/` Go for `binapi` `api.RequestMessage` uses, resolves wire names via vendored + local `.ba.go`, asserts each has an explicit handler in `cmd_vpp_stub*.go` + import in `internal/test/cli`; RED on missing handler/import, GREEN at completion | Non-request types (`ReplyMessage`, `EventMessage`, `OtherMessage`) and unvendored future edge specs (`sflow`, `dev`, `flow`) are ignored/deferred until their binapi packages exist in the tree. |
+| AC-2 | `ze` applies `interface { backend vpp; loopback { ... } }` against `--strict` stub | Stub allocates `sw_if_index`, handles `create_loopback`, `sw_interface_set_flags`, `sw_interface_add_del_address`, `sw_interface_set_mtu` with decoded JSONL fields, streams live state on `sw_interface_dump`, and keeps `vpp-boot.ci` green (empty initial table) | Kernel interfaces unaffected (`interface backend kernel`). |
+| AC-3 | `ze-peer` announces `10.20.0.0/24` and then sends explicit UPDATE withdrawal (`withdraw-route`) | Stub JSONL records `ip_route_add_del_v2` `is_add=true` followed by `is_add=false` for `10.20.0.0/24` and exits 0; withdrawal is an explicit UPDATE, not session teardown | Pre-existing `vpp-fib-route.ci` add-only test stays unchanged. |
+| AC-4 | Stub process #1 is SIGKILLed and stub process #2 starts on the same socket path with log #2 | `ze` reconnects within its retry window (`vpp.Connector.Connect`) without exiting or panicking; a newly announced route appears in stub #2's JSONL log | Pre-restart in-memory stub tables do not persist across SIGKILL (intentional fresh-VPP semantics). |
+| AC-5 | Routes installed via `ip_route_add_del_v2`, then inspected via `show route` / `ip_route_v2_dump` | `vppStubRouteTable` retains routes across adds/dels and streams matching family entries on `ip_route_v2_dump`; `ze` output shows the installed prefix and drops deleted routes | Existing `vpp-fib-route-lookup.ci` synthetic `10.` lookup fallback remains permitted when `vppStubRouteTable` has no matching entry. |
+| AC-6 | Stub started with `--strict --inject ip_route_add_del_v2:retval=-1:after=1` | First route add returns `retval=0`, second returns `retval=-1` and logs `"refused": true`; `fib-vpp` logs failure and leaves second route uncounted while `ze` stays up; negative count or invalid message rejected at flag check | Non-matching messages continue through normal handlers. |
+| AC-7 | `gre` + `ipip` + `vxlan` tunnel config under `interface backend vpp` | Create handlers allocate distinct `sw_if_index` values, log decoded `src`, `dst`, and `vni` (VXLAN), answer dumps, and delete handlers cleanly remove tunnels on config deletion | Dataplane packet encapsulation requires real VPP (`./le test deployment vpp`). |
+| AC-8 | WireGuard interface + peer under `interface backend vpp` | `wireguard_interface_create` logs port and key presence (NEVER secret key bytes); `wireguard_peer_add` returns `peer_index` and logs endpoint/allowed-ips; `wireguard_interface_dump` and `wireguard_peers_dump` stream stored state | Encrypted dataplane handshake requires real VPP (`lcpprobe2.sh` / deployment). |
+| AC-9 | Mirror SPAN (`mirror`) + LCP-enabled dummy (`lcp.enabled`) under `interface backend vpp` | `sw_interface_span_enable_disable` logs src/dst `sw_if_index` + state and `lcp_itf_pair_add_del` logs host interface name and netns with `retval=0` from real handlers (`needs-linux` if LCP requires netlink) | Kernel TAP creation by `linux-cp` requires real VPP (`vppifacelcp.go`). |
+| AC-10 | Client arms `want_interface_events` then changes interface admin state | Stub emits `sw_interface_event` frames to armed connection on `sw_interface_set_flags` (zero events before arming); `ze` monitor handles event visibly | Non-armed connections receive zero spurious event frames. |
+| AC-11 | Traffic config with class filter reaches `Apply` against stub (`needs-linux`) | `sw_interface_dump` resolves seeded interface, `policer_add_del` returns `policer_index`, `classify_add_del_session` logs matching `hit_next_index`, `policer_classify_set_interface` binds it, and removal reload deletes created state cleanly | Packet policing/classification order stays governed by `TestScenario*` / real VPP. |
+| AC-12 | Firewall ACLs + NAT44 config reaches `Apply` against stub (`needs-linux`) | `acl_add_replace` allocates `acl_index`, `acl_interface_set_acl_list`, `nat44_ed_plugin_enable_disable`, and `nat44_add_del_static_mapping_v2` are explicitly handled and Apply completes cleanly | Existing 9 `vpp-firewall-*.ci` tests stay unchanged and green. |
+| AC-13 | `ze` boots with metrics + `--stats-socket` | `vppStubStatsServer` serves `0600` `SOCK_SEQPACKET` + `memfd` readable by `govpp/statsclient`; `ze_vpp_stats_up == 1` and interface/node/system/error metrics appear on `/metrics` | Verified by landed `test/vpp/vpp-telemetry-groups.ci` (no duplicate test needed). |
+| AC-14 | Every new-suite run passes `--strict` | Stub exits 1 on shutdown whenever any request hit the unhandled fallback; drivers also assert zero `unhandled: true` lines in JSONL | Non-strict legacy mode stays default when `--strict` is omitted so genuinely unknown future probes don't break existing harnesses. |
+| AC-15 | Remaining production binapi messages (`mtu`, `clear-stats`, `neighbor`, `vlan`/`qos`, `bond`/`lacp`, `l2`, `urpf`, `ipsec`, `pppoe`, `vrrp`, `ip6_dad`, `feature`) | Explicit handlers decode and log fields with bounded state; `mtu`/`addresses` proved in `vpp-iface-loopback.ci`, `ip_neighbor_dump` in `vpp-route-dump.ci`, all remaining covered by AC-1 parity + stub unit tests | Forwarding/crypto/datapath semantics require real VPP deployment suites. |
+| AC-16 | Stub accepts `policer_add_del` with `--inject policer_add_del:no-reply:while=...` and `ze.traffic.vpp.reply-timeout=1s` | `policer_add_del` returns bounded timeout error while GoVPP connection stays healthy; releasing trigger file allows subsequent `traffic` Apply to acquire `b.mu` and succeed; `traffic/vpp` timeout tests prove timeout omission breaks bounded return | Kernel `traffic` backend (`netlink`) uses synchronous netlink and does not apply here. |
+| AC-17 | `acl_stats_intf_counters_enable` vs unvendored `sflow`/`dev`/`flow` edge packages | `acl_stats_intf_counters_enable` is explicitly handled in `cmd_vpp_stub_acl.go` now; `sflow`, `dev`, and `flow` remain dependency-gated onto their unimplemented edge specs (`plan/private/spec-vpp-edge-{2,3,5}*`) until vendored, at which point AC-1 enforces their stub handlers | Unvendored edge packages cannot compile in `internal/test/cli` until their owning specs vendor them. |
 
-## Test Plan
+## End-to-End User Stories
 
-The original proposed scenarios remain: iface-loopback, fib-withdraw,
-vpp-restart, route-dump, fault-injection, iface-tunnel, iface-wireguard,
-iface-mirror-lcp, iface-monitor-event, traffic-apply, firewall-acl-nat and
-telemetry. Add the inherited traffic-reply-timeout proof for AC-16. Their
-historical numeric labels in the AC table are design identifiers, not a claim
-that files exist. Name the current files and drivers at the design gate.
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Runs `./le repo check` after adding a VPP binapi request | `repo.Run` -> `checkVPPStubParity` -> AST match against `cmd_vpp_stub*.go` | `TestVPPStubParityFailsOnMissingAndIgnoresNonRequest` + `./le repo check tree` |
+| 2 | Runs `./le test vpp -a` for interface/FIB/restart/fault/tunnel/WireGuard/SPAN/LCP/events/traffic/firewall | `.ci` runner -> fixture driver -> `ze` + `le test peer` + `le test vpp stub --strict` | `test/vpp/vpp-*.ci` (cross-platform locally, full suite on Linux `Rex Claude`) |
+| 3 | Triggers unresponsive VPP on `policer_add_del` and recovers (`AC-16`) | `--inject policer_add_del:no-reply` -> `traffic/vpp` bounded reply timeout -> subsequent config reload succeeds | `test/vpp/vpp-traffic-reply-timeout.ci` |
 
-Keep the existing five native fixtures. The peer withdraw must be an explicit
-UPDATE withdrawal, not session-down purge. Exercise injection after zero and N
-successful requests, reject a negative count, and preserve i32 retval bounds.
-Stats must reach `GetInterfaceStats`, `GetNodeStats` and `GetSystemStats`.
-WireGuard logs record key presence only, never secret bytes. Restart uses a
-distinct log per process instance so evidence survives the old process.
+## 🧪 TDD Test Plan
 
-### Security Review Checklist
+### Unit Tests
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestVPPStubParityFailsOnMissingAndIgnoresNonRequest` (`internal/le/repo/vpp_stub_parity_test.go`) | AC-1: fails on missing handler or import, ignores non-RequestMessage, passes on complete tree | |
+| `TestVPPStubStrictAndRetvalAfterInjection` (`internal/test/cli/cmd_vpp_stub_inject_test.go`) | AC-6, AC-14: `--strict` exit failure on fallback, `--inject <msg>:retval=N:after=K` counts & bounds | |
+| `TestVPPStubRoutesAndInterfaceEvents` (`internal/test/cli/cmd_vpp_stub_test.go`) | AC-5, AC-10: stateful route table dump + `want_interface_events` push/pre-arm silence | |
+| `TestVPPStubTunnelsWireguardTrafficNAT44Protocols` (`internal/test/cli/cmd_vpp_stub_protocols_test.go`) | AC-7, AC-8, AC-9, AC-11, AC-12, AC-15, AC-17: all new tables, WireGuard secret redaction, malformed short body guards | |
+| `TestPeerWithdrawRoute` (`internal/test/peer/withdraw_route_test.go`) | AC-3: explicit IPv4/IPv6 UPDATE withdrawal after `after-file` | |
 
-| Check | Required evidence |
-|-------|-------------------|
-| Input validation | Validate frame lengths and field bounds before decoding. Malformed frames produce a reported error, not a panic |
-| Resource exhaustion | Bound state growth and process lifetime, including deadline termination; no request can cause unbounded state growth |
-| Socket permissions | Both API and stats sockets use mode 0600. Prove the new stats transport preserves this protection |
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| `--inject <msg>:retval=N:after=K` (`retval`) | `int32` (`-2147483648..2147483647`) | `-2147483648`, `2147483647` | `-2147483649` (rejected) | `2147483648` (rejected) |
+| `--inject <msg>:retval=N:after=K` (`after`) | `0..maxInt` | `0` | `-1` (rejected) | `99999999999999999999` (overflow rejected) |
+| Frame length header (`readVPPFrame`) | `2..16 MiB` | `16777216` | `0`, `1` (error, no panic) | `16777217` (error, no OOM) |
 
-## Files to Modify
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `vpp-iface-loopback` | `test/vpp/vpp-iface-loopback.ci` | AC-2, AC-14, AC-15: loopback + flags + IP + MTU + `sw_interface_dump` | |
+| `vpp-fib-withdraw` | `test/vpp/vpp-fib-withdraw.ci` | AC-3, AC-14: BGP announce then explicit `withdraw-route` | |
+| `vpp-restart` | `test/vpp/vpp-restart.ci` | AC-4, AC-14: SIGKILL stub #1 -> reconnect stub #2 -> announce route | |
+| `vpp-route-dump` | `test/vpp/vpp-route-dump.ci` | AC-5, AC-14, AC-15: stateful `ip_route_v2_dump` + `ip_neighbor_dump` | |
+| `vpp-fault-injection` | `test/vpp/vpp-fault-injection.ci` | AC-6, AC-14: `--inject ip_route_add_del_v2:retval=-1:after=1` | |
+| `vpp-iface-tunnel` | `test/vpp/vpp-iface-tunnel.ci` | AC-7, AC-14: GRE + IPIP + VXLAN distinct `sw_if_index` + delete | |
+| `vpp-iface-wireguard` | `test/vpp/vpp-iface-wireguard.ci` | AC-8, AC-14: WireGuard interface + peer (no key leak) + dumps | |
+| `vpp-iface-mirror-lcp` | `test/vpp/vpp-iface-mirror-lcp.ci` | AC-9, AC-14: SPAN + LCP pair | |
+| `vpp-iface-monitor-event` | `test/vpp/vpp-iface-monitor-event.ci` | AC-10, AC-14: `want_interface_events` -> `sw_interface_event` | |
+| `vpp-traffic-apply` | `test/vpp/vpp-traffic-apply.ci` | AC-11, AC-14 (`needs-linux`): policer + classify + reconcile delete | |
+| `vpp-firewall-acl-nat` | `test/vpp/vpp-firewall-acl-nat.ci` | AC-12, AC-14 (`needs-linux`): ACL + NAT44 apply | |
+| `vpp-traffic-reply-timeout` | `test/vpp/vpp-traffic-reply-timeout.ci` | AC-16, AC-14 (`needs-linux`): unanswered `policer_add_del` timeout + recovery | |
 
-- `internal/test/cli/cmd_vpp_stub.go` and cohesive native stub files if needed
-- `internal/test/fixture/misc_fixture_vpp.go` and the current VPP `.ci` drivers
-- `internal/test/peer` only if explicit withdraw support is still missing
-- The existing native repository checker and its action registration for parity
-- `docs/functional-tests.md` for the native runbook, flags and evidence boundary
+## Subsystems changed
+- `internal/test/cli` — Extend `cmd_vpp_stub.go`, `cmd_vpp_stub_interfaces.go`, `cmd_vpp_stub_acl.go`, and `cmd_vpp_stub_inject.go` with `--strict`, `:retval=N:after=K`, `sw_interface_event`, frame bounds, and all missing production `binapi` handlers across new `cmd_vpp_stub_*.go` modules.
+- `internal/test/fixture` — Register compiled drivers for AC-2..AC-16 (with `--strict` and JSONL assertions).
+- `internal/test/peer` — Add explicit `withdraw-route` UPDATE directive (`expect_keys.go`, `expect.go`, `message.go`, `peer.go`).
+- `internal/le/repo` — Add Go AST VPP stub parity gate (`vpp_stub_parity.go`) to `repo.Run`.
+- `test/vpp` — Add the promoted `.ci` scenarios (`AC-2`..`AC-12`, `AC-14`..`AC-16`).
 
-## Files to Create
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | N-A | Test harness & repo gate only; zero YANG product config changes |
+| YANG validation constraints | N-A | No YANG changes |
+| YANG custom validators | N-A | No YANG changes |
+| CLI commands/flags | Yes | `--strict` and extended `--inject` syntax on `le test vpp stub` (`internal/test/cli/cmd_vpp_stub.go`) |
+| CLI grammar (keyword before value) | N-A | Standard Go `flag` options on existing `le test vpp stub` subcommand |
+| Editor autocomplete | N-A | No interactive config leaves added |
+| Functional test for new RPC/API | Yes | `test/vpp/vpp-*.ci` suite covers all new stub flags, handlers, and peer withdraw |
+| Pipe completeness | N-A | `le test vpp stub` is a daemon process writing JSONL logs to file |
+| Env var registration | N-A | Reuses existing `ze.traffic.vpp.reply-timeout` (`internal/plugins/traffic/vpp/timeout_linux.go`) |
+| Doctor check for runtime dependencies | N-A | No production runtime dependencies added (`internal/test` only) |
+| Doctor code per problem class | N-A | No product daemon doctor codes added; stub startup flag errors write to stderr & exit 2 |
+| Prometheus counters/metrics | N-A | Verifies existing `ze_vpp_stats_up` & `ze_vpp_interface_*` metrics |
+| BGP family surface | N-A | Not a BGP family spec |
 
-The scenario files and any focused native source/test files selected at design.
-No `test/scripts` file is a target.
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | N-A | Test infrastructure / `le` tooling only; `features/*.md` tracks production operator features |
+| 2 | Config syntax changed? | N-A | No YANG config syntax changes |
+| 3 | CLI command added/changed? | N-A | Existing `le test vpp stub` flags documented in `docs/functional-tests.md` |
+| 4 | API/RPC added/changed? | N-A | No daemon API/RPC added |
+| 5 | Plugin added/changed? | N-A | No product plugins added |
+| 6 | Has a user guide page? | Yes | Verify `docs/guide/vpp.md` source link to `cmd_vpp_stub.go` `runVPPStub` stays accurate |
+| 7 | Wire format changed? | N-A | Preserves upstream GoVPP wire formats |
+| 8 | Plugin SDK/protocol changed? | N-A | No `pkg/` changes |
+| 9 | RFC behavior implemented, changed, or newly proven? | N-A | Test harness spec (`Scope: tooling`) |
+| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (document `--strict`, `--inject :retval=:after=`, full stub coverage, AC-1 parity gate, new `test/vpp/*.ci` tests with `<!-- source: -->` / `<!-- test: -->` anchors) |
+| 11 | Comparison with other router software affected? | N-A | Checked via `./le doc pages list`; comparison tables cover product router software, not stub harnesses |
+| 12 | Internal architecture changed? | Yes | `docs/functional-tests.md` (repository gate & stub mechanics); check `internal/test/README.md` |
+| 13 | Route metadata keys added/changed? | N-A | None |
+| 14 | Prometheus counters added/changed? | N-A | None |
+| 15 | Registered plugin/command/inventory changed? | N-A | No new `le` top-level command; extends `le test vpp stub` flags and `repo.Run` |
+| 16 | Existing doc source anchors? | Yes | `docs/functional-tests.md` and `docs/guide/vpp.md` (verified at closure; `runVPPStub` signature preserved) |
+| 17 | Existing docs show config/CLI examples? | Yes | `docs/functional-tests.md` `--inject` examples updated to include `:retval=N:after=K` and `--strict` |
 
-## Key Design Decisions
+### Public Pages (BLOCKING when an operator sees the change)
+Operators see no production `ze` CLI/config/protocol change (only `le` development tooling and test fixtures change). `docs/functional-tests.md` (Phase 3) and `docs/guide/vpp.md` (`runVPPStub` anchor check in Phase 3) are the only documentation pages touched.
 
-Stateful tables and dumps, strict-mode fallback detection, a parity gate over
-the full request population, organically triggered interface events and the
-separate stats protocol remain required. Use registered govpp types and the
-current native fixture conventions rather than Python parsing or embedded
-Python drivers. The stats transport must work on its supported Linux runtime;
-Python version and `socket.send_fds` assumptions no longer apply.
+## Design presentation
 
-Keep the stub suite's existing gate membership while adding the parity gate to
-normal verification. Promoting the whole runtime suite requires its own
-stability evidence. Real-VPP Docker evidence remains required for semantics.
+### What changes
+1. **Complete VPP binary-API stub (`internal/test/cli/cmd_vpp_stub*.go`):** Imports all remaining vendored (`bond`, `gre`, `ip_neighbor`, `ipsec`, `lacp`, `lcp`, `span`, `urpf`, `vlib`, `vrrp`, `vxlan`, `wireguard`) and local (`ip6_dad`, `pppoe`, `feature`) GoVPP binapi packages; adds `--strict` exit-on-fallback checking, `--inject <msg>:retval=<N>:after=<K>` counted fault injection, `want_interface_events` -> `sw_interface_event` server push, and explicit bounded stateful handlers + dumps for all `92` missing production requests plus `acl_stats_intf_counters_enable`.
+2. **Parity gate (`internal/le/repo/vpp_stub_parity.go`):** Wires a pure Go AST check into `./le repo check` that verifies every production `api.RequestMessage` constructed under `internal/` has a handler in `cmd_vpp_stub*.go` and binapi import in `internal/test/cli`.
+3. **Explicit peer withdraw & end-to-end VPP `.ci` coverage (`internal/test/peer`, `internal/test/fixture`, `test/vpp/*.ci`):** Adds `option=update:value=withdraw-route:prefix=...:after-file=...` to `ze-peer` and 12 `.ci` functional scenarios covering interfaces, withdraw, restart, route/neighbor dumps, counted faults, tunnels, WireGuard (secret redacted), SPAN/LCP, events, traffic Apply, firewall ACL+NAT44, and accepted-but-unanswered `traffic/vpp` reply timeouts (`AC-16`).
 
-## Known Limitations
+### Before and after
+- **Before:** 35 of 127 production VPP `RequestMessage` types have explicit handlers; the remaining 92 hit silent generic fallback or return empty dumps; no `--strict` failure or counted `:retval=N:after=K` injection exists; `ze-peer` lacks explicit UPDATE withdrawal; no `./le repo check` parity gate stops new unstubbed GoVPP requests; `traffic/vpp` lacks an end-to-end unanswered-reply timeout `.ci` proof.
+- **After:** All 127 production `RequestMessage` types (plus `acl_stats_intf_counters_enable`) have explicit bounded handlers and state dumps; `./le repo check` fails immediately if any future PR adds a GoVPP request without stub support; `le test vpp stub --strict` fails on any fallback hit; 12 new `test/vpp/*.ci` tests prove AC-2..AC-16 end to end locally and on Linux.
 
-The emulator has no forwarding dataplane and cannot prove VPP semantics or
-index-exhaustion behaviour. Config-rejected backend kinds still owe parity
-coverage. No present-day handler count or runtime pass is asserted here.
+### Alternatives set aside
+| Alternative | Why set aside |
+|-------------|---------------|
+| Restoring the retired Python VPP stub (`test/scripts/`) | Superseded by native GoVPP stub (`cmd_vpp_stub.go`); Go structs share exact CRCs and codecs directly with `ze`. |
+| Creating a second standalone repo parity tool instead of extending `internal/le/repo.Run` | `repo.Run` is already the single post-verify repository invariant runner (`./le repo check`). |
+| Adding a new `--inject-after` or second injection flag | Extends existing `--inject` flag syntax (`vppStubSilence`) cleanly per `Existing Mechanisms`. |
+| Vendoring `sflow`/`dev`/`flow` now for AC-17 | Belongs to unimplemented private specs (`spec-vpp-edge-{2,3,5}`); AC-17 explicitly keeps `acl_stats_intf_counters_enable` here and lets AC-1 require those once vendored. |
+
+### Documents departed from
+none
+
+### Choices for Thomas
+none
 
 ## Implementation Steps
 
-1. Complete the native inventory, exact test mapping and parity design. Account for every historical request and AC before returning this spec to ready.
-2. Add parity discrimination, stateful interface handling and strict mode.
-3. Complete FIB state, explicit withdrawal, faults and fresh-process restart.
-4. Complete tunnel, WireGuard, SPAN/LCP and interface-event coverage.
-5. Complete traffic/firewall Apply and accepted-but-unanswered timeout proof.
-6. Complete stats emulation, all functional evidence, real-VPP evidence and documentation.
-7. Complete independent review and normal closure only after the full obligation set is proven.
+1. **Phase 1: Parity Gate, Strict Mode, Counted Fault Injection, and Complete Stub Handlers (`internal/test/cli`, `internal/le/repo`)**
+   - Tests: `TestVPPStubParityFailsOnMissingAndIgnoresNonRequest`, `TestVPPStubStrictAndRetvalAfterInjection`, `TestVPPStubRoutesAndInterfaceEvents`, `TestVPPStubTunnelsWireguardTrafficNAT44Protocols`
+   - Verify: `./le arch tier check`, `./le test unit pkg path ./internal/test/cli`, `./le test unit pkg path ./internal/le/repo`, `./le test unit pkg path ./cmd/ze run TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep`, `./le repo check tree`, `./le go lint run scope "./internal/test/cli ./internal/le/repo"`.
+2. **Phase 2: Peer Withdraw, Compiled Drivers, Draft `.ci` Stress-Proof & Linux Verification (`internal/test/peer`, `internal/test/fixture`, `test/vpp`)**
+   - Tests: `TestPeerWithdrawRoute` + all 12 new `test/vpp/*.ci` scenarios (drafted in `test/draft/vpp/`, stress-proven 20/20 under load, promoted to `test/vpp/`, and proved across full Linux `test/vpp` suite on `Rex Claude`).
+   - Verify: `./le test unit pkg path ./internal/test/peer`, `./le test unit pkg path ./internal/test/fixture`, `./le test unit pkg path ./internal/plugins/traffic/vpp`, `./le test vpp -a` (locally + full Linux run on `Rex Claude`), `./le go lint run scope "./internal/test/..."`.
+3. **Phase 3: Docs Update (`docs/functional-tests.md`), Independent `/ze-close`**
+   - Update `docs/functional-tests.md` with new flags, tables, parity check, and `test/vpp/*.ci` entries.
+   - Verify: `./le doc check all`, `./le repo check tree`, independent `ze-work` `/ze-close` Review Gate (`CLEAN`), Commit A + Commit B, `./le spec release`, `./le spec citation`.
 
-## Checklist
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | All 127 production `RequestMessage` types + `acl_stats_intf_counters_enable` have explicit handlers; AC-1..AC-17 satisfied |
+| No leaked secrets | `wireguard_interface_create` and `wireguard_peer_add` JSONL logs record key presence booleans only, NEVER secret/private/preshared key bytes |
+| Fault accuracy | `--inject <msg>:no-reply` keeps socket/health pings up while withholding target reply; `:retval=N:after=K` enforces `int32`/`uint` bounds and fires strictly after K normal calls |
+| Bounds & locking | Every stateful stub table enforces a hard entry cap, validates frame and body lengths before `Unmarshal`, and holds no mutex across I/O |
+| Compile & tier separation | `./le arch tier check` and `TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep` pass cleanly |
 
-- [ ] Every historical inventory row is reconciled with current producers
-- [ ] AC-1 through AC-16 have named tests and passing evidence
-- [ ] Parity fails for a missing handler and passes with none missing
-- [ ] Existing fixtures and real-VPP evidence remain valid
-- [ ] `./le verify worktree` passes
-- [ ] Independent review and closure requirements are complete
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| AC-1 `vpp_stub_parity.go` in `internal/le/repo` | `./le test unit pkg path ./internal/le/repo && ./le repo check tree` |
+| Complete native stub handlers, `--strict`, `--inject :retval=:after=`, `sw_interface_event` | `./le test unit pkg path ./internal/test/cli` |
+| Explicit BGP `withdraw-route` in `internal/test/peer` | `./le test unit pkg path ./internal/test/peer` |
+| 12 new `test/vpp/*.ci` functional scenarios + compiled drivers | `./le test vpp -a` (macOS cross-platform + full suite on Linux `Rex Claude`) |
+| Updated `docs/functional-tests.md` | `./le doc check all` (zero hits in `docs/functional-tests.md` / `docs/guide/vpp.md`) |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Input validation | Reject incoming frames `> 16 MiB` before allocation; check minimum body length before `Unmarshal` on every handler so truncated frames return errors cleanly, never panic. |
+| Resource exhaustion | Cap all new stub maps/slices (interfaces 4096, routes 8192, tunnels/peers/SA/SPD/VR 4096, events/subscribers 256) and reject excess cleanly with `LIMIT_EXCEEDED`. |
+| Secret redaction | Never write WireGuard private keys or preshared keys into stub JSONL logs or stderr. |
+| Socket permissions | Keep `0600` permissions on both VPP API Unix sockets and stats sockets. |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Compilation / tier / `zone_scoped` error | Phase 1: check imports in `internal/test/cli` (`le_inputs` in `le`) |
+| Test fails for timing | Fix readiness polling (`Poll` / `after-file`), never widen sleeps or weaken assertions |
+| Parity gate red | Add explicit stub handler in `cmd_vpp_stub_*.go` or fix binapi alias resolution in `vpp_stub_parity.go` |
+| Lint failure | Fix inline; never suppress |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Key Design Decisions
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| Implement `acl_stats_intf_counters_enable` now, dependency-gate `sflow`/`dev`/`flow` on `spec-vpp-edge-{2,3,5}` | Vendor unreviewed `sflow`/`dev`/`flow` binapi packages prematurely | Matches 2026-12-26 Disposition; AC-1 parity gate enforces them automatically once their owning specs vendor them. |
+| Put VPP parity check inside `internal/le/repo` (`repo.Run`) using Go `go/ast` | Build separate checker binary or regex scanner | Reuses `repo.Run` (`./le repo check`) and handles Go import aliases accurately without false positives. |
+| Add `withdraw-route` with `after-file` to `internal/test/peer` | Send raw hex frames via ad-hoc TCP script or kill peer | Keeps `.ci` declarations readable, deterministic, and reusable across BGP/FIB functional suites. |
+
+## Known Limitations
+- The stub emulates GoVPP API state, multipart dumps, `sw_interface_event`, fault injection, and `memfd` V2 statseg counters without a packet-forwarding dataplane; live packet forwarding, ACL evaluation order, and VPP C-graph semantics remain proven exclusively by `./le test deployment vpp` and real-VPP integration tests.
+- Unvendored AC-17 packages (`sflow`, `dev`, `flow`) await vendoring by `plan/private/spec-vpp-edge-{2,3,5}`.
+
+## Review Gate
+
+### Run 1
+| Check | Outcome | Findings |
+|-------|---------|----------|
+| `/ze-review` | | |
+| `/ze-review-spec` | | |
 
 ## Disposition
 
@@ -372,6 +741,21 @@ coverage. No present-day handler count or runtime pass is asserted here.
 | Unvendored AC-17 packages | `sflow`, `dev`, and `flow` do not exist under `vendor/go.fd.io/govpp/binapi/` (owned by unimplemented `plan/private/spec-vpp-edge-*`) |
 | Moved or stale references | `internal/le/functional/suites.go` moved to `internal/le/test/functional/suites.go`; Checklist cites banned `./le verify worktree`; spec lacks `## Subsystems changed` and `## Design documents` (owes a verdict for `docs/architecture/vpp-host-tuning.md`'s 2026-11-23 decision) |
 
-The goal holds, so this spec is neither obsolete nor superseded, but the design does not fit today's `main` without rework. Roughly half of the emulator surface has already landed across modular stub files (`cmd_vpp_stub_interfaces.go`, `cmd_vpp_stub_acl.go`, `cmd_vpp_stub_mpls.go`, `cmd_vpp_stub_srv6.go`, `cmd_vpp_stub_inject.go`, and `cmd_vpp_stub_stats_linux.go`), and 25 `test/vpp/*.ci` tests now exist. Implementing AC-6 or AC-13 as originally written would layer a second injection or stats path beside the mechanisms already landed, and AC-17 requires `sflow`, `dev`, and `flow` binapi packages that are not yet vendored, which would prevent the AC-1 parity check from passing today.
+## Checklist
 
-Smallest redesign to fit `main`: refresh the request-to-handler inventory against current `internal/` producers and the eight `cmd_vpp_stub*.go` files; update `## Existing Mechanisms` to extend `vppStubSilence`, `vppStubStatsServer`, and the four landed state tables rather than building parallel flags or transports; split or dependency-gate AC-17's unvendored `sflow`, `dev`, and `flow` handlers onto the edge spec that vendors them; add `## Subsystems changed` and `## Design documents` (recording the verdict for `docs/architecture/vpp-host-tuning.md`); repoint `internal/le/test/functional/suites.go`; and replace the banned `./le verify worktree` line with scoped test commands. Rework runs through `/ze-spec` in its own session.
+### Pre-Spec Verification
+- [ ] Metadata table present with valid Status, Scope, Priority, Subsystem, Updated
+- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
+- [ ] Current Behavior, Existing Mechanisms, Data Flow, Changed-Wire Census, Subsystems changed, Design documents, and Design presentation complete
+- [ ] AC-1..AC-17 carry testable behaviors and Permitted Survivors
+- [ ] Integration and Documentation checklists answered Yes/N-A with evidence
+- [ ] No code snippets; `[ ]` never `[x]`
+
+### Goal Gates (MUST pass)
+- [ ] AC-1..AC-17 (except dependency-gated unvendored `sflow`/`dev`/`flow`) all demonstrated
+- [ ] `./le arch tier check`, unit suites, `./le repo check tree`, and `TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep` pass
+- [ ] All `test/vpp/*.ci` pass locally (cross-platform) and on Linux (`Rex Claude`), with 20x load proof for new tests
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section via `/ze-close`
+- [ ] Two-commit closure (`Commit A` + `Commit B` removing spec)
