@@ -16,8 +16,6 @@
 .front-marks button::after { background: var(--blue); transform: scaleX(0); transform-origin: left; }
 .front-marks button:hover::before { background: var(--muted); }
 .front-marks button:is(.seen, [aria-current])::after { transform: none; }
-.front-running .front-marks button[aria-current]::after { animation: front-stay var(--stay) linear both; }
-@keyframes front-stay { from { transform: scaleX(0); } }
 .front-dock .front-label { display: block; width: 100%; padding: 0 0 0.2rem; color: var(--muted); font-size: 0.9rem; text-align: left; white-space: nowrap; }
 .front-dock .front-label:hover, .on > .front-label { color: var(--text); }
 .on > .front-label { font-weight: 650; }
@@ -28,6 +26,13 @@
 .front-play.on::before { margin: 0; clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
 :is(.front-back, .front-next)::before { content: "\2192"; font-size: 1.1rem; line-height: 1; }
 .front-back::before { content: "\2190"; }
+
+/* The space beside the slide, up to the edge of the window. */
+.front-edge { position: absolute; top: 0; bottom: 4.5rem; left: 100%; z-index: 5; display: grid; place-items: center; width: calc(50vw - 50%); padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.front-edge-back { left: auto; right: 100%; }
+.front-edge::before { content: "\203A"; font-size: 2.2rem; line-height: 1; }
+.front-edge-back::before { content: "\2039"; }
+.front-edge:hover { color: var(--blue); background: color-mix(in srgb, var(--blue) 8%, transparent); }
 
 /* The sky of the opening stays behind every slide, fainter once a slide covers it. */
 .home-opening.front-sky { position: absolute; inset: auto 0 0; z-index: -1; display: block; width: auto; height: 35rem; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: none !important; mask: none; pointer-events: none; }
@@ -78,7 +83,7 @@
     .front-view .home-project { background: none !important; box-shadow: none !important; }
     .front-view .home-project .hero-action-row { padding: 0.6rem 0.8rem !important; }
     .front-view .project-heading { border: 0 !important; padding-bottom: 0 !important; }
-    .front-view .year-ring { max-width: 31rem; justify-self: center; }
+    .front-view .year-ring { width: 100%; max-width: 31rem; justify-self: center; }
     .front-view .terminal-dots { padding-block: 0.4rem; }
     .front-view .terminal-body { padding-block: 0.7rem !important; }
 
@@ -111,10 +116,23 @@
     .front-view .vis-rfc { width: calc(100% / 0.6) !important; max-width: none !important; scale: 0.6; transform-origin: 0 0; }
     .front-view .vis-rfc .vis-note { font-size: 1.4rem !important; }
 
+    /* The programs Ze is tested with, one cell for each protocol. */
+    .front-view .index4-role-path { margin: 0 0 1.2rem !important; }
+    .front-view .index4-role-path h3 { font-size: 2rem !important; line-height: 1.15; }
+    .front-view .index4-role-path p { font-size: 1.05rem !important; }
+    .front-view .index4-role-actions { font-size: 0.95rem !important; }
+    .front-view #interop-targets { display: block; }
+    .front-view #interop-targets .interop-strip-label { display: inline-block; margin-bottom: 0.9rem; }
+    .front-view #interop-targets .interop-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.1rem 1.4rem; }
+    .front-view #interop-targets .interop-group { display: flex; flex-wrap: wrap; align-content: start; gap: 0.4rem; }
+    .front-view #interop-targets .interop-group b { flex: 0 0 100%; font-size: 0.85rem; }
+    .front-view #interop-targets .interop-group a { font-size: 1rem; }
+
     /* The maps of the two programs. */
+    .front-view #le-title { margin: 0 0 0.3rem !important; font-size: 2rem !important; line-height: 1.15; }
     .front-view .vis-map { height: clamp(16rem, calc(100svh - 25.5rem), 32rem) !important; }
     .front-view .vis-lead { max-width: none !important; margin: 0 0 0.6rem !important; }
-    .front-view .vis-lead + .vis-binary .vis-map { height: clamp(16rem, calc(100svh - 27.5rem), 32rem) !important; }
+    .front-view .vis-lead + .vis-binary .vis-map { height: clamp(16rem, calc(100svh - 28.5rem), 32rem) !important; }
 }
 /* The home page's down arrows point at a section below. Here it is another slide. */
 .anniversary-link span:last-child, a svg:has(> path[d="M10 3v14m-6-6 6 6 6-6"]) { display: inline-block; rotate: -90deg; }

@@ -50,17 +50,17 @@
         };
     }
 
-    // redrawOn redraws when the theme or the width changes. A phone changes its
-    // height as its address bar hides, which changes nothing here.
-    function redrawOn(draw) {
+    // redrawOn redraws when the theme or the width of the picture changes, with
+    // the window or without it. A picture that is hidden has no width, and is
+    // drawn when it shows again.
+    function redrawOn(box, draw) {
         new MutationObserver(draw).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-        let width = innerWidth, timer;
-        addEventListener("resize", () => {
-            if (innerWidth === width) return;
-            width = innerWidth;
-            clearTimeout(timer);
-            timer = setTimeout(draw, 120);
-        });
+        let width = box.clientWidth;
+        new ResizeObserver(() => {
+            if (!box.clientWidth || box.clientWidth === width) return;
+            width = box.clientWidth;
+            draw();
+        }).observe(box);
     }
 
     function fitCanvas(canvas, width, height) {
@@ -293,9 +293,8 @@
             if (event.key === "Escape" && at.up && (area.matches(":hover") || area.contains(document.activeElement))) go(at.up);
         });
         function all() {
-            const r = box.getBoundingClientRect();
-            W = r.width;
-            H = r.height;
+            W = box.offsetWidth; // the size on the page, whatever scale a parent draws it at
+            H = box.offsetHeight;
             fitCanvas(canvas, W, H);
             anim = null;
             fitted.clear();
@@ -305,7 +304,7 @@
             say(null);
         }
         all();
-        redrawOn(all);
+        redrawOn(box, all);
     }
 
     /* The requirement squares. */
@@ -354,9 +353,9 @@
             });
         }
         function under(event) { // the RFC of the square under the pointer, or -1
-            const r = canvas.getBoundingClientRect();
-            const column = Math.min(columns - 1, Math.floor((event.clientX - r.left) / step));
-            const square = squares[Math.floor((event.clientY - r.top) / step) * columns + column];
+            const r = canvas.getBoundingClientRect(), drawn = step * r.width / canvas.offsetWidth; // a parent may scale the picture
+            const column = Math.min(columns - 1, Math.floor((event.clientX - r.left) / drawn));
+            const square = squares[Math.floor((event.clientY - r.top) / drawn) * columns + column];
             return square ? square[0] : -1;
         }
         function show(i) {
@@ -378,7 +377,7 @@
             location.href = target.href;
         });
         draw();
-        redrawOn(draw);
+        redrawOn(box, draw);
     }
 
     /* The ring of the last year. A day answers from the ring's edge outward, whatever the length of its line,

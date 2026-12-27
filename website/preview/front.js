@@ -60,7 +60,15 @@ addEventListener("load", () => {
     const now = make("p", "front-now");
     const dock = make("div", "front-dock");
     dock.append(play, now, line, back, next);
-    stage.append(backdrop, view, dock);
+    // The edges of the window turn the slides too. They repeat the two arrows of
+    // the progress line, so the keyboard and a screen reader pass them over.
+    const edges = [-1, 1].map(way => {
+        const edge = icon(way < 0 ? "front-edge front-edge-back" : "front-edge", way < 0 ? "Previous" : "Next", () => { tour(false); turn(way); });
+        edge.tabIndex = -1;
+        edge.setAttribute("aria-hidden", "true");
+        return edge;
+    });
+    stage.append(backdrop, ...edges, view, dock);
 
     // Every step of the walk, so that "next" runs through all of them.
     const steps = [];
@@ -90,15 +98,16 @@ addEventListener("load", () => {
         group.append(marks, label);
         line.append(group);
     });
-    line.addEventListener("keydown", event => {
-        const move = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-        if (!move || !steps[at + move]) return;
-        event.preventDefault();
-        open(at + move);
-        steps[at].mark.focus();
-    });
 
     let at = -1;
+    // What takes the arrow keys or a finger for itself.
+    const uses = "input:not([name=home-update]), select, textarea, canvas, video, [contenteditable], [role=slider], [role=tablist], .vis-map, .terminal-body, .ap-wrapper, .ap-player";
+    const slidesItself = node => {
+        for (let one = node; one && one !== view; one = one.parentElement) {
+            if (one.scrollWidth > one.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(one).overflowX)) return true;
+        }
+        return false;
+    };
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // Draw an element smaller and give the space back. It is laid out wider, so
@@ -142,14 +151,18 @@ addEventListener("load", () => {
     const groups = $(".protocol-controls [data-next]", view);
     const rotate = $(".protocol-controls [data-rotate]", view);
     if (rotate && rotate.textContent.trim() === "Pause") rotate.click();
-    const beat = 5000;
-    stage.style.setProperty("--stay", beat + "ms");
+    const beat = 13000;
     const turn = way => open((at + way + steps.length) % steps.length);
+    let bar = null; // the line that fills while a slide stays
     function wait() {
         clearTimeout(timer);
+        if (bar) bar.cancel();
+        bar = null;
         const run = playing && !document.hidden && scrollY < 120;
         stage.classList.toggle("front-running", run);
         if (!run) return;
+        // One call starts the line and the clock, so they always end together.
+        bar = steps[at].mark.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: beat, pseudoElement: "::after" });
         timer = setTimeout(() => {
             if (groups && steps[at].part.node.contains(groups)) groups.click();
             open((at + 1) % steps.length, "tour");
@@ -217,7 +230,33 @@ addEventListener("load", () => {
     // A click anywhere, or a key, ends the tour. The groups' own button is clicked
     // by the tour, and that click is not the reader's.
     document.addEventListener("click", event => { if (event.isTrusted && !play.contains(event.target)) tour(false); }, true);
-    addEventListener("keydown", event => { if (!dock.contains(event.target)) tour(false); });
+    addEventListener("keydown", event => {
+        const way = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+        // Enter and Space press the button they stand on, Play among them.
+        if (!way && dock.contains(event.target)) return;
+        tour(false);
+        if (!way || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target.closest && event.target.closest(uses)) return;
+        event.preventDefault();
+        turn(way);
+        steps[at].mark.focus({ preventScroll: true });
+    });
+
+    // A swipe turns a slide, unless the finger is on something that uses it.
+    let touch = null;
+    view.addEventListener("touchstart", event => {
+        const one = event.touches[0];
+        touch = event.touches.length === 1 && !event.target.closest(uses) && !slidesItself(event.target) ? { x: one.clientX, y: one.clientY } : null;
+    }, { passive: true });
+    view.addEventListener("touchend", event => {
+        if (!touch) return;
+        const one = event.changedTouches[0], across = one.clientX - touch.x, down = one.clientY - touch.y;
+        touch = null;
+        if (Math.abs(across) < 60 || Math.abs(across) < 2 * Math.abs(down)) return;
+        tour(false);
+        turn(across < 0 ? 1 : -1);
+    }, { passive: true });
+    view.addEventListener("touchcancel", () => { touch = null; }, { passive: true });
     addEventListener("scroll", () => { if (playing && stage.classList.contains("front-running") !== scrollY < 120) wait(); }, { passive: true });
     document.addEventListener("visibilitychange", wait);
     if (squares) new ResizeObserver(() => fit()).observe(squares);

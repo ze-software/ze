@@ -4,14 +4,13 @@
     <noscript><p>Without JavaScript the months do not change. The whole year is below, in words.</p></noscript>
   </header>
   <section class="stage" aria-label="The year, month by month">
-    <div class="when"><button type="button" id="play">Play</button>
+    <div class="when"><button type="button" id="play">Play</button><button type="button" id="whole" hidden>The year</button>
       <fieldset><legend class="sr-only">Month</legend>{years}{stops}</fieldset></div>
     <div class="tabs" role="tablist" aria-label="What to look at" hidden>
       <button type="button" role="tab" id="tab-network" aria-controls="year-network">Network</button>
       <button type="button" role="tab" id="tab-tests" aria-controls="year-tests">Tests</button>
       <button type="button" role="tab" id="tab-checks" aria-controls="year-checks">Checks</button>
       <button type="button" role="tab" id="tab-site" aria-controls="year-site">Website</button>
-      <button type="button" role="tab" id="tab-words" aria-controls="year-words">In words</button>
     </div>
     <div class="panel network" id="year-network">
       <div class="map">{map}<p class="hint"><span class="key"><i class="dash"></i> Started</span> <span class="key"><i></i> Works in our tests</span> <span class="key">Numbers: new this month</span></p></div>
@@ -29,7 +28,7 @@
       <div class="nets checks"><h2>What each check looks for <span id="count"></span></h2><ul>{checks}</ul></div>
     </div>
     <div class="panel shot" id="year-site"><h2 class="sr-only">The website</h2><div class="frame"></div></div>
-    <div class="panel words" id="year-words"><h2>The same year, in words</h2>
+    <div class="words" id="year-words"><h2>The year, in words</h2>
       <div class="head" aria-hidden="true"><span>What was new</span><span>Tests with other programs, and other checks</span><span>The website</span></div>
       <ol class="rows">{rows}</ol>
       <p class="caveat">"Works in our tests" means that another program, or a real Linux kernel, agreed with Ze on the points named here, and no more. A date after a program is the day a result was recorded.

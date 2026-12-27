@@ -99,6 +99,7 @@ type changeWeek struct {
 	IsDraft       bool          `json:"is_draft"`
 	Topics        []changeTopic `json:"topics"`
 	homeSummary   string
+	homePoints    []homePoint
 	sections      []weekSection
 }
 
@@ -280,7 +281,12 @@ func readChangeWeek(sourcePath string, vocabulary map[string]string) (changeWeek
 	if err != nil {
 		return changeWeek{}, err
 	}
+	points, err := homePoints(metadata["home-points"])
+	if err != nil {
+		return changeWeek{}, err
+	}
 	return changeWeek{
+		homePoints:    points,
 		Slug:          start.Format(time.DateOnly),
 		CoverageStart: start.Format(time.DateOnly),
 		CoverageEnd:   end.Format(time.DateOnly),
@@ -292,6 +298,35 @@ func readChangeWeek(sourcePath string, vocabulary map[string]string) (changeWeek
 		homeSummary:   versionProseLinks(strings.TrimSpace(metadata["home-summary"])),
 		sections:      sections,
 	}, nil
+}
+
+// homePoint is one thing the homepage says of a week. Its category gives the
+// color and the icon.
+type homePoint struct {
+	Category, Subject, Sentence string
+}
+
+// homePoints reads the points of a week for the homepage, which " | " separates.
+func homePoints(source string) ([]homePoint, error) {
+	if strings.TrimSpace(source) == "" {
+		return nil, nil
+	}
+	var points []homePoint
+	for part := range strings.SplitSeq(source, " | ") {
+		name, sentence, _ := strings.Cut(strings.TrimSpace(part), ": ")
+		category, subject, _ := strings.Cut(name, "/")
+		if sentence == "" {
+			return nil, fmt.Errorf("home-points: %q says nothing; write \"category/Subject: sentence\", and \" | \" between two points", part)
+		}
+		if subject == "" {
+			return nil, fmt.Errorf("home-points: %q has no category or no subject; write \"category/Subject: sentence\"", part)
+		}
+		if homePointIcons[category] == "" {
+			return nil, fmt.Errorf("home-points: %q starts with an unknown category; use one of %s", part, strings.Join(categoryFilterOrder, ", "))
+		}
+		points = append(points, homePoint{category, subject, sentence})
+	}
+	return points, nil
 }
 
 // changeCoverage accepts calendar dates and the historical start-time form.

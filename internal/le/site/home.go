@@ -653,7 +653,9 @@ func homeFeatureOverview(features featureData) string {
 	return overview.String()
 }
 
-// blogTeaserCards renders the three newest weekly updates as cards.
+// blogTeaserCards renders the three newest weekly updates. Each is a date to
+// choose and, under the row of dates, what the chosen week holds. The choice is
+// a radio button and a style, so it needs no script. The newest is open.
 //
 // The weeks arrive newest first from loadChangeWeeks, which sorts them with a
 // stable sort, so two weeks covering one start date keep their file-name order
@@ -680,20 +682,48 @@ func blogTeaserCards(weeks []changeWeek) string {
 		var out textbuf.Buffer
 		out.Reset().Str("                    <article class=\"card card-post home-update-card cat-").
 			Str(week.cardCategory()).Str("\">\n")
+		checked := ""
+		if index == 0 {
+			checked = " checked"
+		}
 		out.Str("                        <div class=\"home-update-head\">\n")
-		out.Str("                            <span class=\"cat\">Update</span>\n")
+		out.Str("                            <input type=\"radio\" name=\"home-update\" aria-label=\"Show the update of ").
+			Str(html.EscapeString(week.label())).Str("\"").Str(checked).Str(">\n")
 		out.Str("                            <span class=\"home-update-number\">").
 			Str(twoDigits(index + 1)).Str("</span>\n")
-		out.Str("                        </div>\n")
 		out.Str("                        <p class=\"home-update-date\">").
 			Str(html.EscapeString(week.label())).Str("</p>\n")
+		out.Str("                        </div>\n                        <div class=\"home-update-body\">\n")
 		out.Str("                        <h3><a href=\"").Str(html.EscapeString(week.route())).
 			Str("\">").Str(html.EscapeString(clipSummary(summary))).Str("</a></h3>\n")
+		if len(week.homePoints) != 0 {
+			out.Str("                        <ul class=\"home-update-points\">\n")
+			for _, point := range week.homePoints {
+				out.Str("                            <li class=\"cat-").Str(point.Category).
+					Str("\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"").Str(homePointIcons[point.Category]).
+					Str("\"/></svg><strong>").Str(html.EscapeString(point.Subject)).Str("</strong> <small>").
+					Str(html.EscapeString(categoryLabel(point.Category))).Str("</small> <span>").
+					Str(html.EscapeString(point.Sentence)).Str("</span></li>\n")
+			}
+			out.Str("                        </ul>\n")
+		}
 		out.Str(homeUpdateTagRow(week.Topics))
-		out.Str("                    </article>")
+		out.Str("                        </div>\n                    </article>")
 		cards = append(cards, out.String())
 	}
 	return strings.Join(cards, "\n")
+}
+
+// homePointIcons draws one icon for each category, as a line in a 24 by 24 box.
+var homePointIcons = map[string]string{
+	categoryOperate:  "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h4",
+	categoryRouting:  "M5 7a2 2 0 1 0 0-.1M19 7a2 2 0 1 0 0-.1M12 19a2 2 0 1 0 0-.1M7 7h10M6 9l5 8M18 9l-5 8",
+	categoryServices: "M12 19h.01M8.5 15.5a5 5 0 0 1 7 0M5.5 12.5a9 9 0 0 1 13 0M2.5 9.5a13 13 0 0 1 19 0",
+	categoryAutomate: "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3",
+	categoryObserve:  "M3 12h4l3-7 4 14 3-7h4",
+	categorySecure:   "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5",
+	categoryPlatform: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+	categoryMeta:     "M6 3h9l4 4v14H6zM9 11h7M9 15h7",
 }
 
 // homeUpdateTagRow renders a teaser's tags: up to four, one per category first

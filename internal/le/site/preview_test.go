@@ -88,3 +88,22 @@ func TestEveryPreviewHasItsSources(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: a render takes away a page that left the list, and leaves the
+// pages still on it in place for the reader who has one open.
+// PREVENTS: a page under review that answers 404 while it is rendered again.
+func TestRemoveOldPreviewsKeepsTheListedPages(t *testing.T) {
+	paths := Paths{Output: t.TempDir()}
+	kept := previewDirectory + "/" + previewPages[0].Name
+	writeProducerPage(t, paths.Output, kept)
+	writeProducerPage(t, paths.Output, previewDirectory+"/no-longer-listed")
+	if err := removeOldPreviews(paths); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(kept), pageIndexFile)); err != nil {
+		t.Errorf("a listed page is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(paths.Output, filepath.FromSlash(previewDirectory), "no-longer-listed")); !os.IsNotExist(err) {
+		t.Errorf("a page that left the list is still there: %v", err)
+	}
+}

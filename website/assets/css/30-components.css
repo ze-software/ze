@@ -2147,9 +2147,37 @@ body:has(.home-opening) { isolation: isolate; }
 .site-home .index4-choice .index4-success strong { color: var(--mint); }
 .site-home .home-update-card .home-update-date { color: var(--blue); font-size: 0.79rem; }
 .site-home .home-update-card .home-update-number { color: var(--aqua); opacity: 0.32; }
-.site-home .home-update-card:first-child {
-    background: var(--panel);
-    border-color: color-mix(in srgb, var(--mint) 48%, var(--line));
+/* One row of dates, and the chosen week under it. */
+.site-home .home-section-panel-momentum .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.site-home .home-section-panel-momentum .card.home-update-card { display: contents; }
+.home-update-card .home-update-head { position: relative; grid-row: 1; align-items: center; margin: 0; padding: 0.7rem 0.9rem; border: 1px solid var(--line-strong); border-radius: 0.8rem; background: var(--panel); }
+.home-update-card .home-update-head input { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.home-update-card .home-update-head:has(input:checked) { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, var(--panel)); box-shadow: inset 0 0 0 1px var(--blue); }
+.home-update-card .home-update-head:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+.home-update-card .home-update-head .home-update-number { position: static; order: 1; font-size: 1.5rem; }
+.home-section-panel-momentum .card.home-update-card .home-update-head .home-update-date { margin: 0; padding: 0; border: 0; background: none; line-height: 1.4; }
+.home-update-card .home-update-body { display: none; grid-row: 2; grid-column: 1 / -1; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); }
+.home-update-card:has(input:checked) .home-update-body { display: block; }
+.home-update-card .home-update-body h3 { font-size: 1.25rem; }
+.card.home-update-card .home-update-body h3 a::after { content: none; }
+/* Thomas asked for color here: each point wears the color of its subject. */
+.site-home .home-update-card .home-update-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.site-home .home-update-card .home-update-points li { display: grid; grid-template-columns: auto 1fr auto; align-content: start; align-items: center; gap: 0.5rem 0.7rem; margin: 0; padding: 0.9rem 1rem; border: 1px solid color-mix(in srgb, var(--acc) 45%, var(--line)); border-top: 4px solid var(--acc); border-radius: 0.8rem; background: linear-gradient(160deg, color-mix(in srgb, var(--acc) 20%, var(--panel)), var(--panel) 75%); font-size: 1.05rem; line-height: 1.4; }
+.home-update-points li::before, .home-update-points li::marker { content: none; }
+.home-update-points svg { box-sizing: border-box; width: 2.5rem; height: 2.5rem; padding: 0.5rem; border-radius: 0.7rem; background: var(--acc-deep); fill: none; stroke: var(--panel); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-update-points strong { font-size: 1.15rem; }
+.home-update-points small { color: var(--acc-deep); font-size: 0.8rem; font-weight: 700; }
+.home-update-points span { grid-column: 1 / -1; }
+.site-home .home-update-card .home-update-tag { border-color: color-mix(in srgb, var(--acc) 45%, var(--line)); background: color-mix(in srgb, var(--acc) 16%, var(--panel)); }
+@media (max-width: 960px) { .site-home .home-update-card .home-update-points { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .site-home .home-update-card .home-update-points { grid-template-columns: 1fr; } }
+.home-section-panel-momentum .link-list { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; margin-top: 1rem; }
+.home-section-panel-momentum .link-list a { padding: 0.2rem 0; border: 0; background: none; box-shadow: none; color: var(--blue); }
+.home-section-panel-momentum .link-list a:hover { padding: 0.2rem 0; text-decoration: underline; }
+.home-section-panel-momentum .link-list a::after { content: none; }
+@media (max-width: 640px) {
+    .home-update-card .home-update-head { padding: 0.55rem 0.6rem; }
+    .home-update-card .home-update-head .home-update-number { display: none; }
 }
 @media (min-width: 961px) {
     /* Expose the outer nodes even on screens close to the content width. */
@@ -2401,7 +2429,8 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 .vis-map button small { flex: none; font-size: 0.75rem; font-weight: 400; opacity: 0.8; }
 .vis-map button:focus-visible, .vis-path button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .site-home .vis-binary .vis-note, #proof.index4-evidence .vis-note { display: block; min-height: 1.5em; margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.site-home .vis-lead { max-width: 68ch; margin: 2.6rem 0 1.4rem; }
+.site-home #le-title { margin: 2.6rem 0 0.4rem; font-size: 1.5rem; }
+.site-home .vis-lead { max-width: 68ch; margin: 0 0 1.4rem; }
 .vis-rfc { margin: 0.4rem 0 1.1rem; }
 .vis-rfc canvas { display: block; width: 100%; cursor: pointer; }
 .vis-missing .vis-map, .vis-missing canvas { display: none; }
@@ -2455,11 +2484,10 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 #proof.index4-evidence .index4-evidence-heading > p { margin: 0; font-size: 0.93rem; }
 #proof.index4-evidence .index4-kicker { display: block; margin-bottom: 0.5rem; color: var(--aqua); font-size: 0.71rem; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 800; }
 #proof.index4-evidence .index4-badge { display: inline-block; padding: 0.3rem 0.5rem; border-radius: 0.3rem; background: color-mix(in srgb,var(--index4-badge-accent,var(--teal-base)) var(--badge-accent-share),var(--panel)); color: var(--text); font-size: 0.7rem; font-weight: 800; line-height: 1.4; }
-#proof.index4-evidence .index4-role-path { display: grid; grid-template-columns: 1fr auto; gap: 1rem 2rem; align-items: center; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-soft); }
-#proof.index4-evidence .index4-role-path h3 { margin: 0.65rem 0 0.4rem; font-size: 1.14rem; }
+#proof.index4-evidence .index4-role-path { display: grid; grid-template-columns: 1fr auto; gap: 1rem 2rem; align-items: center; margin-top: 2rem; }
+#proof.index4-evidence .index4-role-path h3 { margin: 0 0 0.4rem; font-size: 1.5rem; }
 #proof.index4-evidence .index4-role-path p { margin: 0; max-width: 65ch; font-size: 0.87rem; }
 #proof.index4-evidence .index4-role-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.65rem; font-size: 0.79rem; }
-#proof.index4-evidence .index4-role-actions .button { font-size: 0.82rem; }
 #proof.index4-evidence .index4-percent { margin-left: 0.08em; font-size: 0.6em; }
 #proof.index4-evidence .index4-evidence-link { font-size: 0.84rem; font-weight: 700; }
 /* The evidence cards are one set with the countdown: the RFC card, the
@@ -2494,7 +2522,6 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 }
 @media (max-width: 600px) {
     .index4-review-notice { font-size: 0.71rem; }
-    #proof.index4-evidence .index4-role-path { padding: 1.1rem; }
 }
 
 /* The looking glass replay (assets/js/lg-replay.js, the lg-replay block of

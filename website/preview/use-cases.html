@@ -31,7 +31,8 @@
   <g class="node router" transform="translate(960 580)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Your servers</text></g>
   <g class="node server" transform="translate(1070 580)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-8-8H8V-1H-8ZM-8 1H8V8H-8ZM-5-4.5h1M-5 4.5h1"/></g>
   <g opacity=".45"><g class="node ze" transform="translate(990 318)"><circle r="24"/><text class="ze-mark" y="7">Ze</text></g></g>
-  <a href="#edge" class="spot" aria-label="1. Refuse the routes you should not accept"><g class="node ze" transform="translate(350 300)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">1</text></g><text class="name" y="41">Edge</text></g></a>
+  <a href="#transit" class="spot" aria-label="1. Carry traffic between other networks"><g class="node ze" transform="translate(540 370)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">1</text></g></g></a>
+  <a href="#edge" class="spot" aria-label="2. Easily refuse the routes you should not accept"><g class="node ze" transform="translate(350 300)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">2</text></g><text class="name" y="41">Edge</text></g></a>
   <a href="#exchange" class="spot" aria-label="3. One session for each exchange member"><g class="node ze" transform="translate(427 105)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">3</text></g><text class="name" y="41">Route server</text></g></a>
   <a href="#service" class="spot" aria-label="4. Announce a service only while it works"><g class="node ze" transform="translate(540 478)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">4</text></g></g></a>
   <text class="words strong" x="574" y="476" text-anchor="start">Beside</text><text class="words strong" x="574" y="492" text-anchor="start">your DNS</text>
@@ -40,11 +41,10 @@
   <a href="#gateway" class="spot" aria-label="7. Keep the office online when a router fails"><g class="node ze" transform="translate(960 290)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">7</text></g></g></a>
   <text class="words strong" x="1000" y="362" text-anchor="middle">Two gateways</text>
   <a href="#branch" class="spot" aria-label="8. Join your sites over the Internet"><g class="node ze" transform="translate(735 500)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">8</text></g><text class="name" y="41">Tunnels</text></g></a>
-  <a href="#transit" class="spot" aria-label="2. Carry traffic between other networks"><g class="node ze" transform="translate(540 370)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><g class="badge" transform="translate(19 -19)"><circle r="11"/><text y="4.5">2</text></g></g></a>
 </svg>
 <ol class="map-list">
-  <li><a href="#edge"><b>1</b>Refuse the routes you should not accept</a></li>
-  <li><a href="#transit"><b>2</b>Carry traffic between other networks</a></li>
+  <li><a href="#transit"><b>1</b>Carry traffic between other networks</a></li>
+  <li><a href="#edge"><b>2</b>Easily refuse the routes you should not accept</a></li>
   <li><a href="#exchange"><b>3</b>One session for each exchange member</a></li>
   <li><a href="#service"><b>4</b>Announce a service only while it works</a></li>
   <li><a href="#ddos"><b>5</b>Drop an attack at the edge of your network</a></li>
@@ -53,7 +53,26 @@
   <li><a href="#branch"><b>8</b>Join your sites over the Internet</a></li>
 </ol></div>
 
-<section class="job" id="edge"><div class="job-text"><span><b>1</b>Internet edge</span><h2>Refuse the routes you should not accept</h2>
+<section class="job" id="transit"><div class="job-text"><span><b>1</b>Transit router</span><h2>Carry traffic between other networks</h2>
+<p class="problem">Your customers pay you to reach the rest of the Internet. Their traffic crosses your routers, and each router has to know every route.</p>
+<ul><li>Takes full Internet tables from several providers and picks the best path</li><li>Works as a route reflector, so your routers do not each need a BGP session with all the others</li><li>Marks each neighbour as a customer, a peer or a provider, so routes do not leak between providers</li><li>Finds the way across your network with OSPF or IS-IS, and uses BFD to notice a dead link</li></ul>
+<a class="more" href="{root}guides/bgp-role/">See the configuration</a></div>
+<div class="job-art"><svg class="net" viewBox="0 0 560 280" role="img" aria-label="Two customer networks on the left reach two transit providers on the right. Their traffic crosses two Ze routers in your network.">
+  <rect class="zone own" x="150" y="14" width="260" height="252" rx="22"/><text class="words zone-name" x="280" y="42" text-anchor="middle">Your network</text>
+  <path class="wire bgp" d="M60 85L215 140"/><path class="packet" pathLength="100" d="M60 85L215 140"/>
+  <path class="wire bgp" d="M60 200L215 140"/><path class="packet" pathLength="100" d="M60 200L215 140"/>
+  <path class="wire igp" d="M215 140L345 140"/><path class="packet" pathLength="100" d="M215 140L345 140"/>
+  <path class="wire bgp" d="M345 140L500 85"/><path class="packet" pathLength="100" d="M345 140L500 85"/>
+  <path class="wire bgp" d="M345 140L500 200"/><path class="packet" pathLength="100" d="M345 140L500 200"/>
+  <g class="node cloud" transform="translate(60 85)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Customer</text></g>
+  <g class="node cloud" transform="translate(60 200)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Customer</text></g>
+  <g class="node ze" transform="translate(215 140)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Transit</text></g>
+  <g class="node ze" transform="translate(345 140)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Transit</text></g>
+  <g class="node router" transform="translate(500 85)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Provider A</text></g>
+  <g class="node router" transform="translate(500 200)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Provider B</text></g>
+</svg></div></section>
+
+<section class="job" id="edge"><div class="job-text"><span><b>2</b>Internet edge</span><h2>Easily refuse the routes you should not accept</h2>
 <p class="problem">A customer leaks a full table, or a neighbour announces somebody else's prefix. Your edge has to say no by itself.</p>
 <ul><li>Checks the origin of each route with RPKI</li><li>Builds each customer's prefix list from the IRR</li><li>Uses the same IRR list in the firewall</li></ul>
 <p class="instead">Instead of the bgpq4 job and the prefix lists it writes.</p>
@@ -71,25 +90,6 @@
   <g class="node router" transform="translate(120 215)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/></g><text class="words strong" x="86" y="219" text-anchor="end">Customer</text>
   <g class="node ze" transform="translate(320 130)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Your edge</text></g>
   <g class="node cloud" transform="translate(495 130)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Your network</text></g>
-</svg></div></section>
-
-<section class="job" id="transit"><div class="job-text"><span><b>2</b>Transit router</span><h2>Carry traffic between other networks</h2>
-<p class="problem">Your customers pay you to reach the rest of the Internet. Their traffic crosses your routers, and each router has to know every route.</p>
-<ul><li>Takes full Internet tables from several providers and picks the best path</li><li>Marks each neighbour as a customer, a peer or a provider, so routes do not leak between providers</li><li>Finds the way across your network with OSPF or IS-IS, and uses BFD to notice a dead link</li></ul>
-<a class="more" href="{root}guides/bgp-role/">See the configuration</a></div>
-<div class="job-art"><svg class="net" viewBox="0 0 560 280" role="img" aria-label="Two customer networks on the left reach two transit providers on the right. Their traffic crosses two Ze routers in your network.">
-  <rect class="zone own" x="150" y="14" width="260" height="252" rx="22"/><text class="words zone-name" x="280" y="42" text-anchor="middle">Your network</text>
-  <path class="wire bgp" d="M60 85L215 140"/><path class="packet" pathLength="100" d="M60 85L215 140"/>
-  <path class="wire bgp" d="M60 200L215 140"/><path class="packet" pathLength="100" d="M60 200L215 140"/>
-  <path class="wire igp" d="M215 140L345 140"/><path class="packet" pathLength="100" d="M215 140L345 140"/>
-  <path class="wire bgp" d="M345 140L500 85"/><path class="packet" pathLength="100" d="M345 140L500 85"/>
-  <path class="wire bgp" d="M345 140L500 200"/><path class="packet" pathLength="100" d="M345 140L500 200"/>
-  <g class="node cloud" transform="translate(60 85)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Customer</text></g>
-  <g class="node cloud" transform="translate(60 200)"><rect x="-23" y="-20" width="46" height="40" rx="10"/><path d="M-7 6a5 5 0 0 1 0-9 7 7 0 0 1 13-1 5 5 0 0 1 1 10Z"/><text class="name" y="41">Customer</text></g>
-  <g class="node ze" transform="translate(215 140)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Transit</text></g>
-  <g class="node ze" transform="translate(345 140)"><circle r="24"/><text class="ze-mark" y="7">Ze</text><text class="name" y="41">Transit</text></g>
-  <g class="node router" transform="translate(500 85)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Provider A</text></g>
-  <g class="node router" transform="translate(500 200)"><circle r="24"/><path d="M-8 0H8M0-8V8M-8 0l3-3M-8 0l3 3M8 0l-3-3M8 0l-3 3M0-8l-3 3M0-8l3 3M0 8l-3-3M0 8l3-3"/><text class="name" y="41">Provider B</text></g>
 </svg></div></section>
 
 <section class="job" id="exchange"><div class="job-text"><span><b>3</b>Internet exchange</span><h2>One session for each exchange member</h2>

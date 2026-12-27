@@ -915,7 +915,8 @@ Keep the logs if a check fails.</code></pre>
                     <div class="vis-map" role="group" aria-label="Map of the Ze binary, sized by compiled code"><canvas aria-hidden="true"></canvas></div>
                     <p class="vis-note"><span data-vis-idle>{binary_size} of compiled code. <span aria-hidden="true">Click an area to open it.</span></span><span data-vis-live hidden></span></p>
                 </div>
-                <p class="vis-lead">Ze is developed with a second program, <code>le</code>. It runs the checks, the tests and the builds, and shares some of Ze's own code. You never install it.</p>
+                <h3 id="le-title">Our workshop: a separate program, le</h3>
+                <p class="vis-lead"><code>le</code> is not part of Ze, and you never install it. We use it to check, test and build Ze. The area named Ze code is the part of Ze that these tools reuse.</p>
                 <div class="vis-binary" data-vis-file="data/le-map.json">
                     <nav class="vis-path" aria-label="Position in the le binary"></nav>
                     <div class="vis-map" role="group" aria-label="Map of the le binary, sized by compiled code"><canvas aria-hidden="true"></canvas></div>
@@ -1023,12 +1024,6 @@ Keep the logs if a check fails.</code></pre>
                     <p>Go tests, complete operator scenarios, generated inputs and exchanges with other implementations
                         cover different kinds of failure. These figures show the inventory and the evidence behind it.</p>
                 </div>
-                <div class="index4-role-path">
-                    <div><span class="index4-badge">By use case</span><h3>Start with the role you have in mind.</h3>
-                        <p>Inspect the requirements and remaining gaps for your network role, alongside the feature maturity information.</p></div>
-                    <div class="index4-role-actions"><a class="button" href="quality/rfc-compliance/profiles/">See completion by use case →</a>
-                        <a href="compare/">Compare with BIRD, FRR and VyOS</a><a href="performance/">BGP benchmarks</a><a href="quality/">How Ze is tested</a><a href="#why-ze">Watch the configuration demo</a></div>
-                </div>
                 <article class="index4-rfc-panel" aria-labelledby="index4-rfc-title">
                     <h3 id="index4-rfc-title">Testing Ze against network standards</h3>
                     <p class="rfc-intro">Protocol standards called RFCs use <strong>MUST</strong> to say what an implementation is required to do. These figures show how many mandatory RFC requirements our tests verify.</p>
@@ -1086,6 +1081,12 @@ Keep the logs if a check fails.</code></pre>
                 {test_layers}
                 <p class="index4-development-note">Ze is written with AI agents working under a quality process based on ISO management systems.
                     <a href="project/ai-development/">How Ze is developed with AI</a> explains the process.</p>
+                <div class="index4-role-path">
+                    <div><h3>Tested with software you may already run</h3>
+                        <p>Our tests connect Ze to these programs and check what each side does.</p></div>
+                    <div class="index4-role-actions"><a href="quality/">How Ze is tested</a>
+                        <a href="quality/rfc-compliance/profiles/">What is tested for each network role</a><a href="compare/">Compare with BIRD, FRR and VyOS</a><a href="#why-ze">Watch the configuration demo</a></div>
+                </div>
                 <div class="interop-strip" id="interop-targets" aria-label="Implementations Ze is tested against">
                     <span class="interop-strip-label concept-evidence">Tested against</span>
                     <div class="interop-groups">

@@ -41,8 +41,10 @@ const frontPieces = `window.frontPieces = () => {
 }; true`
 
 // VALIDATES: a reader reaches, on some slide of the page under review, all
-// that today's home page shows, and a link to a section opens its slide.
-// PREVENTS: a text, link or picture of the home page lost in the slides.
+// that today's home page shows, a link to a section opens its slide, and the
+// arrow keys, the edges of the window and a swipe turn one slide.
+// PREVENTS: a text, link or picture of the home page lost in the slides, and a
+// reader who can turn them only with the small arrows of the progress line.
 func TestFrontPageReachesAllOfTheHomePage(t *testing.T) {
 	paths := renderedBrowserSite(t)
 	stageHomeRecordings(t, paths)
@@ -90,8 +92,17 @@ func TestFrontPageReachesAllOfTheHomePage(t *testing.T) {
 			if opened != "" {
 				t.Error(opened)
 			}
+			turned, err := chromedp.Run(browser, chromedp.Evaluate[string](frontTurns))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if turned != "" {
+				t.Error(turned)
+			}
 		})
 	}
+	t.Run("squares", func(t *testing.T) { frontSquaresFollowThePointer(t, browser, server.URL+"/tmp/preview/front/#trust") })
+	t.Run("year", func(t *testing.T) { yearPageTurns(t, browser, server.URL+"/tmp/preview/year/") })
 }
 
 func frontRead(t *testing.T, ctx context.Context, address, ready, read string) []string {
@@ -151,4 +162,171 @@ const frontFollowAnchor = `(() => {
     document.querySelector('.home-opening a[href="#one-year"]').click();
     const heading = document.querySelector('#anniversary-title');
     return heading.getClientRects().length ? '' : 'the link to #one-year opened no slide that shows it';
+})()`
+
+// frontTurns answers which turn failed: the arrow keys, the edges of the
+// window and a swipe each move one slide, and a control keeps its own keys.
+const frontTurns = `(() => {
+    const marks = [...document.querySelectorAll('.front-marks button')];
+    const at = () => marks.findIndex(mark => mark.hasAttribute('aria-current'));
+    const press = (key, on) => (on || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const view = document.querySelector('.front-view');
+    const finger = (type, x, y) => {
+        const touch = new Touch({ identifier: 1, target: view, clientX: x, clientY: y });
+        view.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }));
+    };
+    const swipe = (across, down) => { finger('touchstart', 300, 300); finger('touchend', 300 + across, 300 + down); };
+    const field = document.createElement('input');
+    view.append(field);
+    const wrong = [];
+    const expect = (name, from, act, want) => {
+        marks[from].click();
+        act();
+        if (at() !== want) wrong.push(name + ' went from slide ' + from + ' to ' + at() + ', want ' + want);
+    };
+    expect('right arrow', 1, () => press('ArrowRight'), 2);
+    expect('left arrow', 2, () => press('ArrowLeft'), 1);
+    expect('left arrow on the first slide', 0, () => press('ArrowLeft'), marks.length - 1);
+    // A ring that changes size leaves the pointer, comes back under it and flashes.
+    marks[1].click();
+    const ring = document.querySelector('.year-days'), size = () => { const r = ring.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round).join(); };
+    const idle = size(), r = ring.getBoundingClientRect();
+    if (r.width < 200) wrong.push('the second slide does not show the ring of the year');
+    for (let turn = 0; turn < 24; turn++) for (const far of [0.27, 0.36]) {
+        const angle = turn / 24 * 2 * Math.PI;
+        ring.dispatchEvent(new PointerEvent('pointermove', { clientX: r.x + r.width * (0.5 + far * Math.cos(angle)), clientY: r.y + r.width * (0.5 + far * Math.sin(angle)) }));
+        if (size() !== idle && !wrong.some(one => one.startsWith('the ring'))) wrong.push('the ring moves under the pointer from ' + idle + ' to ' + size());
+    }
+    ring.dispatchEvent(new PointerEvent('pointerleave'));
+    const play = document.querySelector('.front-play');
+    expect('right arrow on the Play button while it plays', 1, () => { play.click(); press('ArrowRight', play); }, 2);
+    if (play.classList.contains('on')) wrong.push('an arrow key on the Play button left the slides playing');
+    const lines = () => document.getAnimations().filter(one => one.effect.pseudoElement === '::after' && marks.includes(one.effect.target)).map(one => marks.indexOf(one.effect.target) + ':' + one.effect.getTiming().duration).join();
+    marks[0].click(); play.click();
+    if (lines() !== '0:13000') wrong.push('the line of the opening runs as ' + lines());
+    marks[1].click();
+    if (!play.classList.contains('on')) play.click();
+    if (lines() !== '1:13000') wrong.push('the line of the second slide runs as ' + lines());
+    marks[1].click(); press('ArrowRight');
+    if (play.classList.contains('on')) wrong.push('an arrow key left the slides playing');
+    if (document.activeElement !== marks[2]) wrong.push('an arrow key did not move to the progress line');
+    expect('right arrow in a field', 1, () => press('ArrowRight', field), 1);
+    expect('right edge', 1, () => document.querySelector('.front-edge:not(.front-edge-back)').click(), 2);
+    expect('left edge', 2, () => document.querySelector('.front-edge-back').click(), 1);
+    expect('swipe to the left', 1, () => swipe(-120, 10), 2);
+    expect('swipe to the right', 2, () => swipe(120, 10), 1);
+    expect('scroll with a finger', 1, () => swipe(-70, 200), 1);
+    field.remove();
+    return wrong.join('; ');
+})()`
+
+// VALIDATES: the year page opens on the whole year, and the arrow keys, the
+// edges of the window and a swipe turn one month.
+// PREVENTS: the year in words hidden behind a tab, and an arrow key that turns
+// the tabs instead of the months.
+func yearPageTurns(t *testing.T, browser context.Context, address string) {
+	t.Helper()
+	if _, err := chromedp.Run(browser, chromedp.EmulateViewport(1440, 900)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(browser, chromedp.Navigate(address)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chromedp.Run(browser, chromedp.Poll[bool](`document.querySelector('.year .edge') !== null`,
+		chromedp.WithPollingTimeout(20*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := chromedp.Run(browser, chromedp.Evaluate[string](yearTurns))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wrong != "" {
+		t.Error(wrong)
+	}
+}
+
+// VALIDATES: the requirements lit under the pointer are those it points at, on
+// a slide that draws the squares smaller than their own size.
+// PREVENTS: the highlight standing further from the mouse the further it goes.
+func frontSquaresFollowThePointer(t *testing.T, browser context.Context, address string) {
+	t.Helper()
+	if _, err := chromedp.Run(browser, chromedp.EmulateViewport(1440, 900)); err != nil {
+		t.Fatal(err)
+	}
+	// The page before this one may be the same page, and then only its anchor changes.
+	for _, place := range []string{"about:blank", address} {
+		if _, err := chromedp.Run(browser, chromedp.Navigate(place)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := chromedp.Run(browser, chromedp.Poll[bool](`(() => {
+		const canvas = document.querySelector('.front-ready .vis-rfc canvas');
+		return canvas !== null && canvas.width > 300 && canvas.getContext('2d').getImageData(2, 2, 1, 1).data[3] === 255;
+	})()`, chromedp.WithPollingTimeout(20*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := chromedp.Run(browser, chromedp.Evaluate[string](frontPointAtSquares))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wrong != "" {
+		t.Error(wrong)
+	}
+}
+
+// Pointing at a requirement dims all but those of its RFC.
+const frontPointAtSquares = `(() => {
+    const canvas = document.querySelector('.vis-rfc canvas'), ink = canvas.getContext('2d'), wrong = [];
+    const alpha = (x, y) => ink.getImageData(x, y, 1, 1).data[3];
+    const box = canvas.getBoundingClientRect();
+    if (box.width > 0.9 * canvas.offsetWidth) return 'the slide draws the squares at their own size, so this proves nothing';
+    let pointed = 0;
+    for (const across of [0.1, 0.5, 0.9]) for (const down of [0.1, 0.5, 0.85]) {
+        canvas.dispatchEvent(new PointerEvent('pointerleave'));
+        // Aim at the middle of a square, not at the space between two.
+        const left = Math.round(across * canvas.width), top = Math.round(down * canvas.height);
+        const inside = (x, y) => [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2]].every(([a, b]) => alpha(x + a, y + b) === 255);
+        let x = -1, y = -1;
+        for (let step = 0; step < 900 && x < 0; step++) if (inside(left + step % 30, top + Math.floor(step / 30))) [x, y] = [left + step % 30, top + Math.floor(step / 30)];
+        if (x < 0) continue;
+        pointed++;
+        canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + x / canvas.width * box.width, clientY: box.top + y / canvas.height * box.height }));
+        if (alpha(x, y) !== 255) wrong.push('pointing at ' + across + ' across and ' + down + ' down lights another place');
+    }
+    if (pointed < 9) wrong.push('only ' + pointed + ' points fell on a square of ' + canvas.width + ' by ' + canvas.height);
+    return wrong.join('; ');
+})()`
+
+const yearTurns = `(() => {
+    const months = [...document.querySelectorAll('.year input[name=month]')], last = months.length - 1;
+    const shown = selector => document.querySelector(selector).getClientRects().length > 0;
+    const at = () => months.findIndex(month => month.checked);
+    const press = (key, on) => (on || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const stage = document.querySelector('.year .stage');
+    const swipe = across => [['touchstart', 400], ['touchend', 400 + across]].forEach(([type, x]) => {
+        const touch = new Touch({ identifier: 1, target: stage, clientX: x, clientY: 400 });
+        stage.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }));
+    });
+    const wrong = [];
+    const whole = when => {
+        if (at() !== -1 || !shown('#year-words') || !shown('.map') || shown('.tabs')) wrong.push(when + ' does not show the whole year');
+    };
+    const month = (when, want) => {
+        if (at() !== want || shown('#year-words') || !shown('.tabs')) wrong.push(when + ' shows month ' + at() + ', want ' + want);
+    };
+    whole('the page as it opens');
+    press('ArrowRight'); month('right arrow from the whole year', 0);
+    press('ArrowRight'); month('right arrow', 1);
+    document.getElementById('tab-tests').click();
+    press('ArrowRight', document.getElementById('tab-tests')); month('right arrow on a tab', 2);
+    if (!shown('#year-tests')) wrong.push('turning the month left the chosen tab');
+    press('ArrowLeft'); month('left arrow', 1);
+    document.querySelector('.edge:not(.edge-back)').click(); month('right edge', 2);
+    document.querySelector('.edge-back').click(); month('left edge', 1);
+    swipe(-150); month('swipe to the left', 2);
+    swipe(150); month('swipe to the right', 1);
+    document.getElementById('whole').click(); whole('the button of the year');
+    press('ArrowLeft'); month('left arrow from the whole year', last);
+    press('ArrowRight'); whole('right arrow after the last month');
+    return wrong.join('; ');
 })()`

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -64,16 +65,39 @@ var previewPages = []previewPage{
 // renderPreviews writes every page under review and the list that links them.
 // It answers no route, because none of these pages is published.
 func renderPreviews(paths Paths) ([]string, error) {
-	if err := os.RemoveAll(filepath.Join(paths.Output, filepath.FromSlash(previewDirectory))); err != nil {
-		return nil, err
-	}
+	// A reader may have a page open, so each stays until its new one replaces it.
 	for index := range previewPages {
 		page := &previewPages[index]
 		if err := page.write(paths); err != nil {
 			return nil, fmt.Errorf("preview %s: %w", page.Name, err)
 		}
 	}
+	if err := removeOldPreviews(paths); err != nil {
+		return nil, err
+	}
 	return nil, writePreviewFile(paths, previewDirectory+"/"+pageIndexFile, previewIndex())
+}
+
+// removeOldPreviews takes away the directory of each page that is no longer
+// under review.
+func removeOldPreviews(paths Paths) error {
+	directory := filepath.Join(paths.Output, filepath.FromSlash(previewDirectory))
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if slices.ContainsFunc(previewPages, func(page previewPage) bool { return page.Name == entry.Name() }) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(directory, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writePreviewFile(paths Paths, name, content string) error {

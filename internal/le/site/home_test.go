@@ -802,6 +802,40 @@ func TestATeaserShowsOneTagPerCategoryFirst(t *testing.T) {
 	}
 }
 
+// VALIDATES: the newest week is the one open under the row of dates, and a week
+// shows its points with the subject of each set apart.
+func TestTheTeasersOpenOnTheNewestWeekAndShowItsPoints(t *testing.T) {
+	weeks := []changeWeek{{Slug: "2026-08-17", Intro: "New."}, {Slug: "2026-08-10", Intro: "Old."}}
+	points, err := homePoints("routing/BGP: a <rule> changed. | secure/VPN: it checks more: the name too.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	weeks[0].homePoints = points
+	newest, older, _ := strings.Cut(blogTeaserCards(weeks), "</article>")
+	if !strings.Contains(newest, " checked>") || strings.Contains(older, " checked>") {
+		t.Error("the newest week is not the only one open")
+	}
+	for _, want := range []string{
+		`<li class="cat-routing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="` + homePointIcons[categoryRouting] + `"/></svg>`,
+		"<strong>BGP</strong> <small>Routing</small> <span>a &lt;rule&gt; changed.</span></li>",
+		"<strong>VPN</strong> <small>Secure</small> <span>it checks more: the name too.</span></li>",
+	} {
+		if !strings.Contains(newest, want) {
+			t.Errorf("the newest week does not show %s", want)
+		}
+	}
+	for _, wrong := range []string{"routing/BGP: fine. | no subject", "BGP: no category", "unknown/BGP: no icon"} {
+		if _, err := homePoints(wrong); err == nil {
+			t.Errorf("the points %q are accepted", wrong)
+		}
+	}
+	for _, category := range categoryFilterOrder {
+		if homePointIcons[category] == "" {
+			t.Errorf("the category %s has no icon", category)
+		}
+	}
+}
+
 // VALIDATES: the three teasers are the three newest weeks, numbered from one.
 // These weeks cover BGP and CLI, so every card remains neutral while the chips
 // retain each subject's own category.

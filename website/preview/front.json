@@ -4,6 +4,9 @@
     {"id": "ze", "title": "Ze", "slides": [
       {"name": "Ze", "shows": [".home-opening"]}
     ]},
+    {"id": "activity", "title": "Activity", "slides": [
+      {"name": "One year of work", "shows": [".project-heading"]}
+    ]},
     {"id": "does", "title": "What does it do?", "slides": [
       {"name": "Features", "shows": ["#features-summary"]},
       {"name": "In short", "shows": ["#reasons-to-choose-ze", "#how-ze-works"]}
@@ -25,16 +28,17 @@
       {"name": "Network standards", "shows": [".index4-rfc-panel"]},
       {"name": "Test scenarios", "shows": [".index4-scenario-panel"]},
       {"name": "Go tests", "shows": [".index4-evidence-heading", ".index4-test-grid", ".index4-development-note"]},
-      {"name": "Other routers", "shows": [".index4-role-path", "#interop-targets", "#bgp-benchmarks"]}
+      {"name": "Other programs", "shows": [".index4-role-path", "#interop-targets", "#bgp-benchmarks"]},
+      {"name": "Our workshop", "shows": ["#le-title", ".vis-lead", "[data-vis-file$=\"/le-map.json\"]"]}
     ]},
     {"id": "inside", "title": "What is inside?", "slides": [
       {"name": "The Ze binary", "shows": ["#inside-ze .section-head", "[data-vis-file$=\"/binary-map.json\"]"]},
-      {"name": "The test tools", "shows": ["#inside-ze-title", ".vis-lead", "[data-vis-file$=\"/le-map.json\"]"]},
-      {"name": "One year of work", "shows": [".project-heading"]},
       {"name": "By the numbers", "shows": ["#figures-title", ".hero-project-metrics", ".hero-outcome-links"]}
     ]},
     {"id": "next", "title": "When is it ready?", "slides": [
-      {"name": "Road to release", "shows": ["#release-progress"]},
+      {"name": "Road to release", "shows": ["#release-progress"]}
+    ]},
+    {"id": "updates", "title": "Updates", "slides": [
       {"name": "Latest news", "shows": [".home-section-panel-momentum"]}
     ]}
   ]

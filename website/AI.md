@@ -1354,6 +1354,10 @@ The homepage's update report cards use the post's optional `home-summary:` front
 matter. Write one short summary of at most 108 characters. Without it,
 the card uses the introduction's first paragraph. The renderer collapses
 whitespace and clips long summaries at a word boundary, with an ellipsis.
+The optional `home-points:` holds the points shown under the summary, each as
+`category/Subject: sentence`, separated by ` | `. Write six, in plain words. The
+category gives each point its color and its icon: Thomas asked for a colorful
+section, so here the color fills the point and not only a badge.
 The full update page, feed and changelog data keep the complete introduction.
 <!-- source: internal/le/site/home.go -- blogTeaserCards, clipSummary -->
 <!-- source: internal/le/site/changes.go -- readChangeWeek, changeWeek -->

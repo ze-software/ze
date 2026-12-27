@@ -98,7 +98,7 @@
     {"id": "egress-attribute-conformance", "place": "routes", "name": "Clean announcements", "does": "Follows the BGP rules on what may be sent to whom."},
     {"id": "exabgp-compatibility", "place": "routes", "name": "ExaBGP compatibility", "does": "Converts an ExaBGP configuration and runs its programs."},
     {"id": "irr-bgp-import-filtering", "place": "routes", "name": "Prefix lists from the IRR", "does": "Builds the list of routes each customer may announce."},
-    {"id": "ixp-route-server-dynamic-peers", "place": "routes", "name": "Route server", "does": "One session gives an exchange member the routes of the others.", "gaps": ["Two known faults are still open"]},
+    {"id": "ixp-route-server-dynamic-peers", "place": "routes", "name": "Route reflector and route server", "does": "Fewer BGP sessions: each router connects to one place, not to every other router.", "gaps": ["Two known faults with exchange members that have no entry of their own"]},
     {"id": "path-identifier-regeneration", "place": "routes", "name": "Several paths for a prefix", "does": "Announces more than the best path (ADD-PATH)."},
     {"id": "paths-limit", "place": "routes", "name": "Limit on the number of paths", "does": "A neighbour can say how many paths it wants."},
     {"id": "prefix-limit-counting-mode", "place": "routes", "name": "Prefix limits", "does": "Protects you when a neighbour sends too many routes."},
