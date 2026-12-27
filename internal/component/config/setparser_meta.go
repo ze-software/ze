@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/syntax.md -- Set-command parser with metadata annotations
 // Related: setparser.go -- base set/delete/inactive parsing
+// Related: change_base.go -- a digest or ^pending: in the ^ field
 
 package config
 
@@ -60,6 +61,7 @@ func sessionMemberCopies(tree *Tree, meta *MetaTree, name string, session MetaEn
 //   - #user -> MetaEntry.User
 //   - @source -> MetaEntry.Source (connection origin)
 //   - %ISO8601 -> MetaEntry.Time (session start time)
+//   - ^value -> MetaEntry.Previous, or MetaEntry.Base for a digest or ^pending:
 //   - "# text" (hash + space) -> comment, line skipped
 func (p *SetParser) ParseWithMeta(input string) (*Tree, *MetaTree, error) {
 	tree := NewTree()
@@ -85,7 +87,10 @@ func (p *SetParser) ParseWithMeta(input string) (*Tree, *MetaTree, error) {
 		}
 
 		// Extract metadata tokens and the remaining command
-		entry, cmdLine := extractMeta(line)
+		entry, cmdLine, err := extractMeta(line)
+		if err != nil {
+			return nil, nil, newLineError(lineNum, err)
+		}
 
 		// After stripping metadata, we may have an empty line
 		if cmdLine == "" {
@@ -123,8 +128,10 @@ func capMetaField(s string) string {
 }
 
 // extractMeta consumes metadata tokens from the beginning of a line.
-// Returns the MetaEntry and the remaining command string.
-func extractMeta(line string) (MetaEntry, string) {
+// Returns the MetaEntry and the remaining command string. An unquoted ^ field
+// that opens as a digest or ^pending: does is a base, and a damaged one is an
+// error: read as a previous value, it would go unnoticed.
+func extractMeta(line string) (MetaEntry, string, error) {
 	var entry MetaEntry
 	remaining := line
 
@@ -234,21 +241,33 @@ func extractMeta(line string) (MetaEntry, string) {
 					i++
 				}
 				entry.Previous = capMetaField(prev.String())
+				if !entry.Base.IsZero() {
+					return MetaEntry{}, "", errBaseTwice
+				}
 				if i < len(remaining) {
 					remaining = trimTokenSpace(remaining[i+1:])
 				} else {
 					remaining = ""
 				}
 			} else {
-				// Unquoted: ^value
-				end := strings.IndexByte(remaining, ' ')
-				if end == -1 {
-					entry.Previous = capMetaField(remaining[1:])
-					remaining = ""
-				} else {
-					entry.Previous = capMetaField(remaining[1:end])
-					remaining = trimTokenSpace(remaining[end+1:])
+				// Unquoted: ^value, ^sha256:<digest> or ^pending:<list>.
+				raw, rest, _ := strings.Cut(remaining[1:], " ")
+				remaining = trimTokenSpace(rest)
+				if !entry.Base.IsZero() {
+					return MetaEntry{}, "", errBaseTwice
 				}
+				if !looksLikeChangeBase(raw) {
+					entry.Previous = capMetaField(raw)
+					continue
+				}
+				if entry.Previous != "" {
+					return MetaEntry{}, "", errBaseTwice
+				}
+				base, err := parseChangeBase(raw)
+				if err != nil {
+					return MetaEntry{}, "", err
+				}
+				entry.Base = base
 			}
 			continue
 		}
@@ -257,7 +276,7 @@ func extractMeta(line string) (MetaEntry, string) {
 		break
 	}
 
-	return entry, remaining
+	return entry, remaining, nil
 }
 
 // parseLineWithMeta parses a set/delete command and records metadata.
@@ -281,6 +300,9 @@ func (p *SetParser) parseLineWithMeta(tree *Tree, meta *MetaTree, line string, e
 
 	if p.skipsLine(cmd, tokens, true) {
 		return nil
+	}
+	if err := refuseSettingBase(p.schema, entry, cmd, tokens); err != nil {
+		return newLineError(lineNum, err)
 	}
 
 	switch cmd {

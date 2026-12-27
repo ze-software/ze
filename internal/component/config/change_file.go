@@ -3,12 +3,14 @@
 // Related: serialize_set.go -- set-format serialization (tree + meta)
 // Related: setparser.go -- set-format parser
 // Detail: change_file_new_config.go -- the lines that say what pending changes were made over
+// Detail: change_file_merge.go -- when two renames become one
+// Related: change_base.go -- what an operation was typed against
+// Related: draft_record.go -- the copies of these lines that the draft keeps
 
 package config
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -145,6 +147,9 @@ type StructuralOp struct {
 	// container or entry that holds it. It has its own word on the line
 	// (ChangeFileCreateSourceToken) and is the same change to every other reader.
 	Implied bool
+	// Base says what the operation was typed against. Only a deletion, a creation
+	// and an inserted member have one (takesBase); on any other it is not written.
+	Base ChangeBase
 }
 
 // SessionKey returns the stable per-session identifier for the op.
@@ -441,19 +446,24 @@ func ParseChangeFile(content string, parser *SetParser) (*Tree, *MetaTree, []Str
 			continue
 		}
 
-		entry, cmdLine := extractMeta(trimmed)
+		entry, cmdLine, err := extractMeta(trimmed)
+		if err != nil {
+			return nil, nil, nil, newLineError(lineNum, err)
+		}
 		if baseline, matched, err := parseBaselineLine(lineNum, entry, cmdLine); matched {
 			if err != nil {
 				return nil, nil, nil, err
 			}
 			baselines = append(baselines, baseline)
+			configLines = append(configLines, "") // Keeps the line numbers of the body.
 			continue
 		}
-		if op, err, matched := parseStructuralOp(lineNum, entry, cmdLine); matched {
+		if op, matched, err := readStructuralOp(parser.schema, lineNum, entry, cmdLine); matched {
 			if err != nil {
 				return nil, nil, nil, err
 			}
 			ops = append(ops, op)
+			configLines = append(configLines, "")
 			continue
 		}
 
@@ -585,49 +595,6 @@ func SerializeChangeFile(tree *Tree, meta *MetaTree, ops []StructuralOp, schema 
 	return b.String()
 }
 
-// CoalesceRenameOps collapses same-session rename chains only when no creation
-// program needs their intermediate addresses for saved-materialization cleanup
-// and metadata rebasing.
-func CoalesceRenameOps(ops []StructuralOp) []StructuralOp {
-	if len(ops) <= 1 || slices.ContainsFunc(ops, func(op StructuralOp) bool {
-		return op.Type == StructuralOpCreateEntry
-	}) {
-		return ops
-	}
-
-	result := make([]StructuralOp, 0, len(ops))
-	for i := range ops {
-		merged := false
-		for j := range result {
-			prev := &result[j]
-			if prev.Type != StructuralOpRename || ops[i].Type != StructuralOpRename {
-				continue
-			}
-			if prev.SessionKey() != ops[i].SessionKey() || !slices.Equal(prev.ParentPath, ops[i].ParentPath) || prev.ListName != ops[i].ListName {
-				continue
-			}
-			if prev.NewKey != ops[i].OldKey {
-				continue
-			}
-			prev.NewKey = ops[i].NewKey
-			merged = true
-			break
-		}
-		if !merged {
-			result = append(result, ops[i])
-		}
-	}
-
-	filtered := result[:0]
-	for i := range result {
-		if result[i].Type == StructuralOpRename && result[i].OldKey == result[i].NewKey {
-			continue
-		}
-		filtered = append(filtered, result[i])
-	}
-	return filtered
-}
-
 // parseKeyMoveLine parses a rename or copy-entry line, the two ops that take
 // one keyed list entry to a new key.
 // Form: <token> <parent-path> <list-name> <old-key> to <new-key>, each a
@@ -683,7 +650,7 @@ func parseKeyMoveLine(lineNum int, entry MetaEntry, cmdLine string, opType Struc
 // rename, as it always was for change files written before the type existed.
 func formatKeyMoveLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	if op.Type == StructuralOpCopyEntry {
 		b.Str(ChangeFileCopyEntryToken)
 	} else {
@@ -735,7 +702,7 @@ func parseToggleLine(lineNum int, entry MetaEntry, cmdLine string, opType Struct
 // The op type is its own change-file token, except on an implied creation.
 func formatToggleLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	token := string(op.Type)
 	if op.Implied {
 		token = ChangeFileCreateSourceToken
@@ -750,7 +717,25 @@ func formatToggleLine(op StructuralOp) string {
 	return b.String()
 }
 
-// parseStructuralOp dispatches structural op parsing by the first token.
+// readStructuralOp reads an operation line with its base. matched is false for
+// every other line.
+func readStructuralOp(schema *Schema, lineNum int, entry MetaEntry, cmdLine string) (op StructuralOp, matched bool, err error) {
+	op, err, matched = parseStructuralOp(lineNum, entry, cmdLine)
+	if err != nil {
+		return StructuralOp{}, matched, err
+	}
+	if !matched {
+		return StructuralOp{}, false, nil // Any other line of the file.
+	}
+	if err := refuseOperationBase(schema, entry, op); err != nil {
+		return StructuralOp{}, true, newLineError(lineNum, err)
+	}
+	op.Base = entry.Base
+	return op, true, nil
+}
+
+// parseStructuralOp dispatches structural op parsing by the first token. It
+// leaves the base of the line to readStructuralOp.
 // Returns (op, nil, true) on success, (_, err, true) on parse error,
 // or (_, nil, false) if the line is not a structural op.
 func parseStructuralOp(lineNum int, entry MetaEntry, cmdLine string) (StructuralOp, error, bool) {
@@ -896,7 +881,7 @@ func parseMemberToggleLine(lineNum int, entry MetaEntry, cmdLine string, opType 
 
 func formatInsertMemberLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	b.Str(ChangeFileInsertMemberToken)
 	b.Byte(' ')
 	if len(op.ParentPath) != 0 {
@@ -917,7 +902,7 @@ func formatInsertMemberLine(op StructuralOp) string {
 
 func formatMemberToggleLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	if op.Type == StructuralOpActivateMember {
 		b.Str(ChangeFileActivateMemberToken)
 	} else {
@@ -986,7 +971,7 @@ func parseDeleteContainerLine(lineNum int, entry MetaEntry, cmdLine string) (Str
 
 func formatDeleteEntryLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	b.Str(ChangeFileDeleteEntryToken)
 	b.Byte(' ')
 	if len(op.ParentPath) != 0 {
@@ -1001,7 +986,7 @@ func formatDeleteEntryLine(op StructuralOp) string {
 
 func formatDeleteContainerLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	b.Str(ChangeFileDeleteContainerToken)
 	b.Byte(' ')
 	if len(op.ParentPath) != 0 {
@@ -1037,7 +1022,7 @@ func parseDeleteListLine(lineNum int, entry MetaEntry, cmdLine string) (Structur
 
 func formatDeleteListLine(op StructuralOp) string {
 	var b textbuf.Buffer
-	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
+	writeOperationPrefix(&b, op)
 	b.Str(ChangeFileDeleteListToken)
 	b.Byte(' ')
 	if len(op.ParentPath) != 0 {

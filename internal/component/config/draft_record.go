@@ -1,0 +1,534 @@
+// Design: docs/architecture/config/change-file-structural-ops.md -- the lines a saved draft keeps about itself
+// Related: change_file.go -- the operation lines that the record copies
+// Related: change_file_new_config.go -- the new-config and mixed-config lines that it copies
+// Related: change_base.go -- TextDigest, by which the note names a text
+// Related: setparser_meta.go -- reads the rest of the draft, and skips the record as comments
+
+package config
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// The lines of a draft's record. Each opens with `# `, so a reader of plain
+// configuration text takes it for a comment.
+const (
+	draftLinePrefix     = "# "
+	draftHeldWord       = "ze-held"
+	draftPublishingWord = "ze-publishing"
+	draftOverriddenWord = "ze-overridden"
+	draftJoinedWord     = "ze-joined"
+
+	// draftHeaderLine is the first line of every draft.
+	draftHeaderLine = draftLinePrefix + "ze-draft"
+
+	// draftNoConfig stands where the publishing note names the text to replace,
+	// when there was no configuration.
+	draftNoConfig = "none"
+	// draftNoText stands where the note names the text to publish, when it names
+	// none any more.
+	draftNoText = "unknown"
+	// draftDone stands where an overridden change names the committing session,
+	// when that commit is known to have happened.
+	draftDone = "done"
+)
+
+// ErrDraftNoHeader says that a text does not open as a saved draft does. It is
+// not a draft with nothing saved: that one has its header and no line below.
+var ErrDraftNoHeader = errors.New("the saved draft has no header")
+
+// The refusals repeat nothing of the line they are about: it can hold a secret.
+var (
+	errDraftNoRecord   = errors.New("a saved draft cannot be written without its record")
+	errDraftUnknown    = errors.New("the saved draft holds a # line that Ze does not know")
+	errDraftPlace      = errors.New("the saved draft holds a # line below its settings")
+	errDraftHeld       = errors.New("a saved operation cannot be read")
+	errDraftNote       = errors.New("the note of an unfinished commit cannot be read")
+	errDraftOverridden = errors.New("the record of an overridden change cannot be read")
+	errDraftJoined     = errors.New("the record of a joined setting cannot be read")
+	errDraftTwice      = errors.New("the saved draft says the same thing twice")
+	errDraftSession    = errors.New("a session is not written as user@source%time")
+	errDraftDigest     = errors.New("the note of a commit needs the digest of a text")
+)
+
+// DraftRecord is what a saved draft says beside its settings. An empty record
+// says that no operation is saved, and is written as the header alone.
+type DraftRecord struct {
+	// Held is each saved operation, in the order it was saved. Equal ones are
+	// separate operations.
+	Held []StructuralOp
+	// Publishing is the note of a commit that was about to publish, nil when
+	// there is none.
+	Publishing *PublishingNote
+	// Overridden is each change that a commit takes from another account.
+	Overridden []OverriddenChange
+	// Joined is each setting that a resume put into the session that deletes or
+	// renames its entry.
+	Joined []JoinedSetting
+
+	baselines baselineList
+}
+
+// SetBaseline is MetaTree.SetBaseline for the draft's copy of the line.
+func (r *DraftRecord) SetBaseline(owner MetaEntry, baseline ChangeBaseline) {
+	r.baselines.set(owner, baseline)
+}
+
+// DropBaseline removes the copy of sessionID, if there is one.
+func (r *DraftRecord) DropBaseline(sessionID string) { r.baselines.drop(sessionID) }
+
+// Baseline answers what the saved changes of sessionID were made over.
+func (r *DraftRecord) Baseline(sessionID string) ChangeBaseline { return r.baselines.get(sessionID) }
+
+// BaselineSessions answers the sessions that have a copy, in the order of the
+// draft.
+func (r *DraftRecord) BaselineSessions() []string { return r.baselines.sessions() }
+
+// PublishingNote says that a commit of one session was about to replace one
+// stored text by another. Build it with NewPublishingNote or
+// NewFirstPublishingNote: the zero value is no note, and is not written.
+type PublishingNote struct {
+	session   string
+	replaced  string // A digest, or draftNoConfig.
+	published string // A digest, or draftNoText.
+}
+
+// NewPublishingNote answers the note of a commit of session that replaces the
+// text replaced by the text published.
+func NewPublishingNote(session string, replaced, published TextDigest) (PublishingNote, error) {
+	if replaced.IsZero() {
+		return PublishingNote{}, errDraftDigest
+	}
+	return newPublishingNote(session, replaced.String(), published)
+}
+
+// NewFirstPublishingNote answers the note of a commit of session that publishes
+// where there is no configuration.
+func NewFirstPublishingNote(session string, published TextDigest) (PublishingNote, error) {
+	return newPublishingNote(session, draftNoConfig, published)
+}
+
+func newPublishingNote(session, replaced string, published TextDigest) (PublishingNote, error) {
+	if published.IsZero() {
+		return PublishingNote{}, errDraftDigest
+	}
+	note := PublishingNote{replaced: replaced, published: published.String()}
+	return note.ForSession(session)
+}
+
+// Session answers the session whose commit wrote the note.
+func (n PublishingNote) Session() string { return n.session }
+
+// Replaced answers the text that the commit was about to replace, and false
+// when there was no configuration.
+func (n PublishingNote) Replaced() (TextDigest, bool) {
+	digest, err := parseTextDigest(n.replaced)
+	return digest, err == nil
+}
+
+// Published answers the text that the commit was about to publish, and false
+// when the note names none any more (WithoutPublished).
+func (n PublishingNote) Published() (TextDigest, bool) {
+	digest, err := parseTextDigest(n.published)
+	return digest, err == nil
+}
+
+// WithoutPublished answers the note with no text to publish. A resume that puts
+// the changes of another session beside those of the commit uses it: no
+// published text can then show that all of them are applied.
+func (n PublishingNote) WithoutPublished() PublishingNote {
+	n.published = draftNoText
+	return n
+}
+
+// ForSession answers the note under the id of another session, the one that
+// resumed the session of the commit.
+func (n PublishingNote) ForSession(session string) (PublishingNote, error) {
+	if err := checkSessionKey(session); err != nil {
+		return PublishingNote{}, err
+	}
+	n.session = session
+	return n, nil
+}
+
+func (n PublishingNote) text() string {
+	return draftLine(draftPublishingWord, n.session, n.replaced, n.published)
+}
+
+func parsePublishingNote(rest string) (PublishingNote, error) {
+	fields := strings.Split(rest, " ")
+	if len(fields) != 3 {
+		return PublishingNote{}, errDraftNote
+	}
+	note, err := PublishingNote{replaced: fields[1], published: fields[2]}.ForSession(fields[0])
+	if err != nil {
+		return PublishingNote{}, errDraftNote
+	}
+	if _, named := note.Replaced(); !named && note.replaced != draftNoConfig {
+		return PublishingNote{}, errDraftNote
+	}
+	if _, named := note.Published(); !named && note.published != draftNoText {
+		return PublishingNote{}, errDraftNote
+	}
+	return note, nil
+}
+
+// OverriddenChange is a change of one account that a commit of another takes
+// away: the line that held it, as the change file or the draft of its owner
+// wrote it. While it names a committing session it shares the fate of that
+// session's publishing note. Without one it is settled.
+type OverriddenChange struct {
+	committer string // draftDone when the commit is known to have happened.
+	owner     string
+	line      string
+}
+
+// NewOverriddenChange answers the record of line, taken by the commit that the
+// session committer is about to publish.
+func NewOverriddenChange(committer, line string) (OverriddenChange, error) {
+	if err := checkSessionKey(committer); err != nil {
+		return OverriddenChange{}, err
+	}
+	change, err := NewSettledOverriddenChange(line)
+	if err != nil {
+		return OverriddenChange{}, err
+	}
+	change.committer = committer
+	return change, nil
+}
+
+// NewSettledOverriddenChange answers the record of line, taken by something
+// that has already happened.
+func NewSettledOverriddenChange(line string) (OverriddenChange, error) {
+	owner, err := changeLineOwner(line)
+	if err != nil {
+		return OverriddenChange{}, err
+	}
+	return OverriddenChange{committer: draftDone, owner: owner, line: line}, nil
+}
+
+// Committer answers the session whose commit takes the change, and false when
+// the change is settled.
+func (c OverriddenChange) Committer() (string, bool) {
+	if c.committer == draftDone {
+		return "", false
+	}
+	return c.committer, true
+}
+
+// Owner answers the session that made the change.
+func (c OverriddenChange) Owner() string { return c.owner }
+
+// Line answers the change as its owner's file held it. It can hold a secret in
+// the form the configuration stores, so it is never shown.
+func (c OverriddenChange) Line() string { return c.line }
+
+// Settled answers the change with no committing session.
+func (c OverriddenChange) Settled() OverriddenChange {
+	c.committer = draftDone
+	return c
+}
+
+func (c OverriddenChange) text() string {
+	return draftLine(draftOverriddenWord, c.committer, c.line)
+}
+
+func parseOverriddenChange(rest string) (OverriddenChange, error) {
+	committer, line, _ := strings.Cut(rest, " ")
+	if committer == draftDone {
+		return NewSettledOverriddenChange(line)
+	}
+	return NewOverriddenChange(committer, line)
+}
+
+// changeLineOwner answers the session of a line that holds one change: an
+// operation, or a setting with its metadata. It judges the form alone, because
+// a record can outlive what the schema knows.
+func changeLineOwner(line string) (string, error) {
+	if strings.ContainsAny(line, "\r\n") {
+		return "", errDraftOverridden
+	}
+	if trimTokenSpace(line) != line {
+		return "", errDraftOverridden
+	}
+	entry, cmdLine, err := extractMeta(line)
+	if err != nil {
+		return "", errDraftOverridden
+	}
+	if entry.User == "" {
+		return "", errDraftOverridden
+	}
+	if entry.Source == "" {
+		return "", errDraftOverridden
+	}
+	if _, err, matched := parseStructuralOp(0, entry, cmdLine); matched {
+		if err != nil {
+			return "", errDraftOverridden
+		}
+		return entry.SessionKey(), nil
+	}
+	tokens, err := splitQuotedTokens(cmdLine)
+	if err != nil {
+		return "", errDraftOverridden
+	}
+	if len(tokens) < 2 {
+		return "", errDraftOverridden
+	}
+	if !isSettingVerb(tokens[0]) {
+		return "", errDraftOverridden
+	}
+	return entry.SessionKey(), nil
+}
+
+// JoinedSetting is one setting that a resume gave to a session which also
+// deletes or renames the entry around it.
+type JoinedSetting struct {
+	session string
+	path    EditTokens
+}
+
+// NewJoinedSetting answers the record of the setting at path, now of session.
+func NewJoinedSetting(session string, path EditTokens) (JoinedSetting, error) {
+	if err := checkSessionKey(session); err != nil {
+		return JoinedSetting{}, err
+	}
+	if len(path) == 0 {
+		return JoinedSetting{}, errDraftJoined
+	}
+	return JoinedSetting{session: session, path: slices.Clone(path)}, nil
+}
+
+// Session answers the session that now has the setting.
+func (j JoinedSetting) Session() string { return j.session }
+
+// Path answers a copy of the token path of the setting.
+func (j JoinedSetting) Path() EditTokens { return slices.Clone(j.path) }
+
+func (j JoinedSetting) equal(other JoinedSetting) bool {
+	return j.session == other.session && slices.Equal(j.path, other.path)
+}
+
+func (j JoinedSetting) text() string {
+	return draftLine(draftJoinedWord, j.session, FormatEditPath(j.path))
+}
+
+func parseJoinedSetting(rest string) (JoinedSetting, error) {
+	session, path, _ := strings.Cut(rest, " ")
+	tokens, err := ParseEditPath(path)
+	if err != nil {
+		return JoinedSetting{}, errDraftJoined
+	}
+	return NewJoinedSetting(session, tokens)
+}
+
+// checkSessionKey refuses a text that MetaEntry.SessionKey does not write for
+// an editing session, which always has a user, a source and a start time. A
+// source can hold a percent sign (`fe80::1%eth0`), so the time is what follows
+// the last one.
+func checkSessionKey(text string) error {
+	if strings.ContainsAny(text, " \t\r\n") {
+		return errDraftSession
+	}
+	user, rest, _ := strings.Cut(text, "@")
+	at := strings.LastIndexByte(rest, '%')
+	if user == "" {
+		return errDraftSession
+	}
+	if at <= 0 { // No time, or no source before it.
+		return errDraftSession
+	}
+	stamp, err := time.Parse(time.RFC3339, rest[at+1:])
+	if err != nil {
+		return errDraftSession
+	}
+	entry := MetaEntry{User: user, Source: rest[:at], Time: stamp}
+	if entry.SessionKey() != text {
+		return errDraftSession
+	}
+	return nil
+}
+
+// ParseDraft reads a saved draft: its settings, their metadata and its record.
+// It answers ErrDraftNoHeader for a text that does not open with the header,
+// the empty text included. Every other error names the line it is about, and
+// then nothing is known to be saved or not.
+func ParseDraft(content string, parser *SetParser) (*Tree, *MetaTree, *DraftRecord, error) {
+	record, err := parseDraftRecord(content, parser.schema)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// The parser reads the whole text, so its errors name lines of the draft.
+	tree, meta, err := parser.ParseWithMeta(content)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return tree, meta, record, nil
+}
+
+// SerializeDraft writes a saved draft, the header and the record first. It
+// refuses a record that ParseDraft would not read back.
+func SerializeDraft(tree *Tree, meta *MetaTree, record *DraftRecord, schema *Schema) (string, error) {
+	if record == nil {
+		return "", errDraftNoRecord
+	}
+	var b textbuf.Buffer
+	record.write(&b)
+	b.Str(SerializeSetWithMeta(tree, meta, schema))
+	content := b.String()
+	if _, err := parseDraftRecord(content, schema); err != nil {
+		return "", err
+	}
+	return content, nil
+}
+
+func (r *DraftRecord) write(b *textbuf.Buffer) {
+	b.Str(draftHeaderLine).Byte('\n')
+	if r.Publishing != nil {
+		b.Str(r.Publishing.text()).Byte('\n')
+	}
+	for i := range r.baselines {
+		b.Str(draftLine(draftHeldWord, r.baselines[i].text())).Byte('\n')
+	}
+	for i := range r.Held {
+		b.Str(draftLine(draftHeldWord, formatStructuralLine(r.Held[i]))).Byte('\n')
+	}
+	for i := range r.Overridden {
+		b.Str(r.Overridden[i].text()).Byte('\n')
+	}
+	for i := range r.Joined {
+		b.Str(r.Joined[i].text()).Byte('\n')
+	}
+}
+
+// draftLine answers one line of the record, without its end.
+func draftLine(word string, fields ...string) string {
+	var b textbuf.Buffer
+	b.Str(draftLinePrefix).Str(word)
+	for _, field := range fields {
+		b.Byte(' ').Str(field)
+	}
+	return b.String()
+}
+
+// parseDraftRecord reads the header and the record of a draft. No `#` line of
+// a draft is a comment: one that the record does not know can be a damaged
+// line of it, and passing over it would lose what it said.
+func parseDraftRecord(content string, schema *Schema) (*DraftRecord, error) {
+	record := &DraftRecord{}
+	lineNum := 0
+	inSettings := false
+	for line := range strings.SplitSeq(content, "\n") {
+		lineNum++
+		if lineNum == 1 {
+			if line != draftHeaderLine {
+				return nil, ErrDraftNoHeader
+			}
+			continue
+		}
+		trimmed := trimTokenSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if trimmed != "#" && !strings.HasPrefix(trimmed, draftLinePrefix) {
+			inSettings = true
+			continue
+		}
+		if inSettings {
+			return nil, newLineError(lineNum, errDraftPlace)
+		}
+		if err := record.readLine(schema, line); err != nil {
+			return nil, newLineError(lineNum, err)
+		}
+	}
+	return record, nil
+}
+
+// readLine adds one line of the record. The line must be the one the writer
+// prints for what was read, because a saved operation is found by its line.
+func (r *DraftRecord) readLine(schema *Schema, line string) error {
+	text, found := strings.CutPrefix(line, draftLinePrefix)
+	if !found {
+		return errDraftUnknown
+	}
+	word, rest, _ := strings.Cut(text, " ")
+	switch word {
+	case draftHeldWord:
+		return r.readHeld(schema, rest)
+	case draftPublishingWord:
+		note, err := parsePublishingNote(rest)
+		if err != nil {
+			return errDraftNote
+		}
+		if note.text() != line {
+			return errDraftNote
+		}
+		if r.Publishing != nil {
+			return errDraftTwice
+		}
+		r.Publishing = &note
+		return nil
+	case draftOverriddenWord:
+		change, err := parseOverriddenChange(rest)
+		if err != nil {
+			return errDraftOverridden
+		}
+		if change.text() != line {
+			return errDraftOverridden
+		}
+		r.Overridden = append(r.Overridden, change)
+		return nil
+	case draftJoinedWord:
+		joined, err := parseJoinedSetting(rest)
+		if err != nil {
+			return errDraftJoined
+		}
+		if joined.text() != line {
+			return errDraftJoined
+		}
+		if slices.ContainsFunc(r.Joined, joined.equal) {
+			return errDraftTwice
+		}
+		r.Joined = append(r.Joined, joined)
+		return nil
+	}
+	return errDraftUnknown
+}
+
+// readHeld adds the copy of a new-config or mixed-config line, or of an
+// operation line.
+func (r *DraftRecord) readHeld(schema *Schema, copied string) error {
+	entry, cmdLine, err := extractMeta(copied)
+	if err != nil {
+		return errDraftHeld
+	}
+	if baseline, matched, err := parseBaselineLine(0, entry, cmdLine); matched {
+		if err != nil {
+			return errDraftHeld
+		}
+		if baseline.text() != copied {
+			return errDraftHeld
+		}
+		if r.baselines.index(baseline.owner.SessionKey()) >= 0 {
+			return errDraftTwice
+		}
+		r.baselines.set(baseline.owner, baseline.baseline)
+		return nil
+	}
+	op, matched, err := readStructuralOp(schema, 0, entry, cmdLine)
+	if err != nil {
+		return errDraftHeld
+	}
+	if !matched {
+		return errDraftHeld
+	}
+	if formatStructuralLine(op) != copied {
+		return errDraftHeld
+	}
+	r.Held = append(r.Held, op)
+	return nil
+}

@@ -602,7 +602,7 @@ func (e *Editor) deltaRename(parentPath []string, listName, oldKey, newKey strin
 		NewKey:     newKey,
 	}
 	e.deltaOps = append(e.deltaOps, op)
-	e.deltaOps = config.CoalesceRenameOps(e.deltaOps)
+	e.deltaOps = config.CoalesceRenameOps(e.deltaOps, nil)
 	if err := rebaseSessionMemberOps(e.schema, e.deltaOps, op); err != nil {
 		return err
 	}

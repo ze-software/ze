@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- the new-config and mixed-config lines of a change file
 // Overview: change_file.go -- parses and writes the lines with the rest of the file
 // Related: meta.go -- the metadata tree that carries the lines
+// Related: draft_record.go -- the draft's copy of the lines
 
 package config
 
@@ -50,30 +51,16 @@ type sessionBaseline struct {
 // over. A session has one record: a second call replaces the first, and
 // ChangeBaselineExisting removes it.
 func (mt *MetaTree) SetBaseline(owner MetaEntry, baseline ChangeBaseline) {
-	session := owner.SessionKey()
-	if baseline == ChangeBaselineExisting {
-		mt.DropBaseline(session)
-		return
-	}
-	line := sessionBaseline{
-		owner:    MetaEntry{User: owner.User, Source: owner.Source, Time: owner.Time},
-		baseline: baseline,
-	}
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
-	at := slices.IndexFunc(mt.baselines, func(b sessionBaseline) bool { return b.owner.SessionKey() == session })
-	if at < 0 {
-		mt.baselines = append(mt.baselines, line)
-		return
-	}
-	mt.baselines[at] = line
+	mt.baselines.set(owner, baseline)
 }
 
 // DropBaseline removes the record of sessionID, if it has one.
 func (mt *MetaTree) DropBaseline(sessionID string) {
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
-	mt.baselines = slices.DeleteFunc(mt.baselines, func(b sessionBaseline) bool { return b.owner.SessionKey() == sessionID })
+	mt.baselines.drop(sessionID)
 }
 
 // Baseline answers what the pending changes of sessionID were made over. The
@@ -81,12 +68,7 @@ func (mt *MetaTree) DropBaseline(sessionID string) {
 func (mt *MetaTree) Baseline(sessionID string) ChangeBaseline {
 	mt.mu.RLock()
 	defer mt.mu.RUnlock()
-	for i := range mt.baselines {
-		if mt.baselines[i].owner.SessionKey() == sessionID {
-			return mt.baselines[i].baseline
-		}
-	}
-	return ChangeBaselineExisting
+	return mt.baselines.get(sessionID)
 }
 
 // BaselineSessions answers the sessions that have a new-config or mixed-config
@@ -94,11 +76,62 @@ func (mt *MetaTree) Baseline(sessionID string) ChangeBaseline {
 func (mt *MetaTree) BaselineSessions() []string {
 	mt.mu.RLock()
 	defer mt.mu.RUnlock()
-	sessions := make([]string, 0, len(mt.baselines))
-	for i := range mt.baselines {
-		sessions = append(sessions, mt.baselines[i].owner.SessionKey())
+	return mt.baselines.sessions()
+}
+
+// baselineList holds the new-config and mixed-config lines of one file, at most
+// one for each session, in the order of the file.
+type baselineList []sessionBaseline
+
+func (l *baselineList) index(sessionID string) int {
+	return slices.IndexFunc(*l, func(b sessionBaseline) bool { return b.owner.SessionKey() == sessionID })
+}
+
+func (l *baselineList) set(owner MetaEntry, baseline ChangeBaseline) {
+	if baseline == ChangeBaselineExisting {
+		l.drop(owner.SessionKey())
+		return
+	}
+	line := sessionBaseline{
+		owner:    MetaEntry{User: owner.User, Source: owner.Source, Time: owner.Time},
+		baseline: baseline,
+	}
+	at := l.index(owner.SessionKey())
+	if at < 0 {
+		*l = append(*l, line)
+		return
+	}
+	(*l)[at] = line
+}
+
+func (l *baselineList) drop(sessionID string) {
+	*l = slices.DeleteFunc(*l, func(b sessionBaseline) bool { return b.owner.SessionKey() == sessionID })
+}
+
+func (l *baselineList) get(sessionID string) ChangeBaseline {
+	at := l.index(sessionID)
+	if at < 0 {
+		return ChangeBaselineExisting
+	}
+	return (*l)[at].baseline
+}
+
+func (l *baselineList) sessions() []string {
+	sessions := make([]string, 0, len(*l))
+	for i := range *l {
+		sessions = append(sessions, (*l)[i].owner.SessionKey())
 	}
 	return sessions
+}
+
+// text answers the line, without its end.
+func (b sessionBaseline) text() string {
+	var out textbuf.Buffer
+	writeMetaPrefix(&out, b.owner)
+	if b.baseline == ChangeBaselineMixed {
+		return out.Str(ChangeFileMixedConfigToken).String()
+	}
+	return out.Str(ChangeFileNewConfigToken).String()
 }
 
 // parseBaselineLine reads a new-config or mixed-config line. matched is false
@@ -118,6 +151,9 @@ func parseBaselineLine(lineNum int, owner MetaEntry, cmdLine string) (line sessi
 	if owner.User == "" {
 		return sessionBaseline{}, true, fmt.Errorf("line %d: %s requires #user metadata", lineNum, cmdLine)
 	}
+	if !owner.Base.IsZero() {
+		return sessionBaseline{}, true, newLineError(lineNum, errBasePlace)
+	}
 	return sessionBaseline{owner: owner, baseline: baseline}, true, nil
 }
 
@@ -129,11 +165,6 @@ func writeBaselineLines(b *textbuf.Buffer, meta *MetaTree) {
 	meta.mu.RLock()
 	defer meta.mu.RUnlock()
 	for i := range meta.baselines {
-		token := ChangeFileNewConfigToken
-		if meta.baselines[i].baseline == ChangeBaselineMixed {
-			token = ChangeFileMixedConfigToken
-		}
-		writeMetaPrefix(b, meta.baselines[i].owner)
-		b.Str(token).Byte('\n')
+		b.Str(meta.baselines[i].text()).Byte('\n')
 	}
 }

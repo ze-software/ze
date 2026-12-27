@@ -20,13 +20,18 @@ import (
 //   - # username (e.g., "thomas")
 //   - @ connection source (e.g., "local", "192.168.1.5")
 //   - % session start time (ISO 8601, same for all edits in a session)
-//   - ^ previous value (before this change)
+//   - ^ previous value (before this change), or the Base of a change with none
 type MetaEntry struct {
 	User     string    // Username only (e.g., "thomas"). Serialized as #user.
 	Source   string    // Connection origin (e.g., "local", "192.168.1.5"). Serialized as @source.
 	Time     time.Time // Session start time. Serialized as %ISO8601. Same for all edits in a session.
 	Previous string    // Value from config.conf before this session's change.
 	Value    string    // The value this session set (for contested leaves in draft).
+
+	// Base says what the change was typed against when it has no previous value.
+	// It is written only while Previous is empty. Zero says that nothing is
+	// recorded, which every reader accepts.
+	Base ChangeBase
 
 	// Member marks a leaf-list member operation (add-member when Value is the
 	// member, delete-member when Value is empty). Empty for scalar leaves.
@@ -72,7 +77,7 @@ type MetaTree struct {
 	// baselines holds a change file's new-config and mixed-config lines, on
 	// the root only (SetBaseline). They are not entries: only their own
 	// methods, Clone and RemoveSession see them.
-	baselines []sessionBaseline
+	baselines baselineList
 }
 
 // NewMetaTree creates an empty metadata tree.
@@ -357,13 +362,15 @@ func (mt *MetaTree) CopyListEntry(listName, sourceKey, targetKey string) error {
 	return nil
 }
 
-// clearPrevious empties Previous on every entry of a tree that CopyListEntry
-// just cloned and nothing else holds yet. The recursion is bounded by the YANG
-// schema depth the tree mirrors.
+// clearPrevious empties Previous and Base on every entry of a tree that
+// CopyListEntry just cloned and nothing else holds yet: both speak about the
+// address the source was typed at. The recursion is bounded by the YANG schema
+// depth the tree mirrors.
 func (mt *MetaTree) clearPrevious() {
 	for _, entries := range mt.entries {
 		for i := range entries {
 			entries[i].Previous = ""
+			entries[i].Base = ChangeBase{}
 		}
 	}
 	for _, child := range mt.containers {

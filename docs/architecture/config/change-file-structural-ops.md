@@ -27,7 +27,8 @@ A rename line carries the same metadata prefix as a leaf edit:
 edits. Member and activation operations whose target those edits create follow
 the edits in recorded order. It then writes a materialized draft. A rename
 chain inside one session is coalesced:
-`old -> mid -> new` becomes `old -> new`.
+`old -> mid -> new` becomes `old -> new`. "When two renames become one", below,
+gives the limits.
 
 The same recorded program covers the session editor's other structural verbs.
 Each is one line and one pending change. Both `SaveDraft()` and the commit replay
@@ -460,6 +461,106 @@ interpretation.
 <!-- source: internal/component/config/list_key.go -- splitQuotedTokensMarked -->
 <!-- source: internal/component/config/setparser_candidate.go -- candidateMembers -->
 <!-- source: internal/component/config/setparser_meta.go -- parseLineWithMeta, walkAndSetWithMeta -->
+
+## When two renames become one
+
+`CoalesceRenameOps` joins `rename a to b` and `rename b to c` of one session into
+`rename a to c`, at the place of the first. It leaves them as two when:
+
+- one of them is saved. The caller passes the operations that the draft holds,
+  and an operation is saved when its line is among them. Equal lines are counted,
+  so a repeat of a saved line is a new operation. Every caller passes none today;
+- an operation between them names `b` or `c`, something inside one of them, or
+  something that holds one. In `rename a to b`, `delete c`, `rename b to c`, the
+  joined rename would run before the deletion that frees `c`. A swap of two names
+  through a temporary one stays three renames for the same reason. An operation
+  on a member of a leaf-list by the same session does not count, because the
+  caller rewrites its address to the new name;
+- the change file holds a creation record.
+
+A key of several leaves is compared by its first value. Two such entries that
+differ only in a later value count as one, which leaves two renames where one
+would do.
+<!-- source: internal/component/config/change_file_merge.go -- CoalesceRenameOps, joinRename, namesEntryOf, pathsMeet -->
+<!-- test: internal/component/config/change_base_test.go TestRenameMergeLimits -->
+
+## What a change was typed against
+
+The `^` field of a line holds the previous value of a setting. A change with no
+previous value can hold one of two marks there instead:
+
+| Mark | The change was typed |
+|------|----------------------|
+| `^sha256:<64 lowercase hex>` | against the committed text with this SHA-256 |
+| `^pending:<list>` | in an entry that only another session's pending change made |
+
+`<list>` is the name of the innermost list and the names around it, joined by a
+slash and without a key, so a rename of the entry leaves it right:
+
+```
+#user @source %time ^sha256:e3b0c442...b855 delete-entry interface dummy a
+#user @source %time ^pending:interface/dummy set interface dummy a mtu 1500
+```
+
+| Line | Takes |
+|------|-------|
+| `delete-entry`, `delete-container`, `delete-list` | the digest |
+| `create-entry`, `create-source`, `insert-member` | either mark |
+| `set`, `nop`, `delete`, `replace-members` | either mark |
+| every other line | none |
+
+A line with no mark says that nothing is recorded, and is always accepted. The
+reader refuses a digest of another form, a `^pending:` whose list the path of the
+line does not enter, a mark on a line that takes none, a mark beside a previous
+value, and a mark on a line with no user or no source. The refusal names the
+line, and repeats nothing of it, because it can hold a secret. A previous value
+that starts with `sha256:` or `pending:` is written in quotes, and a quoted `^`
+field is always a previous value. A copied entry keeps neither previous values
+nor marks. No editor records a mark yet.
+<!-- source: internal/component/config/change_base.go -- TextDigest, ChangeBase, refuseMisplacedBase, refuseSettingBase, takesBase, entryLists -->
+<!-- source: internal/component/config/setparser_meta.go -- extractMeta -->
+<!-- source: internal/component/config/serialize_set.go -- writeMetaPrefix -->
+<!-- test: internal/component/config/change_base_test.go TestChangeFileDeletionDigest, TestSettingLineBase, TestPreviousValueThatLooksLikeABase -->
+
+## The record of a saved draft
+
+`ParseDraft` and `SerializeDraft` read and write a draft that opens with a record
+of itself. The editor does not use them yet: it still writes a draft with
+no record. Each line of the record starts with `# `, so a reader that does not
+know it skips it as a comment.
+
+| Line | Says |
+|------|------|
+| `# ze-draft` | the first line of the draft. With no line below it, nothing is saved |
+| `# ze-held <line>` | a saved operation, or the `new-config` or `mixed-config` line of a session with saved changes, as the change file holds it |
+| `# ze-publishing <session> <replaced> <published>` | a commit of the session was about to replace one stored text by another. Each is named by its digest. `none` in place of the first: there was no configuration. `unknown` in place of the second: the note names no text any more, because a resume put other changes beside those of the commit |
+| `# ze-overridden <session> <line>` | the commit of the session takes this change from its owner. `done` in place of the session: that commit is known to have happened |
+| `# ze-joined <session> <path>` | a resume gave the setting at this path to a session that also deletes or renames the entry around it |
+
+`<session>` is `user@source%time`. For example:
+
+```
+# ze-draft
+# ze-publishing thomas@ssh%2026-12-27T10:00:00Z none sha256:e3b0c442...b855
+# ze-held #thomas @ssh %2026-12-27T10:00:00Z rename interface dummy a to b
+# ze-overridden done #marie @local %2026-12-27T11:00:00Z delete-entry interface dummy c
+# ze-joined thomas@ssh%2026-12-27T10:00:00Z interface dummy d mtu
+```
+
+The reader is strict, because a line it passed over would read as nothing saved:
+
+- A text with another first line answers `ErrDraftNoHeader`, which no caller can
+  take for a draft with nothing saved.
+- Any other `#` line is refused, a comment included, and so is a record line
+  below the first setting.
+- A line must be the one the writer prints for what was read.
+- There is one note at most, one baseline line for each session, and one
+  `# ze-joined` line for each setting. Saved operations can repeat.
+
+A refusal names the number of the line. The writer reads its own record back, and
+answers an error rather than a draft that could not be read.
+<!-- source: internal/component/config/draft_record.go -- DraftRecord, PublishingNote, OverriddenChange, JoinedSetting, ParseDraft, SerializeDraft, ErrDraftNoHeader -->
+<!-- test: internal/component/config/draft_record_test.go TestDraftRecordRoundTrip, TestPublishingNoteForms, TestSerializeDraftRefusesWhatCannotBeRead, TestDraftRecordInvisibleToReaders -->
 
 ## Why not decompose into leaf edits
 

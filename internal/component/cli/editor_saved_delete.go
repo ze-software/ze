@@ -101,7 +101,7 @@ func recordedDeletions(schema *config.Schema, ops []config.StructuralOp) ([]reco
 	return deletions, nil
 }
 
-func (deletion recordedDeletion) removes(path config.EditPath) bool {
+func (deletion *recordedDeletion) removes(path config.EditPath) bool {
 	return path.HasPrefix(deletion.recorded) || path.HasPrefix(deletion.current)
 }
 

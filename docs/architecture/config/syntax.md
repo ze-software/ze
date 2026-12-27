@@ -1159,7 +1159,10 @@ set-meta printers (`SerializeSet` and `SerializeSetWithMeta`) preserve every
 `comment member-leading` / `comment member-trailing <path...> <member> <text>`
 for inactive leaf-list members), using `QuoteIfNeeded` so arbitrary comment
 text never collides with `#user`, `@source`, `%time` or `^prev` metadata
-prefixes. A leading root `# ze-schema:` stamp is omitted from `comment head` so
+prefixes. An unquoted `^sha256:` or `^pending:` is no previous value: it says what
+the change was typed against, and a damaged one is refused with its line number
+([Change Files](change-file-structural-ops.md), "What a change was typed
+against"). A leading root `# ze-schema:` stamp is omitted from `comment head` so
 persistence writers that prepend `FormatSchemaStamp()` do not stack stale
 stamps. `DetectFormat` recognizes `comment ` lines as part of set/set-meta
 files, `SetParser.Parse` and `SetParser.ParseWithMeta` attach them back to
@@ -2397,7 +2400,8 @@ message. Two checks differ there, and the source is judged before the destinatio
 | `destination <protocol>` | the instance itself has no block named by `Destination.ConfigRoot`. A top-level block does not count, and a destination that declares no `ConfigRoot` is refused, because nothing shows that it runs in the instance |
 <!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuse, refuseSource, refuseDestination -->
 <!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- augment of /network/instance -->
-<!-- source: internal/plugins/redistribute/config.go -- rulesFromSections -->
+<!-- source: internal/component/config/redistribute/yang/ze-instance-import-conf.yang -- grouping instance-import, augment of /network and /network/instance -->
+<!-- source: internal/plugins/redistribute/config.go -- rulesAndImportsFromSections -->
 <!-- source: internal/plugins/redistribute/instance.go -- registerInstanceNeed -->
 <!-- test: internal/component/plugin/server/instance_redistribute_test.go TestInstanceRedistributeLoadsOrchestrator -->
 

@@ -834,7 +834,8 @@ func TestExtractMetaLegacyFormat(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			entry, cmd := extractMeta(tt.input)
+			entry, cmd, err := extractMeta(tt.input)
+			require.NoError(t, err)
 			assert.Equal(t, tt.user, entry.User, "user")
 			assert.Equal(t, tt.source, entry.Source, "source")
 			if tt.hasTime {

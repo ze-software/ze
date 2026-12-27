@@ -258,7 +258,7 @@ func TestCoalesceRenameOpsSkipsDeleteOps(t *testing.T) {
 		},
 	}
 
-	result := CoalesceRenameOps(ops)
+	result := CoalesceRenameOps(ops, nil)
 	require.Len(t, result, 2, "rename and delete must not be merged")
 	assert.Equal(t, StructuralOpRename, result[0].Type)
 	assert.Equal(t, "b", result[0].NewKey, "rename NewKey must not be overwritten")
@@ -454,7 +454,8 @@ func TestKeyMoveRecordRoundTripsQuotedKeys(t *testing.T) {
 				ParentPath: EditTokens{"bfd", `"odd`}, ListName: "single-hop-session", OldKey: key, NewKey: "fe80::c " + key,
 			}
 			line := formatKeyMoveLine(op)
-			entry, cmdLine := extractMeta(line)
+			entry, cmdLine, err := extractMeta(line)
+			require.NoError(t, err, line)
 			got, err := parseKeyMoveLine(1, entry, cmdLine, opType)
 			require.NoError(t, err, line)
 			assert.Equal(t, op.OldKey, got.OldKey, line)
@@ -465,7 +466,8 @@ func TestKeyMoveRecordRoundTripsQuotedKeys(t *testing.T) {
 	}
 
 	t.Run("old raw record loads", func(t *testing.T) {
-		entry, cmdLine := extractMeta("#alice @local rename bfd single-hop-session fe80::b#2 to fe80::c")
+		entry, cmdLine, err := extractMeta("#alice @local rename bfd single-hop-session fe80::b#2 to fe80::c")
+		require.NoError(t, err)
 		got, err := parseKeyMoveLine(1, entry, cmdLine, StructuralOpRename)
 		require.NoError(t, err)
 		assert.Equal(t, "fe80::b#2", got.OldKey)
@@ -474,8 +476,9 @@ func TestKeyMoveRecordRoundTripsQuotedKeys(t *testing.T) {
 	})
 
 	t.Run("unterminated quote is refused naming the line", func(t *testing.T) {
-		entry, cmdLine := extractMeta("#alice @local rename bgp peer 'peer1 to peer2")
-		_, err := parseKeyMoveLine(7, entry, cmdLine, StructuralOpRename)
+		entry, cmdLine, err := extractMeta("#alice @local rename bgp peer 'peer1 to peer2")
+		require.NoError(t, err)
+		_, err = parseKeyMoveLine(7, entry, cmdLine, StructuralOpRename)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "line 7")
 		assert.Contains(t, err.Error(), "unterminated")

@@ -9,7 +9,7 @@
 | Release reason | A commit that answers success can publish a configuration the operator did not type: a setting lost, an old one kept, or an entry nobody asked for |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1/6 |
+| Phase | 2/6 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

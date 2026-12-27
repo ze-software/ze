@@ -687,6 +687,8 @@ func SerializeSetWithMeta(tree *Tree, meta *MetaTree, schema *Schema) string {
 
 // writeMetaPrefix writes the metadata prefix for a leaf entry.
 // Format: #user @source %ISO8601 ^previous (each present only if non-empty).
+// The ^ field holds e.Base when there is no previous value. A previous value
+// that would read as a base is quoted, which keeps the two apart.
 func writeMetaPrefix(b *textbuf.Buffer, e MetaEntry) {
 	if e.User != "" {
 		b.Str("#")
@@ -705,7 +707,7 @@ func writeMetaPrefix(b *textbuf.Buffer, e MetaEntry) {
 	}
 	if e.Previous != "" {
 		b.Str("^")
-		if strings.ContainsAny(e.Previous, " \"\\\n\r\t") {
+		if strings.ContainsAny(e.Previous, " \"\\\n\r\t") || looksLikeChangeBase(e.Previous) {
 			b.Byte('"')
 			for i := range len(e.Previous) {
 				switch e.Previous[i] {
@@ -728,6 +730,12 @@ func writeMetaPrefix(b *textbuf.Buffer, e MetaEntry) {
 			b.Str(e.Previous)
 		}
 		b.Str(" ")
+		return
+	}
+	if !e.Base.IsZero() {
+		b.Byte('^')
+		e.Base.write(b)
+		b.Byte(' ')
 	}
 }
 

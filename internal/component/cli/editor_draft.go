@@ -351,7 +351,7 @@ func (e *Editor) writeThroughRename(parentPath []string, listName, oldKey, newKe
 	}
 
 	changeOps = append(changeOps, proposedOp)
-	changeOps = config.CoalesceRenameOps(changeOps)
+	changeOps = config.CoalesceRenameOps(changeOps, nil)
 	if err := rebaseSessionMemberOps(e.schema, changeOps, proposedOp); err != nil {
 		return err
 	}
@@ -1671,7 +1671,7 @@ func (e *Editor) ResumeSessionChanges(oldSessionID string) error {
 		changeOps[i].Time = e.session.StartTime
 		rewroteOps = true
 	}
-	changeOps = config.CoalesceRenameOps(changeOps)
+	changeOps = config.CoalesceRenameOps(changeOps, nil)
 	changeMeta.DropBaseline(oldSessionID)
 	changeMeta.SetBaseline(e.sessionOwner(), joined)
 
