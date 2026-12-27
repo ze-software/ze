@@ -8,6 +8,7 @@
 // Detail: vppifacebgpnetns.go -- the steps about the kernel settings and a named namespace
 // Detail: vppifacebgptunnel.go -- the steps over tunnels, and to a neighbor further away
 // Detail: vppifacebgpsrv6.go -- the change between IP and SRv6, and the measured traffic
+// Detail: vppifacebgpslaac.go -- the IPv6 Router Advertisement delivery proof over LCP taps
 //
 // Each scenario here has a VPP of its own, because it restarts VPP, changes how
 // VPP starts, or leaves routes behind. The containers are those of
@@ -127,6 +128,13 @@ var bgpScenarios = []bgpScenario{
 		proven:  "real VPP lost no packet while Ze changed a prefix between IP and SRv6, and used SRv6 after a Ze that left the IP route behind",
 		missing: "real VPP did not forward a prefix as designed while it changed between IP and SRv6",
 		prove:   (*bgpLab).proveSRv6Change,
+	},
+	{
+		feature: "vpp-slaac-tap",
+		frr:     bgpSLAACFRRConfig,
+		proven:  "real VPP counted FRR router advertisements on parent and VLAN interfaces while Linux received none on their LCP taps with accept_ra=2 and autoconf=1, and the same-container kernel control learned SLAAC addresses on both",
+		missing: "real VPP LCP tap router advertisement delivery or the same-container kernel control did not match the premise",
+		prove:   (*bgpLab).proveSLAACTap,
 	},
 }
 
