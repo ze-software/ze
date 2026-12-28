@@ -42,11 +42,7 @@ type l3vpnZeBGPCapabilities struct {
 	Families []string `json:"families"`
 }
 
-// l3vpnMPLSForwardingEnvelope decodes `show mpls forwarding | format json`.
-type l3vpnMPLSForwardingEnvelope struct {
-	Entries []l3vpnMPLSForwardingRow `json:"entries"`
-}
-
+// l3vpnMPLSForwardingRow is one entry returned by `show mpls forwarding | json`.
 type l3vpnMPLSForwardingRow struct {
 	InLabel   int     `json:"in-label"`
 	FEC       string  `json:"fec"`
@@ -227,13 +223,13 @@ type l3vpnMPLSLabels struct {
 }
 
 func requireZeMPLSForwardingL3VPN(output string, redTable, blueTable uint32) (l3vpnMPLSLabels, error) {
-	var envelope l3vpnMPLSForwardingEnvelope
-	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+	var rows []l3vpnMPLSForwardingRow
+	if err := json.Unmarshal([]byte(output), &rows); err != nil {
 		return l3vpnMPLSLabels{}, fmt.Errorf("decode ze show mpls forwarding: %w", err)
 	}
 	var found l3vpnMPLSLabels
 	hasLDPLabel := false
-	for _, row := range envelope.Entries {
+	for _, row := range rows {
 		if row.Operation != "pop" {
 			continue
 		}

@@ -240,13 +240,13 @@ func TestL3VPNCheckerPredicates(t *testing.T) {
 		t.Error("requireZeVPNPeerEstablished accepted peer without ipv6/mpls-vpn")
 	}
 
-	fwdOK := `{"entries":[` +
+	fwdOK := `[` +
 		`{"in-label":16,"operation":"pop","fec":"10.255.0.2/32"},` +
 		`{"in-label":100000,"table-id":1001,"operation":"pop","fec":"0.0.0.0/0"},` +
 		`{"in-label":100001,"table-id":1001,"operation":"pop","fec":"::/0"},` +
 		`{"in-label":100002,"table-id":1002,"operation":"pop","fec":"0.0.0.0/0"},` +
 		`{"in-label":100003,"table-id":1002,"operation":"pop","fec":"::/0"}` +
-		`]}`
+		`]`
 	labels, err := requireZeMPLSForwardingL3VPN(fwdOK, 1001, 1002)
 	if err != nil {
 		t.Fatalf("requireZeMPLSForwardingL3VPN valid failed: %v", err)
@@ -254,7 +254,7 @@ func TestL3VPNCheckerPredicates(t *testing.T) {
 	if !slices.Equal(labels.redPop, []int{100000, 100001}) || !slices.Equal(labels.bluePop, []int{100002, 100003}) {
 		t.Errorf("parsed OpPop labels = %+v, want red=[100000 100001] blue=[100002 100003]", labels)
 	}
-	fwdMissingRedV6 := `{"entries":[{"in-label":16,"operation":"pop"},{"in-label":100000,"table-id":1001,"operation":"pop"},{"in-label":100002,"table-id":1002,"operation":"pop"},{"in-label":100003,"table-id":1002,"operation":"pop"}]}`
+	fwdMissingRedV6 := `[{"in-label":16,"operation":"pop"},{"in-label":100000,"table-id":1001,"operation":"pop"},{"in-label":100002,"table-id":1002,"operation":"pop"},{"in-label":100003,"table-id":1002,"operation":"pop"}]`
 	if _, missingErr := requireZeMPLSForwardingL3VPN(fwdMissingRedV6, 1001, 1002); missingErr == nil {
 		t.Error("requireZeMPLSForwardingL3VPN accepted VRF red with only one AF OpPop label")
 	}
