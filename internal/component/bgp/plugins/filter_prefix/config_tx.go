@@ -3,9 +3,15 @@
 package filter_prefix
 
 import (
+	"sync/atomic"
+
 	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
+
+// installedPrefixLists holds the latest compiled prefix lists accepted by
+// installPrefixLists for in-package reload conformance observation.
+var installedPrefixLists atomic.Pointer[map[string]*prefixList]
 
 // parsePrefixSections is the shared config parser for Stage 2 configure,
 // live reload verify, and offline InProcessConfigVerifier.
@@ -28,9 +34,9 @@ func verifyPrefixConfig(sections []sdk.ConfigSection) error {
 	return err
 }
 
-// installPrefixLists records what an install accepted. It holds no state, so it
-// cannot fail.
+// installPrefixLists records what an install accepted.
 func installPrefixLists(defs map[string]*prefixList) error {
+	installedPrefixLists.Store(&defs)
 	logger().Debug("configured", "prefix-lists", len(defs))
 	return nil
 }

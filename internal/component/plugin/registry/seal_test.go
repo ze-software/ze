@@ -95,6 +95,7 @@ type sealedCall struct {
 	call         func() error
 	unchanged    func() bool
 	returnsError bool
+	want         []string
 }
 
 // sealCallbacks implements the callback interfaces the seal tests install.
@@ -126,6 +127,17 @@ func sealedCalls() map[string]sealedCall {
 			call:         func() error { return AddConfigRead("seal-reader", "seal-root") },
 			unchanged:    func() bool { return !slices.Contains(Lookup("seal-reader").ConfigReads, "seal-root") },
 			returnsError: true,
+		},
+		"RegisterReloadConformance": {
+			call: func() error {
+				return RegisterReloadConformance("seal-reader", ReloadConformanceFixture{
+					Trees:      func() (map[string]any, map[string]any) { return map[string]any{"a": 1}, map[string]any{"a": 2} },
+					NewHarness: func() (ReloadConformanceHarness, error) { return nil, nil },
+				})
+			},
+			unchanged:    func() bool { _, ok := ReloadConformanceFor("seal-reader"); return !ok },
+			returnsError: true,
+			want:         []string{`"seal-reader"`},
 		},
 		"AddConfigNeed": {
 			call: func() error {
@@ -255,7 +267,11 @@ func TestRegistryMutatorsAfterSealRefuse(t *testing.T) {
 				if !errors.Is(err, ErrRegistrySealed) {
 					t.Fatalf("%s after Seal = %v, want ErrRegistrySealed", name, err)
 				}
-				for _, want := range []string{`"seal-reader"`, `"seal-root"`} {
+				wants := entry.want
+				if len(wants) == 0 {
+					wants = []string{`"seal-reader"`, `"seal-root"`}
+				}
+				for _, want := range wants {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("refusal %q does not name %s", err, want)
 					}

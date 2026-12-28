@@ -160,6 +160,7 @@ func runHealthcheckPlugin(conn net.Conn) int {
 	}()
 
 	mgr := newProbeManager(p, true)
+	defer mgr.stopAllAndWait()
 
 	// Stage 2 configure and the reload verify, apply and rollback: one parsed
 	// probe set, installed by applyConfig (config_tx.go).
@@ -462,6 +463,23 @@ func (m *probeManager) retire(stopped []*runningProbe) {
 	for _, rp := range stopped {
 		rp.cancel()
 		m.exiting = append(m.exiting, rp)
+	}
+}
+
+// stopAllAndWait cancels all active probes and waits for every active or
+// exiting probe goroutine to exit before returning.
+func (m *probeManager) stopAllAndWait() {
+	m.mu.Lock()
+	stopped := make([]*runningProbe, 0, len(m.probes))
+	for name, rp := range m.probes {
+		stopped = append(stopped, rp)
+		delete(m.probes, name)
+	}
+	m.retire(stopped)
+	waiting := slices.Clone(m.exiting)
+	m.mu.Unlock()
+	for _, rp := range waiting {
+		<-rp.done
 	}
 }
 

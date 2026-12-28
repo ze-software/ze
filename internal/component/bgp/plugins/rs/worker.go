@@ -529,6 +529,12 @@ func (wp *workerPool) setChanSize(size int) {
 	}
 }
 
+func (wp *workerPool) chanSize() int {
+	wp.mu.Lock()
+	defer wp.mu.Unlock()
+	return wp.cfg.chanSize
+}
+
 // WorkerCount returns the number of active workers.
 func (wp *workerPool) WorkerCount() int {
 	return int(wp.count.Load())

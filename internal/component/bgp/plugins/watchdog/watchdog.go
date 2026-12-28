@@ -78,6 +78,10 @@ func setLogger(l *slog.Logger) {
 //  3. OnEvent — handles peer up/down, resends announced routes
 //  4. OnExecuteCommand — handles request bgp watchdog announce/withdraw commands
 func runWatchdogPlugin(conn net.Conn) int {
+	return runWatchdogPluginObserved(conn, nil)
+}
+
+func runWatchdogPluginObserved(conn net.Conn, onStart func(*watchdogServer)) int {
 	p := sdk.NewWithConn("bgp-watchdog", conn)
 	defer func() { _ = p.Close() }()
 
@@ -94,6 +98,9 @@ func runWatchdogPlugin(conn net.Conn) int {
 		_, _, err := p.UpdateRoute(ctx, peer, cmd)
 		return err
 	}, nil)
+	if onStart != nil {
+		onStart(srv)
+	}
 	srv.sessionReadyErr = func(peer string, initialReplay uint64) error {
 		// Report the exact session whose peer-up routes have completed.
 		var tb textbuf.Buffer

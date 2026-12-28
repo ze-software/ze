@@ -27,6 +27,10 @@ func verifyExporterConfig(sections []rpc.ConfigSection) error {
 }
 
 func runTopologyExporter(conn net.Conn) int {
+	return runTopologyExporterObserved(conn, nil)
+}
+
+func runTopologyExporterObserved(conn net.Conn, onStart func(*topologyExporter)) int {
 	p := sdk.NewWithConn(exporterName, conn)
 	defer func() { _ = p.Close() }()
 	bus := registry.GetEventBus()
@@ -36,6 +40,9 @@ func runTopologyExporter(conn net.Conn) int {
 		return 1
 	}
 	exporter := newTopologyExporter(p)
+	if onStart != nil {
+		onStart(exporter)
+	}
 	defer exporter.stopWorker()
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()

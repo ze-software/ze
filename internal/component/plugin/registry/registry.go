@@ -368,11 +368,14 @@ type Registration struct {
 	// Returns: (packed UPDATE bytes, NLRI bytes for --nlri-only, error).
 	InProcessRouteEncoder func(routeCmd, family string, localAS uint32, isIBGP, asn4, addPath bool) ([]byte, []byte, error)
 
-	// In-process config verifier: side-effect-free equivalent of the plugin's
-	// OnConfigVerify callback. Static/API/CLI validation use this to reject the
-	// same malformed config without calling live external plugin callbacks,
-	// running OnConfigure, or applying state.
+	// InProcessConfigVerifier: side-effect-free verifier matching OnConfigVerify.
+	// ReloadConfig runs VerifyPluginConfigMapTransition before starting plugins.
 	InProcessConfigVerifier func([]rpc.ConfigSection) error
+
+	// ReloadConformance optionally declares the apply/change/rollback/restart
+	// conformance fixture inline on the plugin Registration. Callers may
+	// alternatively register via RegisterReloadConformance from a separate file.
+	ReloadConformance *ReloadConformanceFixture
 
 	// In-process config NLRI builder: builds NLRI bytes from config-format match criteria.
 	// Used by config/loader.go to delegate family-specific NLRI construction to plugins,
@@ -2063,6 +2066,7 @@ func Reset() {
 	waitingNeeds = make(map[string][]ConfigNeed)
 	familyIndex = make(map[string]*Registration)
 	filterTypes = make(map[string]string)
+	reloadConformances = make(map[string]ReloadConformanceFixture)
 	standaloneDataPlaneFeatures = nil
 	rpcHandlers = make(map[string]func(json.RawMessage) (any, error))
 	metricsRegistry = nil
@@ -2095,6 +2099,7 @@ type RegistrySnapshot struct {
 	plugins                     map[string]*Registration
 	builtinFamilies             map[string]string
 	waitingNeeds                map[string][]ConfigNeed
+	reloadConformances          map[string]ReloadConformanceFixture
 	standaloneDataPlaneFeatures []DataPlaneFeature
 	setupResults                map[string]SetupResult
 	rpcHandlers                 map[string]func(json.RawMessage) (any, error)
@@ -2132,7 +2137,7 @@ func Snapshot() RegistrySnapshot {
 	loaded := filterDeclarations.loaded
 	filterDeclarations.mu.RUnlock()
 	return RegistrySnapshot{
-		plugins: ps, builtinFamilies: bf, waitingNeeds: cloneWaitingNeeds(waitingNeeds), standaloneDataPlaneFeatures: dpf, setupResults: sr, rpcHandlers: rh,
+		plugins: ps, builtinFamilies: bf, waitingNeeds: cloneWaitingNeeds(waitingNeeds), reloadConformances: cloneReloadConformances(reloadConformances), standaloneDataPlaneFeatures: dpf, setupResults: sr, rpcHandlers: rh,
 		eventBusInstance: eventBusInstance, ntpSyncProvider: ntpSyncProvider,
 		runtimeSessionReady: runtimeSessionReady, runtimeReplayFence: runtimeReplayFence,
 		runtimeRegistryNames: runtimeRegistryNames,
@@ -2149,6 +2154,7 @@ func Restore(snap RegistrySnapshot) {
 	builtinFamilies = make(map[string]string, len(snap.builtinFamilies))
 	maps.Copy(builtinFamilies, snap.builtinFamilies)
 	waitingNeeds = cloneWaitingNeeds(snap.waitingNeeds)
+	reloadConformances = cloneReloadConformances(snap.reloadConformances)
 	standaloneDataPlaneFeatures = cloneStandaloneDataPlaneFeatures(snap.standaloneDataPlaneFeatures)
 	setupResults = snap.setupResults
 	rpcHandlers = snap.rpcHandlers

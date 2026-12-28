@@ -3,9 +3,15 @@
 package filter_aspath
 
 import (
+	"sync/atomic"
+
 	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
+
+// installedAsPathLists holds the latest compiled definitions accepted by
+// installAsPathLists for in-package reload conformance observation.
+var installedAsPathLists atomic.Pointer[map[string]*aspathList]
 
 // parseAsPathSections is the shared config parser for Stage 2 configure,
 // live reload verify, and offline InProcessConfigVerifier.
@@ -28,9 +34,9 @@ func verifyAsPathConfig(sections []sdk.ConfigSection) error {
 	return err
 }
 
-// installAsPathLists records what an install accepted. It holds no state, so it
-// cannot fail.
+// installAsPathLists records what an install accepted.
 func installAsPathLists(defs map[string]*aspathList) error {
+	installedAsPathLists.Store(&defs)
 	logger().Debug("configured", "as-path-lists", len(defs))
 	return nil
 }

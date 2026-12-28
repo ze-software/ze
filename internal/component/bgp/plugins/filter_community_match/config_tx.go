@@ -3,9 +3,15 @@
 package filter_community_match
 
 import (
+	"sync/atomic"
+
 	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
+
+// installedCommunityLists holds the latest canonical community lists accepted
+// by installCommunityLists for in-package reload conformance observation.
+var installedCommunityLists atomic.Pointer[map[string]*communityList]
 
 // parseCommunityMatchSections is the shared config parser for Stage 2
 // configure, live reload verify, and offline InProcessConfigVerifier.
@@ -28,9 +34,9 @@ func verifyCommunityMatchConfig(sections []sdk.ConfigSection) error {
 	return err
 }
 
-// installCommunityLists records what an install accepted. It holds no state, so it
-// cannot fail.
+// installCommunityLists records what an install accepted.
 func installCommunityLists(defs map[string]*communityList) error {
+	installedCommunityLists.Store(&defs)
 	logger().Debug("configured", "community-lists", len(defs))
 	return nil
 }

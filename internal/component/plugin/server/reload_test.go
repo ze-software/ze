@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2408,4 +2410,57 @@ func TestReloadTxCoordinatorCommittedBounded(t *testing.T) {
 	case <-time.After(3 * configCommittedTimeout):
 		t.Fatal("ReloadConfig still blocked on an unanswered config-committed")
 	}
+}
+
+// TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad proves that adding a
+// config root whose plugin is not running yet runs VerifyPluginConfigMapTransition
+// before restartDownPluginsForReload or autoLoadForReload starts the plugin,
+// leaving running state intact when the verifier refuses.
+//
+// VALIDATES: spec-single-owner-reload-reconcile-1-tx-conformance AC-3, AC-4.
+func TestReloadConfigVerifiesNewlyAddedRootBeforeAutoLoad(t *testing.T) {
+	snap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	root := fmt.Sprintf("prestart-verify-%d", time.Now().UnixNano())
+	pluginName := fmt.Sprintf("prestart-verify-plugin-%d", time.Now().UnixNano())
+	var starts atomic.Int64
+	var verifierCalls atomic.Int64
+	refusedErr := errors.New("tbf is classless; set the root qdisc rate and remove classes and default-class")
+
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        pluginName,
+		Description: "pre-start reload verifier test plugin",
+		ConfigRoots: []string{root},
+		CLIHandler:  func([]string) int { return 0 },
+		InProcessConfigVerifier: func(sections []rpc.ConfigSection) error {
+			verifierCalls.Add(1)
+			for _, sec := range sections {
+				if sec.Root == root && strings.Contains(sec.Data, `"invalid"`) {
+					return refusedErr
+				}
+			}
+			return nil
+		},
+		RunEngine: func(conn net.Conn) int {
+			starts.Add(1)
+			p := sdk.NewWithConn(pluginName, conn)
+			_ = p.Run(context.Background(), &sdk.Registration{WantsConfig: []string{root}})
+			return 0
+		},
+	}))
+
+	initialTree := map[string]any{"bgp": map[string]any{"router-id": "192.0.2.1"}}
+	s, _, reactor := newReloadDownServer(t, initialTree)
+
+	badCandidate := map[string]any{
+		"bgp": map[string]any{"router-id": "192.0.2.1"},
+		root:  map[string]any{"mode": "invalid"},
+	}
+	err := s.ReloadConfig(context.Background(), badCandidate)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), refusedErr.Error())
+	assert.GreaterOrEqual(t, verifierCalls.Load(), int64(1), "InProcessConfigVerifier must run on reload for a newly added root")
+	assert.Equal(t, int64(0), starts.Load(), "plugin must not be started when its InProcessConfigVerifier refuses the candidate")
+	assert.Equal(t, initialTree, reactor.GetConfigTree(), "running config tree must remain untouched")
 }

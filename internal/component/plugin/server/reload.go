@@ -610,6 +610,9 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if verifyErr != nil {
 		return fmt.Errorf("reactor config verify: %w", verifyErr)
 	}
+	if errs := config.VerifyPluginConfigMapTransition(previous, newTree); len(errs) > 0 {
+		return config.JoinPluginConfigVerifyErrors(errs)
+	}
 
 	// Collect added and removed config keys for writer judgement, auto-load,
 	// and deferred stop (after verify+apply succeeds). Stopping plugins before

@@ -182,6 +182,11 @@ func (o *routeObserver) applyConfiguredTables(tables []uint32) error {
 		removedSet := make(map[uint32]bool, len(removedIDs))
 		for _, id := range removedIDs {
 			removedSet[id] = true
+			// followTable reads/rounds call tableFollowerLocked while winding down;
+			// remove any entry recreated before tf.done closed.
+			if !o.configuredTables[id] {
+				delete(o.tableFollowers, id)
+			}
 		}
 		for key := range o.routes {
 			if removedSet[key.table] {

@@ -434,6 +434,10 @@ func pipeDecls() []sdk.PipeDecl {
 // RunRouteServer runs the Route Server plugin using the SDK RPC protocol.
 // This is the in-process entry point called via InternalPluginRunner.
 func RunRouteServer(conn net.Conn) int {
+	return runRouteServerObserved(conn, nil)
+}
+
+func runRouteServerObserved(conn net.Conn, onStart func(*rsHost)) int {
 	p := sdk.NewWithConn(rsPluginName, conn)
 	defer func() { _ = p.Close() }()
 
@@ -446,6 +450,9 @@ func RunRouteServer(conn net.Conn) int {
 	rrChanSize := env.GetInt("ze.bgp.route-server.worker-queue-size", workerQueueSizeDefault)
 
 	host := newRSHost(p, rrChanSize)
+	if onStart != nil {
+		onStart(host)
+	}
 	defaultRS := host.forInstance("")
 
 	var (

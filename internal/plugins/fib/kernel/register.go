@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -314,6 +315,10 @@ var newFIBBackend = newBackend
 // a caller that runs the engine over a plain connection itself. It refuses
 // before Stage 1, so such a process opens no route backend.
 func runFIBKernelPlugin(conn net.Conn) int {
+	return runFIBKernelPluginObserved(conn, nil)
+}
+
+func runFIBKernelPluginObserved(conn net.Conn, onStart func(*fibKernel)) int {
 	logger().Debug("fib-kernel plugin starting (RPC)")
 
 	p := sdk.NewWithConn(pluginName, conn)
@@ -361,10 +366,18 @@ func runFIBKernelPlugin(conn net.Conn) int {
 
 	var activeJournal *sdk.Journal
 	var pendingCfg fibConfig
+	var runningCfg fibConfig
 	var retireMu sync.Mutex
 	retiredByTx := make(map[string][]uint32)
 
-	p.OnConfigVerify(verifyFIBConfig)
+	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+		cfg, err := parseFIBConfig(sections)
+		if err != nil {
+			return err
+		}
+		pendingCfg = cfg
+		return nil
+	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		cfg, err := parseFIBConfig(sections)
@@ -376,13 +389,32 @@ func runFIBKernelPlugin(conn net.Conn) int {
 	})
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+		prev := runningCfg
+		next := pendingCfg
 		j := sdk.NewJournal()
+		if err := j.Record(func() error {
+			runningCfg = next
+			if f := fibPtr.Load(); f != nil {
+				f.setConfig(next)
+			}
+			return nil
+		}, func() error {
+			runningCfg = prev
+			if f := fibPtr.Load(); f != nil {
+				f.setConfig(prev)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 		activeJournal = j
-		logger().Info("fib-kernel config applied via transaction")
+		logger().Info("fib-kernel config applied via transaction",
+			"flush-on-stop", next.FlushOnStop, "sweep-delay", next.SweepDelay)
 		return nil
 	})
 
 	p.OnConfigCommitted(func(txID string) error {
+		activeJournal = nil
 		retireMu.Lock()
 		delete(retiredByTx, txID)
 		retireMu.Unlock()
@@ -445,6 +477,7 @@ func runFIBKernelPlugin(conn net.Conn) int {
 
 	p.OnStarted(func(ctx context.Context) error {
 		cfg := pendingCfg
+		runningCfg = cfg
 
 		backendMu.Lock()
 		if backend == nil {
@@ -455,6 +488,10 @@ func runFIBKernelPlugin(conn net.Conn) int {
 		backendMu.Unlock()
 
 		f := fibPtr.Load()
+		f.setConfig(cfg)
+		if onStart != nil {
+			onStart(f)
+		}
 		f.setLabelOwnerStore(p.StateKeys(stateCtx))
 
 		emitForwardingDefaults()
@@ -490,7 +527,11 @@ func runFIBKernelPlugin(conn net.Conn) int {
 			data := f.showInstalled()
 			return "done", data, nil
 		}
-		return "error", "", fmt.Errorf("unknown command: %s", command)
+		return "error", "", opererr.New(
+			"unknown command: "+command,
+			"fib-kernel only handles "+cmdShowKernel,
+			"run "+cmdShowKernel,
+		)
 	})
 
 	p.OnDriftCheck(func(subsystem string) (rpc.DriftCheckOutput, error) {

@@ -287,6 +287,22 @@ type fibKernel struct {
 	backend          routeBackend
 	stopped          atomic.Bool
 	mu               sync.RWMutex
+	cfgMu            sync.RWMutex
+	cfg              fibConfig
+	cfgSet           bool
+}
+
+func (f *fibKernel) setConfig(cfg fibConfig) {
+	f.cfgMu.Lock()
+	f.cfg = cfg
+	f.cfgSet = true
+	f.cfgMu.Unlock()
+}
+
+func (f *fibKernel) currentConfig() fibConfig {
+	f.cfgMu.RLock()
+	defer f.cfgMu.RUnlock()
+	return f.cfg
 }
 
 // asRichBackend returns the richRouteBackend if the backend supports it.
@@ -1335,6 +1351,13 @@ func (f *fibKernel) emitLabelReplayRequest(eb ze.EventBus) {
 // before replay. The caller MUST receive ready before starting producers and
 // MUST cancel ctx and join run before closing the backend.
 func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- error) {
+	f.cfgMu.Lock()
+	if !f.cfgSet {
+		f.cfg.FlushOnStop = flushOnStop
+		f.cfgSet = true
+	}
+	f.cfgMu.Unlock()
+
 	eb := getEventBus()
 	if eb == nil {
 		ready <- errors.New("fib-kernel: no event bus configured")
@@ -1403,7 +1426,7 @@ func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- erro
 	f.mu.Lock()
 	f.mu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: the empty critical section is a barrier that joins the batch admitted before beginStop
 
-	if flushOnStop {
+	if f.currentConfig().FlushOnStop {
 		f.flushRoutes()
 	} else {
 		f.flushDirtyLabelOwnerBuckets()
