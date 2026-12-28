@@ -267,11 +267,14 @@ type DashboardBusyView struct {
 }
 
 // DashboardBusiestView is the Busiest devices card: what it ranks by, chosen
-// by small links carried in the address, and the devices ranked.
+// by small links carried in the address, and the devices ranked. Missing is the
+// state of the part the last samples come from, drawn in place of the devices,
+// and nil when the part answered.
 type DashboardBusiestView struct {
 	Card    CardView
 	Choices []DashboardChoiceView
 	Rows    []DashboardBusyView
+	Missing *Shown
 	Empty   string
 }
 
@@ -281,7 +284,11 @@ templ dashboardBusiest(v DashboardBusiestView) {
 		<nav class="fleet-dashboard-rank" aria-label="Rank by">
 			@dashboardChoices(v.Choices)
 		</nav>
-		if len(v.Rows) == 0 {
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else if len(v.Rows) == 0 {
 			<p class="fleet-dashboard-note">{ v.Empty }</p>
 		} else {
 			<ul class="fleet-dashboard-rows">
@@ -340,15 +347,23 @@ templ dashboardConfig(v DashboardConfigView) {
 }
 
 // DashboardNoteView is a card with nothing to count yet: one line, in the
-// card's own size, so the grid does not jump.
+// card's own size, so the grid does not jump. Missing is the state of the part
+// the figures come from, drawn in place of Text, and nil when the part answered.
 type DashboardNoteView struct {
-	Card CardView
-	Text string
+	Card    CardView
+	Missing *Shown
+	Text    string
 }
 
 // dashboardNote draws a card that says in one line why it counts nothing.
 templ dashboardNote(v DashboardNoteView) {
 	@Card(v.Card) {
-		<p class="fleet-dashboard-note">{ v.Text }</p>
+		if v.Missing != nil {
+			<p class="fleet-list-missing">
+				@cellText(*v.Missing, shownPlace{long: true})
+			</p>
+		} else {
+			<p class="fleet-dashboard-note">{ v.Text }</p>
+		}
 	}
 }

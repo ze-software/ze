@@ -53,13 +53,13 @@ type walkOpen struct {
 
 // walkOpenParts is the open list of the interface. Each part leaves it when its
 // pages show its state, and an entry whose places all pass fails the test. The
-// activity part is open for the filters and the sorts, on every page, and every
-// other place of it is judged. The event part is not on it: the exemption table
-// excuses the whole of it.
+// activity and the latest-sample parts are open for the filters and the sorts,
+// on every page, until row 2e of the Work Packages of spec fleet-ui-2 refuses a
+// filter and a sort over a missing part. Every other place of the two is judged.
+// The event part is not on it: the exemption table excuses the whole of it.
 var walkOpenParts = []walkOpen{
 	{part: "inventory-health"},
-	{part: "latest-sample"},
-	{part: "relay-grant"},
+	{part: "latest-sample", kinds: []walkKind{walkFilter, walkSort}},
 	{part: "assignment"},
 	{part: "activity", kinds: []walkKind{walkFilter, walkSort}},
 }

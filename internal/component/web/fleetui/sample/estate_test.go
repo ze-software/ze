@@ -370,7 +370,7 @@ func assertAlarmFitsDevice(t *testing.T, alarm *fleetui.Alarm, view *fleetui.Dev
 	case alarmSoftwareBehind:
 		assert.Equal(t, releaseTable[releaseOldest].version, view.Device.Inventory.SoftwareVersion, alarm.ID)
 	case alarmRelayUngranted:
-		assert.False(t, view.Device.Connection.RelayGranted, alarm.ID)
+		assert.Equal(t, fleetui.None[string](), view.Device.Connection.RelayProfile, alarm.ID)
 	case alarmDeviceOffline:
 		assert.Equal(t, fleetui.DisplayStateOffline, view.State, alarm.ID)
 		assert.Equal(t, fleetui.AlarmSeverityCritical, alarm.Severity, alarm.ID)
@@ -650,8 +650,7 @@ func TestSampleEstatePartFillsNoDeviceFact(t *testing.T) {
 
 		assert.Empty(t, device.Group, device.Name)
 		assert.Empty(t, device.Config.Template, device.Name)
-		assert.False(t, device.Connection.RelayGranted, device.Name)
-		assert.Empty(t, device.Connection.RelayProfile, device.Name)
+		assert.Equal(t, fleetui.Fact[string]{}, device.Connection.RelayProfile, device.Name)
 		assert.False(t, device.HealthReported, device.Name)
 		assert.Empty(t, device.Health, device.Name)
 		assert.Equal(t, fleetui.Inventory{}, device.Inventory, device.Name)
@@ -662,7 +661,7 @@ func TestSampleEstatePartFillsNoDeviceFact(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, joined.Group)
 	assert.NotEmpty(t, joined.Config.Template)
-	assert.True(t, joined.Connection.RelayGranted)
+	assert.Equal(t, fleetui.Given(relayProfile), joined.Connection.RelayProfile)
 	assert.True(t, joined.HealthReported)
 	assert.True(t, joined.Inventory.Reported)
 	assert.True(t, joined.Latest.Reported)

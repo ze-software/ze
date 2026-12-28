@@ -7,7 +7,8 @@ package fleetui
 import "strconv"
 
 // TerminalView is the console of one device. The header names the device,
-// the hub user and the profile the device grants to relayed commands. URL is
+// the hub user and the profile the device grants to relayed commands, or the
+// state of a grant nobody reported, which leaves the console open. URL is
 // the address a command is posted to, as the form field "command"; its answer
 // is one TerminalEntry fragment. Refusal, when set, is the device's own
 // refusal: the console shows it and takes no command. ConfigHref is the
@@ -15,7 +16,7 @@ import "strconv"
 type TerminalView struct {
 	Device     string
 	User       string
-	Profile    string
+	Profile    Shown
 	URL        string
 	Refusal    string
 	ConfigHref string
@@ -35,7 +36,9 @@ templ Terminal(v TerminalView) {
 			</span>
 			<span class="fleet-terminal-who">
 				<span class="fleet-kv-label">Profile</span>
-				<span class="fleet-mono">{ v.Profile }</span>
+				<span class="fleet-mono">
+					@cellText(v.Profile, shownPlace{bare: true, long: true})
+				</span>
 			</span>
 		</header>
 		<p class="fleet-terminal-note">

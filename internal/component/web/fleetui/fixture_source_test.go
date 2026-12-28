@@ -145,10 +145,15 @@ func (source *testSource) LatestSamples(ctx context.Context) (map[string]LatestS
 	return testFacts(ctx, source, func(device *Device) LatestSample { return device.Latest })
 }
 
+// RelayGrants answers a grant nobody reported for a device whose test states
+// none: a test says None for a device that refuses.
 func (source *testSource) RelayGrants(ctx context.Context) (map[string]RelayGrant, error) {
 	return testFacts(ctx, source, func(device *Device) RelayGrant {
+		profile, granted := device.Connection.RelayProfile.Value()
+
 		return RelayGrant{
-			Reported: true, RelayGranted: device.Connection.RelayGranted, RelayProfile: device.Connection.RelayProfile,
+			Reported:     device.Connection.RelayProfile != Fact[string]{},
+			RelayGranted: granted, RelayProfile: profile,
 		}
 	})
 }

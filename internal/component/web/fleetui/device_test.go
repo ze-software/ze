@@ -48,9 +48,9 @@ func (source *deviceTestSource) Devices(context.Context) ([]Device, error) {
 	devices := testDevices()
 	for index := range devices {
 		device := &devices[index]
-		if device.Name != cpe0113 {
-			device.Connection.RelayGranted = true
-			device.Connection.RelayProfile = testRelayProfile
+		device.Connection.RelayProfile = Given(testRelayProfile)
+		if device.Name == cpe0113 {
+			device.Connection.RelayProfile = None[string]()
 		}
 		if device.Name == edgeLon01 {
 			device.Inventory.Serial = "ZE1000-0001"

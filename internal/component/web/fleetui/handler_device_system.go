@@ -236,7 +236,8 @@ func hardwareSection(ctx context.Context, request *PageRequest, view *DeviceView
 	system, given := answer.Value()
 	hardware, reported := system.Hardware, ""
 	if !given {
-		inventory := askPartOf(ctx, request.Source.InventoryHealthPart, factsInventory, name, InventoryHealthPart.InventoryHealthOf)
+		held := joinFactOf(ctx, request.Source.InventoryHealthPart, joinedInventory, name, InventoryHealthPart.InventoryHealthOf)
+		inventory, _ := held.Value()
 		hardware, reported = inventory.Hardware, reportedNote(request, view)
 	}
 	if len(hardware) == 0 {
@@ -385,21 +386,30 @@ func managementSection(_ context.Context, request *PageRequest, view *DeviceView
 		source = connection.SourceAddr.String()
 	}
 
-	profile := "None: the device refuses relayed commands"
-	if connection.RelayGranted {
-		profile = connection.RelayProfile
-	}
-
 	return deviceFacts(DeviceFactsView{
 		Title: titleManagement,
 		Rows: []ValueView{
 			{Label: devicesWordAddress, Text: Own(address), Mono: true, Copy: true},
 			{Label: "Connected since", Text: Own(connectedText(request, connection))},
 			{Label: "Connection from", Text: Own(source), Mono: true, Copy: true},
-			{Label: "Relay profile granted", Text: Own(profile), Mono: connection.RelayGranted},
+			relayProfileRow(connection),
 		},
 		External: external,
 	})
+}
+
+// relayProfileRow answers the row of the profile a device grants to relayed
+// commands, for the Management section and for the side panel of a devices table.
+// A profile is an identifier, and every other text of the row is words.
+func relayProfileRow(connection *Connection) ValueView {
+	// The profile is empty for a missing grant, and for one that names none.
+	profile, _ := connection.RelayProfile.Value()
+
+	return ValueView{
+		Label: "Relay profile granted",
+		Text:  connection.relayProfileShown("None: the device refuses relayed commands"),
+		Mono:  profile != "",
+	}
 }
 
 // connectedText writes since when the device is connected, or when it was

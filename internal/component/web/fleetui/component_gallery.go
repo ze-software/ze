@@ -751,11 +751,11 @@ func galleryConsole() *GalleryConsoleView {
 
 	return &GalleryConsoleView{
 		Terminal: TerminalView{
-			Device: galleryDevice, User: galleryActor, Profile: "read-only",
+			Device: galleryDevice, User: galleryActor, Profile: Own("read-only"),
 			URL: consoleURL(galleryDevice), ConfigHref: galleryDeviceTab(galleryDevice, tabDeviceConfig),
 		},
 		Refused: TerminalView{
-			Device: galleryOffline, User: galleryActor, Profile: "none granted",
+			Device: galleryOffline, User: galleryActor, Profile: Own(consoleNoProfile),
 			URL: consoleURL(galleryOffline), Refusal: refusal,
 		},
 		Entries: []TerminalEntryView{

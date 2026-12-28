@@ -65,15 +65,17 @@ type EstatePart interface {
 //
 // The set asks them, not the pages. Parts.Devices and Parts.Device join each
 // answer to the estate's devices by name, and ignore a name the estate does
-// not hold. A part that is absent, or that answers an error, gives no fact: its
-// fields read as not reported. No page shows the error: it is raised as a
-// doctor event, unless it refuses the account or the request was canceled.
+// not hold. A part that is absent, or that answers an error, gives no fact. The
+// figures of the last sample and the relay grant then hold that state, with the
+// error of a part that failed or refused the account, and each page shows it. The
+// fields of the other two parts read as not reported, and no page shows their
+// error yet. The error of any of the four is also raised as a doctor event,
+// unless it refuses the account or the request was canceled.
 //
 // Inventory fills Device.Inventory, HealthReported and Health, and the hardware
 // of a DeviceSystem. The last sample fills Device.Latest. The relay grant fills
-// RelayGranted and RelayProfile of Device.Connection. The assignment fills
-// Device.Group and Device.Config.Template. A Device has no field for
-// RelayGrant.Reported, so a grant nobody reported reads as one not given.
+// RelayProfile of Device.Connection. The assignment fills Device.Group and
+// Device.Config.Template.
 
 // InventoryHealthPart answers what each device reported about its identity,
 // its health and its hardware.
@@ -247,12 +249,11 @@ type Connection struct {
 	// SourceAddr is the address the device connects from. The invalid Addr
 	// means the hub holds none.
 	SourceAddr netip.Addr
-	// RelayGranted reports whether the device's configuration grants a
-	// profile to relayed commands.
-	RelayGranted bool
-	// RelayProfile is the profile the device grants. It means nothing while
-	// RelayGranted is false.
-	RelayProfile string
+	// RelayProfile is the profile the device's configuration grants to relayed
+	// commands. None is a device that grants no profile, and so refuses them. A
+	// grant the device did not report, or whose part gave no answer, is not a
+	// refusal: the device still judges each command.
+	RelayProfile Fact[string]
 }
 
 // ConfigFacts is the state of a device's configuration, as the hub holds it.
@@ -303,7 +304,8 @@ type Inventory struct {
 // and leaves the others alone, which then read as not reported.
 type LatestSample struct {
 	// Reported reports whether a sample has arrived. While it is false, At
-	// means nothing, and the part gives no figure.
+	// means nothing, and the part gives no figure. It is false too when the part
+	// gave no answer, and each figure then holds the state of the part.
 	Reported bool
 	// At is when the hub received the sample, on the hub's clock.
 	At time.Time

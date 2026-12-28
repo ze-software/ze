@@ -230,7 +230,8 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 // peersUpFigure answers the BGP peers that are up, of those configured. Where the
 // last samples of some devices do not carry the counts, it says how many devices
 // it covers, and where one does not count its administratively-down peers apart,
-// it says that too. It is not reported when no last sample carries the counts.
+// it says that too. It is not reported when no last sample carries the counts,
+// and holds the state of the latest-sample part when that gave no answer.
 func peersUpFigure(figures *EstateFigures) FigureView {
 	view := FigureView{Caption: "Peers up"}
 	peers, given := figures.Peers.Value()
@@ -528,7 +529,8 @@ func dashboardDevicesText(count int) string {
 // sort parameter of the dashboard's address, so the choice is in the
 // address; a metric that is no figure of a last sample is refused, and the card
 // shows the refusal. A figure no device reported leaves nothing to rank, and the
-// card says that it is not reported.
+// card says that it is not reported. Without an answer of the latest-sample part
+// it shows the state of the part.
 func dashboardBusiestCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	view, err := busiestCardView(request, scope, frame)
 	if err != nil {
@@ -585,8 +587,10 @@ func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView
 
 	frame.TitleHref = busiestHref(scope, metric)
 
+	started, _ := samplesUnanswered(scope.views)
+
 	return DashboardBusiestView{
-		Card: frame, Choices: choices, Rows: rows, Empty: wordNotReported,
+		Card: frame, Choices: choices, Rows: rows, Missing: started.unanswered(), Empty: wordNotReported,
 	}, nil
 }
 

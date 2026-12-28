@@ -128,6 +128,33 @@ func (view *DeviceView) uptimeShown(write func(time.Duration) string) Shown {
 	return view.Device.Latest.StartedAt.Shown(func(time.Time) string { return write(view.Uptime) })
 }
 
+// relayRefused reports whether the device said that it grants no profile, so it
+// refuses every relayed command. It is false for a grant nobody reported.
+func (connection *Connection) relayRefused() bool {
+	return connection.RelayProfile.none()
+}
+
+// relayProfileUnnamed is what a place draws for a grant that names no profile.
+// An empty text would read as a device that grants none.
+const relayProfileUnnamed = "granted, with no profile name reported"
+
+// relayProfileShown answers what a place draws for the profile the device grants
+// to relayed commands: the profile, refused for a device that grants none, or
+// the state of a grant that did not arrive. refused is the place's own words.
+func (connection *Connection) relayProfileShown(refused string) Shown {
+	if connection.relayRefused() {
+		return Own(refused)
+	}
+
+	return connection.RelayProfile.Shown(func(profile string) string {
+		if profile == "" {
+			return relayProfileUnnamed
+		}
+
+		return profile
+	})
+}
+
 // deviceSeenAgo answers how long ago the device was last seen, which is zero
 // for a connected device, or false when the hub never saw it.
 func deviceSeenAgo(device *Device, now time.Time) (time.Duration, bool) {

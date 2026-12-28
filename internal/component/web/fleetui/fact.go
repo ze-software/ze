@@ -33,7 +33,7 @@ const (
 // answers failedFact, because it asks the part and so knows what became of it,
 // and only partFact and missingPart answer notAvailableFact, because they look
 // for the part. Both are private to this package. A fact derived from another
-// keeps its state (factOf).
+// keeps its state (factOf, stateOf).
 type Fact[T any] struct {
 	value   T
 	failure error
@@ -70,6 +70,12 @@ func (fact Fact[T]) Value() (T, bool) {
 	return fact.value, fact.state == factGiven
 }
 
+// none reports whether the part knows that there is no value, for a place with
+// words of its own for that.
+func (fact Fact[T]) none() bool {
+	return fact.state == factNone
+}
+
 // Shown answers what a place draws for the fact: the text write makes of its
 // value, or the state of the missing one. write is called for a given fact
 // only.
@@ -98,6 +104,22 @@ func (fact Fact[T]) missing() *Shown {
 	return &state
 }
 
+// unanswered answers the state of a fact whose part gave no answer: this hub
+// does not have it, or it failed. It answers nil for a fact in any other state,
+// one the device did not report included. It is for a place that has words of its
+// own for a device that reported nothing, which are true only when the part
+// answered.
+func (fact Fact[T]) unanswered() *Shown {
+	// The part answered in every other state.
+	//exhaustive:ignore
+	switch fact.state {
+	case factNotAvailable, factFailed:
+		return fact.missing()
+	}
+
+	return nil
+}
+
 // failed answers the error of a part that failed, for a place that draws it as
 // the state of a section, with its illustration and its retry. It answers nil
 // for a fact in any other state.
@@ -115,6 +137,13 @@ func factOf[T, U any](fact Fact[T], read func(T) U) Fact[U] {
 	}
 
 	return derived
+}
+
+// stateOf answers the state of a missing fact as a fact of another type: each
+// figure of a sample no part answered. fact MUST be missing, because a given one
+// has no state to hand on.
+func stateOf[U, T any](fact Fact[T]) Fact[U] {
+	return factOf(fact, func(T) U { panic("BUG: fleetui: stateOf was given a fact that holds a value") })
 }
 
 // Shown is what a place of a page draws: a text, or the state of a missing

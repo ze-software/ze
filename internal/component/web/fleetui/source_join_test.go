@@ -147,11 +147,14 @@ func newJoinSource() *joinTestSource {
 }
 
 // joinParts is each device-fact part under its name: how a test takes it out
-// of a set, and the fields it gives a device of newJoinSource.
+// of a set, the fields it gives a device of newJoinSource, and what those fields
+// hold while the part is absent, for a nil error, or failed with the error. A
+// part with no missing leaves its fields zero.
 var joinParts = []struct {
-	name   string
-	remove func(*Parts)
-	fill   func(*joinTestSource, *Device)
+	name    string
+	remove  func(*Parts)
+	fill    func(*joinTestSource, *Device)
+	missing func(*Device, error)
 }{
 	{
 		name:   "InventoryHealthPart",
@@ -169,13 +172,16 @@ var joinParts = []struct {
 		fill: func(source *joinTestSource, device *Device) {
 			device.Latest = source.samples[device.Name]
 		},
+		missing: func(device *Device, err error) { device.Latest = joinMissingSample(err) },
 	},
 	{
 		name:   "RelayGrantPart",
 		remove: func(set *Parts) { set.RelayGrantPart = nil },
 		fill: func(source *joinTestSource, device *Device) {
-			device.Connection.RelayGranted = source.grants[device.Name].RelayGranted
-			device.Connection.RelayProfile = source.grants[device.Name].RelayProfile
+			device.Connection.RelayProfile = Given(source.grants[device.Name].RelayProfile)
+		},
+		missing: func(device *Device, err error) {
+			device.Connection.RelayProfile = joinMissing[string]("relay-grant", err)
 		},
 	},
 	{
@@ -186,6 +192,71 @@ var joinParts = []struct {
 			device.Config.Template = source.assignments[device.Name].Template
 		},
 	},
+}
+
+// joinMissing answers a fact of an absent part, for a nil error, or of one that
+// failed with err.
+func joinMissing[T any](part string, err error) Fact[T] {
+	if err == nil {
+		return notAvailableFact[T](part)
+	}
+
+	return failedFact[T](part, err)
+}
+
+// joinMissingSample answers the last sample of a device while the latest-sample
+// part is absent, or failed with err: no sample arrived, and every figure holds
+// the state of the part.
+func joinMissingSample(err error) LatestSample {
+	const part = "latest-sample"
+
+	return LatestSample{
+		StartedAt:           joinMissing[time.Time](part, err),
+		CPUPercent:          joinMissing[float64](part, err),
+		MemoryPercent:       joinMissing[float64](part, err),
+		StoragePercent:      joinMissing[float64](part, err),
+		Load:                joinMissing[float64](part, err),
+		MemoryUsedBytes:     joinMissing[uint64](part, err),
+		MemoryTotalBytes:    joinMissing[uint64](part, err),
+		StorageUsedBytes:    joinMissing[uint64](part, err),
+		StorageTotalBytes:   joinMissing[uint64](part, err),
+		TrafficInBps:        joinMissing[uint64](part, err),
+		TrafficOutBps:       joinMissing[uint64](part, err),
+		PeersEstablished:    joinMissing[int](part, err),
+		PeersDown:           joinMissing[int](part, err),
+		PeersAdminDown:      joinMissing[int](part, err),
+		InterfacesUp:        joinMissing[int](part, err),
+		InterfacesDown:      joinMissing[int](part, err),
+		InterfacesAdminDown: joinMissing[int](part, err),
+	}
+}
+
+// joinWithout answers a copy of devices as they read while each part of names is
+// absent, for a nil error, or failed with err.
+func joinWithout(devices []Device, err error, names ...string) []Device {
+	without := slices.Clone(devices)
+	for _, part := range joinParts {
+		if part.missing == nil || !slices.Contains(names, part.name) {
+			continue
+		}
+		for index := range without {
+			part.missing(&without[index], err)
+		}
+	}
+
+	return without
+}
+
+// joinPartNames answers the names of the device-fact parts, but for except.
+func joinPartNames(except string) []string {
+	names := []string{}
+	for _, part := range joinParts {
+		if part.name != except {
+			names = append(names, part.name)
+		}
+	}
+
+	return names
 }
 
 // requireJoined asserts that the snapshot of set, and its answer for each one
@@ -223,12 +294,15 @@ func getSetPage(t *testing.T, set *Parts, target string) string {
 // alone, and then with the four together.
 //
 // VALIDATES: AC-13 -- a device carries exactly the fields of the part that
-// answered for its name, and no field of another part changes; a device the
-// part does not answer keeps them not reported; the devices and their order
-// are the estate's; one device answers what the batch does; and no device has a
-// known uptime without the part that answers the last samples.
-// PREVENTS: a fact shown on the wrong device, and a part that writes a field
-// another part answers.
+// answered for its name, and no field of another part changes: the figures of
+// the last sample and the relay grant hold the state of their own absent part,
+// and the fields of the other two parts stay empty. A device the part does not
+// answer keeps them not reported; the devices and their order are the
+// estate's; one device answers what the batch does; and no device has a known
+// uptime without the part that answers the last samples. A grant nobody
+// reported is not reported, and a device that grants no profile is None.
+// PREVENTS: a fact shown on the wrong device, a part that writes a field
+// another part answers, and a grant nobody reported read as a refusal.
 func TestJoinFillsDeviceFactsByName(t *testing.T) {
 	for kept := range joinParts {
 		t.Run(joinParts[kept].name, func(t *testing.T) {
@@ -240,9 +314,10 @@ func TestJoinFillsDeviceFactsByName(t *testing.T) {
 				}
 			}
 
-			want := slices.Clone(source.devices)
+			bare := joinWithout(source.devices, nil, joinPartNames(joinParts[kept].name)...)
+			want := slices.Clone(bare)
 			joinParts[kept].fill(source, &want[1])
-			require.NotEqual(t, source.devices, want, "the part gives a fact, so the comparison proves something")
+			require.NotEqual(t, bare, want, "the part gives a fact, so the comparison proves something")
 			requireJoined(t, set, want)
 		})
 	}
@@ -262,8 +337,16 @@ func TestJoinFillsDeviceFactsByName(t *testing.T) {
 
 		device, err := partsOf(source).Device(t.Context(), edgeLon01)
 		require.NoError(t, err)
-		assert.False(t, device.Connection.RelayGranted)
-		assert.Empty(t, device.Connection.RelayProfile)
+		assert.Equal(t, Fact[string]{}, device.Connection.RelayProfile)
+	})
+
+	t.Run("a device that grants no profile", func(t *testing.T) {
+		source := newJoinSource()
+		source.grants = map[string]RelayGrant{edgeLon01: {Reported: true}}
+
+		device, err := partsOf(source).Device(t.Context(), edgeLon01)
+		require.NoError(t, err)
+		assert.Equal(t, None[string](), device.Connection.RelayProfile)
 	})
 
 	// The estate part of this source answers samples too, which it may not.
@@ -374,23 +457,64 @@ func TestAbsentHealthPartKeepsTheTreeWarning(t *testing.T) {
 // and an error at once.
 //
 // VALIDATES: a part that failed gives none of its facts, those beside its
-// error included, so the devices are the ones of the estate part and every
-// Reported flag is false; the snapshot does not fail and the page renders.
-// PREVENTS: one back end's failure that takes every fleet page down, and half
-// an answer shown as a whole one.
+// error included, so every Reported flag is false. The figures of the last
+// sample and the relay grant hold the error, and the devices are otherwise the
+// ones of the estate part. The snapshot does not fail and the page renders.
+// PREVENTS: one back end's failure that takes every fleet page down, half an
+// answer shown as a whole one, and a failed read shown as "Not reported".
 func TestDeviceFactPartErrorGivesNoFact(t *testing.T) {
 	source := newJoinSource()
 	source.failed = opererr.New("The samples cannot be read.", "The store is closed.", "restart the hub")
 	set := partsOf(source)
 
-	requireJoined(t, set, source.devices)
+	requireJoined(t, set, joinWithout(source.devices, source.failed, joinPartNames("")...))
 	assert.Contains(t, getSetPage(t, set, devicesTestPath), edgeLon01)
+}
+
+// failingSampleOf is a latest-sample part that answers its batch, and fails for
+// the one device named name.
+type failingSampleOf struct {
+	LatestSamplePart
+	name string
+	err  error
+}
+
+func (part failingSampleOf) LatestSampleOf(ctx context.Context, name string) (LatestSample, error) {
+	if name == part.name {
+		return LatestSample{}, part.err
+	}
+
+	return part.LatestSamplePart.LatestSampleOf(ctx, name)
+}
+
+// TestOneDeviceFailsAlone asks for single devices while the latest-sample part
+// fails for one of them. The pages ask for the batch, so no page shows it.
+//
+// VALIDATES: the figures of that device hold the error, and its relay grant and
+// the figures of another device keep what their parts answered.
+// PREVENTS: the failure of one question read as a device with no sample, or
+// spread to a device that was answered.
+func TestOneDeviceFailsAlone(t *testing.T) {
+	failure := opererr.New("The sample cannot be read.", "The store is closed.", "restart the hub")
+	source := newJoinSource()
+	set := partsOf(source)
+	set.LatestSamplePart = failingSampleOf{LatestSamplePart: source, name: edgeLon01, err: failure}
+
+	device, err := set.Device(t.Context(), edgeLon01)
+	require.NoError(t, err)
+	assert.Equal(t, joinMissingSample(failure), device.Latest)
+	assert.Equal(t, Given(testRelayProfile), device.Connection.RelayProfile)
+
+	device, err = set.Device(t.Context(), edgeLon02)
+	require.NoError(t, err)
+	assert.Equal(t, LatestSample{}, device.Latest, "the part answered, and the device never sent a sample")
 }
 
 // TestOnePartErrorKeepsTheOtherFacts has each device-fact part fail alone.
 //
-// VALIDATES: the facts of the failed part are gone, and those of the other
-// three stay, in the batch and for one device.
+// VALIDATES: the facts of the failed part are gone, its error stands in the
+// figures of the last sample or in the relay grant when it is their part, and
+// the facts of the other three stay, in the batch and for one device.
 // PREVENTS: a failed sample read that blanks the health of the estate.
 func TestOnePartErrorKeepsTheOtherFacts(t *testing.T) {
 	for broken := range joinParts {
@@ -399,7 +523,7 @@ func TestOnePartErrorKeepsTheOtherFacts(t *testing.T) {
 			source.failing = joinParts[broken].name
 			source.failed = opererr.New("The facts cannot be read.", "The store is closed.", "restart the hub")
 
-			want := slices.Clone(source.devices)
+			want := joinWithout(source.devices, source.failed, joinParts[broken].name)
 			for index := range joinParts {
 				if index != broken {
 					joinParts[index].fill(source, &want[1])
@@ -494,7 +618,8 @@ func TestDeviceFactPartErrorRaisesOneEvent(t *testing.T) {
 // TestRefusedOrCanceledPartRaisesNoEvent has every device-fact part refuse the
 // viewer, and then fail because the browser left.
 //
-// VALIDATES: neither raises an event, and neither gives a fact.
+// VALIDATES: neither raises an event, and neither gives a fact: the figures of
+// the last sample and the relay grant hold the error in their place.
 // PREVENTS: an account with few rights, or a closed browser tab, reported to
 // the operator as a broken hub.
 func TestRefusedOrCanceledPartRaisesNoEvent(t *testing.T) {
@@ -503,7 +628,7 @@ func TestRefusedOrCanceledPartRaisesNoEvent(t *testing.T) {
 
 	source := newJoinSource()
 	source.failed = opererr.Wrap(ErrUnauthorized, "You may not read samples.", "Your profile refuses it.", "ask for the right")
-	requireJoined(t, partsOf(source), source.devices)
+	requireJoined(t, partsOf(source), joinWithout(source.devices, source.failed, joinPartNames("")...))
 	assert.Empty(t, fleetFactEvents(), "a refusal")
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -511,7 +636,7 @@ func TestRefusedOrCanceledPartRaisesNoEvent(t *testing.T) {
 	source.failed = ctx.Err()
 	devices, err := partsOf(source).Devices(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, source.devices, devices)
+	assert.Equal(t, joinWithout(source.devices, source.failed, joinPartNames("")...), devices)
 	assert.Empty(t, fleetFactEvents(), "a request that ended")
 }
 

@@ -31,11 +31,13 @@ package fleetui
 //
 // A build fills the set by registering each part (source_parts.go), and
 // NewRoutes takes one filled by its caller. A nil member is a part nobody
-// answers. A nil device-fact part gives no fact. A nil ViewsPart, HistoryPart,
+// answers. A nil ViewsPart, LatestSamplePart, RelayGrantPart, HistoryPart,
 // ActivityPart, DeviceConfigPart, ConfigHistoryPart, DivergencePart,
 // RolloutPart, TemplatePart, AccessPart, SettingsPart or DeviceViewPart shows as
 // not available on every page that uses it, and one that fails shows its error
-// there (partFact). A nil LabelEditPart shows as not available in the dialog of
+// there (partFact). A filter and a sort over a missing part do not say so yet. A
+// nil InventoryHealthPart or AssignmentPart gives no fact, and no page says why
+// yet. A nil LabelEditPart shows as not available in the dialog of
 // a label edit, and over a nil EventPart the event stream answers 503 and the
 // pages work without live updates. Only a nil EstatePart is refused, and keeps
 // the routes from mounting. A set MUST NOT change once it is served, because

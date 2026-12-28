@@ -69,7 +69,7 @@ imports it.
 | `guard_test.go`, `style_test.go`, `golden_test.go` | The markup guards, the style rule and the golden capture, run over this package |
 | `golden_<family>_test.go` | The capture plan of each family's templates, which `golden_test.go` joins |
 | `absent_walk_test.go`, `absent_walk_parts_test.go`, `absent_walk_places_test.go`, `absent_walk_named_test.go`, `absent_walk_judge_test.go`, `absent_walk_faults_test.go`, `export_test.go` | The registry walk: every page, tab, card and fragment over the sample source, with one part changed, left out or failing. `walkOpenParts` lists the parts whose pages are not judged, whole or for the kinds of place an entry names, and an entry whose places all pass fails the test. `walkNamedPlaces` lists the places that show each part, and one the walk does not judge for its part fails the test. A place that came from the part holds its state and no other word of the part, the state may stand in a row that took the place of the part's rows, and an alarm badge or a spinner is not drawn at all. A control that opens the confirm dialog is a place, which holds the state the dialog would show. `walkExemptions` holds the exceptions, each with its reason. Where a fact of another part shows in place of the state, the row lists every word of that fact, and the place is refused when it says less or more. `export_test.go` shows the walk the private registries |
-| `unavailable_test.go` | What an operator reads while a part is missing or fails, where the walk does not judge it: the audit export, a task action, the paused rollouts of the Needs attention card, the counts of the snapshot, and the pages of an account the activity part refuses |
+| `unavailable_test.go` | What an operator reads while a part is missing or fails, where the walk does not judge it: the audit export, a task action, the paused rollouts of the Needs attention card, the counts of the snapshot, and the pages of an account the activity part refuses. Also each place of the latest-sample and the relay-grant parts, in the words of an operator, and that only a refused grant sends the probe of the Console |
 | `unavailable_device_test.go` | The same for the parts behind one device: the device tabs, the console, the divergence, the configuration text, the dialog of a label edit and the event stream |
 | `<family>_test.go`, `fixture_test.go`, `fixture_source_test.go` | The tests of each page family, over a fixed test source |
 
@@ -89,7 +89,7 @@ whoever answers a part.
 
 | Part | Contract |
 |------|----------|
-| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil device-fact part gives no fact. Every other nil part but the estate's shows as not available on each page that uses it, except the event part, without which the pages work with no live updates ("A part that is missing or fails"). Only a nil estate part is refused: the routes do not mount |
+| `Parts` | The source: a struct with one member per part interface below, one part per back end of the hub. It embeds the interfaces, so a page asks the set a question and the member that declares it answers. `Devices`, `Device` and `DeviceSystem` are the exception: the set answers them itself, with the device facts joined ("The join of the device facts"). A set does not change once it is served. A nil member is a part nobody answers. A nil inventory or assignment part gives no fact, and no page says why yet. Every other nil part but the estate's shows as not available on each page that uses it, except the event part, without which the pages work with no live updates ("A part that is missing or fails"). Only a nil estate part is refused: the routes do not mount |
 | An optional interface | Looked for on one member: `Stepper`, the script that can be stepped, on `EventPart`, and `SampleSource`, the sample marker, on `EstatePart` |
 | An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer ("The viewer of a request"). The sample source reads no viewer and answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
@@ -152,22 +152,25 @@ event stream both read devices from the set, so they work on the same facts.
 | `DeviceSystem` | The resources and the clock from `DeviceViewPart`, the hardware from `InventoryHealthPart`. When the device does not answer, its error is the answer |
 | Ownership | The join writes every field a device-fact part owns, so a value another part left there reaches no page |
 | A name outside the estate | Ignored |
-| An absent part, or one that answers an error | It gives no fact: its fields are the zero values, with `Reported` or `HealthReported` false, and the page renders. With no health report a connected device is Unknown, unless its configuration diverged |
-| How an error is reported | A warning of the log subsystem `web.fleet` and an event under `doctor-fleet-facts-unreadable`, once for each part in ten minutes. An error that refuses the account, and one of a request that was canceled, are no fault of the part and leave a debug line only |
-| A fact with no `Reported` flag on the device | The relay grant, the group, the template, and the hardware of a system read as "none" when nobody reported them. The Hardware section, the group filter, the group tree level, the Console tab and the Templates page show it so |
+| The latest-sample or the relay-grant part is absent, or answers an error | Each figure of the last sample, or the relay grant, holds the state of the part, with the error of one that failed or refused the account. `LatestSample.Reported` is false. The pages show the state ("A part that is missing or fails") |
+| The inventory or the assignment part is absent, or answers an error | It gives no fact: its fields are the zero values, with `Reported` or `HealthReported` false, the page renders, and no place shows the error yet. With no health report a connected device is Unknown, unless its configuration diverged |
+| The relay grant of a device | `Connection.RelayProfile`, one `Fact`. Given is the profile the device grants. None is a device that grants no profile, and so refuses every relayed command. A grant the device did not report is "Not reported", and is never drawn as a refusal. A grant that names no profile reads "granted, with no profile name reported" |
+| How an error is reported | For each of the four parts, and beside what the pages show: a warning of the log subsystem `web.fleet` and an event under `doctor-fleet-facts-unreadable`, once for each part in ten minutes. An error that refuses the account, and one of a request that was canceled, are no fault of the part and leave a debug line only |
+| A fact with no `Reported` flag on the device | The group, the template, and the hardware of a system read as "none" when nobody reported them. The Hardware section, the group filter, the group tree level and the Templates page show it so |
 | A reader that does not say its fact was not reported, though the fact has a flag | It shows an empty value, or leaves the device out, and does not say that nobody reported the fact. For the inventory: the version cell of the devices table, the Quick info card of a device, the version and model filters, the version sort, the version tree level, and the line "device more than one version behind" of the Needs attention card |
 | Questions for one System tab | One to the device and one to the inventory part about that device, beside the batches of the snapshot. So the inventory part is asked twice: in the batch and for the one device. Every section reads the one answer (`PageRequest.deviceSystem`) |
-<!-- source: internal/component/web/fleetui/source_parts.go -- Parts.Devices, Parts.Device, Parts.DeviceSystem, joinedFacts, askPart, partFailed -->
+<!-- source: internal/component/web/fleetui/source_parts.go -- Parts.Devices, Parts.Device, Parts.DeviceSystem, joinedFacts, joinedSample, joinedRelayProfile, joinFact, partFailed -->
 <!-- source: internal/component/web/fleetui/register_doctor_codes.go -- codeDoctorFleetFactsUnreadable, fleetEventCodes -->
 <!-- source: internal/component/web/fleetui/register_devices.go -- registerDeviceFields, registerDeviceColumns, registerDeviceLevels, deviceVersion -->
 <!-- source: internal/component/web/fleetui/summary.go -- Figures, versionsBehind -->
 <!-- source: internal/component/web/fleetui/handler_device_system.go -- systemAnswer, PageRequest.deviceSystem -->
-<!-- source: internal/component/web/fleetui/source_join_test.go -- TestJoinFillsDeviceFactsByName, TestJoinIgnoresNameOutsideEstate, TestAbsentHealthPartLeavesUnknown, TestDeviceFactPartErrorGivesNoFact, TestOnePartErrorKeepsTheOtherFacts, TestEachPartIsAskedOncePerRequest, TestDeviceFactPartErrorRaisesOneEvent, TestRefusedOrCanceledPartRaisesNoEvent, TestDeviceSystemJoinsHardwareFromInventoryPart -->
+<!-- source: internal/component/web/fleetui/source_join_test.go -- TestJoinFillsDeviceFactsByName, TestJoinIgnoresNameOutsideEstate, TestAbsentHealthPartLeavesUnknown, TestDeviceFactPartErrorGivesNoFact, TestOneDeviceFailsAlone, TestOnePartErrorKeepsTheOtherFacts, TestEachPartIsAskedOncePerRequest, TestDeviceFactPartErrorRaisesOneEvent, TestRefusedOrCanceledPartRaisesNoEvent, TestDeviceSystemJoinsHardwareFromInventoryPart -->
 
 ### A part that is missing or fails
 
 `partFact` asks the views, history, template, access, settings, activity,
-rollout, config-history, device-config, divergence and device-view parts. It
+rollout, config-history, device-config, divergence and device-view parts, and
+`joinFact` asks the four device-fact parts through it. It
 answers a `Fact`: the answer of the part, "not available" when no part is
 registered, or the error the part answered. A page draws that state where the
 answer would stand, with status 200, and draws the rest of itself as usual. The
@@ -179,6 +182,8 @@ words arrive in the chart's JSON, so no element carries `fleet-failed-history`.
 | Part | Where the state stands |
 |------|------------------------|
 | Views | As the first entry of the tree view menu, which nobody can choose, and after the built-in views on the Tree views page. In place of the saved filters in the menu of the devices table and on the Saved filters page. After the targets of the new rollout form, which keeps "Every device" and the groups. In a line above the tree, when the address names a view that is not built in |
+| Latest sample | In the CPU, Memory and Uptime cells of the devices table, and in the Now section of the side panel. In the Peers, Interfaces, Memory and Storage cards of a device, in place of their content. In the uptime row of the Quick info card and of the System tab, but for an offline device, which has no uptime. In the "Peers up" figure of the Estate and Group cards, and in place of the ranking of the Busiest devices card. Its choices of a figure do not show the state yet: they are sorts, which work package 2e of `spec-fleet-ui-2` owns. "This device has not reported a sample yet" stands in a card only when the part answered |
+| Relay grant | In the "Relay profile granted" row of the Management section of the System tab, and of the Connection card of the devices table's side panel. In the header of the Console, beside "Profile", when the hub has the device view part. The Console stays open, because nobody said that the device refuses, and the device judges each command |
 | History | In each figure and in the table of the History page. In each chart: the chart's JSON carries the words as its message, and without the part the card draws them itself and asks for no JSON |
 | Template | On the Templates page, and in the side panel of a template |
 | Access, settings | On the page of each |
@@ -209,7 +214,11 @@ answers 503 with an operator error while its part is missing or fails, and never
 an empty file. The event stream answers 503 too. A task action answers an error
 toast. A console command answers a terminal entry, and without the device view
 part nothing is sent to the device.
-<!-- source: internal/component/web/fleetui/source_parts.go -- missingPart -->
+<!-- source: internal/component/web/fleetui/source_parts.go -- missingPart, joinFact -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- dashboardSampleNote -->
+<!-- source: internal/component/web/fleetui/summary.go -- samplesUnanswered -->
+<!-- source: internal/component/web/fleetui/derive.go -- Connection.relayRefused, Connection.relayProfileShown -->
+<!-- source: internal/component/web/fleetui/unavailable_test.go -- TestLatestSampleMissing, TestRelayGrantNotReported -->
 <!-- source: internal/component/web/fleetui/register_device_pages.go -- askDevice, sectionWithout, deviceCannotAnswer -->
 <!-- source: internal/component/web/fleetui/handler_config.go -- configTextFragment, divergenceFragment, divergenceMissingView, configPanel -->
 <!-- source: internal/component/web/fleetui/handler_device_console.go -- consoleContent, consoleEntry -->
@@ -221,8 +230,11 @@ The filter flags `alarm` and `task` and the sort by alarms of the devices table
 do not say yet that the activity part is missing: they read a missing count as 0.
 The bulk actions over every match and the target of a new rollout read the same
 filter. While the part is missing, a filter with one of these flags selects no
-device there, and never more devices than it should. Package 2e of the spec
-`fleet-ui-2` replaces this with a refusal.
+device there, and never more devices than it should. The filter fields `cpu`,
+`memory` and `uptime` and the sorts by these columns do not say yet that the
+latest-sample part is missing: they read each figure as one no sample carried, so
+the filter matches no device and the sort moves none. Package 2e of the spec
+`fleet-ui-2` replaces both with a refusal.
 
 An address can name a declared tree view while the views part is missing or
 fails. Nobody can then say whether the hub has that view, so the page answers
@@ -263,7 +275,8 @@ When a part refuses the account, the answer depends on what asked it:
 | The audit export, and the opening of the event stream | 403 |
 | `partFact`, for the views, history, template, access, settings, activity, rollout, config-history, device-config, divergence and device-view parts | 200, with the words of the refusal where the answer would stand |
 | A task action, for the activity part | 200, with the refusal as an error toast |
-| The join, for a device-fact part | 200, without the facts of that part |
+| The join, for the latest-sample or the relay-grant part | 200, with the words of the refusal in each place of that part |
+| The join, for the inventory or the assignment part | 200, without the facts of that part |
 | A fragment or the side panel | The unauthorized state in the region. The fragment answers 200, and the panel leaves the status of its page alone |
 | A Console command | 200, with the refusal as the terminal entry |
 <!-- source: internal/component/web/fleetui/handler_shell.go -- refusalStatus -->
@@ -408,7 +421,7 @@ a source, and no Go file builds markup.
 | An unknown value is not zero | A view takes a `Shown` for a text and a `ShownNumber` for the figure of a usage bar or a donut segment, and each says why a value is missing. A dash titled "No value" stands for a value known to be absent. A value nobody reported reads "Not reported". A value whose part is absent on this hub, or failed, shows that state and names the part in a class. `cellText`, in `component_unavailable.templ`, is the one component that draws them: in words where the place has room, elsewhere as a dash whose tooltip holds the words. A usage bar with no figure has no fill. A donut draws its ring from the counts that are given, and the legend line of a missing one shows its state with no link. The total is a value of its own, which the page fills: a total can be known while one of its parts is not reported |
 | A sample that arrived without a figure | The place of that figure reads "Not reported" and draws no bar, and every figure the sample carries is shown. This holds for the CPU, memory, storage, load and traffic figures, for the counts of peers and interfaces, for the start time, from which the uptime of a connected device is counted, and for `Resources`, which the Resources section of the System tab shows. No number filter matches the device on a missing figure, a sort keeps its row beside the others without the figure, and a ranking leaves it out. A measured 0 is shown as 0 |
 | A last sample without its peer or interface counts | The Peers or Interfaces card of a sample that carries none of its three counts reads "Not reported" and never says that the device has none: a device that runs no BGP carries no peer count, and one that runs BGP with no peer carries counts of 0. With some of the counts, each missing one is a dash titled "Not reported", with no link and no arc, and the total is known when both the up and the down count are. Without the administratively-down count, the down count includes those peers or interfaces: its row says so, and its link opens them too |
-| "Peers up" over several devices | It counts the devices whose sample carries both the established and the down count, and reads "Not reported" when none does. An information mark, whose words are a tooltip and are given to a screen reader, says how many devices the figure covers when that is not all of them, and that administratively-down peers are not reported apart when a covered device does not count them. When neither holds there is no mark |
+| "Peers up" over several devices | It counts the devices whose sample carries both the established and the down count, and reads "Not reported" when none does, or shows the state of the latest-sample part when that gave no answer. An information mark, whose words are a tooltip and are given to a screen reader, says how many devices the figure covers when that is not all of them, and that administratively-down peers are not reported apart when a covered device does not count them. When neither holds there is no mark |
 | A page's own text says so | A handler wraps its own words, a fact of the estate part and a value of an answered table in `Own`. It takes a text, not a `Fact`, and the methods of a `Fact` answer its value only together with whether it is given. The handlers share the package of `fact.go`, so they can name the private fields, and no check stops them: they ask the methods |
 | Every view has an address | A link is a `NavLink`: a real link whose address htmx loads into `#fleet-content` and pushes. A sort, a page, a filter and an opened row are addresses the page handler renders with `ViewParams.Query` |
 | Behavior is attached by data attributes | `fleet-components.js` delegates from the document: row selection with shift ranges, the bulk count, menus, copy controls, the page size select, toasts and the confirm dialog |
@@ -659,7 +672,7 @@ for that card alone, and every other card renders.
 | Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
 | Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the series reduced by `Reduce` to at most `dashboardChartBudget` (300) points, each the average and the maximum of its period, `null` for a period with no sample, which the script draws as a gap. A series with no sample answers "No samples have been reported yet" and when one is expected; a history part that fails answers an empty chart carrying its refusal. Without the part, the card draws the not-available state and asks for no JSON |
-| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. A device whose last sample does not carry the figure is not ranked, and a ranking with no device reads "Not reported". The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
+| Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. A device whose last sample does not carry the figure is not ranked, and a ranking with no device reads "Not reported", or shows the state of the latest-sample part when that gave no answer. The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
 | Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers or interfaces by `state:`, the alarms by `device:`, the rollouts by `state:paused` |
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- dashboardCard, mustRegisterDashboardCard, dashboardContent, dashboardView, renderDashboardCard, dashboardOfflineSlot, dashboardCardFragment -->
 <!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardCharts, dashboardChartBudget, chartAnswer -->
@@ -674,7 +687,8 @@ A filter the schema refuses is shown with the refusal, naming the term and
 the fields, over the unfiltered table. Rows are selected for the bulk actions,
 which post to the action registry. The Saved filters menu lists what the views
 part answers for the account. The side panel shows the identity, labels,
-connection, health, the last sample and the open alarms of the opened row.
+connection, health, the last sample and the open alarms of the opened row. Its
+Connection card holds the profile the device grants to relayed commands.
 <!-- source: internal/component/web/fleetui/handler_devices.go -- devicesContent, queryDevicesTable, devicesSavedMenu, devicesPanel -->
 <!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesActionAnswer -->
 
@@ -686,6 +700,8 @@ Logs and Tasks. A tab with sub-tabs names the one shown in `sub`
 device reports now refreshes itself on a timer. The Console posts each
 command to `POST /fleet/console/`, under the mutation wrap, and appends the
 `TerminalEntry` it answers; `consoleSuggestions` lists the commands it offers.
+For a device that grants no relay profile, and for no other, the tab sends one
+command (`help`) to show the refusal in the device's own words.
 An interface row has no traffic chart, because `DeviceSeries` takes no
 interface, and a BGP peer's panel shows its session and prefixes only.
 <!-- source: internal/component/web/fleetui/register_device_pages.go -- consolePattern, subTabsView -->

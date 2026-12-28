@@ -370,6 +370,322 @@ func TestAttentionCardSaysMissingRollouts(t *testing.T) {
 	}
 }
 
+// The problems the device-fact parts of these tests answer.
+const (
+	failingSampleWords = "The samples cannot be read."
+	refusedSampleWords = "Your authorization profile does not allow reading the samples."
+	failingGrantWords  = "The relay grants cannot be read."
+	refusedGrantWords  = "Your authorization profile does not allow reading the relay grants."
+)
+
+// refusingPart answers the error of a part that refuses the account with
+// problem.
+func refusingPart(problem string) error {
+	return opererr.Wrap(ErrUnauthorized, problem, "The hub denied the command.", "ask an administrator")
+}
+
+// failingSamples is a latest-sample part that answers err to every question.
+type failingSamples struct{ err error }
+
+func (part failingSamples) LatestSamples(context.Context) (map[string]LatestSample, error) {
+	return nil, part.err
+}
+
+func (part failingSamples) LatestSampleOf(context.Context, string) (LatestSample, error) {
+	return LatestSample{}, part.err
+}
+
+// withoutSamples holds the three ways a set has no answer of the latest-sample
+// part, and what a page draws for each.
+var withoutSamples = []struct {
+	name  string
+	part  LatestSamplePart
+	class string
+	words string
+}{
+	{name: "left out", class: "fleet-not-available-latest-sample", words: "Not available on this hub yet."},
+	{
+		name: "failing", part: failingSamples{err: failingPart(failingSampleWords)},
+		class: "fleet-failed-latest-sample", words: failingSampleWords + " The store is closed. Fix: ze show doctor",
+	},
+	{
+		name: "refusing", part: failingSamples{err: refusingPart(refusedSampleWords)},
+		class: "fleet-failed-latest-sample",
+		words: refusedSampleWords + " The hub denied the command. Fix: ask an administrator",
+	},
+}
+
+// bodyOver answers the page at target over parts, or the fragment when target
+// is the address of one. The answer MUST be 200.
+func bodyOver(t *testing.T, parts *Parts, target string) string {
+	t.Helper()
+
+	handler := newFleetHandler(parts)
+	serve := http.Handler(handler)
+	if strings.HasPrefix(target, "/fleet/fragment/") {
+		serve = http.HandlerFunc(handler.serveFragment)
+	}
+	answer := getFleet(t, serve, target)
+	require.Equal(t, http.StatusOK, answer.Code, "%s", target)
+
+	return answer.Body.String()
+}
+
+// TestLatestSampleMissing opens each place that shows a figure of a last sample
+// while the latest-sample part answers, is left out, fails, and refuses the
+// account.
+//
+// VALIDATES: without an answer, the CPU, Memory and Uptime cells of the devices
+// table, the Now section, the usage, Peers and Interfaces cards, the uptime of
+// the Quick info card and of the System tab, "Peers up" and the ranking each
+// hold the state of the part. The figures of the other parts stay. A device
+// that never sent a sample reads "has not reported a sample yet" only when the
+// part answered. An offline device has no uptime, whatever became of the part.
+// PREVENTS: a device said to have sent no sample because nobody could read the
+// samples, and an estate whose peers read as not reported for the same reason.
+func TestLatestSampleMissing(t *testing.T) {
+	const (
+		missingLine = `<p class="fleet-list-missing">`
+		noSample    = "This device has not reported a sample yet."
+		ranking     = `aria-label="Rank by"`
+		ranked      = "fleet-dashboard-rows"
+	)
+	card := func(page, name string) string {
+		return FragmentLink(fragmentDashboardCard, testAddress(t, page), name)
+	}
+	deviceCard := func(device, name string) string {
+		return card(deviceTarget(device, TabDashboard), name)
+	}
+	row := func(body, name string) string {
+		for _, markup := range sampledRowMarkup.FindAllString(body, -1) {
+			if strings.Contains(markup, `name="row" value="`+name+`"`) {
+				return markup
+			}
+		}
+		require.Fail(t, "the devices table has no row", name)
+
+		return ""
+	}
+	figureCards := []string{cardPeers, cardInterfaces, cardMemory, cardStorage}
+
+	whole := partsOf(newDashboardSource())
+	for _, name := range figureCards {
+		assert.Contains(t, bodyOver(t, whole, deviceCard(cpe0200, name)), noSample, "%s: the part answered", name)
+		assert.NotContains(t, bodyOver(t, whole, deviceCard(edgeLon01, name)), noSample, "%s", name)
+	}
+	assert.Contains(t, sampledText(bodyOver(t, whole, deviceCard(cpe0200, cardQuickInfo))), "Uptime Not reported")
+	assert.Contains(t, sampledText(bodyOver(t, whole, deviceCard(coreAms01, cardQuickInfo))), "Uptime - ")
+	assert.Contains(t, bodyOver(t, whole, card(pathEstate, cardBusiest)), ranked)
+
+	for _, tc := range withoutSamples {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newDashboardSource())
+			parts.LatestSamplePart = tc.part
+
+			t.Run("devices table", func(t *testing.T) {
+				line := row(bodyOver(t, parts, devicesTestPath), edgeLon01)
+				cells := sampledCellMarkup.FindAllString(line, -1)
+				require.Greater(t, len(cells), sampledUptimeCell+3)
+				// The Last seen cell stands between the uptime and the CPU.
+				for _, at := range []int{sampledUptimeCell, sampledUptimeCell + 2, sampledUptimeCell + 3} {
+					assert.Contains(t, cells[at], tc.class, "cell %d", at)
+					assert.Contains(t, cells[at], tc.words, "cell %d", at)
+				}
+				assert.Equal(t, 3, strings.Count(line, tc.class), "no other cell is of the part")
+				assert.Contains(t, line, "1.4.2", "the version is of another part")
+			})
+
+			t.Run("side panel", func(t *testing.T) {
+				now := sampledNowMarkup.FindString(bodyOver(t, parts, devicesTestPath+"?id="+edgeLon01))
+				require.NotEmpty(t, now)
+				assert.Equal(t, 4, strings.Count(now, tc.class), "three usage bars and the uptime")
+				assert.Contains(t, sampledText(now), "Uptime "+tc.words)
+				assert.NotContains(t, now, "ot reported")
+
+				away := sampledNowMarkup.FindString(bodyOver(t, parts, devicesTestPath+"?id="+coreAms01))
+				assert.Contains(t, sampledText(away), "Uptime -", "an offline device has no uptime")
+			})
+
+			t.Run("device cards", func(t *testing.T) {
+				for _, device := range []string{edgeLon01, cpe0200} {
+					for _, name := range figureCards {
+						markup := bodyOver(t, parts, deviceCard(device, name))
+						assert.Contains(t, markup, missingLine, "%s of %s", name, device)
+						assert.Contains(t, markup, tc.class, "%s of %s", name, device)
+						assert.Contains(t, sampledText(markup), tc.words, "%s of %s", name, device)
+						assert.NotContains(t, markup, noSample, "%s of %s", name, device)
+						assert.NotContains(t, markup, "Not reported", "%s of %s", name, device)
+					}
+					assert.Contains(t, sampledText(bodyOver(t, parts, deviceCard(device, cardQuickInfo))), "Uptime "+tc.words, "%s", device)
+				}
+
+				away := bodyOver(t, parts, deviceCard(coreAms01, cardQuickInfo))
+				assert.Contains(t, sampledText(away), "Uptime - ", "an offline device has no uptime")
+				assert.NotContains(t, away, tc.class)
+			})
+
+			t.Run("System tab", func(t *testing.T) {
+				system := partsOf(newDeviceTestSource())
+				system.LatestSamplePart = tc.part
+				body := bodyOver(t, system, deviceTarget(edgeLon01, tabDeviceSystem))
+				assert.Contains(t, sampledText(body), "Uptime "+tc.words)
+				assert.Contains(t, body, "ZE1000-0001", "the inventory is of another part")
+			})
+
+			t.Run("estate and group cards", func(t *testing.T) {
+				for page, name := range map[string]string{pathEstate: cardEstate, pathDashboardGroup: cardGroup} {
+					markup := bodyOver(t, parts, card(page, name))
+					assert.Contains(t, sampledText(markup), "Peers up "+tc.words, "%s", name)
+					assert.Equal(t, 1, strings.Count(markup, tc.class), "%s: no other figure is of the part", name)
+
+					busiest := bodyOver(t, parts, card(page, cardBusiest))
+					assert.Contains(t, busiest, missingLine, "%s", name)
+					assert.Contains(t, busiest, tc.class, "%s", name)
+					assert.Contains(t, sampledText(busiest), tc.words, "%s", name)
+					assert.Contains(t, busiest, ranking, "%s: the choices are links until row 2e of fleet-ui-2", name)
+					assert.NotContains(t, busiest, ranked, "%s", name)
+					assert.NotContains(t, busiest, "Not reported", "%s", name)
+				}
+			})
+		})
+	}
+}
+
+// answeringGrants is a relay-grant part that answers grants, or err when it is
+// set.
+type answeringGrants struct {
+	grants map[string]RelayGrant
+	err    error
+}
+
+func (part answeringGrants) RelayGrants(context.Context) (map[string]RelayGrant, error) {
+	return part.grants, part.err
+}
+
+func (part answeringGrants) RelayGrantOf(_ context.Context, name string) (RelayGrant, error) {
+	return part.grants[name], part.err
+}
+
+// countingConsole is a device view part that counts the commands it is sent.
+type countingConsole struct {
+	DeviceViewPart
+	asked int
+}
+
+func (part *countingConsole) Console(ctx context.Context, device, command string) (ConsoleAnswer, error) {
+	part.asked++
+
+	return part.DeviceViewPart.Console(ctx, device, command)
+}
+
+// The words of a device that grants no profile.
+const (
+	relayRefusedRow     = "None: the device refuses relayed commands"
+	relayRefusedConsole = "none granted"
+)
+
+// TestRelayGrantNotReported opens the side panel, the System tab and the Console
+// tab of cpe-0113, which refuses a relayed command, while its grant is not
+// reported, cannot be read, or names no profile.
+//
+// VALIDATES: each place says what became of the grant and none says that the
+// device refuses. The Console keeps its terminal and its suggestions, and sends
+// the device nothing. A posted command still reaches the device, which judges
+// it. A grant the device refused is told as a refusal, and is the one the
+// Console sends its probe for, once. Without the device view part, the Console
+// shows the state of that part and nothing of the grant.
+// PREVENTS: a device said to refuse commands because nobody reported or could
+// read its grant, and a console closed on that ground.
+func TestRelayGrantNotReported(t *testing.T) {
+	const (
+		terminal   = `data-terminal-url="/fleet/console/` + cpe0113 + `"`
+		suggestion = "data-terminal-fill"
+		rowLabel   = "Relay profile granted "
+	)
+	panel := devicesTestPath + "?id=" + cpe0113
+	system := deviceTarget(cpe0113, tabDeviceSystem)
+	console := deviceTarget(cpe0113, tabDeviceConsole)
+
+	over := func(part RelayGrantPart) (*Parts, *countingConsole) {
+		source := newDeviceTestSource()
+		counter := &countingConsole{DeviceViewPart: source}
+		parts := partsOf(source)
+		parts.RelayGrantPart, parts.DeviceViewPart = part, counter
+
+		return parts, counter
+	}
+
+	for _, tc := range []struct {
+		name  string
+		part  RelayGrantPart
+		class string
+		words string
+	}{
+		{
+			name: "not reported", words: "Not reported",
+			part: answeringGrants{grants: map[string]RelayGrant{cpe0113: {RelayGranted: true, RelayProfile: testRelayProfile}}},
+		},
+		{name: "not in the answer", part: answeringGrants{}, words: "Not reported"},
+		{
+			name: "granted with no name", words: "granted, with no profile name reported",
+			part: answeringGrants{grants: map[string]RelayGrant{cpe0113: {Reported: true, RelayGranted: true}}},
+		},
+		{name: "left out", class: "fleet-not-available-relay-grant", words: "Not available on this hub yet."},
+		{
+			name: "failing", part: answeringGrants{err: failingPart(failingGrantWords)},
+			class: "fleet-failed-relay-grant", words: failingGrantWords + " The store is closed. Fix: ze show doctor",
+		},
+		{
+			name: "refusing", part: answeringGrants{err: refusingPart(refusedGrantWords)},
+			class: "fleet-failed-relay-grant",
+			words: refusedGrantWords + " The hub denied the command. Fix: ask an administrator",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parts, counter := over(tc.part)
+
+			for _, target := range []string{panel, system} {
+				body := bodyOver(t, parts, target)
+				assert.Contains(t, sampledText(body), rowLabel+tc.words, "%s", target)
+				assert.Contains(t, body, tc.class, "%s", target)
+				assert.NotContains(t, body, relayRefusedRow, "%s", target)
+			}
+
+			body := bodyOver(t, parts, console)
+			assert.Contains(t, sampledText(body), "Profile "+tc.words)
+			assert.Contains(t, body, tc.class)
+			requireAll(t, body, terminal, suggestion)
+			assert.NotContains(t, body, relayRefusedConsole)
+			assert.NotContains(t, body, testRefusal)
+			assert.Zero(t, counter.asked, "the tab sends the device nothing")
+
+			assert.Contains(t, consoleAnswerOver(t, parts, "show version"), testVersionLine)
+			assert.Equal(t, 1, counter.asked, "a posted command reaches the device")
+
+			parts.DeviceViewPart = nil
+			body = bodyOver(t, parts, console)
+			assert.Contains(t, body, "fleet-not-available-device-view")
+			assert.NotContains(t, body, "relay-grant")
+			assert.NotContains(t, body, "fleet-terminal-who", "no header, so no profile")
+		})
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		parts, counter := over(answeringGrants{grants: map[string]RelayGrant{cpe0113: {Reported: true}}})
+
+		for _, target := range []string{panel, system} {
+			assert.Contains(t, sampledText(bodyOver(t, parts, target)), rowLabel+relayRefusedRow, "%s", target)
+		}
+		require.Zero(t, counter.asked, "only the Console sends the probe")
+
+		body := bodyOver(t, parts, console)
+		assert.Contains(t, sampledText(body), "Profile "+relayRefusedConsole)
+		requireAll(t, body, testRefusal, testGrantLine)
+		assert.NotContains(t, body, suggestion)
+		assert.Equal(t, 1, counter.asked)
+	})
+}
+
 // failingTaskResults is an activity part that answers the list of tasks and
 // fails for the results of each.
 type failingTaskResults struct{ ActivityPart }

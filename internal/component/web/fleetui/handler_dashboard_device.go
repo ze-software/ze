@@ -40,8 +40,24 @@ func dashStatesFilter(negated bool, states ...string) string {
 }
 
 // dashboardNoSample is the line of a card over the last sample of a device
-// that has reported none.
+// that has reported none. It is true only when the latest-sample part answered:
+// dashboardSampleNote asks that first.
 const dashboardNoSample = "This device has not reported a sample yet."
+
+// dashboardSampleNote answers the card of a device with no last sample to draw,
+// and true: the state of the part that gave no answer, or the line of a device
+// that has reported none. It answers false for a device with a sample.
+func dashboardSampleNote(latest *LatestSample, frame CardView) (templ.Component, bool) {
+	// Every figure of a sample no part answered holds the state of the part.
+	if missing := latest.StartedAt.unanswered(); missing != nil {
+		return dashboardNote(DashboardNoteView{Card: frame, Missing: missing}), true
+	}
+	if !latest.Reported {
+		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample}), true
+	}
+
+	return nil, false
+}
 
 // dashboardQuickInfoCard is the Quick info card of a device.
 func dashboardQuickInfoCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
@@ -245,8 +261,8 @@ func countShown(count Fact[int]) ShownNumber {
 func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 	frame.TitleHref = scope.tab(dashTabRouting, "").String()
-	if !latest.Reported {
-		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample}), nil
+	if note, without := dashboardSampleNote(latest, frame); without {
+		return note, nil
 	}
 
 	counts := sampleCounts{up: latest.PeersEstablished, down: latest.PeersDown, adminDown: latest.PeersAdminDown}
@@ -278,8 +294,8 @@ func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope
 func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 	frame.TitleHref = scope.tab(dashTabInterfaces, "").String()
-	if !latest.Reported {
-		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample}), nil
+	if note, without := dashboardSampleNote(latest, frame); without {
+		return note, nil
 	}
 
 	counts := sampleCounts{up: latest.InterfacesUp, down: latest.InterfacesDown, adminDown: latest.InterfacesAdminDown}
@@ -309,7 +325,7 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 func dashboardMemoryCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 
-	return usageCard(scope, frame, latest.Reported, latest.MemoryPercent,
+	return usageCard(scope, frame, latest, latest.MemoryPercent,
 		bytesFigureView("Used", latest.MemoryUsedBytes), bytesFigureView("Total", latest.MemoryTotalBytes)), nil
 }
 
@@ -318,18 +334,18 @@ func dashboardMemoryCard(_ context.Context, _ *PageRequest, scope *dashboardScop
 func dashboardStorageCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 
-	return usageCard(scope, frame, latest.Reported, latest.StoragePercent,
+	return usageCard(scope, frame, latest, latest.StoragePercent,
 		bytesFigureView("Used", latest.StorageUsedBytes), bytesFigureView("Total", latest.StorageTotalBytes)), nil
 }
 
 // usageCard answers a card of one usage bar over the figures of its foot, or
-// the line of a device that has reported no sample. The bar and each figure say
-// on their own that the sample does not carry them: a total can arrive without
-// the used figure.
-func usageCard(scope *dashboardScope, frame CardView, reported bool, percent Fact[float64], foot ...FigureView) templ.Component {
+// the card of a device with no sample to draw (dashboardSampleNote). The bar and
+// each figure say on their own that the sample does not carry them: a total can
+// arrive without the used figure.
+func usageCard(scope *dashboardScope, frame CardView, latest *LatestSample, percent Fact[float64], foot ...FigureView) templ.Component {
 	frame.TitleHref = scope.tab(tabDeviceSystem, "").String()
-	if !reported {
-		return dashboardNote(DashboardNoteView{Card: frame, Text: dashboardNoSample})
+	if note, without := dashboardSampleNote(latest, frame); without {
+		return note
 	}
 
 	share := Number(percent, func(value float64) int { return int(math.Round(value)) })

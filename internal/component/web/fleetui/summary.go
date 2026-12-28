@@ -319,7 +319,8 @@ type EstateFigures struct {
 	// Sites counts the distinct values of the site label among the devices.
 	Sites int
 	// Peers counts the BGP peers of the devices whose last sample carries them.
-	// It is not reported when no device's does.
+	// It is not reported when no device's does, and holds the state of the
+	// latest-sample part when that gave no answer.
 	Peers Fact[PeerFigures]
 	// AlarmsOpen counts the open alarms given.
 	AlarmsOpen int
@@ -382,9 +383,24 @@ func Figures(views []DeviceView, alarms []Alarm, siteKey string) EstateFigures {
 	figures.Sites = len(sites)
 	if peers.Devices > 0 {
 		figures.Peers = Given(peers)
+	} else if started, unanswered := samplesUnanswered(views); unanswered {
+		figures.Peers = stateOf[PeerFigures](started)
 	}
 
 	return figures
+}
+
+// samplesUnanswered answers the state of the latest-sample part when it gave no
+// answer about the devices of views, and true. The part answers for every device
+// at once, so the first one tells. It answers false for no device, which nothing
+// is asked about.
+func samplesUnanswered(views []DeviceView) (Fact[time.Time], bool) {
+	if len(views) == 0 {
+		return Fact[time.Time]{}, false
+	}
+	started := views[0].Device.Latest.StartedAt
+
+	return started, started.unanswered() != nil
 }
 
 // AttentionKind is one condition that needs an operator. The zero value is

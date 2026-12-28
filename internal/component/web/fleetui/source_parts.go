@@ -27,8 +27,10 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// partLog logs a device-fact part that failed. The page shows no error for
-// one, so the log and the event of partFailed are where its cause stands.
+// partLog logs a device-fact part that failed. The pages show the error of the
+// last samples and of the relay grants, and not yet that of the other two parts.
+// The log and the event of partFailed hold the cause for all four, so it is found
+// with no page open.
 var partLog = slogutil.LazyLoggerWithDesc("web.fleet", "Fleet interface")
 
 // partSlots holds the parts a build registers: each member of set is the slot
@@ -84,18 +86,28 @@ func mustRegisterPart[T any](slot *T, part T) {
 // members that declare them, so every reader of a set gets the facts of every
 // part and none can reach the estate part's answer by the same call.
 //
-// A device-fact part that is absent or that fails gives no fact: the fields it
-// owns are the zero values, whose Reported flag, where they have one, is
+// A device-fact part that is absent or that fails gives no fact. Every figure of
+// the last sample and the relay grant then hold the state of their part, so a
+// page says why it shows none. The fields of the other two parts have no state
+// yet: they are the zero values, whose Reported flag, where they have one, is
 // false. A failure is reported (partFailed) and never fails the answer, because
 // the estate part alone says which devices exist.
 
-// What each device-fact part answers, in the words of its failure event. Each
-// is the subject of that event, so one part leaves one event per window.
-const (
-	factsInventory   = "the inventory and health"
-	factsSamples     = "the last samples"
-	factsGrants      = "the relay grants"
-	factsAssignments = "the groups and templates"
+// joinedPart names a device-fact part.
+type joinedPart struct {
+	// name is the kebab-case name of the part, as a missing value holds it.
+	name string
+	// facts is what the part answers, in the words of its failure event. It is
+	// the subject of that event, so one part leaves one event per window.
+	facts string
+}
+
+// The four device-fact parts.
+var (
+	joinedInventory   = joinedPart{name: partInventoryHealth, facts: "the inventory and health"}
+	joinedSamples     = joinedPart{name: partLatestSample, facts: "the last samples"}
+	joinedGrants      = joinedPart{name: partRelayGrant, facts: "the relay grants"}
+	joinedAssignments = joinedPart{name: partAssignment, facts: "the groups and templates"}
 )
 
 // Devices answers every device the estate part holds, in its order, with the
@@ -107,18 +119,18 @@ func (parts *Parts) Devices(ctx context.Context) ([]Device, error) {
 		return nil, err
 	}
 
-	reports := askPart(ctx, parts.InventoryHealthPart, factsInventory, InventoryHealthPart.InventoryHealth)
-	samples := askPart(ctx, parts.LatestSamplePart, factsSamples, LatestSamplePart.LatestSamples)
-	grants := askPart(ctx, parts.RelayGrantPart, factsGrants, RelayGrantPart.RelayGrants)
-	assignments := askPart(ctx, parts.AssignmentPart, factsAssignments, AssignmentPart.Assignments)
+	reports := joinFact(ctx, parts.InventoryHealthPart, joinedInventory, InventoryHealthPart.InventoryHealth)
+	samples := joinFact(ctx, parts.LatestSamplePart, joinedSamples, LatestSamplePart.LatestSamples)
+	grants := joinFact(ctx, parts.RelayGrantPart, joinedGrants, RelayGrantPart.RelayGrants)
+	assignments := joinFact(ctx, parts.AssignmentPart, joinedAssignments, AssignmentPart.Assignments)
 
 	for index := range devices {
 		device := &devices[index]
 		facts := joinedFacts{
-			report:     reports[device.Name],
-			sample:     samples[device.Name],
-			grant:      grants[device.Name],
-			assignment: assignments[device.Name],
+			report:     namedFact(reports, device.Name),
+			sample:     namedFact(samples, device.Name),
+			grant:      namedFact(grants, device.Name),
+			assignment: namedFact(assignments, device.Name),
 		}
 		facts.fill(device)
 	}
@@ -135,10 +147,10 @@ func (parts *Parts) Device(ctx context.Context, name string) (Device, error) {
 	}
 
 	facts := joinedFacts{
-		report:     askPartOf(ctx, parts.InventoryHealthPart, factsInventory, name, InventoryHealthPart.InventoryHealthOf),
-		sample:     askPartOf(ctx, parts.LatestSamplePart, factsSamples, name, LatestSamplePart.LatestSampleOf),
-		grant:      askPartOf(ctx, parts.RelayGrantPart, factsGrants, name, RelayGrantPart.RelayGrantOf),
-		assignment: askPartOf(ctx, parts.AssignmentPart, factsAssignments, name, AssignmentPart.AssignmentOf),
+		report:     joinFactOf(ctx, parts.InventoryHealthPart, joinedInventory, name, InventoryHealthPart.InventoryHealthOf),
+		sample:     joinFactOf(ctx, parts.LatestSamplePart, joinedSamples, name, LatestSamplePart.LatestSampleOf),
+		grant:      joinFactOf(ctx, parts.RelayGrantPart, joinedGrants, name, RelayGrantPart.RelayGrantOf),
+		assignment: joinFactOf(ctx, parts.AssignmentPart, joinedAssignments, name, AssignmentPart.AssignmentOf),
 	}
 	facts.fill(&device)
 
@@ -155,81 +167,139 @@ func (parts *Parts) DeviceSystem(ctx context.Context, device string) (DeviceSyst
 		return DeviceSystem{}, err
 	}
 
-	inventory := askPartOf(ctx, parts.InventoryHealthPart, factsInventory, device, InventoryHealthPart.InventoryHealthOf)
+	// The hardware has no state yet: without the inventory part there is none.
+	inventory, _ := joinFactOf(ctx, parts.InventoryHealthPart, joinedInventory, device, InventoryHealthPart.InventoryHealthOf).Value()
 	system.Hardware = inventory.Hardware
 
 	return system, nil
 }
 
-// joinedFacts is what the device-fact parts answer for one device.
+// joinedFacts is what the device-fact parts answer for one device, each with
+// what became of its part.
 type joinedFacts struct {
-	report     InventoryHealth
-	sample     LatestSample
-	grant      RelayGrant
-	assignment Assignment
+	report     Fact[InventoryHealth]
+	sample     Fact[LatestSample]
+	grant      Fact[RelayGrant]
+	assignment Fact[Assignment]
 }
 
 // fill writes the facts into device. It writes every field a device-fact part
-// owns, so a value the estate part left in one never reaches a page. A grant
-// nobody reported gives neither the grant nor its profile.
+// owns, so a value the estate part left in one never reaches a page.
 func (facts *joinedFacts) fill(device *Device) {
-	device.Inventory = facts.report.Inventory
-	device.HealthReported = facts.report.HealthReported
-	device.Health = facts.report.Health
+	// The fields of these two parts hold no state yet, so a missing answer
+	// leaves them zero.
+	report, _ := facts.report.Value()
+	device.Inventory = report.Inventory
+	device.HealthReported = report.HealthReported
+	device.Health = report.Health
 
-	device.Latest = facts.sample
+	assignment, _ := facts.assignment.Value()
+	device.Group = assignment.Group
+	device.Config.Template = assignment.Template
 
-	device.Connection.RelayGranted = false
-	device.Connection.RelayProfile = ""
-	if facts.grant.Reported {
-		device.Connection.RelayGranted = facts.grant.RelayGranted
-		device.Connection.RelayProfile = facts.grant.RelayProfile
-	}
-
-	device.Group = facts.assignment.Group
-	device.Config.Template = facts.assignment.Template
+	device.Latest = joinedSample(&facts.sample)
+	device.Connection.RelayProfile = joinedRelayProfile(facts.grant)
 }
 
-// askPart answers what ask answers of part. It answers the zero value for a
-// part that is absent, and for one that answers an error, which it hands to
-// partFailed. A value a part answers beside its error is dropped. facts says
-// what the part answers, in one of the words above.
-func askPart[P, F any](ctx context.Context, part P, facts string, ask func(P, context.Context) (F, error)) F {
-	var none F
-	if any(part) == nil {
-		return none
+// joinedSample answers the last sample of a device. When the part gave no
+// answer, no sample is reported and each figure holds the state of the part.
+func joinedSample(fact *Fact[LatestSample]) LatestSample {
+	if sample, given := fact.Value(); given {
+		return sample
 	}
 
-	answer, err := ask(part, ctx)
-	if err != nil {
-		partFailed(ctx, facts, err)
-		return none
+	percent, size, count := stateOf[float64](*fact), stateOf[uint64](*fact), stateOf[int](*fact)
+
+	return LatestSample{
+		StartedAt:           stateOf[time.Time](*fact),
+		CPUPercent:          percent,
+		MemoryPercent:       percent,
+		StoragePercent:      percent,
+		Load:                percent,
+		MemoryUsedBytes:     size,
+		MemoryTotalBytes:    size,
+		StorageUsedBytes:    size,
+		StorageTotalBytes:   size,
+		TrafficInBps:        size,
+		TrafficOutBps:       size,
+		PeersEstablished:    count,
+		PeersDown:           count,
+		PeersAdminDown:      count,
+		InterfacesUp:        count,
+		InterfacesDown:      count,
+		InterfacesAdminDown: count,
+	}
+}
+
+// joinedRelayProfile answers the profile a device grants to relayed commands,
+// as Connection.RelayProfile holds it: None for a device that grants none, and
+// not reported for one that did not say.
+func joinedRelayProfile(fact Fact[RelayGrant]) Fact[string] {
+	grant, given := fact.Value()
+	if !given {
+		return stateOf[string](fact)
+	}
+	if !grant.Reported {
+		return Fact[string]{}
+	}
+	if !grant.RelayGranted {
+		return None[string]()
 	}
 
-	return answer
+	return Given(grant.RelayProfile)
+}
+
+// joinFact is partFact for a device-fact part. The join reports a failure too
+// (partFailed), because every page asks these parts and not every page has a
+// place for the error. A value a part answers beside its error is dropped.
+func joinFact[P, F any](ctx context.Context, part P, joined joinedPart, ask func(P, context.Context) (F, error)) Fact[F] {
+	fact := partFact(ctx, part, joined.name, ask)
+	if err := fact.failed(); err != nil {
+		partFailed(ctx, joined.facts, err)
+	}
+
+	return fact
+}
+
+// joinFactOf answers what joinFact does for a question about one device.
+func joinFactOf[P, F any](
+	ctx context.Context, part P, joined joinedPart, name string, ask func(P, context.Context, string) (F, error),
+) Fact[F] {
+	return joinFact(ctx, part, joined, func(part P, ctx context.Context) (F, error) { return ask(part, ctx, name) })
+}
+
+// namedFact answers the fact of the device named name out of a batch. A device
+// the batch does not hold has the zero value: it reported nothing.
+func namedFact[F any](batch Fact[map[string]F], name string) Fact[F] {
+	return factOf(batch, func(facts map[string]F) F { return facts[name] })
 }
 
 // The names of the parts whose answers partFact marks, as the class of a missing
 // value writes them.
 const (
-	partViews         = "views"
-	partHistory       = "history"
-	partTemplate      = "template"
-	partAccess        = "access"
-	partSettings      = "settings"
-	partActivity      = "activity"
-	partConfigHistory = "config-history"
-	partRollout       = "rollout"
-	partDeviceConfig  = "device-config"
-	partDivergence    = "divergence"
-	partDeviceView    = "device-view"
-	partLabelEdit     = "label-edit"
+	partViews           = "views"
+	partInventoryHealth = "inventory-health"
+	partLatestSample    = "latest-sample"
+	partRelayGrant      = "relay-grant"
+	partAssignment      = "assignment"
+	partHistory         = "history"
+	partTemplate        = "template"
+	partAccess          = "access"
+	partSettings        = "settings"
+	partActivity        = "activity"
+	partConfigHistory   = "config-history"
+	partRollout         = "rollout"
+	partDeviceConfig    = "device-config"
+	partDivergence      = "divergence"
+	partDeviceView      = "device-view"
+	partLabelEdit       = "label-edit"
 )
 
 // partFact answers what ask answers of part, as a fact that says what became of
 // the part: not available when no part is registered, failed with the error the
 // part answered, given otherwise. name is the kebab-case name of the part. The
-// page shows the error itself, so none is logged.
+// page shows the error itself, so none is logged here. joinFact logs that of a
+// device-fact part.
 func partFact[P, F any](ctx context.Context, part P, name string, ask func(P, context.Context) (F, error)) Fact[F] {
 	if any(part) == nil {
 		return notAvailableFact[F](name)
@@ -318,13 +388,6 @@ func partFailed(ctx context.Context, facts string, cause error) {
 		partLog().Warn("the fleet pages cannot read device facts and show them as missing",
 			"code", codeDoctorFleetFactsUnreadable, "facts", facts, "fix", fix, "error", cause)
 	}
-}
-
-// askPartOf answers what askPart does for a question about one device.
-func askPartOf[P, F any](
-	ctx context.Context, part P, facts, name string, ask func(P, context.Context, string) (F, error),
-) F {
-	return askPart(ctx, part, facts, func(part P, ctx context.Context) (F, error) { return ask(part, ctx, name) })
 }
 
 // The registrations, one per part, in the order of Parts. Each MUST be called

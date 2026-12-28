@@ -780,13 +780,13 @@ func devicesIdentityRows(view *DeviceView) []ValueView {
 }
 
 // devicesConnectionRows fills the Connection card: since when the device is
-// connected, or when it was last seen; where it connects from; and its last
-// configuration fetch.
+// connected, or when it was last seen; where it connects from; the profile it
+// grants to relayed commands; and its last configuration fetch.
 func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 	connection := &view.Device.Connection
 	config := &view.Device.Config
 
-	rows := make([]ValueView, 0, 5)
+	rows := make([]ValueView, 0, 6)
 	if connection.Connected {
 		rows = append(rows, ValueView{Label: "Connected since", Text: Own(devicesExact(connection.Since))})
 	} else {
@@ -804,6 +804,7 @@ func devicesConnectionRows(request *PageRequest, view *DeviceView) []ValueView {
 
 	return append(rows,
 		ValueView{Label: "Source address", Text: Own(devicesAddress(connection.SourceAddr)), Mono: true, Copy: true},
+		relayProfileRow(connection),
 		ValueView{Label: "Last configuration fetch", Text: Own(fetched)},
 		ValueView{Label: "Fetch result", Text: Own(config.LastFetchResult)},
 		ValueView{Label: wordConfigTitle, Status: ConfigStatus(config.State)},

@@ -9,7 +9,9 @@
 // terminal posts each command to the console route, which asks the source and
 // answers one TerminalEntry. An offline device has no terminal. A device that
 // grants no relay profile shows its own refusal in the terminal, word for
-// word, with the line that grants the relay. Configuration mode is not
+// word, with the line that grants the relay. A grant the device did not report,
+// or that the hub could not read, is no refusal: the header says so, the
+// terminal takes commands, and the device judges each. Configuration mode is not
 // offered: the hub writes the device's configuration. On a hub with no device
 // view part the tab says so in place of the terminal, and a posted command is
 // answered with an entry that says so and reaches no device.
@@ -53,6 +55,10 @@ const consoleField = "command"
 // of a device that grants no relay profile, to show the device's refusal.
 const consoleHelp = "help"
 
+// consoleNoProfile is the profile the terminal names for a device that grants
+// none.
+const consoleNoProfile = "none granted"
+
 // consoleConfigure is the command that enters configuration mode, which the
 // console does not offer.
 const consoleConfigure = "configure"
@@ -94,16 +100,11 @@ func consoleContent(ctx context.Context, request *PageRequest) (templ.Component,
 		return deviceConsole(DeviceConsoleView{Missing: missing}), nil
 	}
 
-	profile := "none granted"
-	if connection.RelayGranted {
-		profile = connection.RelayProfile
-	}
-
 	console := DeviceConsoleView{
 		Terminal: TerminalView{
 			Device:     device.Name,
 			User:       request.Username,
-			Profile:    profile,
+			Profile:    connection.relayProfileShown(consoleNoProfile),
 			URL:        consoleURL(device.Name),
 			ConfigHref: deviceTabAddress(request, tabDeviceConfig).String(),
 		},
@@ -111,7 +112,7 @@ func consoleContent(ctx context.Context, request *PageRequest) (templ.Component,
 		Suggestions: slices.Clone(consoleSuggestions),
 	}
 
-	if !connection.RelayGranted {
+	if connection.relayRefused() {
 		// The device refuses before it runs anything, so asking it shows its
 		// refusal in its own words.
 		_, err := request.Source.Console(ctx, device.Name, consoleHelp)

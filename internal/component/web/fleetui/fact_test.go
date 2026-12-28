@@ -77,6 +77,61 @@ func TestFactStates(t *testing.T) {
 	}
 }
 
+// TestFactTellsAnUnansweredPart asks a fact in each of the five states whether
+// its part knows that there is no value, whether the part gave no answer, and
+// for its state as a fact of another type.
+//
+// VALIDATES: only None is "no value", and only an absent or a failed part is
+// "no answer", which is shown in its own words. The state of a missing fact is
+// the same for another type, its part and its error included. A fact that holds
+// a value has no state to hand on, so asking for it is a defect of Ze.
+// PREVENTS: a figure nobody reported read as a refusal of the device, or as the
+// absence of its part.
+func TestFactTellsAnUnansweredPart(t *testing.T) {
+	failure := testFactFailure()
+	cases := []struct {
+		name       string
+		fact       Fact[int]
+		none       bool
+		unanswered string
+		state      Fact[string]
+	}{
+		{"none", None[int](), true, "", None[string]()},
+		{"zero fact", Fact[int]{}, false, "", Fact[string]{}},
+		{
+			"not available", notAvailableFact[int](testFactPart), false,
+			"Not available on this hub yet.", notAvailableFact[string](testFactPart),
+		},
+		{
+			"failed", failedFact[int](testFactPart, failure), false,
+			testFactFailedWords, failedFact[string](testFactPart, failure),
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.none, test.fact.none())
+			assert.Equal(t, test.state, stateOf[string](test.fact))
+
+			state := test.fact.unanswered()
+			if test.unanswered == "" {
+				assert.Nil(t, state)
+				return
+			}
+			if assert.NotNil(t, state) {
+				assert.Equal(t, test.unanswered, state.Words())
+			}
+		})
+	}
+
+	for _, count := range []int{7, 0} {
+		given := Given(count)
+		assert.False(t, given.none(), "%d", count)
+		assert.Nil(t, given.unanswered(), "%d", count)
+		assert.Panics(t, func() { stateOf[string](given) }, "%d", count)
+	}
+}
+
 // TestNumberReadsAPercentage makes a length of a measured percentage, which a
 // part answers as a float64, in each of the five states.
 //
