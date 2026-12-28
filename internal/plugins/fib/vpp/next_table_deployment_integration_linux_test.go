@@ -269,7 +269,10 @@ func TestVPPNextTableAndLeakDeployment(t *testing.T) {
 
 	afterTableRed := vppctl("show", "ip", "fib", "table", "1001")
 	assert.NotContains(t, afterTableRed, leakPrefix.String())
-	assert.NotContains(t, afterTableRed, defaultPrefix.String())
+	afterDefault := vppctl("show", "ip", "fib", "table", "1001", defaultPrefix.String())
+	assert.Contains(t, afterDefault, "dpo-drop ip4")
+	assert.NotContains(t, afterDefault, "ze-fib-vpp")
+	assert.NotContains(t, afterDefault, "lookup in ipv4-VRF:0")
 }
 
 func runVPPDropCheck(
